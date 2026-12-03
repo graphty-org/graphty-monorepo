@@ -186,7 +186,7 @@ function assertAgree(reader: FormatDescriptor, writer: FormatDescriptor): void {
         refuse(
             "descriptor",
             `the reader and the writer registered as "${writer.id}" describe different formats; ` +
-                "they must agree on plainName, extensions and mimeTypes, because the catalogue lists one format",
+                "they must agree on plainName, extensions and mimeTypes, because the catalog lists one format",
         );
     }
 }

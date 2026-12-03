@@ -27,7 +27,7 @@ import { handOverTogether } from "./handOverTogether";
 import { blendsRows, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
 import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
-import { attachRowPull, glowRowsInPlace } from "./RowPullPlugin";
+import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
 import type { Point2 } from "./shapeOutlines";
 
 /**
@@ -1099,10 +1099,22 @@ export class NodeBatches {
      */
     private readonly nodeGroups = new Map<Node, RowGroup>();
     private readonly objectRows = new Set<BatchRow>();
+    /**
+     * The halo each row style draws around each source (the source carries the view), found once for all its rows:
+     * found per row, a halo restyle of 50,000 rows found 50,000 alike, each a look, a source lookup, a repaint of
+     * that source and a matrix, and their garbage (issue #11205). Forgotten when the selection style changes.
+     */
+    private rowHalos = new WeakMap<object, Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>>();
     /** Of the rows drawn with no `Node`, those drawn from a plain paint ({@link plainRowCount}). */
     private plainRows = 0;
     /** The rows drawn with no `Node`, by row: an array slot each, not a Map entry (G11). */
     private readonly columnRows = new RowMap<ColumnRow>();
+    /**
+     * What each row a style hides was drawn as ({@link NodeBatches.hideRow}), read for its size when it is shown
+     * again: a hidden `Node` keeps its mesh and size, so showing it is no resize, and a row shown at the same size
+     * does not wake a `nodeGap` layout (issue #10730).
+     */
+    private readonly hiddenLooks = new RowMap<ColumnRow>();
     /** Of the rows drawn with no `Node`, each whose halo a batch draws, and that batch. */
     private readonly haloRows = new RowMap<NodeBatch>();
     /** The halo batches written since the last flush. */
@@ -1414,7 +1426,7 @@ export class NodeBatches {
      */
     private syncHalo(row: ColumnRow, drawn: boolean): void {
         const had = this.haloRows.get(row.index);
-        const halo = drawn && row.paint.style.effect?.halo !== undefined ? (this.host.haloOf?.(row) ?? null) : null;
+        const halo = drawn && row.paint.style.effect?.halo !== undefined ? this.haloOf(row) : null;
         const batch =
             halo === null ? undefined : this.host.cache.batchFor(halo.source, this.host.places, this.host.root());
         if (had !== undefined && had !== batch) {
@@ -1424,6 +1436,10 @@ export class NodeBatches {
         }
 
         if (batch !== undefined && halo !== null) {
+            if (!isHaloRowBatch(batch.mesh)) {
+                batch.mesh.metadata = { ...(batch.mesh.metadata as object), rowHalo: true };
+            }
+
             batch.put(row.index, null, 1, 0, halo.matrix);
             this.haloRows.set(row.index, batch);
             this.haloFlushes.add(batch);
@@ -1435,9 +1451,28 @@ export class NodeBatches {
      * @internal
      */
     refreshHalos(): void {
+        this.rowHalos = new WeakMap();
         for (const [, row] of this.columnRows) {
             this.syncHalo(row, this.groupOf(row)?.batched === true && !this.objectRows.has(row));
         }
+    }
+
+    /**
+     * The halo a row carries ({@link NodeBatchHost.haloOf}), found once for every row of its style and source.
+     * @param row - The row.
+     * @returns Its halo, or null when it draws none.
+     */
+    private haloOf(row: ColumnRow): ReturnType<NonNullable<NodeBatchHost["haloOf"]>> {
+        const bySource =
+            this.rowHalos.get(row.paint.style) ?? new Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>();
+        this.rowHalos.set(row.paint.style, bySource);
+        let halo = bySource.get(row.paintedSourceMesh);
+        if (halo === undefined || halo?.source.isDisposed() === true) {
+            halo = this.host.haloOf?.(row) ?? null;
+            bySource.set(row.paintedSourceMesh, halo);
+        }
+
+        return halo;
     }
 
     /**
@@ -1595,6 +1630,7 @@ export class NodeBatches {
      */
     paintRow(index: number, paint: NodePaint): boolean {
         const had = this.columnRows.get(index);
+        const measured = had ?? this.hiddenLooks.get(index);
         this.unpaintRow(index);
         if (!ColumnRow.drawable(paint, this.view)) {
             return false;
@@ -1622,14 +1658,14 @@ export class NodeBatches {
         // as `Node.paintFrom` decides it: a new shape or border is a new outline (a star's, not the sphere's it was
         // painted over), even at the same size (#9872), which a `nodeGap` layout spaces by
         if (
-            had === undefined ||
-            !sameSize(had, row) ||
-            !sameDeep(had.paint.style.shape, paint.style.shape) ||
-            !sameDeep(had.paint.style.border, paint.style.border)
+            measured === undefined ||
+            !sameSize(measured, row) ||
+            !sameDeep(measured.paint.style.shape, paint.style.shape) ||
+            !sameDeep(measured.paint.style.border, paint.style.border)
         ) {
             // as `Node` tells the layout when it is resized: nothing else re-reads a row's size
             this.host.resized?.(index);
-        } else if (had.paintedSourceMesh !== source) {
+        } else if (had !== undefined && had.paintedSourceMesh !== source) {
             // a translucent source in place of an opaque one keeps the outline: only the edges measure their ends
             // again, and a settled layout is not woken (#10084, as `Node.edgeEndsChanged`, #9875)
             this.host.edgeEndsChanged?.(index);
@@ -1644,11 +1680,25 @@ export class NodeBatches {
      * @param index - The row.
      */
     unpaintRow(index: number): void {
+        this.hiddenLooks.delete(index);
         const row = this.columnRows.get(index);
         if (row !== undefined) {
             this.columnRows.delete(index);
             this.plainRows -= isPlainPaint(row.paint) ? 1 : 0;
             this.leave(row);
+        }
+    }
+
+    /**
+     * Stop drawing a row a style hides, and keep what it was drawn as: shown again at the same size, it is not
+     * resized ({@link NodeBatches.paintRow}).
+     * @param index - The row.
+     */
+    hideRow(index: number): void {
+        const row = this.columnRows.get(index) ?? this.hiddenLooks.get(index);
+        this.unpaintRow(index);
+        if (row !== undefined) {
+            this.hiddenLooks.set(index, row);
         }
     }
 
@@ -1685,6 +1735,24 @@ export class NodeBatches {
      */
     get columnRowCount(): number {
         return this.columnRows.size;
+    }
+
+    /**
+     * What a row its style hides was drawn as before it was hidden ({@link NodeBatches.hideRow}), while it has no
+     * `Node`: an edge at it is measured by it, as by any row drawn with no `Node` (issue #10774).
+     * @param index - The row.
+     * @returns The row as it was drawn, or undefined when it is not hidden so.
+     */
+    hiddenRowOf(index: number): ColumnRow | undefined {
+        return this.hiddenLooks.size === 0 ? undefined : this.hiddenLooks.get(index);
+    }
+
+    /**
+     * How many rows its style hides are measured by what they were drawn as ({@link NodeBatches.hiddenRowOf}).
+     * @returns The count.
+     */
+    get hiddenRowCount(): number {
+        return this.hiddenLooks.size;
     }
 
     /**
@@ -1725,6 +1793,8 @@ export class NodeBatches {
         const rows = remap === null ? [] : [...this.columnRows.values()];
         if (remap !== null) {
             this.columnRows.clear();
+            // ponytail: a moved hidden row is reported resized when shown, as before; remap these if that matters
+            this.hiddenLooks.clear();
             // keyed by the old rows: each stale group's settle draws them again at the new ones
             for (const [index, batch] of this.haloRows) {
                 batch.free(index);

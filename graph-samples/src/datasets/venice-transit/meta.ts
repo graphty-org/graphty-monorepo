@@ -6,7 +6,7 @@ export const veniceTransitMeta: DatasetMeta = {
     name: "venice-transit",
     title: "Venice public transport",
     description:
-        "The bus, tram and waterbus (vaporetto) stops of Venice and its mainland within 20 km of the city, and the links between consecutive stops, from ACTV's December 2016 timetables. Directed: an arc runs from one stop to the next stop a vehicle serves, weighted by the straight-line distance between them in metres. Node ids are the extract's stop numbers; each stop carries its name, latitude, longitude and the modes that serve it.",
+        "The bus, tram and waterbus (vaporetto) stops of Venice and its mainland within 20 km of the city, and the links between consecutive stops, from ACTV's December 2016 timetables. Directed: an arc runs from one stop to the next stop a vehicle serves, weighted by the straight-line distance between them in meters. Node ids are the extract's stop numbers; each stop carries its name, latitude, longitude and the modes that serve it.",
     citation:
         "R. Kujala, C. Weckstrom, R. K. Darst, M. N. Mladenovic and J. Saramaki, A collection of public transport network data sets for 25 cities, Scientific Data 5, 180089 (2018). doi:10.1038/sdata.2018.89; data set v1.2, doi:10.5281/zenodo.1186215",
     source: "https://zenodo.org/records/1186215",

@@ -7161,6 +7161,9 @@ export interface SessionEventMap {
         readonly shown: boolean;
     };
     "style:changed": StyleChange;
+    "style:list-changed": {
+        readonly cause: HistoryCause;
+    };
     "style:problem": StyleProblem;
     "style:refused": StyleRefusal;
     "style:repaint-failed": StyleRepaintFailure;
@@ -9641,6 +9644,7 @@ export interface TableMappingRead extends TableMapping {
 // @public
 export interface TemplateOptions extends RunOptions {
     readonly at?: TemplatePosition;
+    readonly keepEnabled?: boolean;
     readonly shaders?: "run" | "hold" | "refuse";
     readonly templateId?: string;
 }

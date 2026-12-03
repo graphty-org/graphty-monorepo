@@ -1325,6 +1325,31 @@ export class PendingRows {
     }
 
     /**
+     * Move the waiting rows `rank` gives a finite rank to the front of the queue, lowest rank first, and keep the
+     * rest in their order behind them.
+     * @param rank - A row's rank; Infinity leaves it where it is among the rest.
+     */
+    promote(rank: (row: number) => number): void {
+        const rows = this.order.subarray(this.head, this.tail);
+        const picked: { row: number; rank: number }[] = [];
+        const rest: number[] = [];
+        for (const row of rows) {
+            const r = rank(row);
+            if (Number.isFinite(r)) {
+                picked.push({ row, rank: r });
+            } else {
+                rest.push(row);
+            }
+        }
+        if (picked.length === 0) {
+            return;
+        }
+        picked.sort((a, b) => a.rank - b.rank);
+        rows.set(picked.map((p) => p.row));
+        rows.set(rest, picked.length);
+    }
+
+    /**
      * Take up to `limit` rows, oldest first.
      * @param limit - The most to take.
      * @returns The rows taken, which leave the queue.
@@ -1871,6 +1896,14 @@ export class StylePainter {
      */
     takeNodes(limit = Number.POSITIVE_INFINITY): readonly number[] {
         return this.pendingNodes.take(limit);
+    }
+
+    /**
+     * Move the waiting nodes `rank` ranks ahead of the rest, lowest first; see {@link PendingRows.promote}.
+     * @param rank - A node's rank by its dense index; Infinity leaves it in row order behind them.
+     */
+    promoteNodes(rank: (row: number) => number): void {
+        this.pendingNodes.promote(rank);
     }
 
     /**

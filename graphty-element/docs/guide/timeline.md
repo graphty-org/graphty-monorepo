@@ -238,8 +238,10 @@ await time.setSettings({ step: "week", mode: "cumulative", results: "rerun", mis
 ## What lies outside the window
 
 The window only changes how the graph is drawn. It never takes anything out of the graph: what lies
-outside it stays visible, so `visibility.summary`, the selection, an export of what is shown,
-algorithm runs and the layout are the same with or without a window. An element outside the window
+outside it stays visible, so `visibility.summary`, the selection, an export of what is shown and
+the layout are the same with or without a window. An algorithm run over the visible graph is the
+exception: it reads what every filter keeps inside the window, so Degree run on one day's window
+counts that day's edges, and `results` above says what moving the window does to it. An element outside the window
 is in the `"outsideWindow"` element state, and style layers that select that state decide how it
 looks, as they decide how a selected or a pinned node looks. With no such layer, the window draws
 nothing differently. `time.inside` counts what every filter keeps inside the window, by kind

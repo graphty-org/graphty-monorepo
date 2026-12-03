@@ -805,14 +805,25 @@ describe("marks on model nodes", () => {
             set: { "node.glow": color, "node.glowStrength": 2 },
         });
         const a = await element.session.styles.add(glow("a", "#ff00ff"));
-        const alone = count(await readFrame(element), MAGENTA);
+        const aFrame = await readFrame(element);
+        const aAlone = count(aFrame, MAGENTA);
+        // The settled frame is drawn from the frozen list of what is drawn, which held b's instance
+        // too: b, unmarked, covered a in a's mask and the band stopped at b's edge (#10837).
+        assert.isAbove(countIn(aFrame, MAGENTA).right, 0, "a's band rings all of a, the part b covers too");
         await element.session.styles.add(glow("b", "#00ff00"));
         const both = await readFrame(element);
-        assert.notStrictEqual(count(both, MAGENTA), alone, "a's and b's bands overlap: one covers the other");
 
         // a's mark made again, after b's: the state drawn is the same, and so is the overlap
         await element.session.styles.remove(a.id);
-        assert.strictEqual(count(await readFrame(element), MAGENTA), 0, "a is unmarked");
+        const bOnly = await readFrame(element);
+        assert.strictEqual(count(bOnly, MAGENTA), 0, "a is unmarked");
+        // Each band is drawn around its own model's whole silhouette, whatever covers it (#10837),
+        // so where the two cross, the one drawn on top hides part of the other.
+        assert.isBelow(
+            count(both, MAGENTA) + count(both, GREEN),
+            aAlone + count(bOnly, GREEN),
+            "a's and b's bands overlap: one covers the other",
+        );
         await element.session.styles.add(glow("a", "#ff00ff"));
         const again = await readFrame(element);
         assert.strictEqual(count(again, MAGENTA), count(both, MAGENTA), "a's band");

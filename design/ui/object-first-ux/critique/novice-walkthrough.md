@@ -94,7 +94,7 @@ things".
 
 **What I click.** Elena's persona says she clicks the prominent nodes. There are two big hubs.
 I click one. Per the model (section 4.8) the inspector shows "Node 34", an empty Attributes
-section (the file has none), "Values" empty, "Member of: In no set", "Neighbours 17" with rows,
+section (the file has none), "Values" empty, "Member of: In no set", "Neighbors 17" with rows,
 and "Look" with nothing painted. I now know that a dot is a "node" and that 34 has 17
 neighbors. "In no set" I do not understand.
 
@@ -136,9 +136,9 @@ overridden to orange, selected, its members haloed); what follows is the path to
 state after "Find groups".
 
 **What I click, attempt one.** The canvas. I click a blue node. The inspector shows a Node: its
-Look section says "Colour [blue chit] from Communities", and below it a button "Color this
-node...". I am told the colour comes from "Communities", which is the row in the tree, so I
-learn that the group owns the color. But "Colour this node..." is right there, it is the only
+Look section says "Color [blue chit] from Communities", and below it a button "Color this
+node...". I am told the color comes from "Communities", which is the row in the tree, so I
+learn that the group owns the color. But "Color this node..." is right there, it is the only
 button, and Elena clicks buttons. If I take it, the model creates a one-node Set named "34"
 with its own Color row and opens a picker. I get an orange node and a new tree row, and the
 other ten blue nodes stay blue. That is a trap: the door with the obvious label leads to the
@@ -154,7 +154,7 @@ Now the important moment. Before the override exists, the Fill section holds one
 and "Inherited from Communities" in gray with a small padlock (this is the lower row in screen 3).
 The header of the section has a "+". I click the blue chit, because that is where a color lives.
 It is locked; per the model nothing opens. I am stuck for a beat. The only other control is the
-"+", which to me means "add something", not "change the colour". I try it because it is the only
+"+", which to me means "add something", not "change the color". I try it because it is the only
 thing left. A new row appears above with an editable chit; I click that, a picker opens, I pick
 orange. The eleven nodes turn orange and the Group 2 chip in the tree turns orange with them.
 
@@ -167,12 +167,12 @@ guesses, one of them a dead click.
 1. The locked inherited swatch is a dead end for the most natural click there is. A first click
    on the inherited chit should itself create the override and open the picker; the lock glyph
    can still explain where the default came from.
-2. "Fill" is Figma's word for a shape's paint. For a dot on a graph, "Colour" or "Look" is what
+2. "Fill" is Figma's word for a shape's paint. For a dot on a graph, "Color" or "Look" is what
    Elena would scan for. The node inspector already uses "Look" for the same thing, so the app
    uses two words for one idea.
-3. "Colour this node..." on the node inspector is too easy to find relative to "color the group
+3. "Color this node..." on the node inspector is too easy to find relative to "color the group
    this node is in", which is what she actually wants nine times out of ten. Either the node
-   inspector needs a second door, "Colour its group...", or the Member of / Look rows need to
+   inspector needs a second door, "Color its group...", or the Member of / Look rows need to
    read as the way to the group more strongly than the button does.
 4. The word "Override" never appears on screen; it is the "+" in the header. I only know it is
    an override from the model.
@@ -181,7 +181,7 @@ What works: once the override row exists, screen 3 is self-explaining. The overr
 the inherited row, the chip in the tree matches, and the legend (if on) matches too. The
 three-click promise in the model is real once you know the route.
 
-**Time**: two minutes, including the wrong turn through "Colour this node...".
+**Time**: two minutes, including the wrong turn through "Color this node...".
 
 ## Minute 5 to 8: find a path
 
@@ -218,7 +218,7 @@ toolbar returns to the arrow.
 1. Finding the tool. Five unlabeled icons for five verbs with no shared iconography, and a
    one-second delay on each tooltip, is the steepest moment in the ten minutes. Figma gets away
    with icon-only tools because "frame", "text" and "pen" have been the same icons for thirty
-   years. "Neighbours", "Groups" and "Rank" have no such icons. Elena's persona says she abandons
+   years. "Neighbors", "Groups" and "Rank" have no such icons. Elena's persona says she abandons
    a tool when the curve feels steep; this is where that would happen.
 2. The picks need me to know which dots are 1 and 34. Only six labels are drawn (the label
    budget is "Top 6 by Connections"), and only when some measure exists. On screen 2, before
@@ -294,7 +294,7 @@ Scale: 5 = found at once from the screen alone; 3 = found after a wrong turn or 
 |---|---|---|
 | Load the sample | 5 | One card, three sample rows with counts, one blurb on hover. The only question is whether the rows look clickable. |
 | Understand the tree | 3 | The Summary sentence explains the data; the tree explains itself only after the first object is made. Before that, "Objects" and the indented suggestion rows are ambiguous, and the one thing that would explain a result (the reading) is two clicks deep behind "Made by" and "?". |
-| Color a group | 3 | The route exists and is short, but the two natural first clicks (the node's "Colour this node..." button, and the locked inherited swatch) are respectively the wrong-sized result and a dead click. "+" as the override door is a guess. |
+| Color a group | 3 | The route exists and is short, but the two natural first clicks (the node's "Color this node..." button, and the locked inherited swatch) are respectively the wrong-sized result and a dead click. "+" as the override door is a guess. |
 | Find a path | 2 | The tool is behind an unlabeled icon among five unfamiliar icons, with a one-second tooltip delay each, and the nodes to pick have no labels until a measure exists. Once found, the pick-pick flow is a 5. |
 | Export a picture | 4 | The one blue button leads there, but its name says something else and the legend's presence in the picture is uncertain. |
 
@@ -320,7 +320,7 @@ hunt that could make her quit; minor = friction she notices and moves past.
 |---|---|---|---|
 | 1 | major | The five creation tools are unlabeled icons with no shared convention, and their names are reachable only by a one-second hover each. A novice looking for "path" hunts across the toolbar; this is the steepest moment of the session and the one place she might stop. | Toolbar, every mock; `object-model.md` section 3 |
 | 2 | major | The locked "Inherited from Communities" swatch is the natural first click for changing a group's color and it does nothing. The override is behind the section's "+", which reads as "add", not "change". | Group inspector, Fill section; `mocks/screen-3.png`, `object-model.md` section 4.5 |
-| 3 | major | "Colour this node..." on the node inspector is the most visible color control and creates a one-node Set; a novice who wants to recolor the group her node is in gets one orange node and a stray tree row. There is no equally visible door to the group. | Node inspector, Look section; `mocks/screen-4.png`, `object-model.md` section 4.8 |
+| 3 | major | "Color this node..." on the node inspector is the most visible color control and creates a one-node Set; a novice who wants to recolor the group her node is in gets one orange node and a stray tree row. There is no equally visible door to the group. | Node inspector, Look section; `mocks/screen-4.png`, `object-model.md` section 4.8 |
 | 4 | major | The plain-language reading of a result ("4 groups. The groups are clearly separated") is the one thing that would tell a novice what she just made, and it is behind a collapsed section named "Made by" and then a "?" glyph. Nothing on the surface invites her to open it. | Every object inspector, Made by section; `object-model.md` section 4 and section 2.3 |
 | 5 | major | Nodes have no labels until a measure exists (label budget "Top N by a Measure"), and the model describes no hover label on a node. Picking node 1 and node 34 for a path, or telling which hub is which, is guesswork on a fresh load. | Canvas, `mocks/screen-2.png`; `object-model.md` section 4.1 Canvas row and section 3 Path |
 | 6 | minor | The tree row is named "Communities (Louvain)" after clicking "Find groups". The verb she clicked and the name she gets do not match, and "Louvain" is an unexplained word in the most prominent row on screen. The flyout rule (plain name, technical name in secondary text) is not applied to row names. | Tree, `mocks/screen-3.png`; `object-model.md` section 13 |
@@ -345,7 +345,7 @@ Three changes would move the overall score from 3 to 4 without adding a wizard:
    toolbar only, or both. This alone fixes finding 1 and softens 15.
 2. **Make the first click on a color do the obvious thing.** Clicking the inherited swatch on a
    Group creates the override and opens the picker (finding 2); the node inspector gets a second
-   door, "Colour its group..." beside "Colour this node..." (finding 3).
+   door, "Color its group..." beside "Color this node..." (finding 3).
 3. **Put the reading on the surface.** One line of secondary text under the object's header,
    the same sentence the "?" reveals today, so "Communities (Louvain)" is followed by "4 groups,
    clearly separated" without a click (finding 4). It is one 32 px row.

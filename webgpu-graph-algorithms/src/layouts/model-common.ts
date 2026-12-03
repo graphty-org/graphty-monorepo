@@ -12,6 +12,7 @@ import { WebGpuGraphError } from "../errors.js";
 import { type DispatchPlan, plan1d } from "../kernel/dispatch.js";
 import { type BoundKernel, type Kernel } from "../kernel/kernel.js";
 import { type UniformValues } from "../kernel/struct-block.js";
+import { type WgslModuleSpec } from "../kernel/wgsl.js";
 import { graphBindings, kernelSpec } from "../kernels.js";
 import { MID_TIER_LANES } from "../primitives/core-shape.js";
 import { type Binding } from "../types/memory.js";
@@ -35,6 +36,27 @@ export interface AttractionBindings {
     readonly pos: Binding;
     readonly force: Binding;
     readonly params: Binding;
+}
+
+/**
+ * The `fa2-attraction` TIER 1 / 2 specs a load's degree tiers need beyond the TIER 0 spec a model's `specs()` lists,
+ * one per such spec in `specs`, so a load can compile them in the same round as the rest (compileAttraction then finds
+ * them in the cache).
+ * @param resources - the load's resources (tiers)
+ * @param specs - the specs a model's `specs()` returned
+ * @returns the extra specs, none when no row reaches degree 32
+ */
+export function attractionTierSpecs(
+    resources: Pick<ModelResources, "tiers">,
+    specs: readonly WgslModuleSpec[],
+): WgslModuleSpec[] {
+    const so = resources.tiers?.segmentOffsets;
+    const hiEnd = so?.[1] ?? 0;
+    const midEnd = so?.[2] ?? 0;
+    const tiers = [...(hiEnd > 0 ? [2] : []), ...(midEnd - hiEnd > 0 ? [1] : [])];
+    return specs
+        .filter((spec) => spec.id === "fa2-attraction")
+        .flatMap((spec) => tiers.map((tier) => kernelSpec("fa2-attraction", { ...spec.overrides, TIER: tier })));
 }
 
 /**

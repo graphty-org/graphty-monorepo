@@ -106,7 +106,7 @@ result and caveats.
 | Graph statistics | Node and edge counts, density, directedness, weighted, self-loops, repeated edges, degree range, mean degree, connected-component count and size distribution, which component a node is in | shipped, cached per snapshot | `session.data.statistics()` (`GraphStatistics`, `ComponentStatistics`) | fact |
 | Status counts | nodes, edges, visible nodes, visible edges, O(1) | shipped | `session.status.counts` | fact |
 | Topology fingerprint | A stable id for "same graph" | shipped | `session.fingerprint()` | fact |
-| Node type / edge type role | A column marked as the type (person, device) so "colour by type" and "filter to type" can default; per-type counts | proposed #299 | -- | partition |
+| Node type / edge type role | A column marked as the type (person, device) so "color by type" and "filter to type" can default; per-type counts | proposed #299 | -- | partition |
 | Time role | A column marked as time, so a time window and a time slider know what to read | partial: `nodeTimePath` / `edgeTimePath` exist in `DataConfig.knownFields`; `session.catalog.timeAttributes()` unimplemented (#333) | `DataConfig.knownFields`, `visibility.setWindow` | config |
 | Join an attribute table by key | Load a CSV of node attributes and attach columns by id, with a match report | proposed #298 | -- | data load |
 | Computed attributes (formula) | Define a new attribute from a formula over existing ones | proposed (design 4.3.4, command `data.compute`; designloom `computed-attributes`) | -- | measure |

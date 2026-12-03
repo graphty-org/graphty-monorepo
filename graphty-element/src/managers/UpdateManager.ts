@@ -3771,7 +3771,10 @@ export class UpdateManager implements Manager {
         }
 
         for (const mesh of scene.meshes) {
-            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled()) {
+            // A mesh of layer mask 0 is drawn by no camera: a label plane the label atlas or the glyph draw draws, and
+            // an edge pick target's lines. At 10,000 labeled nodes asking those planes cost 22 to 31 ms a walk, twice
+            // a frame after every selection, hover and repaint (issue #10728).
+            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled() || mesh.layerMask === 0) {
                 continue;
             }
 

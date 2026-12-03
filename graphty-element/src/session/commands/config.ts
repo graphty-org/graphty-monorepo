@@ -216,7 +216,7 @@ const configSet: UndoableDefinition<ConfigSetCommand> = {
  * The timeline's row arrives the first time a project with the starting rows has a time field,
  * once: `timelineHiddenAdded` records that it came, in the same step, so turning the timeline off
  * and on again, or deleting the row, never brings it back. Written after the other default rows,
- * it lands at the bottom of the top-pinned rows, beneath Selected.
+ * it lands at the bottom of the top-pinned rows, beneath Filtered Out.
  * @param ctx - The `config.set` being executed, its keys already written.
  */
 function addTimelineRowOnce(ctx: UndoableContext): void {

@@ -827,7 +827,7 @@ const PALETTE_DEFAULTS = exempt(
     "Chooses the palette a layer written later takes when it names none; a project file saves the layer's resolved palette, and a reapply rewrites layers through style.patch.",
 );
 const HIGHLIGHT_DEFAULT = exempt(
-    "Chooses the colour a highlight written later takes when it names none; a project file saves the layer's resolved colour.",
+    "Chooses the color a highlight written later takes when it names none; a project file saves the layer's resolved color.",
 );
 const QUEUE = exempt("Schedules work; the doors that queue work have their own rows.");
 const EVENTS = exempt("Publishes and subscribes to events; it changes no state.");
@@ -1854,7 +1854,9 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             rendererStatus: READ,
             restartRenderer: RENDER,
             renderPath: MACHINE,
+            batchedAboveNodes: MACHINE,
             antialias: MACHINE,
+            atRestAboveEdges: MACHINE,
             preserveDrawingBuffer: MACHINE,
             limits: MACHINE,
             rowCounts: READ,
@@ -2020,7 +2022,11 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             getNodeIdTarget: READ,
             getEdgeIdTarget: READ,
             renderPath: READ,
+            batchedAboveNodes: READ,
+            setBatchedAboveNodes: MACHINE,
             antialias: READ,
+            atRestAboveEdges: READ,
+            setAtRestAboveEdges: MACHINE,
             setAntialias: MACHINE,
             preserveDrawingBuffer: READ,
             setRenderPath: MACHINE,
@@ -2349,6 +2355,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             followRenumberedRows: RENDER,
             togglesOwnMeshes: READ,
             columnEnd: READ,
+            rowEnd: READ,
+            hiddenEnd: READ,
             endRow: READ,
             batchEndRow: READ,
             endDrawnAsGroup: READ,
@@ -3489,6 +3497,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             valueLabels: READ,
             statistics: READ,
             fingerprint: READ,
+            distances: READ,
             addNodes: calls([[{ id: "door-a" }]], [addNodes({ id: "door-a" })]),
             addEdges: calls([[{ src: "door-a", dst: "door-b" }]], [addEdges({ src: "door-a", dst: "door-b" })]),
             importColumns: calls(
@@ -4875,7 +4884,7 @@ export const GESTURE_DOORS: Readonly<Record<string, string>> = {
         "source-steps " +
         "experiment is on; the door rows here run with it off. Checked by test/session/source-steps/*.test.ts.",
     "data.expand":
-        "Double-clicking a node when the layout behaviour supplies fetchNodes and fetchEdges (src/NodeBehavior.ts); " +
+        "Double-clicking a node when the layout behavior supplies fetchNodes and fetchEdges (src/NodeBehavior.ts); " +
         "checked by test/browser/expansion-through-behaviour.test.ts.",
     "data.source-expand":
         "Clicking or double-clicking a node when behavior.expand.trigger is set and no fetchNodes and fetchEdges " +

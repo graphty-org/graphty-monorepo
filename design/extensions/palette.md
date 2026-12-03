@@ -129,21 +129,21 @@ Each row is something a built-in palette can do. A registered palette MUST be ab
 by the same route. The "pinned by" column names the test in
 `graphty-element/test/browser/extensions/palette-extension.test.ts` that holds the element to it.
 
-| Capability                                                       | Route                                                                                           | Pinned by                                                        |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Listed beside the built-ins, with its plain name, kind and claim | `session.catalog.palettes()`                                                                    | "is offered by the session beside the element's own..."          |
-| Offered to a picker filtered by kind                             | catalog, filtered on `kind`                                                                     | "is offered to a picker that has already decided what kind..."   |
-| Named by a color binding                                         | `encode: { "node.color": { by, palette: "<id>" } }`                                             | "ramps a measurement onto its anchors..."                        |
-| Named when encoding a run                                        | `session.styles.encode({ run, channel, palette })`                                              | "is the palette an analysis layer paints with..."                |
-| Continuous interpolation between anchors                         | sequential and diverging kinds                                                                  | "mixes a colour between two anchors..."                          |
-| One anchor per group, never interpolated                         | categorical kind                                                                                | "names each group with one anchor..."                            |
-| Reversal                                                         | binding `reverse: true`                                                                         | "sends the smallest value to the far end..."                     |
-| A named color for missing values                                 | binding `missing: { value }`                                                                    | "paints a missing value a named colour..."                       |
-| Refusing to wrap a categorical palette past its capacity         | `E_CAP_EXCEEDED`, or binding `overflow`                                                         | "never wraps a fifth group round onto its first colour"          |
-| Unknown name refused before painting                             | `E_UNKNOWN_PALETTE` with `details.available` and `details.candidates`                           | "is refused before anything is painted..."                       |
-| A legend: swatches per group, or a ramp with its direction       | legend API                                                                                      | the two "tells the legend..." tests                              |
-| Traveling in a saved style document                              | `session.styles.toDocument()` writes the descriptor of every non-built-in palette a layer names | "paints the same colours again when the document... is reopened" |
-| Passing the form check before Apply                              | the style form's validation                                                                     | "passes the check a form runs..."                                |
+| Capability                                                       | Route                                                                                           | Pinned by                                                       |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Listed beside the built-ins, with its plain name, kind and claim | `session.catalog.palettes()`                                                                    | "is offered by the session beside the element's own..."         |
+| Offered to a picker filtered by kind                             | catalog, filtered on `kind`                                                                     | "is offered to a picker that has already decided what kind..."  |
+| Named by a color binding                                         | `encode: { "node.color": { by, palette: "<id>" } }`                                             | "ramps a measurement onto its anchors..."                       |
+| Named when encoding a run                                        | `session.styles.encode({ run, channel, palette })`                                              | "is the palette an analysis layer paints with..."               |
+| Continuous interpolation between anchors                         | sequential and diverging kinds                                                                  | "mixes a color between two anchors..."                          |
+| One anchor per group, never interpolated                         | categorical kind                                                                                | "names each group with one anchor..."                           |
+| Reversal                                                         | binding `reverse: true`                                                                         | "sends the smallest value to the far end..."                    |
+| A named color for missing values                                 | binding `missing: { value }`                                                                    | "paints a missing value a named color..."                       |
+| Refusing to wrap a categorical palette past its capacity         | `E_CAP_EXCEEDED`, or binding `overflow`                                                         | "never wraps a fifth group round onto its first color"          |
+| Unknown name refused before painting                             | `E_UNKNOWN_PALETTE` with `details.available` and `details.candidates`                           | "is refused before anything is painted..."                      |
+| A legend: swatches per group, or a ramp with its direction       | legend API                                                                                      | the two "tells the legend..." tests                             |
+| Traveling in a saved style document                              | `session.styles.toDocument()` writes the descriptor of every non-built-in palette a layer names | "paints the same colors again when the document... is reopened" |
+| Passing the form check before Apply                              | the style form's validation                                                                     | "passes the check a form runs..."                               |
 
 **Not specified: which anchor a category or group gets.** "One anchor per group" does not say
 which group gets which anchor. Group numbers are whatever the algorithm chose, and categories take
@@ -165,9 +165,9 @@ a palette takes no options (section 6).
    built-in palettes. A document is thereby self-describing: it carries everything needed to paint
    it again except the element itself.
 3. Applying a document (today): every palette it carries MUST already be registered with equal
-   COLOURS, or the document is refused as a whole with `E_UNKNOWN_PALETTE` -- never half-applied.
+   COLORS, or the document is refused as a whole with `E_UNKNOWN_PALETTE` -- never half-applied.
    A document that carries a palette whose id is registered with different colors MUST be refused
-   too. "Equal colours" means the same `kind` and the same normalized anchors in the same order,
+   too. "Equal colors" means the same `kind` and the same normalized anchors in the same order,
    compared case-insensitively, and nothing else: a different `plainName`, `version`,
    `colorblindSafe` claim or an unknown member is reported as a difference (so a legend can say
    the page names the palette differently) but never refuses the document, because none of them
@@ -331,7 +331,7 @@ registerPalette({
 });
 // throws GraphtyError { code: "E_BAD_COMMAND", source: "registry",
 //   details: { kind: "palette", name: "acme-bad", field: "colors" },
-//   message: '"nope" in the palette "acme-bad" is not a colour' }
+//   message: '"nope" in the palette "acme-bad" is not a color' }
 ```
 
 ## 12. Known gaps

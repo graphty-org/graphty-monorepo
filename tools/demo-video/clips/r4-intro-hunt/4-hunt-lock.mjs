@@ -27,6 +27,7 @@ let prep;
 
 export default {
     id: "hunt-lock",
+    undercrank: K,
     ...CINE_CLIP,
     ...HUNT,
     async setup(h) {

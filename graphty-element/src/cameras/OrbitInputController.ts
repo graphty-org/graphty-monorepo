@@ -2,28 +2,9 @@
 import Hammer from "hammerjs";
 
 import { type CanvasKeyAction, canvasKeyAction } from "../catalog/canvasKeys";
-import { type CameraGestureKind, type GestureEndHooks, WheelRun } from "./gestureEnd";
+import { type CameraGestureKind, type GestureEndHooks, owePress, WheelRun } from "./gestureEnd";
 import { wheelZoomFactor } from "./InputUtils";
 import { OrbitCameraController, OrbitConfig } from "./OrbitCameraController";
-
-/**
- * The frames of motion one press of a camera key gives, however short the press: 8 frames of
- * keyboardRotationSpeed (0.02) turn the camera 0.16 rad, about 9 degrees. Held longer, the key
- * keeps moving the camera every frame, so a hold starts as smoothly as a tap.
- */
-const TAP_FRAMES = 8;
-
-/** Each camera action and the action that moves the camera the other way. */
-const OPPOSITE_ACTION: Readonly<Partial<Record<CanvasKeyAction, CanvasKeyAction>>> = {
-    "turn-left": "turn-right",
-    "turn-right": "turn-left",
-    "turn-up": "turn-down",
-    "turn-down": "turn-up",
-    "roll-left": "roll-right",
-    "roll-right": "roll-left",
-    "zoom-in": "zoom-out",
-    "zoom-out": "zoom-in",
-};
 
 /**
  * The factor one wheel notch changes the camera's distance by: about what a tap of W or S zooms
@@ -261,14 +242,7 @@ export class OrbitInputController implements GestureEndHooks {
         // must not jump on the press: the first frame zooms as far as every frame after it.
         this.held.add(action);
         if (!evt.repeat) {
-            // Added, not set: presses quicker than TAP_FRAMES apart each turn the full step.
-            this.owed.set(action, (this.owed.get(action) ?? 0) + TAP_FRAMES);
-            // A press the other way ends what is left of the last step, rather than canceling
-            // itself against it.
-            const opposite = OPPOSITE_ACTION[action];
-            if (opposite !== undefined) {
-                this.owed.set(opposite, 0);
-            }
+            owePress(this.owed, action);
         }
     };
 
@@ -403,13 +377,16 @@ export class OrbitInputController implements GestureEndHooks {
      * @returns True while it is.
      */
     public get busy(): boolean {
-        return (
-            !this.enabled ||
-            this.isPointerDown ||
-            this.isMultiTouch ||
-            this.held.size > 0 ||
-            [...this.owed.values()].some((frames) => frames > 0)
-        );
+        return !this.enabled || this.isPointerDown || this.isMultiTouch || this.moving;
+    }
+
+    /**
+     * Whether the camera keys are still moving the camera: a key held, or a press's frames of
+     * motion still owed. Unlike `busy`, false while input is merely switched off for a node drag.
+     * @returns True while they are.
+     */
+    public get moving(): boolean {
+        return this.held.size > 0 || [...this.owed.values()].some((frames) => frames > 0);
     }
 
     /**

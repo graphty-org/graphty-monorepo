@@ -1031,7 +1031,7 @@ Undo never waits for pending work to finish, so it takes effect at call time (se
 while a minutes-long run holds the queue.
 
 `history.nextUndo` says which of these the next press will do, so a button can read
-"Cancel Betweenness" or "Undo Changed colour". `canUndo` is true when `nextUndo` is not `null`.
+"Cancel Betweenness" or "Undo Changed color". `canUndo` is true when `nextUndo` is not `null`.
 The same rule is written in the `undo()` TSDoc.
 
 `redo()` follows the same rules, with rule 0 checked against the step being redone: it cancels only

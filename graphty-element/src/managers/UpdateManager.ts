@@ -2768,6 +2768,41 @@ export class UpdateManager implements Manager {
     /** How many nodes the last node batch painted a millisecond, or 0 before one has been timed. */
     private nodePaintRate = 0;
 
+    /** Whether the repaint now waiting has had its nodes in view moved to the front; see {@link paintInViewFirst}. */
+    private inViewFirst = false;
+
+    /**
+     * Move the waiting nodes the camera sees ahead of the rest, once per repaint that spans frames (issue #10800).
+     *
+     * A repaint too large for one frame was painted in row order, so the node a reader zoomed in on waited for every
+     * row before it: turning labels on at 10,000 nodes builds about 313 labels a frame, and a node in the middle of
+     * the rows got its label 16 frames (seconds) after the click. The nodes in view go first, nearest the camera
+     * first, so the labels a reader can read are drawn on the first frame; the rest follow in row order. A repaint that fits in one frame keeps its
+     * row order (see {@link paintNodeBatch} on why that order matters for looks drawn at one depth).
+     * ponytail: the view is read once, when the repaint starts; a camera moved mid-repaint does not reorder it again.
+     * @param painter - Where the paint is read from.
+     * @param rows - Every node, by index.
+     * @param least - How many nodes a frame paints whatever the clock says.
+     */
+    private paintInViewFirst(painter: StylePainter, rows: Pick<ReadonlyMap<number, Node>, "get">, least: number): void {
+        const waiting = painter.pendingNodeCount;
+        const camera = this.graphContext.getScene().activeCamera;
+        // Under "batched" a row has no `Node` to read a view from until it is built.
+        const batched = (this.graphContext.getNodeBatches?.() ?? null) !== null;
+        if (this.inViewFirst || waiting <= least || batched || !camera) {
+            return;
+        }
+        this.inViewFirst = true;
+        const planes = Frustum.GetPlanes(camera.getViewMatrix().multiply(camera.getProjectionMatrix()));
+        const eye = camera.globalPosition;
+        painter.promoteNodes((row) => {
+            const node = rows.get(row);
+            return node?.isDrawnInFrustum(planes) === true
+                ? Vector3.DistanceSquared(eye, node.drawnWorldPosition)
+                : Number.POSITIVE_INFINITY;
+        });
+    }
+
     /** How long the render loop's last pass spent applying paint, in ms. */
     private lastPaintMs = 0;
 
@@ -2825,21 +2860,17 @@ export class UpdateManager implements Manager {
         // less than a REPAINT_FRAMES-th of the graph, so the pass is paid at most that many times
         // however large the graph. Labels the batch's rebuilds drop are released together too.
         const nodes = this.dataManager.nodes.size;
+        const least = minimumWorkPerFrame()
+            ? MINIMUM_PAINT_BATCH
+            : Math.max(NODE_PAINT_BATCH, Math.ceil(nodes / REPAINT_FRAMES));
+        this.paintInViewFirst(painter, rows, least);
         const { resized, rebuilt } = disposeLabelsTogether(() => {
             const start = performance.now();
             const {
                 painted: batch,
                 taken,
                 ...painted
-            } = this.paintNodeBatch(
-                painter,
-                rows,
-                this.nodeBatchSize(deadline - start, nodes),
-                minimumWorkPerFrame()
-                    ? MINIMUM_PAINT_BATCH
-                    : Math.max(NODE_PAINT_BATCH, Math.ceil(nodes / REPAINT_FRAMES)),
-                deadline,
-            );
+            } = this.paintNodeBatch(painter, rows, this.nodeBatchSize(deadline - start, nodes), least, deadline);
             if (painter.nodesFromBuildsOnly) {
                 for (const [node] of batch) {
                     this.builtNodesPainted.add(node);
@@ -2853,6 +2884,8 @@ export class UpdateManager implements Manager {
             return { resized: new Set(painted.resized), rebuilt: painted.rebuilt };
         });
 
+        // The next repaint reads the view again.
+        this.inViewFirst &&= painter.pendingNodeCount > 0;
         // A paint that only gave nodes drawn by their own meshes a halo, or took one away (pinning a node), leaves
         // the rest of the list of what is drawn as it was: the halos report themselves (`haloTouched`).
         // A frame that painted nothing is not one: it says nothing about what the repaint changed.
@@ -4609,6 +4642,11 @@ export class UpdateManager implements Manager {
         if (moved) {
             this.updateEdges();
         }
+
+        // The nodes jumped to the restored places under a pointer that may be held still: hover what they left under
+        // it at the next frame, as when a layout comes to rest. An undo stops the layout and restores its arrangement
+        // after the frame that checked the still pointer, so hover kept naming nothing over a node (issue #11235).
+        this.stillPointerOwed = true;
     }
 
     /**
@@ -7128,7 +7166,8 @@ interface PreActivated {
  * @param meshes - The halos shown, hidden or built.
  * @param frozenSources - The sources whose instance matrices the freeze froze; a halo source leaves it.
  * @param patched - The halo sources in the frozen list that were drawn in this way, which each one drawn joins.
- * @returns False, changing nothing, when one of them is not a halo instance this can draw: the caller thaws.
+ * @returns False, changing nothing, when one of them is not a halo instance this can draw, or the last halo of a
+ *   source in the list was hidden: the caller thaws.
  */
 function drawHalosIntoFrozenList(
     scene: Scene,
@@ -7148,6 +7187,19 @@ function drawHalosIntoFrozenList(
         }
 
         sources.add(source);
+    }
+
+    // A SOURCE LEFT WITH NO HALO SHOWN CANNOT STAY IN THE LIST. Babylon's own evaluation never lists a source with no
+    // visible instance; listed with none, its instance color buffer still sends it down the instanced draw, which
+    // with no instance to count draws one, from the matrix its buffer last held: the halo of the node just
+    // deselected stayed on screen (#11208). Nothing takes a source out of a frozen list but a thaw, so the caller thaws.
+    for (const source of sources) {
+        if (
+            (frozenSources.has(source) || patched.has(source)) &&
+            !source.instances.some((instance) => shownMesh(instance))
+        ) {
+            return false;
+        }
     }
 
     const renderId = scene.getRenderId();

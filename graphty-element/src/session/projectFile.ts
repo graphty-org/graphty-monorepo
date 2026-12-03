@@ -2466,17 +2466,20 @@ function withReadableBackground(opening: Opening, config: Record<string, unknown
  * @param members - The document's members.
  * @param remap - Rewrites the set ids a member names to the ones this session gave.
  * @param notesName - What to call the source of the notes.
+ * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`: a project's
+ *     layers come back as they were left, a bare style document's are added disabled.
  */
 async function addStylesAndNotes(
     opening: Opening,
     members: ReadDocument["members"],
     remap: <T>(value: T) => T,
     notesName: string | null,
+    keepEnabled: boolean,
 ): Promise<void> {
     const { tx, problems } = opening;
     for (const { kind: _kind, ...style } of members.get("graphty-style") ?? []) {
         await attempt(opening, "styles", async () => {
-            const report = await tx.styles.applyTemplate(remap(style) as never);
+            const report = await tx.styles.applyTemplate(remap(style) as never, { keepEnabled });
             for (const fact of report.shaders ?? []) {
                 if (fact.code === "shader.unknown") {
                     const { layer, channel, shader } = fact.params;
@@ -2980,7 +2983,8 @@ async function readProject(
     await readPlayback(opening, visibility, () => readFilter(opening, visibility ?? {}, remap));
 
     // A layer that read an older load's looks reads the columns they are carried into.
-    await addStylesAndNotes(opening, doc.members, (value) => rewriteOldPaths(remap(value), lookPaths), name);
+    // A project gives every layer back as it was left, on or off (#10843).
+    await addStylesAndNotes(opening, doc.members, (value) => rewriteOldPaths(remap(value), lookPaths), name, true);
     await addTimelineRowAfterTree(opening, doc);
     await attempt(opening, "styles", () =>
         outsideWindowLayers(tx, state.visibility as Readonly<Record<string, unknown>> | undefined),
@@ -3992,7 +3996,7 @@ export function projectOf(
                 }
 
                 await addLegacyShaders(opening, doc.members.get("graphty-style") ?? [], undefined);
-                await addStylesAndNotes(opening, doc.members, (value) => value, doc.name ?? null);
+                await addStylesAndNotes(opening, doc.members, (value) => value, doc.name ?? null, false);
             },
             starts ? { ...OPEN_DOCUMENT, starts } : OPEN_DOCUMENT,
         );

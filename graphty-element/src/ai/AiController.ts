@@ -1452,6 +1452,7 @@ export class AiController {
                 webContentWrites: this.webContentWrites,
                 runs: this.assistantRuns,
                 undo: { calls: 0 },
+                layers: new Map(),
                 hostedUses: {},
                 totals: { ...(run.totals ?? { removeNodes: 0, removeEdges: 0, changedValues: 0 }) },
                 ...(this.recordsEvidence() ? { evidence: true } : {}),

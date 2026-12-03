@@ -2,8 +2,11 @@ import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { useEffect, useState } from "react";
 
-/** The session's events that change what the Style tab reads: the layers, the runs, the data. */
-const EVENTS = ["style:changed", "run:changed", "project:derived", "history:changed"] as const;
+/**
+ * The session's events that change what the Style tab reads: the layer list (told as soon as
+ * `styles.list()` changes, before its repaint), the runs, the data and what the repaint derived.
+ */
+const EVENTS = ["style:list-changed", "run:changed", "project:derived", "history:changed"] as const;
 
 /**
  * A number bumped by every call of `bump` that `listen` wires up, and by the element's label

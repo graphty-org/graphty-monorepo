@@ -3,7 +3,7 @@
 Date: 2026-09-19
 Decided by: the owner
 Changes: `design/webgpu/webgpu-acceleration-plan.md` 6 row 9 (the `spmv` (pull) primitive), whose
-"How" cell opens "`segmentedReduce` specialised". That row is NOT edited; this record supersedes
+"How" cell opens "`segmentedReduce` specialized". That row is NOT edited; this record supersedes
 its first two words. The rest of the row -- the pull formula, the pre-scaled `xNorm`, the `perm`
 slot -- stands.
 

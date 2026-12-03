@@ -199,7 +199,7 @@ These apply to every consumer of graphty-element's styling, acceleration and API
       Scope the layer with a selector that matches only the elements carrying a result
       (``algorithmResults.graphty.dijkstra.isInPath == `true` ``), so a non-result element is never
       visited at all
-- Dimming, fading, greying or hiding what an algorithm did NOT select is a READER's choice, not
+- Dimming, fading, graying or hiding what an algorithm did NOT select is a READER's choice, not
   the algorithm's. It belongs to the caller -- a story, the app, a user-added layer -- and MUST
   NOT ship in `suggestedStyles`
 - Why: layers stack bottom to top, and `applySuggestedStyles(["a", "b"])` appends a's layers and

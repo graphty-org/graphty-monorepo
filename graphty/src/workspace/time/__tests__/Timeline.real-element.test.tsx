@@ -149,8 +149,14 @@ async function designateSent(session: GraphSession): Promise<HTMLElement> {
  * @param option - the option.
  */
 async function pickIn(menu: string, option: string | RegExp): Promise<void> {
-    await userEvent.click(await (await timeCard()).findByRole("combobox", { name: menu }));
+    const card = await timeCard();
+    await userEvent.click(await card.findByRole("combobox", { name: menu }));
+    const picked = (await screen.findByRole("option", { name: option })).textContent;
     await userEvent.click(page.getByRole("option", { name: option, exact: true }));
+    // The card redraws after the frame that shows the pick (`afterFrame`): wait for the menu to show it.
+    await waitFor(() => {
+        assert.equal(card.getByRole<HTMLInputElement>("combobox", { name: menu }).value, picked);
+    });
 }
 
 /**
@@ -668,6 +674,9 @@ describe("the Overview and the import of time", () => {
         await userEvent.click(page.getByRole("option", { name: "ended", exact: true }));
         await waitFor(() => {
             assert.deepEqual(live.time.field?.edges, { start: "began", unit: "ordinal", end: "ended" });
+            // The entry redraws after the frame that shows the end (`afterFrame`): None is picked once
+            // the box shows ended, or it would pick what the box already shows.
+            assert.equal(dataPlace().getByRole<HTMLInputElement>("combobox", { name: "Edge time end" }).value, "ended");
         });
         await userEvent.click(await dataPlace().findByRole("combobox", { name: "Edge time end" }));
         await userEvent.click(page.getByRole("option", { name: "None", exact: true }));
@@ -710,12 +719,18 @@ describe("the Overview and the import of time", () => {
         await session.data.import({ type: "csv", config: { data }, name: "Numbers" });
         await pickField("t");
         await openDock();
+        // The card and Fields redraw after the frame that shows each change (`afterFrame`): each
+        // pick waits for its own button to show as checked, so the next pick is not made on the
+        // card as it was (a click on a button still showing checked writes nothing).
         const radio = async (group: string, label: string): Promise<void> => {
+            const card = await timeCard();
             await userEvent.click(
-                page
-                    .elementLocator((await timeCard()).getByRole("radiogroup", { name: group }))
-                    .getByText(label, { exact: true }),
+                page.elementLocator(card.getByRole("radiogroup", { name: group })).getByText(label, { exact: true }),
             );
+            await waitFor(() => {
+                const buttons = within(card.getByRole("radiogroup", { name: group }));
+                assert.isTrue(buttons.getByRole<HTMLInputElement>("radio", { name: label }).checked);
+            });
         };
 
         // The unit is set in one place, the time entry in Data > Fields.
@@ -725,6 +740,10 @@ describe("the Overview and the import of time", () => {
                     .elementLocator(await dataPlace().findByRole("radiogroup", { name: "Edge time unit" }))
                     .getByText(label, { exact: true }),
             );
+            await waitFor(() => {
+                const buttons = within(dataPlace().getByRole("radiogroup", { name: "Edge time unit" }));
+                assert.isTrue(buttons.getByRole<HTMLInputElement>("radio", { name: label }).checked);
+            });
         };
         await unit("Epoch s");
         await waitFor(() => {
@@ -986,6 +1005,12 @@ describe("the Overview and the import of time", () => {
             live.push(step);
         });
 
+        // The dock redraws the window after the frame that shows it (`afterFrame`): drag the brush
+        // once it stands where the window is, not where it was.
+        await waitFor(() => {
+            const body = within(dock).getByTestId("histogram-brush-body");
+            assert.closeTo(Number(body.getAttribute("aria-valuenow")), from, 1);
+        });
         // The row under the bars, between the two handles: the middle of the brush.
         const row = within(dock).getByTestId("histogram-brush");
         await dragAcross(row, -row.getBoundingClientRect().width / 5);

@@ -16,6 +16,9 @@
  *   node tools/interaction-latency.mjs record <latency.jsonl> --tier <quick|full> [--history <file>]
  *       append a runner results file to the history as one run, keyed by commit; refused when the builds the run
  *       timed are older than HEAD's sources
+ *   node tools/interaction-latency.mjs post [--tier <t>]
+ *       send the newest recorded run of the repository's history to the health dashboard again (record sends it):
+ *       one benchmark per input, `<tier> | <input>`, its slowest measured cell's 95th percentile (latencyRows)
  *   node tools/interaction-latency.mjs compare [--tier <t>] [--history <file>]
  *       each cell of the newest run against the run before it and the oldest of the ten before it (same tier and
  *       machine): exit 1 when a cell failed the comparison and the owner has not accepted it
@@ -52,6 +55,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { acceptedRows, approvedEntries, fetchIssueComment, runAsMain } from "./load-time.mjs";
+import { flushHealth, postBenchmarks } from "./results/client.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const HISTORY_FILE = join(REPO, "benchmarks/results/interaction-latency-history.jsonl");
@@ -440,6 +444,47 @@ function record(results, tier, history, smoke) {
     );
     for (const w of walls) console.log(`  page ${w.tierPage ?? ""}: ${(w.wallMs / 60000).toFixed(1)} minutes`);
     for (const f of failed) console.log(`page failed: ${f.tierPage ?? ""} ${whereOf(f)}: ${f.failure}`);
+    return history === HISTORY_FILE && !isSmoke ? postRun(history, tier) : undefined;
+}
+
+/**
+ * One run's history lines as the health dashboard's benchmark rows (tools/results/post-benchmarks.mjs's shape): one
+ * per input, its slowest measured cell's 95th percentile, named `<tier> | <input>` so each tier is a series of its own,
+ * with the measuring method (METHOD) as its input, so the dashboard never compares two methods' numbers.
+ * @param lines - one run's history lines
+ * @returns `{ name, value }` rows in milliseconds; an input with no measured cell has none
+ */
+export function latencyRows(lines) {
+    const worst = new Map();
+    for (const l of lines.filter((l) => measured(l))) {
+        const name = `${l.tier} | ${l.cell.slice(l.cell.lastIndexOf(" | ") + 3)}`;
+        worst.set(name, Math.max(worst.get(name) ?? 0, l.p95Ms));
+    }
+    // the measuring method as the input: a run measured another way starts a new series, never a regression
+    const input = `method ${lines[0]?.method ?? 1}`;
+    return [...worst].map(([name, value]) => ({ name, value, input }));
+}
+
+/**
+ * Sends the newest run of a tier in the repository's history to the health dashboard (POST /v1/local/benchmarks with
+ * the local token, fire and forget; postBenchmarks()). Only a whole tier's run: a run of some pages ("full:E3") is a
+ * series of its own that would leave the other inputs' newest results older than it.
+ * @param history - the history file
+ * @param tier - quick or full; the newest run of any tier when absent
+ */
+async function postRun(history, tier) {
+    const { now } = lastTwo(readHistory(history), tier);
+    if (!now.length || now[0].smoke || !["quick", "full"].includes(now[0].tier)) {
+        console.log("health dashboard: no whole quick or full run to send");
+        return;
+    }
+    const rows = latencyRows(now);
+    const extra = { machine: now[0].machine, sha: now[0].commit, run: Date.parse(now[0].run) };
+    const sent = postBenchmarks(process.env, "interaction-latency", rows, extra);
+    await flushHealth();
+    console.log(
+        `health dashboard: ${rows.length} inputs${sent ? " sent" : ", not sent (no HEALTH_API_URL or HEALTH_LOCAL_TOKEN)"}`,
+    );
 }
 
 async function loadAccepted(now, older) {
@@ -678,7 +723,7 @@ async function run(tier, o, history) {
     if (r.status !== 0) throw new Error(`the runner exited ${r.status ?? r.signal}`);
     // Some pages of a tier are a series of their own: compared with the last run of the same pages only.
     const series = o.page ? `${tier}:${o.page}` : tier;
-    record(results, series, history, o.smoke);
+    await record(results, series, history, o.smoke);
     report(history, series);
     return compare(history, series);
 }
@@ -701,11 +746,12 @@ async function main(argv) {
     const history = resolve(o.history ?? HISTORY_FILE);
     if (cmd === "record") {
         if (!positionals[0] || !o.tier) throw new Error("record <latency.jsonl> --tier <quick|full>");
-        record(resolve(positionals[0]), o.tier, history, o.smoke);
+        await record(resolve(positionals[0]), o.tier, history, o.smoke);
         return 0;
     }
     const simple = {
         compare: () => compare(history, o.tier),
+        post: async () => (await postRun(HISTORY_FILE, o.tier)) ?? 0,
         report: () => report(history, o.tier) ?? 0,
         run: () => run(positionals[0], o, history),
         build,
@@ -725,7 +771,7 @@ async function main(argv) {
         return failing.length ? 1 : 0;
     }
     throw new Error(
-        "usage: build | run | record | compare | report | guard (see the top of tools/interaction-latency.mjs)",
+        "usage: build | run | record | post | compare | report | guard (see the top of tools/interaction-latency.mjs)",
     );
 }
 

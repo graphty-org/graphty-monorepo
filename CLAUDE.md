@@ -64,7 +64,7 @@ can DISCOVER these defects. A workaround throws that information away.
 These all count as working around the element, and all of them are forbidden:
 
 - reimplementing something the element does, or should do (computing over nodes and edges,
-  format sniffing, neighbour lookups, component counts, cost estimates)
+  format sniffing, neighbor lookups, component counts, cost estimates)
 - wrapping the element's API to paper over an awkward shape, instead of fixing the shape
 - copying the element's constants, enums, palettes, option schemas or types into the app because
   importing them is impossible or drags in too much
@@ -394,7 +394,8 @@ session, `/loop` included (tools/README.md, "Where a change takes effect").
   its pull request and stops. A prompt that starts an agent carries this rule.
 - Tell the owner when work is done locally, never only after CI or the merge (owner, 2026-11-14): once it is
   committed and its local checks pass, say what changed. A mock, story or new behavior he can see gets a running
-  local URL and an `ACTION NEEDED` line to review it.
+  local URL and an `ACTION NEEDED` line to review it. A graphty app page he opens is `npm run review` (built,
+  compressed), never the Vite dev server: that took 17-39 s to load or reload remotely (a Stop hook refuses the link).
 - Every session shares graphty-agent's 5,000 GitHub requests an hour: ask about many pull requests in one GraphQL
   query, read pull request status from the broker's `tmp/pr-status/status.json`, poll every 5 minutes or slower,
   and on a 403 rate limit stop and wait. A prompt that starts an agent which talks to GitHub carries these rules.

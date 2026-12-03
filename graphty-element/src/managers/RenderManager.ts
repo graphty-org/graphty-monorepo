@@ -17,6 +17,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Logger } from "@babylonjs/core/Misc/logger.js";
 import { Tools } from "@babylonjs/core/Misc/tools.js";
+import { FxaaPostProcess } from "@babylonjs/core/PostProcesses/fxaaPostProcess.js";
 import { PassPostProcess } from "@babylonjs/core/PostProcesses/passPostProcess.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { WebXRState } from "@babylonjs/core/XR/webXRTypes.js";
@@ -114,6 +115,12 @@ interface RenderManagerConfig {
      * which is what holds the frame. Left out, never.
      */
     antialiasAtRest?: () => boolean;
+    /**
+     * Whether every frame is smoothed after it is drawn, by an FXAA pass on the camera
+     * (`antialias: "shader"`): the canvas has no multisampling and the line shader smooths only
+     * plain straight lines, so this smooths the rest, nodes above all. Left out, never.
+     */
+    smoothsAfterDrawing?: boolean;
     /**
      * Whether the WebGL engine built when no `engine` is passed keeps each drawn frame's buffer
      * (WebGL's `preserveDrawingBuffer`). Left out, true.
@@ -928,6 +935,9 @@ export class RenderManager implements Manager {
      * has no multisampling, then copied to the canvas. Attached to {@link fastCamera} while frames move.
      */
     private fastPass: PassPostProcess | null = null;
+    /** Under `"shader"`, the FXAA pass every frame goes through, and the camera it is attached to. */
+    private smoothPass: FxaaPostProcess | null = null;
+    private smoothCamera: Camera | null = null;
     /**
      * The pointers held down on the canvas. While any is, the reader is dragging, and a tick with
      * nothing to draw between two moves is not the scene at rest: `"at-rest"` waits for the release.
@@ -1233,6 +1243,9 @@ export class RenderManager implements Manager {
         this.fastPass?.dispose(this.fastCamera ?? undefined);
         this.fastPass = null;
         this.fastCamera = null;
+        this.smoothPass?.dispose(this.smoothCamera ?? undefined);
+        this.smoothPass = null;
+        this.smoothCamera = null;
 
         // Remove resize listener
         window.removeEventListener("resize", this.resizeHandler);
@@ -1502,6 +1515,10 @@ export class RenderManager implements Manager {
         const atRest = this.antialiasAtRest();
         const smooth = atRest && (still || this.smoothHolds > 0);
         this.drawFast(atRest && !smooth);
+        if (this.config.smoothsAfterDrawing === true) {
+            this.smoothAfterDrawing();
+        }
+
         this.scene.render();
         this.ticks.drawn++;
         this.smoothShown = smooth;
@@ -1549,6 +1566,36 @@ export class RenderManager implements Manager {
         this.fastPass ??= new PassPostProcess("antialias-at-rest", 1, null, Texture.NEAREST_SAMPLINGMODE, this.engine);
         camera.attachPostProcess(this.fastPass, 0);
         this.fastCamera = camera;
+    }
+
+    /**
+     * Under `"shader"`, keep the FXAA pass on the active camera, which a view change replaces. A
+     * camera that draws into a target of its own or through rig cameras (a headset's) is left alone.
+     */
+    private smoothAfterDrawing(): void {
+        const camera = this.scene.activeCamera;
+        if (camera === this.smoothCamera) {
+            return;
+        }
+
+        if (this.smoothPass !== null) {
+            this.smoothCamera?.detachPostProcess(this.smoothPass);
+        }
+
+        this.smoothCamera = null;
+        if (camera?.outputRenderTarget !== null || camera.rigCameras.length > 0) {
+            return;
+        }
+
+        this.smoothPass ??= new FxaaPostProcess(
+            "antialias-shader",
+            1,
+            null,
+            Texture.BILINEAR_SAMPLINGMODE,
+            this.engine,
+        );
+        camera.attachPostProcess(this.smoothPass);
+        this.smoothCamera = camera;
     }
 
     /**
@@ -1703,6 +1750,27 @@ export class RenderManager implements Manager {
             this.frameFences.shift();
             oldest = this.frameFences.at(0);
         }
+    }
+
+    /**
+     * Whether, under `"at-rest"`, the loop still owes the multisampled frame a still scene rests on:
+     * the frame that first drew the finished picture was drawn fast, and the multisampled one comes
+     * on a later tick, once the loop may rest (issue #10687). Owed only while the loop can rest on
+     * it: not while the picture is not final to the loop (a camera turning by itself in view, a
+     * headset session), a pointer is held or an animation keeps the loop drawing every frame.
+     * @returns True until the canvas shows the multisampled frame.
+     * @internal
+     */
+    smoothFrameOwed(): boolean {
+        return (
+            this.antialiasAtRest() &&
+            !this.smoothShown &&
+            this.pictureIsFinal?.() === true &&
+            !this.contextLost &&
+            this.pointersHeld.size === 0 &&
+            everyFrameAnimationsOn(this.scene) === 0 &&
+            this.scene.animatables.length === 0
+        );
     }
 
     /**

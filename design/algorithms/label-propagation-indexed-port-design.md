@@ -379,7 +379,7 @@ export interface LabelPropagationOptions {
     readonly maxIterations?: number | undefined;
     /** Seed of the visit order and of the tie draws; default 42. */
     readonly randomSeed?: number | undefined;
-    /** Sum arc weights (true, the default) or count each distinct neighbour once (false). */
+    /** Sum arc weights (true, the default) or count each distinct neighbor once (false). */
     readonly weighted?: boolean | undefined;
 }
 

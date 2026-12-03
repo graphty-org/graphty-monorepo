@@ -362,11 +362,16 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { root: "SessionVisibilityApi", members: ["workingGraphChanged"], reason: "internal-handle", kind: BY_DESIGN },
     {
         root: "Graphty",
-        members: ["antialias", "preserveDrawingBuffer", "limits"],
+        members: ["antialias", "batchedAboveNodes", "atRestAboveEdges", "preserveDrawingBuffer", "limits"],
         reason: "machine-preference",
         kind: BY_DESIGN,
     },
-    { root: "Graph", members: ["setLimits"], reason: "machine-preference", kind: BY_DESIGN },
+    {
+        root: "Graph",
+        members: ["setLimits", "setBatchedAboveNodes", "setAtRestAboveEdges"],
+        reason: "machine-preference",
+        kind: BY_DESIGN,
+    },
     { root: "Graphty", members: ["shaderSettings"], reason: "reader-trust", kind: BY_DESIGN },
     { root: "Graphty", members: ["downloadGraph"], reason: "needs-host", kind: BY_DESIGN },
     { root: "Graphty", members: ["loadFromSource"], reason: "network", kind: BY_DESIGN },
@@ -431,6 +436,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
                 "typeOf",
                 "stage",
                 "declareType",
+                "typeByValue",
                 "removeEdit",
                 "settleEdit",
                 "resolveStep",
@@ -738,6 +744,14 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
         },
         { root, members: ["toFile"], reason: "whole-document", kind: BY_DESIGN },
         { root, members: ["setHighlightColor"], reason: "app-default", kind: BY_DESIGN },
+        // A saved palette paints nothing until a binding names it; the assistant reads saved ones
+        // through catalog.palettes() and names them with style.update like any palette.
+        {
+            root,
+            members: ["savedPalettes", "savePalette", "removeSavedPalette"],
+            reason: "panel-state",
+            kind: BY_DESIGN,
+        },
     ]),
     { root: "SessionStylesApi", members: ["modelUrlFromCode"], reason: "reader-trust", kind: BY_DESIGN },
 

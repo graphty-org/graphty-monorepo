@@ -23,8 +23,8 @@ const GREEN = (r: number, g: number, b: number): boolean => g > 100 && r < 70 &&
 /** Tinted green at all: a see-through green over the light canvas. */
 const GREENISH = (r: number, g: number, b: number): boolean => g > r + 12 && g > b + 12;
 const BLUE = (r: number, g: number, b: number): boolean => b > 100 && r < 70 && g < 70;
-/** The default Selected layer's halo, #0077BB (selectionStyle's default). */
-const MARK = (r: number, g: number, b: number): boolean => r < 50 && g > 90 && g < 150 && b > 160;
+/** The default Selected layer's halo, #A67C00 (selectionStyle's default gold). */
+const MARK = (r: number, g: number, b: number): boolean => r > 120 && g > 80 && g < r && b < 60;
 const MAGENTA = (r: number, g: number, b: number): boolean => r > 170 && b > 170 && g < 110;
 
 /**
@@ -789,6 +789,34 @@ describe("marks on model nodes", () => {
         const glowing = countIn(await readFrame(element), MAGENTA);
         assert.isAbove(glowing.left, 50, "node a glows");
         assert.strictEqual(glowing.right, 0, "node b, the same model, does not");
+    });
+
+    it("draws two overlapping marks the same whichever mark was made first (#10733)", async () => {
+        const element = await mount(600, 300);
+        await drawModel(element, "glb", [
+            { id: "a", x: -0.35 },
+            { id: "b", x: 0.35 },
+        ]);
+        element.graph.zoomToFit();
+        const glow = (id: string, color: string): Parameters<typeof element.session.styles.add>[0] => ({
+            name: `glow ${id}`,
+            target: "node",
+            selector: { match: "ids", nodes: [id] },
+            set: { "node.glow": color, "node.glowStrength": 2 },
+        });
+        const a = await element.session.styles.add(glow("a", "#ff00ff"));
+        const alone = count(await readFrame(element), MAGENTA);
+        await element.session.styles.add(glow("b", "#00ff00"));
+        const both = await readFrame(element);
+        assert.notStrictEqual(count(both, MAGENTA), alone, "a's and b's bands overlap: one covers the other");
+
+        // a's mark made again, after b's: the state drawn is the same, and so is the overlap
+        await element.session.styles.remove(a.id);
+        assert.strictEqual(count(await readFrame(element), MAGENTA), 0, "a is unmarked");
+        await element.session.styles.add(glow("a", "#ff00ff"));
+        const again = await readFrame(element);
+        assert.strictEqual(count(again, MAGENTA), count(both, MAGENTA), "a's band");
+        assert.strictEqual(count(again, GREEN), count(both, GREEN), "b's band");
     });
 
     it("keeps one model node's glow while another node of the same model is selected and deselected (#10683)", async () => {

@@ -49,7 +49,14 @@ export function moveInstance(instance: InstancedMesh, to: Mesh): void {
         const { minimum, maximum } = to.getBoundingInfo();
         // In the world where the instance stands: without the matrix Babylon boxes it at the origin, and nothing puts
         // it back, because the instance's world matrix is already up to date (issue #10066).
-        instance.buildBoundingInfo(minimum, maximum, instance.worldMatrixFromCache);
+        // The instance's own box is measured again in place: building a new one allocated a box and a
+        // sphere per instance, 40 ms of a 2D/3D switch at 50,000 nodes (issue #10226).
+        const own = instance.hasBoundingInfo ? instance.getBoundingInfo() : null;
+        if (own === null || own.isLocked) {
+            instance.buildBoundingInfo(minimum, maximum, instance.worldMatrixFromCache);
+        } else {
+            own.reConstruct(minimum, maximum, instance.worldMatrixFromCache);
+        }
     }
 
     instance._syncSubMeshes();

@@ -58,7 +58,7 @@ builder.addEdge("bob", "dave");
 builder.addEdge("carol", "dave");
 const graph = builder.freeze();
 
-// The sum of 1 / log(degree) over the common neighbours
+// The sum of 1 / log(degree) over the common neighbors
 const score = adamicAdarScore(graph, graph.ids.requireIndex("alice"), graph.ids.requireIndex("dave"));
 console.log(score.toFixed(3)); // 1.820
 ```

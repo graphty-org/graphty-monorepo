@@ -47,12 +47,13 @@ function pixelsOf(canvas: ICanvas): Uint8ClampedArray {
 
 describe("a label shown smaller than its drawing", () => {
     it("lets go of the drawing's pixels, and paints the same ones again when asked", async () => {
-        // The drawing's pixels at each label texture's first upload, before it could be let go.
+        // The drawing's pixels at each label texture's first upload. A label made before the camera framed the graph
+        // has let go of them already and paints them for the upload, so they are asked for first.
         const first = new Map<LabelTexture, Uint8ClampedArray>();
         LabelTexture.prototype.update = function (this: LabelTexture, ...args: Parameters<LabelTexture["update"]>) {
-            const drawing = drawingOf(this);
-            if (!first.has(this) && drawing.width > 0) {
-                first.set(this, pixelsOf(drawing));
+            if (!first.has(this)) {
+                this.getContext();
+                first.set(this, pixelsOf(drawingOf(this)));
             }
             update.apply(this, args);
         };

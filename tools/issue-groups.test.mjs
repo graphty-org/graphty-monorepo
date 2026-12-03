@@ -24,7 +24,9 @@ import {
     createGroup,
     drift,
     emptyLedger,
+    foldsOnly,
     fetchAgentPrs,
+    prsNote,
     fetchFacts,
     freeze,
     groupClass,
@@ -47,12 +49,14 @@ import {
     release,
     route,
     runningJobs,
+    setupNetworkRed,
     size,
     start,
     summary,
     unparsedWaitLines,
     waitPrRef,
     validate,
+    workspaceSink,
 } from "./issue-groups.mjs";
 
 const NOW = Date.parse("2026-11-16T20:00:00Z");
@@ -81,8 +85,10 @@ const factsOf = (spec = {}) => {
 };
 
 const fresh = () => emptyLedger();
-const make = (ledger, lead, members = [], facts = factsOf()) =>
-    createGroup(ledger, { lead, members, why: "T3 same block", files: ["a.ts"], now: NOW, facts });
+const make = (ledger, lead, members = [], facts = factsOf(), files = ["a.ts"]) =>
+    createGroup(ledger, { lead, members, why: "T3 same block", files, now: NOW, facts });
+// A tests-class group, for tests of three or more members that are not about the source cap.
+const THREE = ["a.test.ts"];
 
 describe("create and the caps", () => {
     it("makes a proposed group led by the first issue", () => {
@@ -122,6 +128,7 @@ describe("create and the caps", () => {
                 { n: 3, test: "T1-fold" },
             ],
             heavy,
+            THREE,
         );
         assert.deepEqual(size(g), { issues: 3, points: 4 });
         g.members.push({ n: 9, test: "X7-tracker", points: 0 });
@@ -207,7 +214,7 @@ describe("risk classes, any member and each member's reason", () => {
     it("lets an issue hold against any member, and records which", () => {
         const l = fresh();
         const f = factsOf();
-        make(l, 1, [{ n: 2, test: "T3", why: "#2 also edits parse()" }], f);
+        make(l, 1, [{ n: 2, test: "T3", why: "#2 also edits parse()" }], f, THREE);
         assert.throws(() => addMember(l, "g1", { n: 3, test: "T3", with: 9, now: NOW, facts: f }), /not a member/);
         assert.match(
             route(l, { n: 3, to: "g1", test: "T4", with: 2, now: NOW, facts: f }),
@@ -234,7 +241,7 @@ describe("risk classes, any member and each member's reason", () => {
                 {
                     issues: [1, 2, 3, 4, 5],
                     why: "fidelity",
-                    files: ["a.ts"],
+                    files: THREE,
                     members: [
                         { n: 2, test: "T3", why: "#2 changes the same reader" },
                         { n: 3, test: "T3", why: "fidelity" },
@@ -257,7 +264,7 @@ describe("the lifecycle", () => {
     it("proposed -> started -> ready -> frozen -> closed, and refuses members once started or frozen", () => {
         const l = fresh();
         const f = factsOf();
-        make(l, 1);
+        make(l, 1, [], f, THREE);
         addMember(l, "g1", { n: 2, test: "T3", now: NOW, facts: f });
         start(l, "g1", "fix/1-x", NOW);
         assert.throws(
@@ -350,10 +357,10 @@ describe("route", () => {
 
     it("adds to a proposed group, joins a ready one, and starts its own when the target is full", () => {
         const l = fresh();
-        // #1 (high), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
-        const fillers = Array.from({ length: MAX_POINTS - 4 }, (_, k) => k + 10);
+        // #1 (medium), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
+        const fillers = Array.from({ length: MAX_POINTS - 3 }, (_, k) => k + 10);
         const f = factsOf({
-            1: ["effort:high"],
+            1: ["effort:medium"],
             2: ["effort:low"],
             3: ["effort:low"],
             ...Object.fromEntries(fillers.map((n) => [n, ["effort:low"]])),
@@ -407,6 +414,28 @@ describe("route", () => {
         const live = l.waits.filter((w) => !w.ended && !w.expired);
         assert.equal(live.length, 1);
         assert.equal(l.groups.find((g) => g.id === "g2").after, "g1");
+    });
+
+    it("keeps a wait on an open pull request live for an issue in its own proposed group (#11231)", () => {
+        const l = fresh();
+        const f = factsOf();
+        l.scannedAt = new Date(NOW).toISOString();
+        make(l, 1);
+        make(l, 2);
+        start(l, "g1", "fix/1", NOW, [1]);
+        addWait(l, { n: 2, on: "fix/1", why: "same file", now: NOW });
+        addWait(l, { n: 2, on: "#901", why: "same file", now: NOW });
+        freeze(l, "g1", 901, NOW, f);
+        assert.equal(l.waits.filter((w) => !w.ended && !w.expired).length, 2, "both waits stay live");
+        assert.equal(l.groups.find((g) => g.id === "g2").state, "proposed");
+        const jobs = ledgerJobs(l, q([2, "high"]), NOW);
+        assert.deepEqual(jobs.jobs, [], "no job while #901 is open");
+        close(l, "g1", true, NOW);
+        assert.deepEqual(
+            ledgerJobs(l, q([2, "high"]), NOW).jobs.map((j) => j.issues),
+            [[2]],
+            "offered once it merges",
+        );
     });
 
     it("refuses a full follow-up group and an owner-only issue", () => {
@@ -762,10 +791,10 @@ describe("markers and drift", () => {
 
     it("folds the groups of finished branches combined into one new branch, keeping their history", () => {
         const l = fresh();
-        make(l, 1);
+        make(l, 1, [], factsOf(), THREE);
         start(l, "g1", "fix/1-a", NOW);
         ready(l, "g1", "s1", NOW);
-        make(l, 2, [{ n: 3, test: "T3", why: "same block" }]);
+        make(l, 2, [{ n: 3, test: "T3", why: "same block" }], factsOf(), THREE);
         start(l, "g2", "fix/2-b", NOW);
         ready(l, "g2", "s2", NOW);
         addWait(l, { n: 9, on: "fix/2-b", why: "staged on it", now: NOW });
@@ -918,10 +947,16 @@ describe("markers and drift", () => {
 
     it("start takes only the job's issues; the rest stay proposed under the group's id", () => {
         const l = fresh();
-        make(l, 1, [
-            { n: 2, test: "T3" },
-            { n: 3, test: "T3" },
-        ]);
+        make(
+            l,
+            1,
+            [
+                { n: 2, test: "T3" },
+                { n: 3, test: "T3" },
+            ],
+            factsOf(),
+            THREE,
+        );
         const first = start(l, "g1", "fix/1-a", NOW, [1]);
         assert.deepEqual([first.id, first.state, first.members.map((m) => m.n)], ["g1-2", "started", [1]]);
         const rest = l.groups.find((g) => g.id === "g1");
@@ -938,10 +973,16 @@ describe("markers and drift", () => {
 
     it("a taken marker on one member of a proposed group starts that member alone", () => {
         const l = fresh();
-        make(l, 1, [
-            { n: 2, test: "T3" },
-            { n: 3, test: "T3" },
-        ]);
+        make(
+            l,
+            1,
+            [
+                { n: 2, test: "T3" },
+                { n: 3, test: "T3" },
+            ],
+            factsOf(),
+            THREE,
+        );
         const issues = new Map([
             [1, issueFacts("OPEN", [], [])],
             [
@@ -968,10 +1009,16 @@ describe("markers and drift", () => {
         make(l, 1);
         start(l, "g1", "fix/1-a", NOW);
         ready(l, "g1", "s1", NOW);
-        make(l, 5, [
-            { n: 6, test: "T3" },
-            { n: 7, test: "T3" },
-        ]);
+        make(
+            l,
+            5,
+            [
+                { n: 6, test: "T3" },
+                { n: 7, test: "T3" },
+            ],
+            factsOf(),
+            THREE,
+        );
         const join = comment(
             9,
             "pipeline-round: taken by session s, branch fix/1-a, worktree w, group #1 #6 -- joins ready fix/1-a",
@@ -1087,10 +1134,16 @@ describe("jobs", () => {
 
     it("keeps only the lead and its T1 folds together until every member is reviewed", () => {
         const l = fresh();
-        make(l, 1, [
-            { n: 2, test: "T1-fold" },
-            { n: 3, test: "T3" },
-        ]);
+        make(
+            l,
+            1,
+            [
+                { n: 2, test: "T1-fold" },
+                { n: 3, test: "T3" },
+            ],
+            factsOf(),
+            THREE,
+        );
         const result = ledgerJobs(l, q([1, "high"], [2, "high"], [3, "high"]), NOW, { everyMemberReviewed: false });
         assert.deepEqual(
             result.jobs.map((j) => j.issues),
@@ -1370,7 +1423,7 @@ describe("metrics", () => {
             mergedAt: mergedHours === null ? null : new Date(NOW - 10 * HOUR + mergedHours * HOUR).toISOString(),
             lastCommitAt: new Date(NOW - (lateCommit ? 5 : 11) * HOUR).toISOString(),
         });
-        const m = metrics(l, [pr(10, 1, 2), pr(11, 2, 6, true), pr(12, 1, 1), pr(13, 0, null)], NOW, 0);
+        const m = metrics(l, [pr(10, 1, 2), pr(11, 2, 6, true), pr(12, 1, 1), pr(13, 0, null)], NOW, 0, {});
         assert.equal(m.grouped.n, 2);
         assert.equal(m.grouped.commitAfterOpenShare, 0.5);
         assert.equal(m.single.closedUnmergedRate, 0.5);
@@ -1378,7 +1431,7 @@ describe("metrics", () => {
         assert.equal(m.multiFixShare, 0.333);
         assert.deepEqual(m.breaches, []);
         const many = Array.from({ length: 20 }, (_, k) => pr(100 + k, 2, 8));
-        assert.ok(metrics(l, many, NOW, 0).breaches.includes("75th percentile hours to merge, grouped, source"));
+        assert.ok(metrics(l, many, NOW, 0, {}).breaches.includes("75th percentile hours to merge, grouped, source"));
         // grouped before the rubric went live: neither grouped nor single
         const early = metrics(l, many, NOW);
         assert.deepEqual([early.grouped.n, early.single.n, early.breaches], [0, 0, []]);
@@ -1392,8 +1445,89 @@ describe("metrics", () => {
             facts: factsOf(),
         });
         freeze(l, d.id, 200, NOW);
-        const byClass = metrics(l, [pr(200, 2, 1), pr(201, 2, 1)], NOW, 0).byClass;
+        const byClass = metrics(l, [pr(200, 2, 1), pr(201, 2, 1)], NOW, 0, {}).byClass;
         assert.deepEqual([byClass.docs.n, byClass.tests.n, byClass.source.n], [1, 0, 1]);
+    });
+
+    it("judges a class only on pull requests opened since its cap last changed", () => {
+        const pr = (number, openedHoursAgo) => ({
+            number,
+            closes: 2,
+            createdAt: new Date(NOW - openedHoursAgo * HOUR).toISOString(),
+            mergedAt: new Date(NOW - openedHoursAgo * HOUR + 8 * HOUR).toISOString(),
+            lastCommitAt: null,
+        });
+        const old = Array.from({ length: 20 }, (_, k) => pr(100 + k, 48));
+        const capSince = { source: new Date(NOW - 24 * HOUR).toISOString() };
+        const m = metrics(fresh(), [...old, pr(200, 12)], NOW, 0, capSince);
+        assert.deepEqual([m.grouped.n, m.byClass.source.n, m.breaches], [21, 1, []]);
+        assert.ok(
+            metrics(fresh(), old, NOW, 0, {}).breaches.includes("75th percentile hours to merge, grouped, source"),
+        );
+    });
+
+    it("counts only the waits grouping makes against the waits guardrail", () => {
+        const l = fresh();
+        const since = new Date(NOW - 30 * HOUR).toISOString();
+        const waitOf = (issue, test) => ({ issue, on: "g9", test, since, why: "x", ended: null, expired: null });
+        l.waits.push(waitOf(1, "X6"), waitOf(2, "X6"), waitOf(3, "X9 abc"));
+        let m = metrics(l, [], NOW, 0, {});
+        assert.deepEqual([m.ledger.waitsOver24h, m.ledger.dependencyWaitsOver24h, m.breaches], [0, 2, []]);
+        l.waits.push(waitOf(4, "T3"));
+        m = metrics(l, [], NOW, 0, {});
+        assert.deepEqual([m.ledger.waitsOver24h, m.breaches], [1, ["grouping waits over 24 hours"]]);
+    });
+});
+
+describe("folds only", () => {
+    it("splits a class's jobs into a lead and its T1 folds until the breach issue closes", () => {
+        const l = fresh();
+        const members = [
+            { n: 2, test: "T1-fold" },
+            { n: 3, test: "T3" },
+        ];
+        make(l, 1, members, factsOf(), THREE);
+        const queue = q([1, "high"], [2, "high"], [3, "high"]);
+        assert.match(foldsOnly(l, "tests", 50), /tests groups only by T1 folds until #50 closes/);
+        const r = ledgerJobs(l, queue, NOW);
+        assert.deepEqual(
+            r.jobs.map((j) => j.issues),
+            [[1, 2], [3]],
+        );
+        assert.match(r.jobs[0].why, /tests groups only by T1 folds until #50 closes/);
+        assert.match(summary(l), /; tests T1 folds only \(#50\)$/);
+        // another class's folds-only period leaves this group whole
+        foldsOnly(l, "tests", null);
+        foldsOnly(l, "source", 50);
+        assert.deepEqual(
+            ledgerJobs(l, queue, NOW).jobs.map((j) => j.issues),
+            [[1, 2, 3]],
+        );
+        assert.throws(() => foldsOnly(l, "code", 1), /class must be one of/);
+        // check --fix ends it once the issue closes
+        const issues = new Map([1, 2, 3, 50].map((n) => [n, { state: "OPEN", labels: [], comments: [] }]));
+        assert.deepEqual(drift(l, { issues, prs: new Map() }, NOW), []);
+        issues.set(50, { state: "CLOSED", labels: [], comments: [] });
+        const found = drift(l, { issues, prs: new Map() }, NOW);
+        assert.deepEqual(
+            found.map((d) => d.kind),
+            ["folds-only-closed"],
+        );
+        assert.equal(applyFix(l, found[0], NOW), "source groups normally again");
+        assert.deepEqual(l.foldsOnly, {});
+    });
+
+    it("is set and ended from the command line", () => {
+        const ledgerPath = join(tempDir(), "groups.json");
+        const deps = { ledgerPath, now: NOW };
+        assert.equal(main(["folds-only", "source"], deps).code, 2);
+        assert.equal(
+            main(["folds-only", "source", "--issue", "10795"], deps).out,
+            "source groups only by T1 folds until #10795 closes",
+        );
+        assert.deepEqual(readLedger(ledgerPath).foldsOnly, { source: 10795 });
+        assert.equal(main(["folds-only", "source", "--end"], deps).out, "source groups normally again");
+        assert.deepEqual(readLedger(ledgerPath).foldsOnly, {});
     });
 });
 
@@ -1455,7 +1589,7 @@ describe("the command line", () => {
         const { run } = issueRunner({ 3: ["hold"] });
         const deps = { ledgerPath, run, now: NOW };
         assert.equal(
-            main(["create", "1", "2:T3", "--why", "T3 same block", "--files", "a.ts"], deps).out,
+            main(["create", "1", "2:T3", "--why", "T3 same block", "--files", "a.test.ts"], deps).out,
             "created g1: #1 #2",
         );
         assert.equal(main(["route", "4", "--to", "g1", "--test", "T5"], deps).out, "#4 added to g1 (T5)");
@@ -1813,6 +1947,37 @@ describe("pipeline jobs", () => {
         assert.equal(JSON.parse(v.out).startable, 37);
     });
 
+    it("offers no fix-red or open job from pull requests stored over 30 minutes ago, and says how stale (#11223)", () => {
+        const l = withPrs([pr(9001)]);
+        l.openPrs.at = new Date(NOW - 2 * HOUR).toISOString();
+        const r = ledgerJobs(l, q([1, "high"]), NOW);
+        assert.deepEqual(
+            r.jobs.filter((j) => j.kind),
+            [],
+        );
+        assert.equal(
+            prsNote(l, NOW),
+            "pull requests stale 2 h: check --fix could not read them (no fix-red or open jobs)",
+        );
+        assert.match(prsNote(l, NOW - 2 * HOUR + 31 * 60_000), /^pull requests stale 31 min/);
+        assert.equal(prsNote(l, NOW - 2 * HOUR + 29 * 60_000), null);
+        assert.match(prsNote(fresh(), NOW), /^pull requests unknown/);
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const v = main(["idle", "--json"], {
+            ledgerPath,
+            now: NOW,
+            sweep: () => ({ claims: [], line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        });
+        const idle = JSON.parse(v.out);
+        assert.equal(idle.startable, 0);
+        assert.match(idle.line, /pull requests stale 2 h/);
+    });
+
     it("offers fix-red for an agent pull request red with a 7 h old head, ranked by the issues it blocks", () => {
         const l = withPrs([pr(9001)]);
         l.blocked = [{ issue: 1, prs: [9001], reason: "same file" }];
@@ -1859,6 +2024,56 @@ describe("pipeline jobs", () => {
             NOW,
         );
         assert.match(jobLines(old)[0], /2 fix attempts: close it, branch kept$/);
+    });
+
+    it("re-runs a pull request red only from a setup network error once, never as a fix attempt (#11219)", () => {
+        // 2026-12-02: #10904 and #10715 were closed after two "fix attempts" at EIDLETIMEOUT reds in pnpm setup
+        const outside = { checks: ["Test (graphty-38)"], runs: [46907735712] };
+        const attempts = [
+            { kind: "fix attempt", at: NOW - 8 * HOUR },
+            { kind: "fix attempt", at: NOW - 7.5 * HOUR },
+        ];
+        const r = ledgerJobs(withPrs([pr(9301, { outside, markers: attempts })]), [], NOW);
+        assert.deepEqual(
+            r.jobs.map((j) => j.kind),
+            ["rerun"],
+        );
+        const line = jobLines(r)[0];
+        assert.match(line, /^rerun #9301 medium fix\/9301-x -- setup network error in Test \(graphty-38\)/);
+        assert.match(line, /gh run rerun 46907735712 --failed/);
+        assert.doesNotMatch(line, /close it/);
+        // one re-run per head: a second outside red is held, still never a fix-red
+        const rerun = { kind: "rerun", at: NOW - 6.5 * HOUR };
+        const again = ledgerJobs(withPrs([pr(9301, { outside, markers: [rerun] })]), [], NOW);
+        assert.deepEqual([again.jobs.length, again.held[0].kind], [0, "rerun"]);
+        assert.match(again.held[0].held, /after its one re-run/);
+    });
+
+    it("classifies a red as a setup network error only from the setup step's log, never a test's (#11219)", () => {
+        const run = (name, steps, id) => ({
+            name,
+            conclusion: "FAILURE",
+            databaseId: id,
+            checkSuite: { workflowRun: { databaseId: 77 } },
+            steps: { nodes: steps.map(([n, c]) => ({ name: n, conclusion: c })) },
+        });
+        const node = (...contexts) => ({
+            commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: contexts } } } }] },
+        });
+        const setup = run("Test (graphty-38)", [["Run ./.github/actions/setup-pnpm", "FAILURE"]], 1);
+        const gate = { name: "All Checks Pass", conclusion: "FAILURE" };
+        const logs = { 1: "npm error code EIDLETIMEOUT", 2: "AssertionError: ETIMEDOUT expected" };
+        const log = (id) => logs[id];
+        assert.deepEqual(setupNetworkRed(node(setup, gate), log), { checks: ["Test (graphty-38)"], runs: [77] });
+        // a real setup error, a failed test step, another failing check: no outside cause
+        assert.equal(
+            setupNetworkRed(node(setup, gate), () => "npm error code E404"),
+            null,
+        );
+        const test = run("Test (graphty-1)", [["Run tests", "FAILURE"]], 2);
+        assert.equal(setupNetworkRed(node(setup, test, gate), log), null);
+        assert.equal(setupNetworkRed(node(setup, { name: "Lint", conclusion: "FAILURE" }), log), null);
+        assert.equal(setupNetworkRed(node(gate), log), null);
     });
 
     it("holds an open job whose every issue waits, and a fix-red only the owner can clear, out of startable (#9710)", () => {
@@ -1957,6 +2172,34 @@ describe("pipeline jobs", () => {
             assert.equal(v.startable, 2);
             assert.match(v.line, /red full run lane (unknown|unreadable \(HTTP 502\))/);
         }
+    });
+
+    it("counts a stranded ready branch in a red full run's lane as held, never as an unopened sink (#10763)", () => {
+        // 2026-11-30: full run #10645 red on graphty-element/src; idle read "starved: unopened 7 ready branches over
+        // 2 h" while every one of the 7 touched that lane, and the Stop hook blocked every turn
+        const l = withPrs([]);
+        l.redLane = { at: new Date(NOW).toISOString(), issues: [10645], paths: ["graphty-element/src/"], unknown: [] };
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const strand = (n) => ({ n, kind: "ready", branch: `fix/${n}-x`, action: "stranded", at: NOW - 3 * HOUR });
+        const files = { "fix/1-x": ["graphty-element/src/a.ts"], "fix/2-x": ["graphty-element/src/b.ts"] };
+        const deps = (claims) => ({
+            ledgerPath,
+            now: NOW,
+            git: { diff: (b) => files[b] ?? ["tools/x.mjs"] },
+            sweep: () => ({ claims, line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        });
+        const held = JSON.parse(main(["idle", "--json"], deps([strand(1), strand(2)])).out);
+        assert.equal(held.reason, "nothing startable");
+        assert.equal(held.sinks.unopened, 0);
+        assert.match(held.line, /2 ready branches held by the red full run lane/);
+        const mixed = JSON.parse(main(["idle", "--json"], deps([strand(1), strand(3)])).out);
+        assert.match(mixed.reason, /^starved: unopened 1 ready branches over 2 h$/);
+        assert.match(mixed.line, /1 ready branches held by the red full run lane/);
     });
 
     it("reads the lane from each open red issue's newest trusted lane comment, in one call", () => {
@@ -2081,6 +2324,46 @@ describe("pipeline jobs", () => {
         assert.equal(ledgerJobs(l, [], NOW, { claims: active }).jobs.length, 0, "a session's live claim holds both");
     });
 
+    it("offers no fix-red for a branch a fresh taken marker holds, though older work names the issue (#10777)", () => {
+        // a round just took red #9001's branch; another branch of #8001, active in 24 h, also names the issue
+        const issue = {
+            id: "I_8001",
+            number: 8001,
+            labels: { nodes: [{ id: "L_ip", name: "in-progress" }] },
+            comments: {
+                nodes: [
+                    {
+                        databaseId: 1,
+                        createdAt: new Date(NOW - 5 * 60 * 1000).toISOString(),
+                        body: "pipeline-round: taken by session s1, branch fix/9001-x, worktree .worktrees/w -- fix-red #9001",
+                        author: { __typename: "User", login: "graphty-agent" },
+                        editor: null,
+                        lastEditedAt: null,
+                    },
+                ],
+            },
+            timelineItems: { nodes: [] },
+        };
+        const named = namedIssues({ branches: [{ name: "fix/8001-older", messages: "fix: older" }] });
+        const facts = {
+            namedBy: (n) => named.get(n) ?? null,
+            openPrBranches: new Set(["fix/9001-x"]),
+            roundSession: "s1",
+            branchCommitAt: () => NOW - 3 * HOUR,
+            worktreeChangedAt: () => 0,
+            ticketIn: () => false,
+            transcriptAt: () => 0,
+            sessionAlive: () => true,
+            commitsAhead: () => 1,
+        };
+        const { claims } = sweepClaims([issue], facts, NOW);
+        assert.equal(claims[0].byWork, undefined);
+        assert.equal(claims[0].branch, "fix/9001-x");
+        assert.deepEqual(ledgerJobs(withPrs([pr(9001)]), [], NOW, { claims }).jobs, []);
+        const stale = sweepClaims([issue], facts, NOW + 2 * HOUR).claims;
+        assert.equal(stale[0].byWork, true, "a stale taken marker holds only the issue");
+    });
+
     it("drops a blocked entry once its pull request merged, and a free-text one 2 h after its scan", () => {
         const l = withPrs([pr(9010)]);
         l.blocked = [
@@ -2111,7 +2394,7 @@ describe("pipeline jobs", () => {
         assert.deepEqual(r.rescan, [2]);
     });
 
-    it("fetches the open pull requests in one paged query with their markers", () => {
+    it("fetches the open pull requests in one light paged query, then a red one's checks and markers", () => {
         const agent = { __typename: "User", login: "graphty-agent" };
         const c = (body, createdAt) => ({ body, createdAt, author: agent, editor: null, lastEditedAt: null });
         const node = {
@@ -2168,7 +2451,12 @@ describe("pipeline jobs", () => {
             },
         };
         const pages = [];
+        const details = [];
         const run = (query) => {
+            if (query.includes("pullRequest(number:")) {
+                details.push(query);
+                return { repository: { p9020: node } };
+            }
             pages.push(query);
             const after = /after: "(\w+)"/.exec(query)?.[1];
             return {
@@ -2186,11 +2474,121 @@ describe("pipeline jobs", () => {
             ["inherited", "fix attempt", "owner-review"],
         );
         assert.deepEqual(p.failing, ["PR Integrity", "legacy"], "a check's newest result counts");
-        assert.match(pages[0], /contexts\(first: 100\)/);
+        assert.doesNotMatch(pages[0], /contexts|comments/, "the page is light (#11223)");
+        assert.equal(details.length, 1);
+        assert.match(details[0], /p9020: pullRequest\(number: 9020\)[\s\S]*contexts\(first: 100\)/);
         assert.equal(
             fetchAgentPrs(() => ({ repository: {} })),
             null,
         );
+    });
+});
+
+describe("fetchAgentPrs setup network errors", () => {
+    it("asks for the failing check runs' steps of red, unconflicted pull requests only, and stores the outside cause", () => {
+        const head = (state, contexts) => ({
+            commits: {
+                nodes: [{ commit: { committedDate: "2026-11-16T01:00:00Z", statusCheckRollup: { state, contexts } } }],
+            },
+        });
+        const prNode = (number, state, mergeable = "MERGEABLE") => ({
+            number,
+            headRefName: `fix/${number}-x`,
+            mergeable,
+            author: { login: "graphty-agent" },
+            labels: { nodes: [] },
+            ...head(state, { nodes: [{ name: "Test (a)", conclusion: state === "FAILURE" ? "FAILURE" : "SUCCESS" }] }),
+        });
+        // the details carry only the check runs' ids; the steps are read by id for the failing ones alone (#11223)
+        const detailNode = head("FAILURE", {
+            nodes: [
+                { id: "R5", name: "Test (a)", conclusion: "FAILURE" },
+                { id: "R6", name: "Build", conclusion: "SUCCESS" },
+            ],
+        });
+        const stepNode = {
+            id: "R5",
+            databaseId: 5,
+            checkSuite: { workflowRun: { databaseId: 9 } },
+            steps: { nodes: [{ name: "Run ./.github/actions/setup-pnpm", conclusion: "FAILURE" }] },
+        };
+        const queries = [];
+        const run = (query) => {
+            queries.push(query);
+            if (query.includes("steps(first")) return { c0: stepNode };
+            if (query.includes("pullRequest(number:")) return { repository: { p1: detailNode, p3: detailNode } };
+            return {
+                repository: {
+                    pullRequests: {
+                        pageInfo: { hasNextPage: false },
+                        nodes: [prNode(1, "FAILURE"), prNode(2, "SUCCESS"), prNode(3, "FAILURE", "CONFLICTING")],
+                    },
+                },
+            };
+        };
+        const prs = fetchAgentPrs(run, (id) => (id === 5 ? "npm error network read ETIMEDOUT" : ""));
+        const steps = queries.filter((x) => x.includes("steps(first"));
+        assert.equal(steps.length, 1);
+        assert.match(steps[0], /c0: node\(id: "R5"\)/);
+        assert.doesNotMatch(steps[0], /R6/, "never a passing check run's steps");
+        const details = queries.filter((x) => x.includes("comments(last: 20)"));
+        assert.equal(details.length, 1);
+        assert.match(details[0], /number: 1\)[\s\S]*number: 3\)/, "details for the red and the conflicting one");
+        assert.doesNotMatch(details[0], /number: 2\)/, "never for a green one");
+        assert.deepEqual(prs[0].outside, { checks: ["Test (a)"], runs: [9] });
+        assert.equal(prs[1].outside, undefined);
+    });
+});
+
+describe("fetchAgentPrs within GitHub's query cost (#11223)", () => {
+    const prNode = (number) => ({
+        number,
+        headRefName: `fix/${number}-x`,
+        mergeable: "CONFLICTING",
+        author: { login: "graphty-agent" },
+        labels: { nodes: [] },
+        commits: {
+            nodes: [{ commit: { committedDate: "2026-11-16T01:00:00Z", statusCheckRollup: { state: "SUCCESS" } } }],
+        },
+    });
+    const page = (n) => ({
+        repository: {
+            pullRequests: {
+                pageInfo: { hasNextPage: false },
+                nodes: Array.from({ length: n }, (_, k) => prNode(k + 1)),
+            },
+        },
+    });
+    const bad = () => {
+        throw new Error("Command failed: gh api graphql (gh: HTTP 502)");
+    };
+    const agent = { __typename: "User", login: "graphty-agent" };
+    const attempt = { body: "pipeline-round: fix attempt x", createdAt: "2026-11-16T02:00:00Z", author: agent };
+
+    it("halves a detail batch GitHub answers with 502 and keeps every pull request's markers", () => {
+        const sizes = [];
+        const run = (query) => {
+            if (!query.includes("pullRequest(number:")) return page(12);
+            const numbers = [...query.matchAll(/p(\d+): pullRequest/g)].map((m) => Number(m[1]));
+            sizes.push(numbers.length);
+            if (numbers.length > 3) bad();
+            return {
+                repository: Object.fromEntries(numbers.map((n) => [`p${n}`, { comments: { nodes: [attempt] } }])),
+            };
+        };
+        const prs = fetchAgentPrs(run);
+        assert.equal(prs.length, 12);
+        assert.ok(
+            prs.every((p) => p.markers.length === 1),
+            "every one read",
+        );
+        assert.equal(sizes[0], 10, "details batched 10 at a time");
+        assert.ok(Math.max(...sizes.filter((n) => n <= 3)) <= 3);
+    });
+
+    it("throws when even one pull request's details answer 502, so check keeps the old list and marks it stale", () => {
+        const run = (query) => (query.includes("pullRequest(number:") ? bad() : page(3));
+        assert.throws(() => fetchAgentPrs(run), /HTTP 502/);
     });
 });
 
@@ -2308,5 +2706,29 @@ describe("landed branches", () => {
 describe("tests never reach GitHub", () => {
     it("refuses the default GraphQL runner, since node was not started with the tool", () => {
         assert.throws(() => fetchAgentPrs(), /gh refused/);
+    });
+});
+
+describe("workspaceSink", () => {
+    const at = "2026-12-01T20:00:00Z";
+    const later = Date.parse(at) + 2 * 3_600_000;
+    it("names no sink when the owner's files block the merge, whatever conflict lies behind them (#10926)", () => {
+        const sync = { at, behindSince: at, behind: 19, ahead: 0, conflict: true, dirtyBlocked: ["design/x.md"] };
+        assert.equal(workspaceSink(sync, later), null);
+        const v = idleVerdict({
+            running: 0,
+            slots: { count: 4, held: 0, waitedMs: 0 },
+            load: 1,
+            cores: 32,
+            startable: 0,
+            sinks: { workspace: workspaceSink(sync, later) },
+        });
+        assert.equal(v.reason, "nothing startable");
+    });
+    it("is a sink on a conflict, or behind master for over an hour", () => {
+        assert.match(workspaceSink({ at, behind: 1, conflict: true }, later), /conflicts with master/);
+        assert.match(workspaceSink({ at, behind: 3, conflict: false }, later), /^3 commits behind master/);
+        assert.equal(workspaceSink({ at, behind: 3, conflict: false }, Date.parse(at)), null);
+        assert.equal(workspaceSink(null, later), null);
     });
 });

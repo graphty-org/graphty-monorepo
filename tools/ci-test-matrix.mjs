@@ -90,8 +90,15 @@ const ELEMENT_DEFAULT_PARTS = 2;
  * deadline three times (#6620). Six parts, split by measured time, planned about 1,060 s each (the twins about 940 s),
  * and ran 1,089 s median and 1,333 s p90 in full runs to 2026-11-14. Nine would reach about 890 s only by exact
  * proportion, with no room for each part's fixed cost; ten bring the p90 to about 800 s by proportion (#7849).
+ * By 2026-12-01 the real-element files measured 11,614 s together, so ten parts planned about 1,160 s each against
+ * the 1,560 s deadline, and the runners themselves differ by up to 1.8 times (the same CPU-only lint-rule test took
+ * 10 s on one graphty-10 runner and 19 s on another): a part on a slow runner ran 1,221 s of files and reached its
+ * deadline (#10834). Twelve plan about 970 s, so a runner 1.6 times slower still finishes. By 2026-12-02 they
+ * measured 13,114 s (full runs 46709739021 and 46876805121: FormDrafts.reload alone grew from 380 to 769 s), twelve
+ * parts planned about 1,095 s, and the part holding FormDrafts.reload reached its deadline (#11192). Fourteen plan
+ * about 940 s again.
  */
-export const GRAPHTY_PARTS = 10;
+export const GRAPHTY_PARTS = 14;
 const graphtyParts = Array.from({ length: GRAPHTY_PARTS }, (_, i) => i + 1);
 
 // The CLI reporters every graphty-element shard names (a --reporter on the command line replaces the config's).
@@ -345,6 +352,18 @@ const OFF_SHARDS = [
         "needs-browser": true,
         local: "when-paths-change",
     })),
+    // The bad-input sweep in WebKit, Safari's engine (issue #11112: the owner's paste freeze was likely on an iPad),
+    // with the clipboard readable and with it refused (graphty/vitest.config.ts, badInputWebkitProject). No coverage:
+    // v8 coverage cannot instrument WebKit, and the graphty parts measure the same source in Chromium.
+    {
+        shard: "graphty-bad-input-webkit",
+        package: "graphty",
+        "test-command":
+            "cd graphty && pnpm exec vitest run --project=bad-input-webkit --project=bad-input-webkit-no-clipboard",
+        "needs-browser": true,
+        browsers: "chromium webkit",
+        local: "when-paths-change",
+    },
     // graphty's stories: every play function run as a test, as graphty-element's storybook shards
     // do. No coverage: the stories exercise the same source the graphty shard measures.
     {
@@ -531,8 +550,16 @@ const OFF_SHARDS = [
     // to draw, stopped in whichever story was running then (Sets FilterToASet, then SelectionHighlight Scale, 5 and
     // 3 s in; full run 46266064746, #10695), after node-batch.test.ts and more stories joined the project. Only the
     // first part draws a pull request's changed stories ("pull-request": "stories"): a named list is drawn whole.
+    // "render-parity-webgl" is split in two the same way: as one job it ran 24 of its 26 minutes (full run
+    // 46876805121, stories.test.ts 1,138 s), and on a runner a fifth slower it reached the deadline mid-story
+    // (NodeEffects Shockwave, full run 46709739021, #11192).
     ...[
-        { engine: "webgl", env: "GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_RENDERER=webgl", storyMs: 2_200 },
+        ...[1, 2].map((n) => ({
+            engine: `webgl-${n}`,
+            env: `GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_RENDERER=webgl VITE_PARITY_PART=${n}/2`,
+            spec: n === 1 ? "" : " test/render-parity/stories.test.ts",
+            storyMs: n === 1 ? 2_200 : undefined,
+        })),
         ...[1, 2, 3].map((n) => ({
             engine: `webgpu-${n}`,
             env: `GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_RENDERER=webgpu VITE_PARITY_PART=${n}/3`,
@@ -743,6 +770,7 @@ const NO_COVERAGE = new Set([
     "graphty-element-gpu-loss",
     "graphty-storybook",
     ...Array.from({ length: LARGE_GRAPH_PARTS }, (_, i) => `graphty-large-graph-${i + 1}`),
+    "graphty-bad-input-webkit",
     "algorithms-storybook",
     "graph-io-storybook-1",
     "graph-io-storybook-2",

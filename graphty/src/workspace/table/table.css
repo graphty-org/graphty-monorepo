@@ -94,11 +94,9 @@
     gap: 2px;
 }
 
+/* A column's role: a word, not a pill (owner, 2026-11-17: no pills that add no value). */
 .ws-th-role {
-    padding: 0 4px;
-    border-radius: 4px;
-    background: var(--cm-bg-selected);
-    color: var(--cm-text-onselected);
+    color: var(--cm-text-secondary);
     font-size: 10px;
     font-weight: 600;
     line-height: 14px;

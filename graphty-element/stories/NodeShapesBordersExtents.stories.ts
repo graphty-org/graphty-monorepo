@@ -272,6 +272,8 @@ export const WidthAndHeight: Story = {
         );
     },
     args: {
+        // the flat shapes (rectangle, round-rectangle, ...) are the file-styles experiment's, drawn only with it on
+        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: { "node.color": "#68D391", "node.borderWidth": 0.05, "node.borderColor": "#22543D" },
@@ -319,6 +321,8 @@ export const RelativeExtentsIn3D: Story = {
         );
     },
     args: {
+        // the flat shapes (rectangle, round-rectangle, ...) are the file-styles experiment's, drawn only with it on
+        features: ["file-styles"],
         setup: storySetup({
             viewMode: "3d",
             node: { "node.color": "#63B3ED", "node.relativeExtents": true },
@@ -385,6 +389,8 @@ export const LabelFit: Story = {
         );
     },
     args: {
+        // the flat shapes (rectangle, round-rectangle, ...) are the file-styles experiment's, drawn only with it on
+        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: {

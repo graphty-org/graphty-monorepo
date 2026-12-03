@@ -9,6 +9,7 @@ import { ControlLabel } from "./ControlLabel";
 import type { RowContext } from "./PropertyRow";
 import type { PasteInit } from "./ShaderEditorDialog";
 import { ShaderParams } from "./ShaderParams";
+import { ShaderPicture } from "./ShaderPicture";
 import {
     bindingsOf,
     copyShaderText,
@@ -29,20 +30,6 @@ import { effectOffWords, failureWords, placeWords, SHADER_MOVE_WORDS, shaderProb
 
 /** The width of a shader row's pop-outs: the settings, as every field's. */
 const POPOUT_WIDTH = 240;
-
-/**
- * A shader's still picture, or an empty box when it has none.
- * @param props - Component props
- * @param props.src - the picture's address, or undefined.
- * @returns The picture
- */
-function ShaderThumb({ src }: Readonly<{ src: string | undefined }>): React.JSX.Element {
-    return src === undefined ? (
-        <span className="ws-shader-thumb" aria-hidden />
-    ) : (
-        <img className="ws-shader-thumb" src={src} alt="" />
-    );
-}
 
 /** Posts a failed write's notice, given the verb of what failed. */
 export type Fail = (verb: string) => (error: unknown) => void;
@@ -265,7 +252,7 @@ export function ShaderRow({ ctx, entry, count, onMove, onCode }: Readonly<Shader
                     </ActionIcon>
                 </Tooltip>
                 <span className="ws-shader-name">
-                    <ShaderThumb src={descriptor?.thumbnail} />
+                    <ShaderPicture session={ctx.session} descriptor={descriptor} className="ws-shader-thumb" />
                     <ControlLabel size="xs" truncate title={name}>
                         {name}
                     </ControlLabel>

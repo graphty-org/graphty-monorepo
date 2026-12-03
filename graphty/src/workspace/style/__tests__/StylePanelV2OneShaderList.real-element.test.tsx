@@ -185,6 +185,28 @@ describe("custom and built-in shaders are one list", () => {
         );
     });
 
+    it("every tile in the one list, a custom shader's too, shows a picture as a built-in's does", async () => {
+        const { session } = await openGraph();
+        const id = await custom(session, "node", "around");
+        await openStyle("Key people");
+        const list = await openList("node");
+        // A shader that supplies no picture is drawn by graphty-element, so no pickable tile is an empty box.
+        await waitFor(() => {
+            const tiles = [...list.querySelectorAll<HTMLElement>(".ws-gallery-tile[data-shader]")].filter(
+                (tile) => tile.getAttribute("aria-disabled") === null,
+            );
+            assert.include(
+                tiles.map((tile) => tile.getAttribute("data-shader")),
+                id,
+            );
+            const bare = tiles
+                .filter((tile) => tile.querySelector("img.cm-tile-button-picture[src]") === null)
+                .map((tile) => tile.getAttribute("data-shader"));
+            assert.deepEqual(bare, [], "every pickable tile has a picture");
+        });
+        await userEvent.keyboard("{Escape}");
+    });
+
     it("a custom shader declaring two places, neither replace, is in the node's one Shaders list once and not a shape", async () => {
         const { session } = await openGraph();
         const id = await custom(session, "node", "over", ["over", "around"]);

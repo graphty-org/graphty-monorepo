@@ -67,7 +67,7 @@ const spec = {
   status: { counts: { nodes: 34, edges: 78 }, layout: "Tree: settled", tool: "Layout: pick the root", zoom: "100%" },
   caption: {
     title: "Screen 84: the Tree layout, picking its root.",
-    text: `Tree was chosen from the layout list; it needs a root, so its Root row appeared and it ran from the selected node (node 1). Look at: the rows by steps from node 1 with the ${cross} other edges drawn faint as cross-links, and "Cross-links ${cross} [Make a set]" on the tab; the Root field's pick button pressed again, which arms the canvas: the dark bar "Click the new root node, or type a name", the status bar's "Layout: pick the root", the pointer on node 34 (haloed under the pointer); Direction [Down]. A layout that needs groups shows Group by [Communities v] in the Root row's place, and one that needs an order shows Order by. Communities colours are kept: a layout never repaints.`,
+    text: `Tree was chosen from the layout list; it needs a root, so its Root row appeared and it ran from the selected node (node 1). Look at: the rows by steps from node 1 with the ${cross} other edges drawn faint as cross-links, and "Cross-links ${cross} [Make a set]" on the tab; the Root field's pick button pressed again, which arms the canvas: the dark bar "Click the new root node, or type a name", the status bar's "Layout: pick the root", the pointer on node 34 (haloed under the pointer); Direction [Down]. A layout that needs groups shows Group by [Communities v] in the Root row's place, and one that needs an order shows Order by. Communities colors are kept: a layout never repaints.`,
   },
 };
 

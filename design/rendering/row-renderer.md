@@ -907,7 +907,7 @@ the background but not this flag, so a consumer that parked the animation before
 swap in `Graph` now carries it, on both paths.
 
 As built (#8281): a plain line stops at the outline of a translucent node (`node.opacity` under 1) on both paths, and
-still at the centre of an opaque one, which hides it. On `"objects"`, `Edge.bareEnd` leaves such an end where
+still at the center of an opaque one, which hides it. On `"objects"`, `Edge.bareEnd` leaves such an end where
 `Edge.leaveNode` says. On `"batched"`, the straight pulled programs (lean, joined and animated, 2D and 3D, `PULLED_TRIM_GLSL` in
 `meshes/edgeJoinShader.ts`) does the same on the GPU from the rows: `RowTable.measure` writes a seen-through flag and an
 ellipse flag beside the round one in `rowExtent`, and in its spare float the row's reach outline (`Node.reachOutline`,

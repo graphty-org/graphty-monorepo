@@ -20,7 +20,7 @@ export default {
       width: 236,
       rows: [
         { heading: "BrighamYoung" },
-        { label: "Select neighbours", key: "Dbl-click", highlighted: true },
+        { label: "Select neighbors", key: "Dbl-click", highlighted: true },
         { label: "Select connected part" },
         { divider: true },
         { label: "Path from here", key: "P" },

@@ -42,7 +42,7 @@ export default {
           hover: 2,
           rows: [
             { icon: "data", step: "Opened football.gml", object: "College football", by: "You", when: "10:02" },
-            { icon: "group", step: "Coloured by value", object: "Conference", by: "You", when: "10:03" },
+            { icon: "group", step: "Colored by value", object: "Conference", by: "You", when: "10:03" },
             { icon: "rank", step: "Ran Bridges", object: "Bridges", by: "You", when: "10:05", actions: ["Restore to here", "Copy as command"] },
             { icon: "filter", step: "Cut the top 10", object: "Top 10 by Bridges", by: "You", when: "10:06" },
             { icon: "settings", step: "Weights on, re-ran", object: "Bridges", by: "You", when: "10:08", state: "current", actions: ["Restore this result"] },
@@ -59,6 +59,6 @@ export default {
   status: { counts: { nodes: 115, edges: 613 }, notice: { text: "Undone: Found groups, Renamed Group 3", links: ["Redo"], tone: "info" }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 43: the History dock after an undo.",
-    text: "Two Ctrl+Z presses undid the Assistant's Communities and a rename; the History tab of the dock handle opened the dock. Look at: steps oldest first, each with what it did, the object it touched, who did it (You, Assistant) and when; the current step marked \"now\" with a brand bar at its left and the two below it faded and marked \"undone\", which the tree and canvas no longer show (no Communities row, Conference colours); the row under the pointer with Restore to here and Copy as command, and its object (Bridges) outlined in the tree; Restore this result on the re-run step (brings the unweighted values back as a new object); the last line saying a new change discards the undone steps, with both keys; the status bar's notice naming what was undone, with Redo.",
+    text: "Two Ctrl+Z presses undid the Assistant's Communities and a rename; the History tab of the dock handle opened the dock. Look at: steps oldest first, each with what it did, the object it touched, who did it (You, Assistant) and when; the current step marked \"now\" with a brand bar at its left and the two below it faded and marked \"undone\", which the tree and canvas no longer show (no Communities row, Conference colors); the row under the pointer with Restore to here and Copy as command, and its object (Bridges) outlined in the tree; Restore this result on the re-run step (brings the unweighted values back as a new object); the last line saying a new change discards the undone steps, with both keys; the status bar's notice naming what was undone, with Redo.",
   },
 };

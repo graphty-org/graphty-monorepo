@@ -399,6 +399,27 @@ export const queryTool: ToolDefinition = {
             },
         },
         {
+            name: "distances",
+            summary: "diameter, radius, average path length",
+            fields: {},
+            effect: "read",
+            reaches: [{ door: "SessionDataApi.distances" }],
+            run: ({ tx }) => {
+                const d = tx.data.distances();
+                // NaN (an empty graph, or one with no edges) has no JSON spelling: send null.
+                const figure = (value: number): number | null => (Number.isNaN(value) ? null : value);
+                return Promise.resolve(
+                    ok({
+                        diameter: figure(d.diameter),
+                        radius: figure(d.radius),
+                        averagePathLength: figure(d.averagePathLength),
+                        exact: d.exact,
+                        sourcesSearched: d.sourcesSearched,
+                    }),
+                );
+            },
+        },
+        {
             name: "count",
             summary: "",
             fields: targetFields,

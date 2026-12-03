@@ -704,7 +704,7 @@ function unscopedLayout(type: string): GraphtyError {
         message:
             `the layout "${type}" cannot lay out a scope: it computes every position from scratch, so it has ` +
             'no way to hold the nodes outside the scope still. Use a live simulation such as "ngraph", ' +
-            '"d3" or "forceatlas2", whose catalogue entry reads `scoped: true`',
+            '"d3" or "forceatlas2", whose catalog entry reads `scoped: true`',
         source: "layout",
         details: { layout: type, field: "scope" },
     });

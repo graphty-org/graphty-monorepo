@@ -2,7 +2,7 @@
  * Trace parity (spec 11.4; contract 5.5 fa2-trace-parity.test.ts): 50 x step(1) on 10 .. 1,000-node graphs in both
  * compat modes, twice bitwise (spec 11.9 item 4), then two kinds of comparison with the f32 / f64 oracles:
  *
- * 1. The RE-SYNCHRONISED leg (P3-T5 PLAN DECISION 17; docs/decisions/G3.md finding G3-F3), in BOTH modes: before every
+ * 1. The RE-SYNCHRONIZED leg (P3-T5 PLAN DECISION 17; docs/decisions/G3.md finding G3-F3), in BOTH modes: before every
  *    iteration a fresh oracle is seeded with the GPU's iteration-start state (positions, controller, K1 statistics,
  *    its own previous force as F(t-1)) and stepped once, so one GPU iteration is compared with one oracle iteration.
  *    The record (K4's swing, traction, speed, speedEfficiency; K1's meanDisplacement, settledCount, centroid and

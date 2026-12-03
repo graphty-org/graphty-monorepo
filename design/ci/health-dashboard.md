@@ -53,7 +53,7 @@ mockup down to the page where it is acted on:
   timeout), and master-guard raised nothing because it acted only on `failure` (#3558, #3560).
   Master: red now, green time; CI: hangs. Earlier, ten builds created 18:02 to 18:47 were canceled
   by hand at 18:54 to free runners; GitHub names who canceled them, so they are drawn gray as
-  "cancelled by hand", listed and not red.
+  "canceled by hand", listed and not red.
 - **A master bug turned every pull request red on one check.** `Test (graphty-*)` failed in five
   open pull requests from 18:03 (#3572); earlier the Figma lock in `Checks` refused every branch
   that merged master (#3556). Master: red on the same check, with the suspect merges.
@@ -1086,7 +1086,7 @@ the alert path can fail has its own check:
 - **The whole AWS project stops** (a paused project at the spend limit, or the Budget's deny-all):
   that silences the collector, Pushover and the SNS email together, since SNS lives in the same
   project. So `release.yml`, on GitHub, runs `tools/health-dead-man.sh` on every attempt: when the
-  health API does not answer (after three retries) or its views are over 30 minutes old, it pages through Pushover with
+  health API does not answer (after three retries) or its views are over 15 minutes old (three missed collector runs), it pages through Pushover with
   the release train's own keys. Only the first attempt of a scheduled run (mode full) on master pages,
   not that slot's hand-off run on channel/full-run, so a long outage pages at most four times a day, at priority 1 between 9:00 and 21:00 Pacific and at
   priority 0 (held by the owner's quiet hours) at night. Only the release scheduler starts scheduled runs,

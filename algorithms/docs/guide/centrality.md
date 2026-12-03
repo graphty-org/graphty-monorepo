@@ -35,7 +35,7 @@ const graph = builder.freeze();
 
 console.log(degreeCentrality(graph)); // [3, 2, 2, 1]
 
-// Divided by n - 1, the most neighbours a node can have
+// Divided by n - 1, the most neighbors a node can have
 const normalized = degreeCentrality(graph, { normalized: true });
 console.log(Array.from(normalized, (x) => x.toFixed(2))); // ["1.00", "0.67", "0.67", "0.33"]
 ```

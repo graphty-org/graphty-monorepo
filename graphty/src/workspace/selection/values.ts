@@ -61,6 +61,7 @@ export const STATE_WORDS: Readonly<Record<ElementState, string>> = {
     hovered: "Hovered",
     pinned: "Pinned",
     ghosted: "Held out by the condition being edited",
+    filteredOut: "Filtered out",
     outsideWindow: "Outside the time window",
     peeked: "Peeked",
 };
@@ -473,7 +474,9 @@ function stateItems(
     item: (key: string, name: string, glyph: ExtraItem["glyph"], leaf: RuleTree) => ExtraItem,
 ): ExtraItem[] {
     const states: readonly ElementState[] =
-        side === "node" ? ["selected", "pinned", "outsideWindow"] : ["selected", "outsideWindow"];
+        side === "node"
+            ? ["selected", "pinned", "filteredOut", "outsideWindow"]
+            : ["selected", "filteredOut", "outsideWindow"];
     return states.map((state) => item(state, STATE_WORDS[state], GLYPHS.selection, { kind: "state", state }));
 }
 

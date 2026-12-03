@@ -843,6 +843,7 @@ const ELEMENT_STATES: ReadonlySet<string> = new Set([
     "selected",
     "hovered",
     "ghosted",
+    "filteredOut",
     "outsideWindow",
     "pinned",
     "peeked",

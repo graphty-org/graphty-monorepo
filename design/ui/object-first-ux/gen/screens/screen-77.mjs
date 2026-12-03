@@ -82,7 +82,7 @@ export default {
   inspector: {
     kind: "Node", sub: `id ${REMOVED}`, name: `node ${REMOVED}`,
     actions: [{ icon: "locate", title: "Locate" }, { icon: "pin", on: false, title: "Pin" }, { icon: "more", title: "Style its group..., Add to, Copy id, Follow, What breaks if removed, Remove from data..." }],
-    summary: `${before[REMOVED].length} neighbours`,
+    summary: `${before[REMOVED].length} neighbors`,
     reading: null,
     tabs: ["About", "Attributes", "Links"], tab: "About",
     rows: [

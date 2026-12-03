@@ -457,3 +457,50 @@ describe("a graph opened while autosave starts", () => {
         autosave.depart();
     });
 });
+
+describe("a write made while autosave starts", () => {
+    it("is told by a status event, as the status getter already reports it (issue #11230)", async () => {
+        const key = "test.write-while-starting";
+        const store = memoryAutosaveStore();
+        // The start waits on the storage facts, as it waits behind an element of this tab that is
+        // still leaving: a flush the page asks for meanwhile writes all the same.
+        let open = (): void => undefined;
+        const opened = new Promise<void>((resolve) => {
+            open = resolve;
+        });
+        const base = page().env;
+        const env: AutosaveEnvironment = {
+            ...base,
+            storage: {
+                ...base.storage,
+                estimate: async () => {
+                    await opened;
+                    return { usage: 1000, quota: 2 ** 40 };
+                },
+            },
+        };
+        const told: (string | null)[] = [];
+        const session = owned(sessionWithRuns());
+        const autosave = new ElementAutosave((type, detail) => {
+            if (type === "graphty-autosave-status") {
+                told.push((detail as { entry: string | null }).entry);
+            }
+        }, env);
+        const starting = autosave.start({
+            session,
+            key,
+            options: { store },
+            restore: "manual",
+            pageConfig: {},
+            reloadPage: () => Promise.resolve(),
+        });
+        await session.data.addNodes([{ id: "a" }, { id: "b" }]);
+        await autosave.api.flush();
+        const { entry } = autosave.api.status;
+        assert.isNotNull(entry, "the flush wrote while the start waited");
+        assert.include(told, entry, "the write that gave the status its entry was told");
+        open();
+        await starting;
+        autosave.depart();
+    });
+});

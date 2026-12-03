@@ -952,7 +952,18 @@ export class ElementAutosave {
             },
         });
         this.#saver = saver;
+        // `status` reads the writer from here, and a flush the page asks for while the start waits
+        // writes: that write is told as it lands, or a page that keeps something with the work once
+        // it has an entry never hears that it has one (issue #11230). The start's own changes (the
+        // storage facts, a restore) are not: nothing fires at connect.
+        let restoring = false;
+        const tellEarly = saver.onStatus((status) => {
+            if (status.entry !== null && !restoring) {
+                this.#tell(status);
+            }
+        });
         this.#stops.push(
+            tellEarly,
             saver.onAvailable((available: AutosaveAvailable) => {
                 this.#dispatch("graphty-autosave-available", available);
             }),
@@ -973,7 +984,9 @@ export class ElementAutosave {
             restore: options.restore ?? start.restore,
             pageConfig: start.pageConfig,
         };
+        restoring = true;
         const restored = this.#departed ? null : await saver.recover(recover);
+        restoring = false;
         if (this.#departed) {
             this.#finish(null);
             return;
@@ -988,6 +1001,7 @@ export class ElementAutosave {
         }
 
         this.#noteOwn(key, saver.status.entry, saver.status);
+        tellEarly();
         this.#stops.push(
             saver.onStatus((status) => {
                 this.#onStatus(status);
@@ -1191,17 +1205,24 @@ export class ElementAutosave {
     }
 
     /**
-     * React to a status change: tell the page, keep this tab's own entry, arm or disarm the
-     * guard, and do what follows a commit.
+     * Tell the page a status it has not been told.
      * @param status - The status.
      */
-    #onStatus(status: AutosaveStatus): void {
+    #tell(status: AutosaveStatus): void {
         const told = JSON.stringify(status);
         if (told !== this.#told) {
             this.#told = told;
             this.#dispatch("graphty-autosave-status", status);
         }
+    }
 
+    /**
+     * React to a status change: tell the page, keep this tab's own entry, arm or disarm the
+     * guard, and do what follows a commit.
+     * @param status - The status.
+     */
+    #onStatus(status: AutosaveStatus): void {
+        this.#tell(status);
         const saver = this.#saver;
         if (saver === null) {
             return;

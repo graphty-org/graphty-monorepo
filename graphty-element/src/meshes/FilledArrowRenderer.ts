@@ -12,7 +12,7 @@ import { Scene } from "@babylonjs/core/scene.js";
 
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { ArrowCap, type ArrowCapBatch, arrowCapBatch, pulledCapHosts } from "./ArrowCapBatch";
-import { ROW_END_GLSL } from "./edgeTrim";
+import { ROW_END_GLSL, rowTexelGlsl } from "./edgeTrim";
 import { FLAT_CAP_LIFT } from "./flatHalo";
 import { MaterialHelper } from "./MaterialHelper";
 import { PerSceneMaterials } from "./PerSceneMaterials";
@@ -325,14 +325,8 @@ uniform float capPlaced;
 uniform highp sampler2D rowPosition;
 uniform highp sampler2D rowExtent;
 ${ROW_END_GLSL}
-// One texel of each table; no sampler is passed to a function, which WebGPU's translation refuses.
-vec4 capPosition(int i) {
-    return texelFetch(rowPosition, ivec2(i & 1023, i >> 10), 0);
-}
-vec4 capExtent(int i) {
-    return texelFetch(rowExtent, ivec2(i & 1023, i >> 10), 0);
-}
-#endif
+${rowTexelGlsl("rowPosition", "capPosition")}
+${rowTexelGlsl("rowExtent", "capExtent")}#endif
 #else
 // Individual meshes (pattern elements)
 uniform vec3 lineDirection;
@@ -457,7 +451,7 @@ uniform float clipEndX;        // X-axis clipping: -1.0 = disabled, >= 0.0 = cli
 #endif
 uniform float opacity;
 #ifdef CAP_FILL
-// An open cap's inside (ArrowStyle.fillColor): the batch's one fill colour, at its slot's opacity.
+// An open cap's inside (ArrowStyle.fillColor): the batch's one fill color, at its slot's opacity.
 uniform vec3 fillColor;
 #endif
 

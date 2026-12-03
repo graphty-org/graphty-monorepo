@@ -12,6 +12,7 @@ import { assert, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { openBy, openSampleFromStart } from "../../../test/open";
+import { assertNoPills } from "../../../test/pills";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { clearRecent } from "../../project/recent";
 import { createWorkspaceStore } from "../../state/store";
@@ -86,6 +87,28 @@ describe("Notes, on the real element", () => {
         await userEvent.click(page.getByRole("button", { name: "Notes", exact: true }));
         const again = await screen.findByRole("list", { name: "Notes" });
         assert.isNotNull(within(again).getByRole("listitem", { name: "Ask about the bank" }));
+    });
+
+    it("writes a note's tags as words, not pills (owner, 2026-11-17)", async () => {
+        const store = createWorkspaceStore();
+        const { session } = await openSampleFromStart("Florentine families", store);
+        const [first] = session.data.nodes();
+        await session.selection.apply({ nodes: [first.id] });
+        (document.activeElement as HTMLElement | null)?.blur();
+
+        await userEvent.keyboard("n");
+        await screen.findByRole("textbox", { name: "Note" });
+        await userEvent.keyboard("Ask about the bank");
+        await userEvent.click(page.getByRole("textbox", { name: "Tags", exact: true }));
+        await userEvent.keyboard("money{Enter}");
+        await userEvent.click(page.getByRole("textbox", { name: "Note", exact: true }));
+        await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+        const list = await screen.findByRole("list", { name: "Notes" });
+        const note = within(list).getByRole("listitem", { name: "Ask about the bank" });
+        assert.equal(note.querySelector("[aria-label='Tags']")?.textContent, "#money");
+        assert.deepEqual(session.notes.list()[0]?.tags, ["money"]);
+        assertNoPills(list, "the Notes list");
     });
 
     it("moves focus to the next note after a delete, and to Add note when none is left", async () => {

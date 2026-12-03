@@ -156,7 +156,7 @@ describe("Notes filter, tags and author, on the real element", () => {
             assert.deepEqual(saved?.tags, ["lead"]);
         });
         const note = within(screen.getByRole("list", { name: "Notes" })).getByRole("listitem", { name: "later" });
-        assert.isNotNull(within(note).getByText("lead"));
+        assert.isNotNull(within(note).getByText("#lead"));
     });
 
     it("warns while no name is set until dismissed, and Your name signs the next note", async () => {

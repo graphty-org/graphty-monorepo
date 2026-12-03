@@ -10,6 +10,7 @@ import type { GraphtyWarningCode } from "../errors/codes";
 import type { Node } from "../Node";
 import type { WorkingSnapshot } from "../session/working/graphs";
 import {
+    edgeEndsAreNodeRows,
     edgeEndsFollowNodes,
     type EdgePosition,
     layoutDim,
@@ -721,3 +722,4 @@ export function startFrom(input: SnapshotLayoutInput, dim: 2 | 3, scale: number)
 }
 
 edgeEndsFollowNodes(SnapshotLayoutEngine);
+edgeEndsAreNodeRows(SnapshotLayoutEngine);

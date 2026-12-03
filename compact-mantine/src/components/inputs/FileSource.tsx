@@ -106,7 +106,7 @@ export interface FileSourceProps {
      * the Mantine Modal or Popover around it opens (`data-autofocus`). @default false
      */
     autoFocus?: boolean;
-    /** The choose-file glyph: on the choose-file button, the row's upload button, the drop target and the drop cue. @default "upload" */
+    /** The glyph on the row's choose-file button (`row`). @default "upload" */
     chooseGlyph?: UiGlyphName;
     /** The glyph on the folder button (with `folder`), as `chooseGlyph` is on the file button. @default "folder" */
     folderGlyph?: UiGlyphName;
@@ -312,23 +312,17 @@ function showsDropCue(dropping: boolean, over: boolean, dropLabel: React.ReactNo
 
 /**
  * The drop target: its large glyph above the buttons, the hint, and the URL field below.
- * @param glyph - the large glyph, the choose-file glyph.
  * @param buttons - the choose buttons.
  * @param hint - the hint under the buttons.
  * @param urlField - the URL field, or false when there is none.
  * @returns the drop variant's body.
  */
-function dropBody(
-    glyph: UiGlyphName,
-    buttons: React.JSX.Element,
-    hint: React.ReactNode,
-    urlField: React.ReactNode,
-): React.JSX.Element {
+function dropBody(buttons: React.JSX.Element, hint: React.ReactNode, urlField: React.ReactNode): React.JSX.Element {
     return (
         <>
             <div className="cm-file-drop-target">
                 <span className="cm-file-drop-glyph">
-                    <UiGlyph name={glyph} size={24} />
+                    <UiGlyph name="upload" size={24} />
                 </span>
                 {buttons}
                 {hint === undefined ? null : (
@@ -472,7 +466,7 @@ export function FileSource(props: Readonly<FileSourceProps>): React.JSX.Element 
         });
     };
 
-    const uploadGlyph = <UiGlyph name={chooseGlyph} size={16} />;
+    const uploadGlyph = <UiGlyph name="upload" size={16} />;
 
     // The typed address goes to onUrl when it is one; anything else marks the field invalid.
     const submit = (field: HTMLInputElement | null): void => {
@@ -491,6 +485,9 @@ export function FileSource(props: Readonly<FileSourceProps>): React.JSX.Element 
     const urlInput = useRef<HTMLInputElement>(null);
     const openButton = useRef<HTMLButtonElement>(null);
 
+    // A Modal closes on Escape before the URL field's own keys run; while Escape would take typing
+    // back, the field keeps it from the Modal (Mantine reads data-mantine-stop-propagation).
+    const keepsEscape = onDiscard !== undefined && address !== "" ? true : undefined;
     const urlField = (rightSection?: React.ReactNode, rightSectionWidth?: number): React.JSX.Element => {
         const field = (
             <TextInput
@@ -503,6 +500,7 @@ export function FileSource(props: Readonly<FileSourceProps>): React.JSX.Element 
                 aria-label={urlLabel ?? urlName}
                 error={error ?? invalid}
                 className="cm-file-url"
+                data-mantine-stop-propagation={keepsEscape}
                 rightSection={rightSection}
                 rightSectionWidth={rightSectionWidth}
                 onChange={(event) => {
@@ -637,7 +635,7 @@ export function FileSource(props: Readonly<FileSourceProps>): React.JSX.Element 
             );
             return showUrl ? urlField(icons, folder ? 48 : undefined) : chooseButton(true);
         }
-        return dropBody(chooseGlyph, buttons(false), hint, showUrl ? urlField() : false);
+        return dropBody(buttons(false), hint, showUrl ? urlField() : false);
     };
 
     return (

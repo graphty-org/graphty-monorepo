@@ -205,6 +205,21 @@ else `1 - (2 - 2u)^3 / 2`. `win(t, s, l)` is `clamp((t - s) / l, 0, 1)`.
 | `collapse-bloom`  | The old layout shrinks toward the origin to 4% of its size, holds for `hold` of the duration (default 0.1) while turning into the new layout at 4%, then blooms out (cubic ease out).                                               |                           |
 | `particle-morph`  | Each node bursts into `particles` (default 24) particles that stream through curl noise (`curl`, default 1) while the node glides during `win(t, seed * 0.35, 0.65)`, eased.                                                        |                           |
 
+## Overflow policies
+
+Source: `src/catalog/types.ts` (`BindingOverflow`). What a categorical color binding, or a run's
+`style.overflow` in `data.algorithms`, does with more groups than its palette has colors.
+
+<!-- registry: overflowPolicies -->
+
+| Name      | Definition                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `other`   | The largest groups keep the palette's colors, largest first, and every remaining group is painted one gray (the default).             |
+| `shape`   | Node bindings only. Group i is color i mod N and takes the next overflow shape each full cycle of the palette.                        |
+| `pattern` | Edge bindings only. Group i is color i mod N and takes the next overflow line pattern each full cycle of the palette.                 |
+| `extend`  | Every group gets a color of its own: a larger categorical palette when one fits, else the sequential default sampled once per group.  |
+| `wrap`    | Each group is color k mod N, k its own value when that is a whole number, else its place in size order; groups N apart share a color. |
+
 ## Overflow sequences
 
 Source: `src/session/styles/encoding.ts`. When a categorical binding has more groups than its
@@ -463,14 +478,18 @@ A file writes `false` and `true` as JSON booleans.
 
 <!-- registry: nodeModelTints -->
 
-| Name         | Definition                                                                              |
-| ------------ | --------------------------------------------------------------------------------------- |
-| `false`      | The model keeps its own colors (drawn when unset; informative).                         |
-| `true`       | The model's base color is multiplied by the node color.                                 |
-| `untextured` | Only the parts with no picture and no vertex colors are painted flat in the node color. |
-| `replace`    | The whole model is painted flat in the node color.                                      |
+| Name         | Definition                                                                                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `false`      | The model keeps its own colors (drawn when unset; informative).                                                                                                                    |
+| `true`       | The model's base color is multiplied by the node color.                                                                                                                            |
+| `untextured` | Only the parts with no picture and no vertex colors are painted flat in the node color.                                                                                            |
+| `replace`    | The whole model is painted flat in the node color.                                                                                                                                 |
+| `auto`       | The model keeps its own colors, but one with no look of its own (only plain opaque matte grays, or every picture gone) is drawn in the node color (drawn when unset; informative). |
 
 A part the file gives no material takes the node color whatever the tint says.
+
+An unset tint draws as `auto`; the `false` row's "drawn when unset" is kept as version 2 wrote it, and only a
+model of plain grays (or one whose pictures are all gone) draws differently under the two.
 
 ### Node model faces (`node.modelDoubleSided`)
 
@@ -813,12 +832,6 @@ changes what the pose means. Neither built-in writes a `controllers` entry.
 | ------- | --------- | ------------------------------------------------------------------------- |
 | `orbit` | 3         | turns about `target` and moves toward and away from it; reads the 3D pose |
 | `2d`    | 2         | pans, zooms and turns a flat drawing; reads the 2D pose                   |
-
-A `controllers` entry is named by its controller, or by a name this registry reserves:
-
-| Entry | Holds                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `xr`  | where the graph stands in the viewer's room during an immersive session (README.md 4.7 rule 2): `mode` (`vr` or `ar`, REQUIRED), `position` `{ "x", "y", "z" }` in meters in the session's `local-floor` reference space, where the camera's `target` is placed (REQUIRED), `rotation` (radians counterclockwise about +y, default 0) and `scale` (meters per world unit, greater than 0, default 1) |
 
 ## Formats
 

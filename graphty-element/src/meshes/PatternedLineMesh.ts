@@ -130,7 +130,7 @@ export function discreteMeshCount(lineLength: number, meshWidth: number, pattern
 
 /**
  * Distances along the line, measured from its start, at which each discrete pattern
- * element's CENTRE sits.
+ * element's CENTER sits.
  *
  * The rule, unchanged from before this repair: the first element's left edge touches the
  * start boundary, the last element's right edge touches the end boundary, and the interior

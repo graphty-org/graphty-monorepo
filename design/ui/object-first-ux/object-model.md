@@ -392,7 +392,7 @@ overflow (Copy id, Copy as JSON, Expand from server when a fetch source is confi
 | Values | one row per Measure and Grouping in the tree that covers this node: "Influence 0.09 (rank 3)", "Communities: Group 3"; the name is a clickable row to the object |
 | Member of | one chip per Set containing this node, in tree order, each clickable; empty reads "In no set" |
 | Neighbors | Neighbors 17 (In 9 \| Out 8 on directed data); up to 8 rows "label, edge label"; "See all in table"; header actions: Select (puts them in the selection), Neighbors tool (E) prefilled with this node |
-| Look | one row per channel that something painted, from `session.styles.explain`: "Colour [chit] from Communities", "Size from Influence"; each clickable to the object. Then one action row: "Colour this node..." which creates a fixed one-node Set named after the node with one Color paint row and opens the picker. That is the three-click color change (click node, click Color this node, pick), and the color is still a style layer on an object |
+| Look | one row per channel that something painted, from `session.styles.explain`: "Color [chit] from Communities", "Size from Influence"; each clickable to the object. Then one action row: "Color this node..." which creates a fixed one-node Set named after the node with one Color paint row and opens the picker. That is the three-click color change (click node, click Color this node, pick), and the color is still a style layer on an object |
 | Notes | notes anchored here, "+" |
 
 An edge inspector has the same shape with Endpoints in place of Neighbors; it waits on edge
@@ -408,7 +408,7 @@ Header: "12 nodes, 3 edges"; overflow (Copy ids).
 | Statistics | Nodes 12 \| Edges 3; Inside edges 3 \| Cut edges 21; per numeric attribute, mean against the whole graph (`session.selection.statistics`) |
 | Values | per Measure: min to max; per Grouping: "Mixed" or the one group |
 | Member of | objects containing all of them, then in secondary text "and 3 more contain some" |
-| Look | "Colour these..." creates a fixed Set as in 4.8 |
+| Look | "Color these..." creates a fixed Set as in 4.8 |
 
 ### 4.10 Findings
 
@@ -706,7 +706,7 @@ Each row is a choice between the three proposals or a new call. Push back on any
 | 16 | Ctrl+F is a search field in the tree slot that finds objects by name and nodes by label; Ctrl+K is the palette for commands and the assistant | "@" prefix in the palette (tree-first, element-api) | the universal shortcut; a novice will never discover a prefix |
 | 17 | The empty Objects group shows three suggestion rows, gone after the first object, back from the file menu | an "Ideas" line in the Dataset Summary (tree-first); a "Nothing made yet" line (element-api) | guidance in one place, on the empty state only, no wizard and no cards |
 | 18 | The Attributes section has per-column verbs (Color by, Size by, Filter by, Group by, Label by, Set as time, Set as type) and a column becomes an object only when used | a "Use" verb (tree-first); every column a row (none) | the shortest path from data to picture, Tableau's shelf drop, without flooding the tree |
-| 19 | "Colour this node..." creates a one-node fixed Set named after the node; there is no automatic Overrides group; "Add to [set v]" on a multi-selection is the clutter policy | an auto-created Overrides group on the third one-node set (element-api) | the app must not decide graph structure; ten rows for ten decisions is what Figma does, and a reader who wants one set selects the nodes first |
+| 19 | "Color this node..." creates a one-node fixed Set named after the node; there is no automatic Overrides group; "Add to [set v]" on a multi-selection is the clutter policy | an auto-created Overrides group on the third one-node set (element-api) | the app must not decide graph structure; ten rows for ten decisions is what Figma does, and a reader who wants one set selects the nodes first |
 | 20 | Rank > Several... is a checklist popover that creates one Measure per tick | no batch (tree-first, element-api) | the analyst persona compares centralities every week; a popover with one Create is not a dialog |
 | 21 | Recipes and methods text ship as Share items and a file-menu item | absent (tree-first, element-api) | two of the analyst persona's four stated frustrations, answered by the tree itself |
 | 22 | Notes are not tree rows; they live in the anchor's Notes section, as canvas markers, and in the Dataset's Notes list | Note rows at root (tree-first); a Notes list replacing the left panel (task-walkthrough, element-api) | a mode that changes what the left panel means is the thing the comparison criticized; the Dataset's list is the one place to find them all |

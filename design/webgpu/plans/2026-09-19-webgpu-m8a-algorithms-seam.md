@@ -12,7 +12,7 @@
 
 **Plan of record for the earlier phases:** `design/webgpu/plans/2026-09-16-graphty-monorepo-integration.md` (Phases M0-M5b, and section 6's M8 block at lines 3264-3272, which this plan decomposes for M8a only). M8b (design phase P7) has its own plan file.
 
-**Gate:** the algorithms clause of G6 (design 13 row P6, `webgpu-acceleration-plan.md:4213`: "`algorithms`: 9.2 interfaces + `accelerated()` with the ported methods + `pathTo` / `pathEdges` decoration + `sources` / `k` + fake tests (first A2 commit)") plus the algorithms clause of G10 (design 13 row P10, `:4217`: the `import type` switch, the retired mirrors and the conformance reverse compile), plus the A1 gate string of graph-format design 14.6 (`graph-format-design.md:4250`: "every existing test's graph converts with `equalsTopology` / neighbour-set parity"). NOT G7: see DEP-8A-A.
+**Gate:** the algorithms clause of G6 (design 13 row P6, `webgpu-acceleration-plan.md:4213`: "`algorithms`: 9.2 interfaces + `accelerated()` with the ported methods + `pathTo` / `pathEdges` decoration + `sources` / `k` + fake tests (first A2 commit)") plus the algorithms clause of G10 (design 13 row P10, `:4217`: the `import type` switch, the retired mirrors and the conformance reverse compile), plus the A1 gate string of graph-format design 14.6 (`graph-format-design.md:4250`: "every existing test's graph converts with `equalsTopology` / neighbor-set parity"). NOT G7: see DEP-8A-A.
 
 **Tasks in this document:** M8a-T1 .. M8a-T14. T1 is a precondition CHECK that edits nothing and may run first or last (the edit it checks for is owned by Task M8b-T1 Step 1). T2 is the precondition of everything else. T3 -> T4 and T3 -> T6/T7 (the ports need `toSnapshot` only for their tests' fixtures, but the differential harness needs it outright). T5 -> T6 -> T7 -> T8 -> T9 -> T10 -> T11 in a straight line (each one's Files block names the file the next one edits). T12 may run any time after T8. T13 is gated on Phase M5b being on master (PD-12) and touches only `webgpu-graph-algorithms/`. T14 is last. Within a phase no two tasks name the same file.
 
@@ -653,7 +653,7 @@ describe("toSnapshot", () => {
         expect(s.arcCount).toBe(6);
     });
 
-    it("memoises on mutationCount and invalidates on a mutation", () => {
+    it("memoizes on mutationCount and invalidates on a mutation", () => {
         const g = triangle(true);
         const first = toSnapshot(g);
         expect(toSnapshot(g)).toBe(first);
@@ -853,7 +853,7 @@ Expected: the whole default project green with the same counts as before this ta
 **Interfaces:**
 
 - Consumes: `toSnapshot` (Task M8a-T3); `equalsTopology` (`graph-format/src/index.ts:26`, implemented at `graph-format/src/snapshot/graph-snapshot.ts:1385`); `snapshot.ids.idOf/indexOf/requireIndex` (`graph-format/src/ids/node-id-map.ts:464`, `:479`, `:526`); `snapshot.edgeList()` and `snapshot.outArcs(u)` (`graph-format/src/types/snapshot.ts:502`, `:578`).
-- Produces: `assertSnapshotMatchesGraph(graph: Graph): GraphSnapshot`, the executable form of graph-format design 14.6's A1 gate string ("every existing test's graph converts with `equalsTopology` / neighbour-set parity", `graph-format-design.md:4250`), and `checksummedSnapshot(graph: Graph): GraphSnapshot`, the fixture builder every `test/unit/indexed/*.test.ts` uses so the I17 view-write guard of `graph-format-design.md:3776-3781` is on for the port tests too.
+- Produces: `assertSnapshotMatchesGraph(graph: Graph): GraphSnapshot`, the executable form of graph-format design 14.6's A1 gate string ("every existing test's graph converts with `equalsTopology` / neighbor-set parity", `graph-format-design.md:4250`), and `checksummedSnapshot(graph: Graph): GraphSnapshot`, the fixture builder every `test/unit/indexed/*.test.ts` uses so the I17 view-write guard of `graph-format-design.md:3776-3781` is on for the port tests too.
 
 - [ ] **Step 1: The harness**
 
@@ -2207,7 +2207,7 @@ function directedOn(edges: readonly (readonly [string, string])[]): GraphSnapsho
 }
 
 describe("commonNeighborsScore", () => {
-    it("counts the one neighbour two leaves of a star share", () => {
+    it("counts the one neighbor two leaves of a star share", () => {
         const s = star();
         expect(commonNeighborsScore(s, s.ids.requireIndex("a"), s.ids.requireIndex("b"))).toBe(1);
         s.validate({ checksum: true });
@@ -2221,7 +2221,7 @@ describe("commonNeighborsScore", () => {
         s.validate({ checksum: true });
     });
 
-    it("a node against itself counts its own neighbours", () => {
+    it("a node against itself counts its own neighbors", () => {
         // The function is a row intersection and makes no special case for u === v: row(a) merged
         // with row(a) matches on every entry, so the answer is the node's own degree. It is 1 for a
         // leaf and 3 for the hub -- NOT zero.
@@ -2266,7 +2266,7 @@ describe("commonNeighborsScore", () => {
         fanIn.validate({ checksum: true });
     });
 
-    it("counts a repeated neighbour once (the adjacent-skip idiom)", () => {
+    it("counts a repeated neighbor once (the adjacent-skip idiom)", () => {
         // GraphBuilder's duplicateEdges default is "keep" (graph-format/src/builder/graph-builder.ts:117),
         // so this really is a multigraph: row(a) is [c, c]. The skip loops after a match are what
         // give simple-graph semantics without calling simplified().

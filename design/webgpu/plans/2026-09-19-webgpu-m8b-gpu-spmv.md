@@ -234,7 +234,7 @@ describe("planGridStride (spec 5.2 lines 1418-1424)", () => {
         expect(plan).toEqual({ x: 4, y: 1, z: 1, items: 1000, stride: 4 * 256 });
     });
 
-    it("honours an explicit maxGroups and the per-dimension limit", () => {
+    it("honors an explicit maxGroups and the per-dimension limit", () => {
         expect(planGridStride(100_000_000, 256, CAPS_SPEC_DEFAULT, 7).x).toBe(7);
         // Every checked-in caps table reports maxComputeWorkgroupsPerDimension 65,535 -- the same value as
         // MAX_WORKGROUPS_PER_DIM -- so a real table cannot distinguish perDimension(caps) from the constant.
@@ -490,7 +490,7 @@ describe("the P7 views (spec 4.3 lines 1180-1190)", () => {
         });
     });
 
-    it("the edgeList view uploads src and dst once and is memoised", async (t) => {
+    it("the edgeList view uploads src and dst once and is memoized", async (t) => {
         requireGpu(t);
         await withContext(undefined, async (ctx) => {
             const { snapshot } = fixture("karate");
@@ -1590,7 +1590,7 @@ Expected: green on both; coverage still above 80 / 80 / 75 / 80.
 
 **Repository:** `$WT` (`$PKG` = `$WT/webgpu-graph-algorithms`; both exported by the phase's Step 0).
 
-**Spec:** design 8.2 lines 2603-2605 ("HITS alternates two pulls (forward and reverse) with sum normalisation; eigenvector adds an L2 normalise and converges on `delta < n * eps`; Katz is `alpha * SpMV + beta`"); design 8.8 row 2 line 2790; design 9.7 line 3267.
+**Spec:** design 8.2 lines 2603-2605 ("HITS alternates two pulls (forward and reverse) with sum normalization; eigenvector adds an L2 normalize and converges on `delta < n * eps`; Katz is `alpha * SpMV + beta`"); design 8.8 row 2 line 2790; design 9.7 line 3267.
 
 **Files:**
 
@@ -1830,7 +1830,7 @@ Create `$PKG/src/algorithms/components.ts`. The host loop is design 8.3 step for
 
 1. Preamble as `degree.ts:90-105` (assertReady, dest validation as a `Uint32Array(n)`, abort, `n === 0`), then `const core = ctx.residency.core(s)` with the `E_TOO_LARGE { path: "windowed" }` re-throw of `degree.ts:65-79` transcribed with `algorithm: "connectedComponents"` (`coreOf` is module-private there: `src/algorithms/degree.ts` exports only `degree`, `:90`), and `const edges = ctx.residency.view(s, "edgeList")` for the each-edge-once round of item 5.
 2. `comp` = `lease.storage(4 * (n + 1), "wcc/comp")`. That is the right acquisition and no extra usage argument is needed: `Lease.storage(byteLength, label)` is `pool.acquire(byteLength, STORAGE | COPY_SRC | COPY_DST, label)` (`src/memory/lease.ts:33-35`), and all three bits are required here -- STORAGE for the four kernels, COPY_DST for the `fill` dispatch and the two `queue.writeBuffer` flag resets, COPY_SRC for `batch.readback(comp, 4 * n, 4)` in item 5 and `ctx.readback.read(comp, 4 * n)` in item 6 (`Readback.read` rejects a buffer without COPY_SRC at `src/memory/readback.ts:143`). `fill` mode 1 value 0 over `count = n` writes `comp[v] = v`; `queue.writeBuffer(comp, 4 * n, new Uint32Array([0]))` clears the changed flag (PD-4). `flagIndex = n`, `maxSteps = 1024`. The `hist` buffer of item 4 is `lease.storage(4 * 1024, "wcc/hist")`, which carries COPY_SRC for the same reason.
-3. Batch 1: `wcc-link-sample` with `r = 0`, then `r = 1` (design 8.3: "2 sampled link rounds over the r-th neighbour"), then `wcc-compress`. Submitted with no readback.
+3. Batch 1: `wcc-link-sample` with `r = 0`, then `r = 1` (design 8.3: "2 sampled link rounds over the r-th neighbor"), then `wcc-compress`. Submitted with no readback.
 
     `wcc-link-sample` takes the four GRAPH_SLOTS from `graphBindings(core, null)` -- the FORWARD core of item 1 -- never the reverse view. On a directed snapshot that means the sampled rounds see each vertex's OUT-arcs only, which is deliberate and is the same choice GAP makes: the sampled rounds are a heuristic whose only job is to grow the giant component cheaply, and item 5's each-edge-once round over `edgeList()` -- which yields every logical edge once in declared orientation regardless of direction -- is what makes the final partition the WEAK one design 3.3 line 797 specifies. Using the reverse view here would change which edges the two rounds see and nothing else; using `edgeList()` here is impossible, because the sampler needs the r-th neighbor of a ROW, which only the CSR has.
 
@@ -2452,7 +2452,7 @@ And the extra P7-row items the design's own line 4214 names that the integration
 
 ### 8.2 Placeholder scan
 
-Searched this document for `TBD`, `TODO`, `FIXME`, `XXX`, `similar to`, `as appropriate`, `and so on`, `etc.`, `write tests for the above`, `add error handling`: no occurrence. The `<...>` cells that remain are inside the G7 record TEMPLATE (M8b-T12 Step 2), where they are the house convention for a value the owner copies from a named command's output -- the same convention `webgpu-graph-algorithms/docs/decisions/G1.md` uses -- and each is labeled with the command that fills it. The repeated-edit cases are given as complete tables rather than prose: the seven registry entries (M8b-T3 Step 5), the eighteen sabotage mutations with their exact `find` / `replace` strings (M8b-T10 Step 1), and the deliverable-to-task map above. Every step that used to name a symbol without writing it now writes it: `coreOfView` / `rowCountOf` / `arcCountOf` / `assertNotWindowed` in M8b-T4 Step 1, `runPowerIteration`'s config record, buffer table and batch loop in M8b-T6 Step 3, and `spmvChecks` / `spmvWorstFactor` / `wccChecks` / `wccWorstFactor` -- with `WCC_NOISE_FLOOR` making `minFactor: 10` mean "at least 1% of the nodes mislabelled" -- in M8b-T10 Step 2.
+Searched this document for `TBD`, `TODO`, `FIXME`, `XXX`, `similar to`, `as appropriate`, `and so on`, `etc.`, `write tests for the above`, `add error handling`: no occurrence. The `<...>` cells that remain are inside the G7 record TEMPLATE (M8b-T12 Step 2), where they are the house convention for a value the owner copies from a named command's output -- the same convention `webgpu-graph-algorithms/docs/decisions/G1.md` uses -- and each is labeled with the command that fills it. The repeated-edit cases are given as complete tables rather than prose: the seven registry entries (M8b-T3 Step 5), the eighteen sabotage mutations with their exact `find` / `replace` strings (M8b-T10 Step 1), and the deliverable-to-task map above. Every step that used to name a symbol without writing it now writes it: `coreOfView` / `rowCountOf` / `arcCountOf` / `assertNotWindowed` in M8b-T4 Step 1, `runPowerIteration`'s config record, buffer table and batch loop in M8b-T6 Step 3, and `spmvChecks` / `spmvWorstFactor` / `wccChecks` / `wccWorstFactor` -- with `WCC_NOISE_FLOOR` making `minFactor: 10` mean "at least 1% of the nodes mislabeled" -- in M8b-T10 Step 2.
 
 ### 8.3 Type-consistency check across the tasks
 

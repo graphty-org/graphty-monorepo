@@ -440,7 +440,7 @@ overflow (Copy id, Copy as JSON, Expand from server when `fetchNodes` is configu
 | Values | one row per Measure and Partition in the tree that covers this node: "Influence 0.09 (rank 3)", "Communities Group 3"; the name is a clickable row to the object |
 | Member of | one row per Set containing this node, in tree order, each clickable; empty reads "In no set" |
 | Neighbors | Neighbors 17 (In 9 \| Out 8 on directed data); up to 8 rows "label, edge label"; "See all in table"; header actions: Select (puts them in the selection), Neighbors tool (E) prefilled with this node |
-| Look | "Explain" rows from `session.styles.explain`: Color from Communities [chit]; Size from Influence; each clickable to the object. Then one action row: "Colour this node..." which creates a fixed Set named after the node with one color paint row and opens the picker. That is the three-click color change (click node, click Color, pick), and the color is still a style layer on an object |
+| Look | "Explain" rows from `session.styles.explain`: Color from Communities [chit]; Size from Influence; each clickable to the object. Then one action row: "Color this node..." which creates a fixed Set named after the node with one color paint row and opens the picker. That is the three-click color change (click node, click Color, pick), and the color is still a style layer on an object |
 | Notes | notes anchored here, "+" |
 
 ### 3.8 Several elements (marquee, Shift+click, Select members)
@@ -453,7 +453,7 @@ Header: "12 nodes, 3 edges"; actions: overflow (Copy ids).
 | Statistics | Nodes 12 \| Edges 3; Inside edges 3 \| Cut edges 21; per numeric attribute: mean against the whole graph (from `session.selection.statistics`) |
 | Values | per Measure: min to max, and Mixed for partitions |
 | Member of | objects containing ALL of them, then in secondary text "and 3 more contain some" |
-| Look | "Colour these..." creates a fixed Set as in 3.7 |
+| Look | "Color these..." creates a fixed Set as in 3.7 |
 
 ### 3.9 Several objects (tree multi-select with Shift or Ctrl)
 
@@ -507,7 +507,7 @@ with a modifier, or verbs on the inspector, and every one of them can be promote
 
 - **By rule**: the Filter tool's popover has "Select" beside "Create": Select makes it a
   transient element selection instead of a Set (`{where}`, `{above}`, `{scope}` targets).
-- **By relation**: from a node, "Select neighbours" (E with Shift), "Connected part", "Same
+- **By relation**: from a node, "Select neighbors" (E with Shift), "Connected part", "Same
   group" (the Group row's Select); from a Measure, "Select top N" (`{top}`).
 - **By text**: the palette's "@" prefix searches nodes by label (Figma's Find: type, ArrowDown
   highlights, Enter selects and zooms). Needs the element's text search (#149).

@@ -143,4 +143,43 @@ assert.equal(
     fixFile("a.md", "From ii/colour-picker-solid, the colour.\n"),
     "From ii/colour-picker-solid, the color.\n",
 );
+// our own quoted words in Markdown are read (a UI label we designed); a source quote, a block quote, a name and a
+// quote about British spelling keep theirs
+assert.equal(fixFile("a.md", 'The button reads "Node Colour".\n'), 'The button reads "Node Color".\n');
+assert.equal(
+    fixFile("a.md", '"all grey dots" ([3](https://example.com))\n'),
+    '"all grey dots" ([3](https://example.com))\n',
+);
+assert.equal(fixFile("a.md", "> It opened, but it is all grey.\n"), "> It opened, but it is all grey.\n");
+assert.equal(
+    fixFile("a.md", 'Healey, "Choosing effective colours" (1996); the British "Node Colour"; `"Colour by"`\n'),
+    'Healey, "Choosing effective colours" (1996); the British "Node Colour"; `"Colour by"`\n',
+);
+assert.equal(fixFile("a.md", '"Colour by" [1] and "Size by"\n'), '"Colour by" [1] and "Size by"\n');
+assert.equal(
+    fixFile("design/user-research/a.md", 'She said "it is all grey".\n'),
+    'She said "it is all grey".\n',
+    "research notes quote other people",
+);
+// a code block in Markdown is read as a source file of its language is: strings a reader sees, JSON prose members
+assert.equal(
+    fixFile("a.md", '```ts\nthrow new Error("the palette has no colours");\nconst grey = "grey";\n```\n'),
+    '```ts\nthrow new Error("the palette has no colors");\nconst grey = "grey";\n```\n',
+);
+assert.equal(
+    fixFile("a.md", '```json\n{"colour": "grey", "description": "The colouring"}\n```\n'),
+    '```json\n{"colour": "grey", "description": "The coloring"}\n```\n',
+);
+assert.equal(
+    fixFile("a.md", '```ts\nit("honours a colour", () => { throw new Error("unrecognised backend"); });\n```\n'),
+    '```ts\nit("honours a colour", () => { throw new Error("unrecognised backend"); });\n```\n',
+    "test code is read as a test file",
+);
+assert.equal(
+    fixFile("a.md", "```css\n#grey { color: grey } /* the centre */\n```\n"),
+    "```css\n#grey { color: grey } /* the center */\n```\n",
+);
+// many kept pieces, some inside others, come back whole
+const many = Array.from({ length: 30 }, (_, i) => `\`a"${i}"\` "x" colour\n`).join("");
+assert.equal(fixFile("a.md", many), many.replaceAll("colour", "color"));
 console.log("check-spelling: ok");

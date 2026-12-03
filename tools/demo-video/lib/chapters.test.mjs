@@ -10,8 +10,10 @@ import {
     fasterThanFilmed,
     nameHoldSeconds,
     numberNames,
+    pastUndercrank,
     readingSeconds,
 } from "./chapters.mjs";
+import { allClips } from "./clips.mjs";
 
 const CUTS = join(import.meta.dirname, "../cuts");
 const cuts = readdirSync(CUTS)
@@ -174,4 +176,58 @@ test("any stretch above 1x counts as speeding up, even when the ramp lands at 1x
         [],
     );
     assert.deepEqual(one({ speed: 1 }), []);
+});
+
+// Intro shots that race past their undercrank today, to be re-cut by issue #11021 (or the clip
+// re-filmed slower and its `undercrank` raised). Remove an entry once its cut is fixed: the test
+// fails on any shot not listed here, and on a listed one that no longer races.
+const PAST_UNDERCRANK_11021 = {
+    "intro-genesis.json": ["genesis-globe: plays at 3x, filmed 2x slow"],
+    "intro-growth-30.json": [
+        "growth-world: plays at 5.26x, 6.14x, 7.01x, 7.4x, 6.27x, 6.97x, 7.49x, 10.32x, 15.97x, 16.25x, 5.17x, 15.5x, 5.17x, 5.17x, filmed 3x slow",
+        "growth-world: plays at 5.17x, 10.34x, 10.31x, 10.58x, 14.67x, 15.76x, 8.29x, 8.69x, 7.88x, 6.25x, filmed 3x slow",
+    ],
+    "intro-growth.json": [
+        "growth-world: plays at 3.1x, 3.5x, 3.6x, 3.3x, 3.8x, 4x, 4.4x, 9.6x, 9.6x, 3.1x, 9.3x, 3.1x, 3.2x, filmed 3x slow",
+        "growth-world: plays at 3.2x, 3.6x, 7.2x, 8.4x, 9x, 9.6x, 4.8x, 3.8x, filmed 3x slow",
+    ],
+    "intro-hunt.json": ["hunt-lock: plays at 2.18x, 2.56x, 2.5x, filmed 2x slow"],
+    "intro-shape.json": [
+        "shape-tangle: plays at 30x, 2.131x, filmed 2x slow",
+        "shape-morph: plays at 3x, 3x, 3x, filmed 2x slow",
+    ],
+    "intro-shapehunt.json": [
+        "shapehunt-tangle: plays at 1.2x, 1.15x, filmed 1x slow",
+        "shape-morph: plays at 3x, 3x, 3x, filmed 2x slow",
+        "shape-globe: plays at 2.5x, 4x, 5x, filmed 2x slow",
+    ],
+};
+
+test("no intro shot plays faster than its clip was filmed slow (its undercrank)", async () => {
+    const undercrank = new Map((await allClips()).map((c) => [c.id, c.undercrank]));
+    for (const cut of cuts.filter((c) => c.file.startsWith("intro-")))
+        assert.deepEqual(
+            pastUndercrank(cut.sections, (id) => undercrank.get(id)),
+            PAST_UNDERCRANK_11021[cut.file] ?? [],
+            cut.file,
+        );
+});
+
+test("a ramp may reach its clip's undercrank but not pass it; an undeclared clip was filmed at 1x", () => {
+    const one = (item, k) => pastUndercrank([{ items: [{ clip: "c", ...item }] }], () => k);
+    assert.deepEqual(
+        one(
+            {
+                ramp: [
+                    [0, 2],
+                    [3, 1],
+                ],
+            },
+            2,
+        ),
+        [],
+    );
+    assert.deepEqual(one({ ramp: [[0, 2.5]] }, 2), ["c: plays at 2.5x, filmed 2x slow"]);
+    assert.deepEqual(one({ ramp: [[0, 1.2]] }, undefined), ["c: plays at 1.2x, filmed 1x slow"]);
+    assert.deepEqual(one({ speed: 3 }, 2), ["c: plays at 3x, filmed 2x slow"]);
 });

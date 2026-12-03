@@ -216,7 +216,7 @@ a label use the 68 / 140 grid; `wideLabel: true` makes it 96 / 112 ("Show the la
 | `swatchHex` | `label, color, hex, opacity, override, actions` / `label, color, value` / `label, color, inherited: "Communities", lock` | a paint row led by its channel name: with `hex`, the chit, hex and opacity field; without, the chit alone ("Missing [chit]") or with a `value` ("Outline [chit] 2 px"); `inherited` is the read-only "From Communities" row |
 | `groupSwatch` | `name, count, color, override` | "[chit] 4  12": the group's chit (with the override dot), name, count |
 | `attribute` | `dtype: "text" \| "number" \| "time", name, filled, role` | "[type glyph] sent  100%  ..."; the time glyph is filled when the column carries the role |
-| `block` | `label, chip, summary, open, actions` | an encoding block header ("Colour [ramp] ... v"; "Size  0.8x to 2.2x  >") |
+| `block` | `label, chip, summary, open, actions` | an encoding block header ("Color [ramp] ... v"; "Size  0.8x to 2.2x  >") |
 | `segmented` | `label, options, value` | a label and a segmented control filling the row |
 | `checkbox` | `items: [{ label, checked }], button` | one row of checkboxes and an optional text button (drawn as link text) |
 | `switch` | `label, on, note, wide, caption, second: { label, on } \| { label, select }` | a switch; two switches on one row with `second: { label, on }`; a switch beside a select (`second: { label, select }`) is the 50 px captioned two-column row; `caption` adds a wrapping secondary line under the row |
@@ -269,7 +269,7 @@ reference page (screen 11) draws all of this from the same definition.
   the label and "Change..." the longer text is 225 px in a 216 px row at 11 px.
 - The inherited paint row reads "From Communities", not "Inherited from Communities" (151 px in
   a 122 px slot).
-- Screen 7 uses the element's real nine-color palette ("Nine Soft Colours", tol-muted) with
+- Screen 7 uses the element's real nine-color palette ("Nine Soft Colors", tol-muted) with
   "Show the largest" 8, because the doc's Tol vibrant has seven colors and cannot show eight
   groups; the overridden conference is 4, the fifth swatch row.
 - Screen 9 selects BrighamYoung, not FloridaState: by the real betweenness of football.gml

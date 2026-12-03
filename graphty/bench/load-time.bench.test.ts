@@ -76,9 +76,14 @@ function failure(page: Page): Promise<never> {
     return new Promise<never>((_, reject) => {
         page.on("pageerror", (error) => reject(new Error(`page error: ${error.message}`)));
         page.on("crash", () => reject(new Error("the page crashed")));
-        page.on("requestfailed", (request) =>
-            reject(new Error(`request failed: ${request.url()} (${request.failure()?.errorText ?? "no reason"})`)),
-        );
+        page.on("requestfailed", (request) => {
+            const reason = request.failure()?.errorText ?? "no reason";
+            // A request the browser cancelled (the tab-return reload drops a start-page picture still
+            // downloading) is not one the server failed to serve.
+            if (reason !== "net::ERR_ABORTED") {
+                reject(new Error(`request failed: ${request.url()} (${reason})`));
+            }
+        });
         page.on("response", (response) => {
             if (response.status() >= 400) {
                 reject(new Error(`${response.status()} for ${response.url()}`));

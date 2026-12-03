@@ -8,6 +8,7 @@
 
 import { type DispatchPlan, plan1d, planGridStride } from "../kernel/dispatch.js";
 import { type BoundKernel, type Kernel } from "../kernel/kernel.js";
+import { type WgslModuleSpec } from "../kernel/wgsl.js";
 import { DRAWN_PARAMS, ENVELOPE_PARAMS, kernelSpec } from "../kernels.js";
 import { type DrawnTransform } from "../types/layout.js";
 import { type Binding } from "../types/memory.js";
@@ -133,6 +134,14 @@ export class DrawnStage {
     }
 
     /**
+     * The stage's two specs, to-drawn then envelope (for warm()).
+     * @returns the specs
+     */
+    static specs(): readonly [WgslModuleSpec, WgslModuleSpec] {
+        return [kernelSpec("to-drawn"), kernelSpec("envelope")];
+    }
+
+    /**
      * Compiles the kernel and leases the ring.
      * @param resources - the simulation's resources (n > 0)
      * @param count - how many slots
@@ -141,8 +150,9 @@ export class DrawnStage {
     static async create(resources: ModelResources, count: number): Promise<DrawnStage> {
         const box: LeaseBox = { lease: resources.pool.lease() };
         try {
-            const kernel = await resources.pipelines.kernel(kernelSpec("to-drawn"));
-            const envelope = await resources.pipelines.kernel(kernelSpec("envelope"));
+            const [drawnSpec, envelopeSpec] = DrawnStage.specs();
+            const kernel = await resources.pipelines.kernel(drawnSpec);
+            const envelope = await resources.pipelines.kernel(envelopeSpec);
             return new DrawnStage(resources, box, kernel, envelope, count);
         } catch (error) {
             leaseOf(box).release();

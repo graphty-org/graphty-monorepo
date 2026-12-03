@@ -1,15 +1,20 @@
+// Installs Mesh.prototype.thinInstanceSetBuffer and its siblings. See EdgeLineBatch.
+import "@babylonjs/core/Meshes/thinInstanceMesh.js";
+
 import { Constants } from "@babylonjs/core/Engines/constants.js";
 import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial.js";
 import type { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture.js";
 import { Color4 } from "@babylonjs/core/Maths/math.color.js";
-import { Vector2 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Vector2 } from "@babylonjs/core/Maths/math.vector.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
-import { isRowBatch, isUnscaledRowBatch } from "../meshes/RowPullPlugin";
+import { undrawnLabelPlanes } from "../meshes/RichTextLabel";
+import { isHaloRowBatch, isRowBatch, isUnscaledRowBatch } from "../meshes/RowPullPlugin";
 
 /**
  * @file The node ID target: what hover reads instead of picking (design/rendering/row-renderer.md 4.4).
@@ -254,6 +259,14 @@ export class NodeIdTarget {
     /** {@link rowMaterial} for a batch that sends no matrices, its rows all unscaled. */
     private readonly unscaledRowMaterial: ShaderMaterial;
     private readonly objectMaterial: ShaderMaterial;
+    /**
+     * One draw of every label plane the frame leaves to the label atlas or the glyph draw (its layer mask is 0, so
+     * the scene never draws it): a click's pick still hits the whole plane, margins included, so the target draws
+     * the plane, not the label's drawn pixels, and a read there asks the pick a click makes (#10751).
+     */
+    private readonly labelPlanes: Mesh;
+    private labelMatrices = new Float32Array(16);
+    private readonly labelMatrix = Matrix.Identity();
     private readonly list: AbstractMesh[] = [];
     /** More than {@link MAX_OBJECT_MESHES} non-row meshes are on screen: reads leave the answer to the mesh pick. */
     private crowded = false;
@@ -305,6 +318,13 @@ export class NodeIdTarget {
             "#define ROW_UNSCALED",
         ]);
         this.objectMaterial = this.material("graphty-node-id-objects", shared);
+        this.labelPlanes = MeshBuilder.CreatePlane("graphty-node-id-label-planes", { size: 1 }, scene);
+        this.labelPlanes.isPickable = false;
+        this.labelPlanes.layerMask = 0;
+        this.labelPlanes.doNotSyncBoundingInfo = true;
+        // The labels' rendering group, so the planes stand over the nodes as the labels are drawn.
+        this.labelPlanes.renderingGroupId = 1;
+        this.labelPlanes.thinInstanceSetBuffer("matrix", this.labelMatrices, 16, false);
         // What the scene chose to draw at its last evaluation: the batches and every visible mesh.
         // A hidden proxy is not among them, so the list is as long as what is on screen. Kept
         // here, because between frames the scene's own list is not.
@@ -315,6 +335,7 @@ export class NodeIdTarget {
                 this.collect(drawn.data, drawn.length);
             }),
             observe(this.target.onBeforeRenderObservable, () => {
+                this.placeLabelPlanes();
                 const { width, height } = this.target.getSize();
                 for (const material of [this.rowMaterial, this.unscaledRowMaterial]) {
                     material.setTexture("rowPosition", this.host.positionTexture());
@@ -431,6 +452,7 @@ export class NodeIdTarget {
         this.rowMaterial.dispose();
         this.unscaledRowMaterial.dispose();
         this.objectMaterial.dispose();
+        this.labelPlanes.dispose();
         this.settle(true);
     }
 
@@ -492,7 +514,10 @@ export class NodeIdTarget {
         let crowded = false;
         for (let i = 0; i < length; i++) {
             const mesh = drawn[i];
-            if (isRowBatch(mesh)) {
+            if (isHaloRowBatch(mesh)) {
+                // No click selects a halo, so it names no row (#11214).
+                continue;
+            } else if (isRowBatch(mesh)) {
                 NodeIdTarget.assign(mesh, target.renderPassId, this.rowMaterialFor(mesh));
             } else if (!mesh.isPickable) {
                 continue;
@@ -510,11 +535,51 @@ export class NodeIdTarget {
             list[kept++] = mesh;
         }
 
+        if (!crowded) {
+            NodeIdTarget.assign(this.labelPlanes, target.renderPassId, this.objectMaterial);
+            same &&= list[kept] === this.labelPlanes;
+            list[kept++] = this.labelPlanes;
+        }
+
         if (!same || kept !== list.length || crowded !== this.crowded) {
             list.length = kept;
             this.crowded = crowded;
             this.drawnIn = -1;
         }
+    }
+
+    /**
+     * Put {@link labelPlanes}' instances where the planes the frame does not draw are, each the size of its plane, for
+     * every one a click's pick can hit.
+     */
+    private placeLabelPlanes(): void {
+        const planes: Mesh[] = [];
+        for (const plane of undrawnLabelPlanes(this.scene)) {
+            if (plane.isPickable && plane.isVisible && plane.isEnabled()) {
+                planes.push(plane);
+            }
+        }
+
+        const room = Math.max(1, planes.length);
+        if (room * 16 > this.labelMatrices.length) {
+            this.labelMatrices = new Float32Array(Math.max(room, this.labelMatrices.length / 8) * 16);
+            this.labelPlanes.thinInstanceSetBuffer("matrix", this.labelMatrices, 16, false);
+        }
+
+        const { labelMatrices: out, labelMatrix: local } = this;
+        planes.forEach((plane, i) => {
+            const { center, extendSize } = plane.getRawBoundingInfo().boundingBox;
+            Matrix.ScalingToRef(2 * extendSize.x, 2 * extendSize.y, 1, local);
+            local.setTranslationFromFloats(center.x, center.y, center.z);
+            local.multiplyToArray(plane.computeWorldMatrix(), out, i * 16);
+        });
+        if (planes.length === 0) {
+            // One instance that covers nothing: a thin-instanced mesh with none draws its plane once, untransformed.
+            out.fill(0, 0, 16);
+        }
+
+        this.labelPlanes.thinInstanceCount = room;
+        this.labelPlanes.thinInstanceBufferUpdated("matrix");
     }
 
     /**
@@ -546,7 +611,7 @@ export class NodeIdTarget {
             const batch = isRowBatch(mesh);
             const owner = mesh.isAnInstance ? (mesh as InstancedMesh).sourceMesh : (mesh as Mesh);
             const material = batch ? this.rowMaterialFor(mesh) : this.objectMaterial;
-            if (!material.isReady(mesh, batch || owner.hasInstances)) {
+            if (!material.isReady(mesh, batch || owner.hasInstances || owner.hasThinInstances)) {
                 return false;
             }
         }

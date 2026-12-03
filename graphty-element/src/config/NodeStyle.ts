@@ -436,10 +436,14 @@ export const NodeStyle = z.strictObject({
             modelTurn: z.number().min(-360).max(360).optional(),
             /**
              * true multiplies the model's base color by the node color; "replace" paints it flat;
-             * "untextured" paints flat only the parts with no picture and no vertex colors. A part
-             * the file gives no material takes the node color whatever this says.
+             * "untextured" paints flat only the parts with no picture and no vertex colors; false keeps
+             * the model's own colors, even a model of plain grays; "auto" (as unset) keeps them except
+             * that a model with no look of its own (only plain grays, or every picture gone) draws in
+             * the node color. A part the file gives no material takes the node color whatever this says.
              */
-            modelTint: z.union([z.boolean(), z.literal("replace"), z.literal("untextured")]).optional(),
+            modelTint: z
+                .union([z.boolean(), z.literal("replace"), z.literal("untextured"), z.literal("auto")])
+                .optional(),
             /** The clip the model plays, by its name in the file; "" (or unset) draws it still. */
             modelAnimation: z.string().optional(),
             /** How fast the clip plays: 1 is the file's speed, 0 holds the frame at modelAnimationOffset. */

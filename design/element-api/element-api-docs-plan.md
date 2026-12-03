@@ -651,13 +651,13 @@ the page the whole plan stands or falls on.
 ````markdown
 ---
 title: Quickstart
-description: From nothing to a rendered, measured, coloured graph in five minutes.
+description: From nothing to a rendered, measured, colored graph in five minutes.
 outline: deep
 ---
 
 # Quickstart
 
-By the end of this page you will have a graph on a page, coloured by a centrality metric,
+By the end of this page you will have a graph on a page, colored by a centrality metric,
 responding to clicks, and exported as a PNG. Five minutes, no build step required.
 
 ## 1. Put a graph on the page
@@ -783,7 +783,7 @@ if (cost.seconds > 5) {
 }
 ```
 
-## 5. Colour by what you measured
+## 5. Color by what you measured
 
 `encode()` binds a result field to a visual channel and returns the style layer it created.
 It is the one path an analysis layer takes.
@@ -802,7 +802,7 @@ const layer2 = await g.encode({ run, channel: "node.size", scale: "sqrt" });
 
 A style write validates **and** repaints, so it is a `Run` and you await it for the `Layer`
 (`styles.validate(spec)` is the synchronous half, for a form). The element already applied a
-derived colour layer when the run finished; an `encode()` naming the same run and the same
+derived color layer when the run finished; an `encode()` naming the same run and the same
 channel **replaces** that layer rather than stacking on it, so there is one layer and one
 legend block per channel, not two.
 
@@ -825,7 +825,7 @@ console.log(g.session.styles.explain({ node: "ada" }));
 
 ## 6. Respond to a click
 
-Every DOM event is `graphty-` prefixed, bubbles, is composed, and has a serialisable
+Every DOM event is `graphty-` prefixed, bubbles, is composed, and has a serializable
 `detail`. `on()` returns its own unsubscribe function -- there is no `off()` to learn.
 
 ```js test=browser name=quickstart-events
@@ -893,7 +893,7 @@ evidence.
 | What you see                                           | Why                                                                           | Fix                                                                                                                    |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | A blank page, no errors                                | the element has no height                                                     | `style="display:block; height:480px"`                                                                                  |
-| Nodes but no edges, and an error in the console        | the endpoint columns were not recognised                                      | the error's `details.columns` lists what was found; pass an `ImportPlan` -- see [Data](./guide/data.md#two-phase-load) |
+| Nodes but no edges, and an error in the console        | the endpoint columns were not recognized                                      | the error's `details.columns` lists what was found; pass an `ImportPlan` -- see [Data](./guide/data.md#two-phase-load) |
 | `[object Object]` in a console error naming a property | a framework set a rich value as an HTML attribute before the element upgraded | set it as a property, or import the element eagerly -- see [React](./guide/frameworks/react.md)                        |
 | `E_NO_ACCELERATOR`                                     | you set `acceleration="required"` and there is no GPU                         | read `session.capabilities.acceleration.reason`; drop to `"auto"`                                                      |
 | It renders but drags                                   | the graph is above the render ceiling; the element is in performance mode     | `g.rendered.performanceMode.reasons` says why -- see [Troubleshooting](./guide/troubleshooting.md)                     |
@@ -1068,7 +1068,7 @@ file reads:
 # graphty-element
 
 > A web component that puts a graph on a page and lets a person or a program work with it:
-> load data, measure it, colour it, filter it, arrange it, select things, export what they
+> load data, measure it, color it, filter it, arrange it, select things, export what they
 > found. One script tag to a working graph; one import to a headless analysis session.
 
 Install: npm install @graphty/graphty-element
@@ -1080,7 +1080,7 @@ dist/custom-elements.json
 ## Start here
 
 - [The whole API on one page](https://graphty.app/docs/graphty-element/API.md): every attribute, property, method, event, error code and command op, generated from the source of truth.
-- [Quickstart](https://graphty.app/docs/graphty-element/quickstart.md): zero to a rendered, measured, coloured graph.
+- [Quickstart](https://graphty.app/docs/graphty-element/quickstart.md): zero to a rendered, measured, colored graph.
 - [Installation](https://graphty.app/docs/graphty-element/guide/install.md): npm, CDN, bundlers, peer dependencies, the height requirement, CSP, SSR.
 
 ## Guide

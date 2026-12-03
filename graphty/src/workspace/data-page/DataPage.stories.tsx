@@ -142,7 +142,8 @@ export const RoleMenu: Story = pageStory(
 export const UnmatchedRows: Story = pageStory(
     { intent: "new", files: [new File([ACCOUNTS], "account.csv"), new File([TRANSFERS], "transfers.csv")] },
     async (canvas) => {
-        await userEvent.click(await canvas.findByRole("button", { name: "Show the 1 unmatched row" }));
+        const unmatched = await canvas.findByRole("group", { name: "Unmatched rows" });
+        await userEvent.click(within(unmatched).getByRole("button"));
         await canvas.findByText(/^1 unmatched row/, {});
     },
 );

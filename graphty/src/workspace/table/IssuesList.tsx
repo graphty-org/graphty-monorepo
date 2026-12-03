@@ -236,7 +236,9 @@ function GroupToggle({
  */
 export function IssuesList({ source }: Readonly<{ source?: SourceKey }> = {}): React.JSX.Element | null {
     const { session, store } = useWorkspace();
+    // on reload: fresh: pointer: the Ignored list opened for a look; Restore, which changes it, is the element's
     const [showIgnored, setShowIgnored] = useState(false);
+    // on reload: fresh: pointer: the Resolved list opened for a look
     const [showResolved, setShowResolved] = useState(false);
     if (session === null) {
         return null;

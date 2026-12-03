@@ -320,6 +320,26 @@ describe("the style codec reads", () => {
         assert.deepEqual(names(), ["Mine"]);
     });
 
+    it("replaces the open project's style rows with styleMode replace, in one undoable step", async () => {
+        const source = createGraphSession(ON);
+        await source.styles.add({ name: "Kept", target: "node", selector: { match: "everything" } });
+        const { text } = await source.project.save({ format: 2, sections: ["style"], form: "section" });
+        const session = createGraphSession(ON);
+        await session.styles.add({ name: "Mine", target: "node", selector: { match: "everything" } });
+        const names = (): string[] =>
+            session.styles
+                .list()
+                .filter((each) => !each.locked)
+                .map((each) => each.name);
+        await session.project.open(text, { styleMode: "replace" });
+        assert.deepEqual(names(), ["Kept"]);
+        await session.undo();
+        assert.deepEqual(names(), ["Mine"]);
+        // Added beside them by default.
+        await session.project.open(text);
+        assert.deepEqual(names(), ["Mine", "Kept"]);
+    });
+
     it("drops an unknown channel and an unknown built-in name, applies the rest, writes both back", async () => {
         const session = createGraphSession(ON);
         const written = file([layer({ set: { "node.colour": "#f00", "node.shape": "not-a-shape", "node.size": 2 } })]);

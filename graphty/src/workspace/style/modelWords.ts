@@ -192,7 +192,7 @@ const CHIPS: Readonly<Record<ModelCode, (p: CodedFact["params"]) => ModelChipWor
                 : (STRUCTURE_TIPS[said(p.rule)] ?? "file damaged"),
     }),
     E_MODEL_FORMAT_UNKNOWN: (p) => ({ word: "Not loaded", tip: both(said(p.fileName), "not a 3D model") }),
-    E_MODEL_EXTERNAL_URL: notLoaded("parts on another site; export as GLB"),
+    E_MODEL_EXTERNAL_URL: notLoaded("parts at addresses that cannot be fetched; export as GLB"),
     E_MODEL_DECODER_UNAVAILABLE: (p) => ({ word: "Not loaded", tip: decoderTip(p) }),
     E_MODEL_PARSE: (p) => ({ word: "Not loaded", tip: both(said(p.format).toUpperCase(), "file damaged") }),
     E_MODEL_ZIP: notLoaded(".zip not opened"),

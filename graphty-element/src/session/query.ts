@@ -192,6 +192,11 @@ export interface QueryEngine {
      */
     search(text: string, request: SearchRequest): SearchAnswer;
     /**
+     * Build the find index for this revision now, with the edge names of every joiner a find has
+     * used, so the next `search` reads it rather than walking the graph.
+     */
+    prepare(): void;
+    /**
      * What an expression reads for every element of one kind, by dense index: a computed column's
      * values (`session.data.derive`). A path nothing answers reads null.
      * @param where - The expression.
@@ -212,6 +217,10 @@ export interface QueryEngine {
 export function createQueryEngine(parts: QueryEngineParts): QueryEngine {
     const { elements } = parts;
     const findIndex = new RevisionCache<FindIndex>(parts.revision);
+    const indexNow = (): FindIndex =>
+        findIndex.get(`${parts.labelPath?.() ?? ""}\0${parts.idPath?.() ?? ""}`, () => buildIndex(parts));
+    /** The edge-name joiners finds have used, built ahead by `prepare`. */
+    const joiners = new Set<string>();
 
     const compile = (where: Query, target: SelectorTarget): ReturnType<typeof compileExpressionPredicate> =>
         compileExpressionPredicate(where, columnsFor(elements, target));
@@ -429,13 +438,18 @@ export function createQueryEngine(parts: QueryEngineParts): QueryEngine {
         find,
         textTest,
         textMatch: (text, mode, target, only) => textMatch(text, mode, target, only, true),
-        search: (text, request) =>
-            search(
-                parts,
-                findIndex.get(`${parts.labelPath?.() ?? ""}\0${parts.idPath?.() ?? ""}`, () => buildIndex(parts)),
-                text,
-                request,
-            ),
+        search: (text, request) => {
+            if (request.edgeNameJoiner !== undefined) {
+                joiners.add(request.edgeNameJoiner);
+            }
+            return search(parts, indexNow(), text, request);
+        },
+        prepare: () => {
+            const index = indexNow();
+            for (const joiner of joiners) {
+                edgeNameColumn(index, joiner);
+            }
+        },
     };
 }
 

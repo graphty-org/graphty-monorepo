@@ -97,6 +97,7 @@ import { LayoutRunner } from "./layoutRunner";
 import { type DefaultableLimits, RenderLimits } from "./limits";
 import { loadLineOf } from "./loadLine";
 import { createNetworkApi, type NetworkApiInternal } from "./network";
+import { whenIdle } from "./nextTask";
 import { createNoteFacts } from "./notes/countIndex";
 import { createNotesApi } from "./notes/NotesApi";
 import { isNotePath, noteFieldOf } from "./notes/paths";
@@ -5589,6 +5590,32 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 .catch(repaintFailed("sets"));
         },
     });
+    // What a find and a type preview read once per data revision -- the find index, each kind's
+    // records -- is built once the data has moved and the page is idle, so the first Find
+    // keystroke or Data panel open after a load does not walk the graph (#10801).
+    let prepared: unknown;
+    let preparing = false;
+    const stopPreparing = inputs.tick.listen(() => {
+        if (preparing) {
+            return;
+        }
+        preparing = true;
+        whenIdle(() => {
+            preparing = false;
+            // A store disposed since the tick (the session's own, or a graph's cleared one) has nothing to read.
+            if (teardown.signal.aborted || (store.store as { readonly isDisposed?: boolean }).isDisposed === true) {
+                return;
+            }
+            const now = dataRevision();
+            if (now === prepared) {
+                return;
+            }
+            prepared = now;
+            engine.prepare();
+            data.prepareReads();
+        });
+    });
+    teardown.signal.addEventListener("abort", stopPreparing);
     teardown.signal.addEventListener("abort", () => {
         stopHearing();
         layerScopes.dispose();

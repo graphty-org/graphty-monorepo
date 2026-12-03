@@ -4636,8 +4636,11 @@ export class UpdateManager implements Manager {
      */
     redrawArrangement(moved = true): void {
         // Every node, not the rows the lane logged: a redraw puts back meshes that moved without a lane write (a
-        // switch to 2D flattens them in place) or were rebuilt, which no logged row names.
-        this.nodesFollowed = -1;
+        // switch to 2D flattens them in place) or were rebuilt, which no logged row names. Not after a forward write
+        // the engine took row by row (a drop): only those rows moved, and the lane names them (issue #10729).
+        if (!this.layoutManager.tookRowsOnly()) {
+            this.nodesFollowed = -1;
+        }
         this.updateNodes();
         if (moved) {
             this.updateEdges();

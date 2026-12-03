@@ -2772,6 +2772,7 @@ export class LayoutManager implements Manager {
     loadArrangement(restoring: boolean, wrote = false, byReader = restoring): boolean {
         // Coordinates written over a drawing rising into 3D end the rise where they put it.
         this.#rise = null;
+        this.#tookRows = false;
         if (restoring) {
             this.#generation++;
             this.#restoredByReader = byReader;
@@ -2804,10 +2805,68 @@ export class LayoutManager implements Manager {
             return false;
         }
 
-        engine.loadArrangement();
-        this.putOnPlane(engine);
+        if (!restoring && wrote && engine instanceof StaticLayoutEngine && this.takeRows(engine)) {
+            this.#tookRows = true;
+        } else {
+            engine.loadArrangement();
+            this.putOnPlane(engine);
+        }
+
         this.#agreed = { engine, changes: lane.changes, rows: this.#rowSets };
         return true;
+    }
+
+    /**
+     * A forward write of a few rows (a dropped node, a script's `positions.set` of some nodes) over a static engine
+     * that held the lane before it: the engine takes only the rows changed since it last held it, each through its
+     * `Node`, rather than every node. Taking every one was a walk of the whole graph for one drop (issue #10729).
+     * @param engine - The current engine.
+     * @returns False, taking nothing, when every row has to be taken: the engine has not held the lane since its
+     *     graph last changed, the lane cannot name the rows changed since, a row has no `Node` (a removed row, or
+     *     one drawn with none under renderPath "batched"), or the layout has a scope.
+     */
+    private takeRows(engine: StaticLayoutEngine): boolean {
+        const lane = this.dataManager[WRITABLE_LANE];
+        if (
+            engine.stale ||
+            engine.heldAt < 0 ||
+            layoutEngineInternals.positions(engine) !== lane ||
+            this.carriedScope !== undefined
+        ) {
+            return false;
+        }
+
+        const rows = lane.rowsChangedSince(engine.heldAt);
+        const nodes = rows?.map((row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row));
+        if (nodes === undefined || nodes.includes(undefined)) {
+            return false;
+        }
+
+        engine.keepArrangement();
+        const at = { x: 0, y: 0, z: 0 };
+        for (const node of nodes as Node[]) {
+            if (engine.readNodePosition(node, at)) {
+                layoutEngineInternals.setNodePosition(engine, node, this.onEnginePlane(at));
+            }
+        }
+
+        engine.holdArray();
+        return true;
+    }
+
+    /** Whether the last {@link loadArrangement} took only the rows a forward write changed; see {@link takeRows}. */
+    #tookRows = false;
+
+    /**
+     * Whether the last {@link loadArrangement} took only the rows a forward write changed, so a redraw need place only
+     * their nodes; read once, by the redraw that follows it.
+     * @returns True once after such a load.
+     * @internal
+     */
+    tookRowsOnly(): boolean {
+        const took = this.#tookRows;
+        this.#tookRows = false;
+        return took;
     }
 
     /** The engine, the lane's `changes` and the row set when the engine last took the lane; see {@link loadArrangement}. */

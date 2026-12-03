@@ -27,7 +27,7 @@ import { handOverTogether } from "./handOverTogether";
 import { blendsRows, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
 import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
-import { attachRowPull, glowRowsInPlace } from "./RowPullPlugin";
+import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
 import type { Point2 } from "./shapeOutlines";
 
 /**
@@ -1404,6 +1404,10 @@ export class NodeBatches {
         }
 
         if (batch !== undefined && halo !== null) {
+            if (!isHaloRowBatch(batch.mesh)) {
+                batch.mesh.metadata = { ...(batch.mesh.metadata as object), rowHalo: true };
+            }
+
             batch.put(row.index, null, 1, 0, halo.matrix);
             this.haloRows.set(row.index, batch);
             this.haloFlushes.add(batch);

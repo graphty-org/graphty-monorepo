@@ -14,7 +14,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { undrawnLabelPlanes } from "../meshes/RichTextLabel";
-import { isRowBatch, isUnscaledRowBatch } from "../meshes/RowPullPlugin";
+import { isHaloRowBatch, isRowBatch, isUnscaledRowBatch } from "../meshes/RowPullPlugin";
 
 /**
  * @file The node ID target: what hover reads instead of picking (design/rendering/row-renderer.md 4.4).
@@ -514,7 +514,10 @@ export class NodeIdTarget {
         let crowded = false;
         for (let i = 0; i < length; i++) {
             const mesh = drawn[i];
-            if (isRowBatch(mesh)) {
+            if (isHaloRowBatch(mesh)) {
+                // No click selects a halo, so it names no row (#11214).
+                continue;
+            } else if (isRowBatch(mesh)) {
                 NodeIdTarget.assign(mesh, target.renderPassId, this.rowMaterialFor(mesh));
             } else if (!mesh.isPickable) {
                 continue;

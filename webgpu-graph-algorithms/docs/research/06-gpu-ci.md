@@ -495,7 +495,7 @@ jobs:
     # -------------------------------------------------------------------- GPU lane
     test-gpu:
         name: Test (NVIDIA, self-hosted)
-        # Same-repo pushes to master, nightly, manual, or a same-repo PR labelled "gpu".
+        # Same-repo pushes to master, nightly, manual, or a same-repo PR labeled "gpu".
         # Fork PRs can never satisfy head.repo.full_name == github.repository.
         if: >-
             github.event_name == 'push' ||
@@ -686,7 +686,7 @@ step, the adapter env vars, and a separate GPU job.
 -              if: ${{ !cancelled() && (matrix.shard == 'graph-format' || matrix.shard == 'graph-io' || startsWith(matrix.shard, 'algorithms-') || ...) }}
 +              if: ${{ !cancelled() && (matrix.shard == 'graph-format' || matrix.shard == 'graph-io' || startsWith(matrix.shard, 'webgpu-graph-algorithms-') || startsWith(matrix.shard, 'algorithms-') || ...) }}
 @@ new job after "performance"
-+    # GPU lane -- self-hosted RTX 4070 SUPER. Not in all-checks; master, nightly, manual, or same-repo PR labelled "gpu".
++    # GPU lane -- self-hosted RTX 4070 SUPER. Not in all-checks; master, nightly, manual, or same-repo PR labeled "gpu".
 +    test-gpu:
 +        name: Test (NVIDIA, self-hosted)
 +        needs: build

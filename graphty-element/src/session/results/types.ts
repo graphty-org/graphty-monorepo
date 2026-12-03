@@ -289,7 +289,7 @@ export const RESULT_FIELD_CONTRACT = {
     tiedAtMin: {
         meaning:
             "How many measured elements sit at the lowest value, which is what says whether a " +
-            "colour ramp is about to paint most of the graph one colour.",
+            "color ramp is about to paint most of the graph one color.",
         scope: "graph",
         types: ["integer"],
     },

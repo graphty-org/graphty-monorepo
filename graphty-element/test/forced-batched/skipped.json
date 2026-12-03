@@ -1,5 +1,9 @@
 [
     {
+        "file": "test/browser/arrow-caption-same-place.test.ts",
+        "reason": "Measures each Edge object's end caption plane against its Node object's mesh"
+    },
+    {
         "file": "test/browser/edge-grid-stories-name-alike.test.ts",
         "reason": "Measures each Edge object's caption plane and arrow head, which are the same on either render path"
     },
@@ -164,6 +168,10 @@
     {
         "file": "test/browser/curved-edge-label-screen-size.test.ts",
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
+    },
+    {
+        "file": "test/browser/halo-grown-from-outline.test.ts",
+        "reason": "Measures the selection halo instance beside each Node object's mesh, so it names renderPath objects by hand (issue #10949)"
     },
     {
         "file": "test/browser/show-layer-running-layout-counted.test.ts",

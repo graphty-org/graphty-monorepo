@@ -4021,7 +4021,7 @@ export class Graph implements GraphContext {
                 Object.keys(project).length > 0
                     ? {
                           op: "batch",
-                          label: "Changed the layout behaviour",
+                          label: "Changed the layout behavior",
                           fact: { code: "layout.behavior", params: { layout: setLayout.id } },
                           steps: [{ op: "config.set", values: { layoutBehavior: project } }, setLayout],
                       }
@@ -4030,7 +4030,7 @@ export class Graph implements GraphContext {
                 .dispatch(command)
                 .catch((error: unknown) => {
                     if (!isAbort(error)) {
-                        graphLogger.error("A layout behaviour was refused and nothing was changed.", asError(error));
+                        graphLogger.error("A layout behavior was refused and nothing was changed.", asError(error));
                     }
                 });
         } else if (Object.keys(project).length > 0) {

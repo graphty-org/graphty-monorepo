@@ -77,7 +77,7 @@ export const Bidirectional: Story = {
         // the head and a crossbar at the tail.
         await assertArrowCapsDrawn(scene, ["filled-triangle-arrow", "filled-tee-arrow"]);
 
-        // AND TWO COLOURS, neither of them the line's. Counted in pixels, because a cap's color
+        // AND TWO COLORS, neither of them the line's. Counted in pixels, because a cap's color
         // is a shader uniform: it is on neither the mesh nor its name.
         const red = await pixelsOfColour(scene, "#ff0000");
         const blue = await pixelsOfColour(scene, "#0000ff");

@@ -1086,7 +1086,7 @@ the alert path can fail has its own check:
 - **The whole AWS project stops** (a paused project at the spend limit, or the Budget's deny-all):
   that silences the collector, Pushover and the SNS email together, since SNS lives in the same
   project. So `release.yml`, on GitHub, runs `tools/health-dead-man.sh` on every attempt: when the
-  health API does not answer (after three retries) or its views are over 30 minutes old, it pages through Pushover with
+  health API does not answer (after three retries) or its views are over 15 minutes old (three missed collector runs), it pages through Pushover with
   the release train's own keys. Only the first attempt of a scheduled run (mode full) on master pages,
   not that slot's hand-off run on channel/full-run, so a long outage pages at most four times a day, at priority 1 between 9:00 and 21:00 Pacific and at
   priority 0 (held by the owner's quiet hours) at night. Only the release scheduler starts scheduled runs,

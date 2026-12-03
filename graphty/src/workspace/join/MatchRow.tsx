@@ -1,8 +1,11 @@
+import { PopoutManager } from "@graphty/compact-mantine";
 import type { JoinChoices, JoinKey, JoinShape } from "@graphty/graphty-element/session";
-import { ActionIcon, Checkbox, Select } from "@mantine/core";
+import { ActionIcon, Checkbox, Select, Tooltip } from "@mantine/core";
 import React from "react";
 
 import { GLYPHS } from "../glyphs";
+import { LabeledChoice } from "../LabeledChoice";
+import { GroupsMenu } from "../options/GroupsMenu";
 import { keysFor } from "./commands";
 
 /** The shapes a join can take, as the Match row's first dropdown names them. */
@@ -58,10 +61,10 @@ function ignoreLabel(words: string, extra: number): string {
 }
 
 /**
- * The join screen's Match row (spec section 3.6): what the rows are, each key pair as two
- * dropdowns (`symbol = Id`), Ignore case and Ignore spaces (each with the matches it would add), `+`
- * for a compound key, and the mapping
- * table when a joined table could map ids.
+ * The join screen's Match row (spec section 3.6): what the rows are (grouped buttons), each key
+ * pair as two dropdowns with small labels above (`symbol = Id`), `+` for a compound key and `-`
+ * to take one away, and "...", a pop-over beside the row holding Ignore case and Ignore spaces
+ * (each with the matches it would add) and the mapping table when a joined table could map ids.
  * @param props - Component props
  * @param props.choices - The join as chosen
  * @param props.columns - The incoming columns
@@ -85,21 +88,24 @@ export function MatchRow({
     const setKey = (at: number, key: Partial<JoinKey>): void => {
         onChange({ ...choices, keys: choices.keys.map((each, i) => (i === at ? { ...each, ...key } : each)) });
     };
+    const options =
+        (choices.ignoreCase === true ? 1 : 0) +
+        (choices.ignoreSpaces === true ? 1 : 0) +
+        (choices.via === undefined ? 0 : 1);
     return (
         <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- a <fieldset> brings a border and legend layout the compact row does not use; the role names the group
             className="jn-match"
             role="group"
             aria-label="Match"
+            style={{ alignItems: "flex-end" }}
         >
-            <Select
+            <LabeledChoice
+                label="Rows are"
                 size="xs"
-                className="jn-shape"
-                aria-label="Rows are"
                 data={SHAPES}
                 value={shape}
-                allowDeselect={false}
                 onChange={(value) => {
-                    const next = (value ?? shape) as JoinShape;
+                    const next = value as JoinShape;
                     onChange({ ...choices, shape: next, keys: keysFor(choices, next, columns) });
                 }}
             />
@@ -107,14 +113,24 @@ export function MatchRow({
                 {choices.keys.map((key, at) => {
                     const side = keyLabel(edges, at);
                     const name = edges || at === 0 ? side : `Match ${String(at + 1)}`;
+                    const first = at === 0;
+                    let columnLabel: string | undefined;
+                    if (edges) {
+                        columnLabel = side;
+                    } else if (first) {
+                        columnLabel = "Column";
+                    }
                     return (
                         <div
                             className="jn-key"
+                            style={{ alignItems: "flex-end" }}
                             key={at} // eslint-disable-line react/no-array-index-key -- one slot per key position; the position is its identity
                         >
-                            <span className="jn-key-label">{side}</span>
                             <Select
                                 size="xs"
+                                // The small label above names the pair's first box once; an edge's two
+                                // ends say which end each pair is.
+                                label={columnLabel}
                                 aria-label={`${name} column`}
                                 data={fileOptions}
                                 value={key.file}
@@ -124,9 +140,12 @@ export function MatchRow({
                                     setKey(at, { file: value ?? key.file });
                                 }}
                             />
-                            <span aria-hidden>=</span>
+                            <span aria-hidden className="jn-equals">
+                                =
+                            </span>
                             <Select
                                 size="xs"
+                                label={first || edges ? "Graph value" : undefined}
                                 aria-label={`${name} graph value`}
                                 data={graphPaths}
                                 value={key.graph}
@@ -145,58 +164,80 @@ export function MatchRow({
                                         onChange({ ...choices, keys: choices.keys.filter((_each, i) => i !== at) });
                                     }}
                                 >
-                                    <GLYPHS.close size={14} aria-hidden />
+                                    <GLYPHS.remove size={14} aria-hidden />
                                 </ActionIcon>
                             ) : null}
                         </div>
                     );
                 })}
             </div>
-            <Checkbox
-                size="xs"
-                label={ignoreLabel("Ignore case", extra.ignoringCase)}
-                checked={choices.ignoreCase === true}
-                onChange={(event) => {
-                    onChange({ ...choices, ignoreCase: event.currentTarget.checked });
-                }}
-            />
-            <Checkbox
-                size="xs"
-                label={ignoreLabel("Ignore spaces", extra.ignoringSpaces)}
-                checked={choices.ignoreSpaces === true}
-                onChange={(event) => {
-                    onChange({ ...choices, ignoreSpaces: event.currentTarget.checked });
-                }}
-            />
             {edges ? null : (
-                <ActionIcon
-                    variant="subtle"
-                    size="sm"
-                    aria-label="Add key pair"
-                    onClick={() => {
-                        const used = new Set(choices.keys.map((key) => key.file));
-                        const file = columns.find((column) => !used.has(column)) ?? columns.at(0) ?? "";
-                        onChange({ ...choices, keys: [...choices.keys, { file, graph: "id" }] });
-                    }}
-                >
-                    <GLYPHS.add size={14} aria-hidden />
-                </ActionIcon>
+                <Tooltip label="Add key pair">
+                    <ActionIcon
+                        variant="subtle"
+                        size="sm"
+                        aria-label="Add key pair"
+                        onClick={() => {
+                            const used = new Set(choices.keys.map((key) => key.file));
+                            const file = columns.find((column) => !used.has(column)) ?? columns.at(0) ?? "";
+                            onChange({ ...choices, keys: [...choices.keys, { file, graph: "id" }] });
+                        }}
+                    >
+                        <GLYPHS.add size={14} aria-hidden />
+                    </ActionIcon>
+                </Tooltip>
             )}
-            {mappings.length === 0 ? null : (
-                <Select
-                    size="xs"
-                    className="jn-mapping"
-                    aria-label="Mapping table"
-                    placeholder="no mapping"
-                    data={mappings}
-                    value={choices.via ?? null}
-                    clearable
-                    onChange={(value) => {
-                        const { via: _gone, ...rest } = choices;
-                        onChange(value === null ? rest : { ...rest, via: value });
-                    }}
+            <PopoutManager>
+                <GroupsMenu
+                    label="Match options"
+                    width={240}
+                    placement="right"
+                    groups={[
+                        {
+                            id: "match",
+                            title: "Match options",
+                            set: options > 0,
+                            body: (
+                                <>
+                                    <Checkbox
+                                        size="xs"
+                                        label={ignoreLabel("Ignore case", extra.ignoringCase)}
+                                        checked={choices.ignoreCase === true}
+                                        onChange={(event) => {
+                                            onChange({ ...choices, ignoreCase: event.currentTarget.checked });
+                                        }}
+                                    />
+                                    <Checkbox
+                                        size="xs"
+                                        label={ignoreLabel("Ignore spaces", extra.ignoringSpaces)}
+                                        checked={choices.ignoreSpaces === true}
+                                        onChange={(event) => {
+                                            onChange({ ...choices, ignoreSpaces: event.currentTarget.checked });
+                                        }}
+                                    />
+                                    {mappings.length === 0 ? null : (
+                                        <Select
+                                            size="xs"
+                                            label="Mapping table"
+                                            // Its list opens inside the pop-over, so a pick is not a click outside it.
+                                            comboboxProps={{ withinPortal: false }}
+                                            data={[{ value: "", label: "None" }, ...mappings]}
+                                            value={choices.via ?? ""}
+                                            allowDeselect={false}
+                                            onChange={(value) => {
+                                                const { via: _gone, ...rest } = choices;
+                                                onChange(
+                                                    value === null || value === "" ? rest : { ...rest, via: value },
+                                                );
+                                            }}
+                                        />
+                                    )}
+                                </>
+                            ),
+                        },
+                    ]}
                 />
-            )}
+            </PopoutManager>
         </div>
     );
 }

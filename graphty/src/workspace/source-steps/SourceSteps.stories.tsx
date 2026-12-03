@@ -286,6 +286,40 @@ export const JoinWorkspace: Story = {
     },
 };
 
+/** A join renamed from its card's menu (#10394): the card reads the reader's name, the header stays Join. */
+export const JoinWorkspaceRenamed: Story = {
+    ...freshStore(DOORS),
+    play: async (context) => {
+        const session = await staged(context, "entries.csv", ENTRIES);
+        const modal = await pickBadge(context, "entries");
+        await joinAs(modal, ENTRY_NODES);
+        await userEvent.click(await within(modal).findByRole("button", { name: "More for people + entries" }));
+        await userEvent.click(await within(document.body).findByRole("menuitem", { name: /^Rename/ }));
+        const box = await within(modal).findByRole("textbox", { name: "Rename people + entries" });
+        await userEvent.clear(box);
+        await userEvent.type(box, "Badge entries{Enter}");
+        await within(modal).findByRole("region", { name: "Badge entries" });
+        await session.styles.settled();
+    },
+};
+
+/** "Only entries" picked under the preview (#10394): the entries' table alone, people's not drawn. */
+export const JoinWorkspaceOnlyOneTable: Story = {
+    ...freshStore(DOORS),
+    play: async (context) => {
+        const session = await staged(context, "entries.csv", ENTRIES);
+        const modal = await pickBadge(context, "entries");
+        await joinAs(modal, ENTRY_NODES);
+        const shown = await within(modal).findByRole("radiogroup", { name: "Rows shown" });
+        await userEvent.click(within(shown).getByText("Only entries"));
+        await waitFor(async () => {
+            await expect(within(modal).queryByRole("grid", { name: "people" })).toBeNull();
+        });
+        await within(modal).findByRole("grid", { name: "entries" });
+        await session.styles.settled();
+    },
+};
+
 /** A new card, colored as a selection card is: two blank pickers inside it, over the graph as it is. */
 export const JoinWorkspaceBlank: Story = {
     ...freshStore(DOORS),
@@ -368,8 +402,8 @@ export const JoinWorkspaceNewNodes: Story = {
         const modal = await openJoin(context);
         await match(modal, ["shifts", "tags"], ["As new nodes", null]);
         await joinAs(modal, "Node per tags, linked to shifts");
-        const split = await within(modal).findByRole("combobox", { name: "Split on" });
-        await userEvent.type(split, ";{Enter}");
+        await within(modal).findByRole("combobox", { name: "Split on" });
+        await choose(modal, "Split on", ";");
         await waitFor(() => {
             if (session.data.currentDraft()?.steps().at(-1)?.extract?.split !== ";") {
                 throw new Error("the tags are split");

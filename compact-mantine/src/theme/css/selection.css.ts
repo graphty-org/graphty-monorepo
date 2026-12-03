@@ -333,6 +333,8 @@ const css = `
     outline-offset: 1px;
 }
 .cm-sc-inner { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
+/* A tipped option's words or icon: the hover target of its tooltip, laid out as the inner box. */
+.cm-sc-tip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
 
 /* The toolbar mode switch: a padded track and a raised thumb under the selected option. */
 .cm-sc[data-variant="toolbar"] {
@@ -419,7 +421,7 @@ const css = `
 }
 .cm-tabs[data-variant="pills"][data-orientation="vertical"] .cm-tabs-list { gap: 0; }
 .cm-tabs[data-variant="pills"][data-orientation="vertical"] .cm-tab { width: 100%; justify-content: flex-start; }
-/* Mantine's label grows to fill the tab and centres its text, and the bold-width reserve centres
+/* Mantine's label grows to fill the tab and centers its text, and the bold-width reserve centers
    its column, so both are put back to the start for a row tab. */
 .cm-tabs[data-variant="pills"][data-orientation="vertical"] .cm-tab-label { align-items: flex-start; text-align: start; }
 /* The underline tabs (variant="default"), kept on the tokens. */

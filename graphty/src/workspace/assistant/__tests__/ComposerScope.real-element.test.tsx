@@ -10,6 +10,7 @@ import { MockLlmProvider } from "@graphty/graphty-element/ai";
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { measureSurface } from "../../../test/input-rules";
 import { cleanup, render, screen, waitFor, within } from "../../../test/test-utils";
 import { writeAssistantChoice } from "../../assistant-door/provider";
 import { createWorkspaceStore } from "../../state/store";
@@ -83,12 +84,14 @@ describe("the composer's placeholder", () => {
         await placeholder("Ask about this graph");
 
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-        await userEvent.click(page.getByRole("menuitemradio", { name: /^Selection/ }));
+        await userEvent.click(page.getByRole("radiogroup", { name: "Ask about" }).getByText("Selection"));
         await placeholder("Ask about this selection");
+        await userEvent.keyboard("{Escape}");
 
         await userEvent.click(page.getByRole("button", { name: "Options, asking about the selection", exact: true }));
-        await userEvent.click(page.getByRole("menuitemradio", { name: "Whole graph", exact: true }));
+        await userEvent.click(page.getByRole("radiogroup", { name: "Ask about" }).getByText("Whole graph"));
         await placeholder("Ask about this graph");
+        await userEvent.keyboard("{Escape}");
 
         await userEvent.click(page.getByRole("textbox", { ...COMPOSER, exact: true }));
         await userEvent.keyboard("Pick one{Enter}");
@@ -108,10 +111,17 @@ describe("the composer's placeholder", () => {
         await session.data.addNodes([{ id: "a" }, { id: "b" }]);
         await session.selection.apply({ ids: ["a", "b"] });
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-        const about = await screen.findByRole("group", { name: "Ask about" });
-        assert.lengthOf(within(about).getAllByRole("menuitemradio"), 2);
-        await userEvent.click(page.elementLocator(about).getByRole("menuitemradio", { name: /^Selection/ }));
+        const options = await screen.findByRole("dialog", { name: "Options" });
+        const about = within(options).getByRole("radiogroup", { name: "Ask about" });
+        assert.lengthOf(within(about).getAllByRole("radio"), 2);
+        // The input rules: grouped buttons, labels above, at most six lines.
+        const measured = measureSurface(options);
+        assert.isAtMost(measured.rows, 6);
+        assert.lengthOf(measured.labelsLeftOfInput, 0);
+        assert.deepEqual(measured.rawMantine, []);
+        await userEvent.click(page.elementLocator(about).getByText("Selection"));
         await placeholder("Ask about this selection");
+        await userEvent.keyboard("{Escape}");
 
         await userEvent.click(page.getByRole("button", { name: "New chat", exact: true }));
         await placeholder("Ask about this graph");

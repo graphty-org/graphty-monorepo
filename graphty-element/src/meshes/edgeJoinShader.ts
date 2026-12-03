@@ -72,6 +72,7 @@ import {
     ROW_EXTENT_ELLIPSE,
     ROW_EXTENT_ROUND,
     ROW_EXTENT_SEEN_THROUGH,
+    rowTexelGlsl,
 } from "./edgeTrim";
 import { CURVE_STRIDE, curvePointGlsl, PULLED_CURVE_GLSL } from "./pulledCurve";
 
@@ -151,16 +152,7 @@ bool readSlot() {
         return false;
     }
     // the neighbors EdgeLineBatch.writeFlat picks for a run's piece j, as a pulled curve's piece picks them
-    int prev = j == 0 ? 0 : j - 1;
-    int prev2 = j < 2 ? prev : j - 2;
-    int next = j == pieces - 1 ? j + 1 : j + 2;
-    int next2 = j >= pieces - 2 ? next : j + 3;
-    pA = pulledCurvePoint(slotPrev, slotA, counts, cut, j);
-    pB = pulledCurvePoint(slotPrev, slotA, counts, cut, j + 1);
-    pPrev = pulledCurvePoint(slotPrev, slotA, counts, cut, prev);
-    pPrev2 = pulledCurvePoint(slotPrev, slotA, counts, cut, prev2);
-    pNext = pulledCurvePoint(slotPrev, slotA, counts, cut, next);
-    pNext2 = pulledCurvePoint(slotPrev, slotA, counts, cut, next2);
+    pulledCurvePoints(slotPrev, slotA, counts, cut, j, pPrev2, pPrev, pA, pB, pNext, pNext2);
     // a solid line that does not taper never reads its run (as a pulled curve's)
     run = vec2(0.0);
     return true;
@@ -267,9 +259,11 @@ const LEAN_CORNERS = LEAN_TEMPLATE_INDICES.map((i) => LEAN_TEMPLATE_OF[i] ?? 0);
  * PULLED EDGES (`EDGE_PULLED`): a piece's six points are not attributes but read at the top of the
  * vertex stage. `edgeRows` holds two row numbers per piece (a texel holds two pieces), and
  * `rowPosition` (`render/RowTable.ts`) holds each row's place and its w; so moving a node uploads
- * its row and no edge byte. The draw is one unindexed, non-instanced draw of 30 corners a piece:
- * `gl_VertexID / 30` is the draw slot (`pulledPiece` names its piece) and the rest names the corner,
- * which `JOIN_TEMPLATE_INDICES` turns into its template vertex (#6389). A straight piece between node
+ * its row and no edge byte. The draw is one unindexed, non-instanced draw of 6 corners a piece:
+ * `gl_VertexID / 6` is the draw slot (`pulledPiece` names its piece) and the rest names the corner,
+ * which `LEAN_CORNERS` turns into its template vertex (#6389). A straight piece has no neighbor, so
+ * the join template's eight join triangles have no area and its rectangle is all it draws, under
+ * either program: 6 vertex shader runs a piece, not 30 (#10057). A straight piece between node
  * centers is all this reads, written as `EdgeLineBatch.place` writes it: its neighbors are its
  * own ends and its run is zero. A free piece (rows below 0), a piece flagged in `edgeHidden` (a byte a
  * piece, four to a texel) and a piece with a row of w = 0 and no place get every point at the origin, as
@@ -282,9 +276,8 @@ const LEAN_CORNERS = LEAN_TEMPLATE_INDICES.map((i) => LEAN_TEMPLATE_OF[i] ?? 0);
  * flat varying `vLook` for the `color` and `opacity` uniforms, with the same values a material
  * would hold.
  *
- * The LEAN program (`EDGE_PULLED_LEAN`, straight pieces only) draws each piece from
- * `LEAN_TEMPLATE_OF`'s four vertices as six corners, instead of the join template's 30: the same rectangle and the same vertex shader after this, at fewer vertex
- * invocations a piece. Its fragment stage skips the ownership test and the pattern (a lean piece
+ * The LEAN program (`EDGE_PULLED_LEAN`, straight pieces only) draws the same rectangle with the same
+ * vertex shader. Its fragment stage skips the ownership test and the pattern (a lean piece
  * has no neighbor and is solid), so it never discards: the rasterizer's coverage is its shape.
  * With `EDGE_LINE_AA` (antialias "shader", on a canvas with no multisampling) the lean rectangle is
  * half a pixel wider at each side, and the fragment stage multiplies the alpha by the share of the
@@ -314,15 +307,8 @@ uniform highp sampler2D rowOutline;
 ${EDGE_TRIM_GLSL}
 ${ROW_END_GLSL}
 
-// one function a table: WebGPU's GLSL takes no sampler as an argument
-vec4 pulledExtent(int i) {
-    return texelFetch(rowExtent, ivec2(i & 1023, i >> 10), 0);
-}
-
-vec4 pulledSide(int i) {
-    return texelFetch(rowOutline, ivec2(i & 1023, i >> 10), 0);
-}
-
+${rowTexelGlsl("rowExtent", "pulledExtent")}
+${rowTexelGlsl("rowOutline", "pulledSide")}
 // shapeOutlines.rayReach: the farthest crossing of the outline's sides by a ray from its center
 float pulledOutlineReach(float code, vec2 u) {
     int named = int(code + 0.5);
@@ -447,13 +433,10 @@ ${pulledTexelGlsl("edgeRows", "pulledRowsTexel")}
 ${pulledTexelGlsl("edgeHidden", "pulledHiddenTexel")}
 
 ${PULLED_ORDER_GLSL}
-#ifdef EDGE_PULLED_LEAN
+// a straight piece's join triangles have no area (pPrev is pA, pNext is pB), so either program draws its rectangle
+// alone: 6 vertex shader runs a piece, not the join template's 30 (#10057)
 const int PIECE_CORNERS = ${String(LEAN_CORNERS.length)};
 const int CORNER_OF[PIECE_CORNERS] = int[PIECE_CORNERS](${LEAN_CORNERS.join(", ")});
-#else
-const int PIECE_CORNERS = ${String(JOIN_TEMPLATE_INDICES.length)};
-const int CORNER_OF[PIECE_CORNERS] = int[PIECE_CORNERS](${JOIN_TEMPLATE_INDICES.join(", ")});
-#endif
 
 #ifdef EDGE_PULLED_CURVE
 ${PULLED_CURVE_GLSL}
@@ -552,16 +535,7 @@ void pullEdge() {
         if (rowEnds(a, int(rows.x + 0.5)) && rowEnds(b, int(rows.y + 0.5))) {
             vec4 counts = vec4(span.xyz, end.w);
             vec4 cut = vec4(span.w, end.xyz);
-            int prev = j == 0 ? 0 : j - 1;
-            int prev2 = j < 2 ? prev : j - 2;
-            int next = j == pieces - 1 ? j + 1 : j + 2;
-            int next2 = j >= pieces - 2 ? next : j + 3;
-            pA = pulledCurvePoint(a.xyz, b.xyz, counts, cut, j);
-            pB = pulledCurvePoint(a.xyz, b.xyz, counts, cut, j + 1);
-            pPrev = pulledCurvePoint(a.xyz, b.xyz, counts, cut, prev);
-            pPrev2 = pulledCurvePoint(a.xyz, b.xyz, counts, cut, prev2);
-            pNext = pulledCurvePoint(a.xyz, b.xyz, counts, cut, next);
-            pNext2 = pulledCurvePoint(a.xyz, b.xyz, counts, cut, next2);
+            pulledCurvePoints(a.xyz, b.xyz, counts, cut, j, pPrev2, pPrev, pA, pB, pNext, pNext2);
         } else {
             pPrev = pA;
             pPrev2 = pA;

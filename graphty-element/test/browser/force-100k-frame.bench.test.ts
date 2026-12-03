@@ -9,7 +9,10 @@
  *
  * Measured on an RTX 4070 SUPER (2026-11-25): the layout's iteration is about 0.6 ms on the device and the main
  * thread is idle, but drawing the 990,000 edges keeps the device busy 60 to 700 ms a frame, and a frame waits for
- * the batch in flight to land, so iterations per second are iterations per batch times frames per second.
+ * the batch in flight to land, so iterations per second are iterations per batch times frames per second. The edge
+ * draw ran the vertex shader 30 times a straight piece (29.7 million runs a frame, each reading both rows and
+ * trimming at their outlines); it now runs it 6 times, the piece's rectangle alone (#10057), printed as
+ * `edgeVertices`.
  *
  * Numbers go to the console as `[force-100k-frame]` lines; nothing about speed is asserted. It runs only with
  * `GRAPHTY_BROWSER_GPU` set, because the layout needs the accelerator:
@@ -206,6 +209,12 @@ describe.skipIf(!GPU)("a frame of the default force layout at 100,000 nodes", ()
             `[force-100k-frame] tier=${String(sim.tier)} msPerIteration=${String(sim.stats?.msPerIteration)} ` +
                 `passes=${JSON.stringify(sim.lastPassTimings ?? null)}`,
         );
+        // the vertex shader runs the edge batches ask of the device each frame: 6 a straight piece (#10057)
+        let edgeVertices = 0;
+        for (const batch of graph.getMeshCache().pulledBatchMap.values()) {
+            edgeVertices += batch.mesh.subMeshes[0]?.verticesCount ?? 0;
+        }
+        console.log(`[force-100k-frame] edgeVertices=${String(edgeVertices)}`);
         const per = (t: { ms: number; calls: number }): string =>
             `${(t.ms / Math.max(t.calls, 1)).toFixed(1)}ms x${String(t.calls)}`;
         console.log(

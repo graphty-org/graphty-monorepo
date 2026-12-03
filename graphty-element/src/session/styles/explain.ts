@@ -1056,7 +1056,7 @@ export function styleAgreement(
             return;
         }
 
-        for (const { index, weight } of groupByApplies(stack, target, [...indices], sources.matches, null).values()) {
+        for (const { index, weight } of groupByApplies(stack, target, [...indices], sources.matches, []).values()) {
             one(target, columns, index, weight);
         }
     };
@@ -1539,6 +1539,36 @@ function readsNoData(stack: readonly StackEntry[], own: readonly PreparedBinding
     );
 }
 
+/** Whether {@link styleCounts} groups alike elements; off, it walks every element (a test's oracle). */
+export const countGrouping = { enabled: true };
+
+/**
+ * The channels a count of one layer reads off a walk.
+ * @param target - Nodes or edges.
+ * @param painted - The channels the layer paints.
+ * @returns Every channel read (those it paints, the shader list and the shape a drawn shader is
+ *     weighed against, the arrows its end captions hang from), and those whose value is read, not
+ *     only who painted them.
+ */
+function countReads(
+    target: SelectorTarget,
+    painted: Partial<Record<Channel, number>>,
+): { readonly all: ReadonlySet<Channel>; readonly byValue: ReadonlySet<Channel> } {
+    const channels = Object.keys(painted) as Channel[];
+    const byValue = new Set<Channel>([`${target}.shaders`]);
+    for (const channel of channels) {
+        const arrow = CAPTION_ARROW[channel];
+        if (arrow !== undefined) {
+            byValue.add(arrow);
+        }
+    }
+    if ("edge.lift" in painted) {
+        byValue.add("edge.lift");
+    }
+
+    return { all: new Set<Channel>([...channels, ...byValue, "node.shape"]), byValue };
+}
+
 /**
  * Counts one element into the group of elements the same layers apply to, the first one standing
  * for the group.
@@ -1578,7 +1608,7 @@ function appliesKey(stack: readonly StackEntry[], at: Located, matches?: Selecto
     return key;
 }
 
-/** Above this many layers of a kind (plus the edge direction), an element's key is a string, not bits. */
+/** Above this many layers of a kind (plus the facts that keep elements apart), an element's key is a string, not bits. */
 const MOST_KEY_BITS = 30;
 
 /**
@@ -1593,7 +1623,8 @@ const MOST_KEY_BITS = 30;
  * @param target - Nodes or edges.
  * @param indices - The elements.
  * @param matches - Selector answers an earlier reading kept. Absent, each selector is tested.
- * @param extra - One more fact that keeps elements apart (an edge's direction), or null.
+ * @param extras - More facts that keep elements apart (an edge's direction, whether a binding that
+ *     reads data paints the element), one bit each.
  * @returns The groups.
  */
 function groupByApplies(
@@ -1601,15 +1632,16 @@ function groupByApplies(
     target: SelectorTarget,
     indices: readonly number[],
     matches: SelectorMatches | undefined,
-    extra: ((index: number) => boolean) | null,
+    extras: readonly ((index: number) => boolean)[],
 ): Map<number | string, { index: number; weight: number }> {
     const groups = new Map<number | string, { index: number; weight: number }>();
     const own = stack.filter(({ entry }) => entry.layer.target === target);
-    if (own.length + 1 > MOST_KEY_BITS) {
+    if (own.length + extras.length > MOST_KEY_BITS) {
         for (const index of indices) {
             countInGroup(
                 groups,
-                appliesKey(stack, { target, index }, matches) + (extra?.(index) === true ? "d" : ""),
+                appliesKey(stack, { target, index }, matches) +
+                    extras.map((fact) => (fact(index) ? "1" : "0")).join(""),
                 index,
             );
         }
@@ -1629,14 +1661,14 @@ function groupByApplies(
             }
         }
     });
-    if (extra !== null) {
-        const bit = 1 << own.length;
+    extras.forEach((fact, at) => {
+        const bit = 1 << (own.length + at);
         for (let i = 0; i < indices.length; i++) {
-            if (extra(indices[i] ?? 0)) {
+            if (fact(indices[i] ?? 0)) {
                 keys[i] = (keys[i] ?? 0) | bit;
             }
         }
-    }
+    });
     for (let i = 0; i < indices.length; i++) {
         countInGroup(groups, keys[i] ?? 0, indices[i] ?? 0);
     }
@@ -1703,25 +1735,50 @@ export function styleCounts(
             shaders.add(found, weight);
         },
     };
-    const count = (index: number, weight: number): void => {
+    const ownReadsData = own.some(({ path }) => path !== null);
+    // What the layer reads of the element itself: per element when its bindings read data.
+    const countOwn = (index: number, weight: number): void => {
         matched += weight;
         const { missing, outside } = readValues(own, columns, index);
         noValue += missing ? weight : 0;
         outsideScale += outside ? weight : 0;
         countAdjustments(own, columns, index, adjusted, weight);
-
+    };
+    const count = (index: number, weight: number): void => {
+        countOwn(index, weight);
         if (layer.enabled) {
-            countWins(stack, { target: layer.target, index }, columns, layerId, tally, weight);
+            countWins(relevant, { target: layer.target, index }, columns, layerId, tally, weight);
         }
     };
 
-    // WALKED ONCE PER LOOK. With no binding reading data, what an element is painted depends only
-    // on which layers apply to it, so elements the same layers apply to count alike: one walk
-    // stands for all of them (issue #7966: 50,000 nodes under a base row of fixed values took
-    // 450 ms a read). Groups are counted in the order their first element came, which keeps every
-    // tally's order the per-element walk gave.
+    // ONLY THE LAYERS THAT CAN TAKE A CHANNEL FROM IT. A layer that writes none of the channels
+    // this count reads cannot change it, so the walk leaves it out.
+    const { all, byValue } = countReads(layer.target, painted);
+    const relevant = stack.filter(
+        ({ entry, bindings }) =>
+            entry.layer.target === layer.target &&
+            (entry.layer.id === layerId || bindings.some(({ channel }) => all.has(channel))),
+    );
+    // WALKED ONCE PER LOOK. What an element is painted on the channels counted here depends only
+    // on which of those layers apply to it and, for a binding that reads data, on whether it paints
+    // the element at all (a value missing or hidden paints nothing and lets a layer below win), so
+    // elements alike in both count alike: one walk stands for all of them (issue #7966: 50,000
+    // nodes under a base row of fixed values took 450 ms a read; issue #10597: once a run's layer
+    // read data, every count walked all 10,000 nodes). Only where a count reads the value itself
+    // (a shader list, an arrow under a caption, a lift) does data walk every element. Groups are
+    // counted in the order their first element came, which keeps every tally's order the
+    // per-element walk gave.
     // A disabled layer walks nothing, so it has nothing to group.
-    const grouped = layer.enabled && readsNoData(stack, own);
+    const dataBindings = relevant.flatMap(({ bindings }) =>
+        bindings.filter(({ path, channel }) => path !== null && all.has(channel)),
+    );
+    const grouped =
+        countGrouping.enabled && layer.enabled && dataBindings.every(({ channel }) => !byValue.has(channel));
+    const paints = dataBindings.map(
+        (prepared) =>
+            (index: number): boolean =>
+                prepared.paint(prepared.path === null ? undefined : columns.value(index, prepared.path)) !== undefined,
+    );
     // A selector that lists its rows (a state's) is walked over those, not tested on every element.
     const members = selector.members?.() ?? null;
     const inScope = members === null ? null : new Set(members);
@@ -1735,20 +1792,29 @@ export function styleCounts(
             }
         }
 
-        if (grouped) {
-            selected.push(index);
-        } else {
+        if (!grouped) {
             count(index, 1);
+            continue;
+        }
+        selected.push(index);
+        if (ownReadsData) {
+            countOwn(index, 1);
         }
     }
 
     // An edge's own direction decides the head no layer chose, so edges of differing direction
     // never stand for each other.
     const groups = grouped
-        ? groupByApplies(stack, layer.target, selected, sources.matches, layer.target === "edge" ? edgeDirected : null)
+        ? groupByApplies(relevant, layer.target, selected, sources.matches, [
+              ...(layer.target === "edge" ? [edgeDirected] : []),
+              ...paints,
+          ])
         : null;
     for (const { index, weight } of groups?.values() ?? []) {
-        count(index, weight);
+        if (!ownReadsData) {
+            countOwn(index, weight);
+        }
+        countWins(relevant, { target: layer.target, index }, columns, layerId, tally, weight);
     }
 
     const paintedBy = Object.freeze([...others].sort((a, b) => b[1] - a[1]).map(([id]) => id));
@@ -1770,7 +1836,13 @@ export function styleCounts(
             ...shaders.facts(),
             ...(flatLifts > 0 ? [{ code: "edge.lift-needs-flat-layout" as const, params: { count: flatLifts } }] : []),
         ]),
-        ...topFacts(layer.selector, columns, indices, layer.target === "node" ? shown?.nodes : shown?.edges),
+        ...topFacts(
+            layer.selector,
+            columns,
+            indices,
+            layer.target === "node" ? shown?.nodes : shown?.edges,
+            sources.elements.workingGraph?.() === true,
+        ),
         adjusted: Object.freeze(facts),
         revision,
     };
@@ -1880,9 +1952,10 @@ interface NamedTop {
  * Every "top N" a selector names, as a path, a count and a tie policy: a `top` selector, and each
  * `threshold` leaf with a `top` in a rule.
  * @param selector - The layer's selector.
+ * @param shownByDefault - Whether a top that names no `within` ranks what is shown (`selectorScope`).
  * @returns The tops.
  */
-function topsOf(selector: Layer["selector"]): NamedTop[] {
+function topsOf(selector: Layer["selector"], shownByDefault: boolean): NamedTop[] {
     if (selector.match === "top") {
         return [{ path: selector.path, n: selector.n, ties: selector.ties ?? "fewer" }];
     }
@@ -1896,7 +1969,9 @@ function topsOf(selector: Layer["selector"]): NamedTop[] {
                 path: tree.path,
                 n: tree.top,
                 ties: tree.ties ?? "fewer",
-                ...(tree.within === "visible" ? { visible: true } : {}),
+                ...(tree.within === "visible" || (tree.within === undefined && shownByDefault)
+                    ? { visible: true }
+                    : {}),
             });
         } else if (tree.kind === "all" || tree.kind === "any") {
             tree.of.forEach(walk);
@@ -1916,17 +1991,19 @@ function topsOf(selector: Layer["selector"]): NamedTop[] {
  * @param columns - The layer's kind of element.
  * @param elements - The elements of that kind, as dense indices.
  * @param shown - The elements drawn, which a top within what is shown ranks.
+ * @param shownByDefault - Whether a top that names no `within` ranks what is shown.
  * @returns A `top.tie` fact per top a tie stopped short, and a fact per top for what it took.
  */
 function topFacts(
     selector: Layer["selector"],
     columns: ElementColumns,
     elements: readonly number[],
-    shown?: Iterable<number>,
+    shown: Iterable<number> | undefined,
+    shownByDefault: boolean,
 ): Pick<StyleCounts, "leftOut" | "tops"> {
     const leftOut: CodedFact<LeftOutCode>[] = [];
     const tops: CodedFact<TopFactCode>[] = [];
-    for (const { path, n, ties, visible } of topsOf(selector)) {
+    for (const { path, n, ties, visible } of topsOf(selector, shownByDefault)) {
         const population: { id: NodeId; value: number }[] = [];
         // A top within what is shown is ranked over what is shown, as its selector ranks it.
         for (const index of visible === true && shown !== undefined ? shown : elements) {

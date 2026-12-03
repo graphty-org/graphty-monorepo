@@ -181,7 +181,7 @@ nodes and Which edges, and a Data filter card -- with the same outline, verbs an
   outline, the properties and the preview's controls are its Tab order), between the panel it
   covers and the one beside it; Enter and Escape move between the outline and the pane. Opening announces "Editing Which nodes,
   Style layer 1" and moves focus to the selected outline row; closing announces "Done, 12 of 77" or
-  "Cancelled" and returns focus. Cancel, Clear and Done are buttons in the header's Tab order with
+  "Canceled" and returns focus. Cancel, Clear and Done are buttons in the header's Tab order with
   their names; Cancel has no key of its own and needs none (it is a button).
 
 Rejected: the bottom drawer (it takes half the canvas, re-frames it on every move and takes the

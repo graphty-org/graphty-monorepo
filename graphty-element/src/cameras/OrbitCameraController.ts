@@ -11,6 +11,7 @@ import { Scene } from "@babylonjs/core/scene.js";
 import { raySphere } from "babylonjs-map/projection";
 
 import { type FreeArea, freeArea, fullInsets, paddedArea } from "../camera/insets";
+import { outline } from "../camera/outline";
 import type { ViewInsets } from "../camera/types";
 import type { FitBounds, FitInsets } from "../config/GraphBehavior";
 import { glideTowards } from "./CameraManager";
@@ -1053,9 +1054,9 @@ function blocksOnOutline(
 
 /**
  * The blocks not wholly inside a convex polygon (counterclockwise) by more than a rounding, seen along the axis and
- * in depth: a block that close to an edge is kept.
+ * in depth, except those whose corners can only lie along an edge ({@link mayBeOnOutline}).
  * @param among - The blocks' indices to test, in order, or null for all of them.
- * @param ring - The polygon's corners.
+ * @param polygon - The polygon's corners.
  * @param seen - Each block's middle and reach along the axis and in depth, and the spans of them all.
  * @param seen.mx - Each block's middle along the axis.
  * @param seen.md - Its middle in depth.
@@ -1067,10 +1068,16 @@ function blocksOnOutline(
  */
 function outsidePolygon(
     among: readonly number[] | null,
-    ring: readonly [number, number][],
+    polygon: readonly [number, number][],
     seen: { mx: Float64Array; md: Float64Array; rx: Float64Array; rd: Float64Array; xSpan: number; dSpan: number },
 ): number[] {
     const { mx, md, rx, rd, xSpan, dSpan } = seen;
+    // a corner in line with its neighbors splits one edge in two, and a block along that edge would touch both
+    // halves, which meet: the polygon without it is the same polygon
+    const straight = (p: readonly number[], o: readonly number[], q: readonly number[]): boolean =>
+        (o[0] - p[0]) * (q[1] - p[1]) - (o[1] - p[1]) * (q[0] - p[0]) === 0;
+    const bent = polygon.filter((o, e) => !straight(polygon.at(e - 1) ?? o, o, polygon[(e + 1) % polygon.length]));
+    const ring = bent.length >= 3 ? bent : polygon;
     // each edge's start, run, their sizes and the rounding allowed: seven numbers an edge
     const edges = new Float64Array(ring.length * 7);
     for (let e = 0; e < ring.length; e++) {
@@ -1086,23 +1093,50 @@ function outsidePolygon(
     const count = among === null ? mx.length : among.length;
     for (let i = 0; i < count; i++) {
         const b = among === null ? i : among[i];
-        let inside = true;
-        for (let e = 0; e < edges.length && inside; e += 7) {
-            const least =
-                edges[e + 2] * (md[b] - edges[e + 1]) -
-                edges[e + 3] * (mx[b] - edges[e]) -
-                edges[e + 4] * rd[b] -
-                edges[e + 5] * rx[b];
-            inside = least > edges[e + 6];
-        }
-
-        if (!inside) {
+        if (mayBeOnOutline(edges, mx[b], md[b], rx[b], rd[b])) {
             keep.push(b);
         }
     }
 
     centeringWork.walked += count;
     return keep;
+}
+
+/**
+ * Whether a block can have a corner on the outline: it reaches outside an edge of the polygon, or it touches two
+ * edges that meet (inside them by no more than the rounding), where one of its corners can be the polygon's own.
+ * A block touching a single edge, or two that do not meet, has its corners along those edges between their ends,
+ * where the widest tangent never is. A flat layout seen face on (a grid, a circle) puts every node on the polygon's
+ * near and far edges, and keeping them all wrote, sorted and weighed every corner of every node: 300 ms a fit at
+ * 100,000 nodes (issue #10638).
+ * @param edges - The polygon's edges, seven numbers each, from {@link outsidePolygon}.
+ * @param mx - The block's middle along the axis.
+ * @param md - Its middle in depth.
+ * @param rx - How far its corners reach past the middle along the axis.
+ * @param rd - How far they reach in depth.
+ * @returns True to keep the block.
+ */
+function mayBeOnOutline(edges: Float64Array, mx: number, md: number, rx: number, rd: number): boolean {
+    const last = edges.length / 7 - 1;
+    let first = -1;
+    let previous = -1;
+    for (let k = 0; k <= last; k++) {
+        const e = k * 7;
+        const least =
+            edges[e + 2] * (md - edges[e + 1]) - edges[e + 3] * (mx - edges[e]) - edges[e + 4] * rd - edges[e + 5] * rx;
+        if (least > edges[e + 6]) {
+            continue;
+        }
+
+        if (least <= -edges[e + 6] || (previous !== -1 && (previous === k - 1 || (k === last && first === 0)))) {
+            return true;
+        }
+
+        first = first === -1 ? k : first;
+        previous = k;
+    }
+
+    return false;
 }
 
 /**
@@ -1239,69 +1273,6 @@ function furthestCorner(
  * many blocks (nodes, on a graph) it walked over in all, once a walk, so a test can count the work.
  */
 export const centeringWork = { corners: 0, outlined: 0, walked: 0 };
-
-/**
- * The corners on the outline of all of them, as seen along one screen axis and in depth: the convex hull of the
- * points `(x, depth)`. {@link centeredOffset} needs no other corner: its tangent `(x - offset) / depth`, with every
- * depth positive, is widest over the corners at a corner of their hull, and so are the smallest and largest `x` and
- * the greatest depth. A fit of a moving 20,000-node graph halved over all 160,000 corners some 60 times on each axis,
- * every frame (issue #9420); the outline holds tens of corners.
- * @param corners - The corners, from {@link seenCorners}.
- * @param corners.xs - Each one's place along the axis.
- * @param corners.depths - Each one's depth.
- * @returns The hull's corners, collinear ones kept.
- */
-function outline(corners: { xs: Float64Array; depths: Float64Array }): { x: number; depth: number }[] {
-    type Corner = { x: number; depth: number };
-    const { xs, depths } = corners;
-    const count = xs.length;
-    const at = (i: number): Corner => ({ x: xs[i], depth: depths[i] });
-    let [left, right, near, far] = [0, 0, 0, 0];
-    for (let i = 1; i < count; i++) {
-        left = xs[i] < xs[left] ? i : left;
-        right = xs[i] > xs[right] ? i : right;
-        near = depths[i] < depths[near] ? i : near;
-        far = depths[i] > depths[far] ? i : far;
-    }
-
-    // drop every corner strictly inside the four extremes' quadrilateral first, which is most of them, so the sort
-    // below sees few (Akl and Toussaint)
-    const turnAt = (ox: number, oz: number, ax: number, az: number, bx: number, bz: number): number =>
-        (ax - ox) * (bz - oz) - (az - oz) * (bx - ox);
-    const turn = (o: Corner, a: Corner, b: Corner): number => turnAt(o.x, o.depth, a.x, a.depth, b.x, b.depth);
-    const ring = [left, near, right, far];
-    const kept: Corner[] = [];
-    for (let i = 0; i < count; i++) {
-        let inside = true;
-        for (let r = 0; r < 4 && inside; r++) {
-            const [o, a] = [ring[r], ring[(r + 1) % 4]];
-            inside = turnAt(xs[o], depths[o], xs[a], depths[a], xs[i], depths[i]) > 0;
-        }
-
-        if (!inside) {
-            kept.push(at(i));
-        }
-    }
-
-    kept.sort((a, b) => a.x - b.x || a.depth - b.depth);
-    // boxes share corners' places: a repeated corner makes every turn after it 0, so nothing behind it is dropped
-    const distinct = kept.filter((c, i) => i === 0 || c.x !== kept[i - 1].x || c.depth !== kept[i - 1].depth);
-
-    // Andrew's monotone chain; a corner is dropped only on a strict turn the wrong way
-    const chain = (from: Corner[]): Corner[] => {
-        const out: Corner[] = [];
-        for (const c of from) {
-            while (out.length >= 2 && turn(out.at(-2) as Corner, out.at(-1) as Corner, c) < 0) {
-                out.pop();
-            }
-
-            out.push(c);
-        }
-
-        return out;
-    };
-    return [...chain(distinct), ...chain([...distinct].reverse())];
-}
 
 /**
  * How far sideways along `axis` a camera `distance` behind the center stands to draw the spots

@@ -323,16 +323,19 @@ describe("the Style tab's sections", () => {
             );
             return found;
         });
-        assert.match(store.get().announcement, /^Undid /, "the Undo is announced");
-        assert.isAbove(store.get().announced, spoken);
+        // Said after the frame that draws the step (useCommandKeys).
+        await waitFor(() => {
+            assert.match(store.get().announcement, /^Undid /, "the Undo is announced");
+            assert.isAbove(store.get().announced, spoken);
+        });
         within(back).getByRole("button", { name: "Remove node size" }).focus();
         const again = store.get().announced;
         await userEvent.keyboard("{Control>}z{/Control}");
         await waitFor(() => {
             assert.isTrue(isEmpty(section("node", "shape")), "Undo takes the add back");
             assert.equal(document.activeElement?.getAttribute("aria-label"), "Add to node shape", "focus on its '+'");
+            assert.isAbove(store.get().announced, again, "this Undo is announced too");
         });
-        assert.isAbove(store.get().announced, again, "this Undo is announced too");
     });
 
     it("says arrowheads are not available on an undirected graph, with '+' disabled and a set one removable", async () => {
@@ -696,15 +699,19 @@ describe("the Style tab's sections", () => {
         });
     });
 
-    it("shows every eye at rest, names a hidden row's eye 'Show', and deletes Everything like any row", async () => {
+    it("hides a shown row's eye at rest, names a hidden row's eye 'Show', and deletes Everything like any row", async () => {
         const { session } = await openScene();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
         await userEvent.unhover(page.getByRole("tree", { name: "Style layers", exact: true }));
         const eyes = within(tree).getAllByRole("button", { name: /^(Hide|Show) / });
         assert.isAbove(eyes.length, 3);
-        for (const eye of eyes) {
-            assert.equal(getComputedStyle(eye).opacity, "1", `${eye.getAttribute("aria-label") ?? ""} shows at rest`);
-        }
+        // As Figma's eye (owner, 2026-11-27): drawn on a hovered or focused row, or while the layer is hidden.
+        await waitFor(() => {
+            for (const eye of eyes) {
+                const name = eye.getAttribute("aria-label") ?? "";
+                assert.equal(getComputedStyle(eye).opacity, name.startsWith("Show") ? "1" : "0", `${name} at rest`);
+            }
+        });
         const key = within(tree).getByRole("treeitem", { name: /^Key people, / });
         await userEvent.click(page.elementLocator(key).getByRole("button", { name: "Hide Key people", exact: true }));
         await within(key).findByRole("button", { name: "Show Key people" });

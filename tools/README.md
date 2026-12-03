@@ -368,7 +368,7 @@ closes or its entry expires (14 days at most).
 
 ## Load-time check
 
-The full run's Performance Benchmarks job times the graphty app's landing page and `<graphty-element>`'s load for the
+The full run's Load Time Benchmarks job times the graphty app's landing page and `<graphty-element>`'s load for the
 candidate and for what nightly.graphty.app serves, alternately on the same runner (`tools/load-time.mjs`, issue
 #9876). A row fails only when the candidate's median and minimum are both over x1.2 and 33 ms slower than nightly's,
 so a slower runner never fails it. `benchmarks/results/load-time.json` keeps the history per CPU model, for trends

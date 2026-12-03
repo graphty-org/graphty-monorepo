@@ -89,16 +89,25 @@ function distance(a: Point, b: Point): number {
     return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
+/**
+ * Switch the element to 3D.
+ * @param element - The element, drawn in 2D.
+ * @returns Where the nodes were drawn in 2D, where the 3D layout puts them, and 1% of the farthest move.
+ */
+async function switchTo3d(element: Graphty): Promise<{ flat: Point[]; target: Point[]; tolerance: number }> {
+    const flat = drawn(element);
+    await element.setViewMode("3d");
+    const target = placed(element);
+    const tolerance = Math.max(...target.map((p, i) => distance(p, flat[i]))) * 0.01;
+    assert.isAbove(tolerance, 0, "the 3D drawing differs from the 2D one");
+    return { flat, target, tolerance };
+}
+
 describe("switching a Circle drawing from 2D to 3D", () => {
     it("moves the nodes from their 2D places to their 3D ones over the transition", async () => {
         const element = await drawCircle();
         await element.session.config.set({ layoutTransition: { transition: "glide", seconds: 30 } });
-        const flat = drawn(element);
-
-        await element.setViewMode("3d");
-        const target = placed(element);
-        const tolerance = Math.max(...target.map((p, i) => distance(p, flat[i]))) * 0.01;
-        assert.isAbove(tolerance, 0, "the 3D drawing differs from the 2D one");
+        const { flat, target, tolerance } = await switchTo3d(element);
 
         const scene = element.graph.getScene();
         await drawnFrames(scene, 2);
@@ -118,12 +127,7 @@ describe("switching a Circle drawing from 2D to 3D", () => {
 
     it("draws the nodes at their 3D places on the first frame with no transition set", async () => {
         const element = await drawCircle();
-        const flat = drawn(element);
-
-        await element.setViewMode("3d");
-        const target = placed(element);
-        const tolerance = Math.max(...target.map((p, i) => distance(p, flat[i]))) * 0.01;
-        assert.isAbove(tolerance, 0, "the 3D drawing differs from the 2D one");
+        const { target, tolerance } = await switchTo3d(element);
 
         await drawnFrames(element.graph.getScene(), 1);
         for (const [i, p] of drawn(element).entries()) {

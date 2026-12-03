@@ -32,26 +32,33 @@ const localDirection = new Vector3();
 /**
  * Where a world ray first meets a mesh, worked out from the mesh's face planes when the mesh is a closed convex
  * solid (a box, cylinder, cone, polyhedron), or from its outline when it is a flat shape's slab (a star, a cross),
- * so no triangle is searched. The point is the one
+ * so no triangle is searched; any other mesh (a torus, a user's car or statue) is met through a bounding volume
+ * tree built once per shape, so a ray tests the few triangles near its path rather than every one. The point is the one
  * `ray.intersectsMeshes([mesh])[0].pickedPoint` gives, to float error: the nearest wall at or past the ray's origin.
  * @param mesh - The mesh, with its world matrix already computed.
  * @param ray - The ray, in the world.
  * @param world - Where the mesh's shape is drawn, when not at the mesh's own world matrix (a batch's row).
- * @returns The point in the world, null for a miss, or undefined when the mesh is neither a closed convex solid nor a
- * recorded slab and only a search of its triangles can answer.
+ * @returns The point in the world, null for a miss, or undefined when the mesh is not where its positions say (bent
+ * by bones or morphs, or drawing thin instances) and only Babylon's search of its drawn triangles can answer.
  */
 export function convexRayHit(mesh: AbstractMesh, ray: Ray, world?: Matrix): Vector3 | null | undefined {
     const planes = planesOf(mesh, world === undefined);
     const slab = planes === null ? slabOf(mesh) : undefined;
-    if (planes === undefined || (planes === null && slab === undefined)) {
+    if (planes === undefined) {
         return undefined;
     }
 
     (world ?? mesh.getWorldMatrix()).invertToRef(inverse);
     Vector3.TransformCoordinatesToRef(ray.origin, inverse, localOrigin);
     Vector3.TransformNormalToRef(ray.direction, inverse, localDirection);
-    const t =
-        planes === null ? slabRayHit(slab?.outline ?? new Float64Array(), slab?.depth ?? [0, 0]) : planesRayHit(planes);
+    let t: number | null;
+    if (planes !== null) {
+        t = planesRayHit(planes);
+    } else if (slab === undefined) {
+        t = treeRayHit(treeOf(mesh));
+    } else {
+        t = slabRayHit(slab.outline, slab.depth ?? [0, 0]);
+    }
     return t === null || t > ray.length ? null : ray.origin.add(ray.direction.scale(t));
 }
 
@@ -321,4 +328,191 @@ function measure(positions: ArrayLike<number>, indices: ArrayLike<number>): Plan
     }
 
     return Float64Array.from([...planes.values()].flat());
+}
+
+/**
+ * A bounding volume tree over a mesh's triangles. Node `n`'s box is `box[6n .. 6n+5]` (min x, y, z, max x, y, z);
+ * `first[n]` and `count[n]` are its triangles in `order` when it is a leaf (count > 0), else `first[n]` is its left
+ * child and the right child follows the left's whole subtree, at `skip[first[n]]`.
+ */
+interface Tree {
+    /** Each triangle's corners, nine numbers per triangle, in tree order. */
+    corners: Float64Array;
+    /** Node boxes. */
+    box: Float64Array;
+    /** A leaf's first triangle, or an inner node's left child. */
+    first: Int32Array;
+    /** A leaf's triangle count, 0 for an inner node. */
+    count: Int32Array;
+    /** Where the node after this one's subtree is: an inner node's right child is `skip` of its left. */
+    skip: Int32Array;
+}
+
+/** Trees by the positions array they were built from: node meshes of one shape share it, so it is built once. */
+const trees = new WeakMap<object, Tree>();
+
+/** How many triangles a tree's leaf holds at most. */
+const LEAF = 4;
+
+/**
+ * Work done by {@link convexRayHit}'s tree walks, counted for tests: triangles tested, all time.
+ * @internal
+ */
+export const treeWork = { triangles: 0 };
+
+/**
+ * A mesh's triangle tree, built once per positions array.
+ * @param mesh - The mesh: plain triangles, with positions and indices ({@link planesOf} checked).
+ * @returns The tree.
+ */
+function treeOf(mesh: AbstractMesh): Tree {
+    const positions = mesh.getVerticesData(VertexBuffer.PositionKind) ?? [];
+    let tree = trees.get(positions);
+    if (tree === undefined) {
+        tree = buildTree(positions, mesh.getIndices() ?? []);
+        trees.set(positions, tree);
+    }
+    return tree;
+}
+
+/**
+ * Build a triangle tree by splitting each node's triangles at the median of their centers along its box's longest axis.
+ * @param positions - The vertex positions.
+ * @param indices - The triangles.
+ * @returns The tree.
+ */
+function buildTree(positions: ArrayLike<number>, indices: ArrayLike<number>): Tree {
+    const triangles = Math.floor(indices.length / 3);
+    const flat = new Float64Array(triangles * 9);
+    const centers = new Float64Array(triangles * 3);
+    for (let tri = 0; tri < triangles; tri++) {
+        for (let k = 0; k < 3; k++) {
+            const v = indices[3 * tri + k];
+            for (let axis = 0; axis < 3; axis++) {
+                flat[9 * tri + 3 * k + axis] = positions[3 * v + axis];
+                centers[3 * tri + axis] += positions[3 * v + axis] / 3;
+            }
+        }
+    }
+
+    const order = Array.from({ length: triangles }, (_, tri) => tri);
+    // a node splits more than LEAF triangles into two halves, so there are fewer than two nodes per triangle
+    const nodes = 2 * triangles + 1;
+    const box = new Float64Array(nodes * 6);
+    const first = new Int32Array(nodes);
+    const count = new Int32Array(nodes);
+    const skip = new Int32Array(nodes);
+    let next = 0;
+    const build = (from: number, to: number): number => {
+        const node = next++;
+        const at = node * 6;
+        box.fill(Infinity, at, at + 3);
+        box.fill(-Infinity, at + 3, at + 6);
+        for (let i = from; i < to; i++) {
+            for (let c = 0; c < 9; c++) {
+                const value = flat[9 * order[i] + c];
+                box[at + (c % 3)] = Math.min(box[at + (c % 3)], value);
+                box[at + 3 + (c % 3)] = Math.max(box[at + 3 + (c % 3)], value);
+            }
+        }
+        if (to - from <= LEAF) {
+            first[node] = from;
+            count[node] = to - from;
+        } else {
+            const spans = [0, 1, 2].map((axis) => box[at + 3 + axis] - box[at + axis]);
+            const axis = spans.indexOf(Math.max(...spans));
+            const part = order.slice(from, to).sort((a, b) => centers[3 * a + axis] - centers[3 * b + axis]);
+            part.forEach((tri, i) => (order[from + i] = tri));
+            const middle = (from + to) >> 1;
+            first[node] = build(from, middle);
+            build(middle, to);
+        }
+        skip[node] = next;
+        return node;
+    };
+    build(0, triangles);
+
+    const corners = new Float64Array(triangles * 9);
+    for (const [i, tri] of order.entries()) {
+        corners.set(flat.subarray(9 * tri, 9 * tri + 9), 9 * i);
+    }
+    return { corners, box, first, count, skip };
+}
+
+/**
+ * Where the local ray first meets a tree's triangles at or past its origin, both sides of a triangle counting, as
+ * `Ray.intersectsTriangle` counts them.
+ * @param tree - The tree.
+ * @returns How far along the ray, or null for a miss.
+ */
+function treeRayHit(tree: Tree): number | null {
+    const { corners, box, first, count, skip } = tree;
+    let best = Infinity;
+    // a mesh with no triangles is one leaf holding none, which would read as an inner node
+    const stack = corners.length === 0 ? [] : [0];
+    while (stack.length > 0) {
+        const node = stack.pop() ?? 0;
+        if (!boxHit(box, node * 6, best)) {
+            continue;
+        }
+        if (count[node] === 0) {
+            stack.push(skip[first[node]], first[node]);
+            continue;
+        }
+        for (let tri = first[node]; tri < first[node] + count[node]; tri++) {
+            treeWork.triangles++;
+            best = Math.min(best, triangleRayHit(corners, tri * 9));
+        }
+    }
+    return best === Infinity ? null : best;
+}
+
+/**
+ * Where the local ray meets one triangle at or past its origin, from either side (Moller and Trumbore).
+ * @param corners - The tree's triangle corners.
+ * @param c - Where this triangle's nine numbers start.
+ * @returns How far along the ray, or Infinity for a miss.
+ */
+function triangleRayHit(corners: Float64Array, c: number): number {
+    const { x: ox, y: oy, z: oz } = localOrigin;
+    const { x: dx, y: dy, z: dz } = localDirection;
+    const [ax, ay, az] = [corners[c], corners[c + 1], corners[c + 2]];
+    const [e1x, e1y, e1z] = [corners[c + 3] - ax, corners[c + 4] - ay, corners[c + 5] - az];
+    const [e2x, e2y, e2z] = [corners[c + 6] - ax, corners[c + 7] - ay, corners[c + 8] - az];
+    const [px, py, pz] = [dy * e2z - dz * e2y, dz * e2x - dx * e2z, dx * e2y - dy * e2x];
+    const det = e1x * px + e1y * py + e1z * pz;
+    const [tx, ty, tz] = [ox - ax, oy - ay, oz - az];
+    const u = (tx * px + ty * py + tz * pz) / det;
+    const [qx, qy, qz] = [ty * e1z - tz * e1y, tz * e1x - tx * e1z, tx * e1y - ty * e1x];
+    const v = (dx * qx + dy * qy + dz * qz) / det;
+    const t = (e2x * qx + e2y * qy + e2z * qz) / det;
+    // a ray in the triangle's plane (det 0) makes every one of these NaN, which no comparison passes
+    return u >= 0 && v >= 0 && u + v <= 1 && t >= 0 ? t : Infinity;
+}
+
+/**
+ * Whether the local ray meets a box at or past its origin, nearer than a hit already found (the slab test).
+ * @param box - The boxes.
+ * @param at - Where this box starts.
+ * @param best - The nearest hit so far.
+ * @returns True when the box may hold a nearer hit.
+ */
+function boxHit(box: Float64Array, at: number, best: number): boolean {
+    let enter = 0;
+    let leave = best;
+    const origin = [localOrigin.x, localOrigin.y, localOrigin.z];
+    const direction = [localDirection.x, localDirection.y, localDirection.z];
+    for (let axis = 0; axis < 3; axis++) {
+        const [low, high] = [box[at + axis], box[at + 3 + axis]];
+        if (direction[axis] === 0) {
+            if (origin[axis] < low || origin[axis] > high) {
+                return false;
+            }
+            continue;
+        }
+        const [a, b] = [(low - origin[axis]) / direction[axis], (high - origin[axis]) / direction[axis]];
+        enter = Math.max(enter, Math.min(a, b));
+        leave = Math.min(leave, Math.max(a, b));
+    }
+    return enter <= leave;
 }

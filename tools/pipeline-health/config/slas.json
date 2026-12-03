@@ -93,7 +93,7 @@
         "benchmarks": {
             "label": "Benchmark results (CI's benchmark jobs)",
             "yellowAfterMs": 172800000,
-            "idle": "writes when a full run's Performance Benchmarks job or the T4 lane posts its numbers"
+            "idle": "writes when a full run's Load Time Benchmarks job, the T4 lane or a recorded input latency run posts its numbers"
         },
         "flaky-feed": {
             "label": "Feed of CI's flaky detections",
@@ -683,6 +683,19 @@
             },
             "ok": ["<=", 0],
             "fail": [">=", 3],
+            "sources": ["collector", "benchmarks"]
+        },
+        {
+            "id": "ci.input_latency",
+            "category": "ci",
+            "label": "Slowest input latency",
+            "window": "now",
+            "measure": {
+                "type": "last",
+                "metric": "ci.input_latency_ms"
+            },
+            "ok": ["<=", 150],
+            "fail": [">", 300],
             "sources": ["collector", "benchmarks"]
         },
         {

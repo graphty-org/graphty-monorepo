@@ -15,7 +15,15 @@ import { assert, beforeAll, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { findValuePicker, queryValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import {
+    findValuePicker,
+    panelsCaughtUp,
+    queryValuePicker,
+    render,
+    screen,
+    waitFor,
+    within,
+} from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
@@ -323,7 +331,10 @@ describe("label entries on the real element", () => {
             const size = writer(session, "node.labelSize")?.encode?.["node.labelSize"];
             assert.equal(size !== undefined && "by" in size ? size.by : undefined, path);
         });
-        assert.isNotNull(within(textList()).getByRole("button", { name: "Stop varying node label size by data" }));
+        // The list redraws after the frame that shows the binding (`afterFrame`).
+        assert.isNotNull(
+            await within(textList()).findByRole("button", { name: "Stop varying node label size by data" }),
+        );
     });
 
     it("Escape on a new tooltip's source list leaves the Text list unchanged and returns focus to '+'", async () => {
@@ -561,6 +572,33 @@ describe("a label entry's size, keys, lists and widths", () => {
         });
     });
 
+    it("Label settings shortens a count of 1500 to 1k on the canvas", async () => {
+        const { session, element } = await openWithGraph();
+        await screen.findByTestId("style-tab", {});
+        await userEvent.click(
+            page.elementLocator(textList()).getByRole("button", { name: "Add to node text", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
+        await userEvent.click(
+            page.elementLocator(await findValuePicker()).getByRole("option", { name: "Fixed text", exact: true }),
+        );
+        await within(textList()).findByRole("textbox", { name: "Node label text" });
+        await userEvent.keyboard("1500{Enter}");
+        await waitFor(() => {
+            assert.equal(element.labelOf("1")?.text, "1500");
+        });
+        const settings = await openSettings();
+        await choose("Shorten large numbers", "On", settings);
+        await waitFor(() => {
+            assert.equal(element.labelOf("1")?.text, "1k", "turning shortening on draws 1500 as 1k");
+        });
+        await choose("Shorten as", "999+", settings);
+        await waitFor(() => {
+            assert.equal(labelStyle(session).overflowMode, "cap");
+            assert.equal(element.labelOf("1")?.text, "999+", "the cap draws 999+");
+        });
+    });
+
     it("Escape after typing in the settings' Size box keeps the settings open and says the discard", async () => {
         const { session } = await openWithGraph();
         await addNameLabel(session);
@@ -588,8 +626,11 @@ describe("a label entry's size, keys, lists and widths", () => {
         const lineHeight = (): Locator => page.elementLocator(settings).getByLabelText(/^Line height(,|$)/);
         await userEvent.tripleClick(lineHeight());
         await userEvent.keyboard("1.5{Enter}");
+        // The settings redraw after the frame that shows the 1.5 (`afterFrame`), drawing its Reset:
+        // Escape takes typing back to what the field shows then.
         await waitFor(() => {
             assert.equal(labelStyle(session).lineHeight, 1.5);
+            assert.isNotNull(within(settings).queryByRole("button", { name: "Reset Line height to default" }));
         });
         await userEvent.keyboard("2");
         await userEvent.keyboard("{Escape}");
@@ -650,6 +691,9 @@ describe("a label entry's size, keys, lists and widths", () => {
         await waitFor(() => {
             assert.isTrue(session.styles.list().some((layer) => layer.set?.["node.shape"] === "box"));
         });
+        // The tab redraws after the frame that shows the write (`afterFrame`); a line added from a
+        // "+" before then is dropped with the tab as it was.
+        await panelsCaughtUp(session);
         const shapeBox = async (): Promise<HTMLElement> =>
             waitFor(() => {
                 const box = document.querySelector<HTMLElement>('[data-line="node.shape"] .ws-field-control');

@@ -16,6 +16,8 @@ import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
 import { dispatcherOf } from "../../src/session/GraphSession";
+import { attachKeymap } from "../../src/session/keymap";
+import { holdKey, releaseKey } from "../helpers/real-input";
 
 /** Rows on a grid, far enough apart that no two halos touch. */
 const SIDE = 8;
@@ -139,4 +141,26 @@ describe("select all on the batched render path", () => {
             assert.strictEqual(batched.green, objects.green, "the batch draws the same halo pixels");
         });
     }
+});
+
+describe("Escape after a select all on the batched render path", () => {
+    // Clearing the selection handed every node it took out to the camera's glide as a `Node`,
+    // building one for each batched row: Escape after selecting a 100,000-node component built
+    // them all (issue #10801). Counted, never timed: the `Node`s alive before and after.
+    it("builds no Node for the rows it deselects", async () => {
+        const element = await mounted("batched", "3d");
+        cleanups.push(attachKeymap(element.session, document));
+        element.layoutBehavior = { camera: { pivotOnSelection: true, pivotOnSelectionCauses: ["user", "api"] } };
+        await element.session.selection.apply({ scope: "visible" }, "replace", { cause: "user" });
+        await settle(element);
+        const manager = element.graph.getDataManager();
+        const before = dataManagerInternals.nodesLive(manager);
+
+        await holdKey("Escape");
+        await releaseKey("Escape");
+        await settle(element);
+
+        assert.strictEqual(element.session.selection.nodes.length, 0, "Escape cleared the selection");
+        assert.strictEqual(dataManagerInternals.nodesLive(manager) - before, 0, "no Node is built");
+    });
 });

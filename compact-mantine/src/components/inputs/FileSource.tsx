@@ -485,6 +485,9 @@ export function FileSource(props: Readonly<FileSourceProps>): React.JSX.Element 
     const urlInput = useRef<HTMLInputElement>(null);
     const openButton = useRef<HTMLButtonElement>(null);
 
+    // A Modal closes on Escape before the URL field's own keys run; while Escape would take typing
+    // back, the field keeps it from the Modal (Mantine reads data-mantine-stop-propagation).
+    const keepsEscape = onDiscard !== undefined && address !== "" ? true : undefined;
     const urlField = (rightSection?: React.ReactNode, rightSectionWidth?: number): React.JSX.Element => {
         const field = (
             <TextInput
@@ -497,6 +500,7 @@ export function FileSource(props: Readonly<FileSourceProps>): React.JSX.Element 
                 aria-label={urlLabel ?? urlName}
                 error={error ?? invalid}
                 className="cm-file-url"
+                data-mantine-stop-propagation={keepsEscape}
                 rightSection={rightSection}
                 rightSectionWidth={rightSectionWidth}
                 onChange={(event) => {

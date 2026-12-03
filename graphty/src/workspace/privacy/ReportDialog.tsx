@@ -1,6 +1,7 @@
 import type React from "react";
 
 import { FeedbackModal } from "../../components/FeedbackModal";
+import { readAuthor } from "../settings/preferences";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 
 /**
@@ -17,6 +18,7 @@ export function ReportDialog(): React.JSX.Element {
         <FeedbackModal
             opened={opened}
             draft={draft}
+            defaultName={readAuthor()}
             onDraftChange={(next) => {
                 store.set({ feedbackDraft: next.name + next.email + next.message === "" ? null : next });
             }}

@@ -96,6 +96,30 @@ describe("chronically failing jobs", () => {
     });
 });
 
+describe("slowest input latency", () => {
+    const state = async (slowest?: number) => {
+        const store = new MemoryStore();
+        await recordSource(store, "collector", NOW - MIN, { ok: true });
+        await recordSource(store, "benchmarks", NOW - MIN, { ok: true });
+        if (slowest !== undefined) {
+            await putRaw(store, [obs("ci.input_latency_ms", slowest)], NOW);
+        }
+        await recompute(store, NOW);
+        return (await evaluate(store, NOW)).members.find((m) => m.id === "ci.input_latency")?.state;
+    };
+
+    it("is green at or under 150 ms, yellow to 300 ms and red over it: the suite's own bands", async () => {
+        expect(await state(150)).toBe("OK");
+        expect(await state(151)).toBe("WARNING");
+        expect(await state(300)).toBe("WARNING");
+        expect(await state(301)).toBe("FAILING");
+    });
+
+    it("reads no data, never green, when no run is recorded", async () => {
+        expect(await state()).toBe("NO DATA");
+    });
+});
+
 describe("allowed to fail, and failing", () => {
     it("gives each continue-on-error job of ci.yml its 7-day pass rate over every run kind", async () => {
         const store = new MemoryStore();

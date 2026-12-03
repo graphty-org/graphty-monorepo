@@ -39,6 +39,6 @@ export default {
   status: { counts: { nodes: 115, edges: 613 }, layout: "Spread out: settling 62%", selection: "1 selected", zoom: "Following BrighamYoung" },
   caption: {
     title: "Screen 54: following a node while the layout settles.",
-    text: "Look at: the node's dark \"...\" menu open under the header with Follow ticked; the camera centred on BrighamYoung at 160%, re-centred every frame while the layout moves it; the pill reading \"Following BrighamYoung\" with an x to stop, mirrored in the status bar; the layout chip settling, which is when following matters. Orbit and zoom still work around the node; the x, Esc, a pan or picking a view stops it; if the node stops showing (a filter, a Focus, a time window), following stops and the status bar says why.",
+    text: "Look at: the node's dark \"...\" menu open under the header with Follow ticked; the camera centered on BrighamYoung at 160%, re-centered every frame while the layout moves it; the pill reading \"Following BrighamYoung\" with an x to stop, mirrored in the status bar; the layout chip settling, which is when following matters. Orbit and zoom still work around the node; the x, Esc, a pan or picking a view stops it; if the node stops showing (a filter, a Focus, a time window), following stops and the status bar says why.",
   },
 };

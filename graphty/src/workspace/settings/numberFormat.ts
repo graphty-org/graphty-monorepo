@@ -96,3 +96,14 @@ export function formatNumber(value: number): string {
 export function formatCount(value: number): string {
     return current.count(value);
 }
+
+/**
+ * A value as short as the app spells measured values (four significant digits, never fewer than
+ * its whole part's digits), still a number: what a number box shows for a value it was handed,
+ * while the exact value stays with its owner until the reader edits it (4/3 shows 1.333).
+ * @param value - the number.
+ * @returns the rounded number.
+ */
+export function shortNumber(value: number): number {
+    return Math.abs(value) >= 1000 || !Number.isFinite(value) ? Math.round(value) : Number(value.toPrecision(4));
+}

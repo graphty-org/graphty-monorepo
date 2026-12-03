@@ -102,21 +102,21 @@ const meta: Meta = {
             table: { category: "Font" },
             name: "node.labelStyle.textAlign",
         },
-        labelTextColor: { control: "color", table: { category: "Colours" }, name: "node.labelStyle.color" },
+        labelTextColor: { control: "color", table: { category: "Colors" }, name: "node.labelStyle.color" },
         labelBackgroundColor: {
             control: "color",
-            table: { category: "Colours" },
+            table: { category: "Colors" },
             name: "node.labelStyle.background",
         },
-        labelOutlineColor: { control: "color", table: { category: "Colours" }, name: "node.labelStyle.outline" },
+        labelOutlineColor: { control: "color", table: { category: "Colors" }, name: "node.labelStyle.outline" },
         labelOutlineWidth: {
             control: { type: "range", min: 0, max: 20, step: 1 },
-            table: { category: "Colours" },
+            table: { category: "Colors" },
             name: "node.labelStyle.outlineWidth",
         },
         labelPadding: {
             control: { type: "range", min: 0, max: 50, step: 1 },
-            table: { category: "Colours" },
+            table: { category: "Colors" },
             name: "node.labelStyle.padding",
         },
         labelCornerRadius: {
@@ -251,6 +251,12 @@ const meta: Meta = {
             control: "text",
             table: { category: "Overflow" },
             name: "node.labelStyle.overflowSuffix",
+        },
+        labelOverflowMode: {
+            control: "select",
+            options: ["cap", "abbreviate"],
+            table: { category: "Overflow" },
+            name: "node.labelStyle.overflowMode",
         },
     },
     parameters: {
@@ -1086,7 +1092,7 @@ export const BackgroundGradient: Story = {
         await holds(
             flat.length === 0,
             `Styles/Label BackgroundGradient: the panel is asked to run from indigo on the left to green on the ` +
-                `right, and on ${String(flat.length)} labels the two sides are the same colour -- ${flat
+                `right, and on ${String(flat.length)} labels the two sides are the same color -- ${flat
                     .map((label) => `${label.id} ${label.sides.left} to ${label.sides.right}`)
                     .join("; ")}`,
         );
@@ -1313,7 +1319,7 @@ export const Badge: Story = {
  * Shortening a number too big to show.
  *
  * Every cat is given a count of 1500 in an ordinary label, drawn with the element's default label
- * style, and smart overflow draws each one as the default cap, `999+`.
+ * style, and smart overflow draws each one abbreviated, as `1k`.
  */
 export const SmartOverflow: Story = {
     args: {
@@ -1324,32 +1330,63 @@ export const SmartOverflow: Story = {
     },
     parameters: {
         controls: {
-            include: ["node.labelStyle.smartOverflow", "node.label"],
+            include: ["node.labelStyle.smartOverflow", "node.labelStyle.overflowMode", "node.label"],
         },
     },
     play: async ({ canvasElement }) => {
-        const scene = await labelled(canvasElement, "SmartOverflow");
-        // READ AS INK, IN THE FONT THIS BROWSER DREW. Each label's ink is matched against `999+`,
-        // `1500` and the old `1k` measured with this browser's own fallback for the element's default font, so the
-        // check does not depend on which font a machine happens to have (see drawnText).
-        const wrong = labelGeometry(scene)
-            .map((label) => ({ label, read: drawnText(label, ["999+", "1500", "1k"], DEFAULT_LABEL_FONT, 10) }))
-            .filter(({ read }) => read.best !== "999+");
-
-        await holds(
-            wrong.length === 0,
-            `Styles/Label SmartOverflow: every label asks for 1500 with smart overflow on and should read 999+; ` +
-                `${String(wrong.length)} read otherwise -- ${wrong
-                    .map(
-                        ({ label, read }) =>
-                            `${label.id} reads ${read.best || "nothing"} ${JSON.stringify(read.errors)}`,
-                    )
-                    .join("; ")}`,
-        );
-
-        await assertDistinctPicture(scene, "Styles/Label", labelDigest(scene));
+        await everyLabelReads(canvasElement, "SmartOverflow", "1k");
     },
 };
+
+/**
+ * Shortening a number too big to show by capping it.
+ *
+ * Every cat is given a count of 1500 in an ordinary label, as in SmartOverflow, with
+ * `overflowMode: "cap"`, so each one draws the largest number shown and the suffix, `999+`.
+ */
+export const SmartOverflowCap: Story = {
+    args: {
+        ...CAT_NETWORK,
+        setup: storySetup({
+            node: { "node.label": "1500", "node.labelStyle": { smartOverflow: true, overflowMode: "cap" } },
+        }),
+    },
+    parameters: {
+        controls: {
+            include: ["node.labelStyle.smartOverflow", "node.labelStyle.overflowMode", "node.label"],
+        },
+    },
+    play: async ({ canvasElement }) => {
+        await everyLabelReads(canvasElement, "SmartOverflowCap", "999+");
+    },
+};
+
+/**
+ * Check that every label in a smart-overflow story, each asking for 1500, reads `expected`.
+ *
+ * READ AS INK, IN THE FONT THIS BROWSER DREW. Each label's ink is matched against `999+`, `1500`
+ * and `1k` measured with this browser's own fallback for the element's default font, so the check
+ * does not depend on which font a machine happens to have (see drawnText).
+ * @param canvasElement - The story's canvas.
+ * @param story - The story's name.
+ * @param expected - What every label should read.
+ */
+async function everyLabelReads(canvasElement: HTMLElement, story: string, expected: string): Promise<void> {
+    const scene = await labelled(canvasElement, story);
+    const wrong = labelGeometry(scene)
+        .map((label) => ({ label, read: drawnText(label, ["999+", "1500", "1k"], DEFAULT_LABEL_FONT, 10) }))
+        .filter(({ read }) => read.best !== expected);
+
+    await holds(
+        wrong.length === 0,
+        `Styles/Label ${story}: every label asks for 1500 and should read ${expected}; ` +
+            `${String(wrong.length)} read otherwise -- ${wrong
+                .map(({ label, read }) => `${label.id} reads ${read.best || "nothing"} ${JSON.stringify(read.errors)}`)
+                .join("; ")}`,
+    );
+
+    await assertDistinctPicture(scene, "Styles/Label", labelDigest(scene));
+}
 
 /**
  * How big a number has to be before it is shortened.
@@ -1834,7 +1871,7 @@ export const EmojiLabels: Story = {
         // WHAT THIS CAN AND CANNOT CHECK. The four glyphs are the same four on every node, so
         // every label must cover the same amount of canvas, and covering none of it is a label
         // that drew nothing -- which is the failure worth catching. It cannot check that they are
-        // drawn IN COLOUR: the headless Chromium this lane runs in has no color-emoji font
+        // drawn IN COLOR: the headless Chromium this lane runs in has no color-emoji font
         // installed, so the glyphs come back as one near-black ink, and asserting otherwise would
         // be asserting a property of the test machine.
         await assertLabelInkAtLeast(scene, 200);

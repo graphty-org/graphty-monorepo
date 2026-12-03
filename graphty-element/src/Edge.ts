@@ -111,6 +111,23 @@ const EDGE_LABEL_LOCATION: AttachPosition = "center";
 /** How far an edge's own label sits from the middle of the line when its block does not say. */
 const EDGE_LABEL_OFFSET = 0;
 
+/**
+ * Whether an end placed last frame is where it is now, to a thousandth: Babylon's `equalsWithEpsilon` read inline. The
+ * update pass asks it twice of every edge on every frame, and through the vector's accessors and `WithinEpsilon` it
+ * was a fifth of placing 100,000 edges after a layout switch on the "objects" path (issue #10638).
+ * @param last - Where the end was placed, or null when it never was.
+ * @param now - Where it is now.
+ * @returns False for an end never placed.
+ */
+function within(last: Readonly<Vector3> | null, now: Readonly<Vector3>): boolean {
+    return (
+        last !== null &&
+        Math.abs(last.x - now.x) <= 0.001 &&
+        Math.abs(last.y - now.y) <= 0.001 &&
+        Math.abs(last.z - now.z) <= 0.001
+    );
+}
+
 /** The pair `Edge.drawnEnds` fills for the edge being placed, so placing an edge allocates none. */
 const DRAWN_ENDS: EdgePosition = { src: { x: 0, y: 0, z: 0 }, dst: { x: 0, y: 0, z: 0 } };
 
@@ -514,7 +531,7 @@ function widensLine(style: EdgeStyleConfig | null): boolean {
  * @returns A shallow copy without those six values.
  */
 function withoutColours(style: EdgeStyleConfig): Record<string, unknown> {
-    const out: Record<string, unknown> = { ...style };
+    const out: Record<string, unknown> = withoutVisible(style);
     for (const part of ["line", "arrowHead", "arrowTail"] as const) {
         const value = style[part];
         if (value !== undefined) {
@@ -565,13 +582,26 @@ function rememberedPair(
 }
 
 /**
- * Whether two looks are deep-equal.
+ * A style with `visible` left out. Hiding only disables what is drawn (`Edge.paintMarked`), so an
+ * edge a style hides and shows again keeps its line and caps; comparing it rebuilt every edge of a
+ * layer shown again (issue #10748).
+ * @param style - The resolved style.
+ * @returns A shallow copy without `visible`.
+ */
+function withoutVisible(style: EdgeStyleConfig): Record<string, unknown> {
+    return { ...style, visible: undefined };
+}
+
+/**
+ * Whether two looks are deep-equal but for `visible` (see {@link withoutVisible}).
  * @param a - One look.
  * @param b - The other, or null for none.
- * @returns True when they say the same thing.
+ * @returns True when they draw the same thing.
  */
 function sameStyle(a: EdgeStyleConfig, b: EdgeStyleConfig | null): boolean {
-    return a === b || (b !== null && rememberedPair(equalPairs, a, b, () => isEqual(a, b)));
+    return (
+        a === b || (b !== null && rememberedPair(equalPairs, a, b, () => isEqual(withoutVisible(a), withoutVisible(b))))
+    );
 }
 
 /**
@@ -1004,7 +1034,7 @@ export class Edge {
      * @returns The position.
      */
     private endPosition(end: "source" | "target"): Readonly<Vector3> {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         if (row !== undefined && table !== null) {
             return table.centerOf(row.index);
@@ -1065,7 +1095,30 @@ export class Edge {
      * @returns The row or the node.
      */
     private endMeasure(end: "source" | "target"): RowMeasure {
-        return this.columnEnd(end) ?? (end === "source" ? this.srcNode : this.dstNode);
+        return this.rowEnd(end) ?? (end === "source" ? this.srcNode : this.dstNode);
+    }
+
+    /**
+     * The row one end is measured by when it has no `Node`: the row drawing it, or the row it was drawn as before its
+     * style hid it.
+     * @param end - Which end.
+     * @returns The row, or undefined while a `Node` draws the end.
+     * @internal
+     */
+    rowEnd(end: "source" | "target"): ColumnRow | undefined {
+        return this.columnEnd(end) ?? this.hiddenEnd(end);
+    }
+
+    /**
+     * The row one end was drawn as before its style hid it, while it has no `Node`: a hidden end is measured by it, so
+     * an edge ending at its outline builds no `Node` for it (issue #10774).
+     * @param end - Which end.
+     * @returns The row, or undefined when the end is not a row hidden so.
+     * @internal
+     */
+    hiddenEnd(end: "source" | "target"): ColumnRow | undefined {
+        const index = this.unbuiltEnd(end);
+        return index === INVALID_INDEX ? undefined : this.context.getNodeBatches?.()?.hiddenRowOf(index);
     }
 
     /**
@@ -2084,12 +2137,12 @@ export class Edge {
         // engine's answer is only read further down, for an edge that IS moving.
         // With no row drawn without a Node (always, on "objects"), both ends are their Nodes': asked once, not per end.
         const batches = this.context.getNodeBatches?.() ?? null;
-        const rows = batches !== null && batches.columnRowCount > 0;
+        const rows = batches !== null && (batches.columnRowCount > 0 || batches.hiddenRowCount > 0);
         const srcPos = rows ? this.endPosition("source") : this.srcNode.drawnPosition;
         const dstPos = rows ? this.endPosition("target") : this.dstNode.drawnPosition;
 
-        const srcMoved = !(this._lastSrcPos?.equalsWithEpsilon(srcPos, 0.001) ?? false);
-        const dstMoved = !(this._lastDstPos?.equalsWithEpsilon(dstPos, 0.001) ?? false);
+        const srcMoved = !within(this._lastSrcPos, srcPos);
+        const dstMoved = !within(this._lastDstPos, dstPos);
         // An edge added beside this one, or taken away, fans this one out or back in.
         const { edgeVersion } = this.context.getDataManager();
 
@@ -2192,7 +2245,7 @@ export class Edge {
     ): Vector3 {
         const group =
             gliding &&
-            this.columnEnd(end) === undefined &&
+            this.rowEnd(end) === undefined &&
             this.context.getLayoutManager().groupBox((end === "source" ? this.srcNode : this.dstNode).id) !== undefined;
         const out = end === "source" ? this.laidSrc : this.laidDst;
         return gliding && !group ? out.copyFrom(drawn) : out.set(laid.x, laid.y, laid.z ?? 0);
@@ -5286,7 +5339,7 @@ export class Edge {
      * @returns The distance.
      */
     private boxReachAt(end: "source" | "target", direction: Vector3): number {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         if (row !== undefined && table !== null) {
             return surfaceReach(direction, table.exactExtentOf(row).half, null);
@@ -6876,7 +6929,7 @@ export class Edge {
         // An end drawn with no `Node` is read from its row, and the other end from its row or its `Node`: asking the
         // edge for a `Node` here would build one, whose own edges would then build their far ends', and so on
         // through the whole connected component (issue #9166).
-        if (this.columnEnd("source") !== undefined || this.columnEnd("target") !== undefined) {
+        if (this.rowEnd("source") !== undefined || this.rowEnd("target") !== undefined) {
             return this.interceptPointsFromRows();
         }
 
@@ -7050,7 +7103,7 @@ export class Edge {
         const scan = rowScanOf(this.context.getScene());
         // where an end is in the world, and where a ray meets it: from its row when no `Node` draws it
         const drawer = (end: "source" | "target"): Node | ColumnRow => {
-            const column = this.columnEnd(end);
+            const column = this.rowEnd(end);
             return column ?? (end === "source" ? this.srcNode : this.dstNode);
         };
         const inBatch = (at: Node | ColumnRow): boolean => !(at instanceof Node) || at.drawnInBatch;
@@ -7123,7 +7176,7 @@ export class Edge {
         };
         const table = this.context.getRowTable?.() ?? null;
         const column = (end: "source" | "target"): ColumnRow | undefined =>
-            table === null ? undefined : this.columnEnd(end);
+            table === null ? undefined : this.rowEnd(end);
         const nodeOf = (end: "source" | "target"): Node => (end === "source" ? this.srcNode : this.dstNode);
         const radiusOf = (end: "source" | "target"): number | null => {
             const row = column(end);
@@ -7291,7 +7344,7 @@ export class Edge {
      * @returns The node's scale; 1 when it has none.
      */
     private capScaleAt(end: "source" | "target"): number {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         const scale = this.rowOrNodeScale(end, row === undefined || table === null ? null : table.extentOf(row.index));
         return Number.isFinite(scale) && scale > 0 ? scale : 1;

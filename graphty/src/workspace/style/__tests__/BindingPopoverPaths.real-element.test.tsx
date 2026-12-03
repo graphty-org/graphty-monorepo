@@ -13,7 +13,7 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import type { DataBinding } from "../row";
@@ -96,7 +96,13 @@ function bindingOf(session: GraphSession, layer: Layer, channel: Channel): DataB
  */
 async function pick(popover: HTMLElement, label: RegExp, option: RegExp): Promise<void> {
     await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: label, exact: true }));
+    const words = (await screen.findByRole("option", { name: option })).textContent;
     await userEvent.click(page.getByRole("option", { name: option, exact: true }));
+    // The popover redraws after the frame that shows the pick (`afterFrame`): the next step is
+    // taken once the select shows it, on the binding as it now is.
+    await waitFor(() => {
+        assert.equal(within(popover).getByRole<HTMLInputElement>("combobox", { name: label }).value, words);
+    });
 }
 
 describe("the binding popover's other paths on the real element", () => {
@@ -175,6 +181,8 @@ describe("the binding popover's other paths on the real element", () => {
         await waitFor(() => {
             assert.equal(bindingOf(session, layer, "node.color").midpoint, 5);
         });
+        // The typed box shows 5 either way: Reverse waits for the popover to redraw (`afterFrame`).
+        await panelsCaughtUp(session);
 
         await userEvent.click(
             page.elementLocator(popover).getByRole("button", { name: "Reverse palette", exact: true }),

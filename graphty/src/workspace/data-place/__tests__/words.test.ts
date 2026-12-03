@@ -9,10 +9,8 @@ import {
     columnOf,
     countWords,
     fillOf,
-    leftOutRow,
-    leftOutSentence,
+    leftOutFacts,
     namesOnce,
-    noNodeRow,
     sourceFacts,
     sourcesWords,
     typeOf,
@@ -66,42 +64,55 @@ describe("the Data place's words", () => {
         assert.equal(count(1234, "edge"), "1,234 edges");
     });
 
-    it("says how many rows a load left out, and why, in the reader's words", () => {
-        assert.equal(
-            leftOutSentence({ rows: 1, values: 1 }),
-            "1 edge row was left out: it names a node missing from the node rows.",
+    it("says what a load left out as stat rows, not sentences", () => {
+        assert.deepEqual(
+            leftOutFacts({
+                rows: 2,
+                values: 2,
+                endColumns: { source: "from", target: "to" },
+                edges: [
+                    { source: "s04", target: "s11", line: 17, values: { passes: 3 }, missingEnds: ["target"] },
+                    { source: "x", target: "y", line: 18, values: {}, missingEnds: ["source", "target"] },
+                ],
+            }),
+            {
+                missing: { name: "Missing nodes", value: "s11, x, y" },
+                rows: [
+                    {
+                        label: "Line 17",
+                        facts: [
+                            { name: "from", value: "s04" },
+                            { name: "to", value: "s11" },
+                            { name: "passes", value: "3" },
+                        ],
+                    },
+                    {
+                        label: "Line 18",
+                        facts: [
+                            { name: "from", value: "x" },
+                            { name: "to", value: "y" },
+                        ],
+                    },
+                ],
+            },
         );
-        assert.equal(
-            leftOutSentence({ rows: 3, values: 2 }),
-            "3 edge rows were left out: they name 2 nodes missing from the node rows.",
+        assert.deepEqual(
+            leftOutFacts({ rows: 1, values: 1, edges: [{ source: "p11", target: "p13", values: { emails: 6 } }] }),
+            {
+                missing: { name: "Missing nodes", value: 1 },
+                rows: [
+                    {
+                        label: "Row 1",
+                        facts: [
+                            { name: "Source", value: "p11" },
+                            { name: "Target", value: "p13" },
+                            { name: "emails", value: "6" },
+                        ],
+                    },
+                ],
+            },
+            "a project saved before lines, ends and end columns were kept",
         );
-        assert.equal(
-            leftOutRow(
-                { source: "p11", target: "p13", line: 24, values: { emails: 6 } },
-                { source: "from", target: "to" },
-            ),
-            "Line 24: from p11, to p13, emails 6",
-        );
-        assert.equal(
-            leftOutRow({ source: "p11", target: "p13", values: { emails: 6 } }),
-            "p11, p13, emails 6",
-            "a project saved before lines and end columns were kept",
-        );
-        assert.equal(
-            leftOutRow(
-                { source: "s04", target: "s11", line: 17, values: { passes: 3 }, missingEnds: ["target"] },
-                { source: "from", target: "to" },
-            ),
-            "Line 17: s11 has no node row; from s04, to s11, passes 3",
-            "the end that names no node is marked",
-        );
-        assert.equal(
-            leftOutRow({ source: "x", target: "y", values: {}, missingEnds: ["source", "target"] }),
-            "x and y have no node rows; x, y",
-        );
-        assert.equal(noNodeRow(["s11"]), "s11 has no node row");
-        assert.equal(noNodeRow(["s11", "p13", "s11"]), "s11 and p13 have no node rows");
-        assert.equal(noNodeRow(["a", "b", "c", "d"]), "a, b and 2 more have no node rows");
     });
 
     it("names the one file the graph came from, or counts them", () => {

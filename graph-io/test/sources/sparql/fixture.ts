@@ -1,7 +1,7 @@
 /**
  * A tiny SPARQL endpoint for tests: a fixed set of Wikidata-shaped triples, answered as N-Triples.
  * It understands exactly what the sparql source sends: `VALUES ?s` / `VALUES ?o` blocks, a
- * `langMatches` filter and a trailing `LIMIT n OFFSET m`. Any other query is answered with every
+ * `langMatches` filter, an expansion's relationship-type filter and a trailing `LIMIT n OFFSET m`. Any other query is answered with every
  * triple, one triple per solution, so a caller's CONSTRUCT pages too. A query holding `BROKEN` is
  * refused with a 400.
  */
@@ -52,11 +52,29 @@ function values(query: string, name: string): Set<string> | null {
 }
 
 /**
+ * Whether a triple's predicate passes an expansion's relationship-type FILTER, when the query has one.
+ * @param query - the query
+ * @param line - the triple
+ * @returns false when the filter drops it
+ */
+function typed(query: string, line: string): boolean {
+    const names = /REPLACE\(STR\(\?p\), "\^\.\*\[#\/:\]", ""\) IN \(([^)]*)\)/.exec(query)?.[1];
+    const iris = /\?p IN \(([^)]*)\)/.exec(query)?.[1];
+    if (names === undefined && iris === undefined) {
+        return !query.includes("FILTER(isLiteral(?o))") || / "/.test(line);
+    }
+    const [, p, o] = line.split(" ");
+    const local = /[^#/:]*>$/.exec(p)?.[0].slice(0, -1) ?? "";
+    return o.startsWith('"') || (iris?.includes(p) ?? false) || (names?.includes(`"${local}"`) ?? false);
+}
+
+/**
  * Answer a query.
  * @param query - the query text
+ * @param triples - the endpoint's triples
  * @returns the status and body
  */
-export function answer(query: string): Answer {
+export function answer(query: string, triples: readonly string[] = TRIPLES): Answer {
     if (query.includes("BROKEN")) {
         return { status: 400, body: "MalformedQueryException: Encountered BROKEN" };
     }
@@ -64,11 +82,11 @@ export function answer(query: string): Answer {
     const inward = values(query, "o");
     const lang = /langMatches\(lang\(\?o\), "([^"]*)"\)/.exec(query)?.[1];
     const page = /LIMIT (\d+)(?: OFFSET (\d+))?\s*$/.exec(query);
-    let solutions = TRIPLES.filter((line) => {
+    let solutions = triples.filter((line) => {
         const [s, , ...rest] = line.split(" ");
         const o = rest.slice(0, -1).join(" ");
         if (out !== null || inward !== null) {
-            return (out?.has(s) ?? false) || (inward?.has(o) ?? false);
+            return ((out?.has(s) ?? false) || (inward?.has(o) ?? false)) && typed(query, line);
         }
         return true;
     });
@@ -84,9 +102,12 @@ export function answer(query: string): Answer {
 
 /**
  * Serve answer() over HTTP: a POST of `query=...` to any path.
+ * @param triples - the endpoint's triples
  * @returns the server, its endpoint and the queries it received
  */
-export async function startFixture(): Promise<{ server: Server; endpoint: string; queries: string[] }> {
+export async function startFixture(
+    triples: readonly string[] = TRIPLES,
+): Promise<{ server: Server; endpoint: string; queries: string[] }> {
     const queries: string[] = [];
     const server = createServer((req, res) => {
         let body = "";
@@ -96,7 +117,7 @@ export async function startFixture(): Promise<{ server: Server; endpoint: string
         req.on("end", () => {
             const query = new URLSearchParams(body).get("query") ?? "";
             queries.push(query);
-            const { status, body: text } = answer(query);
+            const { status, body: text } = answer(query, triples);
             res.writeHead(status, {
                 "Content-Type": status === 200 ? "application/n-triples;charset=utf-8" : "text/plain",
             }).end(text);

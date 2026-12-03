@@ -1128,6 +1128,7 @@ function varySlotOf(props: VarySlotProps): React.ReactNode {
             descriptor={descriptor}
             onPick={props.bind}
             onLayer={props.onLayers}
+            remembers
             open={props.open}
             onOpenChange={props.onOpenChange}
         />
@@ -1260,6 +1261,10 @@ export function Field({
     useFocusKept(box);
     // The Shape (a model in place of a shape) and Picture lines.
     const asset = useAssetLine({ ctx, descriptor, pending, box, onCancel, fail });
+    // Several layers: the field last picked for them, which their own values' popover reads in one click.
+    const rememberedField = useWorkspaceState((state) =>
+        ctx.many === undefined ? undefined : (state.bulkFields[bulkFieldKey(ctx)] as DataChoice | undefined),
+    );
     const lines = fieldLines(ctx, channel, pending);
     const { own, partly, spread } = lines;
     if (own === undefined && partly === undefined && !pending && asset?.model === undefined) {
@@ -1435,6 +1440,7 @@ export function Field({
                     kept={bulk}
                     onKeep={keepBulk}
                     onPicked={pickedField}
+                    remembered={rememberedField}
                     anchor={box}
                     onApplyEach={(sequence, combine, last) => {
                         bulkWrite((after) => ctx.many?.writeEach?.(channel, sequence, combine, after), last);
@@ -1530,6 +1536,7 @@ export function VarySlot({
  * @param props.label - the button's name, when not the channel's
  * @param props.onPick - binds the property to the picked value
  * @param props.onLayer - several layers: gives each its own value
+ * @param props.remembers - several layers: a click binds the field last picked for them
  * @param props.open - whether the picker is open
  * @param props.onOpenChange - opens or closes it
  * @returns The button and its pop-out
@@ -1541,6 +1548,7 @@ function VaryButton({
     label: named,
     onPick,
     onLayer,
+    remembers = false,
     open,
     onOpenChange: setOpen,
 }: Readonly<{
@@ -1553,6 +1561,11 @@ function VaryButton({
     onPick: (choice: DataChoice) => void;
     /** Several layers: gives each its own value ("Layer" in the list). */
     onLayer?: () => void;
+    /**
+     * Several layers: a click binds the field last picked for them, without the list. Only where the
+     * binding then opens in a popover whose Change source reaches the list again.
+     */
+    remembers?: boolean;
     /** Whether the picker is open; the field opens it on "=" too. */
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -1562,7 +1575,9 @@ function VaryButton({
     // Several layers: the field last picked for any of their properties, which this one takes at
     // once (the binding's own Change source picks another).
     const lastField = useWorkspaceState((state) =>
-        ctx.many === undefined ? undefined : (state.bulkFields[bulkFieldKey(ctx)] as DataChoice | undefined),
+        !remembers || ctx.many === undefined
+            ? undefined
+            : (state.bulkFields[bulkFieldKey(ctx)] as DataChoice | undefined),
     );
     const openList = (next: boolean): void => {
         if (next && lastField !== undefined && propose(ctx.session, lastField, channel).ok) {

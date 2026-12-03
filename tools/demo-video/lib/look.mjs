@@ -5,7 +5,7 @@
  * background, lime accent) and rendered to 1920x1080 PNGs by Chromium for good typography. The
  * in-page cursor, click ring and key badge (lib/overlay.mjs) use the same ink and lime.
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -13,9 +13,17 @@ import { DIST, H, mkdirp, OUT, REPO, W } from "./env.mjs";
 
 const font = (re) => {
     const dir = join(DIST, "assets");
-    const f = readdirSync(dir).find((n) => re.test(n));
+    // no build here (CI, a fresh checkout): the cards fall back to the system fonts
+    const f = existsSync(dir) ? readdirSync(dir).find((n) => re.test(n)) : null;
     return f ? pathToFileURL(join(dir, f)).href : null;
 };
+const FONTS = { Outfit: font(/^Outfit.*\.ttf$/), Inter: font(/^inter-latin-wght-normal.*\.woff2$/) };
+/**
+ * The brand fonts the built app (DIST) does not have: without them every card and caption is drawn in
+ * a fallback font, so a video must not be rendered (assemble.mjs refuses).
+ * @returns the missing fonts' names
+ */
+export const missingFonts = () => Object.keys(FONTS).filter((k) => !FONTS[k]);
 const LOGO = readFileSync(join(REPO, "graphty/src/workspace/start/brand/graphty-lockup-color-on-dark.svg"), "utf8");
 const BIG_LOGO = LOGO.replace("<svg", '<svg style="height:230px;width:auto"');
 
@@ -35,8 +43,8 @@ const div = (cls, inner, style = "") =>
     '<div class="' + cls + '"' + (style ? ' style="' + style + '"' : "") + ">" + inner + "</div>";
 
 const CSS = `
-@font-face { font-family: Outfit; src: url(${font(/^Outfit.*\.ttf$/)}); font-weight: 100 900; }
-@font-face { font-family: Inter; src: url(${font(/^inter-latin-wght-normal.*\.woff2$/)}); font-weight: 100 900; }
+@font-face { font-family: Outfit; src: url(${FONTS.Outfit}); font-weight: 100 900; }
+@font-face { font-family: Inter; src: url(${FONTS.Inter}); font-weight: 100 900; }
 html, body { margin: 0; width: ${W}px; height: ${H}px; overflow: hidden; }
 body { color: #fff; font-family: Inter, sans-serif; background: ${INK}; }
 body.clear { background: transparent; }

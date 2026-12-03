@@ -143,6 +143,8 @@ type BindingPopoverProps = {
     readonly onSource: (choice: DataChoice) => void;
     /** Several layers: Change source offers Layer, each layer back on its own value. */
     readonly byLayer?: { readonly count: number; readonly onPick: () => void };
+    /** Several layers on their own values: the field last picked for them, read with one click. */
+    readonly remembered?: { readonly name: string; readonly onPick: () => void };
 } & (
     | {
           /** The layer that holds the binding (several layers: the first one it is written to). */
@@ -178,7 +180,7 @@ type BindingPopoverProps = {
  */
 export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.Element | null {
     const { session } = useWorkspace();
-    const { descriptor, onSource, byLayer } = props;
+    const { descriptor, onSource, byLayer, remembered } = props;
     const { channel } = descriptor;
     const writesTo = `${props.layers === undefined ? props.layerId : props.layers.join(",")}:${channel}`;
     const groupsKept = `groups:${writesTo}`;
@@ -206,6 +208,7 @@ export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.
                 inUse={parts.inUse}
                 onSource={onSource}
                 layerChoice={parts.noun === "layers" ? undefined : byLayer}
+                remembered={parts.noun === "layers" ? remembered : undefined}
             />
             {parts.ramp}
             {parts.categorical ? (
@@ -528,6 +531,7 @@ function layerParts(
  * @param props.onSource - reads another attribute or result instead
  * @param props.layerChoice - several layers on a value of the data: the Layer choice, back to each
  *     layer's own value
+ * @param props.remembered - several layers on their own values: the field last picked for them
  * @returns The line and, while choosing, the list
  */
 function SourceHeader({
@@ -537,6 +541,7 @@ function SourceHeader({
     inUse,
     onSource,
     layerChoice,
+    remembered,
 }: Readonly<{
     descriptor: ChannelDescriptor;
     source: string;
@@ -544,12 +549,13 @@ function SourceHeader({
     inUse: readonly string[];
     onSource: (choice: DataChoice) => void;
     layerChoice?: { readonly count: number; readonly onPick: () => void };
+    remembered?: { readonly name: string; readonly onPick: () => void };
 }>): React.JSX.Element {
     // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [choosing, setChoosing] = useState(false);
     return (
         <>
-            <Group justify="space-between" wrap="nowrap">
+            <Group justify="space-between" wrap={remembered === undefined ? "nowrap" : "wrap"}>
                 <Text size="xs">
                     Source:{" "}
                     {byLayer ? (
@@ -563,16 +569,24 @@ function SourceHeader({
                         <strong>{source}</strong>
                     )}
                 </Text>
-                <Button
-                    size="compact-xs"
-                    variant="default"
-                    aria-expanded={choosing}
-                    onClick={() => {
-                        setChoosing(!choosing);
-                    }}
-                >
-                    Change source
-                </Button>
+                <Group gap={4} wrap="nowrap">
+                    {remembered === undefined ? null : (
+                        // The field last picked for these layers, as their vary glyph reads it.
+                        <Button size="compact-xs" variant="default" onClick={remembered.onPick}>
+                            By {remembered.name}
+                        </Button>
+                    )}
+                    <Button
+                        size="compact-xs"
+                        variant="default"
+                        aria-expanded={choosing}
+                        onClick={() => {
+                            setChoosing(!choosing);
+                        }}
+                    >
+                        Change source
+                    </Button>
+                </Group>
             </Group>
             {choosing ? (
                 <ValuePicker
@@ -798,6 +812,17 @@ function openLayerFor(
 }
 
 /**
+ * The two sizes a size's ramp paints, drawn as a wedge under its histogram: the binding's own, which keep a reversed
+ * ramp's direction, else the element's default range (the key reads it low to high).
+ * @param binding - the binding
+ * @param range - the key's range for it
+ * @returns the sizes at the ramp's start and end, or undefined when there are none
+ */
+function sizesOf(binding: DataBinding, range: { min: number; max: number } | undefined): [number, number] | undefined {
+    return binding.range ?? (range === undefined ? undefined : [range.min, range.max]);
+}
+
+/**
  * A numeric binding: the ramp editor, a clamp, and for a stepped scale its steps with counts.
  * @param props - Component props
  * @param props.session - the element's session
@@ -827,8 +852,9 @@ function Ramp({
         .filter((s) => s.domainKind === "numeric")
         .map((s) => ({ value: s.name, label: SCALE_WORDS[s.name] ?? enumWords(s.name) }));
     const palettes = session.catalog.palettes().filter((p) => p.kind !== "categorical");
-    const shownPalette = session.styles.legendOf(layerId).find((block) => block.channel === descriptor.channel)
-        ?.palette?.name;
+    const block = session.styles.legendOf(layerId).find((each) => each.channel === descriptor.channel);
+    const shownPalette = block?.palette?.name;
+    const sizes = isColor ? undefined : sizesOf(binding, block?.range);
     const diverging = palettes.find((p) => p.id === (binding.palette ?? shownPalette))?.kind === "diverging";
     const stepped = preview.steps.length > 0;
     // A number with few distinct values (College football's conference codes) can take one color
@@ -885,6 +911,7 @@ function Ramp({
                 // The handle's name is the editor's own ("Ramp start"); its value is said in the data's terms.
                 describe={(_handle: RampEditorHandle, value) => `${source} ${valueWords(value)}`}
                 labels={{ from: "Values from", to: "Values to" }}
+                sizes={sizes}
                 scale={binding.scale}
                 defaultScale={preview.scale}
                 // Inside a binding every field shows what it paints now, a default included.

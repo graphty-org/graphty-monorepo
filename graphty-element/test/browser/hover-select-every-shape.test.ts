@@ -95,8 +95,6 @@ const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
     ["batched 2d overlap", "#11209: in 2D a pick on two overlapping nodes names the one drawn behind"],
     ["objects one move", "#11210: a move from one node onto another reports a hover of nothing between"],
     ["batched one move", "#11210: a move from one node onto another reports a hover of nothing between"],
-    ["objects wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
-    ["batched wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
 ]);
 
 /**
@@ -494,6 +492,26 @@ describe("hover follows what is under the pointer", () => {
                 }
             },
         );
+
+        it(`drops the hover when a camera call moves the node out from under a still pointer, ${path} path`, async () => {
+            const element = await twoApart(path, "2d");
+            try {
+                const point = centerOf(element, "a");
+                assert.strictEqual(await hovered(element, point), "a", "the pointer starts on a");
+                await element.zoomToNodes(["b"]);
+                await drawn(element);
+                await element.waitForStableFrame();
+                const under = element.elementAt(point);
+                assert.notDeepEqual(under, { kind: "node", id: "a" }, "the camera moved a out from under the pointer");
+                assert.strictEqual(
+                    element.session.selection.hovered,
+                    under?.kind === "node" ? under.id : null,
+                    "hovered names what is under the still pointer",
+                );
+            } finally {
+                element.remove();
+            }
+        });
 
         for (const view of VIEWS) {
             (known(`${view} halo`) === undefined ? it : it.fails)(

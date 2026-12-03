@@ -273,3 +273,102 @@ describe("what an export carries", () => {
         assert.include(await mangled.text(), "<graphml", "the caller's option reaches the writer");
     });
 });
+
+describe("reusing an export", () => {
+    /**
+     * A graph laid out once by a static layout. Every export built is a new result, so a result handed back twice was
+     * built once.
+     * @returns The graph.
+     */
+    async function settled(): Promise<Graph> {
+        const graph = await loaded("graphml", graphml);
+        await graph.setLayout("circular");
+        await operationQueueOf(graph).waitForCompletion();
+        const session = graph.getSession();
+        while (session.positions.placedCount < session.data.nodes().length) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        return graph;
+    }
+
+    it("hands back the export made last for the same format and options, building it once", async () => {
+        const graph = await settled();
+        const preview = await graph.exportGraph("csv", { reuse: true });
+        const saved = await graph.exportGraph("csv", { reuse: true });
+        assert.strictEqual(saved, preview);
+        assert.strictEqual(await saved.text(), await preview.text());
+
+        const other = await graph.exportGraph("csv", { reuse: true, header: false });
+        assert.notStrictEqual(other, preview, "other options build again");
+    });
+
+    it("builds every time without reuse", async () => {
+        const graph = await settled();
+        assert.notStrictEqual(await graph.exportGraph("csv"), await graph.exportGraph("csv"));
+    });
+
+    it("builds again once the data, the positions or the styles change", async () => {
+        const graph = await settled();
+        const session = graph.getSession();
+        let last = await graph.exportGraph("json", { reuse: true });
+        const changes: readonly (readonly [string, () => PromiseLike<unknown>])[] = [
+            ["a node added", () => graph.addNodes([{ id: "added" }])],
+            ["a node placed", () => session.positions.set([{ id: "n0", x: 3, y: 4, z: 0 }])],
+            [
+                "a style added",
+                () =>
+                    session.styles.add({
+                        name: "Red",
+                        target: "node",
+                        selector: { match: "everything" },
+                        set: { "node.color": "#ff0000" },
+                    }),
+            ],
+        ];
+        for (const [change, make] of changes) {
+            await make();
+            await operationQueueOf(graph).waitForCompletion();
+            const next = await graph.exportGraph("json", { reuse: true });
+            assert.notStrictEqual(next, last, change);
+            last = next;
+        }
+        assert.include(await last.text(), "added");
+    });
+});
+
+describe("an export asked for as a dialog opens", () => {
+    // A whole export of 100,000 nodes takes about 200 ms; asked for in the same task as the input
+    // that opened a dialog (its preview), it held the dialog's first frame back that long (#10801).
+    // Counted, never timed: the frames drawn between the call and the export reading the graph.
+    it("lets the next frame be drawn before it builds", async () => {
+        const graph = await loaded("graphml", graphml);
+        // a drawing graph: its render loop runs
+        await graph.init();
+        await operationQueueOf(graph).waitForCompletion();
+        // The frames drawn, and whether one is being drawn now: a frame reads the painter too.
+        let frames = 0;
+        let drawing = false;
+        const starts = graph.engine.onBeginFrameObservable.add(() => {
+            drawing = true;
+        });
+        const ends = graph.engine.onEndFrameObservable.add(() => {
+            drawing = false;
+            frames++;
+        });
+        let framesAtBuild = -1;
+        const painter = graph.getStylePainter.bind(graph);
+        graph.getStylePainter = (...args: Parameters<Graph["getStylePainter"]>) => {
+            if (!drawing && framesAtBuild === -1) {
+                framesAtBuild = frames;
+            }
+            return painter(...args);
+        };
+        try {
+            await graph.exportGraph("json");
+        } finally {
+            starts.remove();
+            ends.remove();
+        }
+        assert.isAtLeast(framesAtBuild, 1, "a frame was drawn before the export read the graph");
+    });
+});

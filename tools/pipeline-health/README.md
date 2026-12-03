@@ -179,7 +179,7 @@ targets, never judged into a page's state or alerted.
 CI posts test results through [`tools/results/client.mjs`](../results/client.mjs): when the repository
 variable `HEALTH_API_URL` is set, every write it sends to the results service (POST, PUT and DELETE) is also
 sent to the health API, fire and forget (2 seconds at most; a failed post never fails a job), with the results
-service's own paths and bodies. The benchmark jobs (ci.yml's Performance Benchmarks, gpu.yml's T4 lane) post their numbers to
+service's own paths and bodies. The benchmark jobs (ci.yml's Load Time Benchmarks, gpu.yml's T4 lane) post their numbers to
 `POST /v1/benchmarks` through [`tools/results/post-benchmarks.mjs`](../results/post-benchmarks.mjs), which the
 API takes only from master's workflows.
 
@@ -202,7 +202,18 @@ each story's newest); a quarantine entry's `passes` are counted as master's runs
 build and the full run (kinds `master` and `full`, the only ones whose trend files issues and whose medians are
 read), so another kind's `trend` is empty; and a test duration history is one item, refused past 350 KB gzipped.
 The failure signatures come from `tools/results-service/src/signature.js`, so a change there reaches AWS with the
-next deploy of this directory. Local tokens (kind `local`) are not taken here yet.
+next deploy of this directory.
+
+A local token (the `HEALTH_LOCAL_TOKEN` of "The local token" below) writes what the Worker let a local token write,
+and nothing more: `POST /v1/local/results/invocations` and `/v1/local/results/failures`, Worker bodies with ids under
+`local.`, stored as kind `local`, which no plan counts as evidence. Every other route there answers 403, and CI's own
+paths stay behind the JWT authorizer. `tools/results/client.mjs` sends a local run's writes there when `RESULTS_URL`
+is `HEALTH_API_URL` and it is not in GitHub Actions; reads need no token here.
+
+When this API cannot answer, CI goes on as it does when the Worker cannot: API Gateway's throttle (429), the daily
+read and write budgets (429), a Lambda that fails, as every one does once the Budget action denies its role (500),
+a paused project and no answer at all each leave the client with no answer, so it runs everything and excuses nothing
+(`tools/results/results.test.mjs`, "fails open on every answer the AWS health API gives").
 
 Each post carries a GitHub OIDC token with audience `graphty-health`, so the job needs
 `permissions: id-token: write`. The API's JWT authorizer checks the token's signature, issuer

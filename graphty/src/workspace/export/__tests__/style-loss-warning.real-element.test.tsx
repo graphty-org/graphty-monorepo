@@ -114,10 +114,13 @@ async function chooseCsvNodes(dialog: HTMLElement): Promise<void> {
         page.elementLocator(dialog).getByLabelText("Format", { exact: true }).and(page.getByCss("input")),
     );
     await userEvent.click(page.getByRole("option", { name: "CSV", exact: true }));
+    // Table's few choices are grouped buttons (design/ui/input-rules.md).
     await userEvent.click(
-        page.elementLocator(dialog).getByLabelText("Table", { exact: true }).and(page.getByCss("input")),
+        page
+            .elementLocator(dialog)
+            .getByRole("radiogroup", { name: "Table", exact: true })
+            .getByText("Nodes", { exact: true }),
     );
-    await userEvent.click(page.getByRole("option", { name: "Nodes", exact: true }));
     await waitFor(() => {
         assert.notInclude(within(dialog).getByLabelText("Preview of the exported data").textContent, "Writing");
     });

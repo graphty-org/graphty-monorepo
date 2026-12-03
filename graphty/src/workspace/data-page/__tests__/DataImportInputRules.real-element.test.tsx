@@ -15,7 +15,7 @@ import { assert, beforeAll, describe, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { measureSurface, openPopoverDepth } from "../../../test/input-rules";
+import { measureSurface, openPopoverDepth, untippedButtons } from "../../../test/input-rules";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -65,7 +65,7 @@ async function elementSession(): Promise<GraphSession> {
  * @param what - its name, for the messages.
  * @param mayBeEmpty - fields that may show only their default as a placeholder.
  */
-function assertRules(surface: HTMLElement, what: string, mayBeEmpty?: string): void {
+async function assertRules(surface: HTMLElement, what: string, mayBeEmpty?: string): Promise<void> {
     const measure = measureSurface(surface, { ignore: IGNORE, ...(mayBeEmpty === undefined ? {} : { mayBeEmpty }) });
     assert.isAtMost(measure.rows, 6, `${what}: at most six rows`);
     assert.deepEqual(
@@ -74,6 +74,11 @@ function assertRules(surface: HTMLElement, what: string, mayBeEmpty?: string): v
         `${what}: no label left of an input`,
     );
     assert.deepEqual(measure.unnamedIconButtons, [], `${what}: every icon button named`);
+    assert.deepEqual(
+        await untippedButtons(surface, { ignore: IGNORE }),
+        [],
+        `${what}: every icon button and button-group option shows a tooltip`,
+    );
 }
 
 /**
@@ -119,7 +124,7 @@ describe("the input rules on the data loading surfaces", () => {
         await screen.findByRole("grid", { name: "Rows of ties.csv" });
 
         const dataPage = screen.getByRole("region", { name: "Data page" });
-        assertRules(dataPage, "Data page");
+        await assertRules(dataPage, "Data page");
         // The table's kind is the tab strip at the top of its pane.
         const kinds = within(main).getByRole("tablist", { name: "Each row is" });
         assert.isTrue(within(kinds).getByRole("tab", { name: "Edges" }).matches('[aria-selected="true"]'));
@@ -129,7 +134,7 @@ describe("the input rules on the data loading surfaces", () => {
         await userEvent.click(page.getByRole("menuitem", { name: "Load options", exact: true }));
         const options = await screen.findByRole("dialog", { name: "Load options" });
         assert.strictEqual(openPopoverDepth(), 1);
-        assertRules(options, "Load options");
+        await assertRules(options, "Load options");
         within(options).getByRole("radiogroup", { name: "Higher means" });
         await userEvent.click(page.elementLocator(options).getByText("Undirected", { exact: true }));
         await waitFor(() => {
@@ -142,7 +147,7 @@ describe("the input rules on the data loading surfaces", () => {
         const file = await screen.findByRole("dialog", { name: "File settings" });
         assert.strictEqual(openPopoverDepth(), 1);
         // The error limit shows its default, 100, until one is typed.
-        assertRules(file, "File settings", '[placeholder="100"]');
+        await assertRules(file, "File settings", '[placeholder="100"]');
         within(file).getByRole("radiogroup", { name: "Separator" });
         await userEvent.click(page.getByRole("button", { name: "Close File settings", exact: true }));
 
@@ -171,7 +176,7 @@ describe("the input rules on the data loading surfaces", () => {
         if (bar === null) {
             throw new Error("the join screen has no bar");
         }
-        assertRules(join, "Join screen");
+        await assertRules(join, "Join screen");
         const acts = within(bar).getByRole("tablist", { name: "Join as" });
         assert.isAtLeast(within(acts).getAllByRole("tab").length, 2);
         assert.isNull(within(join).queryByRole("button", { name: "Join choices" }), "no caret menu");
@@ -180,7 +185,7 @@ describe("the input rules on the data loading surfaces", () => {
         await userEvent.click(page.elementLocator(join).getByRole("button", { name: "Match options", exact: true }));
         const options = await screen.findByRole("dialog", { name: "Match options" });
         assert.strictEqual(openPopoverDepth(), 1);
-        assertRules(options, "Match options");
+        await assertRules(options, "Match options");
         await userEvent.click(
             page.elementLocator(options).getByRole("checkbox", { name: "Ignore case +1", exact: true }),
         );
@@ -210,7 +215,7 @@ describe("the input rules on the data loading surfaces", () => {
         });
         // A load with an issue opens the table on it.
         const dock = await screen.findByRole("region", { name: "Table" });
-        assertRules(dock, "Table dock");
+        await assertRules(dock, "Table dock");
         assert.isNull(within(dock).queryByRole("button", { name: "Table options" }), "no one-entry menu");
 
         // The warning is a mark: no buttons in a hover card.
@@ -236,7 +241,7 @@ describe("the input rules on the data loading surfaces", () => {
         const issues = await screen.findByRole("dialog", { name: /^Issues in / });
         const list = within(issues).getByRole("list", { name: "Issues" });
         const fixes = within(list).getByRole("radiogroup", { name: /^Fix: / });
-        assertRules(list, "Issues list");
+        await assertRules(list, "Issues list");
         const other = within(fixes)
             .getAllByRole<HTMLInputElement>("radio")
             .find((radio) => !radio.checked)?.labels?.[0]?.textContent;

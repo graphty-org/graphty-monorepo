@@ -1,6 +1,7 @@
 /**
  * Reads a control's tooltip as a pointer reader sees it: the pointer rests on the control, the
- * tooltip opens, and its words are read without the key it shows (a `<kbd>`), since the rule is
+ * tooltip opens, and its words are read without the key it shows (a `<kbd>`, or compact-mantine's
+ * TooltipShortcut key), since the rule is
  * that a tooltip and the control's accessible name say the same words (decided.md, "Names and
  * looks"; a shortcut may be added).
  */
@@ -29,7 +30,7 @@ function openTooltip(): string | undefined {
         return undefined;
     }
     const copy = tip.cloneNode(true) as HTMLElement;
-    for (const key of copy.querySelectorAll("kbd")) {
+    for (const key of copy.querySelectorAll("kbd, .cm-tooltip-shortcut")) {
         key.remove();
     }
     return copy.textContent.replace(/\s+/g, " ").trim();

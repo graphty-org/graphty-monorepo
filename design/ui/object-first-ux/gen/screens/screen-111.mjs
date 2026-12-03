@@ -42,8 +42,8 @@ export default {
     rows: menuItems([
       { label: "Default" },
       { label: "Presentation", note: "bigger" },
-      { label: "Print", note: "grey, patterns" },
-      { label: "Colour-blind safe" },
+      { label: "Print", note: "gray, patterns" },
+      { label: "Color-blind safe" },
       { label: "High contrast" },
       { label: "Dark" },
       "-",

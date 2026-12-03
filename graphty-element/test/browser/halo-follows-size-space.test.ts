@@ -8,7 +8,7 @@
  * and without a size space.
  */
 
-import type { AbstractMesh } from "@babylonjs/core";
+import { type AbstractMesh, Vector3, VertexBuffer } from "@babylonjs/core";
 import { afterAll, assert, beforeAll, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
@@ -92,7 +92,8 @@ describe("a halo round a border drawn in screen pixels", () => {
         document.body.appendChild(container);
         graph = new Graph(container);
         await graph.init();
-        await graph.addNodes([{ id: "a" }]);
+        // at the middle of the view, so the camera sees the box straight on and its border is a square band
+        await graph.addNodes([{ id: "a", position: { x: 0, y: 0, z: 0 } }]);
         await graph.setLayout("fixed");
         await operationQueueOf(graph).waitForCompletion();
         await graph.getSession().styles.add({
@@ -123,9 +124,33 @@ describe("a halo round a border drawn in screen pixels", () => {
     };
 
     /**
+     * The border's band as drawn: from its inner edge, on the box as the camera sees it, to its outer edge, in world
+     * units along x. The inner edge is not the fill's half-width: in perspective the box's near face is seen larger
+     * than its middle, and the border is built round what is seen.
+     * @param border - The border.
+     * @returns The band's width.
+     */
+    const band = (border: AbstractMesh): number => {
+        const world = border.computeWorldMatrix(true);
+        const positions = border.getVerticesData(VertexBuffer.PositionKind) ?? [];
+        const xs: number[] = [];
+        for (let i = 0; i + 2 < positions.length; i += 3) {
+            const at = Vector3.TransformCoordinates(
+                new Vector3(positions[i], positions[i + 1], positions[i + 2]),
+                world,
+            );
+            if (at.x > 0) {
+                xs.push(at.x);
+            }
+        }
+        assert.isNotEmpty(xs, "the border has vertices right of its middle");
+        return Math.max(...xs) - Math.min(...xs);
+    };
+
+    /**
      * How far the halo ends from where it should: haloScale's share of the fill past the fill, and the border's
-     * drawn width past that, in units of the fill's half-width.
-     * @returns The miss, and the border's drawn width past the fill.
+     * drawn band past that, in units of the fill's half-width.
+     * @returns The miss, and the border's drawn band.
      */
     async function haloMiss(): Promise<{ miss: number; ring: number }> {
         await graph.waitForStableFrame();
@@ -135,7 +160,7 @@ describe("a halo round a border drawn in screen pixels", () => {
         assert.isNotNull(halo, "the halo is built");
         assert.isNotNull(border, "the border is built");
         const fill = halfWidth(node.mesh);
-        const ring = halfWidth(border) - fill;
+        const ring = band(border);
         return { miss: (halfWidth(halo) - (1.45 * fill + ring)) / fill, ring };
     }
 

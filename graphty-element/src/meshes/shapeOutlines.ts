@@ -1176,6 +1176,20 @@ function boundarySides(grid: Uint8Array, nx: number, ny: number): Map<number, nu
 }
 
 /**
+ * A node's outline grown by a distance: the ONE way graphty-element works out a mark drawn round a node -- its
+ * selection halo, shadow, underlay, overlay, outer border and `node.outline` -- from the node's shown outline, so
+ * every mark keeps the same band all round whatever the shape (issue #10949). A corner too sharp to mitre in full is
+ * cut square, as a ring's is ({@link mitredEdges}), so a vee or a star point keeps the whole distance. An outline
+ * drawn in (below 0) is moved as {@link offsetOutline} moves it.
+ * @param outline - The outline, counter-clockwise.
+ * @param distance - How far out; below 0, how far in.
+ * @returns The grown outline.
+ */
+export function growOutline(outline: readonly Point2[], distance: number): Point2[] {
+    return distance > 0 ? mitredEdges(outline, [distance])[0] : offsetOutline(outline, distance);
+}
+
+/**
  * Move every point of a closed outline outward by a distance, along the bisector of its corner.
  *
  * A sharp corner's mitre is clamped to three times the distance, so a star's points do not grow
@@ -2265,15 +2279,17 @@ function wavedRing(outline: readonly Point2[], width: number, style: string, wav
 }
 
 /**
- * A ring of Cytoscape desktop's contiguous arrows round the ring's middle: one every three widths, each a bar three
- * widths long and one thick with a chevron on it, two widths to either side, pointing along the outline
- * (`ContiguousArrowStroke`), laid straight along the outline's direction where it starts.
+ * A ring of Cytoscape desktop's contiguous arrows round the ring's middle (`ContiguousArrowStroke`), scaled so the
+ * chevron's arms reach the band's two edges and no further (issue #10705): Cytoscape's arms reach two of its stroke
+ * widths either side, so its stroke is a quarter of the band here. One every three strokes, each a bar three strokes
+ * long and one thick with a chevron on it, pointing along the outline, laid straight along the outline's direction
+ * where it starts.
  * @param middle - The ring's middle, counter-clockwise.
  * @param width - The border's width.
  * @returns The pieces.
  */
 function arrowChainRing(middle: readonly Point2[], width: number): RingPiece[] {
-    const w = width;
+    const w = width / 4;
     const arrow: RingPiece[] = [
         {
             inner: [

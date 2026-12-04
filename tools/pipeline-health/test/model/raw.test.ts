@@ -61,13 +61,60 @@ describe("raw writes", () => {
         expect((await windowValue(store, "ci.reruns", "1h", T0)).total.n).toBe(1);
     });
 
-    it("marks every bucket it touches dirty, and recompute clears the marks", async () => {
+    it("marks every bucket a rollup folds that it touches dirty, and recompute clears the marks", async () => {
         const store = new MemoryStore();
         await putRaw(store, [run(1)], T0);
         const marks = await store.query("DIRTY");
-        expect(marks.map((m) => m.sk).sort()).toEqual([skTime(T0 - 30 * MIN), skTime(T0 - 10 * MIN)].sort());
+        // A run folds at completedAt only; its createdAt copy is written but no metric reads it.
+        expect(marks.map((m) => m.sk)).toEqual([skTime(T0 - 10 * MIN)]);
+        expect(await store.query(`T#${skTime(T0 - 30 * MIN)}`)).toHaveLength(1);
         await recompute(store, T0);
         expect(await store.query("DIRTY")).toEqual([]);
+    });
+
+    it("marks nothing when an item is written again unchanged, and marks it again once it changes", async () => {
+        const store = new MemoryStore();
+        await putRaw(store, [run(1)], T0);
+        await recompute(store, T0);
+        await putRaw(store, [run(1)], T0 + DAY);
+        expect(await store.query("DIRTY")).toEqual([]);
+        await putRaw(store, [run(1, { conclusion: "failure" })], T0 + DAY);
+        expect((await store.query("DIRTY")).map((m) => m.sk)).toEqual([skTime(T0 - 10 * MIN)]);
+    });
+
+    it("a post that fails before its marks leaves the old home row, so the same post again still marks", async () => {
+        const store = new MemoryStore();
+        const batch = store.batch.bind(store);
+        let fail = true;
+        store.batch = (ops) => {
+            if (fail) {
+                fail = false;
+                return Promise.reject(new Error("throttled"));
+            }
+            return batch(ops);
+        };
+        await expect(putRaw(store, [run(1)], T0)).rejects.toThrow("throttled");
+        expect(await store.get(homeKey(run(1)))).toBeUndefined();
+        await putRaw(store, [run(1)], T0 + MIN);
+        expect((await store.query("DIRTY")).map((m) => m.sk)).toEqual([skTime(T0 - 10 * MIN)]);
+    });
+
+    it("marks no old bucket when an open issue's labels change, since no metric reads an issue's createdAt", async () => {
+        const store = new MemoryStore();
+        const issue: IssueItem = {
+            kind: "issue",
+            id: "o/r#9",
+            attempt: 1,
+            repo: "o/r",
+            number: 9,
+            labels: [],
+            createdAt: T0 - 70 * DAY,
+        };
+        await putRaw(store, [issue], T0);
+        await putRaw(store, [{ ...issue, labels: ["bug"] }], T0 + MIN);
+        expect(await store.query("DIRTY")).toEqual([]);
+        await putRaw(store, [{ ...issue, labels: ["bug", "flaky"], closedAt: T0, stateReason: "completed" }], T0 + MIN);
+        expect((await store.query("DIRTY")).map((m) => m.sk)).toEqual([skTime(floorTo(T0, "5m"))]);
     });
 
     it("a merging write keeps only the live collector's fields, never a field the new record unsets", async () => {

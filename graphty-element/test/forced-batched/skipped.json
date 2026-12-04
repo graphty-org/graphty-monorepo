@@ -181,5 +181,9 @@
     {
         "file": "test/browser/models/model-edge-ends.test.ts",
         "reason": "Measures each part of a node object's drawn model in the world, which a batched row does not have"
+    },
+    {
+        "file": "test/browser/dimension-switch-glide.test.ts",
+        "reason": "Reads each Node object's drawn position part way through a 2D/3D transition, so it names renderPath objects by hand"
     }
 ]

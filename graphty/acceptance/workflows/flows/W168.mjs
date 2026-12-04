@@ -9,10 +9,10 @@
  * choice (issue #11096), so no gauge would carry depth_cm; the app's join screen joins it onto the
  * nodes by id (prepare-data.mjs joinOntoNodes), which is the prepared step here. flows.csv names
  * G12, which gauges.csv lacks, and gauges.csv's G07 has no depth ("-"): the size check covers the
- * gauges with a number.
+ * gauges with a number, after the "-" is made blank through its not-a-number data issue.
  */
 import assert from "node:assert/strict";
-import { joinOntoNodes } from "../prepare-data.mjs";
+import { fixIssues, joinOntoNodes } from "../prepare-data.mjs";
 
 /**
  * Checks a look rises with a number: equal or larger as the number rises, and not all the same.
@@ -34,6 +34,10 @@ export default {
         // join-columns-onto-nodes: the gauge table joined onto the nodes by id, through a draft onto
         // the graph as the app's join screen does (session.data.import drops a join choice, issue #11096)
         await joinOntoNodes(p, "gauges.csv", "id", ["depth_cm"]);
+        // fix-a-data-issue: G07's "-" depth makes the column text until it is made blank, and a text
+        // column cannot size nodes
+        const codes = await fixIssues(p, { "not-a-number": "make-blank" });
+        assert.ok(codes.includes("not-a-number"), `the "-" depth is an open issue: ${JSON.stringify(codes)}`);
         await p.session(async (s) => {
             // bind-an-edge-style-to-a-column and bind-a-node-style-to-a-column
             const bindOn = async (target, channel, column) => {

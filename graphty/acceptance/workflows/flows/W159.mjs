@@ -58,9 +58,12 @@ export default {
             const proposal = s.styles.proposeEncoding({ run: run.runId, field: "value", channel: "node.color" });
             if (!proposal.ok) throw new Error(`no color binding by Degree: ${JSON.stringify(proposal)}`);
             const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.color"));
+            // The proposal names the default sequential palette, and the legend's kind is the
+            // palette's kind, so a midpoint alone draws no diverging bar: name a diverging palette.
+            const palette = s.catalog.palettes().find((each) => each.kind === "diverging").id;
             await s.styles.update(own.id, {
                 set,
-                encode: { ...own.encode, "node.color": { ...proposal.binding, midpoint } },
+                encode: { ...own.encode, "node.color": { ...proposal.binding, palette, midpoint } },
             });
             // save-and-open-a-camera-view
             await s.views.save([{ name: "Left lateral" }]);

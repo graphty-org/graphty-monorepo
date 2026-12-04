@@ -55,12 +55,17 @@ export default {
             await u.page.getByRole("tab", { name: "Nodes", exact: true }).click();
             await u.page.getByRole("button", { name: "Options for name", exact: true }).click();
             await u.page.getByRole("menuitem", { name: /^Rename/ }).click();
-            await u.click(u.page.getByRole("textbox", { name: "Column name" }));
+            const field = u.page.getByRole("textbox", { name: "Column name" });
+            await u.click(field);
+            // the closed menu hands focus back to its header button a moment after it closes; Ctrl+A
+            // pressed there is the graph's Select all, so press it once the field holds the caret
+            await field.and(u.page.locator(":focus")).waitFor();
             await u.key("ControlOrMeta+A");
             await u.type("Title");
             await u.key("Enter");
             await u.page.getByRole("button", { name: /^Columns: \d+ of \d+/ }).click();
-            await u.page.getByRole("checkbox", { name: "kind", exact: true }).click();
+            // the Columns menu lists each column as a menu item check box
+            await u.page.getByRole("menuitemcheckbox", { name: "kind", exact: true }).click();
             await u.key("Escape");
         });
         await u.step("5. Show the legend", async () => {

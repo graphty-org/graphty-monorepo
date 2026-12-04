@@ -29,6 +29,9 @@ import {
 
 const FLAGGED = ["G03", "G06", "P05", "P08", "P11", "S03", "S09"];
 
+// the Tree layout's refusal, if it refused, read in the prepare (issue #11482)
+let treeError = null;
+
 export default {
     id: "W215",
     name: "Time-to-Recover and Time-to-Survive Supply Stress Test",
@@ -56,7 +59,17 @@ export default {
             steps: [{ op: "keep", rule: { kind: "expression", where: "data.inventory_days < data.ttr_days" } }],
         });
         // a layout moves only what is shown, so the Tree's root is a shown site: S03, a flagged one
-        await applyLayout(p, "hierarchical", { options: { start: "S03" } });
+        // Known defect (issue #11482): the Tree layout refuses a graph with a node its start does not
+        // reach, and once the filter hides the rest, S03 reaches only P08 and P11 (S09 feeds P08 and
+        // G03, G06 and P05 have no shown edge). The refusal is kept for its check below, so the rest
+        // of the prepare still runs.
+        treeError = await applyLayout(p, "hierarchical", { options: { start: "S03" } }).then(
+            () => null,
+            (err) => {
+                if (!/did(n't| not) include all nodes/.test(err.message)) throw err;
+                return err.message.split("\n")[0];
+            },
+        );
         await declareLocation(p);
         await mapLayout(p);
         await bindStyle(p, "node.size", "Exposure index");
@@ -100,6 +113,7 @@ export default {
             assert.ok(off.includes("G01") && off.includes("G02"), JSON.stringify(off));
             assert.deepEqual(off, ["G01", "G02", "P01", "P02"]);
         },
+        "the Tree layout from S03 draws the shown network with no error": () => assert.equal(treeError, null),
         "the network is drawn on the map": async (g) =>
             assert.equal(await g.session((s) => s.layout.id), "location-map"),
     },
@@ -116,5 +130,5 @@ export default {
             reason: "run-a-removal-sweep is missing: only single Simulate removing exists; no sweep or sequence",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "the Tree layout from S03 draws the shown network with no error", bug: 11482 }],
 };

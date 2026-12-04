@@ -198,7 +198,8 @@ export default {
         "the line pattern follows relation: descent, marriage and adopted differ": async (g) => {
             const byRelation = await g.session((s) => {
                 const out = {};
-                for (const e of s.data.edges()) {
+                // the whole graph: the Descent only card hides the marriage and adopted ties
+                for (const e of s.data.edges({ scope: "graph" })) {
                     out[e.relation] ??= new Set();
                     out[e.relation].add(JSON.stringify(s.styles.explain({ edge: e.id }).merged["edge.style"]));
                 }

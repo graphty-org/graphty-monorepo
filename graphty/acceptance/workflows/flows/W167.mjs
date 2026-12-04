@@ -18,13 +18,16 @@ export default {
 
     async prepare(p) {
         await p.openProject("foodweb.graphty.json");
-        const opened = await p.session((s) => ({
-            species: SPECIES.filter((id) => s.data.node(id)?.group !== undefined).length,
-            issues: s.data
-                .issues()
-                .map((i) => i.code)
-                .sort(),
-        }));
+        const opened = await p.session(
+            (s, species) => ({
+                species: species.filter((id) => s.data.node(id)?.group !== undefined).length,
+                issues: s.data
+                    .issues()
+                    .map((i) => i.code)
+                    .sort(),
+            }),
+            SPECIES,
+        );
         assert.deepEqual(
             opened,
             { species: 12, issues: ["repeated-edge", "unknown-end"] },
@@ -80,30 +83,39 @@ export default {
     // Every runnable step of this workflow is a shared step, proven in its own test.
     async walk() {},
 
+    // The Herbivores card hides every other species, so the checks on the whole web read the graph
+    // scope; the last check reads what the card shows.
     checks: {
         "no issue is open, and 12 species with 18 links remain": async (g) =>
             assert.deepEqual(
                 await g.session((s) => ({
                     issues: s.data.issues().length,
                     species: s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .map((n) => String(n.id))
                         .sort(),
-                    links: s.data.edges().length,
+                    links: s.data.edges({ scope: "graph" }).length,
                 })),
                 { issues: 0, species: SPECIES, links: 18 },
             ),
         "the basal species S01-S03 are drawn below every consumer": async (g) => {
-            const y = await g.session((s) =>
-                Object.fromEntries(s.data.nodes().map((n) => [String(n.id), s.positions.get(n.id).y])),
-            );
+            // Shown nodes only lays out what the Herbivores card shows: the web is read with it off
+            const y = await g.session(async (s) => {
+                const card = s.visibility.conditions.find((c) => c.name === "Herbivores");
+                await s.visibility.updateCondition(card.id, { on: false });
+                await s.layout.settle();
+                const at = Object.fromEntries(s.data.nodes().map((n) => [String(n.id), s.positions.get(n.id).y]));
+                await s.visibility.updateCondition(card.id, { on: true });
+                await s.layout.settle();
+                return at;
+            });
             const basal = ["S01", "S02", "S03"].map((id) => y[id]);
             const consumers = SPECIES.slice(3).map((id) => y[id]);
             assert.ok(Math.max(...basal) < Math.min(...consumers), JSON.stringify(y));
         },
         "species are larger as their body mass rises": async (g) => {
             const rows = await g.session((s) =>
-                s.data.nodes().map((n) => ({
+                s.data.nodes({ scope: "graph" }).map((n) => ({
                     mass: n.body_mass,
                     size: Number(s.styles.explain({ node: n.id }).merged["node.size"]),
                 })),
@@ -117,7 +129,7 @@ export default {
             const rows = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "degree");
                 const result = s.results.get(run.id);
-                return s.data.nodes().map((n) => ({ id: String(n.id), ...result.node(n.id) }));
+                return s.data.nodes({ scope: "graph" }).map((n) => ({ id: String(n.id), ...result.node(n.id) }));
             });
             const s01 = rows.find((r) => r.id === "S01");
             const s12 = rows.find((r) => r.id === "S12");
@@ -128,7 +140,7 @@ export default {
             );
         },
         "the density is the connectance, 18 of 132 ordered pairs": async (g) => {
-            const density = await g.session((s) => s.data.statistics().density);
+            const density = await g.session((s) => s.data.statistics({ scope: "all" }).density);
             assert.ok(Math.abs(density - 18 / 132) < 1e-9, `density ${density}`);
         },
         "the shown species are the herbivores S04-S08": async (g) =>

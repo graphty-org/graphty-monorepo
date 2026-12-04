@@ -89,10 +89,12 @@ export default {
                     .edges()
                     .find((e) => String(e.source) === "William Penn" && String(e.target) === "George Fox");
                 const note = s.notes.list().find((n) => n.text === "Wrong relation type");
-                return { tags: note?.tags, targets: note?.targets, edge: edge.id };
+                // a note saves an edge by its ends (s.notes.savedTarget), not by its session id
+                return { tags: note?.tags, targets: note?.targets, saved: s.notes.savedTarget({ edge: edge.id }) };
             });
             assert.deepEqual(facts.tags, ["error"]);
-            assert.deepEqual(facts.targets, [{ edge: facts.edge }]);
+            assert.ok(facts.saved, "the tie is in the graph");
+            assert.deepEqual(facts.targets, [facts.saved]);
             assert.equal(
                 await g.page
                     .getByRole("list", { name: "Notes" })

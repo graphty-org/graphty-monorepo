@@ -18,15 +18,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { applyLayout, bindStyle, filterCard, fixturePath } from "../prepare-data.mjs";
-import {
-    flipBeforeAfter,
-    openCompareDraft,
-    resultValues,
-    runFor,
-    score,
-    showLegend,
-    legendNames,
-} from "../prepare-analysis.mjs";
+import { flipBeforeAfter, openCompareDraft, resultValues, runFor, score, showLegend } from "../prepare-analysis.mjs";
 
 /**
  * Open the app with the source-steps experiment on, beside any the run was given: the app reads its
@@ -85,10 +77,11 @@ export default {
         await score(p, "Partisanship score", [degree, components]);
         await bindStyle(p, "node.color", "partisanship", { midpoint: 0 });
         await p.session((s) => s.time.setField({ edges: { start: "data.period" } }, { asDates: false }));
-        // Known defect (issue #11459): the fixture was saved with
-        // source-steps off, and graphty-element opens such a graph with no sources in its steps, so a
-        // staged file has nothing to be matched or joined onto. The draft is closed again and step 3,
-        // which needs it, is marked below; once the element joins onto such a graph this goes through.
+        // Known defect (issue #11459): the fixture was saved with source-steps off, and
+        // graphty-element opens such a graph with no sources in its steps, so a staged file has
+        // nothing to be matched or joined onto. The draft is closed again, step 3 then opens the Join
+        // workspace on an empty join (its switch still flips), and the check that needs the joined
+        // period is marked below; once the element joins onto such a graph this goes through.
         await openCompareDraft(p, {
             file: "outlet-links-2024.csv",
             text: readFileSync(fixturePath("outlet-links-2024.csv"), "utf8"),
@@ -99,7 +92,11 @@ export default {
     },
 
     async walk(u) {
-        await u.step("2. Read the legend card the styling drew", () => showLegend(u));
+        // the card is read here: step 3 opens the Join workspace, and the app hides the canvas's
+        // legend card while a workspace is open (graphty/src/workspace/canvas/CanvasOverlays.tsx)
+        await u.step("2. Read the legend card the styling drew", () =>
+            showLegend(u, ["Color: partisanship", "Size: inlinks"]),
+        );
         await u.step("3. Compare the outlet graph for two periods (second period joined) before and after", () =>
             flipBeforeAfter(u),
         );
@@ -107,8 +104,8 @@ export default {
 
     checks: {
         "the legend names the partisanship colors and the inlinks size": async (g) => {
-            await legendNames(g, ["Color: partisanship", "Size: inlinks"]);
-            assert.ok(await g.page.getByRole("region", { name: "Legend" }).isVisible());
+            // the card listed both sections in step 2 (it is hidden under the Join workspace now);
+            // graphty-element's legend holds both blocks, by these columns
             const blocks = await g.session((s) => s.styles.legend().map((b) => `${b.channel} ${JSON.stringify(b)}`));
             assert.ok(
                 blocks.some((b) => b.startsWith("node.color") && b.includes("partisanship")),
@@ -165,10 +162,5 @@ export default {
             reason: "collapse-a-group reaches only the AI Assistant: no form or menu collapses a group",
         },
     ],
-    knownBugs: [
-        {
-            step: "3. Compare the outlet graph for two periods (second period joined) before and after",
-            bug: 11459,
-        },
-    ],
+    knownBugs: [{ check: "the After side draws the merged count of edges, not the first period's", bug: 11459 }],
 };

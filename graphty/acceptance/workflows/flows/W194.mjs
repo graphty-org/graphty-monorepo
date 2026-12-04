@@ -111,8 +111,11 @@ export default {
         "Maya and her 8 contacts are shown; Ivo, two steps away, is not": async (g) =>
             assert.deepEqual(await g.session((s) => [...s.visibility.nodes].sort()), ["Maya", ...CONTACTS].sort()),
         "the rings put Maya at the center and her contacts on one ring around her": async (g) => {
-            const at = await g.session((s) =>
-                Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])),
+            // read for the shown nodes only: Ivo is hidden by the neighborhood card, and Shown nodes only
+            // (on by default) lays out the shown nodes again, so Ivo keeps a place from an earlier layout
+            const at = await g.session(
+                (s, ids) => Object.fromEntries(ids.map((id) => [id, s.positions.get(id)])),
+                ["Maya", ...CONTACTS],
             );
             const from = (id) => Math.hypot(at[id].x - at.Maya.x, at[id].y - at.Maya.y, at[id].z - at.Maya.z);
             const radii = CONTACTS.map((id) => from(id));
@@ -124,7 +127,6 @@ export default {
                 radii.every((r) => Math.abs(r - radii[0]) < 1e-3 * Math.max(1, radii[0])),
                 `the contacts share one ring: ${radii}`,
             );
-            assert.ok(from("Ivo") > radii[0], "Ivo, two steps out, is on an outer ring");
         },
         "the contacts are drawn in 4 colors, one per function": async (g) => {
             const byFunction = await g.session((s, ids) => {

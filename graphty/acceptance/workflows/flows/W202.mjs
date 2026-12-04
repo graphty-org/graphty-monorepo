@@ -28,11 +28,16 @@ export default {
                 nodes: s.data.nodes().length,
                 edges: s.data.edges().length,
                 poster: poster ? s.styles.counts(poster.id, { scope: "graph" }).matched : null,
-                views: s.views.size,
+                // the app writes its five starting cameras into every project; the project has none of its own
+                views: [...s.views.keys()].sort(),
                 notes: s.notes.list().length,
             };
         });
-        assert.deepEqual(facts, { nodes: 77, edges: 254, poster: 3, views: 0, notes: 0 }, "the project fixture");
+        assert.deepEqual(
+            facts,
+            { nodes: 77, edges: 254, poster: 3, views: ["Bottom", "Front", "Isometric", "Side", "Top"], notes: 0 },
+            "the project fixture",
+        );
         // save-and-open-a-camera-view: the opening camera; add-a-filter-card: Valjean and his
         // neighbors; find-a-path: Javert to Cosette; a second camera close on Valjean; the tour; the note
         await p.element(async (element, views) => {

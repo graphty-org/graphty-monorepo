@@ -109,8 +109,9 @@ export default {
             const on = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "shortest-path");
                 const result = s.results.get(run.id);
+                // Hide living hides most of the route: read every node, not only the shown ones
                 return s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => result.node(n.id)?.onPath === true)
                     .map((n) => n.id)
                     .sort();

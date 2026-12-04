@@ -23,7 +23,8 @@ import { fileText, legendMatches } from "../prepare-data.mjs";
 
 /**
  * Whether the drawing puts each group of nodes on its own row: some axis on which every node of a
- * group shares one coordinate, the groups in order along it.
+ * group shares one coordinate, the groups in order along it, one even step apart (the Tree spaces its
+ * rows evenly).
  * @param positions node id to { x, y, z }
  * @param rows the groups, nearest the start first
  * @returns the axis, or null
@@ -34,8 +35,9 @@ function rowAxis(positions, rows) {
             const at = rows.map((row) => row.map((id) => positions[id][axis]));
             const flat = at.every((values) => values.every((v) => Math.abs(v - values[0]) < 1e-3));
             const levels = at.map((values) => values[0]);
-            const sign = Math.sign(levels[1] - levels[0]);
-            return flat && sign !== 0 && levels.every((v, i) => i === 0 || Math.sign(v - levels[i - 1]) === sign);
+            const step = levels[1] - levels[0];
+            const even = levels.every((v, i) => i === 0 || Math.abs(v - levels[i - 1] - step) < 1e-3 * Math.abs(step));
+            return flat && step !== 0 && even;
         }) ?? null
     );
 }
@@ -69,8 +71,16 @@ export default {
                     unmatchedRows: "add",
                 },
             });
-            await s.layout.set("hierarchical", { options: { start: "Training" } });
-            await s.layout.settle();
+            // the Tree from Training over the whole map, Networking (no arrow) unreached: graphty-element
+            // refuses a graph with a node its start does not reach (issue 11482), so the refusal is
+            // kept for a check instead of ending the prepare
+            globalThis.treeErrors = [];
+            try {
+                await s.layout.set("hierarchical", { options: { start: "Training" } });
+                await s.layout.settle();
+            } catch (error) {
+                globalThis.treeErrors.push(String(error?.message ?? error));
+            }
             const edge = s.data.edges().find((e) => e.source === "Skills" && e.target === "Job offers");
             s.notes.add({
                 text: "Assumes employers recruit from the program",
@@ -163,7 +173,7 @@ export default {
             const byKind = await g.session((s) => {
                 const out = {};
                 // Networking is painted red by the No path to goal layer, checked on its own above
-                for (const n of s.data.nodes().filter((x) => x.id !== "Networking")) {
+                for (const n of s.data.nodes({ scope: "graph" }).filter((x) => x.id !== "Networking")) {
                     out[n.kind] ??= new Set();
                     out[n.kind].add(JSON.stringify(s.styles.explain({ node: n.id }).merged["node.color"]));
                 }
@@ -175,7 +185,7 @@ export default {
         "the two assumption arrows have a different pattern from the causal ones": async (g) => {
             const byLink = await g.session((s) => {
                 const out = {};
-                for (const e of s.data.edges()) {
+                for (const e of s.data.edges({ scope: "graph" })) {
                     out[e.link] ??= new Set();
                     out[e.link].add(JSON.stringify(s.styles.explain({ edge: e.id }).merged["edge.style"]));
                 }
@@ -200,19 +210,19 @@ export default {
                 },
             ]);
         },
-        "the Tree layout from Training puts each node it reaches on the row of its hop distance": async (g) => {
-            const positions = await g.session((s) =>
-                Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])),
+        "the Tree layout from Training takes the whole map with no error (Networking left unreached)": async (g) =>
+            assert.deepEqual(await g.session(() => globalThis.treeErrors), []),
+        "the Tree layout puts each shown node of the pathway on the row of its hop distance from Training": async (
+            g,
+        ) => {
+            // Shown nodes only (on by default) lays the pathway the One pathway card shows out again, so
+            // the drawing holds the six shown nodes; the hidden ones keep an earlier layout's places
+            const rows = [["Training"], ["Skills"], ["Job offers"], ["Employment"], ["Income"], ["Wellbeing"]];
+            const positions = await g.session(
+                (s, ids) => Object.fromEntries(ids.map((id) => [id, s.positions.get(id)])),
+                rows.flat(),
             );
-            const rows = [
-                ["Training"],
-                ["Skills"],
-                ["Mentoring", "Confidence", "Job offers"],
-                ["Employment"],
-                ["Income"],
-                ["Wellbeing"],
-                ["Housing aid"],
-            ];
+            assert.equal(await g.session((s) => s.layout.id), "hierarchical");
             assert.ok(rowAxis(positions, rows), `rows by hop distance: ${JSON.stringify(positions)}`);
         },
     },
@@ -234,5 +244,14 @@ export default {
             reason: "missing capability: no structured indicator records",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "the Tree layout from Training takes the whole map with no error (Networking left unreached)",
+            bug: 11482,
+        },
+        {
+            check: "the Tree layout puts each shown node of the pathway on the row of its hop distance from Training",
+            bug: 11482,
+        },
+    ],
 };

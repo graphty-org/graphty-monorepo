@@ -13,9 +13,11 @@ import { assertAtCoordinates } from "./W152.mjs";
 // Degree runs first: each run's own color layer goes on top of the stack
 // (graphty-element/src/session/styles/autoApply.ts, beneathAuthored), so Louvain's Group layers,
 // run last, are what the nodes show; run after Louvain, Degree's color ramp would paint over them.
+// Louvain reads no weight (weight: null): the four cross-hemisphere edges weigh -0.2, and Louvain
+// rightly refuses a negative weight ("it needs finite, non-negative weights").
 const RUNS = [
     ["degree", "Degree", {}],
-    ["louvain", "Louvain", { resolution: 1 }],
+    ["louvain", "Louvain", { resolution: 1, weight: null }],
 ];
 
 export default {

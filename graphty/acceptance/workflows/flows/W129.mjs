@@ -2,7 +2,8 @@
  * W129 Inspect a Microsoft GraphRAG Index in Gephi: an engineer opens the graph a GraphRAG index
  * wrote, ranks entities by degree, colors them by community and reads the noise: the boilerplate
  * hub, the two-node islands and the same organization under two spellings. The walk shows the
- * community legend, which draws 12 swatches and says how many more there are. Opening the parquet
+ * community legend, which draws 12 swatches and says how many more there are, once the run layers
+ * painted over the community colors are hidden. Opening the parquet
  * tables and collapsing a community are pending.
  *
  * The data is fixtures/graphrag-index.graphml, written by fixtures/generate-investigation-data.mjs.
@@ -38,6 +39,10 @@ export default {
 
     async walk(u) {
         await u.step("9. Show the legend of GraphRAG communities", async () => {
+            // the Leiden and Connected components group layers sit above the community colors and
+            // paint over every node, so the key lists only what is drawn: the reader hides them first
+            await u.click(u.page.getByRole("button", { name: "Hide Connected components", exact: true }));
+            await u.click(u.page.getByRole("button", { name: "Hide Leiden", exact: true }));
             const legend = canvasTool(u, "Legend");
             if ((await legend.getAttribute("aria-pressed")) !== "true") await u.click(legend);
         });

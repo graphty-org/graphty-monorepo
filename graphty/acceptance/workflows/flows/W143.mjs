@@ -161,6 +161,8 @@ export default {
                 };
                 walk(["ACC-0001"]);
                 return {
+                    ends: ["ACC-0001", "ACC-0002"].filter((id) => shown.has(id)).length,
+                    edges: [...next.values()].reduce((n, ys) => n + ys.size, 0) / 2,
                     status: run.status,
                     complete: result?.graph.complete,
                     listed: (result?.graph.paths ?? []).map((row) => (row.nodes ?? row).map(String).join(" ")),
@@ -169,7 +171,12 @@ export default {
             });
             assert.equal(r.status, "succeeded");
             assert.equal(r.complete, true, "every route was listed");
-            assert.ok(r.routes.length > 0, "the shown graph joins the two accounts");
+            // The read graph is real (both accounts shown, transfers among the shown accounts), so an
+            // empty list is a true answer and not a broken read. In mock-neo4j-bank.json ACC-0001's only
+            // transfer goes to ACC-HUB, which "Accounts, no hubs" hides, so the run finds no route: the
+            // ring between the two accounts is in neo4j-transfers.csv, joined after the run.
+            assert.equal(r.ends, 2, "both accounts are shown");
+            assert.ok(r.edges > 0, "the shown accounts have transfers between them");
             assert.deepEqual([...new Set(r.listed)].sort(), r.routes.sort());
         },
         "each transfers pair's summed amount equals its rows' sum": async (g) => {

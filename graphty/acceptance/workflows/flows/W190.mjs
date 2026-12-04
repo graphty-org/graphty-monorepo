@@ -107,8 +107,11 @@ export default {
                 blocks.some((b) => b.channel === "node.size" && b.path.includes("degree")),
                 JSON.stringify(blocks),
             );
-            const text = await region.innerText();
-            for (const value of ["advice", "information"]) assert.ok(text.includes(value), `the legend lists ${value}`);
+            // the Information question card hides every advice tie, and the legend lists only what
+            // is drawn: information alone
+            const question = await region.getByRole("group", { name: "Edge color: question", exact: true }).innerText();
+            assert.ok(/\binformation\b/.test(question), `the legend lists information: ${question}`);
+            assert.ok(!/\badvice\b/.test(question), `the legend lists no hidden advice tie: ${question}`);
         },
         "on the information question p09 is nominated 5 times, p03 and p06 twice": async (g) => {
             const inDegree = await g.session((s) => {

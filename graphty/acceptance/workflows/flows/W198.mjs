@@ -203,8 +203,13 @@ const plain = {
             assert.equal(matched, 6, "Subsidy, Campaign, Regulation, Isolated factor, Emissions and Lonely sink");
             const orange = await g.session((s) =>
                 s.data
-                    .nodes()
-                    .filter((n) => s.styles.explain({ node: n.id }).merged["node.color"] === "#FFA500")
+                    .nodes({ scope: "graph" })
+                    // a merged color is a ColorValue ({ r, g, b, a, hex }), not a string
+                    .filter(
+                        (n) =>
+                            String(s.styles.explain({ node: n.id }).merged["node.color"]?.hex).toUpperCase() ===
+                            "#FFA500",
+                    )
                     .map((n) => n.id)
                     .sort(),
             );

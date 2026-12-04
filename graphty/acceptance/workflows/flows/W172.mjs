@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hideRunLayers } from "../prepare-analysis.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -95,6 +96,9 @@ export default {
             },
             { dolphins: textOf("dolphins.csv"), runs: RUNS },
         );
+        // the runs' color layers sit above the Everything layer and would paint over the sex
+        // colors: the reader switches them off, as the Style tree's switch does
+        await hideRunLayers(p, await p.session((s) => s.runs.list().map((r) => r.id)));
     },
 
     // Every runnable step of this workflow is a shared step, proven in its own test.

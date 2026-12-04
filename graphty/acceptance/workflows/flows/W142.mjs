@@ -163,9 +163,14 @@ export default {
             for (const word of ['"Mid amounts"', "data.amount", "PageRank"])
                 assert.ok(saved.includes(word), `the saved scene holds ${word}`);
             // the window, as stepped one month on from January to June 2024
-            const windows = windowsIn(JSON.parse(saved)).map((w) => [w.from, w.to]);
+            const found = windowsIn(JSON.parse(saved));
+            const windows = found.map((w) => [w.from, w.to]);
             assert.ok(current !== null, "a time window is set");
-            assert.deepEqual(windows, [[current.from, current.to]], JSON.stringify(windows));
+            // exactly one is the scene's own window; a run's record of the window it ran in also
+            // counts the nodes it saw (graphty-element RunWindow), and PageRank ran after the step
+            const scene = found.filter((w) => typeof w.nodes !== "number");
+            assert.equal(scene.length, 1, `the saved scene holds one window of its own: ${JSON.stringify(found)}`);
+            for (const w of windows) assert.deepEqual(w, [current.from, current.to], JSON.stringify(windows));
         },
     },
 

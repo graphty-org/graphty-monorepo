@@ -70,7 +70,7 @@ export default {
             { degree, betweenness },
         );
         await applyLayout(p, "force", { options: { seed: 1 } });
-        await bindStyle(p, "node.color", { run: leiden, field: "value" });
+        await bindStyle(p, "node.color", { run: leiden, field: "group" });
         await bindStyle(p, "edge.width", "count");
         await p.session((s) => s.time.setField({ edges: { start: "data.date" } }, { asDates: true }));
         prepared = await p.session(
@@ -78,7 +78,7 @@ export default {
                 const leidenResult = s.results.get(runs.leiden);
                 const groups = {};
                 for (const id of s.visibility.nodes) {
-                    const key = leidenResult.node(id)?.value;
+                    const key = leidenResult.node(id)?.group;
                     if (key === undefined) continue;
                     groups[key] ??= [];
                     groups[key].push(JSON.stringify(s.styles.explain({ node: id }).merged["node.color"]));

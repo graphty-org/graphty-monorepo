@@ -13,8 +13,11 @@
 import assert from "node:assert/strict";
 
 import { bind, listenForHovers, looksBy, run, screenPoint } from "../fixtures/prepared-state.mjs";
+import { hideRunLayers } from "../prepare-analysis.mjs";
 
 const CITED = ["E-0101", "E-0102", "E-0103"];
+/** The shortest path from E-0101 to E-0103. */
+const PATH = ["E-0101", "E-0207", "E-0208", "E-0103"];
 /** Where E-0101 is drawn on the page, read at the end of the prepare. */
 let citedAt = null;
 
@@ -39,7 +42,9 @@ export default {
         await run(p, "shortest-path", "Shortest path", { source: "E-0101", target: "E-0103" });
         await bind(p, { channel: "node.color", column: "community_level_1" });
         await bind(p, { channel: "node.tooltip", column: "community_report" });
-        await run(p, "louvain", "Louvain", {}, { seed: 1 });
+        const louvain = await run(p, "louvain", "Louvain", {}, { seed: 1 });
+        // the reader switches the Louvain groups off in the Style tree, so the community colors show
+        await hideRunLayers(p, [louvain]);
         await p.session((s) =>
             s.notes.add({
                 text: "Retrieval fault: the cited path skips the source chunk",
@@ -97,10 +102,16 @@ export default {
                 };
             });
             assert.equal(path.status, "succeeded");
-            assert.deepEqual(path.order, ["E-0101", "E-0207", "E-0208", "E-0103"]);
+            assert.deepEqual(path.order, PATH);
         },
         "colors follow the level-1 community": async (g) => {
-            const looks = await looksBy(g, { kind: "node", column: "community_level_1", channel: "node.color" });
+            // the shortest path's layer paints its own nodes over the community color
+            const looks = await looksBy(g, {
+                kind: "node",
+                column: "community_level_1",
+                channel: "node.color",
+                except: PATH,
+            });
             for (const [value, seen] of Object.entries(looks))
                 assert.equal(seen.length, 1, `every ${value} looks alike`);
         },

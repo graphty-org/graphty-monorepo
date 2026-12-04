@@ -73,15 +73,29 @@ export default {
             }
         },
         // The bank's accounts made repeated transfers (ACC-0003 to ACC-0004 twice, ACC-0005 to
-        // ACC-0006 three times, ...): 5 transfers repeat 4 pairs. The answer's only issue is that,
-        // and its edges are kept, so the export writes every transfer.
-        "the only data issue is the 5 repeated transfers over 4 account pairs, kept": async (g) => {
+        // ACC-0006 three times, ...): 5 transfers repeat 4 pairs, and their edges are kept, so the
+        // export writes every transfer. The other issue is the planted hub's account number: every
+        // account number is digits ("000001") except ACC-HUB's "HUB", so the number column holds one
+        // value that is not a number (graphty-element/src/session/issues.ts, columnIssues).
+        "the data issues are the 5 repeated transfers over 4 account pairs, kept, and the hub's account number": async (
+            g,
+        ) => {
             const issues = await g.session((s) =>
-                s.data
-                    .issues()
-                    .map((i) => ({ code: i.code, count: i.count, pairs: i.params?.pairs, current: i.current })),
+                s.data.issues().map((i) =>
+                    i.code === "repeated-edge"
+                        ? { code: i.code, count: i.count, pairs: i.params?.pairs, current: i.current }
+                        : {
+                              code: i.code,
+                              count: i.count,
+                              column: `${i.column?.kind}:${i.column?.name}`,
+                              examples: i.params?.examples,
+                          },
+                ),
             );
-            assert.deepEqual(issues, [{ code: "repeated-edge", count: 5, pairs: 4, current: "keep" }]);
+            assert.deepEqual(issues, [
+                { code: "repeated-edge", count: 5, pairs: 4, current: "keep" },
+                { code: "not-a-number", count: 1, column: "node:number", examples: ["HUB"] },
+            ]);
         },
         "the PageRank run records what it ran over": async (g) => {
             const r = await g.session((s) => {

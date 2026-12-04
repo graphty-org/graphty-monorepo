@@ -90,12 +90,16 @@ export default {
             assert.equal(facts.inside, facts.weekOne.length);
         },
         "the neighborhood of p02 reads the whole log: p01, p03, p06, p07 and p09, with p02 left out": async (g) => {
-            const { shown, reached } = await g.session(async (s) => ({
-                shown: [...s.visibility.nodes].sort(),
-                reached: [...(await s.selection.members({ neighborsOf: ["p02"], depth: 1 })).nodes]
-                    .filter((id) => id !== "p02")
-                    .sort(),
-            }));
+            const { shown, reached } = await g.session(async (s) => {
+                const shownNow = [...s.visibility.nodes].sort();
+                // a neighborhood walk stays inside what is shown, and "Ego left out" hides p02, its
+                // seed: read the walk with that card off, then put the card back
+                const card = s.visibility.conditions.find((c) => c.name === "Ego left out");
+                await s.visibility.updateCondition(card.id, { on: false });
+                const members = [...(await s.selection.members({ neighborsOf: ["p02"], depth: 1 })).nodes];
+                await s.visibility.updateCondition(card.id, { on: true });
+                return { shown: shownNow, reached: members.filter((id) => id !== "p02").sort() };
+            });
             assert.deepEqual(reached, ["p01", "p03", "p06", "p07", "p09"]);
             assert.deepEqual(shown, reached);
         },
@@ -105,7 +109,7 @@ export default {
                 const result = s.results.get(run.id);
                 const by = {};
                 for (const id of s.visibility.nodes) {
-                    const key = result.node(id)?.value;
+                    const key = result.node(id)?.group;
                     by[key] ??= [];
                     by[key].push(id);
                 }

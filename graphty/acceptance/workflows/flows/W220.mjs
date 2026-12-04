@@ -29,7 +29,6 @@ import {
     runFor,
     score,
     showLegend,
-    legendNames,
 } from "../prepare-analysis.mjs";
 
 /**
@@ -133,14 +132,16 @@ export default {
     },
 
     async walk(u) {
-        await u.step("6. Read the legend card the styling drew", () => showLegend(u));
+        // the card is read here: step 7 opens the Join workspace, and the app hides the canvas's
+        // legend card while a workspace is open (graphty/src/workspace/canvas/CanvasOverlays.tsx)
+        await u.step("6. Read the legend card the styling drew", () => showLegend(u, ["Edge width: Edge betweenness"]));
         await u.step("7. Compare the network before and after the flood", () => flipBeforeAfter(u));
     },
 
     checks: {
         "the legend names the Edge betweenness width": async (g) => {
-            await legendNames(g, ["Edge width: Edge betweenness"]);
-            assert.ok(await g.page.getByRole("region", { name: "Legend" }).isVisible());
+            // the card listed the section in step 6 (it is hidden under the Join workspace now);
+            // graphty-element's legend holds the edge width block, by edge betweenness
             const blocks = await g.session((s) => s.styles.legend().map((b) => `${b.channel} ${JSON.stringify(b)}`));
             assert.ok(
                 blocks.some((b) => b.startsWith("edge.width") && /betweenness/i.test(b)),

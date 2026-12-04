@@ -8,8 +8,8 @@
  * 100,000-account network, watching its loading card, then a wheel zoom.
  *
  * The scale step replaces the prepared graph, so what the checks hold the prepared graph to is read
- * at the end of the prepare, and the walk waits for the legend card to list every entry
- * graphty-element's legend reports before it opens the large graph. The
+ * at the end of the prepare, and the walk waits for the legend card to list every categorical entry
+ * graphty-element's legend reports, and the renamed Louvain group, before it opens the large graph. The
  * large graph is design/ui/studio/tool/files/staff-50k.graphml, which git ignores: run
  * `python3 design/ui/studio/tool/files/big-50k.py` first to write it.
  *
@@ -81,7 +81,7 @@ export default {
                 const louvainResult = s.results.get(runs.louvain);
                 const groups = {};
                 for (const id of s.visibility.nodes) {
-                    const key = louvainResult.node(id)?.value;
+                    const key = louvainResult.node(id)?.group;
                     if (key === undefined) continue;
                     groups[key] ??= [];
                     groups[key].push(JSON.stringify(s.styles.explain({ node: id }).merged["node.color"]));
@@ -110,14 +110,20 @@ export default {
         );
         prepared.legend = await legendEntries(p);
         prepared.blocks = await p.session((s) =>
-            s.styles.legend().map((b) => ({ channel: b.channel, path: JSON.stringify(b.field?.path ?? null) })),
+            s.styles.legend().map((b) => ({
+                channel: b.channel,
+                path: JSON.stringify(b.field?.path ?? null),
+                layer: s.styles.get(b.layerId)?.name ?? null,
+            })),
         );
     },
 
     async walk(u) {
         await u.step("22. Show the legend for the color and size encodings", async () => {
             await toggleLegend(u);
-            await legendLists(u, prepared.legend);
+            // the categorical entries (the relation colors) and the renamed Louvain group: a run's
+            // groups are one layer each, so the group is a layer's block, not a categorical swatch
+            await legendLists(u, [...new Set([...prepared.legend, "Community 101"])]);
         });
         await u.step("5. Load and draw a 100,000-account network", async () => {
             await openLargeFromStart(u, "staff-50k.graphml");
@@ -127,7 +133,11 @@ export default {
 
     checks: {
         "the legend the walk found listed has edge color by relation, size by in-degree and Community 101": () => {
-            assert.ok(prepared.legend.includes("Community 101"), JSON.stringify(prepared.legend));
+            assert.ok(prepared.legend.includes("repost"), JSON.stringify(prepared.legend));
+            assert.ok(
+                prepared.blocks.some((b) => b.channel === "node.color" && b.layer === "Community 101"),
+                JSON.stringify(prepared.blocks),
+            );
             assert.ok(
                 prepared.blocks.some((b) => b.channel === "edge.color" && b.path.includes("relation")),
                 JSON.stringify(prepared.blocks),

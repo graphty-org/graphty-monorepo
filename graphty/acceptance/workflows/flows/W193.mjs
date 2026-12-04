@@ -130,7 +130,10 @@ export default {
             const spans = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "degree");
                 const result = s.results.get(run.id);
-                return Object.fromEntries(s.data.nodes().map((n) => [n.id, result.node(n.id)?.value]));
+                // the Off span target card shows only three nodes: read every node
+                return Object.fromEntries(
+                    s.data.nodes({ scope: "graph" }).map((n) => [n.id, result.node(n.id)?.value]),
+                );
             });
             assert.deepEqual(spans, {
                 p12: 4,
@@ -152,7 +155,9 @@ export default {
             const levels = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "bfs");
                 const result = s.results.get(run.id);
-                return Object.fromEntries(s.data.nodes().map((n) => [n.id, result.node(n.id)?.level]));
+                return Object.fromEntries(
+                    s.data.nodes({ scope: "graph" }).map((n) => [n.id, result.node(n.id)?.level]),
+                );
             });
             assert.equal(levels.p12, 0);
             for (const id of LEADERS) assert.equal(levels[id], 1, id);
@@ -161,9 +166,17 @@ export default {
         "the Off span target card keeps exactly p01, p04 and p06": async (g) =>
             assert.deepEqual(await g.session((s) => [...s.visibility.nodes].sort()), ["p01", "p04", "p06"]),
         "the Tree layout from p12 puts each position on the row of its layer": async (g) => {
-            const positions = await g.session((s) =>
-                Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])),
-            );
+            // the layout lays out what the filters show, and the Off span target card hides p12, the
+            // tree's start: read the tree with that card off, as it was drawn before the card
+            const positions = await g.session(async (s) => {
+                const card = s.visibility.conditions.find((c) => c.name === "Off span target");
+                await s.visibility.updateCondition(card.id, { on: false });
+                await s.layout.settle();
+                const at = Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)]));
+                await s.visibility.updateCondition(card.id, { on: true });
+                await s.layout.settle();
+                return at;
+            });
             assert.ok(rowAxis(positions, [["p12"], LEADERS, OTHERS]), `rows by layer: ${JSON.stringify(positions)}`);
         },
     },

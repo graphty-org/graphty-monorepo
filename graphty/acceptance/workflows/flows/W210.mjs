@@ -17,7 +17,8 @@
  */
 import assert from "node:assert/strict";
 
-import { fileText, legendMatches } from "../prepare-data.mjs";
+import { legendNames } from "../prepare-analysis.mjs";
+import { fileText } from "../prepare-data.mjs";
 import { canvasTool, toggleLegend } from "../steps.mjs";
 
 export default {
@@ -104,7 +105,8 @@ export default {
 
     checks: {
         "the Legend region is shown with size by in-degree and width by forwards": async (g) => {
-            await legendMatches(g);
+            // the card's sections are titled "<Property>: <row>"; a run's binding is named by the run
+            await legendNames(g, ["Size: Degree", "Edge width: forwards"]);
             const blocks = await g.session((s) =>
                 s.styles.legend().map((b) => ({ channel: b.channel, path: JSON.stringify(b.field?.path ?? null) })),
             );
@@ -185,7 +187,7 @@ export default {
                 const by = {};
                 for (const n of s.data.nodes()) {
                     if (!n.language) continue;
-                    const key = result.node(n.id)?.value;
+                    const key = result.node(n.id)?.group;
                     by[key] ??= new Set();
                     by[key].add(n.language);
                 }

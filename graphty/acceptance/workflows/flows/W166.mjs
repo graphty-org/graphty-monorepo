@@ -10,21 +10,16 @@ import assert from "node:assert/strict";
 /**
  * A removal-impact run's facts: its components before and after, and the nodes it cuts off.
  * @param g the readers
- * @param removed the nodes the run removed, sorted
+ * @param id the run's id
  * @returns the facts
  */
-const impactOf = (g, removed) =>
-    g.session((s, removed) => {
-        const run = s.runs
-            .list()
-            .find(
-                (r) =>
-                    r.algorithm === "removal-impact" &&
-                    JSON.stringify([...(r.record.params.nodes ?? [])].map(String).sort()) === JSON.stringify(removed),
-            );
+const impactOf = (g, id) =>
+    g.session((s, id) => {
+        const run = s.runs.get(id);
         const result = run && s.results.get(run.id);
         return {
             status: run?.status,
+            removed: [...(run?.record.params.nodes ?? [])].map(String).sort(),
             before: result?.graph.componentsBefore,
             after: result?.graph.componentsAfter,
             cutOff: s.data
@@ -33,7 +28,7 @@ const impactOf = (g, removed) =>
                 .map((n) => String(n.id))
                 .sort(),
         };
-    }, removed);
+    }, id);
 
 export default {
     id: "W166",
@@ -70,8 +65,11 @@ export default {
             );
             // select-nodes-on-the-canvas, then simulate-removing-nodes, twice
             await s.selection.apply({ nodes: ["A1", "A3"] }, "replace", { cause: "user" });
-            await s.runs.start("removal-impact", { nodes: ["A1", "A3"] });
-            await s.runs.start("removal-impact", { nodes: ["P1", "P3"] });
+            // Each removal is named: a run's parameters are not part of its identity
+            // (graphty-element/src/session/runs/runId.ts), so a second unnamed removal-impact run
+            // over the same scope re-runs the first with the new nodes instead of adding a run.
+            await s.runs.start("removal-impact", { nodes: ["A1", "A3"] }, { as: "removal-a1-a3" });
+            await s.runs.start("removal-impact", { nodes: ["P1", "P3"] }, { as: "removal-p1-p3" });
         });
     },
 
@@ -80,10 +78,17 @@ export default {
 
     checks: {
         "removing A1 and A3 leaves the survivors in one piece": async (g) =>
-            assert.deepEqual(await impactOf(g, ["A1", "A3"]), { status: "succeeded", before: 1, after: 1, cutOff: [] }),
-        "removing P1 and P3 cuts A2 off": async (g) =>
-            assert.deepEqual(await impactOf(g, ["P1", "P3"]), {
+            assert.deepEqual(await impactOf(g, "removal-a1-a3"), {
                 status: "succeeded",
+                removed: ["A1", "A3"],
+                before: 1,
+                after: 1,
+                cutOff: [],
+            }),
+        "removing P1 and P3 cuts A2 off": async (g) =>
+            assert.deepEqual(await impactOf(g, "removal-p1-p3"), {
+                status: "succeeded",
+                removed: ["P1", "P3"],
                 before: 1,
                 after: 2,
                 cutOff: ["A2"],

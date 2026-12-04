@@ -24,6 +24,9 @@ const SINGLE_SOURCE = ["F1", "R10", "R2", "R4", "R5", "R7", "R9", "W1"];
 const SHARED = ["Acme Ltd", "GroupX", "HoldCo", "R10", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "T2C", "W1"];
 const text = (name) => readFileSync(fixturePath(name), "utf8");
 
+// the Tree layout's refusal, if it refused, read in the prepare (issue #11482)
+let treeError = null;
+
 export default {
     id: "W217",
     name: "Building and Querying a Multi-Tier Supply Graph",
@@ -39,7 +42,22 @@ export default {
         assert.equal(fixed.length, 1, `the repeated row: ${fixed.join("; ")}`);
         await joinSuggested(p, "tier-lading.csv", text("tier-lading.csv"), { unknownEnds: "add" });
         await p.session((s) => s.data.mergeNodes(["ACME LTD.", "Acme Ltd"], { into: "Acme Ltd" }));
-        await joinSuggested(p, "tier-ownership.csv", text("tier-ownership.csv"), { unknownEnds: "add" });
+        // the owners (HoldCo, GroupX) are not in the graph, so graphty-element suggests reading the
+        // file as values onto the owned nodes; the reader picks edges, owner to owned, as the plan says
+        await joinSuggested(p, "tier-ownership.csv", text("tier-ownership.csv"), {
+            shape: "edges",
+            keys: [
+                { file: "owner", graph: "id" },
+                { file: "owned", graph: "id" },
+            ],
+            unknownEnds: "add",
+        });
+        const joined = await p.session((s) => ({
+            nodes: s.data.nodes({ scope: "graph" }).length,
+            edges: s.data.edges({ scope: "graph" }).length,
+        }));
+        // 22 bill-of-materials nodes with the two owners; 34 distinct rows, 10 shipments, 6 ownerships
+        assert.deepEqual(joined, { nodes: 24, edges: 50 }, "the three files load as their rows say");
         await runFor(p, "link-prediction", "Link prediction");
         const inDegree = await runFor(p, "degree", "Degree", { direction: "in" });
         await filterCard(p, {
@@ -55,7 +73,16 @@ export default {
         await relativeLayer(p, "Near watch list", [{ kind: "hops", of: { nodes: ["W1"] }, max: 2 }]);
         // a layout moves only what is shown, so the Tree's root is a shown node: the flagged
         // single-sourced supplier F1 (OEM, at the top, has many sources and is filtered out)
-        await applyLayout(p, "hierarchical", { options: { start: "F1" } });
+        // Known defect (issue #11482): the Tree layout refuses a graph with a node its start does not
+        // reach, and F1 has no shown edge (of the shown nodes only R9 and R10 are joined). The
+        // refusal is kept for its check below, so the rest of the prepare still runs.
+        treeError = await applyLayout(p, "hierarchical", { options: { start: "F1" } }).then(
+            () => null,
+            (err) => {
+                if (!/did(n't| not) include all nodes/.test(err.message)) throw err;
+                return err.message.split("\n")[0];
+            },
+        );
         await bindStyle(p, "edge.color", "edge_type");
     },
 
@@ -95,6 +122,7 @@ export default {
             });
             assert.notEqual(colors[0], colors[1]);
         },
+        "the Tree layout from F1 draws the shown inputs with no error": () => assert.equal(treeError, null),
     },
 
     pending: [
@@ -104,5 +132,5 @@ export default {
             reason: "search-for-a-pattern is missing: only Every route exists",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "the Tree layout from F1 draws the shown inputs with no error", bug: 11482 }],
 };

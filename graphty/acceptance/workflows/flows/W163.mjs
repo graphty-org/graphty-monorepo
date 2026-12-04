@@ -89,10 +89,11 @@ export default {
     checks: {
         "a1 is merged into A1: 9 species and 13 visits": async (g) =>
             assert.deepEqual(
+                // the whole graph: the Site S1 card shows only 7 of the 13 visits
                 await g.session((s) => ({
-                    nodes: s.data.nodes().length,
-                    edges: s.data.edges().length,
-                    a1: s.data.nodes().some((n) => String(n.id) === "a1"),
+                    nodes: s.data.nodes({ scope: "graph" }).length,
+                    edges: s.data.edges({ scope: "graph" }).length,
+                    a1: s.data.nodes({ scope: "graph" }).some((n) => String(n.id) === "a1"),
                 })),
                 { nodes: 9, edges: 13, a1: false },
             ),

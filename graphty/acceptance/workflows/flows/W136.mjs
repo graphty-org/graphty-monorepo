@@ -66,16 +66,19 @@ export default {
             assert.equal(stat.count, 463, JSON.stringify(stat));
             assert.equal(await summaryRow(g, "prefLabel_de"), "463 of 500 have a value");
         },
-        "the unknown end C-9999 is named once and left out": async (g) => {
-            const { issue, node } = await g.session((s) => ({
-                issue: s.data
-                    .issues({ includeIgnored: true, includeFixed: true })
-                    .find((i) => i.code === "unknown-end"),
+        "the unknown end C-9999 is left out: one row naming one unknown concept": async (g) => {
+            // a left-out end makes no node, so data.issues() has no unknown-end for it (that code is
+            // for ends the load made); the load's source entry counts what it left out
+            // (graphty-element docs/guide/data-sources.md, leftOut)
+            const { leftOut, node } = await g.session((s) => ({
+                leftOut: s.data
+                    .sources()
+                    .filter((source) => source.leftOut !== undefined)
+                    .map((source) => [source.leftOut.rows, source.leftOut.values]),
                 node: s.data.node("C-9999"),
             }));
             assert.equal(node, undefined, "C-9999 is not a concept");
-            assert.ok(issue && JSON.stringify(issue).includes("C-9999"), JSON.stringify(issue));
-            assert.equal(issue.count, 1, JSON.stringify(issue));
+            assert.deepEqual(leftOut, [[1, 1]], "one load left out one row naming one unknown concept");
         },
         "plain components: the tree and the 12-concept cluster, and the orphans alone": async (g) => {
             const sizes = await g.session((s, id) => {

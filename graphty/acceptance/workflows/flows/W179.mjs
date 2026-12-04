@@ -146,5 +146,10 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "the inspector shows the letter's citation and certainty and names its source file",
+            bug: 11540,
+        },
+    ],
 };

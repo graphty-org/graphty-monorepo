@@ -80,10 +80,23 @@ export default {
                 assert.ok(!text.includes(value), `the legend leaves out ${value}, whose effects are hidden`);
         },
         "10 nodes and 9 edges": async (g) =>
-            assert.deepEqual(await g.session((s) => [s.data.nodes().length, s.data.edges().length]), [10, 9]),
+            assert.deepEqual(
+                await g.session((s) => [
+                    s.data.nodes({ scope: "graph" }).length,
+                    s.data.edges({ scope: "graph" }).length,
+                ]),
+                [10, 9],
+            ),
         "the program is at the center and its three direct effects on the first ring": async (g) => {
+            // the rings are read on the effects the Financial capital card hides: they keep the places the
+            // rings gave them, while Shown nodes only (on by default) lays the two shown effects out again
             const at = await g.session((s) =>
-                Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])),
+                Object.fromEntries(
+                    s.data
+                        .nodes({ scope: "graph" })
+                        .filter((n) => !s.visibility.nodes.has(n.id))
+                        .map((n) => [n.id, s.positions.get(n.id)]),
+                ),
             );
             const from = (id) => Math.hypot(at[id].x - at[ROOT].x, at[id].y - at[ROOT].y, at[id].z - at[ROOT].z);
             const first = FIRST_RING.map((id) => from(id));
@@ -97,7 +110,7 @@ export default {
         "the effects are drawn in 5 colors, one per capital": async (g) => {
             const byCapital = await g.session((s) => {
                 const out = {};
-                for (const n of s.data.nodes()) {
+                for (const n of s.data.nodes({ scope: "graph" })) {
                     if (!n.capital) continue;
                     out[n.capital] ??= new Set();
                     out[n.capital].add(JSON.stringify(s.styles.explain({ node: n.id }).merged["node.color"]));
@@ -117,7 +130,8 @@ export default {
             assert.deepEqual(
                 await g.session((s) => {
                     const out = {};
-                    for (const n of s.data.nodes()) if (n.horizon) out[n.horizon] = (out[n.horizon] ?? 0) + 1;
+                    for (const n of s.data.nodes({ scope: "graph" }))
+                        if (n.horizon) out[n.horizon] = (out[n.horizon] ?? 0) + 1;
                     return out;
                 }),
                 { short: 3, medium: 4, long: 2 },

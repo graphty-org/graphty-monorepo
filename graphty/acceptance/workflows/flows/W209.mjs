@@ -98,7 +98,8 @@ export default {
                 });
                 await s.runs.start("louvain", {}, { seed: 1, style: style("Louvain") });
                 await s.runs.start("eigenvector", {}, { style: style("Eigenvector") });
-                await bind("node", "node.color", { run: components.runId, field: "value" });
+                // a community run publishes each node's group as "group" (graphty-element's catalog)
+                await bind("node", "node.color", { run: components.runId, field: "group" });
                 await bind("edge", "edge.width", { column: { kind: "edge", name: "weight" } });
             },
             { accounts: fileText("accounts.csv"), shares: fileText("shares.csv") },
@@ -188,7 +189,7 @@ export default {
                 const result = s.results.get(run.id);
                 const by = {};
                 for (const n of s.data.nodes({ scope: "graph" })) {
-                    const key = result.node(n.id)?.value;
+                    const key = result.node(n.id)?.group;
                     by[key] ??= [];
                     by[key].push(n.id);
                 }

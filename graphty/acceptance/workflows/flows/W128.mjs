@@ -85,7 +85,9 @@ export default {
             s.visibility.addCondition({
                 effect: "keep",
                 name: "Strong ties",
-                rule: { kind: "edges", where: "data.shared >= `5`" },
+                // a range on an edge value keeps the matching edges and the providers at their ends
+                // (filter-conditions.md, "Edge values"); an edges where rule hides no node
+                rule: { kind: "range", attribute: "data.shared", min: 5 },
             }),
         );
         await run(p, "components", "Connected components");

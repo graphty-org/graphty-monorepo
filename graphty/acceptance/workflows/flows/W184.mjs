@@ -3,8 +3,8 @@
  * six sites linked by assemblage similarity in two periods (1100 and 1200), with the sites' places,
  * kept to ties above 0.6, measured, windowed to the 1100 period, drawn on a map and widened by
  * similarity. All of it is prepared through graphty-element. The walk reads the distribution of
- * similarity on a new edge layer's condition card, to choose the threshold, and cancels the layer
- * with Escape.
+ * similarity on a new edge layer's condition card, to choose the threshold, and cancels the
+ * conditions with the workspace's Cancel.
  * Building the similarity network from counts, row proportions, side-by-side periods, the period
  * comparison and resampling are missing in the app.
  *
@@ -92,8 +92,12 @@ export default {
                 "similarity",
                 histogram.bins.map((bin) => bin.count),
             );
-            // the layer was only opened to read the distribution: Escape cancels it
-            await u.key("Escape");
+            // the layer's conditions were only opened to read the distribution: Cancel closes them
+            // with no condition kept (Cancel keeps the new layer itself: only a new filter card goes)
+            // the workspace closes once graphty-element has painted the restored rule
+            const workspace = u.page.getByRole("dialog", { name: "Layer 1 / Which edges" });
+            await workspace.getByRole("button", { name: "Cancel", exact: true }).click();
+            await workspace.waitFor({ state: "detached" });
         });
     },
 
@@ -109,8 +113,17 @@ export default {
                 JSON.stringify(histogram),
             );
         },
-        "the layer opened to read the distribution was cancelled": async (g) =>
-            assert.deepEqual(await g.session((s) => s.styles.list().filter((l) => l.name === "Layer 1").length), 0),
+        "the conditions opened to read the distribution were canceled: Layer 1 keeps no similarity condition": async (
+            g,
+        ) => {
+            assert.equal(await g.page.getByRole("dialog", { name: "Layer 1 / Which edges" }).count(), 0);
+            const layer = await g.session((s) => {
+                const found = s.styles.list().find((l) => l.name === "Layer 1");
+                return found === undefined ? null : JSON.stringify(found.selector);
+            });
+            assert.ok(layer !== null, "Layer 1 is still there");
+            assert.ok(!layer.includes("similarity"), layer);
+        },
         "6 sites and the 9 ties above 0.6 are shown, in one component": async (g) =>
             assert.deepEqual(
                 await g.session((s) => {

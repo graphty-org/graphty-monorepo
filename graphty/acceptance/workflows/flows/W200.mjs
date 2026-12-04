@@ -147,7 +147,8 @@ const plain = {
         "links have 4 colors, one per type": async (g) => {
             const byType = await g.session((s) => {
                 const out = {};
-                for (const e of s.data.edges()) {
+                // every link, the ones the Money links card hides too
+                for (const e of s.data.edges({ scope: "graph" })) {
                     out[e.link_type] ??= new Set();
                     out[e.link_type].add(JSON.stringify(s.styles.explain({ edge: e.id }).merged["edge.color"]));
                 }
@@ -161,7 +162,7 @@ const plain = {
             assert.deepEqual(
                 await g.session((s) =>
                     s.data
-                        .edges()
+                        .edges({ scope: "graph" })
                         .filter((e) => s.visibility.edges.has(e.id))
                         .map((e) => `${e.source} -> ${e.target}`)
                         .sort(),
@@ -181,7 +182,10 @@ const plain = {
                               after: preview?.after,
                               nodes: preview?.nodes,
                               edges: preview?.edges,
-                              graph: { nodes: s.data.nodes().length, edges: s.data.edges().length },
+                              graph: {
+                                  nodes: s.data.nodes({ scope: "graph" }).length,
+                                  edges: s.data.edges({ scope: "graph" }).length,
+                              },
                           };
                       });
                       assert.equal(draft.side, "after");

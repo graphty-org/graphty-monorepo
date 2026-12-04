@@ -183,7 +183,7 @@ const plain = {
         "only ties of weight 3 or more are shown": async (g) => {
             const shown = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => s.visibility.edges.has(e.id))
                     .map((e) => Number(e.weight)),
             );
@@ -211,7 +211,10 @@ const plain = {
                               before: preview?.before,
                               nodes: preview?.nodes,
                               edges: preview?.edges,
-                              graph: { nodes: s.data.nodes().length, edges: s.data.edges().length },
+                              graph: {
+                                  nodes: s.data.nodes({ scope: "graph" }).length,
+                                  edges: s.data.edges({ scope: "graph" }).length,
+                              },
                           };
                       });
                       assert.equal(draft.side, "after");
@@ -259,7 +262,7 @@ const plain = {
                   },
               ]),
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "in- and out-degree finished", bug: 11542 }],
 };
 
 // With the source-steps experiment on, the walk then opens the join workspace on the drafted merge

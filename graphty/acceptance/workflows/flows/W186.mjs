@@ -111,7 +111,7 @@ export default {
                 const result = s.results.get(run.id);
                 const by = {};
                 for (const id of ids) {
-                    const key = result.node(id)?.value;
+                    const key = result.node(id)?.group;
                     by[key] ??= { ids: [], colors: new Set() };
                     by[key].ids.push(id);
                     by[key].colors.add(JSON.stringify(s.styles.explain({ node: id }).merged["node.color"]));

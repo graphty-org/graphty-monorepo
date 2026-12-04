@@ -159,5 +159,9 @@ export default {
             bug: 11095,
         },
         { check: "the legend lists the neighbors' types", bug: 11395 },
+        {
+            check: "ex:Ada's Expand... names its 35 neighbors still on the server",
+            bug: 11541,
+        },
     ],
 };

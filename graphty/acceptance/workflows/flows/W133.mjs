@@ -15,6 +15,7 @@
 import assert from "node:assert/strict";
 
 import { loadTables, run } from "../fixtures/prepared-state.mjs";
+import { table, tableSort } from "../steps.mjs";
 
 export default {
     id: "W133",
@@ -57,10 +58,10 @@ export default {
 
     async walk(u) {
         await u.step("4. List Alice's facts ordered by valid time", async () => {
-            await u.key("Shift+T");
-            await u.page.getByRole("tab", { name: "Edges", exact: true }).click();
-            await u.page.getByRole("button", { name: "Options for valid_at", exact: true }).click();
-            await u.page.getByRole("menuitem", { name: /Sort ascending/ }).click();
+            // the toolbar's Table only when the dock is not already open: opening the facts file
+            // can leave it open, and Table (or Shift+T) would then close it
+            await table(u, "Edges");
+            await tableSort(u, "valid_at", "ascending");
         });
     },
 

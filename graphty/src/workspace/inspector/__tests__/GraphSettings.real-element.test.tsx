@@ -13,7 +13,7 @@ import { assert, beforeAll, describe, it } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { dropOnFileRow } from "../../../test/file-row";
+import { dragFileOver, dropFileOn } from "../../../test/real-pointer";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -188,7 +188,9 @@ describe("Graph settings", () => {
         const picture = await screen.findByRole("dialog", { name: "Picture" });
         // Bytes no browser here decodes, named as an iPad camera roll hands over a HEIC photo.
         await commands.chooseNextFile("IMG_0001.HEIC", "image/heic", "\u0000\u0000\u0000\u0018ftypheic");
-        await userEvent.click(page.elementLocator(picture).getByRole("button", { name: "Choose picture", exact: true }));
+        await userEvent.click(
+            page.elementLocator(picture).getByRole("button", { name: "Choose picture", exact: true }),
+        );
         const alert = await screen.findByRole("alert");
         assert.include(alert.textContent ?? "", "IMG_0001.HEIC is HEIC, which this browser cannot draw.");
         assert.notStrictEqual(element.session.config.background.backgroundType, "skybox", "nothing was written");
@@ -196,7 +198,9 @@ describe("Graph settings", () => {
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16" fill="#369"/></svg>`;
         await commands.chooseNextFile("sky.svg", "image/svg+xml", svg);
         // A file it could not use picked nothing, so the pop-over is still open.
-        await userEvent.click(page.elementLocator(picture).getByRole("button", { name: "Choose picture", exact: true }));
+        await userEvent.click(
+            page.elementLocator(picture).getByRole("button", { name: "Choose picture", exact: true }),
+        );
         await waitFor(() => {
             assert.strictEqual(element.session.config.background.backgroundType, "skybox");
         });
@@ -205,12 +209,18 @@ describe("Graph settings", () => {
         assert.match(background.backgroundType === "skybox" ? background.data : "", /^data:image\/png;base64,/);
     });
 
-    it("an image dropped on the Image address row is drawn as the background, and the row says it takes a drop", async () => {
+    it("an image dropped on the Picture pop-over is drawn as the background, and the pop-over says it takes a drop", async () => {
         const element = await openGraphSettings();
         await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
         await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
-        const address = await screen.findByRole<HTMLInputElement>("textbox", { name: "Image address" });
-        assert.strictEqual(await dropOnFileRow(address, FAVICON), "Drop to use as background");
+        // The picture field (compact-mantine's ImagePicker) opens its Picture pop-over, whose drop target takes a file.
+        await userEvent.click(page.getByRole("combobox", { name: /^Sky picture/, exact: true }));
+        const picture = await screen.findByRole("dialog", { name: "Picture" });
+        const target = picture.querySelector<HTMLElement>('.cm-file-source[data-variant="drop"]');
+        assert.isNotNull(target, "the pop-over has a drop target");
+        assert.match(target.textContent, /drop/i, "it says a picture may be dropped");
+        await dragFileOver(target, FAVICON);
+        await dropFileOn(target, FAVICON);
         await waitFor(() => {
             assert.strictEqual(element.session.config.background.backgroundType, "skybox");
         });
@@ -278,10 +288,10 @@ describe("Graph settings", () => {
         const add = page.getByRole("button", { name: "Add to background", exact: true });
         await userEvent.click(add);
         await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
-        await screen.findByRole("button", { name: "Upload image" });
+        await screen.findByRole("combobox", { name: /^Sky picture/ });
         await userEvent.click(page.getByRole("button", { name: "Remove background image", exact: true }));
         await waitFor(() => {
-            assert.isNull(screen.queryByRole("button", { name: "Upload image" }), "the Image row is gone");
+            assert.isNull(screen.queryByRole("combobox", { name: /^Sky picture/ }), "the Image row is gone");
         });
         assert.strictEqual(element.session.config.background.backgroundType, "color", "no image was written");
 

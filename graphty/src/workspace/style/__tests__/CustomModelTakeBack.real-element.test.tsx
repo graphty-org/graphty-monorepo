@@ -47,14 +47,14 @@ describe("the Load custom model dialog taking back what the reader started", () 
         await choose(dialog, "Choose file", [quadFile()]);
         await previewOf(dialog, "quad");
         const rows = await openSettings(dialog);
-        await userEvent.click(page.elementLocator(rows).getByLabelText("Model picture, Choose", { exact: true }));
+        await userEvent.click(page.elementLocator(rows).getByLabelText("Model picture, None", { exact: true }));
         const picture = await screen.findByRole("dialog", { name: "Picture" });
         await choose(picture, "Choose picture", [new File([dotPng()], "dot.png", { type: "image/png" })]);
         assert.isNotNull(await within(rows).findByLabelText("Model picture, dot"));
         await userEvent.click(
             page.elementLocator(rows).getByRole("button", { name: "Remove model picture", exact: true }),
         );
-        assert.isNotNull(await within(rows).findByLabelText("Model picture, Choose"), "back to no picture");
+        assert.isNotNull(await within(rows).findByLabelText("Model picture, None"), "back to no picture");
         assert.isNull(within(rows).queryByRole("button", { name: "Remove model picture" }), "its x goes");
         await addModel(dialog);
         await waitFor(() => {
@@ -70,14 +70,14 @@ describe("the Load custom model dialog taking back what the reader started", () 
         await choose(dialog, "Choose file", [police]);
         await previewOf(dialog, "police");
         const rows = await openSettings(dialog);
-        await userEvent.click(page.elementLocator(rows).getByLabelText("Model picture, Choose", { exact: true }));
+        await userEvent.click(page.elementLocator(rows).getByLabelText("Model picture, None", { exact: true }));
         const picture = await screen.findByRole("dialog", { name: "Picture" });
         await choose(picture, "Choose picture", [quadFile()]);
         await userEvent.click(page.getByRole("button", { name: "Use quad as model", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Picture" }), "the pop-over closed");
         });
-        assert.isNotNull(within(rows).getByLabelText("Model picture, Choose"), "no picture was taken");
+        assert.isNotNull(within(rows).getByLabelText("Model picture, None"), "no picture was taken");
         assert.equal(within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Name" }).value, "police");
         assert.isUndefined(written(session, "node.model"), "nothing is written before Add");
     });

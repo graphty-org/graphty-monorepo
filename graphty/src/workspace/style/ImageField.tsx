@@ -1,4 +1,4 @@
-import { ImagePicker, type ImagePickerItem } from "@graphty/compact-mantine";
+import { ImagePicker, type ImagePickerItem, usePopout } from "@graphty/compact-mantine";
 import { assetFileExtensions } from "@graphty/graphty-element/catalog";
 import type { AssetSource, CodedFact, GraphSession } from "@graphty/graphty-element/session";
 import React, { useEffect, useRef, useState } from "react";
@@ -212,10 +212,9 @@ export function ImageField({
             clearable={false}
             footer={
                 model === null || onModel === undefined ? undefined : (
-                    <IconButton
-                        label={`Use ${model.name} as model`}
-                        glyph="model"
-                        onClick={() => {
+                    <UseAsModel
+                        name={model.name}
+                        onUse={() => {
                             // Taken as the model: it is the reader's now, not let go.
                             stray.current = null;
                             onModel(model.id);
@@ -223,6 +222,27 @@ export function ImageField({
                     />
                 )
             }
+        />
+    );
+}
+
+/**
+ * Use as model, in the Picture pop-out's footer: hands the model over and closes the pop-out, as a pick does.
+ * @param props - Component props
+ * @param props.name - the model's name
+ * @param props.onUse - takes the model
+ * @returns The button
+ */
+function UseAsModel({ name, onUse }: Readonly<{ name: string; onUse: () => void }>): React.JSX.Element {
+    const { close } = usePopout();
+    return (
+        <IconButton
+            label={`Use ${name} as model`}
+            glyph="model"
+            onClick={() => {
+                onUse();
+                close();
+            }}
         />
     );
 }

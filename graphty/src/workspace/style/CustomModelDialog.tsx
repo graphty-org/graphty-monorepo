@@ -650,6 +650,8 @@ function PictureRow({
                     label={`Model ${PICTURE_WORD.toLowerCase()}`}
                     value={value}
                     onPick={write}
+                    // A model chosen here is not this model's picture: the pop-over just closes.
+                    onModel={() => undefined}
                     onOpenChange={setOpen}
                 />
             }

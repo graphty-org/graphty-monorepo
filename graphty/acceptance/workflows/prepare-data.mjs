@@ -78,7 +78,9 @@ export function joinOntoNodes(p, name, key, columns) {
                 { config: { file: new File([o.text], o.name) }, name: o.name },
                 { onto: "graph", guess: "values" },
             );
-            const join = { keys: [{ file: o.key, graph: "id" }], columns: o.columns };
+            // node-values, as the join screen passes it: a table whose other columns also name nodes
+            // (a manager column) is otherwise guessed as a table of edges
+            const join = { shape: "node-values", keys: [{ file: o.key, graph: "id" }], columns: o.columns };
             const report = structuredClone(draft.joinReport(join));
             await draft.load({ join });
             return report;
@@ -536,8 +538,12 @@ export function scoreOf(columns, weights) {
 /**
  * The entries graphty-element's legend (session.styles.legend()) gives a reader to find in the
  * legend card: each listed block's values by the name it carries (a renamed group's name, "Group N"
- * for a ranked group, a category's own text). Ramps (sequential and diverging blocks) and Other rows
- * are left out: the card draws those as a bar and a count.
+ * for a ranked group, a category's own text) -- only the categorical blocks, the ones whose rows are
+ * the data's own values. Ramps (sequential and diverging blocks) and Other rows are left out: the
+ * card draws those as a bar and a count. A fixed value (literal or highlight) is left out too: the
+ * card names its row by its layer or run, never by its color code. As the card does
+ * (graphty/src/workspace/canvas/legendWords.ts keyBlocks), so are a block or a row a layer above
+ * paints over, one that paints nothing, and a text channel's block (a label is its own key).
  * @param x the readers (g) or the prepared state's helpers (p)
  * @returns the entries, in the element's order
  */
@@ -545,10 +551,17 @@ export function legendEntries(x) {
     return x.session((s) =>
         s.styles
             .legend()
-            .filter((b) => b.kind !== "sequential" && b.kind !== "diverging")
+            .filter(
+                (b) =>
+                    b.kind === "categorical" &&
+                    b.painted !== 0 &&
+                    b.scope?.count !== 0 &&
+                    !/^(node|edge)\.(label|xlabel|tooltip|arrow(Head|Tail)Text)/.test(b.channel) &&
+                    !b.facts.some((f) => f.code === "legend.painted-over"),
+            )
             .flatMap((b) =>
                 b.swatches
-                    .filter((w) => w.role !== "other")
+                    .filter((w) => w.role !== "other" && w.hidden !== true && w.paintedOverBy === undefined)
                     .map((w) => w.name ?? (w.rank === undefined ? w.value : `Group ${w.rank}`))
                     .filter((name) => typeof name === "string" && name.length > 0),
             ),

@@ -117,10 +117,12 @@ export default {
 
     checks: {
         "the hub expand added at most 50 of its 520 neighbors": async (g) => {
+            // every loaded edge: the Accounts, no hubs card hides the hub and its edges
             const drawn = await g.session(
                 (s) =>
-                    s.data.edges().filter((e) => String(e.source) === "ACC-HUB" || String(e.target) === "ACC-HUB")
-                        .length,
+                    s.data
+                        .edges({ scope: "graph" })
+                        .filter((e) => String(e.source) === "ACC-HUB" || String(e.target) === "ACC-HUB").length,
             );
             const before = BANK.relationships.filter(
                 (r) =>
@@ -131,7 +133,8 @@ export default {
         },
         "Every route lists every simple route of 4 or fewer between ACC-0001 and ACC-0002": async (g) => {
             const r = await g.session((s) => {
-                const result = s.results.get("all-paths");
+                const run = s.runs.list().find((x) => x.algorithm === "all-paths");
+                const result = s.results.get(run.id);
                 // the graph the run read: the shown nodes and edges, less the transfers table's
                 // edges, which were joined after the run
                 const transfers = s.data.sources().find((x) => x.name === "neo4j-transfers.csv")?.key;
@@ -158,7 +161,7 @@ export default {
                 };
                 walk(["ACC-0001"]);
                 return {
-                    status: s.runs.get("all-paths")?.status,
+                    status: run.status,
                     complete: result?.graph.complete,
                     listed: (result?.graph.paths ?? []).map((row) => (row.nodes ?? row).map(String).join(" ")),
                     routes,
@@ -172,8 +175,9 @@ export default {
         "each transfers pair's summed amount equals its rows' sum": async (g) => {
             const flows = await g.session((s) => {
                 const key = s.data.sources().find((x) => x.name === "neo4j-transfers.csv").key;
+                // every joined edge, shown or not: the card hides the edges of a hidden account
                 return s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => s.data.sourcesOf(e.id, { kind: "edge" }).includes(key))
                     .map((e) => [`${e.source}>${e.target}`, Number(e.amount)]);
             });
@@ -202,7 +206,8 @@ export default {
             // (graphty/src/workspace/server/commands.ts, node.expand): 520 less the ones drawn.
             const r = await g.session((s) => {
                 const drawn = new Set();
-                for (const e of s.data.edges()) {
+                // every loaded edge: the card hides the hub and its edges
+                for (const e of s.data.edges({ scope: "graph" })) {
                     if (String(e.source) === "ACC-HUB") drawn.add(String(e.target));
                     if (String(e.target) === "ACC-HUB") drawn.add(String(e.source));
                 }

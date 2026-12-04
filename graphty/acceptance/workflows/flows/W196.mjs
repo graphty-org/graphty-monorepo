@@ -10,7 +10,10 @@
  *  - Pasting is a way in, not state: the arrows are opened with "Open a file" and the node table is
  *    joined onto them by id, adding Networking (which has no arrow) as a node.
  *  - "No directed path to Wellbeing" is graphty-element's "Upstream of" rule (hops, direction in, from
- *    Wellbeing) negated; "nodes on the Shortest path route" is a text rule on the run's onPath value.
+ *    Wellbeing) taken out of every node, as a union step; "nodes on the Shortest path route" is a text
+ *    rule on the run's onPath value.
+ *  - The Shortest path run's highlight layers are turned off after it ran: they paint over the kind
+ *    colors on every node the One pathway card keeps.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W196.
  */
 import assert from "node:assert/strict";
@@ -56,7 +59,16 @@ export default {
             const file = new File([nodes], "toc-nodes.csv", { type: "text/csv" });
             await (
                 await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
-            ).load({ join: { keys: [{ file: "id", graph: "id" }], unmatchedRows: "add" } });
+            ).load({
+                join: {
+                    // node-values, as the join screen passes it (graphty-element's own guess may read
+                    // the table another way, W187 saw it read as edges)
+                    shape: "node-values",
+                    keys: [{ file: "id", graph: "id" }],
+                    columns: ["kind", "level"],
+                    unmatchedRows: "add",
+                },
+            });
             await s.layout.set("hierarchical", { options: { start: "Training" } });
             await s.layout.settle();
             const edge = s.data.edges().find((e) => e.source === "Skills" && e.target === "Job offers");
@@ -72,7 +84,24 @@ export default {
                 target: "node",
                 selector: {
                     match: "rule",
-                    where: { kind: "not", of: { kind: "hops", direction: "in", of: { nodes: ["Wellbeing"] } } },
+                    // a hops leaf is valid only as a step of a union: every node, except those upstream
+                    // of Wellbeing (Wellbeing itself is hop 0 of it)
+                    where: {
+                        kind: "union",
+                        side: "nodes",
+                        within: "graph",
+                        branches: [
+                            {
+                                start: "all",
+                                steps: [
+                                    {
+                                        op: "except",
+                                        rule: { kind: "hops", direction: "in", of: { nodes: ["Wellbeing"] } },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
                 },
                 set: { "node.color": "#FF0000" },
             });
@@ -81,6 +110,12 @@ export default {
                 { source: "Training", target: "Wellbeing", direction: "out" },
                 { style: { name: "Shortest path" } },
             );
+            // the kind colors the deliverable asks for: the route's highlight layers, above the
+            // Everything layer, paint over every node the One pathway card keeps, so they are turned
+            // off (W187 does the same); the run's result, which the card reads, stays
+            for (const layer of s.styles.list())
+                if (layer.source?.by === "run" && layer.enabled !== false)
+                    await s.styles.update(layer.id, { enabled: false });
             await s.visibility.addCondition({
                 name: "One pathway",
                 effect: "keep",
@@ -127,7 +162,8 @@ export default {
         "three kinds, three colors": async (g) => {
             const byKind = await g.session((s) => {
                 const out = {};
-                for (const n of s.data.nodes()) {
+                // Networking is painted red by the No path to goal layer, checked on its own above
+                for (const n of s.data.nodes().filter((x) => x.id !== "Networking")) {
                     out[n.kind] ??= new Set();
                     out[n.kind].add(JSON.stringify(s.styles.explain({ node: n.id }).merged["node.color"]));
                 }

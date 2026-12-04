@@ -10,9 +10,12 @@ import assert from "node:assert/strict";
 
 import { assertAtCoordinates } from "./W152.mjs";
 
+// Degree runs first: each run's own color layer goes on top of the stack
+// (graphty-element/src/session/styles/autoApply.ts, beneathAuthored), so Louvain's Group layers,
+// run last, are what the nodes show; run after Louvain, Degree's color ramp would paint over them.
 const RUNS = [
-    ["louvain", "Louvain", { resolution: 1 }],
     ["degree", "Degree", {}],
+    ["louvain", "Louvain", { resolution: 1 }],
 ];
 
 export default {

@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 
 import { toggleLegend } from "../steps.mjs";
-import { fileText, legendMatches } from "../prepare-data.mjs";
+import { fileText } from "../prepare-data.mjs";
 
 const LEADERS = ["p01", "p04", "p06", "p09"];
 const OTHERS = ["p02", "p03", "p05", "p07", "p08", "p10", "p11", "p13"];
@@ -64,7 +64,11 @@ export default {
             const file = new File([staff], "staff.csv", { type: "text/csv" });
             await (
                 await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
-            ).load({ join: { keys: [{ file: "id", graph: "id" }], unmatchedRows: "add" } });
+            ).load({
+                // node-values, as the join screen passes it: with id and manager both naming people,
+                // graphty-element's own guess for the staff list is a table of edges
+                join: { shape: "node-values", keys: [{ file: "id", graph: "id" }], unmatchedRows: "add" },
+            });
             await s.layout.set("hierarchical", { options: { start: "p12" } });
             await s.layout.settle();
             const degree = await s.runs.start("degree", { direction: "out" }, { style: style("Degree") });
@@ -74,6 +78,11 @@ export default {
             if (!proposal.ok) throw new Error(`no color by span: ${JSON.stringify(proposal)}`);
             const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.color"));
             await s.styles.update(own.id, { set, encode: { ...own.encode, "node.color": proposal.binding } });
+            // color by span shows only with the runs' own color layers, above the Everything layer,
+            // turned off (W316 does the same)
+            for (const layer of s.styles.list())
+                if (layer.source?.by === "run" && layer.enabled !== false)
+                    await s.styles.update(layer.id, { enabled: false });
             await s.visibility.addCondition({
                 name: "Off span target",
                 effect: "keep",
@@ -90,12 +99,30 @@ export default {
 
     checks: {
         "the Legend region is shown with node color by span": async (g) => {
-            await legendMatches(g);
+            // color by span is a ramp, which the card draws as a bar under its "Color: <row>" title
+            const region = g.page.getByRole("region", { name: "Legend" });
+            assert.ok(await region.isVisible(), "the Legend region is visible");
+            assert.ok(
+                await region
+                    .getByRole("group", { name: /^Color: / })
+                    .first()
+                    .isVisible(),
+                await region.innerText(),
+            );
             const blocks = await g.session((s) =>
-                s.styles.legend().map((b) => ({ channel: b.channel, path: JSON.stringify(b.field?.path ?? null) })),
+                s.styles.legend().map((b) => ({
+                    channel: b.channel,
+                    path: JSON.stringify(b.field?.path ?? null),
+                    facts: b.facts.map((f) => f.code),
+                })),
             );
             assert.ok(
-                blocks.some((b) => b.channel === "node.color" && b.path.includes("degree")),
+                blocks.some(
+                    (b) =>
+                        b.channel === "node.color" &&
+                        b.path.includes("degree") &&
+                        !b.facts.includes("legend.painted-over"),
+                ),
                 JSON.stringify(blocks),
             );
         },

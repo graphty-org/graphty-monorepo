@@ -4,7 +4,8 @@
  * place of the old one, keeping the styles and the note. The two tables, the ignored blank row, the
  * force drawing, color by property, Degree with size by it and the note are prepared through
  * graphty-element; the walk replaces the ties with the re-run result through the Data place's
- * "Replace with file..." and reads the receipt.
+ * "Replace with file..." and reads the receipt. Known bug: graphty-element's replaceSource reads the
+ * newer copy with fresh guesses, not the subject and object roles the ties were loaded with.
  *
  * Differences from the plan, found in the source: subject and object are not names graphty-element
  * reads as edge ends, so the ties are loaded again with their roles (session.data.prepare and
@@ -90,12 +91,19 @@ export default {
                     .getByRole("toolbar", { name: "Places" })
                     .getByRole("button", { name: "Data", exact: true })
                     .click();
+                await u.page.getByRole("tab", { name: "Sources", exact: true }).click();
                 await u.click("wikidata-ties.csv menu");
-                await u.upload(u.page.getByRole("menuitem", { name: /^Replace with file/ }), "wikidata-ties-v2.csv");
-                await u.page.getByRole("heading", { name: "Replace: wikidata-ties-v2.csv" }).waitFor();
+                // the Sources row's Replace with file... replaces at once, with no Data page, and
+                // reports in the status line (graphty/src/workspace/replace/commands.ts)
+                await u.upload(
+                    u.page.getByRole("menuitem", { name: "Replace with file...", exact: true }),
+                    "wikidata-ties-v2.csv",
+                );
                 // the receipt: one tie more, no person more or less
-                await u.page.getByText("Was 7 nodes, 6 edges; now 7, 7").waitFor();
-                await u.click(u.page.getByRole("button", { name: "Replace", exact: true }));
+                await u.page
+                    .getByRole("status")
+                    .filter({ hasText: /^Replaced wikidata-ties\.csv with wikidata-ties-v2\.csv: edges \+1(,|$)/ })
+                    .waitFor();
             },
         );
     },
@@ -150,5 +158,10 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [
+        {
+            step: "11. Re-import the updated query result over the open source and keep styles and notes on existing Q-ids",
+            bug: 11421,
+        },
+    ],
 };

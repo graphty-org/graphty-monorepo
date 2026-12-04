@@ -77,11 +77,13 @@ export default {
 
     async walk(u) {
         await u.step("1. Read an edge's citation in the inspector", async () => {
+            // Find lists an edge by its ends' names, joined as the inspector writes them (" -> " on
+            // this directed graph), never by its ends' ids (FindBox.tsx, session.find)
             await slashToFind(u);
-            await u.type("p02");
+            await u.type("Alma Reyes -> Ben Okafor");
             await u.page
                 .getByRole("listbox", { name: "Find results" })
-                .getByRole("option", { name: /^(Alma Reyes|p01) -- (Ben Okafor|p02)$/ })
+                .getByRole("option", { name: "Alma Reyes -> Ben Okafor", exact: true })
                 .click();
             await inspector(u).getByRole("tab", { name: "Values", exact: true }).click();
         });

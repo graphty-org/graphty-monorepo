@@ -6,6 +6,10 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-06.json, W159.
  * A diverging palette is chosen only when the binding has a midpoint (common.json,
  * bind-an-edge-style-to-a-column); the midpoint here is the mean Degree.
+ * Correction to the plan, from the source: the plan binds the color on the Everything layer, but
+ * the Degree run's own layer is placed above it and colors every node
+ * (graphty-element/src/session/styles/autoApply.ts, beneathAuthored), so the binding goes on the
+ * Degree layer.
  */
 import assert from "node:assert/strict";
 
@@ -46,7 +50,11 @@ export default {
             const result = s.results.get(run.runId);
             const values = s.data.nodes().map((n) => result.node(n.id).value);
             const midpoint = values.reduce((a, b) => a + b, 0) / values.length;
-            const own = s.styles.list().find((l) => l.name === "Everything" && l.target === "node");
+            // The run's own "Degree" layer sits above Everything and colors every node, so a binding
+            // on Everything would be painted over; the diverging binding goes on the Degree row,
+            // as the Style panel edits that row.
+            const own = s.styles.list().find((l) => l.name === "Degree" && l.target === "node");
+            if (own === undefined) throw new Error("the Degree run made no node layer");
             const proposal = s.styles.proposeEncoding({ run: run.runId, field: "value", channel: "node.color" });
             if (!proposal.ok) throw new Error(`no color binding by Degree: ${JSON.stringify(proposal)}`);
             const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.color"));
@@ -85,7 +93,8 @@ export default {
             const blocks = await g.session((s) =>
                 s.styles
                     .legend()
-                    .filter((b) => b.channel === "node.color")
+                    // the color bars: blocks bound to a value (a literal color is no bar)
+                    .filter((b) => b.channel === "node.color" && b.field !== undefined)
                     .map((b) => ({ kind: b.kind, path: JSON.stringify(b.field?.path ?? null) })),
             );
             assert.equal(blocks.length, 1, JSON.stringify(blocks));

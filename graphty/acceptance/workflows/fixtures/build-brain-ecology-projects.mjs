@@ -111,7 +111,9 @@ if (
         await buildFixture({
             output: spec.output,
             async build(p) {
-                await p.openFile(spec.edges);
+                // the base open is the node table, which always opens drawn: a table of edges alone
+                // may open on the Data page with its ends to pick (build-table-projects.mjs)
+                await p.openFile(spec.nodes);
                 await loadTables(p, spec);
                 await spec.after?.(p);
             },

@@ -62,7 +62,7 @@ export default {
     },
 
     checks: {
-        "the Legend region is shown, listing the capitals": async (g) => {
+        "the Legend region is shown, listing the capital of the effects shown": async (g) => {
             await legendMatches(g);
             const region = g.page.getByRole("region", { name: "Legend" });
             assert.ok(await region.isVisible(), "the Legend region is visible");
@@ -73,9 +73,11 @@ export default {
                 blocks.some((b) => b.channel === "node.color" && b.path.includes("capital")),
                 JSON.stringify(blocks),
             );
+            // the Financial capital card hides every other effect, and the key lists only what is drawn
             const text = await region.innerText();
-            for (const value of ["social", "human", "cultural", "financial", "political"])
-                assert.ok(text.includes(value), `the legend lists ${value}`);
+            assert.ok(text.includes("financial"), "the legend lists financial");
+            for (const value of ["social", "human", "cultural", "political"])
+                assert.ok(!text.includes(value), `the legend leaves out ${value}, whose effects are hidden`);
         },
         "10 nodes and 9 edges": async (g) =>
             assert.deepEqual(await g.session((s) => [s.data.nodes().length, s.data.edges().length]), [10, 9]),

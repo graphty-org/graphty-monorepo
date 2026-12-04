@@ -8,7 +8,9 @@
  *
  * Differences from the plan, found in the source: the attribute table is joined onto the contact
  * list's nodes by id, and its repeated Hob row is settled by the join's own "first" rule (the plan's
- * keep-first fix of the repeated-id issue), since the join reduces repeated keys itself.
+ * keep-first fix of the repeated-id issue), since the join reduces repeated keys itself; the
+ * Connected components run's group layers are turned off after it ran, since they paint over the
+ * function colors the deliverable asks for.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W194.
  */
 import assert from "node:assert/strict";
@@ -75,6 +77,12 @@ export default {
                 },
             );
             await s.visibility.updateCondition(id, { on: false });
+            // the map is colored by function: the run's own group layers, above the Everything layer,
+            // paint over the function colors on all eight contacts, so they are turned off (W187 does
+            // the same); the run's result stays
+            for (const layer of s.styles.list())
+                if (layer.source?.by === "run" && layer.enabled !== false)
+                    await s.styles.update(layer.id, { enabled: false });
         }, fileText("ego-attributes.csv"));
     },
 

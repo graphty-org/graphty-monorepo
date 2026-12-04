@@ -6,7 +6,9 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-06.json, W162.
  * Corrections to the plan, from the source: the time window never hides anything
  * (graphty-element/src/session/visibility/VisibilityApi.ts), so the window's edges are the shown
- * edges not outside it; "Open a file" reads a CSV edge list as directed until the reader says
+ * edges not outside it, and a run never reads the window (owner rule 2026-11-12, same file): the
+ * app's Run has no scope of its own, so a reader runs Louvain on window 1 by keeping window 1's
+ * edges with a filter card first; "Open a file" reads a CSV edge list as directed until the reader says
  * otherwise, so the prepare sets it undirected.
  */
 import assert from "node:assert/strict";
@@ -23,6 +25,18 @@ export default {
             // declare-a-field-role (time) and move-the-timeline-window: window 1
             await s.time.setField({ edges: { start: "data.window_start" } }, { asDates: true });
             await s.time.window({ from: "2026-01-01", to: "2026-01-01T23:59:59" });
+            // add-a-filter-card: keep window 1's edges, so the run reads them alone
+            await s.visibility.addCondition({
+                effect: "keep",
+                name: "Window 1",
+                rule: {
+                    kind: "range",
+                    attribute: "data.window_start",
+                    as: "time",
+                    min: Date.parse("2026-01-01T00:00:00Z"),
+                    max: Date.parse("2026-01-01T23:59:59Z"),
+                },
+            });
             // run-an-algorithm: Louvain, after the window, with the style the app's Run passes
             const run = await s.runs.start(
                 "louvain",
@@ -85,7 +99,11 @@ export default {
                 };
             });
             assert.equal(facts.missing, 0);
+            // the window in force is window 1 (the filter card alone now makes the 30 visible edges)
             assert.ok(facts.window !== null, JSON.stringify(facts));
+            assert.equal(facts.window.attribute, "data.window_start", JSON.stringify(facts));
+            assert.equal(facts.window.from, Date.parse("2026-01-01T00:00:00Z"), JSON.stringify(facts));
+            assert.equal(facts.window.to, Date.parse("2026-01-01T23:59:59Z"), JSON.stringify(facts));
             assert.equal(facts.edges, 30, JSON.stringify(facts));
         },
         "regions of one group share a color, and groups differ": async (g) => {

@@ -36,7 +36,11 @@ export default {
             const file = new File([staff], "staff.csv", { type: "text/csv" });
             await (
                 await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
-            ).load({ join: { keys: [{ file: "id", graph: "id" }], columns: ["name", "team", "risk"] } });
+            ).load({
+                // node-values, as the join screen passes it: with id and manager both naming people,
+                // graphty-element's own guess for the staff list is a table of edges
+                join: { shape: "node-values", keys: [{ file: "id", graph: "id" }], columns: ["name", "team", "risk"] },
+            });
             await s.runs.start("degree", { direction: "in" }, { style: style("Degree") });
             const betweenness = await s.runs.start("betweenness", {}, { style: style("Betweenness") });
             // select-nodes-on-the-canvas, then simulate-removing-nodes on the selection

@@ -74,7 +74,8 @@ export default {
         "the shown entities are the three cited ones and their neighbors": async (g) => {
             const { shown, near } = await g.session((s, cited) => {
                 const near = new Set(cited);
-                for (const e of s.data.edges()) {
+                // every loaded edge: a neighbor the card wrongly hid would hide its edge too
+                for (const e of s.data.edges({ scope: "graph" })) {
                     if (cited.includes(String(e.source))) near.add(String(e.target));
                     if (cited.includes(String(e.target))) near.add(String(e.source));
                 }
@@ -84,10 +85,11 @@ export default {
         },
         "the shortest path runs E-0101, E-0207, E-0208, E-0103": async (g) => {
             const path = await g.session((s) => {
-                const result = s.results.get("shortest-path");
+                const run = s.runs.list().find((r) => r.algorithm === "shortest-path");
+                const result = s.results.get(run.id);
                 const on = s.data.nodes().filter((n) => result.node(n.id)?.onPath === true);
                 return {
-                    status: s.runs.get("shortest-path")?.status,
+                    status: run.status,
                     order: on
                         .map((n) => [String(n.id), result.node(n.id).order])
                         .sort((a, b) => a[1] - b[1])
@@ -104,7 +106,7 @@ export default {
         },
         "the Louvain run finished, its record naming the algorithm and seed": async (g) => {
             const r = await g.session((s) => {
-                const record = s.runs.get("louvain")?.record;
+                const record = s.runs.list().find((r) => r.algorithm === "louvain")?.record;
                 return { status: record?.status, algorithm: record?.algorithm, seed: record?.seed };
             });
             assert.equal(r.status, "succeeded");

@@ -7,8 +7,9 @@
  * Corrections to the plan, from the source:
  * - brain-regions.csv added as a separate source (s.data.import with mode "merge" alone) keeps its
  *   rows apart from the edge list's nodes, so no node carries a label or coordinates. The app's
- *   join screen joins a node table onto the nodes by id; that join (mode "merge" with join keys)
- *   is the prepared step here.
+ *   join screen joins a node table onto the nodes by id (a draft prepared onto the graph, loaded
+ *   with a join); that join is the prepared step here. data.import ignores a join choice (issue
+ *   #11096), so the join goes through the draft.
  * - "Open a file" reads a CSV edge list as directed until the reader says otherwise; the prepare
  *   sets it undirected.
  * - The threshold card keeps only the ends of the edges it keeps (nodes: "ends"): a component
@@ -47,10 +48,8 @@ export default {
             await s.config.set({ data: { directed: false } });
             // the region table joined onto the nodes by id, as the app's join screen does
             const file = new File([regions], "brain-regions.csv", { type: "text/csv" });
-            await s.data.import(
-                { config: { file }, name: file.name },
-                { mode: "merge", join: { keys: [{ file: "id", graph: "id" }] } },
-            );
+            const joined = await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" });
+            await joined.load({ join: { keys: [{ file: "id", graph: "id" }] } });
             // declare-a-field-role: X, Y, Z, then Keep positions; switch-2d-and-3d
             for (const axis of ["x", "y", "z"]) await s.data.setRole({ kind: "node", name: axis }, axis);
             await s.layout.setDimension("3d");
@@ -139,7 +138,7 @@ export default {
                 s.styles.legend().map((b) => `${b.channel} ${JSON.stringify(b.field?.path ?? null)}`),
             );
             assert.ok(
-                blocks.some((b) => b.startsWith("edge.color") && b.includes("t")),
+                blocks.some((b) => /^edge\.color "(data\.)?t"$/.test(b)),
                 blocks.join("; "),
             );
         },

@@ -7,8 +7,9 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-06.json, W161.
  * Corrections to the plan, from the source:
  * - eeg-sensors.csv added as a separate source (mode "merge" alone) keeps its rows apart from the
- *   sensors the edge list made; the app's join screen joins it onto the nodes by id, which is the
- *   prepared step here.
+ *   sensors the edge list made; the app's join screen joins it onto the nodes by id (a draft
+ *   prepared onto the graph, loaded with a join), which is the prepared step here. data.import
+ *   ignores a join choice (issue #11096), so the join goes through the draft.
  */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -39,10 +40,8 @@ export default {
             await s.config.set({ data: { directed: true } });
             // the sensor table joined onto the nodes by id, as the app's join screen does
             const file = new File([sensors], "eeg-sensors.csv", { type: "text/csv" });
-            await s.data.import(
-                { config: { file }, name: file.name },
-                { mode: "merge", join: { keys: [{ file: "id", graph: "id" }] } },
-            );
+            const joined = await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" });
+            await joined.load({ join: { keys: [{ file: "id", graph: "id" }] } });
             // add-a-filter-card: the strongest quarter
             await s.visibility.addCondition({
                 effect: "keep",

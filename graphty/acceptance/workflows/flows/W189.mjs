@@ -62,7 +62,13 @@ const plain = {
                 const file = new File([groups], "team-groups.csv", { type: "text/csv" });
                 await (
                     await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
-                ).load({ join: { keys: [{ file: "name", graph: "id" }], columns: ["group_before", "group_after"] } });
+                ).load({
+                    join: {
+                        shape: "node-values",
+                        keys: [{ file: "name", graph: "id" }],
+                        columns: ["group_before", "group_after"],
+                    },
+                });
                 await s.runs.start(
                     "louvain",
                     {},
@@ -82,6 +88,11 @@ const plain = {
                 );
                 await bind("node", "node.color", { column: { kind: "node", name: "group_before" } });
                 await bind("edge", "edge.width", { column: { kind: "edge", name: "weight" } });
+                // color by the old group shows only with Louvain's own color layers, above the
+                // Everything layer, turned off (W316 does the same); its groups stay a result to profile
+                for (const layer of s.styles.list())
+                    if (layer.source?.by === "run" && layer.enabled !== false)
+                        await s.styles.update(layer.id, { enabled: false });
                 if (!staged) return;
                 const v2 = new File([after], "team-v2.csv", { type: "text/csv" });
                 // staged in the open map's id space, so the same names are the same nodes (graphty-element keeps

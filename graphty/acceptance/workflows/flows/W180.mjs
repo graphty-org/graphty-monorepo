@@ -58,7 +58,7 @@ export default {
             await u.type("George Fox");
             await u.page
                 .getByRole("listbox", { name: "Find results" })
-                .getByRole("option", { name: "William Penn -- George Fox", exact: true })
+                .getByRole("option", { name: "William Penn -> George Fox", exact: true })
                 .click();
             await inspector(u).getByRole("tab", { name: "Values", exact: true }).click();
         });

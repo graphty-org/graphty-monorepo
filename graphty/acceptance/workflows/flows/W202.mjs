@@ -20,9 +20,10 @@ export default {
 
     async prepare(p) {
         await p.openProject("lesmis-poster.graphty.json");
-        // the project is what the plan says, before anything is added to it
+        // the project is what the plan says, before anything is added to it; its Poster row is an edge
+        // layer (every edge) and a node layer (the three names with "Mlle"), counted by the node one
         const facts = await p.session((s) => {
-            const poster = s.styles.list().find((l) => l.name === "Poster");
+            const poster = s.styles.list().find((l) => l.name === "Poster" && l.target === "node");
             return {
                 nodes: s.data.nodes().length,
                 edges: s.data.edges().length,
@@ -109,7 +110,7 @@ export default {
         "the Poster layer still colors its 3 characters": async (g) =>
             assert.equal(
                 await g.session((s) => {
-                    const poster = s.styles.list().find((l) => l.name === "Poster");
+                    const poster = s.styles.list().find((l) => l.name === "Poster" && l.target === "node");
                     return s.styles.counts(poster.id, { scope: "graph" }).matched;
                 }),
                 3,

@@ -6,7 +6,8 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-06.json, W172.
  * Corrections to the plan, from the source: dolphins.csv added as a separate source (mode "merge"
  * alone) keeps its rows apart from the association list's dolphins, so none would carry its sex;
- * the app's join screen joins it onto the nodes by id, which is the prepared step here. The time
+ * the app's join screen joins it onto the nodes by id (a draft prepared onto the graph, loaded
+ * with the join), which is the prepared step here. The time
  * window never hides anything (graphty-element/src/session/visibility/VisibilityApi.ts), so the
  * window's associations are the shown edges not outside it.
  */
@@ -44,12 +45,13 @@ export default {
         await p.session(
             async (s, { dolphins, runs }) => {
                 await s.config.set({ data: { directed: false } });
-                // the dolphin table joined onto the nodes by id, as the app's join screen does
+                // the dolphin table joined onto the nodes by id, as the app's join screen does: a
+                // draft held onto the graph, loaded with the join (session.data.import ignores a
+                // join choice, issue #11096)
                 const file = new File([dolphins], "dolphins.csv", { type: "text/csv" });
-                await s.data.import(
-                    { config: { file }, name: file.name },
-                    { mode: "merge", join: { keys: [{ file: "id", graph: "id" }] } },
-                );
+                await (
+                    await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
+                ).load({ join: { keys: [{ file: "id", graph: "id" }], shape: "node-values", columns: ["sex"] } });
                 // declare-a-field-role (time) and move-the-timeline-window: January to June
                 await s.time.setField({ edges: { start: "data.date" } }, { asDates: true });
                 await s.time.window({ from: "2026-01-01", to: "2026-06-30T23:59:59" });

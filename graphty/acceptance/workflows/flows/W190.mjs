@@ -50,6 +50,9 @@ export default {
                 await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
             ).load({
                 join: {
+                    // node-values, as the join screen passes it: with id and manager both naming
+                    // people, graphty-element's own guess for the staff list is a table of edges
+                    shape: "node-values",
                     keys: [{ file: "id", graph: "id" }],
                     columns: ["name", "team", "manager", "level"],
                 },
@@ -62,7 +65,7 @@ export default {
             });
             const degree = await s.runs.start("degree", { direction: "in" }, { style: style("Degree") });
             // find-a-node: the rule "Degree (in) >= 2", selected
-            await s.selection.apply({ where: `${s.results.term(degree.runId)} >= 2` }, "replace", {
+            await s.selection.apply({ where: `${s.results.term(degree.runId)} >= \`2\`` }, "replace", {
                 cause: "user",
             });
             // filter-to-a-neighborhood: two steps around p09

@@ -6,7 +6,8 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-06.json, W170.
  * Corrections to the plan, from the source: taxa.csv added as a separate source (mode "merge"
  * alone) keeps its rows apart from the edge list's taxa, so no taxon would carry its phylum; the
- * app's join screen joins it onto the nodes by id, which is the prepared step here. "abs(r) >= 0.3"
+ * app's join screen joins it onto the nodes by id (a draft prepared onto the graph, loaded with
+ * the join), which is the prepared step here. "abs(r) >= 0.3"
  * is written as r >= 0.3 or r <= -0.3 (graphty-element's range rule has no absolute value), and
  * "p < 0.05" as p at most 0.0499 (a range is inclusive).
  */
@@ -43,12 +44,13 @@ export default {
         await p.session(
             async (s, { taxa, runs }) => {
                 await s.config.set({ data: { directed: false } });
-                // the taxa table joined onto the nodes by id, as the app's join screen does
+                // the taxa table joined onto the nodes by id, as the app's join screen does: a
+                // draft held onto the graph, loaded with the join (session.data.import ignores a
+                // join choice, issue #11096)
                 const file = new File([taxa], "taxa.csv", { type: "text/csv" });
-                await s.data.import(
-                    { config: { file }, name: file.name },
-                    { mode: "merge", join: { keys: [{ file: "id", graph: "id" }] } },
-                );
+                await (
+                    await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
+                ).load({ join: { keys: [{ file: "id", graph: "id" }], shape: "node-values", columns: ["phylum"] } });
                 // add-a-filter-card: |r| >= 0.3 and p < 0.05
                 await s.visibility.addCondition({
                     effect: "keep",

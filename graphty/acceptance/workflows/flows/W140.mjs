@@ -11,7 +11,12 @@
  *    category") runs only under the source-steps experiment (`--features source-steps`), and under
  *    that experiment graphty-element refuses the fixes for unknown ends and repeated edges the plan
  *    prepares before it (each writes records); no one run can prepare both, so the split is listed
- *    as pending and not prepared.
+ *    as pending and not prepared;
+ *  - the plan's legend check names a link prediction "In a pair" entry, but graphty-element paints
+ *    no layer for a link prediction run by design (a predicted link is an edge that does not exist
+ *    yet: graphty-element/src/algorithms/LinkPredictionAlgorithm.ts), so the legend has no entry
+ *    for it; the check reads the categories and the Predicted dashed-line entry instead, and the
+ *    20 pairs are read from the run's result.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-05.json, W140.
  */
 import assert from "node:assert/strict";
@@ -61,17 +66,18 @@ export default {
     },
 
     checks: {
-        "the legend lists the categories and the link prediction's In a pair entry": async (g) => {
+        "the legend lists the categories and the Predicted dashed-line entry": async (g) => {
             const region = g.page.getByRole("region", { name: "Legend" });
             assert.ok(await region.isVisible(), "the Legend region is visible");
             const text = await region.innerText();
             for (const c of ["biolink:ChemicalEntity", "biolink:Disease"])
                 assert.ok(text.includes(c), `${c} in the legend: ${text}`);
-            assert.match(text, /In a pair/);
+            // the predicted edges' dashed line is keyed too
+            assert.match(text, /Edge line: Predicted/);
         },
         "the shortest path is CHEBI:1, GENE:1, DOID:1": async (g) => {
             const on = await g.session((s) => {
-                const result = s.results.get("shortest-path");
+                const result = s.results.get(s.runs.list().find((r) => r.algorithm === "shortest-path").id);
                 return s.data
                     .nodes()
                     .filter((n) => result.node(n.id)?.onPath === true)
@@ -82,9 +88,10 @@ export default {
         },
         "Every route finds the two routes of 3 or fewer between CHEBI:1 and DOID:1": async (g) => {
             const r = await g.session((s) => {
-                const result = s.results.get("all-paths");
+                const run = s.runs.list().find((r) => r.algorithm === "all-paths");
+                const result = s.results.get(run.id);
                 return {
-                    status: s.runs.get("all-paths")?.status,
+                    status: run.status,
                     paths: result?.graph.paths?.length,
                     complete: result?.graph.complete,
                 };
@@ -92,10 +99,10 @@ export default {
             assert.deepEqual(r, { status: "succeeded", paths: 2, complete: true });
         },
         "Link prediction scored 20 pairs": async (g) => {
-            const r = await g.session((s) => ({
-                status: s.runs.get("link-prediction")?.status,
-                pairs: s.results.get("link-prediction")?.graph.pairs?.length,
-            }));
+            const r = await g.session((s) => {
+                const run = s.runs.list().find((x) => x.algorithm === "link-prediction");
+                return { status: run.status, pairs: s.results.get(run.id)?.graph.pairs?.length };
+            });
             assert.deepEqual(r, { status: "succeeded", pairs: 20 });
         },
         "exactly the imported predicted edges are dashed": async (g) => {

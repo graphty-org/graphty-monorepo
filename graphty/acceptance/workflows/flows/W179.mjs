@@ -66,7 +66,7 @@ export default {
             await u.type("p02");
             await u.page
                 .getByRole("listbox", { name: "Find results" })
-                .getByRole("option", { name: "p01 -- p02", exact: true })
+                .getByRole("option", { name: "p01 -> p02", exact: true })
                 .click();
             await inspector(u).getByRole("tab", { name: "Values", exact: true }).click();
         });

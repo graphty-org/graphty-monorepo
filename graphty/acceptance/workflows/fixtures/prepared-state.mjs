@@ -228,17 +228,23 @@ export async function listenForHovers(p) {
 
 /**
  * Where a node is drawn on the page, in CSS pixels from the page's corner: where a walk moves the
- * real pointer to reach it (a walk cannot read the element, so the prepare reads this last).
+ * real pointer to reach it (a walk cannot read the element, so the prepare reads this last). It
+ * waits for a stable frame first and refuses a node that is not drawn on screen.
  * @param p the prepared state's helpers
  * @param id the node
  * @returns the point: its x and y
  */
-export function screenPoint(p, id) {
-    return p.element((element, node) => {
+export async function screenPoint(p, id) {
+    // a node's place is only final once the drawing stops moving (the camera framing what a
+    // filter kept, the layout settling): read it on a stable frame, as a person points only then
+    await p.u.still();
+    const at = await p.element((element, node) => {
         const box = element.getBoundingClientRect();
-        const at = element.nodeScreenPosition(node);
-        return { x: box.left + at.x, y: box.top + at.y };
+        const spot = element.nodeScreenPosition(node);
+        return spot && { x: box.left + spot.x, y: box.top + spot.y, visible: spot.visible };
     }, id);
+    if (!at?.visible) throw new Error(`node ${id} is not drawn on screen: ${JSON.stringify(at)}`);
+    return { x: at.x, y: at.y };
 }
 
 /**

@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 
 import { legendNames } from "../prepare-analysis.mjs";
 import { toggleLegend } from "../steps.mjs";
-import { fileText, legendMatches } from "../prepare-data.mjs";
+import { fileText } from "../prepare-data.mjs";
 
 const SHOWN = ["M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M10", "M11"];
 
@@ -85,8 +85,11 @@ export default {
 
     checks: {
         "the Legend region is shown with node size by shared cM and the renamed Holm - Vik couple": async (g) => {
-            await legendMatches(g);
-            await legendNames(g, ["Holm - Vik couple"]);
+            // the Louvain groups are each a layer with one color, which the card names by the layer's
+            // name (graphty/src/workspace/canvas/legendWords.ts keyBlocks keeps fixed-color blocks)
+            await legendNames(g, ["Color: Louvain", "Holm - Vik couple", "Group 2", "Group 3"]);
+            const legend = g.page.getByRole("region", { name: "Legend" });
+            assert.equal(await legend.getByRole("group", { name: "Size: shared_cm", exact: true }).count(), 1);
             const blocks = await g.session((s) =>
                 s.styles.legend().map((b) => ({ channel: b.channel, path: JSON.stringify(b.field?.path ?? null) })),
             );

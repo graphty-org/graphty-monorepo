@@ -91,7 +91,14 @@ export default {
             assert.equal(String(hovered), ITEM);
         },
         "the result is 85 items and 120 links": async (g) =>
-            assert.deepEqual(await g.session((s) => [s.data.nodes().length, s.data.edges().length]), [85, 120]),
+            // the whole result, not only what the Big items card keeps
+            assert.deepEqual(
+                await g.session((s) => [
+                    s.data.nodes({ scope: "graph" }).length,
+                    s.data.edges({ scope: "graph" }).length,
+                ]),
+                [85, 120],
+            ),
         "node labels are the items' labels and edge labels the links' labels": async (g) => {
             const wrong = await g.session((s) => [
                 ...s.data

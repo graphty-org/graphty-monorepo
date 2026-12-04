@@ -86,9 +86,15 @@ export default {
 
     checks: {
         "the two-step neighborhood of k07 is the nine people graphty-element reaches": async (g) => {
-            const reached = await g.session(async (s) =>
-                [...(await s.selection.members({ neighborsOf: ["k07"], depth: 2 })).nodes].sort(),
-            );
+            // a neighborhood walk stays inside what is shown, and Hide living hides k07 itself: read it
+            // with that card off, as the tree looked before the living were hidden
+            const reached = await g.session(async (s) => {
+                const card = s.visibility.conditions.find((c) => c.name === "Hide living");
+                await s.visibility.updateCondition(card.id, { on: false });
+                const members = [...(await s.selection.members({ neighborsOf: ["k07"], depth: 2 })).nodes].sort();
+                await s.visibility.updateCondition(card.id, { on: true });
+                return members;
+            });
             assert.deepEqual(reached, ["k01", "k02", "k03", "k04", "k05", "k07", "k08", "k10", "k11"]);
         },
         "with Hide living on, exactly k01 to k05 are shown": async (g) =>
@@ -128,9 +134,17 @@ export default {
             assert.equal(new Set(Object.values(byRelation).map((v) => v[0])).size, 3, JSON.stringify(byRelation));
         },
         "the Tree layout from k07 puts each node on the row of its hop distance": async (g) => {
-            const positions = await g.session((s) =>
-                Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])),
-            );
+            // the layout lays out what the filters show, and Hide living hides k07, the tree's start:
+            // read the tree with that card off, as it was drawn before the living were hidden
+            const positions = await g.session(async (s) => {
+                const card = s.visibility.conditions.find((c) => c.name === "Hide living");
+                await s.visibility.updateCondition(card.id, { on: false });
+                await s.layout.settle();
+                const at = Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)]));
+                await s.visibility.updateCondition(card.id, { on: true });
+                await s.layout.settle();
+                return at;
+            });
             const rows = [["k07"], ["k03", "k04", "k10", "k11"], ["k01", "k02", "k05", "k08"]];
             assert.ok(rowAxis(positions, rows), `rows by hop distance: ${JSON.stringify(positions)}`);
         },

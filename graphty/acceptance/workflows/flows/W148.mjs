@@ -72,8 +72,17 @@ export default {
                 assert.ok(same.length > 0, `${e.source} > ${e.target} carries a served relationship's properties`);
             }
         },
-        "the clean answer raises no data issue": async (g) =>
-            assert.deepEqual(await g.session((s) => s.data.issues()), []),
+        // The bank's accounts made repeated transfers (ACC-0003 to ACC-0004 twice, ACC-0005 to
+        // ACC-0006 three times, ...): 5 transfers repeat 4 pairs. The answer's only issue is that,
+        // and its edges are kept, so the export writes every transfer.
+        "the only data issue is the 5 repeated transfers over 4 account pairs, kept": async (g) => {
+            const issues = await g.session((s) =>
+                s.data
+                    .issues()
+                    .map((i) => ({ code: i.code, count: i.count, pairs: i.params?.pairs, current: i.current })),
+            );
+            assert.deepEqual(issues, [{ code: "repeated-edge", count: 5, pairs: 4, current: "keep" }]);
+        },
         "the PageRank run records what it ran over": async (g) => {
             const r = await g.session((s) => {
                 const record = s.runs.get("pagerank")?.record;

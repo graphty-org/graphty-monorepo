@@ -6,6 +6,9 @@
  * drafted and not committed in the prepare) through the join workspace's Before / After switch.
  * Matrix import, per-wave figures and the gained and lost tie lists are missing in the app.
  *
+ * Difference from the plan, found in the source: the Degree runs' color layers are turned off after
+ * the sector color is bound, since they paint over the sector colors the deliverable asks for.
+ *
  * The comparison needs the source-steps experiment, which a run turns on with
  * `--features source-steps`; in a run without it that step is reported pending.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W201.
@@ -80,6 +83,12 @@ const plain = {
                 });
                 await bind("node", "node.color", { column: { kind: "node", name: "sector" } });
                 await bind("edge", "edge.width", { column: { kind: "edge", name: "weight" } });
+                // members are colored by sector: the Degree runs' color layers, above the Everything
+                // layer, paint over the sector colors on every member, so they are turned off (W187
+                // does the same); the runs' results stay
+                for (const layer of s.styles.list())
+                    if (layer.source?.by === "run" && layer.enabled !== false)
+                        await s.styles.update(layer.id, { enabled: false });
                 if (!staged) return;
                 // add-a-second-source, staged; merge-matching-nodes, drafted and not committed
                 const wave = new File([followUp], "friends-v2.csv", { type: "text/csv" });

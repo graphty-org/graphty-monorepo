@@ -31,7 +31,11 @@ export default {
             const file = new File([staff], "staff.csv", { type: "text/csv" });
             await (
                 await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
-            ).load({ join: { keys: [{ file: "id", graph: "id" }], columns: ["name", "team", "hired"] } });
+            ).load({
+                // node-values, as the join screen passes it: with id and manager both naming people,
+                // graphty-element's own guess for the staff list is a table of edges
+                join: { shape: "node-values", keys: [{ file: "id", graph: "id" }], columns: ["name", "team", "hired"] },
+            });
             // declare-a-field-role: the edge date as time; move-the-timeline-window: the first week
             await s.time.setField({ edges: { start: "data.date" } }, { asDates: true });
             await s.time.window({ from: "2026-09-07", to: "2026-09-14" });

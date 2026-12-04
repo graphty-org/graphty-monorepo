@@ -16,7 +16,8 @@
  *  - The comparison needs the source-steps experiment, which a run turns on with
  *    `--features source-steps`; in a run without it that step is reported pending. The drafted merge
  *    is the last prepared call: while a source draft is open graphty-element refuses other data writes.
- *  - "Downstream of Subsidy" is the app's Downstream of rule (hops following arrows out) from Subsidy;
+ *  - "Downstream of Subsidy" is the app's Downstream of rule (hops following arrows out) from Subsidy,
+ *    the one step of the card's union, as the app's filter card writes it;
  *    "in-degree 0 or out-degree 0" is graphty-element's degree rule, either way.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W198.
  */
@@ -90,7 +91,24 @@ const plain = {
                 const { id } = await s.visibility.addCondition({
                     name: "Downstream of Subsidy",
                     effect: "keep",
-                    rule: { kind: "hops", direction: "out", of: { nodes: ["Subsidy"] } },
+                    // a hops leaf is valid only as a step of a union: the card's one step keeps what is
+                    // downstream of Subsidy (Subsidy itself is hop 0 of it)
+                    rule: {
+                        kind: "union",
+                        side: "nodes",
+                        within: "graph",
+                        branches: [
+                            {
+                                start: "all",
+                                steps: [
+                                    {
+                                        op: "keep",
+                                        rule: { kind: "hops", direction: "out", of: { nodes: ["Subsidy"] } },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
                 });
                 await s.visibility.updateCondition(id, { on: false });
                 await s.selection.apply({ nodes: ["Campaign", "Emissions"] }, "replace");

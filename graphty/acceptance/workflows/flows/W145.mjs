@@ -7,7 +7,11 @@
  *
  * The plan's deliverable reopens the saved project in a fresh page; a test has one base open, so
  * the checks read the saved project's text (session.project.save, what Save writes) for what the
- * reopened project would hold.
+ * reopened project would hold. Coloring the edges by their release date (bind-an-edge-style-to-a-column,
+ * edge.color by released) is listed as pending and not prepared: graphty-element has no default
+ * drawing for a time column on any channel and refuses it (E_UNSUPPORTED, measurement "time";
+ * graphty-element/src/session/styles/EncodingSpec.ts chooseDefault), and the app's Style panel
+ * offers no other way to bind it (bug #11422).
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-05.json, W145.
  */
 import assert from "node:assert/strict";
@@ -23,7 +27,6 @@ export default {
     async prepare(p) {
         await p.openSample("Marvel films");
         await bind(p, { channel: "node.color", column: "kind" });
-        await bind(p, { channel: "edge.color", column: "released" });
         await p.session(
             async (s, a) => {
                 // add-a-filter-card twice, both saved switched off
@@ -116,12 +119,17 @@ export default {
             },
         "the whole sample is shown with the cards off": async (g) =>
             assert.deepEqual(
-                await g.session((s) => [s.visibility.summary.visibleNodes, s.data.nodes().length]),
+                await g.session((s) => [s.visibility.summary.visibleNodes, s.data.nodes({ scope: "graph" }).length]),
                 [210, 210],
             ),
     },
 
     pending: [
+        {
+            step: "prepared",
+            action: "Prepared shared step bind-an-edge-style-to-a-column: edge color by released",
+            reason: 'graphty-element has no default drawing for a time column: proposeEncoding refuses edge.color by released (E_UNSUPPORTED, measurement time; EncodingSpec.ts chooseDefault, "Time has no default yet"), and the app\'s Style panel lists the column as unusable (bug #11422)',
+        },
         {
             step: 11,
             action: "Bundle labels, properties and types into one role-scoped perspective file",

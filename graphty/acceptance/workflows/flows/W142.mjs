@@ -14,7 +14,11 @@
  * deliverable reopens the saved scene in a fresh page; a test has one base open, so the checks read
  * the saved project's text for what the reopened scene would hold. The plan loads with Limit 100,
  * but the query answers 71 rows, so that load is not capped and the deliverable's capped source
- * cannot happen; the test loads with Limit 25.
+ * cannot happen; the test loads with Limit 25. The plan hovers Dana Reyes (P-01), but the loaded
+ * relationships of hers are OWNS rows with no amount and no date, so once the Mid amounts card
+ * and the time window are on she is the one node left unshown (the Filter chip reads 28 of 29
+ * nodes, 39 of 46 edges: the 7 hidden edges are her OWNS rows) and no pointer can rest on her; the
+ * test hovers ACC-0001, the account the investigation expands, which stays shown.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-05.json, W142.
  */
 import assert from "node:assert/strict";
@@ -97,8 +101,8 @@ export default {
         await p.session(async (s) => {
             await s.layout.set("force", { engine: "forceatlas2", options: { seed: 1 } });
             await s.layout.settle();
-            // hover-a-node, prepared last
-            s.selection.hover("P-01");
+            // hover-a-node, prepared last, on a node the cards leave shown
+            s.selection.hover("ACC-0001");
         });
     },
 
@@ -108,7 +112,8 @@ export default {
     checks: {
         "the load is capped: at most the Limit's rows and the expand's 25": async (g) => {
             const { nodes, next } = await g.session((s) => ({
-                nodes: s.data.nodes().filter((n) => n.kind !== undefined).length,
+                // every loaded node: the cards hide some, which would hide an over-full load
+                nodes: s.data.nodes({ scope: "graph" }).filter((n) => n.kind !== undefined).length,
                 next: s.data.loads().find((load) => load.source === "neo4j")?.next ?? null,
             }));
             const limited = new Set(
@@ -121,24 +126,29 @@ export default {
             assert.notEqual(next, null, "the load is marked as having more on the server");
         },
         "the Hovered layer paints one node": async (g) => {
-            const painted = await g.session(
-                (s) => s.styles.counts(s.styles.list().find((l) => l.name === "Hovered").id).matched,
-            );
+            const { painted, hovered, shown } = await g.session((s) => ({
+                painted: s.styles.counts(s.styles.list().find((l) => l.name === "Hovered").id).matched,
+                hovered: s.selection.hovered,
+                shown: [...s.visibility.nodes].map(String).includes("ACC-0001"),
+            }));
+            assert.ok(shown, "ACC-0001 is shown");
+            assert.equal(String(hovered), "ACC-0001");
             assert.equal(painted, 1);
         },
         "the PageRank run records what was showing when it ran": async (g) => {
-            const r = await g.session((s) => ({
-                status: s.runs.get("pagerank")?.status,
-                scope: s.runs.get("pagerank")?.record.scope,
-            }));
+            const r = await g.session((s) => {
+                const run = s.runs.list().find((x) => x.algorithm === "pagerank");
+                return { status: run?.status, scope: run?.record.scope };
+            });
             assert.equal(r.status, "succeeded");
             assert.ok(r.scope !== undefined && r.scope !== null, JSON.stringify(r));
         },
         "each transfers pair's edge counts its rows": async (g) => {
             const flows = await g.session((s) => {
                 const key = s.data.sources().find((x) => x.name === "neo4j-transfers.csv").key;
+                // every joined edge, shown or not: the Mid amounts card may hide a pair's sum
                 return s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => s.data.sourcesOf(e.id, { kind: "edge" }).includes(key))
                     .map((e) => [`${e.source}>${e.target}`, e.rows]);
             });

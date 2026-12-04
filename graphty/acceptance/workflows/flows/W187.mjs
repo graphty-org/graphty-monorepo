@@ -85,6 +85,9 @@ const plain = {
                     await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
                 ).load({
                     join: {
+                        // node-values, as the join screen passes it: with id and manager both naming
+                        // people, graphty-element's own guess for the staff list is a table of edges
+                        shape: "node-values",
                         keys: [{ file: "id", graph: "id" }],
                         columns: ["name", "team", "manager", "level"],
                     },
@@ -97,6 +100,11 @@ const plain = {
                 for (const [key, name, params] of runs) await s.runs.start(key, params, { style: style(name) });
                 await bind("node", "node.color", { column: { kind: "node", name: "team" } });
                 await bind("edge", "edge.color", { column: { kind: "edge", name: "question" } });
+                // the readout shows team colors: the runs' own color layers, above the Everything
+                // layer, are turned off (W316 does the same)
+                for (const layer of s.styles.list())
+                    if (layer.source?.by === "run" && layer.enabled !== false)
+                        await s.styles.update(layer.id, { enabled: false });
                 await s.layout.set("force", { options: { seed: 1 } });
                 await s.layout.settle();
                 await s.views.save([{ name: "Slide 1 - informal network" }]);

@@ -82,17 +82,18 @@ export default {
             assert.ok(before.afterExpand - before.afterMore <= 25, `${before.afterExpand - before.afterMore} added`);
         },
         "the Accounts card keeps only accounts, fewer than every loaded node": async (g) => {
+            // every loaded node, shown or not: data.nodes() alone reads only what the card keeps
             const { shown, accounts, nodes } = await g.session((s) => ({
                 shown: s.visibility.summary.visibleNodes,
-                accounts: s.data.nodes().filter((n) => n.kind === "Account").length,
-                nodes: s.data.nodes().length,
+                accounts: s.data.nodes({ scope: "graph" }).filter((n) => n.kind === "Account").length,
+                nodes: s.data.nodes({ scope: "graph" }).length,
             }));
             assert.equal(shown, accounts);
             // so Shown would read "K of N nodes": only the switch to All makes it read "N nodes"
             assert.ok(shown < nodes, `${shown} shown of ${nodes}`);
         },
         "with Records on All, the table's count reads every loaded node": async (g) => {
-            const nodes = await g.session((s) => s.data.nodes().length);
+            const nodes = await g.session((s) => s.data.nodes({ scope: "graph" }).length);
             const count = g.page
                 .getByRole("region", { name: "Table" })
                 .getByText(`${nodes.toLocaleString("en-US")} nodes`, { exact: true });

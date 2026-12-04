@@ -6,7 +6,7 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-06.json, W175.
  * Corrections to the plan, from the source: s.data.editJoin only edits a join that already
  * exists (common.json, join-columns-onto-nodes), so correspondents.csv is joined onto the nodes by
- * id in one import; latitude and longitude are declared as column roles (session.data.setRole), the
+ * id in one join; latitude and longitude are declared as column roles (session.data.setRole), the
  * call the Fields panel makes; the time window never hides anything, so the window's letters are
  * the shown edges not outside it.
  */
@@ -45,14 +45,18 @@ export default {
             async (s, people) => {
                 await s.config.set({ data: { directed: true } });
                 // join-columns-onto-nodes: name, lat, lon and died from correspondents.csv, by id
+                // a draft held onto the graph and loaded with the join, as the app's join screen does
+                // (session.data.import ignores a join choice, issue #11096)
                 const file = new File([people], "correspondents.csv", { type: "text/csv" });
-                await s.data.import(
-                    { config: { file }, name: file.name },
-                    {
-                        mode: "merge",
-                        join: { keys: [{ file: "id", graph: "id" }], columns: ["name", "lat", "lon", "died"] },
+                await (
+                    await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" })
+                ).load({
+                    join: {
+                        keys: [{ file: "id", graph: "id" }],
+                        shape: "node-values",
+                        columns: ["name", "lat", "lon", "died"],
                     },
-                );
+                });
                 // apply-a-layout
                 await s.layout.set("force", { engine: "forceatlas2", options: { seed: 1 } });
                 await s.layout.settle();

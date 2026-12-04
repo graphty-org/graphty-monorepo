@@ -178,15 +178,20 @@ export default {
                     k13: 3,
                 });
             },
-        "the Tree layout from k01 puts each node on the row of its hop distance over all ties": async (g) => {
+        "the Tree layout from k01 puts each node on the row of its hop distance over the descent ties it shows": async (
+            g,
+        ) => {
             const positions = await g.session((s) =>
                 Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])),
             );
+            // the layout lays out what the filters show (graphty-element/src/session/layoutRunner.ts), so
+            // with Descent only on its rows are the hops over descent ties, either way: Steps away's levels
             const rows = [
                 ["k01"],
-                ["k02", "k03", "k05"],
-                ["k04", "k06", "k07", "k08", "k09", "k10"],
-                ["k11", "k12", "k13"],
+                ["k03", "k05"],
+                ["k02", "k07", "k08", "k09"],
+                ["k04", "k06", "k11", "k12", "k13"],
+                ["k10"],
             ];
             assert.ok(rowAxis(positions, rows), `rows by hop distance: ${JSON.stringify(positions)}`);
         },

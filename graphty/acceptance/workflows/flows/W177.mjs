@@ -21,7 +21,7 @@ const RUNS = [
 export default {
     id: "W177",
     name: "Scripted Historical Network Analysis Handed to an Interactive View (NetworkX or R)",
-    data: "design/ui/studio/tool/files/messages.csv (from,to,emails; 23 rows over p01-p12), undirected and weighted by emails",
+    data: "design/ui/studio/tool/files/messages.csv (from,to,emails; 23 rows over p01-p13), undirected and weighted by emails",
 
     async prepare(p) {
         await p.openFile("messages.csv");
@@ -81,7 +81,8 @@ export default {
                 const all = s.data.statistics();
                 return [all.nodeCount, all.density > 0, all.components.count, all.components.largestSize];
             });
-            assert.deepEqual(st, [12, true, 1, 12]);
+            // 13 people: the last row, p11 to p13, adds p13
+            assert.deepEqual(st, [13, true, 1, 13]);
         },
         "the shortest path runs p07 to p10 in 3 hops": async (g) => {
             const path = await g.session((s) => {

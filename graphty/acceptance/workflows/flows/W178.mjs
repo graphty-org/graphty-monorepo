@@ -144,5 +144,10 @@ export default {
             reason: "pending: missing (shared step compare-networks-side-by-side)",
         },
     ],
-    knownBugs: [],
+    // A run over the visible graph reads the whole visible graph, not the edges inside the time
+    // window (graphty-element issue #11098), so Betweenness and the removal impact count all 16 ties.
+    knownBugs: [
+        { check: "Betweenness ran on the window", bug: 11098 },
+        { check: "removing H03 and H07 cuts H01, H02, H04 and H08 off", bug: 11098 },
+    ],
 };

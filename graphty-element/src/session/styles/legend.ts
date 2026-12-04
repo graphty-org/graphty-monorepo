@@ -42,6 +42,7 @@ import { asColorValue, channelDescriptor, toColorValue } from "./channels";
 import type { EncodedValue, PreparedBinding } from "./encoding";
 import type { Layer } from "./Layer";
 import type { SelectorTarget } from "./predicate";
+import { paintsRunChoice } from "./runLayers";
 
 // ---------------------------------------------------------------------------------------------
 // What a legend is made of
@@ -905,7 +906,7 @@ function allSwatches(prepared: PreparedBinding, layer: Layer, sources: LegendSou
  */
 function kindOf(prepared: PreparedBinding, layer: Layer): LegendBlock["kind"] {
     if (prepared.path === null) {
-        return layer.kind === "highlight" ? "highlight" : "literal";
+        return paintsRunChoice(layer) ? "highlight" : "literal";
     }
 
     if (prepared.palette !== null) {

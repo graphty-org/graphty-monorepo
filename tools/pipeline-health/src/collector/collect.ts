@@ -1443,7 +1443,10 @@ const etags = new Map<string, { etag: string; time: Record<string, string> }>();
 async function npmTimes(f: Fetch, pkg: string): Promise<Record<string, string> | undefined> {
     const url = `https://registry.npmjs.org/${pkg.replaceAll("/", "%2F")}`;
     const old = etags.get(pkg);
-    const res = await f(url, { headers: old ? { "if-none-match": old.etag } : {} });
+    const res = await f(url, {
+        headers: old ? { "if-none-match": old.etag } : {},
+        signal: AbortSignal.timeout(15_000),
+    });
     if (res.status === 304 && old) {
         return old.time;
     }
@@ -1563,6 +1566,7 @@ async function deploy(c: Cycle, gh: GitHub, builds: DeployBuilds): Promise<void>
 async function coverage(c: Cycle): Promise<void> {
     const res = await c.d.fetch(`https://coveralls.io/github/${c.d.repo}.json?branch=master`, {
         headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
         throw new Error(`coveralls: HTTP ${res.status}`);

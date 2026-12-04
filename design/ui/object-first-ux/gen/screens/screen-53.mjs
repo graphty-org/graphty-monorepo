@@ -54,12 +54,12 @@ export default {
       { type: "select", label: "Showing", value: "Everything" },
       { type: "button", buttons: [{ label: "Export image from this view" }] },
       { type: "section", title: "What a view keeps" },
-      { type: "note", text: "The camera (where it stands, what it looks at, the zoom), the mode, and what is showing: a Focus, a time window. Not colours, eyes, the selection or node positions: those belong to the tree, so applying a view never repaints anything." },
+      { type: "note", text: "The camera (where it stands, what it looks at, the zoom), the mode, and what is showing: a Focus, a time window. Not colors, eyes, the selection or node positions: those belong to the tree, so applying a view never repaints anything." },
     ],
   },
   status: { ...STATE.status, selection: null, zoom: "Custom" },
   caption: {
     title: "Screen 53: saved views, the View inspector and the Views menu.",
-    text: "Look at: three rows in Views, \"Hub close-up\" current with the grey fill and a dot because the camera moved after it was applied (the canvas shows the orbited 3D camera closer on node 34); the pill and status bar reading \"Custom\"; the View inspector with Update to current, the Mode segments, Showing, Export image from this view and what a view keeps; the dark Views \"...\" menu under its button with Save view, previous and next, Present from here, Export views... and Import views.... Click a row applies it with a 500 ms move; double-click renames; drag reorders.",
+    text: "Look at: three rows in Views, \"Hub close-up\" current with the gray fill and a dot because the camera moved after it was applied (the canvas shows the orbited 3D camera closer on node 34); the pill and status bar reading \"Custom\"; the View inspector with Update to current, the Mode segments, Showing, Export image from this view and what a view keeps; the dark Views \"...\" menu under its button with Save view, previous and next, Present from here, Export views... and Import views.... Click a row applies it with a 500 ms move; double-click renames; drag reorders.",
   },
 };

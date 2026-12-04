@@ -16,7 +16,7 @@ import { afterEach, assert, describe, it } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { assertAnsweredAndResponsive, FRIENDS_CSV, HOSTILE } from "../../../test/hostile-input";
+import { assertAnsweredAndResponsive, copyText, FRIENDS_CSV, HOSTILE, MOD } from "../../../test/hostile-input";
 import { openBy } from "../../../test/open";
 import { dragFileOver, dropFileOn } from "../../../test/real-pointer";
 import { render, screen, waitFor } from "../../../test/test-utils";
@@ -78,7 +78,7 @@ async function openFriends(): Promise<{
     const store = createWorkspaceStore();
     render(<Workspace store={store} />);
     await commands.chooseNextFile("friends.csv", "text/csv", FRIENDS_CSV);
-    const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+    const session = await openBy(store, () => userEvent.keyboard(`{${MOD}>}o{/${MOD}}`));
     return { store, session };
 }
 
@@ -128,7 +128,7 @@ async function assertPageAnswered(store: WorkspaceStore): Promise<void> {
  * @param text - what the clipboard holds.
  */
 async function pasteOnDataPage(text: string): Promise<void> {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     await userEvent.click(page.getByRole("button", { name: "Add a table", exact: true }));
     await userEvent.click(page.getByRole("menuitem", { name: "Paste", exact: true }));
 }
@@ -148,7 +148,7 @@ describe("a truncated or wrong file", () => {
         it(`answers ${name} chosen with Open... over a graph, and the graph stays`, async () => {
             const { store, session } = await openFriends();
             await commands.chooseNextFiles([{ path: `${FIXTURES}/${name}` }]);
-            await userEvent.keyboard("{Control>}o{/Control}");
+            await userEvent.keyboard(`{${MOD}>}o{/${MOD}}`);
             await assertAnsweredAndResponsive(store);
             assert.isAtLeast(session.data.statistics().nodeCount, 3, "the graph is still there");
         });
@@ -190,7 +190,7 @@ describe("Paste from a menu", () => {
             act(() => {
                 store.set({ place: "data" });
             });
-            await navigator.clipboard.writeText(text);
+            await copyText(text);
             await userEvent.click(page.getByRole("button", { name: "Add source", exact: true }));
             await userEvent.click(page.getByRole("menuitem", { name: /^Paste/ }));
             await assertAnsweredAndResponsive(store);

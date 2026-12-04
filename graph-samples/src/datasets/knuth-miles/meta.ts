@@ -23,7 +23,7 @@ export const knuthMilesMeta: DatasetMeta = {
     groundTruth: null,
     showcases: [
         "minimum spanning tree (Knuth's own demonstration)",
-        "travelling-salesman heuristics on real distances",
+        "traveling-salesman heuristics on real distances",
         "thresholding a complete graph into a sparse road-like graph",
         "geographic and distance-based (MDS, stress) layouts",
     ],

@@ -36,7 +36,7 @@ import type { ElementPaint, ResolvedStyle } from "../session/styles/repaint";
 /**
  * What the renderer draws one node as, once the session's style stack has resolved it.
  *
- * THE COLOUR IS NOT IN THE STYLE. It is beside it, because the two halves go to two different
+ * THE COLOR IS NOT IN THE STYLE. It is beside it, because the two halves go to two different
  * places: {@link NodePaint.style} builds the SOURCE mesh, which every node of the same shape and
  * size shares, and {@link NodePaint.color} is written into that node's own instance. Putting the
  * color in the style would put it in the source mesh's material, and one material per color is
@@ -64,7 +64,7 @@ export interface NodePaint {
 /**
  * What the renderer draws one edge as, once the session's style stack has resolved it.
  *
- * THE COLOUR IS IN THE STYLE HERE, and that is a fact about the edge renderer rather than a
+ * THE COLOR IS IN THE STYLE HERE, and that is a fact about the edge renderer rather than a
  * disagreement with {@link NodePaint}. A bezier, a patterned line and a 2D solid line are built
  * per edge and are not instances of anything, and the one line that IS cached -- a 3D solid --
  * carries its color in a `StandardMaterial` the cache keys. So an edge's color keys its mesh
@@ -259,6 +259,17 @@ const NEUTRAL_HEX = "#FFFFFF";
 /** The node style every painted node is filled out from, parsed once. */
 const NODE_BASE: NodeStyleConfig = NodeStyle.parse(defaultNodeStyle);
 
+/**
+ * A node's tooltip channels: every channel whose value lands in the style's `tooltip` block. They are left out
+ * of a node's paint and answered on hover by {@link StylePainter.nodeTooltip}.
+ */
+const NODE_TOOLTIP_CHANNELS: ReadonlySet<Channel> = new Set(
+    (Object.keys(CHANNEL_DESCRIPTORS) as Channel[]).filter((channel) => {
+        const { stylePath } = CHANNEL_DESCRIPTORS[channel];
+        return channel.startsWith("node.") && (stylePath === "tooltip" || stylePath.startsWith("tooltip."));
+    }),
+);
+
 /** The edge style every painted edge is filled out from, parsed once. */
 const EDGE_BASE: EdgeStyleConfig = EdgeStyle.parse(defaultEdgeStyle);
 
@@ -266,7 +277,7 @@ const EDGE_BASE: EdgeStyleConfig = EdgeStyle.parse(defaultEdgeStyle);
 const EDGE_PAINT_CACHE_LIMIT = 4096;
 
 /**
- * The same, with the head a directed graph draws when no layer chose one. NO COLOUR in the head:
+ * The same, with the head a directed graph draws when no layer chose one. NO COLOR in the head:
  * unset, a cap follows the line it caps.
  */
 const EDGE_BASE_DIRECTED: EdgeStyleConfig = EdgeStyle.parse({ ...defaultEdgeStyle, arrowHead: { type: "normal" } });
@@ -474,7 +485,7 @@ function badgeAppearance(badge: LabelBadge): Record<string, unknown> {
  * a label really does, in every field the vocabulary publishes.
  *
  * THREE FIELDS ARE NOT A PLAIN RENAME. A weight is stringified, because the renderer takes the
- * CSS spelling and a reader may write the number. An outline COLOUR switches the outline on,
+ * CSS spelling and a reader may write the number. An outline COLOR switches the outline on,
  * because a color is the thing a reader points at and `textOutline: false` with a color beside
  * it draws nothing. And the gradient colors are copied, because the list a layer holds is
  * frozen and the renderer's schema parses a mutable one.
@@ -759,7 +770,10 @@ function nodePaintOf(
     const bag: Record<string, unknown> = {};
     const fill: FillChannels = {};
 
-    for (const [name, value] of inWriteOrder(resolved)) {
+    // A tooltip is drawn on hover only, so it is no part of the row's look: StylePainter.nodeTooltip
+    // answers it for the one node it is shown on (issue #11206).
+    const drawn = inWriteOrder(resolved).filter(([name]) => !NODE_TOOLTIP_CHANNELS.has(name as Channel));
+    for (const [name, value] of drawn) {
         const channel = name as Channel;
         const read = FILL_READERS[channel];
 
@@ -1106,6 +1120,11 @@ function nodeIdentity(resolved: ResolvedStyle, meshKey: number): string | null {
     let halo = "";
     for (const name in resolved) {
         const channel = name as Channel;
+        if (NODE_TOOLTIP_CHANNELS.has(channel)) {
+            // not in the paint at all (see nodePaintOf): a tooltip on every row built and compared a style per row
+            continue;
+        }
+
         if (channelRole(channel) === "mesh") {
             gradient ||= channel.startsWith("node.gradient");
         } else if (HALO_CHANNELS.has(channel)) {
@@ -1155,8 +1174,10 @@ function sameStyle(a: ResolvedStyle, b: ResolvedStyle): boolean {
 
 /**
  * Whether an edge's paint follows from its key alone: every channel it carries keys its mesh, or
- * is the color, the opacity or the visible flag, which the paint's shared identity carries beside
- * the key ({@link StylePainter.edgePaint}). Content (a label, a bend) is per edge.
+ * is the color or the opacity the key folds back in, or the visible flag, which the shared paint's
+ * identity adds ({@link StylePainter.edgePaint}). Content (a label, a bend) is per edge and not in
+ * the key. A hidden edge shares its paint too: one style per hidden edge made showing a layer
+ * again compare every edge's whole style with the shown one (issue #10748).
  * @param resolved - Everything the stack painted this edge.
  * @returns True when two edges with the same key are painted the same.
  */
@@ -1219,7 +1240,7 @@ const EDGE_COLOUR_PATHS = ["line.color", "arrowHead.color", "arrowTail.color"] a
 /**
  * Spell every color of an edge style the way the engine spells a resolved one: lowercase hex.
  *
- * ONE SPELLING, WHOEVER WROTE THE COLOUR. A color a layer resolved arrives as the engine's
+ * ONE SPELLING, WHOEVER WROTE THE COLOR. A color a layer resolved arrives as the engine's
  * lowercase hex; one nothing resolved is filled in from `defaultEdgeStyle`, whose gray the schema
  * parses to `#A9A9A9`. `Edge.paintFrom` decides whether a pass has to rebuild an edge by comparing
  * the pass's style with the one the edge was built from, and two spellings of one color read as
@@ -1345,6 +1366,31 @@ export class PendingRows {
     }
 
     /**
+     * Move the waiting rows `rank` gives a finite rank to the front of the queue, lowest rank first, and keep the
+     * rest in their order behind them.
+     * @param rank - A row's rank; Infinity leaves it where it is among the rest.
+     */
+    promote(rank: (row: number) => number): void {
+        const rows = this.order.subarray(this.head, this.tail);
+        const picked: { row: number; rank: number }[] = [];
+        const rest: number[] = [];
+        for (const row of rows) {
+            const r = rank(row);
+            if (Number.isFinite(r)) {
+                picked.push({ row, rank: r });
+            } else {
+                rest.push(row);
+            }
+        }
+        if (picked.length === 0) {
+            return;
+        }
+        picked.sort((a, b) => a.rank - b.rank);
+        rows.set(picked.map((p) => p.row));
+        rows.set(rest, picked.length);
+    }
+
+    /**
      * Take up to `limit` rows, oldest first.
      * @param limit - The most to take.
      * @returns The rows taken, which leave the queue.
@@ -1415,7 +1461,7 @@ export class PendingRows {
  * context built without a painter still has to be able to build a node, so the bootstrap cannot
  * be reached through one.
  *
- * NEUTRAL MATERIAL, COLOUR BESIDE IT -- the same split {@link nodePaintOf} produces, and for the
+ * NEUTRAL MATERIAL, COLOR BESIDE IT -- the same split {@link nodePaintOf} produces, and for the
  * same reason. A bootstrap built straight from `NodeStyle.parse(defaultNodeStyle)` would put the
  * color in the source mesh's material, which is a material the session's own neutral one can
  * never match, so the first repaint would rebuild every node's mesh rather than write one buffer
@@ -1894,6 +1940,14 @@ export class StylePainter {
     }
 
     /**
+     * Move the waiting nodes `rank` ranks ahead of the rest, lowest first; see {@link PendingRows.promote}.
+     * @param rank - A node's rank by its dense index; Infinity leaves it in row order behind them.
+     */
+    promoteNodes(rank: (row: number) => number): void {
+        this.pendingNodes.promote(rank);
+    }
+
+    /**
      * The nodes {@link StylePainter.takeNodes} would take next, left waiting.
      * @param limit - The most to look at.
      * @returns Their dense indices, oldest first.
@@ -2056,6 +2110,36 @@ export class StylePainter {
 
         this.nodeLooks.set(identity, { mesh, paint: made, byHex });
         return made;
+    }
+
+    /**
+     * The tooltip block of one node, resolved only when it is asked for: when the pointer arrives on the node.
+     * A tooltip is no part of a node's paint (issue #11206), so a layer that gives every node one builds nothing
+     * per node until one is shown.
+     * @param index - The node's dense index.
+     * @returns The block, filled from the element's defaults (switched off when a layer said so), or undefined
+     * when no layer wrote a tooltip channel.
+     */
+    nodeTooltip(index: number): NodeStyleConfig["tooltip"] {
+        const { paint } = this;
+        if (paint === null || index < 0) {
+            return undefined;
+        }
+
+        const resolved = paint.styleOf("node", index);
+        const bag: Record<string, unknown> = {};
+        for (const [name, value] of inWriteOrder(resolved)) {
+            const channel = name as Channel;
+            if (NODE_TOOLTIP_CHANNELS.has(channel)) {
+                writeChannel(bag, channel, value, paint.plainText("node", index, channel));
+            }
+        }
+
+        if (bag.tooltip === undefined) {
+            return undefined;
+        }
+
+        return fillDefaults<NodeStyleConfig>(bag, { tooltip: NODE_BASE.tooltip }).tooltip;
     }
 
     /**

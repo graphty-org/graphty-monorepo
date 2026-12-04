@@ -43,6 +43,7 @@ canvas and `ElementHost.tsx`, which holds `<graphty-element>`), `state/`, `comma
 ```bash
 # Development
 npm run dev              # Start Vite dev server (start it through servherd with PORT={{port}})
+npm run review           # The app built and compressed, rebuilt on change (servherd); the page the owner opens
 npm run storybook        # Start Storybook (servherd, https, PORT/HTTPS_CERT_PATH/HTTPS_KEY_PATH)
 
 # Testing

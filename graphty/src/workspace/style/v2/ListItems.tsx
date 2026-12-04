@@ -354,15 +354,18 @@ export function ItemLine({
                 rule="R15"
                 control={
                     <Group gap={4} wrap="nowrap">
-                        <ActionIcon
-                            variant="subtle"
-                            size="sm"
-                            className="ws-drag-handle ws-list-grip"
-                            aria-label={`${name} of ${String(count)}. Drag, or Alt+Up and Alt+Down`}
-                            {...handlers}
-                        >
-                            <GLYPHS.drag size={14} aria-hidden />
-                        </ActionIcon>
+                        {/* Layout rule 10: an icon button says its name on hover. */}
+                        <Tooltip label={`${name} of ${String(count)}. Drag, or Alt+Up and Alt+Down`}>
+                            <ActionIcon
+                                variant="subtle"
+                                size="sm"
+                                className="ws-drag-handle ws-list-grip"
+                                aria-label={`${name} of ${String(count)}. Drag, or Alt+Up and Alt+Down`}
+                                {...handlers}
+                            >
+                                <GLYPHS.drag size={14} aria-hidden />
+                            </ActionIcon>
+                        </Tooltip>
                         {colors.bound ? null : (
                             <CompactColorInput
                                 palettes={colorPalettes(ctx.session)}

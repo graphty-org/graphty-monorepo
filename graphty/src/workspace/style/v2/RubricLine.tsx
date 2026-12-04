@@ -26,7 +26,7 @@ import { shownChannel } from "../offered";
 import { ValueListbox } from "../parts/ValueListbox";
 import { Field, FieldLine, type RowContext, VarySlot, type VaryTarget } from "../PropertyRow";
 import { lineIn, needsFor, writeIn } from "../row";
-import { useInTabStrip } from "../segmentGlyphs";
+import { InHalfLine, useInTabStrip, useSegmentsFit } from "../segmentGlyphs";
 import { segmentLabels } from "../segmentTips";
 import { ValueField } from "../ValueField";
 import { channelWord, failureWords, fieldName, scrubLetter, takesBinding } from "../words";
@@ -425,11 +425,13 @@ export function SegmentsLine({
     onPick: (value: string) => void;
 }>): React.JSX.Element {
     const tabs = useInTabStrip();
+    const fits = useSegmentsFit(options.length);
     const labels = segmentLabels(
         options.map((option) => ({ ...option, tip: option.dimmed ?? option.tip })),
         tabs,
     );
-    if (labels === undefined) {
+    // Layout rule 4: options without icons, or too many for their share, are a drop-down; a tab strip keeps its words.
+    if (labels === undefined || (!tabs && !fits)) {
         return (
             <PanelField
                 label={label}
@@ -1636,7 +1638,10 @@ export function LineFrame({
      * (style.css), so neither number is cut ("0.1" read as "0", "Auto" as "A...").
      */
     wide?: boolean;
-    /** A line with both a link and settings (a data row): its link, in a slot of its own right after its control. */
+    /**
+     * A line with both a link and settings (a data row): its link, in a slot of its own right after its control, inside
+     * the control area.
+     */
     link?: React.ReactNode;
 }>): React.JSX.Element {
     return (
@@ -1651,8 +1656,18 @@ export function LineFrame({
             title={dimmed}
         >
             <FieldLine name={shownName(name, rule)} settings={null} above>
-                <div className="ws-field-control">{control}</div>
-                {link === undefined ? null : <span className="ws-slot ws-vary">{link}</span>}
+                <div className="ws-field-control">
+                    {link === undefined ? (
+                        control
+                    ) : (
+                        // Layout rule 12: the link in its own 24 px slot right after the control, inside the control
+                        // area, so the line keeps one "..." and one minus slot and stays one 32 px line (rule 5).
+                        <div className="ws-linked-control">
+                            <div>{control}</div>
+                            <span className="ws-slot ws-vary">{link}</span>
+                        </div>
+                    )}
+                </div>
                 {/* `[link or ...] [-]`: the link or settings button right after its control, the minus right-most
                     (owner's input rules, design "Input rules"). */}
                 <span className="ws-slot ws-vary">{modifier}</span>
@@ -1665,8 +1680,7 @@ export function LineFrame({
 }
 
 /**
- * Rule 8: two lines sharing one line, each in one column of the control area (two 72 px columns in the sidebar, 88
- * in a pop-over, 8 px apart), each with its own caption, the shared link and minus slots after them showing the
+ * Rule 8: two lines sharing one line, each in one 72 px column of the 152 px control area, 8 px apart (rule 3), each with its own caption, the shared link and minus slots after them showing the
  * active half's (style.css, `.ws-line-pair`). A side that draws nothing leaves the other the whole line.
  * @param props - Component props
  * @param props.children - the two lines
@@ -1674,5 +1688,11 @@ export function LineFrame({
  */
 export function LinePair({ children }: Readonly<{ children: React.ReactNode }>): React.JSX.Element {
     const parts = React.Children.toArray(children);
-    return parts.length < 2 ? <>{parts}</> : <div className="ws-line-pair">{parts}</div>;
+    return parts.length < 2 ? (
+        <>{parts}</>
+    ) : (
+        <div className="ws-line-pair">
+            <InHalfLine.Provider value>{parts}</InHalfLine.Provider>
+        </div>
+    );
 }

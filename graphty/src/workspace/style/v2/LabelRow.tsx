@@ -47,67 +47,28 @@ import { setOn } from "./things";
 import { ValueButton } from "./ValueButton";
 
 /**
- * What the Text "+" item that added a label starts it as (owner, 2026-11-28): typed words, a data or calculated value,
- * or a formatted string.
+ * What the Text "+" item that added a label starts it as: typed words. Layout rule 9 (owner, 2026-12-03): making it
+ * calculated is its link, never a "+" item.
  */
-export type TextStart = "fixed" | "calculated" | "formatted";
+export type TextStart = "fixed";
 
 /**
- * How a text source "+" just added opens: its list (of values only, for Calculated), its words' field, or its
- * formatted string's editor.
+ * How a text source just added opens: its words' field from "+", else (a label a layer beneath draws, edited here)
+ * its link's list.
  * @param opensAtOnce - just added, waiting for its first value.
  * @param opensAs - what "+" added it as.
- * @param canFormat - whether it can hold a formatted string.
  * @returns what opens.
  */
 function startOf(
     opensAtOnce: boolean,
     opensAs: TextStart | undefined,
-    canFormat: boolean,
-): { readonly list: boolean; readonly typing: boolean; readonly valuesOnly: boolean; readonly formats: boolean } {
-    const starts = opensAtOnce ? opensAs : undefined;
-    const formats = starts === "formatted" && canFormat;
-    return {
-        list: opensAtOnce && starts !== "fixed" && !formats,
-        typing: starts === "fixed",
-        valuesOnly: starts === "calculated",
-        formats,
-    };
+): { readonly list: boolean; readonly typing: boolean } {
+    const typing = opensAtOnce && opensAs === "fixed";
+    return { list: opensAtOnce && !typing, typing };
 }
 
 /**
- * Whether a text source's list shows the data and calculated values alone: from Calculated, until it first closes.
- * @param open - whether the list is open.
- * @param initial - whether "+" added it as Calculated.
- * @returns whether it does.
- */
-function useValuesOnly(open: boolean, initial: boolean): boolean {
-    // on reload: fresh: request: a one-time list of values only
-    const [only, setOnly] = useState(initial);
-    useEffect(() => {
-        if (!open) {
-            setOnly(false);
-        }
-    }, [open]);
-    return only;
-}
-
-/**
- * A source list's Formatted string row, or none while it lists the values alone.
- * @param valuesOnly - whether it lists the data and calculated values alone.
- * @param rows - the rows' handlers.
- * @param rows.onFormatted - picks Formatted string, where the label can hold one.
- * @returns the handlers the list gets.
- */
-function withoutWords(
-    valuesOnly: boolean,
-    rows: { readonly onFormatted: (() => void) | undefined },
-): { readonly onFormatted?: () => void } {
-    return valuesOnly ? {} : rows;
-}
-
-/**
- * A label "+" added as Fixed text: its words' field takes focus once the closing "+" menu has handed focus back, so
+ * A label "+" added (typed words): its words' field takes focus once the closing "+" menu has handed focus back, so
  * typing replaces the words it shows.
  * @param box - holds the field.
  * @param on - whether it was added so.
@@ -124,31 +85,6 @@ function useFocusOnStart(box: React.RefObject<HTMLElement | null>, on: boolean):
             cancelAnimationFrame(frame);
         };
     }, [box, on]);
-}
-
-/**
- * A label "+" added as Formatted string: writes an empty formatted string once, then opens its editor.
- * @param formats - whether it was added so and can hold one.
- * @param onTemplate - writes the formatted string.
- * @param onWritten - opens the editor.
- * @param fail - reports a failed write.
- */
-function useFormattedStart(
-    formats: boolean,
-    onTemplate: ((binding: TemplateWrite) => Promise<unknown>) | undefined,
-    onWritten: () => void,
-    fail: (error: unknown) => void,
-): void {
-    const started = useRef(false);
-    useEffect(() => {
-        if (!formats || onTemplate === undefined || started.current) {
-            return;
-        }
-        started.current = true;
-        onTemplate({ template: [""] })
-            .then(onWritten)
-            .catch(fail);
-    }, [formats, onTemplate, onWritten, fail]);
 }
 
 /**
@@ -192,13 +128,11 @@ function TextSource({
 }>): React.JSX.Element {
     const { store } = useWorkspace();
     // What "+" added it as, while it waits for its first value.
-    const start = startOf(opensAtOnce, opensAs, onTemplate !== undefined);
+    const start = startOf(opensAtOnce, opensAs);
     // on reload: fresh: pointer: a pop-over held open by its control
     const [open, setOpen] = useState(start.list);
     // on reload: fresh: in flight: typed text not yet written
     const [typing, setTyping] = useState(start.typing);
-    // Added as Calculated: its list opens on the data and calculated values alone, once.
-    const valuesOnly = useValuesOnly(open, start.valuesOnly);
     // on reload: fresh: pointer: the formatting pop-over held open by its control
     const [formatting, setFormatting] = useState(false);
     const { session } = ctx;
@@ -214,10 +148,6 @@ function TextSource({
         },
         [store, title],
     );
-    const openFormatting = useCallback(() => {
-        setFormatting(true);
-    }, []);
-    useFormattedStart(start.formats, onTemplate, openFormatting, fail);
     const box = useRef<HTMLDivElement>(null);
     useFocusOnStart(box, start.typing);
     const descriptor = shownChannel(session, ctx.side, kind.words, true);
@@ -277,21 +207,20 @@ function TextSource({
                     />
                 )
             }
-            {...withoutWords(valuesOnly, {
-                onFormatted:
-                    onTemplate === undefined
-                        ? undefined
-                        : () => {
-                              setOpen(false);
-                              // A new formatted string starts from what the label draws now: its value, else its words.
-                              if (template === undefined) {
-                                  onTemplate({ template: [startLine(words, source)] }).catch(fail);
-                              }
-                              requestAnimationFrame(() => {
-                                  setFormatting(true);
-                              });
-                          },
-            })}
+            onFormatted={
+                onTemplate === undefined
+                    ? undefined
+                    : () => {
+                          setOpen(false);
+                          // A new formatted string starts from what the label draws now: its value, else its words.
+                          if (template === undefined) {
+                              onTemplate({ template: [startLine(words, source)] }).catch(fail);
+                          }
+                          requestAnimationFrame(() => {
+                              setFormatting(true);
+                          });
+                      }
+            }
             onPick={(choice) => {
                 setOpen(false);
                 setTyping(false);

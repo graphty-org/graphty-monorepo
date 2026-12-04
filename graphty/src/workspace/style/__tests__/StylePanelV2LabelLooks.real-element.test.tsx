@@ -12,12 +12,13 @@ import "@graphty/graphty-element";
 import { LABEL_CAP, type LabelEntry } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import {
+    addIdLabel,
     closeSettings,
     openGraph,
     openKind,
@@ -39,12 +40,15 @@ import {
  * @param list - the source list's name.
  */
 async function plus(tab: HTMLElement, kind: "node" | "edge", item: string, list: string): Promise<void> {
+    // A node label reads Node id through its link; an edge has no id column to read: its words are typed.
+    if (item === "Label" && kind === "node") {
+        await addIdLabel(tab, list);
+        return;
+    }
     await userEvent.click(within(sectionOf(tab, `${kind}-text`)).getByRole("button", { name: `Add to ${kind} text` }));
-    // An edge has no id column to read: its words are typed.
-    const label = { node: "Calculated", edge: "Fixed text" }[kind];
-    const named = item === "Label" ? label : item;
-    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: named }));
-    if (named !== "Fixed text") {
+    await screen.findByRole("menu");
+    await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
+    if (item !== "Label") {
         const [options] = await screen.findAllByRole("group", { name: list });
         await userEvent.click(await within(options).findByRole("option", { name: /^Node id/ }));
         return;
@@ -220,7 +224,7 @@ describe("a label's look is a kind of its row", () => {
             );
             const menu = await screen.findByRole("menu");
             // The adding item, after the labels already drawn.
-            const item = within(menu).queryByRole("menuitem", { name: "Fixed text" });
+            const item = within(menu).queryByRole("menuitem", { name: "Label" });
             await userEvent.keyboard("{Escape}");
             return item;
         };

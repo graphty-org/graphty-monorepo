@@ -278,13 +278,12 @@ interface ThingRowOf {
 }
 
 /**
- * The Text "+" items that add a label, each starting it as one kind of text (owner, 2026-11-28): typed words, a data
- * or calculated value, or a formatted string. Each is keyed `label+<start>`.
+ * The Text "+" item that adds a label, keyed `label+<start>`. Layout rule 9 (owner, 2026-12-03): a value is fixed by
+ * default and made calculated only by its link, never by a menu item, so "+" adds a Label of typed words, and its words'
+ * link picks a field, a Graph value or a formatted string.
  */
 const TEXT_STARTS: readonly { readonly start: TextStart; readonly name: string }[] = [
-    { start: "fixed", name: "Fixed text" },
-    { start: "calculated", name: "Calculated" },
-    { start: "formatted", name: "Formatted string" },
+    { start: "fixed", name: "Label" },
 ];
 
 /**

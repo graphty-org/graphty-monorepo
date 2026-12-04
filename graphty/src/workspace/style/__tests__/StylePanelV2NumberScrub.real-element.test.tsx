@@ -15,8 +15,8 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { dragAcross } from "../../../test/real-pointer";
-import { screen, waitFor, within } from "../../../test/test-utils";
-import { openGraph, openProject, openStyle, picture, sectionOf, written } from "./v2Harness";
+import { screen, waitFor } from "../../../test/test-utils";
+import { addLinkedLabel, openGraph, openProject, openStyle, picture, sectionOf, written } from "./v2Harness";
 
 /**
  * The label style's size the layer writes.
@@ -109,9 +109,7 @@ describe("every v2 number is Figma's number input", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const text = sectionOf(tab, "node-text");
-        await userEvent.click(within(text).getByRole("button", { name: /^Add to node text/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
-        await screen.findByRole("group", { name: "Node label" });
+        await addLinkedLabel(tab, "node", "Node label");
         await userEvent.keyboard("{Escape}");
         // Size is a line of the row itself, set or not (ia-design 2).
         const input = await waitFor(() => {

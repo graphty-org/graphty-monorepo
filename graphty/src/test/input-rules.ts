@@ -257,7 +257,10 @@ export function openPopoverDepth(dedicated: string = DEFAULT_DEDICATED): number 
 // ------------------------------------------------------------------------------------------------
 
 /** A Style panel line: a rubric line, a kind line, or a pop-over's strip. */
-const LINE_SELECTOR = ".ws-row, .ws-member, [data-strip]";
+const LINE_SELECTOR = ".ws-row, .ws-member, [data-strip], .ws-line-pair";
+
+/** A compact-mantine caption: a field's label above it, a group legend. */
+const CAPTIONS = ".cm-legend-text, .cm-field-label, .cm-caption, .mantine-InputWrapper-label";
 
 /** A line's buttons that are no link, settings or minus: a list's "+". */
 const ADD_BUTTON = ".cm-section-add, .ws-row-add, [aria-label^='Add ']";
@@ -279,10 +282,24 @@ function laidOut(element: Element): boolean {
 export function layoutLines(surface: HTMLElement): HTMLElement[] {
     return [...surface.querySelectorAll<HTMLElement>(LINE_SELECTOR)].filter(
         (line) =>
-            line.parentElement?.closest(LINE_SELECTOR) === null &&
-            laidOut(line) &&
-            line.querySelector(CONTROL_SELECTOR) !== null,
+            laidOut(line) && outerLineOf(line.parentElement) === null && line.querySelector(CONTROL_SELECTOR) !== null,
     );
+}
+
+/**
+ * The line an element sits in: its nearest ancestor (or itself) that is a line drawn as a box. A pair's half draws no
+ * box (display: contents), so what sits in it sits in the pair.
+ * @param element - the element.
+ * @returns the line, or null.
+ */
+function outerLineOf(element: Element | null): HTMLElement | null {
+    for (let at = element?.closest<HTMLElement>(LINE_SELECTOR) ?? null; at !== null;) {
+        if (laidOut(at)) {
+            return at;
+        }
+        at = at.parentElement?.closest<HTMLElement>(LINE_SELECTOR) ?? null;
+    }
+    return null;
 }
 
 /**
@@ -355,9 +372,13 @@ export function loudAtRest(lines: readonly HTMLElement[]): string[] {
  * @returns what stays hidden.
  */
 export function quietOnHover(line: HTMLElement): string[] {
-    return slotButtons(line)
-        .filter((button) => !seen(button, line))
-        .map((button) => `${lineName(line)}: "${button.getAttribute("aria-label") ?? ""}" hidden on hover`);
+    return (
+        slotButtons(line)
+            // In a pair, the half hovered shows its buttons (rule 8): the other half's stay hidden.
+            .filter((button) => button.closest(".ws-line-pair > .ws-row")?.matches(":hover") ?? true)
+            .filter((button) => !seen(button, line))
+            .map((button) => `${lineName(line)}: "${button.getAttribute("aria-label") ?? ""}" hidden on hover`)
+    );
 }
 
 /**
@@ -376,14 +397,28 @@ export function resolvedColor(surface: HTMLElement, color: string): string {
 }
 
 /**
- * Rule 2: the row whose pop-over is open looks selected: the button that opened it is drawn in the selected-row fill.
+ * Rule 2: the row whose pop-over is open looks selected: the line holding the button that opened it is drawn in the
+ * selected-row fill.
  * @param opener - the button whose pop-over is open.
  * @param selected - the selected-row fill, resolved.
  * @returns what is not drawn selected.
  */
 export function notSelected(opener: HTMLElement, selected: string): string[] {
-    const fill = getComputedStyle(opener).backgroundColor;
-    return fill === selected ? [] : [`"${opener.getAttribute("aria-label") ?? ""}" is ${fill}, not ${selected}`];
+    const line = opener.closest<HTMLElement>(LINE_SELECTOR);
+    if (line === null) {
+        return [`"${opener.getAttribute("aria-label") ?? ""}" sits in no line`];
+    }
+    // The box a reader sees: a pair's half draws no box of its own (display: contents), so its pair is the row.
+    let drawn: HTMLElement = line;
+    while (getComputedStyle(drawn).display === "contents" && drawn.parentElement !== null) {
+        drawn = drawn.parentElement;
+    }
+    const fill = getComputedStyle(drawn).backgroundColor;
+    return fill === selected
+        ? []
+        : [
+              `${lineName(line)}: its row is ${fill} while "${opener.getAttribute("aria-label") ?? ""}" is open, not ${selected}`,
+          ];
 }
 
 /**
@@ -396,11 +431,17 @@ function sideBySide(a: DOMRect, b: DOMRect): boolean {
     return b.left >= a.right - 1 && b.top < a.bottom && b.bottom > a.top;
 }
 
+/** Rule 3's column: the 152 px control area is two 72 px columns with an 8 px gap. */
+export const COLUMN = 72;
+
+/** Rule 3's gap between the two columns. */
+const COLUMN_GAP = 8;
+
 /**
- * Rule 3, the two-column grid: two controls sharing a line (a pair, a slider and its number) take two equal columns 8 px
- * apart.
+ * Rule 3, the two-column grid: two controls sharing a line (a pair, a slider and its number) take the two 72 px columns,
+ * 8 px apart, and an icon group starts on a column and ends inside one.
  * @param lines - the lines.
- * @returns the lines whose two controls are not two equal columns 8 apart.
+ * @returns the lines whose two controls are not the two columns, and the icon groups off them.
  */
 export function offGrid(lines: readonly HTMLElement[]): string[] {
     return lines.flatMap((line) => {
@@ -424,13 +465,68 @@ export function offGrid(lines: readonly HTMLElement[]): string[] {
         }
         const [a, b] = pair.map((each) => each.getBoundingClientRect());
         const gap = b.left - a.right;
-        const even = Math.abs(a.width - b.width) <= 2;
-        return sideBySide(a, b) && even && Math.abs(gap - 8) <= 1
+        const columns = Math.abs(a.width - COLUMN) <= 0.5 && Math.abs(b.width - COLUMN) <= 0.5;
+        return sideBySide(a, b) && columns && Math.abs(gap - COLUMN_GAP) <= 0.5
             ? []
             : [
                   `${lineName(line)}: ${String(Math.round(a.width))} and ${String(Math.round(b.width))} px, ${String(Math.round(gap))} apart`,
               ];
     });
+}
+
+/**
+ * Rule 3 in the link dialog: two choices on one line (a number's Operation and its Scale) are the two 72 px columns,
+ * 8 px apart.
+ * @param surface - the surface.
+ * @returns the pairs off the columns.
+ */
+export function pairsOffGrid(surface: HTMLElement): string[] {
+    return [...surface.querySelectorAll<HTMLElement>("[data-pair]")].filter(laidOut).flatMap((pair) => {
+        const halves = [...pair.children].filter(
+            (each): each is HTMLElement => each instanceof HTMLElement && laidOut(each),
+        );
+        if (halves.length !== 2) {
+            return [];
+        }
+        const [a, b] = halves.map((each) => each.getBoundingClientRect());
+        const gap = b.left - a.right;
+        const name = halves[0].querySelector(CAPTIONS)?.textContent.trim() ?? "a pair";
+        return Math.abs(a.width - COLUMN) <= 0.5 &&
+            Math.abs(b.width - COLUMN) <= 0.5 &&
+            Math.abs(gap - COLUMN_GAP) <= 0.5
+            ? []
+            : [
+                  `${name}: ${String(Math.round(a.width))} and ${String(Math.round(b.width))} px, ${String(Math.round(gap))} apart`,
+              ];
+    });
+}
+
+/**
+ * Rule 3, icon groups use the columns: a line's group of icon segments starts at the left of the first or the second
+ * 72 px column of its control area and ends inside the area.
+ * @param lines - the lines.
+ * @returns the icon groups off the columns.
+ */
+export function iconGroupsOffGrid(lines: readonly HTMLElement[]): string[] {
+    return lines.flatMap((line) =>
+        [...line.querySelectorAll<HTMLElement>(".mantine-SegmentedControl-root")]
+            .filter((root) => laidOut(root) && root.closest(".ws-field-control") !== null)
+            .flatMap((root) => {
+                const area = root.closest<HTMLElement>(".ws-field-control")?.getBoundingClientRect();
+                if (area === undefined) {
+                    return [];
+                }
+                const box = root.getBoundingClientRect();
+                const at = box.left - area.left;
+                const onColumn = Math.abs(at) <= 0.5 || Math.abs(at - (COLUMN + COLUMN_GAP)) <= 0.5;
+                const inside = box.right <= area.right + 0.5;
+                return onColumn && inside
+                    ? []
+                    : [
+                          `${lineName(line)}: icon group at ${String(Math.round(at))} px in a ${String(Math.round(area.width))} px area, ${String(Math.round(box.width))} wide`,
+                      ];
+            }),
+    );
 }
 
 /**
@@ -448,10 +544,16 @@ export function groupsNotOneRow(surface: HTMLElement): string[] {
             );
             const tops = new Set(controls.map((each) => Math.round(each.getBoundingClientRect().top)));
             const worded = controls.filter((each) => visibleWords(each) !== "");
+            const iconless = controls.filter((each) => each.querySelector("svg") === null);
             const name = root.getAttribute("aria-label") ?? root.querySelector("input")?.name ?? "segments";
+            // Its share: the line's control area (or, outside a line, its parent).
+            const share = (root.closest(".ws-field-control") ?? root.parentElement)?.getBoundingClientRect();
+            const over = share !== undefined && root.getBoundingClientRect().right > share.right + 0.5;
             return [
                 ...(tops.size > 1 ? [`${name}: its buttons stack on ${String(tops.size)} rows`] : []),
                 ...(worded.length > 0 ? [`${name}: buttons show words (${worded.map(visibleWords).join(", ")})`] : []),
+                ...(iconless.length > 0 ? [`${name}: ${String(iconless.length)} buttons have no icon`] : []),
+                ...(over ? [`${name}: its buttons do not fit their share`] : []),
             ];
         });
 }
@@ -480,50 +582,123 @@ export function visibleWords(element: HTMLElement): string {
     return words.join(" ");
 }
 
+/** Rule 5's line: 32 px, and 16 more for a caption over the control. */
+const LINE = 32;
+
+/** Rule 5's caption band. */
+const CAPTION = 16;
+
+/** Rule 5's space under a section's last line. */
+const SECTION_END = 12;
+
 /**
- * Rule 5, one spacing beat: a line is at least 32 px tall, and stacked lines' controls are at least 8 px apart.
+ * The box around a line's own controls (fields, buttons, a checkbox's box, a slider), its captions and slots aside.
+ * @param line - the line.
+ * @returns the box, or undefined for a line with no control laid out.
+ */
+function controlBox(line: HTMLElement): DOMRect | undefined {
+    const elements = [...line.querySelectorAll<HTMLElement>(CONTROL_SELECTOR)].filter(
+        (each) => laidOut(each) && each.closest(".ws-slot") === null && each.getBoundingClientRect().height >= 8,
+    );
+    // A checkbox is its body: its box and its words, whose input reaches past them for a finger. A field is its drawn
+    // box, around an input inset by its border.
+    const boxes = elements.map((each) =>
+        (each.closest(".mantine-Checkbox-body, .mantine-Input-wrapper") ?? each).getBoundingClientRect(),
+    );
+    if (boxes.length === 0) {
+        return undefined;
+    }
+    const top = Math.min(...boxes.map((box) => box.top));
+    const bottom = Math.max(...boxes.map((box) => box.bottom));
+    return new DOMRect(0, top, 1, bottom - top);
+}
+
+/**
+ * The caption over a line's control, if it has one.
+ * @param line - the line.
+ * @param box - its controls' box.
+ * @returns the caption's box, or undefined.
+ */
+function captionOver(line: HTMLElement, box: DOMRect): DOMRect | undefined {
+    return [...line.querySelectorAll<HTMLElement>(CAPTIONS)]
+        .filter((caption) => laidOut(caption) && caption.getBoundingClientRect().bottom <= box.top + 0.5)
+        .map((caption) => caption.getBoundingClientRect())
+        .at(0);
+}
+
+/**
+ * Rule 5, one spacing beat: a line is 32 px tall, its 24 px control 4 px from its top and bottom; with a caption it is
+ * 48, the caption's 16 px band at its top, 4 px, the control, 4 px. Stacked lines abut, so stacked controls are 8 px
+ * apart (the beat), and a caption's band starts 4 px under the control above.
  * @param lines - the lines, top to bottom.
- * @returns the lines that are shorter or closer.
+ * @returns the lines that are another height, hold their control elsewhere, or stand apart from the line above.
  */
 export function offBeat(lines: readonly HTMLElement[]): string[] {
     const found: string[] = [];
-    // The controls themselves (fields, buttons, a checkbox's box, a slider), their captions and slots aside: the box
-    // around them all.
-    const control = (line: HTMLElement): DOMRect | undefined => {
-        const elements = [...line.querySelectorAll<HTMLElement>(CONTROL_SELECTOR)].filter(
-            (each) => laidOut(each) && each.closest(".ws-slot") === null && each.getBoundingClientRect().height >= 8,
-        );
-        // A checkbox is its body: its box and its words, whose input reaches past them for a finger.
-        const boxes = elements.map((each) => (each.closest(".mantine-Checkbox-body") ?? each).getBoundingClientRect());
-        if (boxes.length === 0) {
-            return undefined;
-        }
-        const top = Math.min(...boxes.map((box) => box.top));
-        const bottom = Math.max(...boxes.map((box) => box.bottom));
-        return new DOMRect(0, top, 1, bottom - top);
-    };
-    let before: { line: HTMLElement; box: DOMRect } | undefined;
+    const px = (n: number): string => String(Math.round(n));
+    let before: HTMLElement | undefined;
     for (const line of lines) {
-        const field = line.querySelector<HTMLElement>(".ws-field") ?? line;
-        const { height } = field.getBoundingClientRect();
-        if (laidOut(field) && height < 31.5) {
-            found.push(`${lineName(line)}: ${String(Math.round(height))} px tall`);
+        const box = controlBox(line);
+        if (box === undefined) {
+            continue;
         }
-        const box = control(line);
-        if (box !== undefined && before !== undefined && box.top >= before.box.bottom - 1) {
-            const gap = box.top - before.box.bottom;
-            if (gap < 7.5 && line.parentElement === before.line.parentElement) {
-                const at = (r: DOMRect): string => `${String(Math.round(r.top))}-${String(Math.round(r.bottom))}`;
-                found.push(
-                    `${lineName(line)}: ${String(Math.round(gap))} px under ${lineName(before.line)} (controls ${at(before.box)}, ${at(box)}; lines ${at(before.line.getBoundingClientRect())}, ${at(line.getBoundingClientRect())})`,
-                );
+        const lineBox = line.getBoundingClientRect();
+        const caption = captionOver(line, box) !== undefined;
+        // A label's Location grid (compact-mantine's AlignmentMatrix, 3 x 3 places) is the one control taller than
+        // 24 px: its line is its height and the same 4 px above and below.
+        const grid = [...line.querySelectorAll<HTMLElement>(".cm-align")].find(laidOut)?.getBoundingClientRect().height;
+        const tall = (grid === undefined ? LINE : grid + 8) + (caption ? CAPTION : 0);
+        const above = box.top - lineBox.top;
+        const under = lineBox.bottom - box.bottom;
+        const name = lineName(line);
+        if (Math.abs(lineBox.height - tall) > 0.5) {
+            found.push(`${name}: ${px(lineBox.height)} px tall, not ${String(tall)}`);
+        } else if (Math.abs(above - (caption ? CAPTION + 4 : 4)) > 0.5 || Math.abs(under - 4) > 0.5) {
+            found.push(`${name}: its control is ${px(above)} px under its top and ${px(under)} over its bottom`);
+        }
+        if (before !== undefined && line.parentElement === before.parentElement) {
+            const gap = lineBox.top - before.getBoundingClientRect().bottom;
+            if (gap > -0.5 && Math.abs(gap) > 0.5) {
+                found.push(`${name}: ${px(gap)} px under ${lineName(before)}, not on the beat`);
             }
         }
-        if (box !== undefined) {
-            before = { line, box };
-        }
+        before = line;
     }
     return found;
+}
+
+/** A section of a surface (compact-mantine's ControlSection): a Style panel section, a Graph settings section. */
+const SECTION_SELECTOR = "[data-testid='control-section']";
+
+/**
+ * Rule 5, the end of a section: 12 px under its last line, to the section's edge.
+ * @param surface - the surface.
+ * @returns the sections that end another distance under their last line.
+ */
+export function sectionEndsOff(surface: HTMLElement): string[] {
+    return [surface, ...surface.querySelectorAll<HTMLElement>(SECTION_SELECTOR)]
+        .filter(
+            (section) =>
+                section.matches(SECTION_SELECTOR) &&
+                laidOut(section) &&
+                section.parentElement?.closest(SECTION_SELECTOR) === null,
+        )
+        .flatMap((section) => {
+            const last = layoutLines(section).at(-1);
+            if (last === undefined) {
+                return [];
+            }
+            const edge =
+                section.getBoundingClientRect().bottom - Number.parseFloat(getComputedStyle(section).borderBottomWidth);
+            const under = edge - last.getBoundingClientRect().bottom;
+            const name =
+                section.closest<HTMLElement>("[data-section]")?.dataset.section ??
+                section.querySelector(CAPTIONS)?.textContent.trim() ??
+                "section";
+            return Math.abs(under - SECTION_END) <= 0.5
+                ? []
+                : [`${name}: ${String(Math.round(under))} px under its last line (${lineName(last)}), not 12`];
+        });
 }
 
 /**
@@ -561,9 +736,6 @@ export function graphSectionsOff(panel: HTMLElement): string[] {
     }
     return found;
 }
-
-/** A compact-mantine caption: a field's label above it, a group legend. */
-const CAPTIONS = ".cm-legend-text, .cm-field-label, .cm-caption, .mantine-InputWrapper-label";
 
 /**
  * Rule 7, captions name things: each control of a pair has its own caption naming it, never one caption naming both
@@ -604,7 +776,7 @@ const SPLIT: readonly (readonly [RegExp, RegExp])[] = [
  */
 export function twoSettingsShared(lines: readonly HTMLElement[]): string[] {
     return lines.flatMap((line) => {
-        const own = (each: Element): boolean => (each.parentElement?.closest(LINE_SELECTOR) ?? line) === line;
+        const own = (each: Element): boolean => (outerLineOf(each) ?? line) === line;
         const names = [
             ...line.querySelectorAll<HTMLElement>("input, [role='combobox'], [role='radiogroup'], [role='slider']"),
         ]
@@ -623,7 +795,23 @@ export function twoSettingsShared(lines: readonly HTMLElement[]): string[] {
         const shared = SPLIT.filter(
             ([a, b]) => names.some((n) => a.test(n)) && names.some((n) => b.test(n)) && new Set(names).size > 1,
         );
+        // A color and its opacity are two lines: the color's own opacity box off, no opacity control beside it.
+        const color = [...line.querySelectorAll<HTMLElement>(".cm-paint-hex")].some(
+            (each) => own(each) && laidOut(each),
+        );
+        const opacity = [
+            ...line.querySelectorAll<HTMLElement>(
+                "[data-testid='compact-color-input-opacity'], input[aria-label], [role='slider'][aria-label]",
+            ),
+        ].some(
+            (each) =>
+                own(each) &&
+                laidOut(each) &&
+                (each.dataset.testid === "compact-color-input-opacity" ||
+                    /opacity$/i.test(each.getAttribute("aria-label") ?? "")),
+        );
         return [
+            ...(color && opacity ? [`${lineName(line)}: a color and its opacity on one line`] : []),
             ...shared.map(
                 ([a, b]) => `${lineName(line)}: ${names.filter((n) => a.test(n) || b.test(n)).join(" | ")} on one line`,
             ),
@@ -640,8 +828,46 @@ export function twoSettingsShared(lines: readonly HTMLElement[]): string[] {
  */
 export function fixedRows(list: HTMLElement): string[] {
     return [...list.querySelectorAll<HTMLElement>('[role="option"], [role="menuitem"], [role="menuitemradio"], button')]
-        .filter((row) => laidOut(row) && /^Fixed\b/.test(visibleWords(row) || (row.getAttribute("aria-label") ?? "")))
+        .filter(
+            (row) =>
+                laidOut(row) &&
+                /^(Fixed\b|Calculate(\.\.\.|\u2026)$)/.test(
+                    visibleWords(row) || (row.getAttribute("aria-label") ?? ""),
+                ),
+        )
         .map((row) => `"${visibleWords(row) || (row.getAttribute("aria-label") ?? "")}"`);
+}
+
+/**
+ * Rule 9 on a "+" menu: it adds things, never a kind of value: no "Fixed ...", "Calculated" or "Formatted string" item.
+ * @param menu - the open menu.
+ * @returns the items that pick fixed or calculated.
+ */
+export function valueKindItems(menu: HTMLElement): string[] {
+    return [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .filter((item) => laidOut(item) && /^(Fixed\b|Calculated?\b|Formatted string\b)/.test(visibleWords(item)))
+        .map((item) => `"${visibleWords(item)}" is a menu item`);
+}
+
+/**
+ * Rule 9 on a data entry: its value is its line with a link, never Field / Graph / Value tabs or grouped buttons.
+ * @param surface - the surface.
+ * @returns the Field, Graph or Value choices it shows.
+ */
+export function entryTabs(surface: HTMLElement): string[] {
+    return [
+        ...surface.querySelectorAll<HTMLElement>(
+            '[role="tab"], [role="radio"], .mantine-SegmentedControl-control, .mantine-SegmentedControl-input',
+        ),
+    ]
+        .filter((each) => {
+            const name = (each.getAttribute("aria-label") ?? visibleWords(each)) || (each.getAttribute("value") ?? "");
+            return /^(Field|Graph|Value)$/.test(name.trim());
+        })
+        .map(
+            (each) =>
+                `a "${(each.getAttribute("aria-label") ?? visibleWords(each)) || (each.getAttribute("value") ?? "")}" tab`,
+        );
 }
 
 /** The words a dialog's commit buttons keep (rule 10's exception). */
@@ -670,6 +896,34 @@ export function wordedButtonsIn(surface: HTMLElement): string[] {
         .map((button) => ({ button, words: visibleWords(button) }))
         .filter(({ words }) => words !== "" && !COMMIT_WORDS.has(words))
         .map(({ button, words }) => `"${words}" (${button.getAttribute("aria-label") ?? "no name"})`);
+}
+
+/**
+ * Rule 10's icon buttons: each button a reader sees with no words of its own, which must carry a hover tooltip and a
+ * name. A drop-down's or menu's entries, a tab and a dialog's commit buttons are no icon button.
+ * @param surface - the surface.
+ * @returns the icon buttons, and those with no name.
+ */
+export function iconButtonsIn(surface: HTMLElement): { readonly buttons: HTMLElement[]; readonly unnamed: string[] } {
+    const buttons = [...surface.querySelectorAll<HTMLElement>("button, [role='button']")].filter(
+        (button) =>
+            laidOut(button) &&
+            !(button as HTMLButtonElement).disabled &&
+            button.closest('[role="menu"], [role="listbox"], [role="tablist"], .mantine-SegmentedControl-root') ===
+                null &&
+            button.getAttribute("role") !== "tab" &&
+            // A pop-out header's own buttons (its actions and close) are compact-mantine's PopoutHeader, which draws
+            // them without a tooltip; adding one changes compact-mantine, which waits on the owner's Figma approval.
+            button.closest('[data-testid="popout-header"]') === null &&
+            button.querySelector("svg") !== null &&
+            visibleWords(button) === "",
+    );
+    return {
+        buttons,
+        unnamed: buttons
+            .filter((button) => (button.getAttribute("aria-label") ?? "").trim() === "")
+            .map((button) => `a ${button.className.split(" ")[0] ?? "button"} with no aria-label`),
+    };
 }
 
 /** A color's hex code, as a list or summary would print it. */
@@ -703,7 +957,7 @@ export function buttonsOverInputs(
 ): string[] {
     return lines.flatMap((line) => {
         const control = [...line.querySelectorAll<HTMLElement>(".ws-field-control")].find(
-            (each) => laidOut(each) && (each.parentElement?.closest(LINE_SELECTOR) ?? line) === line,
+            (each) => laidOut(each) && (outerLineOf(each) ?? line) === line,
         );
         if (control === undefined) {
             return [];

@@ -18,7 +18,18 @@ import { userEvent } from "vitest/browser";
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { LABEL_RUBRIC } from "../v2/labelRubric";
-import { groupNames, openGraph, openGroup, openProject, openStyle, picture, sectionOf, written } from "./v2Harness";
+import {
+    addIdLabel,
+    addLinkedLabel,
+    groupNames,
+    openGraph,
+    openGroup,
+    openProject,
+    openStyle,
+    picture,
+    sectionOf,
+    written,
+} from "./v2Harness";
 
 /**
  * The layer's label style object.
@@ -73,18 +84,13 @@ async function typeInto(line: HTMLElement, text: string): Promise<void> {
 }
 
 /**
- * Adds Label from the Text section's title and picks Node id from the source list that opens.
+ * Adds Label from the Text section's "+" and picks Node id from the list its link opens.
  * @param tab - the Style tab.
  * @returns the Label row.
  */
 async function addLabel(tab: HTMLElement): Promise<HTMLElement> {
     const text = sectionOf(tab, "node-text");
-    const plus = text.querySelector<HTMLElement>("[data-plus]");
-    assert.isNotNull(plus, 'the section\'s "+"');
-    await userEvent.click(plus);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
-    const list = await screen.findByRole("group", { name: "Node label" });
-    await userEvent.click(await within(list).findByRole("option", { name: /^Node id(,|$)/ }));
+    await addIdLabel(tab);
     return waitFor(() => {
         const found = text.querySelector<HTMLElement>('[data-thing="label"]');
         assert.isNotNull(found);
@@ -149,14 +155,13 @@ describe("Style panel v2's Text section", () => {
         );
         await userEvent.keyboard("{Escape}");
 
-        // The kinds of text stay in "+", enabled, while a label is set: each adds a further label
-        // (StylePanelV2SeveralLabels).
+        // Label stays in "+", enabled, while a label is set: it adds a further label (StylePanelV2SeveralLabels).
         const text = sectionOf(tab, "node-text");
         await userEvent.click(within(text).getByRole("button", { name: /^Add to / }));
-        const label = await screen.findByRole("menuitem", { name: "Fixed text" });
+        const label = await screen.findByRole("menuitem", { name: "Label" });
         assert.isFalse(
             label.hasAttribute("disabled") || label.getAttribute("aria-disabled") === "true",
-            "Fixed text is enabled",
+            "Label is enabled",
         );
         await userEvent.keyboard("{Escape}");
     });
@@ -254,11 +259,7 @@ describe("Style panel v2's Text section", () => {
         assert.isDefined(hubs);
         // A Label row with no source restyles the labels the node already has (design 7.4).
         const text = sectionOf(hubsTab, "node-text");
-        const plus = text.querySelector<HTMLElement>("[data-plus]");
-        assert.isNotNull(plus, 'the section\'s "+"');
-        await userEvent.click(plus);
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
-        await screen.findByRole("group", { name: "Node label" });
+        await addLinkedLabel(hubsTab, "node", "Node label");
         await userEvent.keyboard("{Escape}");
         const row = await waitFor(() => {
             const found = text.querySelector<HTMLElement>('[data-thing="label"]');

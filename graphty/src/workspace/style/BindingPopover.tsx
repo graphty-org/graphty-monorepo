@@ -24,6 +24,7 @@ import { wholeNumbers } from "./cards";
 import { GroupList, LayerGroupList } from "./Groups";
 import { IconButton } from "./IconButtons";
 import { type DataBinding, type DataChoice, type LayerBinding, startingValue, topmostRow } from "./row";
+import { InHalfLine } from "./segmentGlyphs";
 import { focusLineNext } from "./useFocusLine";
 import { SegmentsLine } from "./v2/RubricLine";
 import { ValueField } from "./ValueField";
@@ -342,8 +343,11 @@ function RareChoices({
 function Pair({ children }: Readonly<{ children: readonly [React.ReactNode, React.ReactNode] }>): React.JSX.Element {
     return (
         <Group grow gap={8} wrap="nowrap" align="flex-end" data-pair="">
-            {children[0]}
-            {children[1]}
+            {/* Each half has one column (layout rules 3 and 4). */}
+            <InHalfLine.Provider value>
+                {children[0]}
+                {children[1]}
+            </InHalfLine.Provider>
         </Group>
     );
 }

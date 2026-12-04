@@ -1,7 +1,7 @@
 /**
  * Style panel v2's edge Tooltip on the REAL graphty-element and real input (ia-design 5, fix 2; owner, 2026-11-28):
  * graphty-element draws an edge's tooltip (`edge.tooltip`) while the pointer is over its line. A tooltip is a label's
- * preset, so the two Text "+" menus match, each adding a label as Fixed text, Calculated or Formatted string, less
+ * preset, so the two Text "+" menus match, each adding a Label (its link makes it calculated, layout rule 9), less
  * the node-only items. A reader adds an edge label from "+", gives it words, picks its Tooltip preset, points at a
  * line on the canvas and sees the tooltip drawn.
  */
@@ -10,7 +10,7 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -23,8 +23,8 @@ import { closeSettings, openGraph, openStyle, pickKind, picture, pixelsApart, se
  */
 const TEXT_ITEMS = {
     // A label's looks and its Tooltip are its Preset line's, not "+" items (owner, 2026-11-24, 2026-11-28).
-    node: ["Fixed text", "Calculated", "Formatted string", "Record", "External label"],
-    edge: ["Fixed text", "Calculated", "Formatted string", "End caption", "Record", "External label"],
+    node: ["Label", "Record", "External label"],
+    edge: ["Label", "End caption", "Record", "External label"],
 } as const;
 
 /**
@@ -66,8 +66,9 @@ describe("Style panel v2's edge Tooltip", () => {
         await showKind("edge");
         const text = sectionOf(tab, "edge-text");
         await userEvent.click(within(text).getByRole("button", { name: "Add to edge text" }));
-        await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Fixed text" }));
-        // Fixed text opens the words' own field.
+        await screen.findByRole("menu");
+        await userEvent.click(page.getByRole("menuitem", { name: "Label", exact: true }));
+        // Label opens the words' own field.
         await userEvent.click(await screen.findByRole("textbox", { name: "Edge label text" }));
         await userEvent.keyboard("{Control>}a{/Control}busy line{Enter}");
         await waitFor(() => {

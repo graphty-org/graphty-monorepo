@@ -299,7 +299,7 @@ describe('the Text "+" menu', () => {
         const tab = await openStyle("Hubs");
         const { rows, names } = await openTextPlus(tab);
         // No divider sets them apart (owner, 2026-12-01): the pencil does.
-        assert.deepEqual(names.slice(0, 3), ["Edit Price", "Edit Label 3", "Fixed text"], "existing first");
+        assert.deepEqual(names.slice(0, 3), ["Edit Price", "Edit Label 3", "Label"], "existing first");
         for (const each of rows.slice(0, 2)) {
             assert.isNotNull(each.querySelector("svg.lucide-pencil"), `${each.textContent ?? ""} has a pencil`);
         }

@@ -1,7 +1,8 @@
 /**
- * The Text section's "+" on the REAL graphty-element, driven by real clicks and typing (owner, 2026-11-28): it offers
- * Fixed text, Calculated and Formatted string, each adding a label of that kind of text, and no Tooltip; Tooltip is
- * one of a label's presets, which moves the label's words to graphty-element's hover-only tooltip and back.
+ * The Text section's "+" on the REAL graphty-element, driven by real clicks and typing: it offers Label, a label of
+ * typed words, and no Tooltip; its words' link makes it calculated (layout rule 9, owner 2026-12-03: making a value
+ * calculated is never a menu item). Tooltip is one of a label's presets, which moves the label's words to
+ * graphty-element's hover-only tooltip and back.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -15,7 +16,16 @@ import { page, userEvent } from "vitest/browser";
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
-import { closeSettings, openGraph, openStyle, pickKind, sectionOf, settingsName, written } from "./v2Harness";
+import {
+    addLinkedLabel,
+    closeSettings,
+    openGraph,
+    openStyle,
+    pickKind,
+    sectionOf,
+    settingsName,
+    written,
+} from "./v2Harness";
 
 /**
  * Opens a Text section's "+" menu.
@@ -39,14 +49,13 @@ async function plus(tab: HTMLElement, kind: "node" | "edge", item: string): Prom
 }
 
 /**
- * Adds a node label from "+" Calculated, reading Node id.
+ * Adds a node label from "+" Label and its link, reading Node id.
  * @param tab - the Style tab.
  * @param session - the session.
  * @param nodes - the layer.
  */
 async function calculatedLabel(tab: HTMLElement, session: GraphSession, nodes: string): Promise<void> {
-    await plus(tab, "node", "Calculated");
-    const [list] = await screen.findAllByRole("group", { name: "Node label" });
+    const list = await addLinkedLabel(tab, "node", "Node label");
     await userEvent.click(await within(list).findByRole("option", { name: /^Node id/ }));
     await waitFor(() => {
         assert.isDefined(session.styles.get(nodes)?.encode?.["node.label"], "the label reads Node id");
@@ -84,28 +93,28 @@ function writes(session: GraphSession, id: string, channel: string): boolean {
     );
 }
 
-describe("the Text section's '+' kinds of text, and the Tooltip preset", () => {
+describe("the Text section's '+' Label, its link, and the Tooltip preset", () => {
     withFeatures(["file-styles", "style-panel-v2"]);
 
-    it("'+' offers Fixed text, Calculated and Formatted string, in that order, and no Tooltip or Label", async () => {
+    it("'+' offers Label, and no Fixed text, Calculated, Formatted string or Tooltip", async () => {
         await openGraph();
         const tab = await openStyle("Key people");
         const menu = await openPlus(tab, "node");
         const names = within(menu)
             .getAllByRole("menuitem")
             .map((item) => item.textContent.trim());
-        const fixed = names.indexOf("Fixed text");
-        assert.isAtLeast(fixed, 0, `Fixed text is listed: ${names.join(", ")}`);
-        assert.deepEqual(names.slice(fixed, fixed + 3), ["Fixed text", "Calculated", "Formatted string"]);
+        assert.include(names, "Label", `Label is listed: ${names.join(", ")}`);
+        for (const kind of ["Fixed text", "Calculated", "Formatted string"]) {
+            assert.notInclude(names, kind, "making a value calculated is its link, never a menu item");
+        }
         assert.notInclude(names, "Tooltip", "Tooltip is a preset, never a '+' item");
-        assert.notInclude(names, "Label");
         await userEvent.keyboard("{Escape}");
     });
 
-    it("Fixed text opens on its words: typing writes them; a second Fixed text adds a further label", async () => {
+    it("Label opens on its words: typing writes them; a second Label adds a further label", async () => {
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
-        await plus(tab, "node", "Fixed text");
+        await plus(tab, "node", "Label");
         // The row opens on its words' field, focused, no source list first: typing replaces the words it shows.
         const field = await screen.findByRole("textbox", { name: "Node label text" });
         await waitFor(() => {
@@ -118,7 +127,7 @@ describe("the Text section's '+' kinds of text, and the Tooltip preset", () => {
         });
 
         const id = session.styles.newLabelId(nodes);
-        await plus(tab, "node", "Fixed text");
+        await plus(tab, "node", "Label");
         await userEvent.click(await screen.findByRole("textbox", { name: "Node label 2 text" }));
         await userEvent.keyboard("{Control>}a{/Control}There{Enter}");
         await waitFor(() => {
@@ -128,14 +137,12 @@ describe("the Text section's '+' kinds of text, and the Tooltip preset", () => {
         });
     });
 
-    it("Calculated opens the values alone; a pick binds the words, its source showing the link", async () => {
+    it("a Label's link lists values with no Fixed text; a pick binds the words, its source showing the link", async () => {
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
-        await plus(tab, "node", "Calculated");
-        const [list] = await screen.findAllByRole("group", { name: "Node label" });
+        const list = await addLinkedLabel(tab, "node", "Node label");
         await within(list).findByRole("option", { name: /^Node id/ });
         assert.isNull(within(list).queryByRole("option", { name: "Fixed text" }), "no Fixed text");
-        assert.isNull(within(list).queryByRole("option", { name: "Formatted string" }), "no Formatted string");
         await userEvent.click(within(list).getByRole("option", { name: /^Node id/ }));
         await waitFor(() => {
             assert.isDefined(session.styles.get(nodes)?.encode?.["node.label"], "the pick binds the words");
@@ -155,10 +162,12 @@ describe("the Text section's '+' kinds of text, and the Tooltip preset", () => {
         await userEvent.keyboard("{Escape}");
     });
 
-    it("Formatted string writes a formatted string and opens its editor", async () => {
+    it("a Label's link's Formatted string writes a formatted string and opens its editor", async () => {
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
-        await plus(tab, "node", "Formatted string");
+        const list = await addLinkedLabel(tab, "node", "Node label");
+        await within(list).findByRole("option", { name: "Formatted string" });
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Formatted string", exact: true }));
         await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-formatted-text]");
             assert.isNotNull(found, "the Formatted string pop-out is open");
@@ -210,7 +219,7 @@ describe("the Text section's '+' kinds of text, and the Tooltip preset", () => {
         });
         await closeSettings();
         // Beside the tooltip, "+" adds the main label, not a further one.
-        await plus(tab, "node", "Fixed text");
+        await plus(tab, "node", "Label");
         await userEvent.click(await screen.findByRole("textbox", { name: "Node label text" }));
         await userEvent.keyboard("{Control>}a{/Control}Hi{Enter}");
         await waitFor(() => {
@@ -228,7 +237,8 @@ describe("the Text section's '+' kinds of text, and the Tooltip preset", () => {
             .getAllByRole("menuitem")
             .map((item) => item.textContent.trim());
         assert.notInclude(edgeNames, "Tooltip", "Tooltip is a preset on the edge tab too");
-        await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Fixed text" }));
+        await screen.findByRole("menu");
+        await userEvent.click(page.getByRole("menuitem", { name: "Label", exact: true }));
         await userEvent.click(await screen.findByRole("textbox", { name: "Edge label text" }));
         await userEvent.keyboard("{Control>}a{/Control}link{Enter}");
         await waitFor(() => {

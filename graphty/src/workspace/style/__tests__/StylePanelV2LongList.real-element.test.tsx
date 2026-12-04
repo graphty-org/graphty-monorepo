@@ -14,7 +14,7 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { openGraph, openStyle, sectionOf } from "./v2Harness";
+import { addIdLabel, openGraph, openStyle, sectionOf } from "./v2Harness";
 
 /**
  * Clicks the Text section's "+" and one of its items, then picks Node id from the source list that opens.
@@ -45,9 +45,9 @@ describe("a long Style section", () => {
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
         const text = sectionOf(tab, "node-text");
-        await plus(text, "Calculated", "Node label");
+        await addIdLabel(tab, "Node label");
         for (let n = 2; n <= 7; n++) {
-            await plus(text, "Calculated", `Node label ${String(n)}`);
+            await addIdLabel(tab, `Node label ${String(n)}`);
             await waitFor(() => {
                 assert.lengthOf(rowsOf(text), n, `${String(n)} label rows`);
             });

@@ -1347,7 +1347,7 @@ const masterRed = (ledger) => ledger.masterBuild?.conclusion === "failure";
 
 /**
  * Master's newest verdict: the newest success or failure among its 100 newest completed push builds of ci.yml, one
- * gh call (a cancelled build is no verdict).
+ * gh call (a canceled build is no verdict).
  * @param list `(args) => runs`, the `gh run list --json` rows
  * @returns `{ conclusion, sha }`, conclusion null when none of them reached a verdict
  */

@@ -2312,7 +2312,7 @@ describe("pipeline jobs", () => {
         }
     });
 
-    it("takes master's newest success or failure as its verdict, skipping cancelled builds", () => {
+    it("takes master's newest success or failure as its verdict, skipping canceled builds", () => {
         const calls = [];
         const list = (rows) => (args) => {
             calls.push(args);

@@ -887,6 +887,8 @@ export class Ingest<K extends KnownEdge> {
     private duplicateIds: NonNullable<DataImportCommand["duplicateIds"]> = "first";
     /** For a merge: whether a node already in the graph takes the incoming attributes. */
     private updateExisting = false;
+    /** Whether the load running merges onto the graph, so a held node it names may gain columns. */
+    private mergeExisting = false;
 
     /** The graph held nodes when the load in progress began, so its edges can name them. */
     private loadBeganWithNodes = false;
@@ -1147,6 +1149,7 @@ export class Ingest<K extends KnownEdge> {
             this.loadNodeRows = null;
             this.duplicateIds = "first";
             this.updateExisting = false;
+            this.mergeExisting = false;
             this.measure = null;
         }
     }
@@ -1166,6 +1169,7 @@ export class Ingest<K extends KnownEdge> {
         this.loadNodeRows = command.held?.nodeLines?.length ?? null;
         this.duplicateIds = command.duplicateIds ?? "first";
         this.updateExisting = command.mode === "merge" && command.existing === "update";
+        this.mergeExisting = command.mode === "merge";
         // A replacing load is measured against an empty graph, which is what it leaves. Set before
         // the graph is counted, so a measured merge matches its edges against the graph it counts
         // as there, as the real merge does (#935).
@@ -1427,6 +1431,7 @@ export class Ingest<K extends KnownEdge> {
             loadNodeLines: this.loadNodeLines,
             duplicateIds: this.duplicateIds,
             updateExisting: this.updateExisting,
+            mergeExisting: this.mergeExisting,
             loadBeganWithNodes: this.loadBeganWithNodes,
             measure: this.measure,
             supplied: this.supplied,
@@ -1443,6 +1448,7 @@ export class Ingest<K extends KnownEdge> {
         this.loadNodeLines = null;
         this.duplicateIds = "first";
         this.updateExisting = false;
+        this.mergeExisting = false;
         this.loadBeganWithNodes = false;
         this.measure = null;
         this.supplied = null;
@@ -1469,6 +1475,7 @@ export class Ingest<K extends KnownEdge> {
                 loadNodeLines: this.loadNodeLines,
                 duplicateIds: this.duplicateIds,
                 updateExisting: this.updateExisting,
+                mergeExisting: this.mergeExisting,
                 loadBeganWithNodes: this.loadBeganWithNodes,
                 measure: this.measure,
                 supplied: this.supplied,
@@ -1543,10 +1550,8 @@ export class Ingest<K extends KnownEdge> {
                     writer.setAttributes("node", nodeId, frozenRecord(node), true);
                 } else if (this.updateExisting && this.host.hasNode(nodeId)) {
                     writer.setAttributes("node", nodeId, frozenRecord(withHeldLoads(node, writer.nodeRecord(nodeId))));
-                } else if (SOURCE_ATTR.loads in node) {
-                    // A kept node still answers to every load that brought it (issue #9705).
-                    const loads = withHeldLoads(node, writer.nodeRecord(nodeId))[SOURCE_ATTR.loads];
-                    writer.setAttributes("node", nodeId, { [SOURCE_ATTR.loads]: loads });
+                } else {
+                    this.keepHeld(nodeId, node, writer);
                 }
 
                 continue;
@@ -1565,6 +1570,29 @@ export class Ingest<K extends KnownEdge> {
         writer.announce();
         if (nodes.length > 0) {
             this.host.nodesArrived(nodes.length);
+        }
+    }
+
+    /**
+     * A merge keeping a held node (`existing: "keep"`): its values stand, and the row fills only the
+     * columns it lacks, as the steps build's `keep` clash rule does (#10898). A kept node still
+     * answers to every load that brought it (issue #9705).
+     * @param nodeId - The node.
+     * @param node - The incoming row.
+     * @param writer - The writer.
+     */
+    private keepHeld(nodeId: NodeIdType, node: Record<string, unknown>, writer: GraphWriter): void {
+        const held = writer.nodeRecord(nodeId) ?? {};
+        const fill =
+            this.mergeExisting && this.host.hasNode(nodeId)
+                ? Object.entries(node).filter(([name]) => held[name] === undefined || held[name] === null)
+                : [];
+        const values: Record<string, unknown> = Object.fromEntries(fill);
+        if (SOURCE_ATTR.loads in node) {
+            values[SOURCE_ATTR.loads] = withHeldLoads(node, held)[SOURCE_ATTR.loads];
+        }
+        if (Object.keys(values).length > 0) {
+            writer.setAttributes("node", nodeId, frozenRecord(values));
         }
     }
 

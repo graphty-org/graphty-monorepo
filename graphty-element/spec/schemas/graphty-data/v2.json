@@ -645,6 +645,10 @@
                                 "unmatched": {
                                     "enum": ["add", "leave-out"],
                                     "default": "add"
+                                },
+                                "existing": {
+                                    "enum": ["keep", "update"],
+                                    "default": "keep"
                                 }
                             },
                             "description": "Closed: the per-load choices only. An absent member means its default.",

@@ -3894,7 +3894,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 // is asked about.
                 selector: { match: "expression", where },
                 set,
-                source: { by: "run", runId: run.id, algorithm: run.algorithm, params: run.params },
+                source: {
+                    by: "run",
+                    runId: run.id,
+                    algorithm: run.algorithm,
+                    params: run.params,
+                    ...(exclusive ? { exclusive: true as const } : {}),
+                },
                 ...(row === undefined ? {} : { row }),
             };
             const checked = check(layerSpec, ids[index]);
@@ -4044,10 +4050,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
         // Asked of the imported layers ALONE, so a layer that was already in the stack and has
         // been waiting for its run is not reported as this import's problem.
-        const unbound = unboundLayers({
-            ...explainSources,
-            stack: () => imported.map((entry) => entry.compiled),
-        });
+        // A layer kept as it was left is still reported when it reads nothing (#10843, #11404).
+        const unbound = unboundLayers(
+            {
+                ...explainSources,
+                stack: () => imported.map((entry) => entry.compiled),
+            },
+            !keepEnabled,
+        );
         const disabled = new Set(keepEnabled ? [] : unbound.map((entry) => entry.layerId));
         const final = imported.map((entry): CompiledLayer => {
             if (!disabled.has(entry.compiled.layer.id)) {

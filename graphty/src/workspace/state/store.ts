@@ -603,6 +603,22 @@ export interface WorkspaceState {
      */
     readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
     /**
+     * The toolbar's Layout popover as the reader left it (`popover`): the layout row whose form is
+     * open beside the list (null: the list alone).
+     */
+    readonly layoutWork: Readonly<Record<string, { readonly picked: string | null }>>;
+    /**
+     * What the reader edited in each layout form and has not applied, by layout row
+     * (`<layout id>/<engine>`), with the values the form opened on: a form closed without Apply
+     * opens again on the edits while it would still open on the same values.
+     */
+    readonly layoutDrafts: Readonly<
+        Record<
+            string,
+            { readonly basis: Readonly<Record<string, unknown>>; readonly values: Readonly<Record<string, unknown>> }
+        >
+    >;
+    /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
      */
@@ -789,6 +805,8 @@ export const ON_RELOAD = {
     bulkFields: "kept",
     groupLists: "kept",
     matchesWork: "kept",
+    layoutWork: "kept",
+    layoutDrafts: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -982,6 +1000,8 @@ const INITIAL: WorkspaceState = {
     bulkFields: {},
     groupLists: {},
     matchesWork: {},
+    layoutWork: {},
+    layoutDrafts: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

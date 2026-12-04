@@ -29,7 +29,7 @@ import {
 import { isLive, type Item, type Store } from "../model/store.js";
 import type { AwsCostDay, DeployBuilds } from "./aws.js";
 import { flakyMembers } from "./flaky.js";
-import { type Fetch, type GitHub, HttpError, runJobs } from "./github.js";
+import { BudgetSpent, type Fetch, type GitHub, HttpError, runJobs } from "./github.js";
 import { definedJobs, jobMembers, nonGatingJobs } from "./jobs.js";
 import {
     canaryAttempts,
@@ -178,7 +178,7 @@ export interface CycleReport {
     items: number;
     calls: number;
     errors: Record<string, string>;
-    /** Items skipped because one GitHub request kept failing (section 10.4). */
+    /** Items skipped because one GitHub request kept failing (section 10.4), or the run's time for GitHub was spent. */
     skipped: string[];
     /** The slice dispatcher's decision this cycle, and whether it dispatched. */
     slice?: SliceDecision & { dispatched: boolean };
@@ -308,6 +308,11 @@ class Cycle {
             await fn();
             return true;
         } catch (e) {
+            // Out of time, not broken: the part is read next cycle, and its source only ages meanwhile (#11335).
+            if (e instanceof BudgetSpent) {
+                this.skipped.push(`${name}: ${message(e)}`);
+                return false;
+            }
             this.errors[name] = message(e);
             if (source) {
                 await recordSource(this.d.store, source, this.now, { ok: false, error: `${name}: ${message(e)}` });
@@ -439,14 +444,22 @@ async function collectRuns(c: Cycle, gh: GitHub, repos: string[], extra: Collect
         keep.push(x);
     }
     const failed: Collected[] = [];
-    await mapPool(keep, 8, async (x) => {
-        try {
-            x.jobs = await allJobs(gh, x.repo, x.run.id);
-        } catch (e) {
-            failed.push(x);
-            c.skipped.push(`jobs of ${x.repo} run ${x.run.id}: ${message(e)}`);
-        }
-    });
+    // The jobs reads get at most half the time left for GitHub: a run whose job pages GitHub answers 502 after 10 s
+    // each, read again every cycle, once took the whole run (#11335); the parts after this one keep the other half.
+    const outer = gh.deadline;
+    gh.deadline = Math.min(outer, Date.now() + (outer - Date.now()) / 2);
+    try {
+        await mapPool(keep, 8, async (x) => {
+            try {
+                x.jobs = await allJobs(gh, x.repo, x.run.id);
+            } catch (e) {
+                failed.push(x);
+                c.skipped.push(`jobs of ${x.repo} run ${x.run.id}: ${message(e)}`);
+            }
+        });
+    } finally {
+        gh.deadline = outer;
+    }
     // A run whose jobs could not be read is left out of this cycle and kept open, so the next cycle reads it again.
     for (const x of failed) {
         const open = await c.json<number[]>(`open#${x.repo}`, []);
@@ -1444,7 +1457,10 @@ const etags = new Map<string, { etag: string; time: Record<string, string> }>();
 async function npmTimes(f: Fetch, pkg: string): Promise<Record<string, string> | undefined> {
     const url = `https://registry.npmjs.org/${pkg.replaceAll("/", "%2F")}`;
     const old = etags.get(pkg);
-    const res = await f(url, { headers: old ? { "if-none-match": old.etag } : {} });
+    const res = await f(url, {
+        headers: old ? { "if-none-match": old.etag } : {},
+        signal: AbortSignal.timeout(15_000),
+    });
     if (res.status === 304 && old) {
         return old.time;
     }
@@ -1564,6 +1580,7 @@ async function deploy(c: Cycle, gh: GitHub, builds: DeployBuilds): Promise<void>
 async function coverage(c: Cycle): Promise<void> {
     const res = await c.d.fetch(`https://coveralls.io/github/${c.d.repo}.json?branch=master`, {
         headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
         throw new Error(`coveralls: HTTP ${res.status}`);

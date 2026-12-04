@@ -48,6 +48,13 @@ export const MAX_PIECES = 64;
 // ponytail: the same number as MAX_PIECES, written out so the two read as their own names; keep them equal
 export const CURVE_STRIDE = 64;
 
+/**
+ * Pieces one slot of a plain line batch draws of a curve (`EdgeLineBatch.placeCurve`): a curve takes a slot for each
+ * this many of its pieces, so every slot of a batch holding curves runs this many copies of the join template, not
+ * {@link MAX_PIECES} (#10423). A straight slot in that batch costs this many copies, a curve its pieces rounded up to it.
+ */
+export const CURVE_RUN_COPIES = 8;
+
 /** A route block's first texel is written as (texel % ROUTE_SPLIT, texel / ROUTE_SPLIT): see {@link curveShape}. */
 export const ROUTE_SPLIT = 65_536;
 const MIN_PIECES = 10;

@@ -509,7 +509,7 @@ export type RuleSelector = Extract<
  * ```ts
  * import { selectorRule } from "@graphty/graphty-element/session";
  *
- * const route = session.styles.list().find((layer) => layer.source.by === "run" && layer.kind === "highlight");
+ * const route = session.styles.list().find((layer) => layer.source.by === "run" && layer.source.exclusive === true);
  * selectorRule(route.selector);
  * // { match: "rule", where: { kind: "text", reads: "results.route.onPath", mode: "exact", text: "true", caseSensitive: true } }
  * ```

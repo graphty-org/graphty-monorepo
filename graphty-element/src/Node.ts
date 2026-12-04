@@ -479,6 +479,37 @@ function compareStyles(drawn: NodeStyleConfig | null, o: NodeStyleConfig): Style
     return answer;
 }
 
+/** {@link sameOutline}'s answers, per pair of shared style objects. */
+const OUTLINE_COMPARISONS = new WeakMap<NodeStyleConfig, WeakMap<NodeStyleConfig, boolean>>();
+
+/**
+ * Whether two styles draw the same outline: deep-equal shape, border and label. The painter shares one style per
+ * look, so hiding a layer over 10,000 nodes asks about a handful of pairs, and the answer is kept per pair: three deep
+ * compares per node took about 60 ms of a 10k hide (issue #10323).
+ * @param drawn - The style the mesh was drawn from.
+ * @param o - The resolved style.
+ * @returns True when the outline is the same.
+ */
+function sameOutline(drawn: NodeStyleConfig, o: NodeStyleConfig): boolean {
+    if (drawn === o) {
+        return true;
+    }
+
+    let byStyle = OUTLINE_COMPARISONS.get(drawn);
+    let answer = byStyle?.get(o);
+    if (answer === undefined) {
+        answer = isEqual(o.shape, drawn.shape) && isEqual(o.border, drawn.border) && isEqual(o.label, drawn.label);
+        if (byStyle === undefined) {
+            byStyle = new WeakMap();
+            OUTLINE_COMPARISONS.set(drawn, byStyle);
+        }
+
+        byStyle.set(o, answer);
+    }
+
+    return answer;
+}
+
 /**
  * Whether {@link Node.applySessionPaint} with this paint would dispose the node's mesh and build
  * a new one, rather than only write to the mesh it has. A repaint of many nodes asks first, so it
@@ -4017,10 +4048,6 @@ export class Node implements ModelUser {
         return (
             o.visible === false &&
             this.drawnStyle !== null &&
-            // the hidden node's edges still stop at the outline it is painted with (`Edge.bareEnd`)
-            isEqual(o.shape, this.drawnStyle.shape) &&
-            isEqual(o.border, this.drawnStyle.border) &&
-            isEqual(o.label, this.drawnStyle.label) &&
             this.drawnStyle.visible !== false &&
             this.renderState === "visible" &&
             !this.drawnAsGroup &&
@@ -4028,7 +4055,9 @@ export class Node implements ModelUser {
             this.drawnModel === null &&
             this.#kept === null &&
             this.#mesh !== null &&
-            !this.#anchor.isDisposed()
+            !this.#anchor.isDisposed() &&
+            // the hidden node's edges still stop at the outline it is painted with (`Edge.bareEnd`)
+            sameOutline(this.drawnStyle, o)
         );
     }
 

@@ -3101,6 +3101,10 @@ export class DataManager implements Manager {
             {
                 pinOnDrag: this.graphContext.getConfig().pinOnDrag,
                 ...(arrivedAt === undefined ? {} : { arrivedAt }),
+                // painted below, before any frame, and synced to its batch then: no instance for the batch to drop
+                ...(rowPaint !== null && this.graphContext.getNodeBatches?.()?.drawsBuilt(rowPaint) === true
+                    ? { drawnByBatch: true }
+                    : {}),
             },
         );
         if (look !== null) {

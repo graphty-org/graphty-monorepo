@@ -293,16 +293,16 @@ export function checkCarried(document: CarriedDocument): void {
 
 /**
  * Refuse a carried font that is not well formed, or whose bytes do not hash to its digest.
- * @param document - The carried parts.
+ * @param carried - The carried parts.
  * @throws `E_BAD_COMMAND` for a malformed entry, `E_BAD_DOCUMENT` for a digest that does not match.
  */
-function checkCarriedFonts(document: CarriedDocument): void {
-    const { fonts } = document;
+function checkCarriedFonts(carried: CarriedDocument): void {
+    const { fonts } = carried;
     if (fonts !== undefined && !Array.isArray(fonts)) {
         throw badCommand("A style document's fonts are a list.", { family: null });
     }
 
-    for (const font of fonts ?? []) {
+    for (const font of carried.fonts ?? []) {
         checkFontEntry(font);
         if (fontEntryBytes(font) === null) {
             throw new GraphtyError({

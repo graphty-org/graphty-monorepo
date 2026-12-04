@@ -17,7 +17,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { addIdLabel, clickOption, openGraph, openStyle, picture, pixelsApart } from "./v2Harness";
+import { addIdLabel, openGraph, openStyle, picture, pixelsApart } from "./v2Harness";
 
 /**
  * Adds a label reading Node id from the Text section's "+", and opens its Formatted string.
@@ -171,7 +171,9 @@ describe("Style panel v2's formatted string", () => {
             assert.strictEqual(Object.values(values ?? {})[0]?.format?.style, "percent", "its own format");
         });
         // A missing value writes words instead of leaving the line out.
-        await clickOption(format, "Text");
+        // Its choices are words, so they are a drop-down (owner: grouped buttons are icons).
+        await userEvent.click(page.elementLocator(format).getByRole("combobox", { name: /^If missing/ }));
+        await userEvent.click(page.getByRole("option", { name: "Text", exact: true }));
         await within(format).findByRole("textbox", { name: "Missing text" });
         await userEvent.clear(page.elementLocator(format).getByRole("textbox", { name: "Missing text", exact: true }));
         await userEvent.type(page.elementLocator(format).getByRole("textbox", { name: "Missing text", exact: true }), "none yet{Enter}");

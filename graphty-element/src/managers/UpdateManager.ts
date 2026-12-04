@@ -1335,8 +1335,11 @@ export class UpdateManager implements Manager {
             return;
         }
 
-        // A time window's slide says which rows it moved, so a step costs those rows and not the
-        // graph. Anything else that moved a mask answers null here and walks, as below.
+        // An undo or redo of a filter step (`ElementMask.load`) and a fill with no filter
+        // (`ElementMask.fillAll`) say which rows they moved, so they cost those rows and not the
+        // graph. Anything else that moved a mask answers null here and walks, as below. A time
+        // window's slide never reaches this: it moves the in-window masks, and the element binds
+        // the drawn masks, since what lies outside a window is hidden or ghosted by style (#10578).
         const sameLook = this.appliedAnything && showContext === this.appliedShowContext && ghost === this.appliedGhost;
         const nodeRows = sameLook ? inRowOrder(nodeVisibility?.changedSince(this.appliedNodeVisibility) ?? null) : null;
         const edgeRows = sameLook ? inRowOrder(edgeVisibility?.changedSince(this.appliedEdgeVisibility) ?? null) : null;
@@ -4300,6 +4303,9 @@ export class UpdateManager implements Manager {
             this.camera.resumeAutoTurn();
         }
 
+        // Before autoRotate, which waits for a 2D/3D switch's turn to end rather than breaking it.
+        this.stepDimensionTurn();
+
         // Reduced motion keeps the camera still.
         const turnSpeed = this.reducedMotion || this.cameraHeld ? 0 : camera.autoRotate;
         this.autoTurning = this.camera.autoTurn(
@@ -4818,6 +4824,24 @@ export class UpdateManager implements Manager {
         }
 
         this.graphContext.getRowTable?.()?.flush();
+    }
+
+    /**
+     * Turn the camera a 2D/3D switch activated from the old view toward its own, on the clock of
+     * the move that carries the nodes there: the layout transition's. Waits facing the old way
+     * while the switch's layout is built with a transition set, and ends at once with none, as the
+     * nodes then arrive in one frame (issue #11228). Before the framing, so it frames this turn.
+     */
+    private stepDimensionTurn(): void {
+        const transitions = transitionsOf(this.layoutManager);
+        let progress = 1;
+        if (transitions?.active === true) {
+            progress = transitions.easedProgress();
+        } else if (this.layoutManager.building && transitions?.enabled() === true) {
+            progress = 0;
+        }
+
+        this.camera.stepTurn(progress);
     }
 
     /** Set while a layout transition runs with a framing owed: the camera follows the move. */

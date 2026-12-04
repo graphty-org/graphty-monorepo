@@ -2166,12 +2166,37 @@ export function summary(ledger) {
 
 function graphql(query) {
     ghAllowed();
-    const out = execFileSync("gh", ["api", "graphql", "-f", `query=${query}`], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "inherit"],
-        maxBuffer: 1 << 28,
-    });
-    return JSON.parse(out).data;
+    try {
+        const out = execFileSync("gh", ["api", "graphql", "-f", `query=${query}`], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+            maxBuffer: 1 << 28,
+        });
+        return JSON.parse(out).data;
+    } catch (error) {
+        throw ghError(error);
+    }
+}
+
+/**
+ * A failed `gh api graphql` as an error whose message is gh's own text (execFileSync's message starts with the whole
+ * query, which cut gh's reason off every one-line report, #11385), carrying the partial `data` and the GraphQL
+ * `errors` GitHub answered with, when it answered.
+ * @param error execFileSync's error
+ * @returns the error
+ */
+export function ghError(error) {
+    let body;
+    try {
+        body = JSON.parse(error.stdout ?? "");
+    } catch {
+        body = undefined;
+    }
+    const said = String(error.stderr ?? "").trim() || body?.errors?.map((e) => e.message).join("; ");
+    const out = new Error(`gh api graphql: ${(said || String(error.message).split("\n")[0]).replaceAll("\n", " ")}`);
+    out.data = body?.data;
+    out.errors = body?.errors;
+    return out;
 }
 
 const ACTOR = "{ __typename login }";
@@ -2400,22 +2425,35 @@ const PR_DETAILS = (numbers) => `query { repository(owner: "${OWNER}", name: "${
       .join("\n  ")} } }`;
 const DETAIL_BATCH = 10;
 
-// One query for a batch; a batch GitHub refuses (a 502 on its cost) is halved and retried, a single one rethrows.
-const readBatched = (items, query, run, pick = (d) => d?.repository) => {
+const rethrow = (error) => {
+    throw error;
+};
+
+// One query for a batch; a batch GitHub refuses (a 502 on its cost) is halved and retried, a single one goes to
+// `single` (rethrown by default).
+const readBatched = (items, query, run, pick = (d) => d?.repository, single = rethrow) => {
     if (!items.length) return {};
     if (items.length > DETAIL_BATCH) {
         const parts = [];
         for (let k = 0; k < items.length; k += DETAIL_BATCH) parts.push(items.slice(k, k + DETAIL_BATCH));
-        return Object.assign({}, ...parts.map((part) => readBatched(part, query, run, pick)));
+        return Object.assign({}, ...parts.map((part) => readBatched(part, query, run, pick, single)));
     }
     try {
         return pick(run(query(items))) ?? {};
     } catch (error) {
-        if (items.length === 1) throw error;
+        if (items.length === 1) return single(error);
         const half = Math.ceil(items.length / 2);
         const [first, rest] = [items.slice(0, half), items.slice(half)];
-        return { ...readBatched(first, query, run, pick), ...readBatched(rest, query, run, pick) };
+        return { ...readBatched(first, query, run, pick, single), ...readBatched(rest, query, run, pick, single) };
     }
+};
+
+// One check run whose steps GitHub cannot serve (its `steps` field answers HTTP 502 on its own, or its node no longer
+// resolves) is skipped, not the whole read (#11385): its pull request is then simply not an outside cause. A refusal
+// of the caller (rate limit, credentials) still throws.
+const skipCheckRun = (error) => {
+    if (/HTTP 40[13]|rate limit/i.test(error.message)) throw error;
+    return {};
 };
 
 // Each red pull request's rollup with its failing check runs' steps and workflow run filled in, for setupNetworkRed.
@@ -2428,6 +2466,7 @@ const withFailedSteps = (rollups, run) => {
         STEP_NODES,
         run,
         (d) => d,
+        skipCheckRun,
     );
     const byId = new Map(
         Object.values(found)

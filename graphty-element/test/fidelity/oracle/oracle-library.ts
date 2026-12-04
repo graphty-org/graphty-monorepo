@@ -508,6 +508,8 @@ export async function judgeDrawing(id: string, graphty: PScene, inputs: JudgeInp
                 standIn: isStandIn(drawnBy),
                 ownLayouts: inputs.ownLayouts,
                 labelsAvoidOverlap: avoidsLabelOverlap(drawnBy),
+                loopOrderUnknown: drawnBy.program === "Cytoscape desktop",
+
                 ...(sheet === undefined ? {} : { judges: judgesFor(sheet, reference) }),
             },
         );

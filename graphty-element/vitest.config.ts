@@ -1262,11 +1262,6 @@ const config = defineConfig({
                         process.env.GRAPHTY_PARITY_BROWSER === "webkit"
                             ? ["test/render-parity/**/*.test.ts"]
                             : ["test/render-parity/**/*.test.ts", "test/browser/node-batch.test.ts"],
-                    // Several hundred graph-io-fidelity samples, each loaded twice: run only when asked for
-                    // (VITE_PARITY_FIDELITY, the graphty-element-render-parity-fidelity-<n> shards).
-                    exclude: process.env.VITE_PARITY_FIDELITY
-                        ? []
-                        : ["test/render-parity/graph-io-fidelity-paths.test.ts"],
                     fileParallelism: false,
                     browser: {
                         enabled: true,

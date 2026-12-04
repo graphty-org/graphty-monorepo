@@ -11,8 +11,8 @@
  * reports as skipped with that reason; a listed sample that now draws the same fails, so the list only shrinks.
  *
  * `VITE_PARITY_FIDELITY_SLICE=<n>/<count>` runs one slice of the samples, as `GRAPHTY_ORACLE_SLICE` does for the
- * oracle report. The sweep loads several hundred samples, so the render-parity project runs it only when
- * `VITE_PARITY_FIDELITY` is set (vitest.config.ts):
+ * oracle report. The sweep loads several hundred samples, so it runs only when `VITE_PARITY_FIDELITY` is set and is
+ * skipped in the ordinary render-parity shards:
  *
  *   VITE_PARITY_FIDELITY=1 npx vitest run --project=render-parity test/render-parity/graph-io-fidelity-paths.test.ts
  */
@@ -76,7 +76,10 @@ async function picture(sample: (typeof ALL)[number], path: "objects" | "batched"
     return frame;
 }
 
-describe("graph-io-fidelity samples on both render paths", () => {
+/** Set by the graphty-element-render-parity-fidelity-<n> shards; the ordinary render-parity shards skip the sweep. */
+const SWEEP = Boolean((import.meta.env as Record<string, string | undefined>).VITE_PARITY_FIDELITY);
+
+describe.runIf(SWEEP)("graph-io-fidelity samples on both render paths", () => {
     it("lists only samples that have a story", () => {
         const ids = new Set(ALL.map((s) => s.id));
         assert.deepEqual(

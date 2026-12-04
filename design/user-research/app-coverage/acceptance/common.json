@@ -4445,7 +4445,7 @@
                 ],
                 "caveats": [
                     "Do not prepare with s.styles.encode: a column encoding adds a new layer instead of writing the row's own layer as the panel does.",
-                    "A diverging palette is chosen only when the binding has a midpoint: for signed values write { ...p.binding, midpoint: 0 } and check that s.styles.legend()'s block has kind 'diverging'. graphty-element has no absolute-value scale; bind an |value| column for width by magnitude. Patterns are the channel 'edge.style' (value 'dash'); there is no 'edge.pattern'."
+                    "A proposed number color names the default sequential palette, and the legend's kind is the palette's kind: for signed values write { ...p.binding, palette: <a diverging palette id from s.catalog.palettes()>, midpoint: 0 } (the acceptance helper bindStyle does this for a midpoint) and check that s.styles.legend()'s block has kind 'diverging'. graphty-element has no absolute-value scale; bind an |value| column for width by magnitude. Patterns are the channel 'edge.style' (value 'dash'); there is no 'edge.pattern'."
                 ]
             },
             "candidates": [

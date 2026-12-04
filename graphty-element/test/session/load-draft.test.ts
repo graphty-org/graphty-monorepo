@@ -450,12 +450,65 @@ describe("session.data.prepare", () => {
     });
 
     it("publishes the roles each table kind takes and requires (#926)", () => {
-        assert.deepEqual(LOAD_ROLES.nodes, { takes: ["key", "label", "time", "kind"], requires: [] });
+        assert.deepEqual(LOAD_ROLES.nodes, {
+            takes: [
+                "key",
+                "label",
+                "time",
+                "kind",
+                "x",
+                "y",
+                "z",
+                "latitude",
+                "longitude",
+                "coordinates",
+                "country",
+                "region",
+                "city",
+            ],
+            requires: [],
+        });
         assert.deepEqual(LOAD_ROLES.edges, {
             takes: ["source", "target", "weight", "time", "edgeId", "kind"],
             requires: ["source", "target"],
         });
         assert.isTrue(Object.isFrozen(LOAD_ROLES.edges.takes));
+    });
+
+    it("loads a table of positions at its x and y columns (#11341)", async () => {
+        const session = createGraphSession();
+        const draft = await session.data.prepare({
+            type: "csv",
+            config: { data: "id,name,x,y\nana,Ana,0,100\nben,Ben,95,31\n" },
+        });
+
+        await draft.load({ mapping: { x: "x", y: "y" } });
+
+        const at = (id: string): number[] => {
+            const p = session.positions.get(id);
+            return p === undefined || p === null ? [] : [p.x, p.y];
+        };
+        assert.deepEqual(at("ana"), [0, 100]);
+        assert.deepEqual(at("ben"), [95, 31]);
+        assert.strictEqual(session.config.data.knownFields.nodeXPath, "x");
+        assert.strictEqual(session.config.data.knownFields.nodeYPath, "y");
+        session.dispose();
+    });
+
+    it("designates a table's latitude and longitude columns at load (#11341)", async () => {
+        const session = createGraphSession();
+        const draft = await session.data.prepare({
+            type: "csv",
+            config: { data: "id,lat,lon\nparis,48.85,2.35\nrome,41.9,12.5\n" },
+        });
+
+        await draft.load({ mapping: { latitude: "lat", longitude: "lon" } });
+
+        const known = session.config.data.knownFields;
+        assert.strictEqual(known.nodeLatitudePath, "lat");
+        assert.strictEqual(known.nodeLongitudePath, "lon");
+        assert.isNull(known.nodeLocationPath ?? null);
+        session.dispose();
     });
 
     it("says which table is not ready and which role it lacks (#926)", async () => {

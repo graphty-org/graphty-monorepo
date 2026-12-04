@@ -398,7 +398,7 @@ registerSource(
         descriptor: { plainName: "Repeated edges (live)", params: [] },
         records: () =>
             Promise.resolve({
-                nodes: [{ id: "a" }, { id: "b" }],
+                nodes: [{ id: "a" }, { id: "b" }, { id: "c" }],
                 edges: served.map((row) => ({ ...row })),
             }),
     }),
@@ -439,9 +439,15 @@ describe("load parity: a network refresh folds a repeated pair as a load of its 
         { source: "a", target: "b", w: 3 },
         { source: "a", target: "b", w: 7 },
     ];
-    for (const on of [false, true]) {
-        it(`repeated edges, last / refresh, source-steps ${on ? "on" : "off"}`, async () => {
-            assert.deepStrictEqual(await repeatLoad(before, on, after), await repeatLoad(after, on));
-        });
+    // A pair the graph holds takes the refresh's values; a pair it lacks is added by the refresh.
+    for (const [kind, rows] of [
+        ["changed", before],
+        ["added", [{ source: "a", target: "c", w: 1 }]],
+    ] as const) {
+        for (const on of [false, true]) {
+            it(`repeated edges, last / refresh, ${kind} pair, source-steps ${on ? "on" : "off"}`, async () => {
+                assert.deepStrictEqual(await repeatLoad([...rows], on, after), await repeatLoad(after, on));
+            });
+        }
     }
 });

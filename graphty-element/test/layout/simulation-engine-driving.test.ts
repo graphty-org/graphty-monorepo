@@ -288,6 +288,15 @@ describe("a seeded force layout set through the layout slice", () => {
     });
 });
 
+/**
+ * The iteration cap the newest simulation was built with.
+ * @param fake - The accelerator.
+ * @returns Its `maxIter`, if any.
+ */
+function maxIterOf(fake: FakeAccelerator): number | null | undefined {
+    return (fake.simulations.at(-1)?.options as { maxIter?: number | null } | undefined)?.maxIter;
+}
+
 describe("a force layout on an accelerator", () => {
     /**
      * A harness with the fake accelerator attached.
@@ -332,7 +341,7 @@ describe("a force layout on an accelerator", () => {
         await layoutManagerInternals.setLayout(h.manager, "ngraph", { seed: 4 });
         const engine = h.engine();
         assert.isTrue(engine.isAccelerated, "ngraph is drawn by its accelerated driver");
-        assert.strictEqual(fake.simulations.at(-1)?.options.maxIter, NGRAPH_MAX_STEPS, "with ngraph's step cap");
+        assert.strictEqual(maxIterOf(fake), NGRAPH_MAX_STEPS, "with ngraph's step cap");
 
         for (let i = 0; i <= NGRAPH_MAX_STEPS && !engine.isSettled; i++) {
             frames(h, 1);
@@ -345,7 +354,7 @@ describe("a force layout on an accelerator", () => {
     it("leaves Spring Electrical asked for by name uncapped", async () => {
         const { h, fake } = accelerated();
         await layoutManagerInternals.setLayout(h.manager, "spring-electrical", { seed: 4 });
-        assert.isNull(fake.simulations.at(-1)?.options.maxIter ?? null, "no maxIter is no cap");
+        assert.isNull(maxIterOf(fake) ?? null, "no maxIter is no cap");
     });
 
     it("hands the simulation each node's community and spacing", async () => {

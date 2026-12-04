@@ -385,6 +385,38 @@ describe("the layout filling the row table on a shared device", () => {
         assert.isAbove(table.positionUploads - uploads, 0);
     });
 
+    // Hiding every node told the ring one row at a time: a queue write per ring slot per row, twice (issue #10323). The
+    // rows go in runs of consecutive rows, and the landings after still draw them hidden.
+    it("tells the ring a hidden layer in a few runs of rows, and keeps it hidden over the landings", async () => {
+        const nodes = 1100;
+        const graph = await running("batched", undefined, "webgpu", nodes);
+        const table = graph.getRowTable();
+        assert.isNotNull(table);
+        await copied(graph);
+        await toldRowsLanded(graph);
+        const told = table.rowsTold;
+        const runs = table.mirrorRuns;
+        await graph.getSession().styles.add({
+            name: "hidden",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.visible": false },
+        });
+        while (table.rowsTold - told < nodes) {
+            await nextFrame();
+        }
+        await landed(graph);
+        await landed(graph);
+
+        // a few runs a paint batch, never one a row
+        assert.isAtLeast(table.rowsTold - told, nodes);
+        assert.isAtMost(table.mirrorRuns - runs, 64);
+        const diff = await textureDiff(graph);
+        assert.isBelow(diff.wWorst, 1e-6, "every row is drawn hidden");
+        const shown = Array.from({ length: nodes }, (_, row) => table.rowPosition[4 * row + 3]).filter((w) => w !== 0);
+        assert.strictEqual(shown.length, 0, "no row keeps a w");
+    });
+
     it("rests with the texture equal to what the upload path sends", async () => {
         const graph = await running("batched", 150);
         const table = graph.getRowTable();

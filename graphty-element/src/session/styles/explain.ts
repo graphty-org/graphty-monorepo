@@ -1836,7 +1836,13 @@ export function styleCounts(
             ...shaders.facts(),
             ...(flatLifts > 0 ? [{ code: "edge.lift-needs-flat-layout" as const, params: { count: flatLifts } }] : []),
         ]),
-        ...topFacts(layer.selector, columns, indices, layer.target === "node" ? shown?.nodes : shown?.edges),
+        ...topFacts(
+            layer.selector,
+            columns,
+            indices,
+            layer.target === "node" ? shown?.nodes : shown?.edges,
+            sources.elements.workingGraph?.() === true,
+        ),
         adjusted: Object.freeze(facts),
         revision,
     };
@@ -1946,9 +1952,10 @@ interface NamedTop {
  * Every "top N" a selector names, as a path, a count and a tie policy: a `top` selector, and each
  * `threshold` leaf with a `top` in a rule.
  * @param selector - The layer's selector.
+ * @param shownByDefault - Whether a top that names no `within` ranks what is shown (`selectorScope`).
  * @returns The tops.
  */
-function topsOf(selector: Layer["selector"]): NamedTop[] {
+function topsOf(selector: Layer["selector"], shownByDefault: boolean): NamedTop[] {
     if (selector.match === "top") {
         return [{ path: selector.path, n: selector.n, ties: selector.ties ?? "fewer" }];
     }
@@ -1962,7 +1969,9 @@ function topsOf(selector: Layer["selector"]): NamedTop[] {
                 path: tree.path,
                 n: tree.top,
                 ties: tree.ties ?? "fewer",
-                ...(tree.within === "visible" ? { visible: true } : {}),
+                ...(tree.within === "visible" || (tree.within === undefined && shownByDefault)
+                    ? { visible: true }
+                    : {}),
             });
         } else if (tree.kind === "all" || tree.kind === "any") {
             tree.of.forEach(walk);
@@ -1982,17 +1991,19 @@ function topsOf(selector: Layer["selector"]): NamedTop[] {
  * @param columns - The layer's kind of element.
  * @param elements - The elements of that kind, as dense indices.
  * @param shown - The elements drawn, which a top within what is shown ranks.
+ * @param shownByDefault - Whether a top that names no `within` ranks what is shown.
  * @returns A `top.tie` fact per top a tie stopped short, and a fact per top for what it took.
  */
 function topFacts(
     selector: Layer["selector"],
     columns: ElementColumns,
     elements: readonly number[],
-    shown?: Iterable<number>,
+    shown: Iterable<number> | undefined,
+    shownByDefault: boolean,
 ): Pick<StyleCounts, "leftOut" | "tops"> {
     const leftOut: CodedFact<LeftOutCode>[] = [];
     const tops: CodedFact<TopFactCode>[] = [];
-    for (const { path, n, ties, visible } of topsOf(selector)) {
+    for (const { path, n, ties, visible } of topsOf(selector, shownByDefault)) {
         const population: { id: NodeId; value: number }[] = [];
         // A top within what is shown is ranked over what is shown, as its selector ranks it.
         for (const index of visible === true && shown !== undefined ? shown : elements) {
@@ -2063,7 +2074,8 @@ function readPaths(entry: CompiledLayer): Set<Path> {
  * is reported as detached, whatever the directory says.
  * @param sources - The stack and the path directory. With no directory only detached layers are
  *     reported.
- * @returns One entry per layer that reads only paths nothing answers or is detached, bottom first.
+ * @returns One entry per layer that reads only paths nothing answers (unless it sets values on every
+ *     element, which it still paints) or is detached, bottom first.
  */
 export function unboundLayers(sources: ExplainSources): readonly UnboundLayer[] {
     const directory = sources.paths;
@@ -2098,8 +2110,11 @@ export function unboundLayers(sources: ExplainSources): readonly UnboundLayer[] 
         }
 
         const needs = [...wanted].filter((path) => !directory.answers(path, layer.target));
+        // A selector that reads nothing matches every element, so the values the layer sets
+        // paint whatever its encodings wait for.
+        const paintsSet = selector.paths.length === 0 && Object.keys(layer.set ?? {}).length > 0;
 
-        if (needs.length === wanted.size) {
+        if (needs.length === wanted.size && !paintsSet) {
             unbound.push({
                 layerId: layer.id,
                 fact: { code: "layer.unanswered", params: { layerId: layer.id, name: layer.name, paths: needs } },

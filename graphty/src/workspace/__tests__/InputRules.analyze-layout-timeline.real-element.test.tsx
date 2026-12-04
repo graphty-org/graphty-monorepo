@@ -12,7 +12,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { measureSurface } from "../../test/input-rules";
+import { measureSurface, untippedButtons } from "../../test/input-rules";
 import { render, screen, waitFor, within } from "../../test/test-utils";
 import { REGISTRATIONS } from "../registrations";
 import { createWorkspaceStore, type WorkspaceStore } from "../state/store";
@@ -52,7 +52,7 @@ async function openRing(): Promise<{ session: GraphSession; store: WorkspaceStor
  * @param surface - the open pop-over.
  * @param what - its name, for the messages.
  */
-function assertRules(surface: HTMLElement, what: string): void {
+async function assertRules(surface: HTMLElement, what: string): Promise<void> {
     const measured = measureSurface(surface);
     assert.isAtMost(measured.rows, 6, `${what}: at most six lines`);
     assert.deepEqual(
@@ -61,6 +61,11 @@ function assertRules(surface: HTMLElement, what: string): void {
         `${what}: no label left of an input`,
     );
     assert.deepEqual(measured.unnamedIconButtons, [], `${what}: every icon button is named`);
+    assert.deepEqual(
+        await untippedButtons(surface),
+        [],
+        `${what}: every icon button and button-group option shows a tooltip`,
+    );
 }
 
 /**
@@ -89,7 +94,7 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         await userEvent.click(page.elementLocator(analyze).getByRole("option", { name: "PageRank", exact: true }));
         await userEvent.click(page.getByRole("button", { name: "Settings for PageRank" }));
         const settings = await screen.findByRole("dialog", { name: "PageRank" });
-        assertRules(settings, "PageRank settings");
+        await assertRules(settings, "PageRank settings");
         const damping = within(settings).getByRole("slider", { name: /Damping factor/ });
         assert.isTrue(labelAbove(settings, "Damping factor", damping), "Damping factor's label is above it");
         assert.isNull(within(settings).queryByRole("spinbutton", { name: /^Max iterations/ }), "not in place");
@@ -99,7 +104,7 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         assert.isTrue(settings.isConnected, "the settings stay open");
         assert.isAtLeast(more.getBoundingClientRect().left, settings.getBoundingClientRect().right - 1, "beside");
         assert.isNotNull(within(more).getByRole("spinbutton", { name: /^Max iterations/ }));
-        assertRules(more, "PageRank advanced");
+        await assertRules(more, "PageRank advanced");
     });
 
     it("Shortest path opens beside the Analyze list, which stays, with its key on the row", async () => {
@@ -116,7 +121,7 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         assert.isNotNull(within(analyze).getByRole("listbox", { name: "Analyses" }), "the list stays");
         assert.isAtLeast(path.getBoundingClientRect().left, analyze.getBoundingClientRect().right - 1, "beside it");
         assert.isNull(screen.queryByRole("button", { name: "Back to analyses" }));
-        assertRules(path, "Shortest path");
+        await assertRules(path, "Shortest path");
         assert.isNotNull(within(path).getByRole("button", { name: "Find path" }), "Find path still runs it");
     });
 
@@ -128,7 +133,7 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         const form = await screen.findByRole("dialog", { name: "ForceAtlas2" });
         assert.isNotNull(within(layout).getByRole("listbox", { name: "Layouts" }), "the list stays");
         assert.isNull(screen.queryByRole("button", { name: "Back to layouts" }));
-        assertRules(form, "ForceAtlas2");
+        await assertRules(form, "ForceAtlas2");
         assert.isNull(within(form).queryByRole("combobox", { name: "Transition" }), "Transition is not here");
 
         // More than six other options: "..." opens a menu of groups, each opening beside the form.
@@ -138,7 +143,7 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         const group = await screen.findByRole("dialog", { name: "Advanced 1" });
         assert.isTrue(form.isConnected, "the form stays open");
         assert.isAtLeast(group.getBoundingClientRect().left, form.getBoundingClientRect().right - 1, "beside it");
-        assertRules(group, "ForceAtlas2 Advanced 1");
+        await assertRules(group, "ForceAtlas2 Advanced 1");
     });
 
     it("Transition and Shown nodes only live once, in Layout settings", async () => {
@@ -147,7 +152,7 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         const layout = await screen.findByRole("dialog", { name: "Layout" });
         await userEvent.click(page.elementLocator(layout).getByRole("button", { name: "Layout settings" }));
         const settings = await screen.findByRole("dialog", { name: "Layout settings" });
-        assertRules(settings, "Layout settings");
+        await assertRules(settings, "Layout settings");
         // Beside the whole Layout pop-over, not over its list.
         assert.isAtLeast(settings.getBoundingClientRect().left, layout.getBoundingClientRect().right - 1, "beside it");
         const transition = within(settings).getByRole("combobox", { name: "Transition" });
@@ -173,7 +178,7 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
 
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Timeline settings" }));
         const settings = await screen.findByRole("dialog", { name: "Timeline settings" });
-        assertRules(settings, "Timeline settings");
+        await assertRules(settings, "Timeline settings");
         const results = within(settings).getByRole("radiogroup", { name: "When window moves" });
         assert.lengthOf(within(results).getAllByRole("radio"), 3);
         assert.isNull(within(settings).queryByRole("textbox", { name: "Time field" }), "no second time field");
@@ -199,6 +204,6 @@ describe("the input rules on Analyze, Layout and Timeline", () => {
         for (const name of ["Zone", "Untimed", "Mode", "When window moves"]) {
             assert.isNotNull(await within(settings).findByRole("radiogroup", { name }), `${name} is shown`);
         }
-        assertRules(settings, "Timeline settings with untimed items");
+        await assertRules(settings, "Timeline settings with untimed items");
     });
 });

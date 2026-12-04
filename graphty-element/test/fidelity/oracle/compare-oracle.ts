@@ -2146,6 +2146,9 @@ const fillOf = (b: PBox, width: number, height: number): number =>
  *     side laid the file out itself (`ownLayouts`, unrelated layouts) a label the oracle does not show and graphty
  *     does is not counted missing (gexf-hsk-chars, #8013: Gephi hides 38 to 50 of 868 labels on its own random
  *     placement, different ones each run). A label the oracle shows and graphty does not still fails.
+ * @param options.loopOrderUnknown - the program nests a node's loops in an order the file does not hold (Cytoscape
+ *     desktop's hash order of its session ids): each loop's route is judged against graphty's loop on that node nearest
+ *     it, one to one, not against the loop it pairs with by paint
  * @param options.judges - which judgments to keep (default: all): a sheet judged per setting keeps, against each
  *     reference, only the properties of the settings that reference draws (`judges.ts`)
  * @returns the report, rounded
@@ -2160,6 +2163,7 @@ export function compareOracle(
         standIn?: boolean;
         ownLayouts?: boolean;
         labelsAvoidOverlap?: boolean;
+        loopOrderUnknown?: boolean;
         judges?: OracleJudges;
     } = {},
 ): OracleReport {
@@ -2915,6 +2919,51 @@ export function compareOracle(
             `${e.source}->${e.target}`,
         );
     }
+    // Where the program nests a node's loops in an order no file holds, which loop is drawn innermost says nothing of
+    // graphty: each loop's route is judged against graphty's loop on that node that the best one-to-one assignment of
+    // routes gives it, while its paint and heads stay judged against the loop it pairs with (cx2-signor-aml's five loops
+    // on 38: Cytoscape desktop nests them in its session ids' hash order, graphty in the file's)
+    const routeMate = new Map<PEdge, PEdge>();
+    if (options.loopOrderUnknown === true && fit !== null && !(transform?.unrelatedLayout ?? false)) {
+        const loopsAt = new Map<string, [PEdge, PEdge][]>();
+        for (const [o, g] of edgePairs) {
+            if (o.source === o.target && g.source === g.target) {
+                loopsAt.set(o.source, [...(loopsAt.get(o.source) ?? []), [o, g]]);
+            }
+        }
+        for (const loops of loopsAt.values()) {
+            if (loops.length < 2 || loops.length > 6) {
+                continue;
+            }
+            const cost = loops.map(([o]) =>
+                loops.map(([, g]) => {
+                    const { gap, near } = routeGap(o, g);
+                    return Math.max(0, gap / near - 1);
+                }),
+            );
+            let best: { total: number; pick: number[] } = { total: Infinity, pick: [] };
+            const search = (pick: number[], total: number): void => {
+                if (total >= best.total) {
+                    return;
+                }
+                if (pick.length === loops.length) {
+                    best = { total, pick };
+                    return;
+                }
+                for (let k = 0; k < loops.length; k++) {
+                    if (!pick.includes(k)) {
+                        search([...pick, k], total + cost[pick.length][k]);
+                    }
+                }
+            };
+            search([], 0);
+            // the loops as paired, unless another assignment fits better
+            const kept = loops.reduce((sum, _, i) => sum + cost[i][i], 0);
+            if (best.total < kept) {
+                best.pick.forEach((k, i) => routeMate.set(loops[i][0], loops[k][1]));
+            }
+        }
+    }
     for (const [drawn, g] of edgePairs) {
         const flipped = flips(drawn, g);
         const swap = { source: "target", target: "source", middle: "middle" } as const;
@@ -2927,7 +2976,7 @@ export function compareOracle(
         // a route of no length is no route: a raster oracle records a self-loop by its one node, not the loop it drew
         const routed = pathLength(o.points) > 0;
         if (framed && routed) {
-            const { gap, near } = routeGap(o, g);
+            const { gap, near } = routeGap(o, routeMate.get(drawn) ?? g);
             j.add("edge.route", "edge", id, Math.max(0, gap / near - 1), R(near), R(gap));
         }
         // how far each route bends between its own nodes, a ratio no frame changes
@@ -4062,6 +4111,11 @@ function judgeLabel(
         j.add("label.text", kind, id, norm(o.content) === norm(g.content) ? 0 : 1, o.content, g.content);
     }
     if (!geometry) {
+        // a raster oracle places no label, but where its record says how tall it drew one (sigma's labelSize), that
+        // size is judged: graphty's sigma labels drawn too large went unseen on json-sigma-lesmis (#10932)
+        if (o.sizePx > 0 && o.glyphs !== true) {
+            judgeLabelSize(j, kind, id, o, g, scale);
+        }
         return;
     }
     if (o.glyphs !== true) {
@@ -4132,6 +4186,26 @@ function judgeLabel(
 }
 
 /**
+ * Judges a label's font size.
+ * @param j - the judge
+ * @param kind - what the label belongs to
+ * @param id - its element
+ * @param o - the oracle's label
+ * @param g - graphty's
+ * @param scale - graphty's pixels to the oracle's
+ */
+function judgeLabelSize(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {
+    j.add(
+        "label.size",
+        kind,
+        id,
+        ratioMiss((g.sizePx * scale) / Math.max(o.sizePx, 1e-9), ORACLE_TOLERANCES.fontSizeRatio),
+        o.sizePx,
+        g.sizePx * scale,
+    );
+}
+
+/**
  * Judges a label's font: its size, weight, style and family.
  * @param j - the judge
  * @param kind - what the label belongs to
@@ -4140,16 +4214,48 @@ function judgeLabel(
  * @param g - graphty's
  * @param scale - graphty's pixels to the oracle's
  */
+/**
+ * The faces the oracles' Java could draw by name: its logical fonts, the generics yEd writes, and the pinned faces the
+ * machine had installed. Java resolves no fontconfig alias, so a file asking for Times New Roman or Courier New, which
+ * that machine lacked, was drawn in Dialog (yEd's SVG then names only the root's `'Dialog'`): gml-specimen-labels-p2's
+ * `fontName "Times New Roman"` and `"Courier New"` labels are drawn in `'Dialog'` beside DejaVu Serif's and DejaVu Sans
+ * Mono's own specimens, which are drawn in their faces.
+ */
+const JAVA_DRAWABLE: ReadonlySet<string> = new Set([
+    ...PINNED_FACES,
+    "dialog",
+    "dialoginput",
+    "sansserif",
+    "serif",
+    "monospaced",
+    "sans-serif",
+    "monospace",
+]);
+
+/**
+ * Whether the program drew Java's Dialog in place of the face graphty's label asks for, one the oracles' Java did not
+ * have, in another class than Dialog's (a serif or monospace face): the drawing then tells nothing of the family the
+ * file named, which graphty draws, so `label.family` does not judge it. Keyed on graphty's family, as the comparator
+ * never sees the file: graph-io's own tests hold its reading of the file's font name.
+ * @param o - the oracle's label
+ * @param g - graphty's label
+ * @returns true when the oracle's face is Java's stand-in
+ */
+function javaStandInFace(o: PText, g: PText): boolean {
+    const drawn = programFamilyNames(o.family)[0]?.replace(/\.(plain|bold|italic|bolditalic)$/, "");
+    const asked = familyNames(g.family)[0];
+    // a face of Dialog's own class (Arial) is still judged by its class, which Java's stand-in tells
+    return (
+        drawn === "dialog" &&
+        asked !== undefined &&
+        !JAVA_DRAWABLE.has(asked) &&
+        browserFontClass(g.family) !== "sans-serif"
+    );
+}
+
 function judgeLabelFont(j: Judge, kind: string, id: string, o: PText, g: PText, scale: number): void {
     const T = ORACLE_TOLERANCES;
-    j.add(
-        "label.size",
-        kind,
-        id,
-        ratioMiss((g.sizePx * scale) / Math.max(o.sizePx, 1e-9), T.fontSizeRatio),
-        o.sizePx,
-        g.sizePx * scale,
-    );
+    judgeLabelSize(j, kind, id, o, g, scale);
     j.add("label.weight", kind, id, Math.max(0, Math.abs(o.weight - g.weight) - T.fontWeight), o.weight, g.weight);
     // an underline is part of the lettering's style: yEd's underlinedText, drawn or left out
     const styleOf = (t: PText): string => (t.underline === true ? `${t.style} underline` : t.style);
@@ -4158,6 +4264,9 @@ function judgeLabelFont(j: Judge, kind: string, id: string, o: PText, g: PText, 
     // one class); any other family by its class
     const oFace = programFace(o.family);
     const oFamily = programFontClass(o.family);
+    if (javaStandInFace(o, g)) {
+        return;
+    }
     if (oFace !== null) {
         const gFace = browserFace(g.family);
         j.add("label.family", kind, id, oFace === gFace ? 0 : 1, `${o.family} (${oFace})`, `${g.family} (${gFace})`);

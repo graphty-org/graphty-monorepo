@@ -22,7 +22,7 @@ import type { Xyz } from "./edgeRoute";
 import { batchUploadFrames, type EdgeAgeState, type RangedUploads } from "./FrameRoster";
 import { ParkedSlots } from "./ParkedSlots";
 import { discreteMeshCount } from "./PatternedLineMesh";
-import { curveShape, type CurveSpan } from "./pulledCurve";
+import { CURVE_RUN_COPIES, curveShape, type CurveSpan } from "./pulledCurve";
 
 /** Floats in one 4x4 world matrix, which is what a thin-instance slot holds. */
 const FLOATS_PER_MATRIX = 16;
@@ -203,7 +203,7 @@ export function segmentMatrixToRef(srcPoint: Vector3, dstPoint: Vector3, out: Ma
  * Every edge line drawn with one appearance, as instances of a single mesh: one draw call however
  * many edges are in it.
  *
- * A SLOT IS ONE STRAIGHT PIECE AND ITS NEIGHBOURS. A straight edge takes one slot, a curve or a
+ * A SLOT IS ONE STRAIGHT PIECE AND ITS NEIGHBORS. A straight edge takes one slot, a curve or a
  * bent edge one per piece ({@link EdgeLineBatch.placeRun}). Each slot holds the piece's two ends,
  * the corner before it and the corner after it, how far along the edge it starts and the dash
  * spacing -- fourteen floats, read by `edgeJoinShader`, which joins the pieces at their corners
@@ -224,12 +224,13 @@ export class EdgeLineBatch {
     /** Whether a slot here may draw a whole lone curve ({@link EdgeLineBatch.placeCurve}). */
     readonly drawsCurves: boolean;
 
-    /** Whether the mesh has the curve run's template yet: given it when the first curve is placed. */
-    private curveTemplate = false;
+    /** The copies of the join template the mesh draws each slot with (`CustomLineRenderer.setCurveTemplate`). */
+    private copies = 1;
 
     /**
-     * Slots drawing a whole curve ({@link EdgeLineBatch.isCurve}): at 0 the next upload gives the mesh back its one-piece
-     * template, so the batch's other slots stop running the curve's copies once its last curve leaves (#10423).
+     * Slots drawing a curve's part ({@link EdgeLineBatch.isCurve}): each upload gives the mesh
+     * {@link CURVE_RUN_COPIES} copies of the join template while there is one, and one copy at 0
+     * ({@link EdgeLineBatch.fitCurveTemplate}, #10423).
      */
     private curves = 0;
 
@@ -578,9 +579,6 @@ export class EdgeLineBatch {
         const was = this.isCurve(slot);
         this.slots.set(from.placementOf(index), slot * stride);
         this.recount(slot, was);
-        if (from.isCurve(index)) {
-            this.takeCurveTemplate();
-        }
         if (this.statics !== null && from.statics !== null) {
             this.writeStatic(slot, from.statics.subarray(index * EDGE_STATIC_FLOATS, (index + 1) * EDGE_STATIC_FLOATS));
         }
@@ -822,21 +820,22 @@ export class EdgeLineBatch {
     }
 
     /**
-     * Draw one slot as a whole lone curve (`EDGE_CURVE_RUN`, issue #10046): the vertex shader works out each piece of
+     * Draw one slot as part of a lone curve (`EDGE_CURVE_RUN`, issue #10046): the vertex shader works out each piece of
      * the curve's cut path from its two centers and its span, as a pulled curve's does (`meshes/pulledCurve.ts`), so a
-     * curve costs one slot, not one a piece. Only in a batch that {@link EdgeLineBatch.drawsCurves}, for a solid line
+     * curve costs a slot for each {@link CURVE_RUN_COPIES} of its pieces, not one a piece; part `part` draws pieces
+     * `part * CURVE_RUN_COPIES` on (#10423). Only in a batch that {@link EdgeLineBatch.drawsCurves}, for a solid line
      * that does not taper: its run is never read.
      * @param index - The slot.
      * @param src - The source center the curve is cut between.
      * @param dst - The target center.
      * @param span - Where its cut path starts and stops (`curveSpan`).
+     * @param part - Which {@link CURVE_RUN_COPIES} pieces of it the slot draws.
      */
-    placeCurve(index: number, src: Xyz, dst: Xyz, span: CurveSpan): void {
+    placeCurve(index: number, src: Xyz, dst: Xyz, span: CurveSpan, part = 0): void {
         if (this.gone) {
             return;
         }
 
-        this.takeCurveTemplate();
         this.forget(index);
         const was = this.isCurve(index);
         const [shape0, shape1, shape2] = curveShape(span);
@@ -858,6 +857,7 @@ export class EdgeLineBatch {
         s[at + 12] = shape1;
         s[at + 13] = CURVE_MARK;
         s[at + 14] = shape2;
+        s[at + 15] = part;
         this.recount(index, was);
         this.slotRuns.mark(index, this.uploads.on, this.highWater);
     }
@@ -865,7 +865,7 @@ export class EdgeLineBatch {
     /**
      * Keep {@link EdgeLineBatch.curves} after a write to one slot.
      * @param index - The slot written.
-     * @param was - Whether it drew a whole curve before the write.
+     * @param was - Whether it drew a curve's part before the write.
      */
     private recount(index: number, was: boolean): void {
         const now = this.isCurve(index);
@@ -875,7 +875,7 @@ export class EdgeLineBatch {
     }
 
     /**
-     * Whether a slot draws a whole curve ({@link EdgeLineBatch.placeCurve}).
+     * Whether a slot draws a curve, or one part of a curve ({@link EdgeLineBatch.placeCurve}).
      * @param index - The slot.
      * @returns True for a curve slot.
      */
@@ -884,21 +884,15 @@ export class EdgeLineBatch {
     }
 
     /**
-     * Give the mesh back its one-piece template once no slot draws a curve ({@link EdgeLineBatch.curves}). Checked at
-     * each upload, not at each write: a curve placed again is released and placed in one frame.
+     * Give the mesh {@link CURVE_RUN_COPIES} copies of the join template while a slot draws a curve's part, and one
+     * when none does ({@link EdgeLineBatch.curves}). Checked at each upload, not at each write: a curve placed again
+     * is released and placed in one frame.
      */
-    private dropCurveTemplate(): void {
-        if (this.curveTemplate && this.curves === 0) {
-            this.curveTemplate = false;
-            CustomLineRenderer.setCurveTemplate(this.mesh, 1);
-        }
-    }
-
-    /** Give the mesh the curve run's template (`CustomLineRenderer.setCurveTemplate`) unless it has it. */
-    private takeCurveTemplate(): void {
-        if (!this.curveTemplate) {
-            this.curveTemplate = true;
-            CustomLineRenderer.setCurveTemplate(this.mesh);
+    private fitCurveTemplate(): void {
+        const copies = this.curves > 0 ? CURVE_RUN_COPIES : 1;
+        if (copies !== this.copies) {
+            this.copies = copies;
+            CustomLineRenderer.setCurveTemplate(this.mesh, copies);
         }
     }
 
@@ -1108,7 +1102,7 @@ export class EdgeLineBatch {
             return;
         }
 
-        this.dropCurveTemplate();
+        this.fitCurveTemplate();
         this.followAges();
         const { uploads } = this;
         if (this.ageRuns.dirty && this.ages !== null) {
@@ -1552,7 +1546,7 @@ export class EdgeLineBatch {
      * @param along.distance - How far along the edge the piece starts.
      * @param along.spacing - The pattern's spacing.
      * @param along.total - The whole edge's length along its pieces.
-     * @param was - Whether the slot drew a whole curve before the write.
+     * @param was - Whether the slot drew a curve's part before the write.
      */
     private endPiece(
         index: number,

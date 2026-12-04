@@ -1323,7 +1323,7 @@ try {
   await capturePromise;
 } catch (err) {
   if (err.name === 'CancellationError') {
-    console.log('Capture cancelled');
+    console.log('Capture canceled');
   }
 }
 ```

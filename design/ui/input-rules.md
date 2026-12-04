@@ -75,6 +75,39 @@ Added 2026-11-27:
 - "options that are only available in 3D should be hidden while in 2D; options that are only available in 2D should
   be hidden while in 3D."
 
+Added 2026-11-28:
+
+- "in the advanced icons for strips are two buttons that I can't read because they are text and the button size is
+  very small. add a rule that buttons must use icons."
+- "we MUST show items on different lines where the inheritance configured separately for each option -- e.g. color
+  and opacity must be on separate lines with separate `-` so that they can be modified or removed separately"
+
+How these two apply everywhere:
+
+- **Buttons are icons.** A grouped button, a toggle button and an action button show an icon, named by a tooltip on
+  hover and to a screen reader, never words. A tab strip keeps the tab rule above (all icons when each tab has a
+  common-knowledge icon, else all words); a dialog's commit buttons (Done, OK, Cancel) and the entries of a drop-down
+  or a menu keep their words.
+- **One inheritance a line.** Where a value is inherited (a style layer over the layers beneath it), a line holds one
+  setting: what it sets, links and removes as one. Two inputs share a line only when they are set and removed
+  together (an X | Y point whose one input writes both); two values set apart are two lines, each with its own
+  remove button. A color and its opacity are two lines.
+
+Added 2026-11-27 (asked as "none of the button groups have tool tips, do we have a style input rule that says
+buttons must have tooltips?"):
+
+- Every icon button and every option of a button group shows a hover tooltip naming it (and its key, when it
+  has one), as "Buttons are icons" above requires. compact-mantine's `SegmentedControl` tips every option: a word option shows its word, and an icon
+  option passes its words as the option's `tooltip`. A button whose face is its words, and the x that closes a
+  pop-over or removes a value, need none.
+
+Added 2026-11-07 (owner: "text in pills like \"assistant result\" is not minimalistic or polished. it should also
+be included only if absolutely necessary."):
+
+- No text pills. A fact about a thing is a glyph with a tooltip (`graphty/src/workspace/GlyphMark.tsx`) or plain
+  words; a pill stays only where it is the thing itself (a note's tag, a removable value, a status dot), and
+  `graphty/eslint.config.js` lists each such file with its reason.
+
 ## Where they apply
 
 - Every input surface of the graphty app: the start page, project and file dialogs, data import and its server
@@ -94,7 +127,8 @@ Added 2026-11-27:
 `graphty/src/test/input-rules.ts` measures an open surface from the DOM: rows (controls by distinct vertical
 position, two on one line counting once), the depth of open pop-overs (dedicated pickers not counted), labels
 left of their input, icon buttons with no name, empty fields showing only a placeholder, and unthemed Mantine
-inputs. Compliance is judged by these measurements, never by an image model.
+inputs. `untippedButtons` rests the pointer on every icon button and button-group option of an open surface and
+lists those that open no tooltip; every surface's input-rules test runs it. Compliance is judged by these measurements, never by an image model.
 
 ## Decisions
 

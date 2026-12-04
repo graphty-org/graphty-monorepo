@@ -17,6 +17,7 @@ import {
     type Copies,
     copyMap,
     declared,
+    nodesOf,
     type SourceSteps,
     stepSpaces,
     type StepsSource,
@@ -417,7 +418,7 @@ export function nodeOne(value: SourceSteps, into: JoinInto): NodeOne {
  * @returns The first node's type, or null.
  */
 function typeIn(value: SourceSteps, copies: Copies, space: string): string | null {
-    for (const n of buildOf(value, copies).nodes.values()) {
+    for (const n of nodesOf(value, copies).values()) {
         if (n.space === space) {
             return n.type;
         }

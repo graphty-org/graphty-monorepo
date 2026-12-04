@@ -234,12 +234,36 @@ function scopedToSource(rule: RuleTree, source: SourceKey | undefined, outside: 
     return Object.freeze(scoped);
 }
 
+/**
+ * The filter and the conditions' rules ANDed together: a member that reads structure (isolated,
+ * degree, a neighborhood, repeated edges, the largest component) reads the graph the other members
+ * leave, so a largest-component card counts only the edges an edge card kept. Order still never
+ * matters. Written as an `all`, so every walker that follows a rule's members sees them; only the
+ * compiler reads `conditionList` (`compileGroup` in `./filter`). Never accepted from a consumer:
+ * {@link combinedRule} makes it.
+ */
+export interface ConditionListRule {
+    readonly kind: "all";
+    readonly of: readonly RuleTree[];
+    /** Structure members read what the other members leave. */
+    readonly conditionList: true;
+}
+
+/**
+ * Whether a rule is a {@link ConditionListRule}.
+ * @param rule - The rule.
+ * @returns True when it is.
+ */
+export function isConditionList(rule: RuleTree): rule is RuleTree & ConditionListRule {
+    return rule.kind === "all" && (rule as Partial<ConditionListRule>).conditionList === true;
+}
+
 /** The rule last combined from each conditions list, with the filter it was combined with. */
 const combined = new WeakMap<readonly FilterCondition[], { filter: RuleTree | null; rule: RuleTree | null }>();
 
 /**
  * The one rule the masks evaluate: the single filter AND every keep condition that is on AND no
- * exclude condition that is on. Select conditions are not part of it.
+ * exclude condition that is on (a {@link ConditionListRule}). Select conditions are not part of it.
  *
  * The same object comes back for the same filter and conditions list, so a caller may compare
  * rules by identity.
@@ -269,7 +293,8 @@ export function combinedRule(filter: RuleTree | null, conditions: readonly Filte
 
     let rule: RuleTree | null = rules.length === 1 ? rules[0] : null;
     if (rules.length > 1) {
-        rule = Object.freeze({ kind: "all", of: rules });
+        const list: ConditionListRule = { kind: "all", of: rules, conditionList: true };
+        rule = Object.freeze(list);
     }
 
     combined.set(conditions, { filter, rule });

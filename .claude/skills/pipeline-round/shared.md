@@ -85,6 +85,9 @@ fragment W on Comment { author { __typename login } editor { __typename login } 
   node tools/issue-queue.mjs filter | tee "$d/round-state.json"
 gh run list -R graphty-org/graphty-monorepo --workflow ci.yml --branch master --event push --limit 3 \
   --json status,conclusion,headSha,url --jq '.[] | "\(.status) \(.conclusion) \(.headSha[0:9]) \(.url)"'
+# master's newest build that reached a verdict: canceled and skipped builds are not verdicts, however many follow it
+gh run list -R graphty-org/graphty-monorepo --workflow ci.yml --branch master --event push --status completed --limit 100 \
+  --json conclusion,headSha,url --jq '[.[]|select(.conclusion=="success" or .conclusion=="failure")][0] | "ci.yml \(.conclusion) \(.headSha[0:9]) \(.url)"'
 gh run list -R graphty-org/graphty-monorepo --workflow deploy-pages.yml --status completed --limit 1 \
   --json conclusion,headSha,url --jq '.[] | "deploy-pages.yml \(.conclusion) \(.headSha[0:9]) \(.url)"'
 # the newest full run's verdict: its Verdict job's record (artifact verdict-<attempt>) unless the run succeeded
@@ -95,8 +98,10 @@ issue-round runs the block with `ROUND=issue-round` set, so it writes `tmp/issue
 clients do not overwrite each other. The claims (every `in-progress` issue, judged live or dead) are in
 `tmp/issue-round/state.json`, which only the claims sweep writes (see "Claims"). If git, the broker file or GitHub cannot be read, say so in one line and end the
 round: unknown is a state, not "nothing to do". If the broker's `fetchedAt` is more than a few minutes old, start it
-(see "The GitHub API budget" in CLAUDE.md). master's build is **red** when the newest _completed_ run above failed (an
-in-progress run is no verdict). **Master is red** -- the owner's meaning (2026-10-26) -- when the newest full run's
+(see "The GitHub API budget" in CLAUDE.md). master's build is **red** when the `ci.yml` verdict line above says `failure`: the
+newest master build that reached a verdict (`success` or `failure`). An in-progress run is no verdict, and neither
+is a `cancelled` or `skipped` one: a newer push replaces a waiting master build, so on 2026-12-03 eighteen canceled
+builds in a row followed the last success, and a window of 10 saw none. An empty line is unknown, which is red. **Master is red** -- the owner's meaning (2026-10-26) -- when the newest full run's
 verdict (the `release.yml` line above) is not green, or master's build is red. The line walks the newest completed
 `release.yml` runs: a `success` run is green; any other run is judged by the state its Verdict job recorded (the
 newest attempt's `verdict-<attempt>` artifact), so a run whose lanes all passed is green (`green-clean`,
@@ -267,7 +272,8 @@ Every subagent prompt either skill writes ends with this paragraph, verbatim:
 > `gh run list -R graphty-org/graphty-monorepo --workflow release.yml --status completed --limit 10 --json databaseId,conclusion,headSha --jq '.[]|"\(.databaseId) \(.conclusion) \(.headSha[0:9])"' | while read id c sha; do s=$c; if [ "$c" != success ]; then v=$(mktemp -d); gh run download $id -R graphty-org/graphty-monorepo -p 'verdict-*' -D $v >/dev/null 2>&1; s=$(jq -rs 'max_by(.attempt)|if .forward then "forward" elif .deferred or .state==null then "" else .state end' $v/*/*.json 2>/dev/null); [ -z "$s" ] && { [ "$c" = cancelled ] && continue; s=$c; }; fi; [ "$s" = forward ] && continue; echo "release.yml $s $sha run $id"; break; done`
 > (the newest full run's verdict, whatever the run's GitHub conclusion)
 > and master's newest build that reached a verdict:
-> `gh run list -R graphty-org/graphty-monorepo --workflow ci.yml --branch master --event push --status completed --limit 10 --json conclusion --jq '[.[]|select(.conclusion=="success" or .conclusion=="failure")][0].conclusion'`;
+> `gh run list -R graphty-org/graphty-monorepo --workflow ci.yml --branch master --event push --status completed --limit 100 --json conclusion --jq '[.[]|select(.conclusion=="success" or .conclusion=="failure")][0].conclusion'`
+> (canceled and skipped builds are not verdicts, however many came after it);
 > an empty line from either is unknown, which counts as red. Unless this prompt's first line is exactly `This job fixes the red: open it while master is red.` (then open it anyway), hold the branch -- stop after the commit, the push and `pipeline-round: ready <branch> <full sha>` on every issue of the group,
 > without `pr-open.sh` (a later round opens it) -- when the second does not print `success` (a red build holds everything), or when the first does not print `green-clean`, `green-images`, `owner-item` or `success` and your branch touches the red full run's failing lane: `git diff --name-only origin/master...HEAD` lists a test file, a suspect file, or a source file in the same package directory that such a test imports, named by the open issues of
 > `gh issue list -R graphty-org/graphty-monorepo --state open --search '"Full run red" OR "Failing on master" in:title' --json number,title` (read each with `node tools/issue-queue.mjs show <n>`); a red naming no test file has the package or files its check measures as its lane (the app's startup for a load-time row, the docs for Links); with no such open issue yet, hold it. Otherwise open it (owner, 2026-11-20). Always: never wait for CI, never merge, never push to master; never git stash, reset, restore, clean or check out

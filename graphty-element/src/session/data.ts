@@ -1665,20 +1665,28 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
-     * The steps merging each case spelling of a node into the spelling kept, for the merge-case
-     * fix of an id or end column: every edge of a merged node moves to its kept node, read from
-     * the graph as it is now.
+     * The steps merging each node into another, for the merge-case and trim fixes of an id or end
+     * column: every edge of a merged node moves to its kept node, read from the graph as it is
+     * now. A kept node the graph does not hold is made first from the record of the first node
+     * merging into it, so a node whose only spelling is padded is renamed.
      * @param into - each merged node's id, to the id of the node it merges into
      * @returns the steps, as `mergeNodes` takes them
      */
     private mergeCaseSteps(into: ReadonlyMap<NodeId, NodeId>): readonly SessionCommand[] {
         const snapshot = this.current();
         const rows = new Map<number, NodeId>();
+        const made = new Map<NodeId, Record<string, unknown>>();
         for (const [from, to] of into) {
             const row = rowOfEitherSpelling(snapshot.ids, from);
-            if (row !== INVALID_INDEX && rowOfEitherSpelling(snapshot.ids, to) !== INVALID_INDEX) {
-                rows.set(row, to);
+            if (row === INVALID_INDEX) {
+                continue;
             }
+
+            if (rowOfEitherSpelling(snapshot.ids, to) === INVALID_INDEX && !made.has(to)) {
+                made.set(to, { ...this.records?.nodeAttributes(row, from), id: to });
+            }
+
+            rows.set(row, to);
         }
 
         if (rows.size === 0) {
@@ -1686,7 +1694,15 @@ export class SessionData implements SessionDataApi {
         }
 
         const { merged, moved, endpoints } = this.mergeMoves(rows);
-        return mergeNodesCommand(merged[0], undefined, merged, moved, endpoints).steps;
+        const { steps } = mergeNodesCommand(merged[0], undefined, merged, moved, endpoints);
+        if (made.size === 0) {
+            return steps;
+        }
+
+        return [
+            { op: "data.apply", mutation: { kind: "add-nodes", records: [...made.values()], idPath: "id" } },
+            ...steps,
+        ];
     }
 
     /**

@@ -608,6 +608,8 @@ function migrateStyle(
     });
     const palettes = objectsOf(style.palettes).map((palette) => pick(palette, PALETTE_MEMBERS));
     const labelLooks = objectsOf(style.labelLooks).filter((look) => typeof look.id === "string");
+    // The palettes a person saved in the project (`styles.savePalette`), as version 1 kept them.
+    const savedPalettes = objectsOf(style.savedPalettes);
     const tree = Array.isArray(style.tree) ? treeOf(style.tree, ids, new Set(layers.map((layer) => layer.id))) : [];
     // A view layer's eye rides on the layer itself (the tree names only the style section's layers),
     // and so does its row's place: the folder holding it, its place there, its pin and its lock. A
@@ -660,6 +662,7 @@ function migrateStyle(
         ...(tree.length === 0 ? {} : { tree }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
         ...(assets.length === 0 ? {} : { assets }),
+        ...(savedPalettes.length === 0 ? {} : { savedPalettes }),
     };
     return { section, viewLayers, order: whole ? [] : order };
 }

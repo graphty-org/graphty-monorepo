@@ -1132,16 +1132,30 @@ async function applyCarried(context: ReadContext, document: StyleDocument): Prom
 
 /**
  * Report each shader use an applied document dropped (`shader.unknown`: a use naming a shader the
- * file does not carry, or whose text does not read), as a version 1 open reports it.
+ * file does not carry, or whose text does not read), as a version 1 open reports it; for a
+ * migrated version 1 file, also each layer whose binding reads nothing (`E_UNKNOWN_ATTRIBUTE`),
+ * as its version 1 open reported it.
  * @param context - The open.
  * @param report - What applying the document reported.
+ * @param version1 - Whether the section is a migrated version 1 file's.
  */
-function reportShaders(context: ReadContext, report: TemplateReport): void {
+function reportApplied(context: ReadContext, report: TemplateReport, version1: boolean): void {
     for (const fact of report.shaders ?? []) {
         if (fact.code === "shader.unknown") {
             const { layer, channel, shader } = fact.params;
             context.problems.push({ code: "shader.unknown", params: { slice: "styles", id: layer, channel, shader } });
         }
+    }
+
+    if (!version1) {
+        return;
+    }
+
+    for (const unbound of report.unbound) {
+        context.problems.push({
+            code: "E_UNKNOWN_ATTRIBUTE",
+            params: { slice: "styles", id: unbound.layerId, needs: [...unbound.needs] },
+        });
     }
 }
 
@@ -1151,16 +1165,18 @@ function reportShaders(context: ReadContext, report: TemplateReport): void {
  * @param context - The open.
  * @param document - The layers, palettes, shaders and tree.
  * @param indexes - Each layer's place in the file.
+ * @param version1 - Whether the section is a migrated version 1 file's.
  * @returns The places of the layers the session refused, with its code.
  */
 async function apply(
     context: ReadContext,
     document: StyleDocument,
     indexes: readonly number[],
+    version1: boolean,
 ): Promise<Map<number, string>> {
     const refused = new Map<number, string>();
     try {
-        reportShaders(context, await context.tx.styles.applyTemplate(document, KEEP_ENABLED));
+        reportApplied(context, await context.tx.styles.applyTemplate(document, KEEP_ENABLED), version1);
         return refused;
     } catch (error) {
         if (!isGraphtyError(error)) {
@@ -1182,7 +1198,7 @@ async function apply(
                 },
                 KEEP_ENABLED,
             );
-            reportShaders(context, report);
+            reportApplied(context, report, version1);
         } catch (error) {
             if (!isGraphtyError(error)) {
                 throw error;
@@ -1285,7 +1301,7 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         ...(body.tree === undefined ? {} : { tree: readTree(body.tree, placeOf) }),
         ...savedPalettesOf(body),
     };
-    for (const [index, code] of await apply(context, document, indexes)) {
+    for (const [index, code] of await apply(context, document, indexes, fromVersion1)) {
         keptAt.set(index, code);
     }
 

@@ -9701,6 +9701,7 @@ export interface TimeApi {
     }): number | null;
     parseSpan(text: string, options?: {
         readonly timeZone?: string;
+        readonly asDate?: boolean;
     }): {
         readonly from: number;
         readonly to: number;

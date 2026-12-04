@@ -200,7 +200,7 @@ export const EDGE_CONSTANTS: {
     readonly DEFAULT_ARROW_OPACITY: 1;
     readonly DEFAULT_LINE_OPACITY: 1;
     readonly ARROW_DOT_RADIUS_MULTIPLIER: 0.15;
-    readonly ARROW_SPHERE_DOT_DIAMETER_RATIO: 0.25;
+    readonly ARROW_SPHERE_DOT_DIAMETER_RATIO: 1;
     readonly ARROW_DIAMOND_ASPECT_RATIO: 1.5;
     readonly ARROW_BOX_ASPECT_RATIO: 1;
     readonly ARROW_CROW_FORK_ANGLE: 30;
@@ -2164,6 +2164,7 @@ export type LayerSource = {
     runId: RunId;
     algorithm: AlgorithmKey;
     params: Record<string, unknown>;
+    exclusive?: true;
 } | {
     by: "user";
 } | {
@@ -3949,6 +3950,7 @@ export type RuleTree = {
     readonly kind: "neighborhood";
     readonly seeds: readonly NodeId[];
     readonly depth: number;
+    readonly direction?: SelectionDirection;
 }
 /**
 * The nodes with no edge to another node: each is a component of its own, so these are exactly

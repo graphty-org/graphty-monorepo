@@ -48,6 +48,13 @@ export const MAX_PIECES = 64;
 // ponytail: the same number as MAX_PIECES, written out so the two read as their own names; keep them equal
 export const CURVE_STRIDE = 64;
 
+/**
+ * Pieces one slot of a plain line batch draws of a curve (`EdgeLineBatch.placeCurve`): a curve takes a slot for each
+ * this many of its pieces, so every slot of a batch holding curves runs this many copies of the join template, not
+ * {@link MAX_PIECES} (#10423). A straight slot in that batch costs this many copies, a curve its pieces rounded up to it.
+ */
+export const CURVE_RUN_COPIES = 8;
+
 /** A route block's first texel is written as (texel % ROUTE_SPLIT, texel / ROUTE_SPLIT): see {@link curveShape}. */
 export const ROUTE_SPLIT = 65_536;
 const MIN_PIECES = 10;
@@ -1088,7 +1095,7 @@ vec2 pulledSinCosHalfTurn(float x) {
 // the same point as globeSampleAt's slerp, (sin((1-t)a) u + sin(ta) v) / sin(a), written as the turn by t a from u
 // toward w, the unit vector of v less its share along u: cos(ta) u + sin(ta) w. Both are exact in real numbers, but in
 // float32 the slerp divides by sin(a), a few tenths for ends nearly opposite, and so multiplies the float32 error of
-// its sines (from cos(a/2)'s cancelling series) by r / sin(a): 1.08e-4 at a radius of 66 on an NVIDIA GPU. The turn
+// its sines (from cos(a/2)'s canceling series) by r / sin(a): 1.08e-4 at a radius of 66 on an NVIDIA GPU. The turn
 // multiplies nothing by more than r, and sin(a) appears only as the length that makes w a unit vector.
 vec3 pulledGlobeSample(vec3 src, vec3 dst, float i, float samples, float height, float angle) {
     float t = i / samples;

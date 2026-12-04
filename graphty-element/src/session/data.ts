@@ -6052,7 +6052,11 @@ export class SessionData implements SessionDataApi {
         return this.afterLoads(() =>
             this.replacing(key, "replaceSource", source, choices, () => {
                 if (!this.stepsHold(key)) {
-                    return this.replaceSourceNow(key, source, choices);
+                    // The copy is read as the load was (its own roles), each choice given still winning.
+                    const entry = this.listed().find((each) => each.key === key);
+                    const read =
+                        entry === undefined ? choices : overChoices(withReadRoles(entry), choices, entry.mapping);
+                    return this.replaceSourceNow(key, source, read);
                 }
                 this.refuseNewReading(key, choices);
                 return this.replaceStepsSource(key, source);

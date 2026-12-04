@@ -1099,7 +1099,8 @@ function savedPalettesOf(body: Readonly<JsonObject>): Pick<StyleDocument, "saved
  * @returns The member, or nothing when it carries none.
  */
 function fontsMember(document: StyleDocument): { fonts?: JsonObject[] } {
-    return document.fonts === undefined ? {} : { fonts: document.fonts.map((font) => ({ ...font })) };
+    const { fonts } = document;
+    return fonts === undefined ? {} : { fonts: fonts.map((font) => ({ ...font })) };
 }
 
 /**

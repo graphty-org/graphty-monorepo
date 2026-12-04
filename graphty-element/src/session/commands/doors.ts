@@ -2264,6 +2264,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             // Whether a style layer states where the node's label goes: read by the label declutter.
             labelPlaced: READ,
             update: RENDER,
+            syncUpright: RENDER,
             setMeshPosition: RENDER,
             updateStyle: RENDER,
             refreshFonts: RENDER,

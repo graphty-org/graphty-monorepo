@@ -96,9 +96,9 @@ describe("badge margins", () => {
     });
 
     it("keeps the shortened words beside an icon", () => {
-        assert.strictEqual(shortened({ text: "1500", smartOverflow: true, icon: "*" }), "* 999+");
+        assert.strictEqual(shortened({ text: "1500", smartOverflow: true, overflowMode: "cap", icon: "*" }), "* 999+");
         assert.strictEqual(
-            shortened({ text: "1500", smartOverflow: true, icon: "*", iconPosition: "right" }),
+            shortened({ text: "1500", smartOverflow: true, overflowMode: "cap", icon: "*", iconPosition: "right" }),
             "999+ *",
         );
     });

@@ -5372,11 +5372,11 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
     /**
      * A document's fonts join the project; a family the project holds keeps its own font.
-     * @param document - The document.
+     * @param style - The document.
      * @param draft - The step's draft.
      */
-    const addDocumentFonts = (document: StyleDocument, draft: Draft): void => {
-        for (const font of document.fonts ?? []) {
+    const addDocumentFonts = (style: StyleDocument, draft: Draft): void => {
+        for (const font of style.fonts ?? []) {
             if (!dispatcher.state.fonts.has(font.family)) {
                 draft.fonts.set(font.family, Object.freeze({ ...font }));
             }

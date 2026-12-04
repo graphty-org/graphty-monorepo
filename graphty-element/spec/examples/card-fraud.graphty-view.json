@@ -180,7 +180,7 @@
                 ]
             },
             "set": {
-                "node.outline": "#c62828"
+                "node.borderColor": "#c62828"
             }
         },
         {

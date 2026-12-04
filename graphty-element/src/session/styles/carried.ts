@@ -302,7 +302,7 @@ function checkCarriedFonts(document: CarriedDocument): void {
         throw badCommand("A style document's fonts are a list.", { family: null });
     }
 
-    for (const font of document.fonts ?? []) {
+    for (const font of fonts ?? []) {
         checkFontEntry(font);
         if (fontEntryBytes(font) === null) {
             throw new GraphtyError({

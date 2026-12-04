@@ -183,7 +183,7 @@ describe("the starting rows", () => {
         const { merged } = session.styles.explain({ node: "Valjean" });
         assert.strictEqual(merged["node.borderColor"]?.hex.toUpperCase(), "#E00000", "the data border stays");
         assert.strictEqual(merged["node.borderWidth"], 0.1);
-        assert.strictEqual(merged["node.outerBorderColor"]?.hex.toUpperCase(), "#0077BB", "the ring sits outside it");
+        assert.strictEqual(merged["node.outerBorderColor"]?.hex.toUpperCase(), "#A67C00", "the ring sits outside it");
         session.dispose();
     });
 
@@ -200,7 +200,7 @@ describe("the starting rows", () => {
         await session.selection.apply({ ids: ["Valjean"] });
         await session.styles.settled();
         let { merged } = session.styles.explain({ node: "Valjean" });
-        assert.strictEqual(merged["node.outerBorderColor"]?.hex.toUpperCase(), "#0077BB", "Selected wins");
+        assert.strictEqual(merged["node.outerBorderColor"]?.hex.toUpperCase(), "#A67C00", "Selected wins");
         assert.strictEqual(merged["node.outerBorderWidth"], 0.225);
 
         session.selection.clear();

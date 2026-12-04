@@ -10,6 +10,7 @@
  * is checked as outside the window.
  * The map layout takes no seed (graphty-element/src/layout/LocationMapLayoutEngine.ts), so it gets
  * the app's other starting values, mapScale 6 and flatNodeScale 2 (graphty/src/workspace/layout/methods.ts).
+ * It is applied before the filter card, not last as the plan orders it (see the comment there).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -56,6 +57,12 @@ export default {
                         link: { columns: ["camera"], minShared: 1, kind: "co-location" },
                     },
                 });
+                // the map before the filter card: 'Two or more encounters' keeps only plate-to-plate
+                // links and their plates, which carry no coordinates, and a map over what is shown
+                // with no location in it is refused (layout.needs-location). Laid out first, the
+                // cameras are placed, and the filter's relayout leaves that map drawn.
+                await s.layout.set("location-map", { options: { mapScale: 6, flatNodeScale: 2 } });
+                await s.layout.settle();
                 await s.selection.apply({ neighborsOf: ["TGT1"], depth: 1 }, "replace", { cause: "user" });
                 await s.visibility.addCondition({
                     effect: "keep",
@@ -72,8 +79,6 @@ export default {
                 await s.styles.update(own.id, { set, encode: { ...own.encode, "edge.width": proposal.binding } });
                 await s.time.setField({ edges: { start: "data.time" } }, { asDates: true });
                 await s.time.window({ from: "2026-08-01T07:00", to: "2026-08-01T12:00" });
-                await s.layout.set("location-map", { options: { mapScale: 6, flatNodeScale: 2 } });
-                await s.layout.settle();
             },
             readFileSync(p.u.file("w101-reads.csv"), "utf8"),
         );

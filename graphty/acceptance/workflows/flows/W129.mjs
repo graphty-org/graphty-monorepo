@@ -22,7 +22,10 @@ export default {
         await p.openFile("graphrag-index.graphml");
         await run(p, "degree", "Degree");
         await bind(p, { channel: "node.size", run: "degree", field: "value" });
-        await bind(p, { channel: "node.color", column: "community_level_1" });
+        // 30 communities are more than the palette's colors, so the default binding folds the rest
+        // into Other (8 rows and an Other row in the legend); the plan's 30 colors are the Style
+        // panel's "More values than colors: Extend the palette" (graphty/src/workspace/style/BindingPopover.tsx)
+        await bind(p, { channel: "node.color", column: "community_level_1", extra: { overflow: "extend" } });
         await run(p, "leiden", "Leiden", { randomSeed: 1 });
         await p.session(async (s) => {
             await s.layout.set("force", { engine: "forceatlas2", options: { seed: 1 } });

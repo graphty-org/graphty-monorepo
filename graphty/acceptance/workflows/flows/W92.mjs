@@ -75,7 +75,8 @@ export default {
         "verified and unconfirmed ties are drawn with different edge styles": async (g) => {
             const styles = await g.session((s) => {
                 const by = {};
-                for (const e of s.data.edges()) {
+                // the whole graph: 'Verified only' hides the unconfirmed ties from the working graph
+                for (const e of s.data.edges({ scope: "graph" })) {
                     const status = e.data?.status ?? e.status;
                     by[status] ??= new Set();
                     by[status].add(JSON.stringify(s.styles.explain({ edge: e.id }).merged["edge.style"]));

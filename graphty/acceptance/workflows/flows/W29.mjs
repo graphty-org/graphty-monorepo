@@ -1,6 +1,6 @@
 /**
  * W29 Ego Networks -- Extraction and Per-Ego Statistics: the Medici's ego network kept by a
- * 'Neighbors of selection' card, drawn in rings around them, two partners pinned, colored by name,
+ * 'Filter to neighbors' card, drawn in rings around them, two partners pinned, colored by name,
  * and its size and density read from the Overview. The test prepares the state and walks the read;
  * per-ego measures and the personal-network survey import are pending.
  *
@@ -25,7 +25,9 @@ export default {
             await s.selection.apply({ nodes: [medici] }, "replace", { cause: "user" });
             await s.visibility.addCondition({
                 effect: "keep",
-                rule: { kind: "hops", max: 1, of: "selection" },
+                // the rule the inspector's "Filter to neighbors" writes (graphty/src/workspace/inspector/NodeValues.tsx);
+                // a "hops" leaf is valid only inside a union step
+                rule: { kind: "neighborhood", seeds: [medici], depth: 1 },
                 name: "Medici ego network",
             });
             await s.layout.set("radial", { options: { root: medici } });
@@ -46,27 +48,26 @@ export default {
         await u.step("6. Read the ego network's size and density", async () => {
             await graphValues(u);
             const overview = u.page.getByRole("group", { name: "Overview" });
-            await overview.getByRole("group", { name: "Nodes", exact: true }).filter({ hasText: /\b7\b/ }).waitFor();
+            // while a filter is on, the Overview counts what is showing, "7 of 15"
+            // (graphty/src/workspace/inspector/GraphValues.tsx)
+            await overview
+                .getByRole("group", { name: "Nodes showing", exact: true })
+                .filter({ hasText: /\b7 of 15\b/ })
+                .waitFor();
         });
     },
 
     checks: {
-        "the ego network is 7 nodes (Medici and his 6 partners) and the Overview's density is its density": async (
-            g,
-        ) => {
+        "the ego network is 7 nodes, Medici and his 6 partners": async (g) =>
+            assert.equal(await g.session((s) => s.data.statistics({ scope: "visible" }).nodeCount), 7),
+        "the Overview shows the ego network's density": async (g) => {
             const st = await g.session((s) => s.data.statistics({ scope: "visible" }));
-            const density = Number(
-                (
-                    await g.page
-                        .getByRole("group", { name: "Overview" })
-                        .getByRole("group", { name: "Density", exact: true })
-                        .innerText()
-                )
-                    .replace("Density", "")
-                    .trim(),
-            );
-            assert.equal(st.nodeCount, 7);
-            assert.ok(Math.abs(density - st.density) < 1e-3, `Overview density ${density} is ${st.density}`);
+            const density = g.page
+                .getByRole("group", { name: "Overview" })
+                .getByRole("group", { name: "Density", exact: true });
+            assert.equal(await density.count(), 1, "the Overview shows no Density while a filter is on");
+            const shown = Number((await density.innerText()).replace("Density", "").trim());
+            assert.ok(Math.abs(shown - st.density) < 1e-3, `Overview density ${shown} is ${st.density}`);
         },
         "the layout is radial: Medici at the center, his 6 partners on the first ring": async (g) => {
             const facts = await g.session((s) => {
@@ -117,5 +118,5 @@ export default {
             reason: "capability survey-network-import is missing in the app: no egor-style reader",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "the Overview shows the ego network's density", bug: 11398 }],
 };

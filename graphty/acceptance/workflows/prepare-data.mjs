@@ -258,7 +258,8 @@ export function runAlgorithm(p, key, name, params = {}, options = {}) {
  * @param channel the style channel ("node.color", "edge.width", ...)
  * @param by a data column's name, { column, values } for a column with its own colors per value, or
  *   { run, field } for a result
- * @param extra fields merged into the proposed binding ({ midpoint: 0 } for a diverging palette)
+ * @param extra fields merged into the proposed binding ({ midpoint: 0 } for a scale centered on 0:
+ *   a color binding then takes a diverging palette, unless extra names a palette)
  * @returns when the binding is written
  */
 export function bindStyle(p, channel, by, extra = {}) {
@@ -275,11 +276,17 @@ export function bindStyle(p, channel, by, extra = {}) {
             const proposal = s.styles.proposeEncoding(spec);
             if (!proposal.ok)
                 throw new Error(`no ${o.channel} binding for ${JSON.stringify(o.by)}: ${JSON.stringify(proposal)}`);
+            const binding = { ...proposal.binding, ...o.extra };
+            // A proposed number color names the default sequential palette, and the legend's kind is
+            // the palette's kind, so a midpoint alone draws no diverging scale: name a diverging
+            // palette with it, as the Style panel's palette picker does.
+            if (o.extra.midpoint !== undefined && o.extra.palette === undefined && binding.palette !== undefined) {
+                const palettes = s.catalog.palettes();
+                if (palettes.find((each) => each.id === binding.palette)?.kind !== "diverging")
+                    binding.palette = palettes.find((each) => each.kind === "diverging").id;
+            }
             const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== o.channel));
-            await s.styles.update(own.id, {
-                set,
-                encode: { ...own.encode, [o.channel]: { ...proposal.binding, ...o.extra } },
-            });
+            await s.styles.update(own.id, { set, encode: { ...own.encode, [o.channel]: binding } });
         },
         { channel, by, extra },
     );

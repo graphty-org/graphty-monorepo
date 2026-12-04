@@ -8,7 +8,10 @@
  * through the element after opening the payments file (load-tables-with-column-roles' own
  * prepared-state call), which gives the same graph without a builder. The plan's "follow out"
  * neighborhood is a hops rule with direction "out" from the selection: graphty-element's
- * neighborhood rule has no direction (common.json, filter-to-a-neighborhood).
+ * neighborhood rule has no direction (common.json, filter-to-a-neighborhood). The app keeps
+ * graphty-element's working graph on, so session.data.nodes() and edges() with no scope list only
+ * what the trace filter keeps (VICTIM and its payment drop out); counts and the reach computed here
+ * read the whole graph (scope "graph").
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-05.json, W122.
  */
 import assert from "node:assert/strict";
@@ -59,7 +62,7 @@ export default {
             await s.notes.add({ text: "notify 2025-03-14T11:30", tags: ["notify"], targets: [{ node: "ACC-B2" }] });
         });
         assert.deepEqual(
-            await p.session((s) => [s.data.nodes().length, s.data.edges().length]),
+            await p.session((s) => [s.data.nodes({ scope: "graph" }).length, s.data.edges({ scope: "graph" }).length]),
             [31, 36],
             "the two tables load as 31 accounts and 36 payments",
         );
@@ -84,7 +87,8 @@ export default {
         "the shown accounts are exactly those MULE-1 pays onward within 5 hops": async (g) => {
             const { shown, reach } = await g.session((s) => {
                 const out = new Map();
-                for (const e of s.data.edges()) out.set(e.source, [...(out.get(e.source) ?? []), e.target]);
+                for (const e of s.data.edges({ scope: "graph" }))
+                    out.set(e.source, [...(out.get(e.source) ?? []), e.target]);
                 const seen = new Set(["MULE-1"]);
                 let frontier = ["MULE-1"];
                 for (let hop = 0; hop < 5; hop++) {
@@ -103,7 +107,9 @@ export default {
                 from: s.time.parse("2025-03-14T09:02"),
                 to: s.time.parse("2025-03-14T17:40"),
                 inside: s.time.inside,
-                early: s.data.edges().filter((e) => Date.parse(e.time) < Date.parse("2025-03-14T09:02")).length,
+                early: s.data
+                    .edges({ scope: "graph" })
+                    .filter((e) => Date.parse(e.time) < Date.parse("2025-03-14T09:02")).length,
             }));
             assert.deepEqual([current.from, current.to], [from, to]);
             assert.equal(early, 4, "4 payments are dated before the victim's");
@@ -113,7 +119,9 @@ export default {
             const { id, ranks } = await g.session((s) => {
                 const depth = new Map([["MULE-1", 0]]);
                 let frontier = ["MULE-1"];
-                const tree = s.data.edges().filter((e) => Date.parse(e.time) >= Date.parse("2025-03-14T09:02"));
+                const tree = s.data
+                    .edges({ scope: "graph" })
+                    .filter((e) => Date.parse(e.time) >= Date.parse("2025-03-14T09:02"));
                 while (frontier.length > 0) {
                     const next = [];
                     for (const e of tree)

@@ -90,7 +90,10 @@ export default {
                         { config: { file: file(aliases, "org-aliases.csv") }, name: "org-aliases.csv" },
                         { onto: "graph" },
                     )
-                ).load({ join: { keys: [{ file: "variant", graph: "id" }], columns: ["canonical"] } });
+                ).load({
+                    // both columns name nodes, so the suggestion reads the table as edges; it is values
+                    join: { shape: "node-values", keys: [{ file: "variant", graph: "id" }], columns: ["canonical"] },
+                });
                 for (const n of s.data.nodes().filter((x) => x.canonical && x.canonical !== x.id))
                     await s.data.mergeNodes([n.canonical, n.id], { into: n.canonical });
                 // add-a-filter-card: repeat partners
@@ -147,7 +150,7 @@ export default {
 
     checks: {
         "15 organizations: the variants merged, and no name keeps a trailing space": async (g) => {
-            const ids = (await g.nodes()).map((n) => n.id);
+            const ids = await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => n.id));
             assert.equal(ids.length, 15, JSON.stringify(ids));
             for (const gone of ["MIT", "UC Berkeley", "ETH", "Stanford University "])
                 assert.ok(!ids.includes(gone), gone);

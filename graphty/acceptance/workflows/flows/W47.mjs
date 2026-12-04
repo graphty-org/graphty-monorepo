@@ -64,6 +64,7 @@ export default {
                     edges: s.data.edges().length,
                     columns: { woman: [...columns.woman], event: [...columns.event] },
                 };
+                const membership = new Set(s.data.edges().map((e) => e.id));
                 // join-columns-onto-nodes: the membership table joined as edges between women sharing an event
                 // session.data.import ignores a join choice (issue #11096), so the join is
                 // made as the app's join screen makes it: a draft onto the graph, loaded with the join
@@ -76,10 +77,14 @@ export default {
                     join: {
                         keys: [{ file: "member", graph: "id" }],
                         shape: "link",
-                        link: { columns: ["event"], as: "edges" },
+                        // a projection counts every shared event: no event is too big to link its
+                        // members (the default cap of 10 would drop E8's 14 and E9's 12 women)
+                        link: { columns: ["event"], as: "edges", maxShared: before.nodes },
                     },
                 });
-                const projected = s.data.edges().slice(before.edges);
+                // the snapshot keeps edges in source-node order, not load order, so the projection's
+                // edges are the ones whose ids the membership edges did not have
+                const projected = s.data.edges().filter((e) => !membership.has(e.id));
                 const shared = Object.keys(projected[0] ?? {}).find(
                     (k) => !["id", "source", "target"].includes(k) && typeof projected[0][k] === "number",
                 );
@@ -108,15 +113,16 @@ export default {
         "the projection joins women who share an event, with a shared count": async (g) => {
             assert.ok(made.shared, "the projected edges carry a shared count");
             const facts = await g.session((s, ids) => {
-                const kind = new Map(s.data.nodes().map((n) => [n.id, n.kind]));
+                // the whole graph: the Shared 2+ card hides the membership edges, which carry no shared count
+                const kind = new Map(s.data.nodes({ scope: "graph" }).map((n) => [n.id, n.kind]));
                 const events = new Map();
-                for (const e of s.data.edges()) {
+                const all = s.data.edges({ scope: "graph" });
+                for (const e of all) {
                     if (ids.includes(e.id)) continue;
                     const [w, ev] = kind.get(e.source) === "woman" ? [e.source, e.target] : [e.target, e.source];
                     (events.get(w) ?? events.set(w, new Set()).get(w)).add(ev);
                 }
-                return s.data
-                    .edges()
+                return all
                     .filter((e) => ids.includes(e.id))
                     .map((e) => ({
                         ends: [kind.get(e.source), kind.get(e.target)],

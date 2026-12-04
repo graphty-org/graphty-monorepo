@@ -108,7 +108,8 @@ export default {
 
     checks: {
         "the graph is 615 accounts and 8,142 retweets, with no too-large card": async (g) => {
-            assert.deepEqual(await g.counts(), { nodes: 615, edges: 8142 });
+            // the whole graph: with the filter cards on, the element's readers count only what is shown
+            assert.deepEqual(await g.session((s) => s.data.count({ scope: "graph" })), { nodes: 615, edges: 8142 });
             assert.equal(await g.page.getByText(/too large/i).count(), 0);
         },
         "Settings > Performance showed where acceleration stands, as the element reports it": async (g) => {
@@ -127,7 +128,8 @@ export default {
             const facts = await g.session((s) => {
                 const shown = s.data.nodes({ scope: "visible" }).map((n) => n.id);
                 const degree = new Map(shown.map((id) => [id, 0]));
-                for (const e of s.data.edges()) {
+                // the Degree card counts a node's edges in the whole graph, not only the shown ones
+                for (const e of s.data.edges({ scope: "graph" })) {
                     if (degree.has(e.source)) degree.set(e.source, degree.get(e.source) + 1);
                     if (degree.has(e.target)) degree.set(e.target, degree.get(e.target) + 1);
                 }

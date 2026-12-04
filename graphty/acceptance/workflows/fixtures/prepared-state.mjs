@@ -250,12 +250,15 @@ export function screenPoint(p, id) {
  * @param spec.kind "node" or "edge"
  * @param spec.column the column whose values group the elements
  * @param spec.channel the channel ("node.color", "edge.style", ...)
+ * @param [spec.scope] "graph" to read every element, filtered out or not; absent, the elements
+ *     session.data.nodes() / edges() return by default (the working graph while the app keeps it on)
  * @returns the looks per value
  */
 export function looksBy(g, spec) {
     return g.session((s, a) => {
         const out = {};
-        for (const item of a.kind === "node" ? s.data.nodes() : s.data.edges()) {
+        const which = a.scope === undefined ? undefined : { scope: a.scope };
+        for (const item of a.kind === "node" ? s.data.nodes(which) : s.data.edges(which)) {
             const value = String(item[a.column]);
             const look = JSON.stringify(s.styles.explain({ [a.kind]: item.id }).merged[a.channel]);
             out[value] = [...new Set([...(out[value] ?? []), look])];

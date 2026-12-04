@@ -10,9 +10,12 @@
  * color by Louvain group to show.
  *
  * Also against the plan: it expects the Betweenness record to name the reading "closer".
- * graphty-element reads a weight for Betweenness as a distance and leaves a closer (strength) weight
- * unread, saying so on the run (caveats.weightSkipped, graphty-element/src/algorithms/input/weight.ts),
+ * graphty-element's Betweenness has no weighted form: it reads no weight and says it counts paths
+ * by hops (caveat fact "paths.hop-lengths", graphty-element/src/algorithms/BetweennessCentralityAlgorithm.ts),
  * so the check reads that.
+ *
+ * The neighborhood filter is on when the checks run, and the element's readers without a scope read
+ * only what is shown, so the checks over every node or edge name the whole graph.
  *
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-02.json, W41.
  */
@@ -167,7 +170,9 @@ export default {
         "PageRank values sum to 1": async (g) => {
             const sum = await g.session((s) => {
                 const run = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "pagerank");
-                return s.data.nodes().reduce((total, n) => total + s.results.get(run.id).node(n.id).value, 0);
+                return s.data
+                    .nodes({ scope: "graph" })
+                    .reduce((total, n) => total + s.results.get(run.id).node(n.id).value, 0);
             });
             assert.ok(Math.abs(sum - 1) < 1e-6, `sum ${sum}`);
         },
@@ -203,7 +208,7 @@ export default {
         "the neighborhood filter shows Valjean and his neighbors only": async (g) => {
             const facts = await g.session((s) => {
                 const neighbors = new Set(["Valjean"]);
-                for (const e of s.data.edges()) {
+                for (const e of s.data.edges({ scope: "graph" })) {
                     if (e.source === "Valjean") neighbors.add(e.target);
                     if (e.target === "Valjean") neighbors.add(e.source);
                 }
@@ -220,19 +225,23 @@ export default {
         "the seeded Leiden groups are the same after it is re-executed": async (g) => {
             const after = await g.session((s) => {
                 const run = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "leiden");
-                return Object.fromEntries(s.data.nodes().map((n) => [n.id, s.results.get(run.id).node(n.id)?.group]));
+                return Object.fromEntries(
+                    s.data.nodes({ scope: "graph" }).map((n) => [n.id, s.results.get(run.id).node(n.id)?.group]),
+                );
             });
             assert.deepEqual(after, leidenBefore);
         },
-        "the Betweenness record names the closer weight and that it left it unread (it reads distances)": async (g) => {
-            const skipped = await g.session((s) => {
+        "the Betweenness record reads no weight and says it counts paths by hops": async (g) => {
+            const reading = await g.session((s) => {
                 const run = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "betweenness");
-                return run.record.caveats.weightSkipped ?? null;
+                const { caveats } = s.runs.get(run.id).record;
+                return {
+                    weight: caveats.weight ?? null,
+                    skipped: caveats.weightSkipped ?? null,
+                    hops: (caveats.facts ?? []).some((f) => f.code === "paths.hop-lengths"),
+                };
             });
-            assert.deepEqual(skipped, {
-                code: "weight.meaning-mismatch",
-                params: { attribute: "shared_chapters", meaning: "strength", reads: "distance" },
-            });
+            assert.deepEqual(reading, { weight: null, skipped: null, hops: true });
         },
     },
 
@@ -240,7 +249,7 @@ export default {
         {
             step: "deliverable",
             action: "The Betweenness record names the weight reading 'closer'",
-            reason: "graphty-element reads a Betweenness weight only as a distance and leaves a closer (strength) weight unread (graphty-element/src/algorithms/input/weight.ts, resolveRunWeight: caveat weight.meaning-mismatch), so the record names no reading; the check reads the skip caveat instead",
+            reason: "missing: graphty-element's Betweenness has no weighted form; it counts paths by hops whatever the weight and its meaning (graphty-element/src/algorithms/BetweennessCentralityAlgorithm.ts, caveat fact paths.hop-lengths), so the record names no reading; the check reads the hop-lengths fact instead",
         },
         {
             step: 8,

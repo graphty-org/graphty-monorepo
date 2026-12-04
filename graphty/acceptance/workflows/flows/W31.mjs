@@ -182,7 +182,15 @@ export default {
         "the reopened figure has the positions, layers and colors it was saved with": async (g) => {
             const now = await g.session(figure);
             assert.deepEqual(now.layers, recorded.figure.layers);
-            assert.deepEqual(now.positions, recorded.figure.positions);
+            // the nodes whose position changed, each with its saved and reopened position, so a failure
+            // names them (a whole-object diff of 26 positions is cut off in the report)
+            const moved = Object.keys(recorded.figure.positions)
+                .filter((id) => JSON.stringify(now.positions[id]) !== JSON.stringify(recorded.figure.positions[id]))
+                .map(
+                    (id) =>
+                        `${id} saved ${JSON.stringify(recorded.figure.positions[id])} now ${JSON.stringify(now.positions[id])}`,
+                );
+            assert.deepEqual(moved, []);
             assert.deepEqual(now.colors, recorded.figure.colors);
         },
         "24 nodes are shown: the two isolates are hidden": async (g) => {

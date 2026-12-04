@@ -4,8 +4,10 @@
  * terms "study" and "analysis" filtered out, three spelling variants merged into their canonical
  * terms by an alias table, then Louvain clusters, a seeded layout, color by cluster and the term
  * "graph" found. The walk does this workflow's own steps: it profiles the largest cluster in the
- * inspector and renames its layer to a theme, "Network methods", then reopens the cluster's profile
- * under its new name.
+ * inspector (the run made a style layer per cluster, so its row opens the "Group 1" layer) and
+ * renames that layer to a theme, "Network methods", then reopens the layer's profile under its new
+ * name from the style tree. The Louvain result's own list keeps calling the cluster by its rank,
+ * "Group 1".
  *
  * Against the plan: its fix-a-data-issue step ("Merge case" on T05) has no issue to fix: graphty-element's
  * data issues leave id and edge-end columns alone (graphty-element/src/session/issues.ts,
@@ -108,8 +110,12 @@ export default {
                         { config: { file: file(aliases, "term-aliases.csv") }, name: "term-aliases.csv" },
                         { onto: "graph" },
                     )
-                ).load({ join: { keys: [{ file: "variant", graph: "id" }], columns: ["canonical"] } });
-                for (const n of s.data.nodes().filter((x) => x.canonical && x.canonical !== x.id))
+                ).load({
+                    // both columns name terms, so without a shape the element reads the table as edges
+                    join: { keys: [{ file: "variant", graph: "id" }], columns: ["canonical"], shape: "node-values" },
+                });
+                // the whole graph: the filter cards are on, and a reader without a scope reads what is shown
+                for (const n of s.data.nodes({ scope: "graph" }).filter((x) => x.canonical && x.canonical !== x.id))
                     await s.data.mergeNodes([n.canonical, n.id], { into: n.canonical });
                 // run-an-algorithm: Louvain, seeded, with the style the app's Run passes
                 await s.runs.start(
@@ -167,12 +173,19 @@ export default {
             await u.key("Enter");
         });
         await u.step("show the legend (L)", () => legend(u));
-        await u.step(`the renamed cluster's profile: ${THEME}`, () => openGroup(u, THEME));
+        await u.step(`the renamed cluster's profile: ${THEME}, then Values`, async () => {
+            await u.page.getByRole("treeitem", { name: new RegExp(`^${THEME},`) }).click();
+            await u.page
+                .getByRole("complementary", { name: "Inspector" })
+                .getByRole("tab", { name: "Values", exact: true })
+                .click();
+        });
     },
 
     checks: {
         "21 terms after the merges (24 less 3 variants, T05 in t05)": async (g) => {
-            const ids = (await g.nodes()).map((n) => n.id);
+            // the whole graph: the filter cards hide the rare and noise terms
+            const ids = await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => n.id));
             assert.equal(ids.length, 21, JSON.stringify(ids));
             assert.ok(!ids.includes("T05") && !ids.includes("t04") && !ids.includes("t06") && !ids.includes("t08"));
         },
@@ -232,8 +245,11 @@ export default {
                     .getByRole("button")
                     .allInnerTexts()
             ).map((t) => t.replaceAll(/\s+/g, " ").trim());
-            assert.equal(shown.length, Math.min(10, members.length));
-            for (const name of shown)
+            // the layer's Members lists the first 8, then "N more"
+            const more = shown.find((t) => /^\d+ more$/.test(t));
+            const named = shown.filter((t) => t !== more);
+            assert.equal(named.length + (more ? Number.parseInt(more, 10) : 0), members.length, JSON.stringify(shown));
+            for (const name of named)
                 assert.ok(members.includes(name), `${name} is in the cluster: ${JSON.stringify(members)}`);
         },
     },

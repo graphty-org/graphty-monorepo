@@ -17,8 +17,11 @@ import { readFileSync } from "node:fs";
 
 import { addFile, bind, fileOf, oneLookPerValue, run } from "../fixtures/prepared-state.mjs";
 
-/** How many patients each pair of providers shares, from the patient table. */
-const SHARED = (() => {
+/**
+ * How many patients each pair of providers shares, from the patient table, and the most providers
+ * any one patient saw (the link's hub cap must reach it, or that patient's pairs are left out).
+ */
+const { SHARED, MOST } = (() => {
     const byPatient = new Map();
     for (const line of readFileSync(fileOf("patient-provider-claims.csv"), "utf8").trim().split("\n").slice(1)) {
         const [patient, provider] = line.split(",");
@@ -27,7 +30,7 @@ const SHARED = (() => {
     const out = {};
     for (const providers of byPatient.values())
         for (const a of providers) for (const b of providers) if (a < b) out[`${a} ${b}`] = (out[`${a} ${b}`] ?? 0) + 1;
-    return out;
+    return { SHARED: out, MOST: Math.max(...[...byPatient.values()].map((providers) => providers.size)) };
 })();
 
 export default {
@@ -48,16 +51,18 @@ export default {
             },
             readFileSync(fileOf("providers.csv"), "utf8"),
         );
-        // the projection: providers linked by the patients they share, at least one
+        // the projection: providers linked by the patients they share, at least one; the hub cap
+        // (default 10, "a value more nodes than this hold links none of them") raised to the most
+        // providers one patient saw, so every shared patient counts, as the plan's weights need
         await addFile(p, "patient-provider-claims.csv", {
             join: {
                 keys: [{ file: "provider", graph: "id" }],
                 shape: "link",
-                link: { columns: ["patient"], as: "edges", minShared: 1 },
+                link: { columns: ["patient"], as: "edges", minShared: 1, maxShared: MOST },
             },
         });
         assert.deepEqual(
-            await p.session((s) => [s.data.nodes().length, s.data.edges().length]),
+            await p.session((s) => [s.data.nodes({ scope: "graph" }).length, s.data.edges({ scope: "graph" }).length]),
             [240, Object.keys(SHARED).length],
             "240 providers, one edge per pair sharing a patient",
         );
@@ -100,9 +105,10 @@ export default {
 
     checks: {
         "each provider link's weight is the number of patients the two share": async (g) => {
+            // every link, filtered out or not: absent a scope, edges() reads the working graph
             const edges = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .map((e) => ({ pair: [String(e.source), String(e.target)].sort().join(" "), shared: e.shared })),
             );
             for (const e of edges) assert.equal(e.shared, SHARED[e.pair], e.pair);
@@ -111,7 +117,7 @@ export default {
             const top = await g.session((s) => {
                 const result = s.results.get("degree");
                 return s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .map((n) => [String(n.id), result.node(n.id).value])
                     .sort((a, b) => b[1] - a[1])
                     .slice(0, 10);
@@ -124,7 +130,7 @@ export default {
                 const degree = s.results.get("degree");
                 const betweenness = s.results.get("betweenness");
                 return s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .map((n) => [String(n.id), n.Score, degree.node(n.id)?.value, betweenness.node(n.id)?.value]);
             });
             // deriveScore's documented rule: each term min-max rescaled over the nodes, times its weight (1)
@@ -150,7 +156,7 @@ export default {
         },
         "each type has its own color, and size never shrinks as the Score grows": async (g) => {
             const rows = await g.session((s) =>
-                s.data.nodes().map((n) => {
+                s.data.nodes({ scope: "graph" }).map((n) => {
                     const look = s.styles.explain({ node: n.id }).merged;
                     return {
                         type: n.type,
@@ -160,7 +166,7 @@ export default {
                     };
                 }),
             );
-            await oneLookPerValue(g, { kind: "node", column: "type", channel: "node.color" }, 4);
+            await oneLookPerValue(g, { kind: "node", column: "type", channel: "node.color", scope: "graph" }, 4);
             rows.sort((a, b) => a.score - b.score);
             for (let i = 1; i < rows.length; i++)
                 assert.ok(rows[i].size >= rows[i - 1].size, `${rows[i - 1].score} then ${rows[i].score}`);

@@ -30,6 +30,19 @@ export default {
             [9, 7],
             "the fixture is 9 addresses and 7 flows, the two seed1->h1 transfers folded into one",
         );
+        // a fixture built when the fold counted the "from" column has the counts as node ids in place of
+        // seed1 and seed2 (bug issue #11093): rebuild it with
+        // FIXTURES=w95-transfers.graphty.json node graphty/acceptance/workflows/fixtures/build-table-projects.mjs
+        assert.deepEqual(
+            await p.session((s) =>
+                s.data
+                    .nodes()
+                    .map((n) => String(n.id))
+                    .sort(),
+            ),
+            ["dust1", "ex1", "ex2", "h1", "h2", "h3", "seed1", "seed2", "svc1"],
+            "the fixture names the 9 addresses",
+        );
         const labels = readFileSync(p.u.file("w95-labels.csv"), "utf8");
         await p.session(async (s, labels) => {
             await s.visibility.addCondition({

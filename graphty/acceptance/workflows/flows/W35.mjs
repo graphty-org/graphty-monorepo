@@ -61,6 +61,31 @@ async function backToStart(u) {
     if (await discard.isVisible()) await discard.getByRole("button", { name: "Discard", exact: true }).click();
 }
 
+/**
+ * Every edge's record in the whole graph, shown or hidden by a filter card.
+ * @param g the readers
+ * @returns every edge's record
+ */
+const graphEdges = (g) => g.session((s) => s.data.edges({ scope: "graph" }).map((e) => ({ ...e })));
+
+/**
+ * Every edge's styled value of one channel, by id, in the whole graph (a color as "#RRGGBB").
+ * @param g the readers
+ * @param channel the style channel ("edge.color")
+ * @returns edge id to its value
+ */
+const graphEdgeLook = (g, channel) =>
+    g.session(
+        (s, ch) =>
+            Object.fromEntries(
+                s.data.edges({ scope: "graph" }).map((e) => {
+                    const v = s.styles.explain({ edge: e.id }).merged[ch];
+                    return [e.id, v && typeof v === "object" && "hex" in v ? v.hex.toUpperCase() : (v ?? null)];
+                }),
+            ),
+        channel,
+    );
+
 export default {
     id: "W35",
     name: "Participatory Influence Mapping (Net-Map)",
@@ -132,10 +157,12 @@ export default {
             "3. Show arrows on directed links: Everything (edges), Arrowheads, Target end, Diamond",
             async () => {
                 await u.page.getByRole("treeitem", { name: /^Everything, .*\bedges?\b/ }).click();
+                // Everything styles nodes and edges; the inspector opens on its Node tab
+                await u.page.getByRole("tab", { name: "Edge", exact: true }).click();
                 await u.click("Add to edge arrowheads");
-                // the "+" adds the Target end line, a choice field named for the property
+                // the "+" adds the Target end line, a choice field named "Edge target end, <its value>"
                 await u.page.getByRole("menuitem", { name: "Target end", exact: true }).click();
-                await u.page.getByRole("combobox", { name: "Target end" }).click();
+                await u.page.getByRole("combobox", { name: /^Edge target end/ }).click();
                 await u.page.getByRole("option", { name: ARROW.name, exact: true }).click();
             },
         );
@@ -153,7 +180,8 @@ export default {
 
     checks: {
         "16 links, each with its link type, drawn in 4 colors, one per type": async (g) => {
-            const [colors, edges] = [await g.edgeLook("edge.color"), await g.edges()];
+            // every link: with Funds only on, the readers without a scope read only the 5 shown links
+            const [colors, edges] = [await graphEdgeLook(g, "edge.color"), await graphEdges(g)];
             assert.equal(edges.length, 16);
             assert.deepEqual(
                 Object.keys(colors).filter((id) => colors[id] === null),
@@ -171,7 +199,7 @@ export default {
             assert.equal(new Set(Object.values(byType).map((set) => [...set][0])).size, 4);
         },
         "the chosen arrowhead is drawn on all 16 links": async (g) => {
-            const heads = await g.edgeLook("edge.arrowHead");
+            const heads = await graphEdgeLook(g, "edge.arrowHead");
             const values = Object.values(heads).map((v) => (v && typeof v === "object" ? v.type : v));
             assert.equal(values.length, 16);
             assert.deepEqual([...new Set(values)], [ARROW.value], JSON.stringify(heads));

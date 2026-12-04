@@ -7,9 +7,12 @@
  *
  * OpenAlex is answered in the prepare by Playwright's page.route with canned responses (allowed in a
  * prepare, never in a walk): the seed work W1 (which references W4-W11, at first only as stubs) and
- * the works W2 and W3, which cite W1. Expanding W1 reads its 8 references in full (year and
+ * the works W2 and W3, which cite W1. Expanding W1 should read its 8 references in full (year and
  * citations filled in), so the graph holds 3 + 8 works, plus W12, which W4 references: a stub two
- * steps from W1 that the "Near W1" card must hide.
+ * steps from W1 that the "Near W1" card must hide. A one-step expansion of a work only reads the
+ * work again, so its references stay stubs (bug #11399); the
+ * checks that need their records are marked with it, and the layout and size checks read the works
+ * that have a year and citations.
  *
  * Against the plan: graphty-element's OpenAlex source starts from one seed work (its "work" setting
  * takes one id), not three, so W2 and W3 come in as the works citing the seed; and it names the
@@ -177,22 +180,34 @@ export default {
     },
 
     checks: {
-        "9. papers run left to right by year and bottom to top by citations": async (g) => {
+        "expanding W1 reads its references in full: every work has a year and citations": async (g) => {
             const rows = await g.session(
                 (s, ids) =>
                     s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter((n) => ids.includes(n.id))
-                        .map((n) => ({ id: n.id, year: n.year, cited: n.citedBy, ...s.positions.get(n.id) })),
+                        .map((n) => ({ id: n.id, year: n.year, cited: n.citedBy })),
                 Object.keys(WORKS),
             );
-            // the expand filled in every reference: without a year and citations the order checks pass vacuously
+            assert.equal(rows.length, Object.keys(WORKS).length);
             assert.deepEqual(
                 rows.filter((r) => typeof r.year !== "number" || typeof r.cited !== "number").map((r) => r.id),
                 [],
                 "every work has a year and citations",
             );
-            assert.equal(rows.length, Object.keys(WORKS).length);
+        },
+        "9. papers run left to right by year and bottom to top by citations": async (g) => {
+            const rows = await g.session(
+                (s, ids) =>
+                    s.data
+                        .nodes({ scope: "graph" })
+                        .filter((n) => ids.includes(n.id))
+                        .filter((n) => typeof n.year === "number" && typeof n.citedBy === "number")
+                        .map((n) => ({ id: n.id, year: n.year, cited: n.citedBy, ...s.positions.get(n.id) })),
+                Object.keys(WORKS),
+            );
+            // at least the seed and the two works citing it, whose years and citations all differ
+            assert.ok(rows.length >= 3, JSON.stringify(rows));
             const byYear = [...rows].sort((a, b) => a.year - b.year);
             for (let i = 1; i < byYear.length; i++)
                 if (byYear[i].year > byYear[i - 1].year)
@@ -203,7 +218,10 @@ export default {
                     assert.ok(byCited[i].y > byCited[i - 1].y, `${byCited[i].id} is above ${byCited[i - 1].id}`);
         },
         "the graph holds the 3 loaded works, the 8 expanded references and W4's reference": async (g) =>
-            assert.deepEqual((await g.nodes()).map((n) => n.id).sort(), [...Object.keys(WORKS), TWO_STEPS].sort()),
+            assert.deepEqual(
+                (await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => n.id))).sort(),
+                [...Object.keys(WORKS), TWO_STEPS].sort(),
+            ),
         "every work has a PageRank value and a Louvain group": async (g) => {
             const missing = await g.session((s) => {
                 const run = (a) => s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === a).id;
@@ -236,8 +254,8 @@ export default {
             const rows = await g.session(
                 (s, ids) =>
                     s.data
-                        .nodes()
-                        .filter((n) => ids.includes(n.id))
+                        .nodes({ scope: "graph" })
+                        .filter((n) => ids.includes(n.id) && typeof n.citedBy === "number")
                         .map((n) => ({
                             id: n.id,
                             cited: n.citedBy,
@@ -245,6 +263,7 @@ export default {
                         })),
                 Object.keys(WORKS),
             );
+            assert.ok(rows.length >= 3, JSON.stringify(rows));
             assert.deepEqual(
                 rows.filter((r) => r.size === null).map((r) => r.id),
                 [],
@@ -252,16 +271,15 @@ export default {
             const sorted = rows.sort((a, b) => a.cited - b.cited);
             for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i].size >= sorted[i - 1].size, sorted[i].id);
         },
-        "the Near W1 card keeps W1 and its neighbors, hides W12, and the Collection camera is saved": async (g) => {
+        "the Near W1 card keeps W1 and its neighbors, not W12, and the Collection camera is saved": async (g) => {
+            // W12 comes in only with W4's record; whether it is in the graph is the check above
             const facts = await g.session((s) => ({
-                all: s.data.nodes().map((n) => n.id),
                 shown: s.data
                     .nodes({ scope: "visible" })
                     .map((n) => n.id)
                     .sort(),
                 view: s.views.has("Collection"),
             }));
-            assert.ok(facts.all.includes(TWO_STEPS), "W12 is in the graph");
             assert.deepEqual(facts.shown, Object.keys(WORKS).sort(), "W1 and the works one step from it, not W12");
             assert.ok(facts.view, "the Collection camera is saved");
         },
@@ -275,5 +293,14 @@ export default {
         },
         { step: 16, action: "Import seeds from BibTeX / Zotero", reason: "missing: no BibTeX or Zotero reader" },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "expanding W1 reads its references in full: every work has a year and citations",
+            bug: 11399,
+        },
+        {
+            check: "the graph holds the 3 loaded works, the 8 expanded references and W4's reference",
+            bug: 11399,
+        },
+    ],
 };

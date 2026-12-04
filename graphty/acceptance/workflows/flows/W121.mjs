@@ -75,7 +75,9 @@ export default {
                 to: s.time.parse("2024-03-28"),
             }));
             assert.equal(field.edges.start, "date");
-            assert.deepEqual([extent.from, extent.to], [from, to]);
+            // TimeExtent.to is just past the last instant, one millisecond on (graphty-element
+            // src/session/time/TimeApi.ts, TimeExtent)
+            assert.deepEqual([extent.from, extent.to], [from, to + 1]);
         },
         "the Layered drawing runs left to right along every transaction": async (g) => {
             const { id, backwards } = await g.session((s) => ({

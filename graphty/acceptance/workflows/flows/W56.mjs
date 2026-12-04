@@ -77,7 +77,8 @@ export default {
                 const run = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "all-paths");
                 return {
                     paths: s.results.get(run.id).graph.paths,
-                    edges: s.data.edges().map((e) => `${e.source}>${e.target}`),
+                    // the whole graph: the Path neighborhood card hides the edges of routes away from the shortest
+                    edges: s.data.edges({ scope: "graph" }).map((e) => `${e.source}>${e.target}`),
                 };
             });
             const has = new Set(edges);
@@ -111,8 +112,9 @@ export default {
         },
         "every shown paper is on the shortest route or next to it": async (g) => {
             const facts = await g.session((s, ids) => {
+                // a neighborhood card reads the whole graph's edges, not only the shown ones
                 const near = new Set(ids);
-                for (const e of s.data.edges()) {
+                for (const e of s.data.edges({ scope: "graph" })) {
                     if (ids.includes(e.source)) near.add(e.target);
                     if (ids.includes(e.target)) near.add(e.source);
                 }

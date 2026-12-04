@@ -24,6 +24,9 @@
  *  - the plan lays the chain out with rank direction BT and expects owners above what they own,
  *    but Graphviz's BT puts an edge's tail (the owner) below its head; owners above is TB, which
  *    the test uses.
+ *  - the app keeps graphty-element's working graph on, so session.data.nodes() and edges() (and
+ *    styles.counts) with no scope read only what the 'Owners of CUST-1' card keeps; the checks
+ *    read the whole register (scope "graph").
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-05.json, W123.
  */
 import assert from "node:assert/strict";
@@ -123,9 +126,9 @@ const plain = {
             ? "the register holds 40 entities once the repeat is fixed, P11 and p11 still two"
             : "the register holds 39 entities once the repeat and the case variant are fixed"]: async (g) => {
             const { count, issues, ids } = await g.session((s) => ({
-                count: s.data.nodes().length,
+                count: s.data.nodes({ scope: "graph" }).length,
                 issues: s.data.issues().map((i) => i.code),
-                ids: s.data.nodes().map((n) => String(n.id)),
+                ids: s.data.nodes({ scope: "graph" }).map((n) => String(n.id)),
             }));
             assert.equal(count, SOURCE_STEPS ? 40 : 39);
             assert.ok(!issues.includes("repeated-id"), JSON.stringify(issues));
@@ -134,7 +137,8 @@ const plain = {
         "the shown entities are CUST-1 and every owner up to 6 levels above it": async (g) => {
             const { shown, owners } = await g.session((s) => {
                 const into = new Map();
-                for (const e of s.data.edges()) into.set(e.target, [...(into.get(e.target) ?? []), e.source]);
+                for (const e of s.data.edges({ scope: "graph" }))
+                    into.set(e.target, [...(into.get(e.target) ?? []), e.source]);
                 const seen = new Set(["CUST-1"]);
                 let frontier = ["CUST-1"];
                 for (let hop = 0; hop < 6; hop++) {
@@ -149,7 +153,7 @@ const plain = {
         "every shown owner is drawn above what it owns": async (g) => {
             const below = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => s.visibility.isVisible(e.id))
                     .filter((e) => s.positions.get(e.source).y <= s.positions.get(e.target).y)
                     .map((e) => `${e.source}>${e.target}`),
@@ -159,7 +163,7 @@ const plain = {
         "each edge's label is its share": async (g) => {
             const wrong = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => String(s.styles.explain({ edge: e.id }).merged["edge.label"]) !== String(e.share))
                     .map((e) => e.id),
             );
@@ -170,7 +174,7 @@ const plain = {
                 const layer = s.styles.list().find((l) => l.name === "Sanctioned");
                 return {
                     red: s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter(
                             (n) =>
                                 String(s.styles.explain({ node: n.id }).merged["node.color"]).toUpperCase() ===
@@ -179,11 +183,11 @@ const plain = {
                         .map((n) => String(n.id))
                         .sort(),
                     sanctioned: s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter((n) => n.sanctioned === true || n.sanctioned === "true")
                         .map((n) => String(n.id))
                         .sort(),
-                    counted: s.styles.counts(layer.id).matched,
+                    counted: s.styles.counts(layer.id, { scope: "graph" }).matched,
                 };
             });
             assert.deepEqual(sanctioned, ["C14", "P04", "P09"]);
@@ -193,7 +197,7 @@ const plain = {
         "every ownership record carries its filing and start date": async (g) => {
             const missing = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => !e.source_filing || !e.start)
                     .map((e) => e.id),
             );
@@ -210,7 +214,10 @@ const plain = {
                                   side: draft?.side,
                                   before: preview && [preview.before.nodes, preview.before.edges],
                                   edges: preview?.edges,
-                                  graph: [s.data.nodes().length, s.data.edges().length],
+                                  graph: [
+                                      s.data.nodes({ scope: "graph" }).length,
+                                      s.data.edges({ scope: "graph" }).length,
+                                  ],
                               };
                           });
                           assert.equal(d.side, "before", JSON.stringify(d));

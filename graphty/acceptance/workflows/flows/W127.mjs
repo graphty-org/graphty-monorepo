@@ -102,16 +102,21 @@ export default {
     },
 
     checks: {
-        "the legend lists the 6 node kinds": async (g) => {
+        // The app keeps the element's working graph on, so a categorical legend keeps a row only for
+        // a kind some shown node carries (graphty-element styles/legend.ts): with G-1 hidden and the
+        // view cut to 2 hops of CLM-0042, the legend lists exactly the kinds of the shown nodes.
+        "the legend lists the kinds of the shown nodes, and only those": async (g) => {
             assert.ok(await g.page.getByRole("region", { name: "Legend" }).isVisible(), "the Legend region is visible");
-            const values = await g.session((s) =>
-                s.styles
+            const { values, shown } = await g.session((s) => ({
+                values: s.styles
                     .legend()
                     .find((b) => b.channel === "node.color")
                     .swatches.map((w) => String(w.value ?? w.label))
                     .sort(),
-            );
-            assert.deepEqual(values, ["claim", "garage", "payout", "person", "phone", "solicitor"]);
+                shown: [...new Set(s.data.nodes({ scope: "visible" }).map((n) => String(n.kind)))].sort(),
+            }));
+            assert.ok(shown.includes("claim") && shown.includes("person"), JSON.stringify(shown));
+            assert.deepEqual(values, shown);
         },
         "resting on the party heard its hover, with its name as the tooltip": async (g) => {
             const { heard, hovered } = await g.session((s) => ({
@@ -129,8 +134,9 @@ export default {
                 const result = s.results.get("components");
                 const of = (id) => result.node(id)?.group;
                 const ring = of("CLM-0042");
+                // the whole graph: absent a scope, nodes() reads the working graph, which the filters cut
                 return s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => of(n.id) === ring)
                     .map((n) => String(n.id))
                     .sort();
@@ -175,7 +181,7 @@ export default {
                     window: [current?.from, current?.to, current?.missing],
                     expected: [from, to, "inside"],
                     shown: [...s.visibility.nodes].map((id) => [String(id), when(id)]),
-                    datedOutside: s.data.nodes().filter((n) => when(n.id) === "outside").length,
+                    datedOutside: s.data.nodes({ scope: "graph" }).filter((n) => when(n.id) === "outside").length,
                 };
             });
             assert.deepEqual(r.window, r.expected);
@@ -193,7 +199,7 @@ export default {
         "G-1 has the largest degree and is drawn largest": async (g) => {
             const top = await g.session((s) => {
                 const result = s.results.get("degree");
-                const rows = s.data.nodes().map((n) => ({
+                const rows = s.data.nodes({ scope: "graph" }).map((n) => ({
                     id: String(n.id),
                     degree: result.node(n.id).value,
                     size: s.styles.explain({ node: n.id }).merged["node.size"],
@@ -208,7 +214,7 @@ export default {
         "the 4 watch-list parties in the graph carry their list name": async (g) => {
             const listed = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => n.list_name)
                     .map((n) => `${n.id}:${n.list_name}`)
                     .sort(),

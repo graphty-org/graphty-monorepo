@@ -21,8 +21,10 @@ let made = null;
  */
 function routeOf(s, id) {
     const result = s.results.get(id);
+    // the whole graph: the Avoid card hides the first route's stop, and a reader without a scope
+    // reads only what is shown
     return s.data
-        .nodes()
+        .nodes({ scope: "graph" })
         .map((n) => [n.id, result.node(n.id)])
         .filter(([, v]) => v?.onPath)
         .sort((a, b) => a[1].order - b[1].order)
@@ -93,7 +95,9 @@ export default {
 
     checks: {
         "the first shortest path runs from paper-150 to paper-001 along citations": async (g) => {
-            const edges = await g.session((s) => s.data.edges().map((e) => ({ source: e.source, target: e.target })));
+            const edges = await g.session((s) =>
+                s.data.edges({ scope: "graph" }).map((e) => ({ source: e.source, target: e.target })),
+            );
             const path = await g.session(routeOf, made.first);
             assert.equal(path[0], "paper-150");
             assert.equal(path.at(-1), "paper-001");
@@ -104,7 +108,7 @@ export default {
                 const run = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "all-paths");
                 return {
                     paths: s.results.get(run.id).graph.paths,
-                    edges: s.data.edges().map((e) => ({ source: e.source, target: e.target })),
+                    edges: s.data.edges({ scope: "graph" }).map((e) => ({ source: e.source, target: e.target })),
                 };
             });
             assert.ok(paths.length > 0, "at least one route");

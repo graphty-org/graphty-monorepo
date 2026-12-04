@@ -126,5 +126,5 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [{ check: "'Ava ' and 'Ava' are one node, and Zed is a node", bug: 11396 }],
 };

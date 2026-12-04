@@ -72,7 +72,10 @@ export default {
                         { config: { file: file(aliases, "assignee-aliases.csv") }, name: "assignee-aliases.csv" },
                         { onto: "graph" },
                     )
-                ).load({ join: { keys: [{ file: "variant", graph: "id" }], columns: ["canonical"] } });
+                ).load({
+                    // both columns name nodes, so the suggestion reads the table as edges; it is values
+                    join: { shape: "node-values", keys: [{ file: "variant", graph: "id" }], columns: ["canonical"] },
+                });
                 for (const n of s.data.nodes().filter((x) => x.canonical && x.canonical !== x.id))
                     await s.data.mergeNodes([n.canonical, n.id], { into: n.canonical });
                 // add-a-filter-card: two or more shared patents
@@ -133,7 +136,8 @@ export default {
 
     checks: {
         "18 assignees: the variants merged, and no name keeps a trailing space": async (g) => {
-            const ids = (await g.nodes()).map((n) => n.id);
+            // the whole graph: the neighborhood card shows only part of it
+            const ids = await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => n.id));
             assert.equal(ids.length, 18, JSON.stringify(ids));
             assert.ok(!ids.includes("IBM Corp") && !ids.includes("Google Inc"), JSON.stringify(ids));
             assert.deepEqual(
@@ -195,8 +199,9 @@ export default {
             ),
         "with the neighborhood filter on, the largest applicant and its neighbors are shown": async (g) => {
             const facts = await g.session((s, id) => {
+                // a neighborhood card reads the whole graph's edges, not only the shown ones
                 const near = new Set([id]);
-                for (const e of s.data.edges()) {
+                for (const e of s.data.edges({ scope: "graph" })) {
                     if (e.source === id) near.add(e.target);
                     if (e.target === id) near.add(e.source);
                 }

@@ -6,9 +6,9 @@
  * graphty-element. The largest component after each removal, comparing two sub-networks and
  * ranking stability are pending.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W104.
- * Corrections to the plan, from the source: session.data.deriveScore writes the weighted sum of
- * the results as they are, without normalizing them (graphty-element's DeriveOptions has only
- * `kind`), so the Profile score check reads Degree plus Betweenness.
+ * Profile score: session.data.deriveScore rescales each term to 0..1 over every node (smallest 0,
+ * largest 1) before the weighted sum (graphty-element src/session/commands/derive.ts, scoreValues),
+ * so the check reads rescaled Degree plus rescaled Betweenness.
  */
 import assert from "node:assert/strict";
 
@@ -99,19 +99,29 @@ export default {
             });
             assert.deepEqual(top, ["g5", "g4"]);
         },
-        "the Profile score of each member is its Degree plus its Betweenness": async (g) => {
+        "the Profile score of each member is its rescaled Degree plus its rescaled Betweenness": async (g) => {
             const rows = await g.session((s) => {
                 const dg = s.results.get("degree");
                 const bt = s.results.get("betweenness");
                 return s.data
-                    .nodes({ scope: "visible" })
+                    .nodes({ scope: "graph" })
                     .map((n) => [String(n.id), n["Profile score"], dg.node(n.id)?.value, bt.node(n.id)?.value]);
             });
-            for (const [id, score, degree, betweenness] of rows)
+            const rescale = (at) => {
+                const values = rows.map((r) => r[at]);
+                const min = Math.min(...values);
+                const span = Math.max(...values) - min;
+                return (v) => (span > 0 ? (v - min) / span : 0);
+            };
+            const [degreeOf, betweennessOf] = [rescale(2), rescale(3)];
+            assert.equal(rows.length, 10);
+            for (const [id, score, degree, betweenness] of rows) {
+                const want = degreeOf(degree) + betweennessOf(betweenness);
                 assert.ok(
-                    Math.abs(score - (degree + betweenness)) < 1e-9,
-                    `${id}: ${score} is ${degree} + ${betweenness}`,
+                    Math.abs(score - want) < 1e-9,
+                    `${id}: ${score} is ${want} (Degree ${degree}, Betweenness ${betweenness})`,
                 );
+            }
         },
         "g5 is drawn larger than g1": async (g) => {
             const size = await g.session((s) =>
@@ -129,7 +139,8 @@ export default {
                         .filter((n) => r.node(n.id)?.in === true)
                         .map((n) => String(n.id))
                         .sort(),
-                    counts: [s.data.nodes().length, s.data.edges().length],
+                    // the whole graph: the app keeps the working graph on, so no scope reads what the filters keep
+                    counts: [s.data.nodes({ scope: "graph" }).length, s.data.edges({ scope: "graph" }).length],
                 };
             });
             assert.deepEqual(facts, { cut: ["g6", "g7", "g8"], counts: [10, 11] });

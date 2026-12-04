@@ -81,7 +81,10 @@ export default {
 
     checks: {
         "every node has kind and score": async (g) => {
-            const facts = await g.session((s) => s.data.nodes().map((n) => [n.id, n.kind, typeof n.score]));
+            // the whole graph: with the Confident filter on, data.nodes() alone gives only what is shown
+            const facts = await g.session((s) =>
+                s.data.nodes({ scope: "graph" }).map((n) => [n.id, n.kind, typeof n.score]),
+            );
             assert.equal(facts.length, 18);
             for (const [id, kind, score] of facts) {
                 assert.equal(kind, id.startsWith("u") ? "user" : "item", id);

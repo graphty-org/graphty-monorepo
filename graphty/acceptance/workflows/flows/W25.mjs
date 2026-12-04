@@ -54,7 +54,8 @@ export default {
         });
         // the reopened session, before the checks read it in detail
         const facts = await p.session((s) => ({
-            nodes: s.data.nodes().length,
+            // the whole graph: with the Without Pazzi card on, data.nodes() alone gives the 14 shown
+            nodes: s.data.nodes({ scope: "graph" }).length,
             views: [...s.views.keys()],
             cards: s.visibility.conditions.map((c) => c.name),
         }));

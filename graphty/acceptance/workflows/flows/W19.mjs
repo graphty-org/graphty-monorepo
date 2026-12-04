@@ -93,10 +93,11 @@ export default {
             assert.equal(new Date(current.from).toISOString().slice(0, 7), "2026-03");
             assert.equal(new Date(current.to).toISOString().slice(0, 7), "2026-03");
         },
+        // the element keeps the column name without the data. prefix the field was set with
         "the time field is start with end": async (g) =>
             assert.deepEqual(await g.session((s) => [s.time.field?.edges?.start, s.time.field?.edges?.end]), [
-                "data.start",
-                "data.end",
+                "start",
+                "end",
             ]),
         "PageRank reran for the window: its values differ from January's on at least one node": async (g) => {
             const now = await g.session((s) => {

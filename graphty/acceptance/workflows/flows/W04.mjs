@@ -59,7 +59,8 @@ function groupOne(s) {
     const members = s.data
         .nodes()
         .filter((n) => result.node(n.id)?.group === first.group)
-        .map((n) => s.data.name(n.id) ?? String(n.id));
+        // the name the inspector writes for a node (graphty/src/workspace/inspector/words.ts nodeName)
+        .map((n) => s.data.nodeName(n.id).name);
     return { group: first.group, members };
 }
 
@@ -171,6 +172,15 @@ export default {
             await u.page.getByRole("treeitem", { name: /^Group 1,/ }).click();
             await inspector.getByRole("tab", { name: "Values", exact: true }).click();
             await inspector.getByRole("heading", { name: "Members", level: 3 }).waitFor();
+            // the list shows its first eight members, then "N more" lists the rest
+            // (graphty/src/workspace/inspector/LayerValues.tsx FirstRows)
+            if (shown.groupOneSize > 8) {
+                await u.click(
+                    inspector
+                        .getByRole("group", { name: "Members", exact: true })
+                        .getByRole("button", { name: /^\d+ more$/ }),
+                );
+            }
         });
         await u.step("9. Show the legend", async () => {
             const legend = canvasTool(u, "Legend");
@@ -186,8 +196,15 @@ export default {
             // a group painted by its own layer opens that layer's inspector: its size is the
             // layer's "Matched nodes" row
             assert.equal(await rowReading(inspector, "Matched nodes", String(members.length)).count(), 1);
-            const listed = await inspector.getByRole("group", { name: "Members", exact: true }).innerText();
-            for (const name of members.slice(0, 10)) assert.ok(listed.includes(name), `Members lists ${name}`);
+            const listed = await inspector
+                .getByRole("group", { name: "Members", exact: true })
+                .getByRole("button")
+                .allInnerTexts();
+            assert.deepEqual(
+                listed.map((text) => text.trim()).sort(),
+                [...members].sort(),
+                "Members lists exactly the group's nodes",
+            );
         },
         "Group 1's inspector lists its over-represented values": async (g) => {
             assert.ok(shown.over.length > 0, "graphty-element finds values over-represented in Group 1");

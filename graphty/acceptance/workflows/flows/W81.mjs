@@ -14,17 +14,36 @@
 import assert from "node:assert/strict";
 
 import { addSource, applyLayout } from "../prepare-data.mjs";
-import { everyRouteOut, find, findAndPick, place, replaceSource } from "../steps.mjs";
+import { canvasTool, everyRouteOut, find, findAndPick, place, replaceSource } from "../steps.mjs";
 
 /**
- * Select the root and the old lodash, then Every route with Follow edges Out.
+ * Select the root and the old lodash.
  * @param u the user's hands
  */
-async function routesToOldCopy(u) {
+async function pickRootAndOldCopy(u) {
     await place(u, "Graph");
     await findAndPick(u, "root@1.0.0");
     await findAndPick(u, "lodash@4.17.15", "Nodes", true);
-    await everyRouteOut(u);
+}
+
+/**
+ * Every route again, Follow edges Out, after the data changed. Analyze names its button for the
+ * run it already holds ("Update Every route layers", graphty/src/workspace/analyze/run.ts runPlan),
+ * and graphty-element answers the same settings again under that run's id rather than adding a
+ * second run.
+ * @param u the user's hands
+ */
+async function updateRoutesOut(u) {
+    await u.key("Escape");
+    await canvasTool(u, "Analyze").click();
+    await u.type("every route");
+    await u.key("Enter");
+    await u.page.getByRole("button", { name: /^Settings for Every route/ }).click();
+    await u.click("More settings");
+    await u.page.getByRole("radiogroup", { name: "Follow edges" }).getByText("Out", { exact: true }).click();
+    await u.click("Close Advanced");
+    await u.click("Close Every route");
+    await u.click("Update Every route layers");
 }
 
 export default {
@@ -43,7 +62,14 @@ export default {
     },
 
     async walk(u) {
-        await u.step("2. List every chain from the root to the old copy", () => routesToOldCopy(u));
+        await u.step("2. List every chain from the root to the old copy", async () => {
+            await pickRootAndOldCopy(u);
+            await everyRouteOut(u);
+            // the three chains (via express and body-parser, via webpack, via async) cover 6 nodes and 7 edges
+            await u.page
+                .getByRole("treeitem", { name: /^Every route, node and edge layer, 6 nodes, 7 edges$/ })
+                .waitFor();
+        });
         await u.step("3. See all versions of the package together", async () => {
             await find(u, "= name == 'lodash'");
             // the Selected layer counts both versions
@@ -51,12 +77,14 @@ export default {
         });
         await u.step("4. Verify after the override by replacing the tree", async () => {
             await replaceSource(u, "npm-tree-after.csv", "npm-tree.csv");
-            await routesToOldCopy(u);
+            await pickRootAndOldCopy(u);
+            await updateRoutesOut(u);
         });
     },
 
     checks: {
-        "before the override Every route found 3 routes to lodash@4.17.15, after it none": async (g) =>
+        // before the override, step 2 waited for the Every route layer to hold the three chains
+        "after the override Every route finds no route to lodash@4.17.15": async (g) =>
             assert.deepEqual(
                 await g.session((s) =>
                     s.runs
@@ -64,7 +92,7 @@ export default {
                         .filter((x) => x.algorithm === "all-paths")
                         .map((x) => s.results.get(x.id).graph.found),
                 ),
-                [3, 0],
+                [0],
             ),
         "after the replace lodash@4.17.15 has no incoming edge and its former parents depend on lodash@4.17.21": async (
             g,

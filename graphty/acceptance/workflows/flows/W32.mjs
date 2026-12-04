@@ -148,7 +148,8 @@ export default {
                 for (let year = 2019; year <= 2022; year++) {
                     if (year > 2019) await s.time.stepBy(1);
                     const { from, to } = s.time.current;
-                    const dated = s.data.edges().filter((e) => {
+                    // every statement, the ones the "Agree only" card hides included
+                    const dated = s.data.edges({ scope: "graph" }).filter((e) => {
                         const t = Date.parse(e.date);
                         return t >= from && t < to;
                     });

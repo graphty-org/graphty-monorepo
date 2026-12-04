@@ -14,6 +14,8 @@
  *    (W121's) holds 12 rows, so this list is fixtures/funds-accounts-with-acc13.csv;
  *  - the runner opens the app without the source-steps experiment, so bank B's file is added as
  *    the join screen adds a second file: a separate source, merged into the graph.
+ * The app keeps graphty-element's working graph on, so session.data.edges() with no scope lists only
+ * what the window-and-threshold card keeps; the checks count rows over the whole graph (scope "graph").
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-05.json, W126.
  */
 import assert from "node:assert/strict";
@@ -57,8 +59,12 @@ export default {
             { key: "id", source: "from_account", target: "to_account", weight: "amount" },
             { directed: true, unmatched: "add" },
         );
-        // add-a-second-source: bank B's rows
-        await addFile(p, "funds-bank-b.csv");
+        // add-a-second-source: bank B's rows, with their ends named (the app's add-a-file path reads
+        // it with prepare({ guess: "values" }), graphty/src/workspace/start/open.ts, which finds the
+        // ends from the account ids; a plain import guesses only source/target, src/dst and from/to)
+        await addFile(p, "funds-bank-b.csv", {
+            mapping: { rowsAre: "edges", source: "from_account", target: "to_account", weight: "amount" },
+        });
         // fix-a-data-issue: the repeated bank A row, with the issue's own fix
         await p.session(async (s) => {
             for (const issue of s.data.issues())
@@ -120,7 +126,7 @@ export default {
                         .map((x) => x.key),
                 );
                 return s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => s.data.sourcesOf(e.id, { kind: "edge" }).some((k) => banks.has(k)))
                     .map((e) => ({ file: e.source_file, page: e.source_page }));
             });
@@ -142,7 +148,7 @@ export default {
             const flows = await g.session((s) => {
                 const key = s.data.sources().find((x) => x.name === "funds-flows.csv").key;
                 return s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => s.data.sourcesOf(e.id, { kind: "edge" }).includes(key))
                     .map((e) => ({ pair: `${e.source}>${e.target}`, sum: e.amount, count: e.rows }));
             });
@@ -155,7 +161,7 @@ export default {
                 const to = s.time.parse("2024-03-15");
                 return {
                     shown: s.visibility.summary.visibleEdges,
-                    expected: s.data.edges().filter((e) => {
+                    expected: s.data.edges({ scope: "graph" }).filter((e) => {
                         const at = s.time.parse(String(e.date));
                         return at >= from && at <= to && Number(e.amount) >= 1000;
                     }).length,
@@ -165,7 +171,7 @@ export default {
         },
         "edge width never shrinks as the amount grows": async (g) => {
             const rows = await g.session((s) =>
-                s.data.edges().map((e) => ({
+                s.data.edges({ scope: "graph" }).map((e) => ({
                     amount: Number(e.amount),
                     width: s.styles.explain({ edge: e.id }).merged["edge.width"],
                 })),

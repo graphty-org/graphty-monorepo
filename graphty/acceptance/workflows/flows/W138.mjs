@@ -65,7 +65,10 @@ export default {
         }, EX);
         counts.after = await p.session((s) => s.data.nodes().length);
         await bind(p, { channel: "node.tooltip", column: "label" });
-        await bind(p, { channel: "node.color", column: "type" });
+        // The plan colors nodes by "type", but graph-io's SPARQL source reads rdf:type as an edge to
+        // the class node, so no node carries a type column (graph-io/src/sources/sparql/ntriples.ts,
+        // graphTriples) and proposeEncoding throws. Bug #11395; bind
+        // node.color to "type" here again once the source gives resources their type.
         await bind(p, { channel: "edge.label", column: "predicate" });
         await p.session(
             (s, ex) =>
@@ -155,5 +158,6 @@ export default {
             check: "the expand added the 15 works along ex:wrote, every new edge an ex:wrote",
             bug: 11095,
         },
+        { check: "the legend lists the neighbors' types", bug: 11395 },
     ],
 };

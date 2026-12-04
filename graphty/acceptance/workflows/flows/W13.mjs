@@ -71,15 +71,19 @@ export default {
     data: "a canned SPARQL endpoint (20 triples, 10 entities, 2 relationship types); sources.graphml (24 nodes, 59 edges); fixtures/sources-duplicates.csv (6 records, 3 repeating names)",
 
     async prepare(p) {
-        // the endpoint is answered here, in the prepare phase, never in the walk
-        await p.page.route(ENDPOINT, (route) =>
-            route.fulfill({
+        // the endpoint is answered here, in the prepare phase, never in the walk. The SPARQL source
+        // pages its query with LIMIT and OFFSET and asks for the next page until one comes back empty
+        // (graph-io/src/sources/sparql/index.ts), so the first page holds the 20 triples and any later
+        // page (a query with an OFFSET) holds none, as a real endpoint would answer
+        await p.page.route(ENDPOINT, (route) => {
+            const query = new URLSearchParams(route.request().postData() ?? "").get("query") ?? "";
+            return route.fulfill({
                 status: 200,
                 contentType: "application/n-triples",
                 headers: { "access-control-allow-origin": "*" },
-                body: TRIPLES,
-            }),
-        );
+                body: /\bOFFSET\b/i.test(query) ? "" : TRIPLES,
+            });
+        });
         await p.openFile("sources.graphml");
         // load-from-a-network-source, as graphty/src/workspace/server/commands.ts builds the call
         await p.session(async (s, endpoint) => {

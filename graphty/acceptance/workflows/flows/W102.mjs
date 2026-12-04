@@ -8,7 +8,10 @@
  * Corrections to the plan, from the source: the second and third devices merge onto the contacts
  * already there by id (a merge-mode import with overlap "merge"); the edge's sources are read with
  * session.data.sourcesOf. Degree runs after the 'Outgoing texts' filter, over what it shows, where
- * owner1 ties with alice at 3, so alice is checked as holding the highest Degree.
+ * owner1 ties with alice at 3, so alice is checked as holding the highest Degree. The app keeps
+ * graphty-element's working graph on, so session.data.edges() with no scope lists only what that
+ * filter shows; the artifact and source checks read the whole graph (scope "graph"), since the
+ * incoming and Signal messages are in the graph though the filter hides them.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -116,7 +119,7 @@ export default {
         "the alice-owner1 messages carry the artifacts d1-msg-1 and d1-msg-2": async (g) => {
             const artifacts = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => [e.source, e.target].map(String).sort().join() === "alice,owner1")
                     .map((e) => e.data?.artifact ?? e.artifact)
                     .filter(Boolean)
@@ -126,7 +129,9 @@ export default {
         },
         "owner2->bob came from w102-device2.csv": async (g) => {
             const facts = await g.session((s) => {
-                const e = s.data.edges().find((x) => String(x.source) === "owner2" && String(x.target) === "bob");
+                const e = s.data
+                    .edges({ scope: "graph" })
+                    .find((x) => String(x.source) === "owner2" && String(x.target) === "bob");
                 return {
                     from: s.data.sourcesOf(e.id, { kind: "edge" }),
                     device2: s.data.sources().find((x) => x.name === "w102-device2.csv")?.key,
@@ -139,7 +144,7 @@ export default {
         "every message's artifact is in the graph": async (g) => {
             const artifacts = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .map((e) => e.data?.artifact ?? e.artifact)
                     .filter(Boolean)
                     .sort(),

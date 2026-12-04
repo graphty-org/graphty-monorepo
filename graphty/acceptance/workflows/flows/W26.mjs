@@ -121,8 +121,9 @@ export default {
             async (g) => {
                 const facts = await g.session((s) =>
                     ["k-core", "degree"].map((key) => {
-                        const run = s.runs.get(key);
-                        const result = s.results.get(key);
+                        // a run's id is its algorithm's suggested name ("k_core"), not its key
+                        const run = s.runs.list().find((r) => r.algorithm === key);
+                        const result = run && s.results.get(run.id);
                         return {
                             status: run?.status,
                             record: run?.record.algorithm,
@@ -158,5 +159,13 @@ export default {
             reason: "capability missing-tie-states is missing in the app: an absent edge is always no tie",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // the largest-component and isolated filters read the whole graph, not the graph the edge
+        // filter left, so all 13 people stay visible (and p13, who has no roster row, with them)
+        {
+            check: "the visible graph is exactly p01, p02, p03, p04, p05 and p12, joined by ties of 6 or more",
+            bug: 11397,
+        },
+        { check: "the visible nodes carry name and team", bug: 11397 },
+    ],
 };

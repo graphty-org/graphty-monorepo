@@ -1,19 +1,21 @@
 /**
  * W39 Weighted Path Measures - Deciding What a Weight Means: the same friendship network measured
  * without its weights and after the weight is declared to mean "closer", with each result carrying
- * the weight convention it used. Betweenness has no weight setting: it reads the declared Weight
- * role. So the first run is made with the Weight role cleared, then the role is set back and its
- * meaning set to closer before Betweenness, Closeness and a path from Ava to the person farthest
+ * the weight convention it used. The first Betweenness is made with the Weight role cleared, then
+ * the role is set back and its meaning set to closer before Betweenness, Closeness and a path from
+ * Ava to the person farthest
  * from her by hops run again, and a score of the second minus the first betweenness follows. Every
  * runnable step is a shared step, so the walk is empty and the test is the prepared state plus the
  * plan's deliverable check.
  *
- * Against the plan: it expects the closer weight to change Betweenness and the path. graphty-element
- * reads a weight for Betweenness and Dijkstra as a distance, and leaves a weight of any other
- * meaning unread, saying so on the run (caveats.weightSkipped, code "weight.meaning-mismatch":
- * graphty-element/src/algorithms/input/weight.ts, resolveRunWeight). So under "closer" both runs
- * read no weight, the second Betweenness gives the first one's values, and the path's length counts
- * its edges; the checks assert that convention on each result. Turning a closer weight into a
+ * Against the plan: it expects the closer weight to change Betweenness and the path. graphty-element's
+ * Betweenness has no weighted form: it reads no weight whatever the Weight role says, and its run
+ * says it counts paths by hops (caveat fact "paths.hop-lengths",
+ * graphty-element/src/algorithms/BetweennessCentralityAlgorithm.ts). Dijkstra reads a weight only as
+ * a distance and leaves a weight of any other meaning unread, saying so on the run
+ * (caveats.weightSkipped, code "weight.meaning-mismatch": graphty-element/src/algorithms/input/weight.ts,
+ * resolveRunWeight). So the second Betweenness gives the first one's values, and the path's length
+ * counts its edges; the checks assert that convention on each result. Turning a closer weight into a
  * distance is the Path form's hidden invertStrength, pending below.
  *
  * Data: design/ui/studio/tool/files/friends.csv (source, target, weight; 41 rows, weights 1-5).
@@ -107,34 +109,26 @@ export default {
             assert.equal(edges.length, 41);
             for (const e of edges) assert.equal(typeof e.weight, "number", JSON.stringify(e));
         },
-        "the first Betweenness read no weight; the one under closer names the column, its meaning and that it reads distances":
-            async (g) => {
-                const facts = await g.session((s, ids) => {
-                    const [a, b] = [s.runs.get(ids.unweighted), s.runs.get(ids.weighted)];
-                    return {
-                        first: {
-                            weight: a.record.caveats.weight ?? null,
-                            skipped: a.record.caveats.weightSkipped ?? null,
-                        },
-                        second: {
-                            weight: b.record.caveats.weight ?? null,
-                            skipped: b.record.caveats.weightSkipped ?? null,
-                        },
-                        same: s.data
-                            .nodes()
-                            .every(
-                                (n) => s.results.get(a.id).node(n.id)?.value === s.results.get(b.id).node(n.id)?.value,
-                            ),
-                    };
-                }, made);
-                assert.deepEqual(facts.first, { weight: null, skipped: null }, JSON.stringify(facts));
-                assert.equal(facts.second.weight, null, JSON.stringify(facts));
-                assert.deepEqual(facts.second.skipped, {
-                    code: "weight.meaning-mismatch",
-                    params: { attribute: "weight", meaning: "strength", reads: "distance" },
+        "both Betweenness runs read no weight and say they count paths by hops, so their values match": async (g) => {
+            const facts = await g.session((s, ids) => {
+                const [a, b] = [s.runs.get(ids.unweighted), s.runs.get(ids.weighted)];
+                const reading = (run) => ({
+                    weight: run.record.caveats.weight ?? null,
+                    skipped: run.record.caveats.weightSkipped ?? null,
+                    hops: (run.record.caveats.facts ?? []).some((f) => f.code === "paths.hop-lengths"),
                 });
-                assert.ok(facts.same, "with the weight unread, the values are the unweighted ones");
-            },
+                return {
+                    first: reading(a),
+                    second: reading(b),
+                    same: s.data
+                        .nodes()
+                        .every((n) => s.results.get(a.id).node(n.id)?.value === s.results.get(b.id).node(n.id)?.value),
+                };
+            }, made);
+            assert.deepEqual(facts.first, { weight: null, skipped: null, hops: true }, JSON.stringify(facts));
+            assert.deepEqual(facts.second, { weight: null, skipped: null, hops: true }, JSON.stringify(facts));
+            assert.ok(facts.same, "with no weight read, the values are the unweighted ones");
+        },
         "the path from Ava reads the weight the same way: unread, so its length counts its edges": async (g) => {
             const facts = await g.session((s, id) => {
                 const run = s.runs.get(id);
@@ -175,7 +169,7 @@ export default {
         {
             step: "deliverable",
             action: "Weighted Betweenness under a closer weight differs from the unweighted run on at least one node",
-            reason: "graphty-element reads a Betweenness weight only as a distance and leaves a closer (strength) weight unread (graphty-element/src/algorithms/input/weight.ts, resolveRunWeight: caveat weight.meaning-mismatch); the strength-to-distance conversion (invertStrength) is hidden in the app's Path form, so no weighted run under closer exists to compare",
+            reason: "missing: graphty-element's Betweenness has no weighted form; it counts paths by hops whatever the Weight role and its meaning say (graphty-element/src/algorithms/BetweennessCentralityAlgorithm.ts, caveat fact paths.hop-lengths), so no weighted Betweenness exists to compare",
         },
         {
             step: 5,

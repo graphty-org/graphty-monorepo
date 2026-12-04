@@ -95,12 +95,15 @@ export default {
             // simulate-removing-nodes: the central warehouse
             await s.selection.apply({ nodes: ["P01"] }, "replace", { cause: "user" });
             const removal = await s.runs.start("removal-impact", { nodes: ["P01"] });
-            // combine-results-into-a-score, then node color by it on the Everything node layer
+            // combine-results-into-a-score, then node color by it on the Everything node layer.
+            // A score combines numeric columns, and the removal result's per-node field "in" is
+            // yes or no, so it is first read as 1 (cut off) or 0 in a computed column.
+            await s.data.derive("Cut off without P01", `${s.results.term(removal.runId, "in")} && \`1\` || \`0\``);
             await s.data.deriveScore(
                 "Exposure",
                 [
                     { path: s.results.path(degree.runId, "value"), weight: 1 },
-                    { path: s.results.path(removal.runId, "in"), weight: 1 },
+                    { path: "data.Cut off without P01", weight: 1 },
                 ],
                 { kind: "node" },
             );
@@ -135,6 +138,8 @@ export default {
         });
     },
 
+    // The app turns graphty-element's workingGraph on, so data.nodes() with no scope lists only what
+    // the filter cards keep; a check about every node reads the whole graph.
     checks: {
         "the Legend region is shown with the Exposure entry": async (g) => {
             const legend = g.page.getByRole("region", { name: "Legend" });
@@ -145,7 +150,7 @@ export default {
             const facts = await g.session((s) => ({
                 directed: s.config.data.directed,
                 located: s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => typeof n.lat === "number" && typeof n.lon === "number")
                     .map((n) => n.id)
                     .sort(),
@@ -170,7 +175,7 @@ export default {
             assert.deepEqual(
                 await g.session((s) =>
                     s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter((n) =>
                             s.styles.explain({ node: n.id }).contributions.some((c) => c.name === "Shared upstream"),
                         )
@@ -188,7 +193,7 @@ export default {
                     status: run.status,
                     graph: result.graph,
                     cutOff: s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter((n) => result.node(n.id)?.in === true)
                         .map((n) => n.id)
                         .sort(),
@@ -204,7 +209,7 @@ export default {
         "Exposure is on every node and drives node color": async (g) => {
             const rows = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .map((n) => [n.Exposure, JSON.stringify(s.styles.explain({ node: n.id }).merged["node.color"])]),
             );
             assert.ok(

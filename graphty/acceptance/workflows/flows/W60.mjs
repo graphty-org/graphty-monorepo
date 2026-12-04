@@ -153,11 +153,12 @@ export default {
             assert.deepEqual(at, PLACED);
         },
         "the padded I03 was trimmed into I03: 27 nodes and 60 grants": async (g) => {
+            // the whole graph: with the Funder A card on, the default (working graph) scope is what is shown
             const facts = await g.session((s) => ({
-                ids: s.data.nodes().map((n) => n.id),
-                edges: s.data.edges().length,
+                ids: s.data.nodes({ scope: "graph" }).map((n) => n.id),
+                edges: s.data.edges({ scope: "graph" }).length,
                 ends: s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .flatMap((e) => [e.source, e.target])
                     .filter((id) => id !== String(id).trim()),
             }));

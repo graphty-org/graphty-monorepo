@@ -92,24 +92,27 @@ export default {
             );
             for (const label of LABELS) assert.ok(values.includes(label), `${label} in ${JSON.stringify(values)}`);
         },
-        "the off-schema labels are in the data: Persn 12 and Thing 5": async (g) => {
+        // the plan says Persn 12, but its fixture builder gives ENT-0001 (Ada Novak) the label Person,
+        // so ENT-0002..ENT-0012 carry Persn: 11 (fixtures/generate-investigation-data.mjs, neo4jLexical)
+        "the off-schema labels are in the data: Persn 11 and Thing 5": async (g) => {
             const counts = await g.session((s) => {
                 const out = {};
-                for (const n of s.data.nodes()) out[n.label] = (out[n.label] ?? 0) + 1;
+                for (const n of s.data.nodes({ scope: "graph" })) out[n.label] = (out[n.label] ?? 0) + 1;
                 return { persn: out.Persn, thing: out.Thing };
             });
-            assert.deepEqual(counts, { persn: 12, thing: 5 });
+            assert.deepEqual(counts, { persn: 11, thing: 5 });
         },
         "Ada Novak's chunk is a Chunk node with its text": async (g) => {
             const chunk = await g.session((s) => {
-                const e = s.data.edges().find((x) => String(x.source) === "ENT-0001");
+                // the whole graph: absent a scope, edges() reads the working graph, which the Entities card cuts
+                const e = s.data.edges({ scope: "graph" }).find((x) => String(x.source) === "ENT-0001");
                 return s.data.node(e.target);
             });
             assert.equal(String(chunk.id), "CH-0001");
             assert.match(String(chunk.text), /Text of chunk 1\b/);
         },
         "the refresh reported 9 removed and 4 changed, and 991 nodes are left": async (g) => {
-            const count = await g.session((s) => s.data.nodes().length);
+            const count = await g.session((s) => s.data.nodes({ scope: "graph" }).length);
             assert.equal(count, 991);
             assert.equal(refreshed.removed.nodes, 9, JSON.stringify(refreshed));
             assert.equal(refreshed.updated.nodes, 4, JSON.stringify(refreshed));

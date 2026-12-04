@@ -19,7 +19,8 @@ import { openResult, table, tableColumns, tableSort } from "../steps.mjs";
  */
 async function readGrid(g) {
     const grid = g.page.getByRole("region", { name: "Table" }).getByRole("grid", { name: "Nodes" });
-    const cells = (row) => row.locator('[role="columnheader"],[role="rowheader"],[role="gridcell"]').allInnerTexts();
+    // header cells are <th> elements whose columnheader role is implicit, so they are matched by tag
+    const cells = (row) => row.locator("th, td").allInnerTexts();
     const rows = await grid.getByRole("row").all();
     const [header, ...body] = await Promise.all(rows.map(async (r) => (await cells(r)).map((t) => t.trim())));
     return { header, rows: body };

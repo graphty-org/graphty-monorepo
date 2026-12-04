@@ -7,7 +7,10 @@
  * be seeded before the project opens, so it is listed as pending.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W94.
  * Corrections to the plan, from the source: the co-share projection's target column is Target,
- * which every channel shares with #topic; it is prepared with its Minimum shared of 2. ForceAtlas2's
+ * which every channel shares with #topic; it is prepared with its Minimum shared of 2 and a Max nodes
+ * per value of 12, so #topic (held by all 12 channels) counts as a shared value: under graphty-element's
+ * default cap of 10 (graphty-element/src/session/join.ts, MAX_SHARED) #topic links nothing, every pair
+ * shares one value at most, and the projection adds no edge, which refuses the load. ForceAtlas2's
  * LinLog switch is its option `linlog` (graphty-element/src/layout/ForceAtlas2LayoutEngine.ts).
  */
 import assert from "node:assert/strict";
@@ -59,7 +62,7 @@ export default {
                     join: {
                         keys: [{ file: "Source", graph: "id" }],
                         shape: "link",
-                        link: { columns: ["Target"], minShared: 2, kind: "co-share" },
+                        link: { columns: ["Target"], minShared: 2, maxShared: 12, kind: "co-share" },
                     },
                 });
                 await s.runs.start("degree", {}, { style: style("Degree") });

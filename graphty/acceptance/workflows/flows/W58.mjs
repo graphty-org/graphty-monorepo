@@ -7,10 +7,16 @@
  * the file is read and the checks read what it showed); the walk shows the legend. The embeddable
  * map is pending.
  *
- * Fixture: fixtures/citations-10k.csv (source, target, year): 10,000 papers p00000-p09999 and 30,000
- * citations, each to an older paper, years 1990-2024, generated with seed 1. Betweenness runs after
- * the Top 300 card, on the 300 shown papers, to keep the run cheap; the workflow runs it on the whole
- * graph.
+ * Fixture: fixtures/citations-10k.csv (source, target, year): 30,000 citations, each to an older
+ * paper, years 1990-2024, generated with seed 1, among papers numbered p00000-p09999. 98 of those
+ * numbers neither cite nor are cited, and an edge list has no row for a paper with no edge, so the
+ * graph is 9,902 papers. Betweenness runs after the Top 300 card, on the papers it shows, to keep the
+ * run cheap; the workflow runs it on the whole graph.
+ *
+ * The Top 300 card keeps whole tie groups only and leaves out the tie group its cut falls in
+ * (graphty-element's default "top" ties, TopTies "fewer" in graphty-element/src/catalog/types.ts,
+ * which the app's card keeps), so it shows the papers ranked above the Degree value tied at place
+ * 300: fewer than 300.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-02.json, W58.
  */
 import assert from "node:assert/strict";
@@ -23,7 +29,7 @@ let made = null;
 export default {
     id: "W58",
     name: "Code-first Classification and Community Maps at Scale",
-    data: "fixtures/citations-10k.csv: 10,000 papers and 30,000 directed citations",
+    data: "fixtures/citations-10k.csv: 9,902 papers and 30,000 directed citations",
 
     async prepare(p) {
         // step 2, observed during the base open: the canvas's loading card
@@ -73,7 +79,7 @@ export default {
             if (!proposal.ok) throw new Error(`no color binding for the Leiden groups: ${JSON.stringify(proposal)}`);
             const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.color"));
             await s.styles.update(own.id, { set, encode: { ...own.encode, "node.color": proposal.binding } });
-            return { fine: fine.id, coarse: coarse.id };
+            return { fine: fine.id, coarse: coarse.id, degree: degree.id };
         });
         made = { loading, ...runs };
     },
@@ -87,8 +93,13 @@ export default {
             assert.match(made.loading.text, /Reading [\s\S]*\d[\d,]* nodes, \d[\d,]* edges\.\.\./, made.loading.text);
             assert.equal(made.loading.progress, 1, "the card has a progress bar");
         },
-        "3. the graph is 10,000 papers and 30,000 citations, with no too-large card": async (g) => {
-            assert.deepEqual(await g.counts(), { nodes: 10000, edges: 30000 });
+        "3. the graph is 9,902 papers and 30,000 citations, with no too-large card": async (g) => {
+            // the whole graph: with the Top 300 card on, the default (working graph) scope is what is shown
+            const size = await g.session((s) => ({
+                nodes: s.data.nodes({ scope: "graph" }).length,
+                edges: s.data.edges({ scope: "graph" }).length,
+            }));
+            assert.deepEqual(size, { nodes: 9902, edges: 30000 });
             assert.equal(await g.page.getByText(/too large/i).count(), 0);
         },
         "the two Leiden runs give every node a group, with different group counts": async (g) => {
@@ -98,7 +109,9 @@ export default {
                         const result = s.results.get(id);
                         return {
                             groups: result.summary().groupCount,
-                            missing: s.data.nodes().filter((n) => typeof result.node(n.id)?.group !== "number").length,
+                            missing: s.data
+                                .nodes({ scope: "graph" })
+                                .filter((n) => typeof result.node(n.id)?.group !== "number").length,
                             params: s.runs.get(id).record.params,
                         };
                     }),
@@ -117,17 +130,34 @@ export default {
                 ],
             );
         },
-        "with Top 300 on, 300 papers are shown, each with a Betweenness value": async (g) => {
-            const rows = await g.session((s) => {
-                const run = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "betweenness");
-                return s.data.nodes({ scope: "visible" }).map((n) => s.results.get(run.id).node(n.id)?.value);
-            });
-            assert.equal(rows.length, 300);
-            assert.deepEqual(
-                rows.filter((v) => typeof v !== "number"),
-                [],
-            );
-        },
+        "with Top 300 on, exactly the papers ranked above the Degree tie at place 300 are shown, each with a Betweenness value":
+            async (g) => {
+                const facts = await g.session((s, id) => {
+                    const degree = s.results.get(id);
+                    const run = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "betweenness");
+                    const all = s.data
+                        .nodes({ scope: "graph" })
+                        .map((n) => ({ id: n.id, value: degree.node(n.id).value }));
+                    const ranked = all.map((n) => n.value).sort((a, b) => b - a);
+                    // the value at place 300, and whether its tie group runs past the cut
+                    const [cut, straddles] = [ranked[299], ranked[300] === ranked[299]];
+                    const shown = s.data.nodes({ scope: "visible" });
+                    return {
+                        shown: shown.map((n) => n.id).sort(),
+                        expected: all
+                            .filter((n) => (straddles ? n.value > cut : n.value >= cut))
+                            .map((n) => n.id)
+                            .sort(),
+                        betweenness: shown.map((n) => s.results.get(run.id).node(n.id)?.value),
+                    };
+                }, made.degree);
+                assert.ok(facts.shown.length > 0 && facts.shown.length <= 300, String(facts.shown.length));
+                assert.deepEqual(facts.shown, facts.expected);
+                assert.deepEqual(
+                    facts.betweenness.filter((v) => typeof v !== "number"),
+                    [],
+                );
+            },
         "the shown papers are drawn in one color per Leiden group": async (g) => {
             const rows = await g.session(
                 (s, id) =>

@@ -96,9 +96,11 @@ export default {
             const missing = await g.session(
                 (s, keys) =>
                     keys.flatMap(([key]) => {
-                        const run = s.runs.get(key);
+                        // a run's id is its algorithm's suggested name ("clustering_coefficient"),
+                        // not its key, so find it by algorithm
+                        const run = s.runs.list().find((r) => r.algorithm === key);
                         if (run?.status !== "succeeded") return [`${key} ${run?.status}`];
-                        const result = s.results.get(key);
+                        const result = s.results.get(run.id);
                         return s.data
                             .nodes()
                             .filter((n) => typeof result.node(n.id)?.value !== "number")
@@ -110,10 +112,11 @@ export default {
         },
         "Hub score is on every node, and the 'Top hubs' card shows the 10 highest": async (g) => {
             const facts = await g.session((s) => {
-                const scores = s.data.nodes().map((n) => n["Hub score"]);
+                // the whole graph, the nodes the Top hubs card hides included
+                const scores = s.data.nodes({ scope: "graph" }).map((n) => n["Hub score"]);
                 const shown = s.data.nodes({ scope: "visible" }).map((n) => n["Hub score"]);
                 const hidden = s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => !s.visibility.isVisible(n.id))
                     .map((n) => n["Hub score"]);
                 const cut = [...scores].sort((a, b) => b - a)[9];
@@ -151,13 +154,12 @@ export default {
             assert.ok(facts.label.includes(facts.name), JSON.stringify(facts));
         },
         "the visible nodes carry every metric as a column": async (g) => {
-            const rows = await g.session(
-                (s, keys) =>
-                    s.data
-                        .nodes({ scope: "visible" })
-                        .map((n) => keys.every(([key]) => typeof s.results.get(key).node(n.id)?.value === "number")),
-                CENTRALITIES,
-            );
+            const rows = await g.session((s, keys) => {
+                const results = keys.map(([key]) => s.results.get(s.runs.list().find((r) => r.algorithm === key).id));
+                return s.data
+                    .nodes({ scope: "visible" })
+                    .map((n) => results.every((result) => typeof result.node(n.id)?.value === "number"));
+            }, CENTRALITIES);
             assert.ok(rows.length > 0 && rows.every(Boolean));
         },
         "the removal-impact run of the top hub finished": async (g) => {

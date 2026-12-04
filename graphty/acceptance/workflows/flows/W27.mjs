@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { canvasTool, graphValues } from "../steps.mjs";
+import { canvasTool, graphValues, place, useFilter } from "../steps.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -32,12 +32,13 @@ const textOf = (name) => {
 const NON_RESPONDENTS = ["p04", "p09", "p13"];
 
 /**
- * The Overview's Nodes, Edges, Density and Components, as a reader sees them.
+ * A Values tab section's Nodes, Edges and Density, as a reader sees them.
  * @param page the page
- * @returns the four texts, by name
+ * @param section the section's name: "Overview", or "Full graph" while a filter is on
+ * @returns the three texts, by name
  */
-async function overviewNow(page) {
-    const overview = page.getByRole("group", { name: "Overview" });
+async function measuresIn(page, section) {
+    const overview = page.getByRole("group", { name: section });
     const text = async (name) =>
         (await overview.getByRole("group", { name, exact: true }).innerText()).replace(name, "").trim();
     return { Nodes: await text("Nodes"), Edges: await text("Edges"), Density: await text("Density") };
@@ -80,22 +81,33 @@ export default {
     async walk(u) {
         await u.step("6. Compare the overview with and without the non-respondent filter", async () => {
             await graphValues(u);
-            const nodes = u.page
-                .getByRole("group", { name: "Overview" })
-                .getByRole("group", { name: "Nodes", exact: true });
-            await nodes.filter({ hasText: /\b10\b/ }).waitFor();
-            const density = u.page
-                .getByRole("group", { name: "Overview" })
-                .getByRole("group", { name: "Density", exact: true });
-            const densityOn = await density.innerText();
-            await u.page
-                .getByRole("toolbar", { name: "Places" })
-                .getByRole("button", { name: "Data", exact: true })
-                .click();
-            await u.page.getByRole("switch", { name: /^Use Respondents only/ }).click();
-            await nodes.filter({ hasText: /\b13\b/ }).waitFor();
-            // the density the reader compares changes with the treatment
-            await density.filter({ hasNotText: densityOn }).waitFor();
+            const overview = u.page.getByRole("group", { name: "Overview" });
+            // while a filter is on, the Overview counts what is showing, "10 of 13"
+            // (graphty/src/workspace/inspector/GraphValues.tsx)
+            await overview
+                .getByRole("group", { name: "Nodes showing", exact: true })
+                .filter({ hasText: /\b10 of 13\b/ })
+                .waitFor();
+            // the card off: the Overview reads the whole graph, its density included
+            await place(u, "Data");
+            await useFilter(u, "Respondents only", false);
+            // the Graph place holds the "Graph <name>" button graphValues clicks; the Data place replaced it
+            await place(u, "Graph");
+            await graphValues(u);
+            await overview
+                .getByRole("group", { name: "Nodes", exact: true })
+                .filter({ hasText: /\b13\b/ })
+                .waitFor();
+            await overview.getByRole("group", { name: "Density", exact: true }).waitFor();
+            // and on again, so the checks read the Overview with the treatment applied
+            await place(u, "Data");
+            await useFilter(u, "Respondents only", true);
+            await place(u, "Graph");
+            await graphValues(u);
+            await overview
+                .getByRole("group", { name: "Nodes showing", exact: true })
+                .filter({ hasText: /\b10 of 13\b/ })
+                .waitFor();
         });
         await u.step("8. Show the legend", async () => {
             const legend = canvasTool(u, "Legend");
@@ -104,27 +116,39 @@ export default {
     },
 
     checks: {
-        "with the card off the Overview reads the whole graph's measures, 13 nodes": async (g) => {
-            // the walk read 10 nodes with the card on, then 13 and a different density with it off
-            const off = await g.session((s) => s.data.statistics({ scope: "visible" }));
-            const read = await overviewNow(g.page);
-            assert.equal(off.nodeCount, 13);
-            assert.equal(read.Nodes, "13");
-            assert.equal(Number(read.Edges), off.edgeCount);
-            assert.ok(Math.abs(Number(read.Density) - off.density) < 1e-3, `${read.Density} is ${off.density}`);
+        "with the card on, the Overview shows the density of the 10 nodes showing": async (g) => {
+            const on = await g.session((s) => s.data.statistics({ scope: "visible" }));
+            const density = g.page
+                .getByRole("group", { name: "Overview" })
+                .getByRole("group", { name: "Density", exact: true });
+            assert.equal(on.nodeCount, 10);
+            assert.equal(await density.count(), 1, "the Overview shows no Density while the card is on");
+            const shown = Number((await density.innerText()).replace("Density", "").trim());
+            assert.ok(Math.abs(shown - on.density) < 1e-3, `${shown} is ${on.density}`);
         },
-        "the 'Respondents only' card is off now": async (g) =>
+        "the whole graph's measures, 13 nodes, read under Full graph and differ from what is showing": async (g) => {
+            const [all, on] = await g.session((s) => [
+                s.data.statistics({ scope: "all" }),
+                s.data.statistics({ scope: "visible" }),
+            ]);
+            const read = await measuresIn(g.page, "Full graph");
+            assert.equal(read.Nodes, "13");
+            assert.equal(Number(read.Edges), all.edgeCount);
+            assert.ok(Math.abs(Number(read.Density) - all.density) < 1e-3, `${read.Density} is ${all.density}`);
+            assert.ok(Math.abs(all.density - on.density) > 1e-3, "the treatment changes the density");
+        },
+        "the 'Respondents only' card is on again": async (g) =>
             assert.deepEqual(
                 await g.session((s) =>
                     s.visibility.conditions.filter((c) => c.name === "Respondents only").map((c) => c.on),
                 ),
-                [false],
+                [true],
             ),
         "the 'Non-respondents' layer colors exactly p04, p09 and p13": async (g) =>
             assert.deepEqual(
                 await g.session((s) =>
                     s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter((n) =>
                             s.styles.explain({ node: n.id }).contributions.some((c) => c.name === "Non-respondents"),
                         )
@@ -136,7 +160,10 @@ export default {
         "every node carries respondent": async (g) =>
             assert.equal(
                 await g.session(
-                    (s) => s.data.nodes().filter((n) => n.respondent === undefined || n.respondent === null).length,
+                    (s) =>
+                        s.data
+                            .nodes({ scope: "graph" })
+                            .filter((n) => n.respondent === undefined || n.respondent === null).length,
                 ),
                 0,
             ),
@@ -154,5 +181,10 @@ export default {
             reason: "capability missing-tie-states is missing in the app: no missing-tie state or imputation",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "with the card on, the Overview shows the density of the 10 nodes showing",
+            bug: 11398,
+        },
+    ],
 };

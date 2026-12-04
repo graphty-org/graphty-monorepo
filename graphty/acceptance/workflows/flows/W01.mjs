@@ -100,8 +100,9 @@ export default {
         // density 0.00661, 26 components, the largest 249 nodes.
         // with filter cards on, the Overview counts what shows and "Full graph" holds the whole graph's facts
         const overview = u.page.getByRole("group", { name: "Full graph" });
-        const reads = (name, text) =>
-            overview.getByRole("group", { name, exact: true }).filter({ hasText: text }).waitFor();
+        // the value is read in its own element: a row's name and value sit side by side with no
+        // space between them ("Nodes331"), so a word boundary never matches across the whole row
+        const reads = (name, text) => overview.getByRole("group", { name, exact: true }).getByText(text).waitFor();
         await u.step("2. Read the graph overview: counts, direction, self-loops, repeated edges", async () => {
             await graphValues(u);
             await reads("Nodes", /\b331\b/);
@@ -121,11 +122,12 @@ export default {
             await inspector.getByRole("heading", { name: "Top 10", level: 3 }).waitFor();
             await inspector.getByRole("heading", { name: "Distribution", level: 3 }).waitFor();
         });
-        await u.step("Deliverable: the Data place header chip reads how many of the 331 nodes show", async () => {
+        await u.step("Deliverable: the header's filter chip reads how many of the 331 nodes show", async () => {
+            // the chip sits in the Project banner (graphty/src/workspace/data-place/Filters.tsx),
+            // named "Filter: <K> of 331 nodes, ..., filtered by ..."
             await u.page
-                .getByRole("region", { name: "Data place" })
-                .getByText(`${showing} of 331 nodes`, { exact: true })
-                .first()
+                .getByRole("banner", { name: "Project" })
+                .getByRole("button", { name: `Filter: ${showing} of 331 nodes` })
                 .waitFor();
         });
     },

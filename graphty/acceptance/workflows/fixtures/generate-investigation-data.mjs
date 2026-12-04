@@ -1007,7 +1007,8 @@ function neo4jTransfers() {
 /**
  * mock-neo4j-lexical.json: a lexical graph made by an LLM extraction pipeline, 1,000 nodes: 20
  * Document, 200 Chunk (text) and 780 __Entity__ nodes labeled Person, Organization or Location, of
- * which 12 carry the off-schema label Persn and 5 the label Thing. FROM_DOCUMENT runs Chunk to
+ * which 11 carry the off-schema label Persn (ENT-0002..ENT-0012; ENT-0001 is Person) and 5 the
+ * label Thing. FROM_DOCUMENT runs Chunk to
  * Document, FROM_CHUNK __Entity__ to Chunk, WORKS_FOR and LOCATED_IN between entities. The
  * entity "Ada Novak" (ENT-0001) comes from the chunk CH-0001. mock-neo4j-lexical-resolved.json is
  * the same graph after entity resolution: ENT-0771..ENT-0779 merged away and ENT-0002..ENT-0005

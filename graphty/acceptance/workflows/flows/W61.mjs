@@ -154,17 +154,25 @@ export default {
                 [5, 4, 4, 3],
             );
         },
-        "the Graph place lists the rerun's 4 clusters as 4 Group layers": async (g) => {
-            const layers = await g.session((s) => {
+        "the Graph place lists one Group layer per rerun component: the 4 clusters and 22 single sequences": async (
+            g,
+        ) => {
+            // groups: "layers" paints every group, a single unlinked sequence included
+            // (graphty-element/src/session/runs/types.ts, RunStyle.groups)
+            const facts = await g.session((s) => {
                 const run = s.runs.list().find((x) => x.algorithm === "components");
-                return s.styles
-                    .list()
-                    .filter((l) => l.source?.runId === run.id && /^Group \d+$/.test(l.name))
-                    .map((l) => l.name);
+                return {
+                    groups: s.results.get(run.id).graph.sizes.length,
+                    layers: s.styles
+                        .list()
+                        .filter((l) => l.source?.runId === run.id && /^Group \d+$/.test(l.name))
+                        .map((l) => l.name),
+                };
             });
-            assert.equal(layers.length, 4, JSON.stringify(layers));
+            assert.equal(facts.groups, 26, "4 clusters of 16 sequences and 22 single sequences");
+            assert.equal(facts.layers.length, facts.groups, JSON.stringify(facts.layers));
             const tree = g.page.getByRole("treeitem", { name: /^Group \d+\b/ });
-            assert.equal(await tree.count(), 4);
+            assert.equal(await tree.count(), facts.groups);
         },
         "the cluster's in-window selection is the 3 planted nodes": async (g) =>
             assert.deepEqual(await g.session((s) => [...s.selection.nodes].sort()), ["seq01", "seq03", "seq05"]),

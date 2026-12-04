@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 
 import { canvasTool } from "../steps.mjs";
 
-/** The Markov clustering run's id, as session.runs names the first run of an algorithm. */
+/** The id prepare gives the Markov clustering run (runs.start's `as`), so later reads can name it. */
 const MCL = "markov-clustering";
 
 /**
@@ -56,6 +56,7 @@ export default {
                 id,
                 {},
                 {
+                    as: id,
                     style: {
                         name: "Markov clustering",
                         groups: "layers",
@@ -85,7 +86,7 @@ export default {
             const [first] = s.results.get(id).groups();
             s.notes.add({
                 text: "Top term: galactose metabolism",
-                targets: [{ item: { result: id, key: first.group } }],
+                targets: [{ item: { result: id, key: { field: "group", value: first.group } } }],
             });
         }, MCL);
     },

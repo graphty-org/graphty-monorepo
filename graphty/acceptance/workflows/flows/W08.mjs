@@ -134,21 +134,23 @@ export default {
             );
             assert.deepEqual(painted, [...DISEASE].sort());
         },
-        "the layout is the tree, and NIP1 is alone in its first row": async (g) => {
+        "the layout is the tree, and NIP1 is alone in its first layer": async (g) => {
+            // the tree's default alignment, "vertical", lays each layer out as a column
+            // (layout/src/indexed/bfs.ts), so a layer shares one x
             const facts = await g.session((s, root) => {
                 const rootId = s.data.nodes().find((n) => n.name === root).id;
-                const at = s.data.nodes({ scope: "visible" }).map((n) => [n.id, s.positions.get(n.id)?.y]);
-                const rootY = s.positions.get(rootId).y;
+                const at = s.data.nodes({ scope: "visible" }).map((n) => [n.id, s.positions.get(n.id)?.x]);
+                const rootX = s.positions.get(rootId).x;
                 return {
                     id: s.layout.id,
-                    level: at.filter(([, y]) => Math.abs(y - rootY) < 1e-6).map(([id]) => id),
-                    extreme: at.every(([, y]) => y <= rootY + 1e-6) || at.every(([, y]) => y >= rootY - 1e-6),
+                    level: at.filter(([, x]) => Math.abs(x - rootX) < 1e-6).map(([id]) => id),
+                    extreme: at.every(([, x]) => x <= rootX + 1e-6) || at.every(([, x]) => x >= rootX - 1e-6),
                     rootId,
                 };
             }, TARGETS[0]);
             assert.equal(facts.id, "hierarchical");
-            assert.deepEqual(facts.level, [facts.rootId], "the root is alone on its row");
-            assert.ok(facts.extreme, "the root's row is the tree's first");
+            assert.deepEqual(facts.level, [facts.rootId], "the root is alone in its layer");
+            assert.ok(facts.extreme, "the root's layer is the tree's first");
         },
         "what shows is the largest component, carrying the joined columns": async (g) => {
             const facts = await g.session((s) => ({

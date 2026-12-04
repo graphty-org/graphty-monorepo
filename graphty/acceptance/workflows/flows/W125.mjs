@@ -12,6 +12,8 @@
  *    it would have;
  *  - the runner opens the app without the source-steps experiment, so Bank B's file is added the
  *    way the join screen adds it: joined onto the nodes by id, its unmatched rows added.
+ *  - the plan's map check counts every subject; the app keeps the element's working graph on, so
+ *    the Map layout, applied after the Largest cluster filter, places only the shown subjects.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-05.json, W125.
  */
 import assert from "node:assert/strict";
@@ -74,7 +76,8 @@ export default {
 
     checks: {
         "the two banks' subjects make 37 nodes: the 5 exact matches merged, the 2 misspelled kept apart": async (g) => {
-            const ids = await g.session((s) => s.data.nodes().map((n) => String(n.id)));
+            // the whole graph: absent a scope, nodes() reads the working graph, which the filter cuts
+            const ids = await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => String(n.id)));
             assert.equal(ids.length, 30 + 12 - 5);
             assert.ok(ids.includes("S 05") && ids.includes("S-05"), "S 05 is not merged into S-05");
         },
@@ -82,7 +85,7 @@ export default {
             const { statuses, top } = await g.session((s) => {
                 const result = s.results.get("betweenness");
                 const ranked = s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .map((n) => [String(n.id), result.node(n.id)?.value ?? -1])
                     .sort((a, b) => b[1] - a[1]);
                 return {
@@ -104,7 +107,7 @@ export default {
             const { painted, fromB } = await g.session((s) => {
                 const b = s.data.sources().find((x) => x.name === "fiu-subjects-b.csv").key;
                 const layer = s.styles.list().find((l) => l.name === "From Bank B");
-                const ids = s.data.nodes().map((n) => n.id);
+                const ids = s.data.nodes({ scope: "graph" }).map((n) => n.id);
                 return {
                     painted: ids
                         .filter((id) =>
@@ -121,27 +124,30 @@ export default {
             assert.equal(fromB.length, 12);
             assert.deepEqual(painted, fromB);
         },
-        "the map places the subjects by longitude, west to east": async (g) => {
+        // The app keeps the element's working graph on, so a layout places what the filter shows:
+        // the largest network's 22 subjects, of which S-02, S-13 and S-19 have no location (the
+        // whole graph's other 3 without one, S-26, B-02 and B-04, are outside it).
+        "the map places the shown subjects by longitude, west to east": async (g) => {
             const placed = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "visible" })
                     .filter((n) => n.lat !== undefined && n.lat !== "" && n.lat !== null)
                     .map((n) => ({ lon: Number(n.lon), x: s.positions.get(n.id).x })),
             );
-            assert.equal(placed.length, 37 - 6, "31 subjects have a location");
+            assert.equal(placed.length, 22 - 3, "19 shown subjects have a location");
             placed.sort((a, b) => a.lon - b.lon);
             for (let i = 1; i < placed.length; i++) assert.ok(placed[i].x >= placed[i - 1].x, JSON.stringify(placed));
         },
-        "the map reports the 6 subjects without a location as unplaced": async (g) => {
+        "the map reports the 3 shown subjects without a location as unplaced": async (g) => {
             const without = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "visible" })
                     .filter((n) => n.lat === undefined || n.lat === "" || n.lat === null)
                     .map((n) => String(n.id))
                     .sort(),
             );
             const unplaced = await g.element((el) => (el.mapFrame?.unplaced ?? []).map(String).sort());
-            assert.equal(without.length, 6, JSON.stringify(without));
+            assert.deepEqual(without, ["S-02", "S-13", "S-19"]);
             assert.deepEqual(unplaced, without);
         },
         "the proposal note is listed": async (g) => {

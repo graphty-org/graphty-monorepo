@@ -5,20 +5,21 @@
  * workflow's own fallback for drawing them by hand; the rest is prepared through graphty-element.
  * Drawing the flow by hand and importing Attack Flow STIX are pending.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W116.
- * The Tree is laid out as the app's Tree form passes it, with the default align "vertical"; the
- * plan reads it top-down, so each parent is checked to be drawn above its child on the screen
- * (graphty-element's nodeScreenPosition, where a smaller y is higher).
+ * The Tree is laid out as the app's Tree form passes it, with the default align "vertical". The
+ * plan reads it top-down, but "vertical" makes each layer a column, layer k left of layer k + 1
+ * (layout/src/indexed/multipartite.ts; a1, a2, op1 and a5 alone in their layers share one screen y), so each parent is
+ * checked to be drawn left of its child on the screen (graphty-element's nodeScreenPosition).
  */
 import assert from "node:assert/strict";
 
 /**
- * Where nodes are drawn on the screen, by id: a smaller y is higher on the screen.
+ * Where nodes are drawn on the screen, by id: a smaller x is further left on the screen.
  * @param g the readers
  * @param ids the node ids
- * @returns each node's screen y
+ * @returns each node's screen x
  */
-const screenY = (g, ids) =>
-    g.element((e, ids) => Object.fromEntries(ids.map((id) => [id, e.nodeScreenPosition(id)?.y])), ids);
+const screenX = (g, ids) =>
+    g.element((e, ids) => Object.fromEntries(ids.map((id) => [id, e.nodeScreenPosition(id)?.x])), ids);
 
 export default {
     id: "W116",
@@ -58,9 +59,12 @@ export default {
                 await g.session((s) => [s.data.nodes().length, s.data.edges().length, s.data.issues().length]),
                 [6, 6, 0],
             ),
-        "the Tree draws a1 above a2, a2 above a3 and a4, and op1 above a5": async (g) => {
-            const y = await screenY(g, ["a1", "a2", "a3", "a4", "op1", "a5"]);
-            assert.ok(y.a1 < y.a2 && y.a2 < y.a3 && y.a2 < y.a4 && y.op1 < y.a5, JSON.stringify(y));
+        "the Tree draws a1 left of a2, a2 left of a3 and a4, a3 and a4 left of op1, and op1 left of a5": async (g) => {
+            const x = await screenX(g, ["a1", "a2", "a3", "a4", "op1", "a5"]);
+            assert.ok(
+                x.a1 < x.a2 && x.a2 < x.a3 && x.a2 < x.a4 && x.a3 < x.op1 && x.a4 < x.op1 && x.op1 < x.a5,
+                JSON.stringify(x),
+            );
         },
         "high, medium and low confidence get three colors": async (g) => {
             const c = await g.session((s) =>

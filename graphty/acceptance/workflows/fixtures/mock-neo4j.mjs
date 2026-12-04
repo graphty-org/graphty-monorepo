@@ -4,9 +4,9 @@
  * graph held in memory, so no database runs. Used only in a test's prepare, never in a walk.
  *
  * It answers the statements graphty-element's neo4j source sends (graph-io/src/sources/cypher):
- *  - a user query, sent wrapped as `CALL { <query> } RETURN * LIMIT <n>`: answered by the test's own
- *    `queries` entry for that query text, a function giving the answer's paths in order; the first
- *    <n> are returned;
+ *  - a user query, sent wrapped as `CALL { <query> } RETURN * LIMIT <n>` when the load has a node
+ *    cap and as written when it has none: answered by the test's own `queries` entry for that query
+ *    text, a function giving the answer's paths in order; with a cap, the first <n> are returned;
  *  - a one-hop expansion (`MATCH (s) WHERE elementId(s) IN $ids OPTIONAL MATCH p = (s)-[:TYPES*1..1]-(x) ...`):
  *    the seeds' neighbors in the server graph along the relationship types and direction asked, one
  *    path per relationship, ordered by the neighbor's id, after `$after`, capped by the statement's
@@ -189,6 +189,9 @@ function answer(g, queries, statement, parameters) {
                 .map((ids) => [pathValue(g, ids)]),
         };
     }
+    // a user query loaded without a node cap is sent as written
+    const bare = queries[statement.trim()];
+    if (bare !== undefined) return { fields: ["p"], values: bare(g.graph).map((ids) => [pathValue(g, ids)]) };
     const around =
         /^MATCH \(s\) WHERE elementId\(s\) IN \$ids OPTIONAL MATCH p = \(s\)(<?-)\[(?::([^*\]]+))?\*1\.\.1\](->?)\(x\)/.exec(
             statement,

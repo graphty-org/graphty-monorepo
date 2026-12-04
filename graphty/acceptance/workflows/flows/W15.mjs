@@ -44,14 +44,18 @@ export default {
             if (!label.ok) throw new Error(`no label binding: ${JSON.stringify(label)}`);
             const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.label"));
             await s.styles.update(own.id, { set, encode: { ...own.encode, "node.label": label.binding } });
+            // run-an-algorithm before the Finding layer, unlike the plan's order: a run's layer goes
+            // on top of the stack and Degree colors every node, so run after Finding it would paint
+            // over Finding on every node, and the legend rightly leaves out a layer no reader can see
+            // (graphty/src/workspace/canvas/legendWords.ts keyBlocks)
+            await s.runs.start("degree", {}, { style: { name: "Degree", groups: "layers" } });
             await s.styles.add({
                 name: "Finding",
                 target: "node",
                 selector: { match: "expression", where: "data.name == 'Valjean' || data.name == 'Javert'" },
                 set: { "node.color": "#D55E00" },
             });
-            s.notes.add({ text: "Valjean and Javert meet through these characters", targets: [{ graph: true }] });
-            await s.runs.start("degree", {}, { style: { name: "Degree", groups: "layers" } });
+            await s.notes.add({ text: "Valjean and Javert meet through these characters", targets: [{ graph: true }] });
             await s.views.save([{ name: "Finding" }]);
             await s.tours.save([{ name: "Finding tour", tour: { stops: [{ view: "Finding" }] } }]);
         });

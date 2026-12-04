@@ -56,7 +56,8 @@ export default {
             { ancestors: hopsRule({ nodes: ["T:0042"] }, "out", 10) },
         );
         await bind(p, { channel: "edge.style", column: "relation" });
-        assert.equal(await p.session((s) => s.data.nodes().length), 60, "the ontology's 60 terms");
+        // the whole graph: absent a scope, nodes() reads the working graph, which the filters cut
+        assert.equal(await p.session((s) => s.data.nodes({ scope: "graph" }).length), 60, "the ontology's 60 terms");
     },
 
     async walk(u) {
@@ -115,7 +116,7 @@ export default {
                 let frontier = ["T:0042"];
                 while (frontier.length > 0) {
                     frontier = s.data
-                        .edges()
+                        .edges({ scope: "graph" })
                         .filter((e) => frontier.includes(String(e.source)) && !up.has(String(e.target)))
                         .map((e) => String(e.target));
                     for (const id of frontier) up.add(id);
@@ -127,12 +128,15 @@ export default {
         },
         "the is_a only card hides every part_of edge": async (g) => {
             const partOfShown = await g.session(
-                (s) => s.data.edges().filter((e) => e.relation === "part_of" && s.visibility.isVisible(e.id)).length,
+                (s) =>
+                    s.data
+                        .edges({ scope: "graph" })
+                        .filter((e) => e.relation === "part_of" && s.visibility.isVisible(e.id)).length,
             );
             assert.equal(partOfShown, 0);
         },
         "is_a and part_of edges are drawn with different patterns": (g) =>
-            oneLookPerValue(g, { kind: "edge", column: "relation", channel: "edge.style" }, 2),
+            oneLookPerValue(g, { kind: "edge", column: "relation", channel: "edge.style", scope: "graph" }, 2),
     },
 
     pending: [

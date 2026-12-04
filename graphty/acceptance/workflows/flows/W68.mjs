@@ -84,14 +84,20 @@ export default {
             );
             assert.deepEqual(painted, PICKED);
         },
-        "the walk applied the Map layout, then the Tree": async (g) =>
-            // the history is cleared after prepare, so these are the walk's two Apply clicks
+        "the walk applied the Map layout, then the Tree": async (g) => {
+            // the history is cleared after prepare, so these are the walk's two Apply clicks; the first
+            // time a map is drawn the app sets the Map again with its chosen base map (graphty/src/
+            // workspace/canvas/CanvasOverlays.tsx, useDetailedMapForSmallData), so repeats of one
+            // layout in a row are read as one change
+            const layouts = await g.session((s) =>
+                s.history.steps.filter((h) => h.fact.code === "layout.set").map((h) => h.fact.params.layout),
+            );
             assert.deepEqual(
-                await g.session((s) =>
-                    s.history.steps.filter((h) => h.fact.code === "layout.set").map((h) => h.fact.params.layout),
-                ),
+                layouts.filter((id, at) => id !== layouts[at - 1]),
                 ["location-map", "hierarchical"],
-            ),
+                JSON.stringify(layouts),
+            );
+        },
         "the graph is drawn as the Tree again": async (g) =>
             assert.equal(await g.session((s) => s.layout.id), "hierarchical"),
         "the privacy chip reads Local only and Settings opens on Privacy": async (g) => {

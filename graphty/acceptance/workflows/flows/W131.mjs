@@ -65,7 +65,8 @@ const plain = {
             await s.visibility.addCondition({
                 effect: "keep",
                 name: "Companies",
-                rule: { kind: "categories", attribute: 'data[":LABEL"]', values: ["Company"] },
+                // a column path is the root and the column's name literally (graphty-element's Path)
+                rule: { kind: "categories", attribute: "data.:LABEL", values: ["Company"] },
             });
             await s.layout.set("force", { engine: "forceatlas2", options: { seed: 1 } });
             await s.layout.settle();
@@ -87,9 +88,10 @@ const plain = {
 
     checks: {
         "the graph is 2,000 nodes and 3,500 relationships, the files' row totals": async (g) => {
+            // the whole graph: absent a scope, nodes() reads the working graph, which the filter cuts
             const r = await g.session((s) => ({
-                nodes: s.data.nodes().length,
-                edges: s.data.edges().length,
+                nodes: s.data.nodes({ scope: "graph" }).length,
+                edges: s.data.edges({ scope: "graph" }).length,
                 last: s.data.lastImport()?.counts,
             }));
             assert.deepEqual([r.nodes, r.edges], [2000, 3500]);
@@ -101,7 +103,7 @@ const plain = {
         "the count per label is Person 800, Company 500, Product 400, Place 300": async (g) => {
             const counts = await g.session((s) => {
                 const out = {};
-                for (const n of s.data.nodes())
+                for (const n of s.data.nodes({ scope: "graph" }))
                     out[n[":LABEL"] ?? n.label ?? n.labels] = (out[n[":LABEL"] ?? n.label ?? n.labels] ?? 0) + 1;
                 return out;
             });
@@ -131,7 +133,7 @@ const plain = {
                                   before: preview?.before.nodes,
                                   added: preview?.nodes.added,
                                   untouched: preview?.marks.untouched,
-                                  graph: s.data.nodes().length,
+                                  graph: s.data.nodes({ scope: "graph" }).length,
                               };
                           });
                           assert.equal(d.side, "before", JSON.stringify(d));

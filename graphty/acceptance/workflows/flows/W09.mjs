@@ -126,7 +126,7 @@ export default {
             const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "edge.style"));
             await s.styles.update(own.id, { set, encode: { ...own.encode, "edge.style": proposal.binding } });
             await s.time.setField({ edges: { start: "data.sent" } }, { asDates: true });
-            s.notes.add({ text: "Key actor", targets: [{ node: top.id }] });
+            await s.notes.add({ text: "Key actor", targets: [{ node: top.id }] });
         });
     },
 
@@ -135,9 +135,11 @@ export default {
 
     checks: {
         "p01 to p12 carry name and team; p13 is unmatched": async (g) => {
+            // the whole graph: the app turns workingGraph on, so data.nodes() with no scope lists only
+            // what 'Common contacts' keeps
             const named = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => typeof n.name === "string" && typeof n.team === "string")
                     .map((n) => n.id)
                     .sort(),

@@ -141,10 +141,15 @@ export default {
     },
 
     checks: {
-        "the Legend region lists the node shape by kind: person and event": async (g) => {
-            const text = await g.page.getByRole("region", { name: "Legend" }).innerText();
+        "the Legend region lists the node shape by kind, for the people the projection shows": async (g) => {
+            // the legend is shown after the projection, when the People card hides the event nodes,
+            // and a legend lists the values of what is drawn: person, and no longer event
+            const text = await g.page
+                .getByRole("region", { name: "Legend" })
+                .getByRole("group", { name: "Shape: kind" })
+                .innerText();
             assert.match(text, /\bperson\b/, text);
-            assert.match(text, /\bevent\b/, text);
+            assert.doesNotMatch(text, /\bevent\b/, text);
             const blocks = await g.session((s) =>
                 s.styles.legend().map((b) => `${b.channel} ${JSON.stringify(b.field ?? null)}`),
             );

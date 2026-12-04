@@ -92,8 +92,11 @@ export default {
         },
         "the hypothesized Bo->Cy is drawn in another edge style than the observed events": async (g) => {
             const look = await g.session((s) => {
+                // the court version hides every hypothesized event, so read the whole graph
                 const of = (a, b) => {
-                    const e = s.data.edges().find((x) => String(x.source) === a && String(x.target) === b);
+                    const e = s.data
+                        .edges({ scope: "graph" })
+                        .find((x) => String(x.source) === a && String(x.target) === b);
                     return JSON.stringify(s.styles.explain({ edge: e.id }).merged["edge.style"]);
                 };
                 return { hypothesized: of("Bo", "Cy"), observed: of("Ann", "Cy") };

@@ -2,8 +2,9 @@
  * W38 Community Detection That Survives Review: a seeded Leiden partition of College football's
  * giant component, re-executed to show it is reproducible, colored by group, with its profile read
  * in the inspector. The walk opens the Leiden result from Data > Calculated, opens its largest
- * group (its members, read in the walk), then goes back to the result, whose Summary and Sizes the
- * checks compare with graphty-element. Sweeps, stability, consensus, nulls, block models and
+ * group (the run made a style layer per group, so that is the "Group 1" layer: its members are read
+ * in the walk, and its actions select what it paints), then goes back to the result, whose Summary
+ * and Sizes the checks compare with graphty-element. Sweeps, stability, consensus, nulls, block models and
  * partition comparison are pending.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-02.json, W38.
  */
@@ -107,34 +108,27 @@ export default {
         await u.step("show the legend (L)", () => legend(u));
         await u.step("6. Profile the groups: Data, Calculated, Leiden, then its largest group", async () => {
             await openLeiden(u);
-            await u.page
-                .getByRole("complementary", { name: "Inspector" })
-                .getByRole("button", { name: /^Group 1 \d/ })
-                .click();
-            await u.page
-                .getByRole("complementary", { name: "Inspector" })
-                .getByRole("tab", { name: "Values", exact: true })
-                .click();
-            const members = u.page
-                .getByRole("complementary", { name: "Inspector" })
-                .getByRole("group", { name: "Members" });
-            await members.getByRole("button").first().waitFor();
-            // the profile lists the group's first members: as many as its size, up to 10
             const inspector = u.page.getByRole("complementary", { name: "Inspector" });
+            await inspector.getByRole("button", { name: /^Group 1 \d/ }).click();
+            // the run made a style layer per group, so the group's row opens its "Group 1" layer
+            await inspector.getByRole("heading", { level: 2, name: /^Group 1, node layer/ }).waitFor();
+            await inspector.getByRole("tab", { name: "Values", exact: true }).click();
+            const members = inspector.getByRole("group", { name: "Members" });
+            await members.getByRole("button").first().waitFor();
+            // the layer's profile: how many nodes it matches, and its members, the first 8 then "N more"
             const size = Number(
-                (
-                    await inspector
-                        .getByRole("group", { name: "Summary" })
-                        .getByRole("button", { name: /^Size/ })
-                        .innerText()
-                )
-                    .replace("Size", "")
+                (await inspector.getByRole("group", { name: "Matched nodes" }).innerText())
+                    .replace("Matched nodes", "")
                     .replaceAll(",", "")
                     .trim(),
             );
-            assert.equal(await members.getByRole("button").count(), Math.min(10, size), "the members listed");
-            // its Size row selects the group's members, so a check can compare them with the result
-            await inspector.getByRole("group", { name: "Summary" }).getByRole("button", { name: /^Size/ }).click();
+            const shown = await members.getByRole("button").allInnerTexts();
+            const more = shown.find((t) => /^\d+ more$/.test(t));
+            const named = shown.filter((t) => t !== more);
+            assert.equal(named.length + (more ? Number.parseInt(more, 10) : 0), size, "the members listed");
+            // the layer's actions select what it paints, so a check can compare them with the result
+            await u.click(inspector.getByRole("button", { name: "Layer actions", exact: true }));
+            await u.page.getByRole("menuitem", { name: /^Select what it paints/ }).click();
         });
         await u.step("back to the Leiden result's profile", () => openLeiden(u));
     },

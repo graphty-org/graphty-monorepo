@@ -42,11 +42,20 @@ export default {
                 });
                 await s.visibility.addCondition({
                     effect: "keep",
+                    // a "hops" leaf is valid only as a step of a "union" leaf: every node, then
+                    // keep those within one hop of T1, then those within one hop of T2
                     rule: {
-                        kind: "all",
-                        of: [
-                            { kind: "hops", of: { nodes: ["T1"] }, max: 1 },
-                            { kind: "hops", of: { nodes: ["T2"] }, max: 1 },
+                        kind: "union",
+                        side: "nodes",
+                        within: "graph",
+                        branches: [
+                            {
+                                start: "all",
+                                steps: [
+                                    { op: "keep", rule: { kind: "hops", of: { nodes: ["T1"] }, max: 1 } },
+                                    { op: "keep", rule: { kind: "hops", of: { nodes: ["T2"] }, max: 1 } },
+                                ],
+                            },
                         ],
                     },
                     name: "At every scene",

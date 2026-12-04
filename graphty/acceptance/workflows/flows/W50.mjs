@@ -137,7 +137,7 @@ export default {
     checks: {
         "k99 was added, and only keywords of 5 or more occurrences are shown": async (g) => {
             const { all, visible } = await g.session((s) => ({
-                all: s.data.nodes().map((n) => n.id),
+                all: s.data.nodes({ scope: "graph" }).map((n) => n.id),
                 visible: s.data.nodes({ scope: "visible" }).map((n) => ({ id: n.id, occurrences: n.occurrences })),
             }));
             assert.ok(all.includes("k99"), "k99 is a node");

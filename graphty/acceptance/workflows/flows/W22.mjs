@@ -51,13 +51,19 @@ export default {
                 await joined.load({
                     join: { keys: [{ file: "pathway", graph: "id" }], columns: ["size", "NES", "FDR"] },
                 });
+                const diverging = s.catalog.palettes().find((palette) => palette.kind === "diverging");
                 const bind = async (target, entries) => {
                     const own = s.styles.list().find((l) => l.name === "Everything" && l.target === target);
                     const encode = { ...own.encode };
                     for (const [column, channel, midpoint] of entries) {
                         const proposal = s.styles.proposeEncoding({ column: { kind: target, name: column }, channel });
                         if (!proposal.ok) throw new Error(`no ${channel} binding: ${JSON.stringify(proposal)}`);
-                        encode[channel] = midpoint === undefined ? proposal.binding : { ...proposal.binding, midpoint };
+                        // centered: the proposal names the default sequential palette, so a diverging
+                        // palette is named with the midpoint, as the Style panel's palette picker does
+                        encode[channel] =
+                            midpoint === undefined
+                                ? proposal.binding
+                                : { ...proposal.binding, palette: diverging.id, midpoint };
                     }
                     const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => !(c in encode)));
                     await s.styles.update(own.id, { set, encode });
@@ -100,7 +106,7 @@ export default {
                 const [first] = s.results.get(runId).groups();
                 s.notes.add({
                     text: "Theme: immune signaling",
-                    targets: [{ item: { result: runId, key: first.group } }],
+                    targets: [{ item: { result: runId, key: { field: "group", value: first.group } } }],
                 });
                 await s.layout.set("force", { engine: "forceatlas2", options: { seed: 1 } });
                 await s.layout.settle();

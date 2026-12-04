@@ -13,8 +13,11 @@
  * session.data.sourcesOf, the loads that supplied it (session.data.lineage takes a source-steps
  * reference, not an edge id).
  * The Tree is laid out as the app's Tree form passes it, with the default align "vertical"; the
- * plan reads it top-down, so each parent is checked to be drawn above its child on the screen
- * (graphty-element's nodeScreenPosition, where a smaller y is higher).
+ * plan reads it top-down, as the catalog's Tree entry promises ("Puts nodes in rows",
+ * graphty-element/src/catalog/layouts.ts), so each parent is checked to be drawn above its child on
+ * the screen (graphty-element's nodeScreenPosition, where a smaller y is higher). Under "vertical"
+ * each layer is a column instead (layout/src/indexed/multipartite.ts), and "horizontal" puts the
+ * start node's row at the bottom, so no option draws it top-down: a known bug.
  */
 import assert from "node:assert/strict";
 
@@ -180,5 +183,5 @@ export default {
             reason: "missing capability temporal-analysis: no app or package feature: imprecise dates and real-start / real-end flags",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "each commander is drawn above the unit it commands", bug: 11402 }],
 };

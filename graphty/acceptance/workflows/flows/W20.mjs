@@ -60,8 +60,13 @@ export default {
                 set,
                 encode: {
                     ...own.encode,
-                    // a diverging scale is chosen only when the binding has a midpoint
-                    "node.color": { ...propose("logFC", "node.color"), midpoint: 0 },
+                    // centered on 0: the proposal names the default sequential palette, so a diverging
+                    // palette is named with the midpoint, as the Style panel's palette picker does
+                    "node.color": {
+                        ...propose("logFC", "node.color"),
+                        palette: s.catalog.palettes().find((palette) => palette.kind === "diverging").id,
+                        midpoint: 0,
+                    },
                     "node.size": propose("gal4RGexp", "node.size"),
                     "node.label": propose("name", "node.label"),
                 },

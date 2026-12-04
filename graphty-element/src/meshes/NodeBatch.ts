@@ -24,7 +24,7 @@ import type { Node } from "../Node";
 import type { RowMeasure } from "../render/RowTable";
 import { batchUploadFrames } from "./FrameRoster";
 import { handOverTogether } from "./handOverTogether";
-import { blendsRows, viewDepth } from "./instanceRowOrder";
+import { blendsRows, sourceDrawOrder, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
 import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
 import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
@@ -705,24 +705,13 @@ interface RowFamily {
 }
 
 /**
- * The order the objects path draws two sources in: Babylon sorts opaque meshes by material, then
- * keeps the order it met them in, which is the order they were made.
- * @param a - One source.
- * @param b - The other.
- * @returns Negative when `a` draws first.
- */
-function drawOrder(a: Mesh, b: Mesh): number {
-    return (a.material?.uniqueId ?? 0) - (b.material?.uniqueId ?? 0) || a.uniqueId - b.uniqueId;
-}
-
-/**
- * {@link drawOrder} for two groups.
+ * {@link sourceDrawOrder} for two groups.
  * @param a - One group.
  * @param b - The other.
  * @returns Negative when `a` draws first.
  */
 function drawsBefore(a: RowGroup, b: RowGroup): number {
-    return drawOrder(a.source, b.source);
+    return sourceDrawOrder(a.source, b.source);
 }
 
 /**
@@ -733,7 +722,7 @@ function drawsBefore(a: RowGroup, b: RowGroup): number {
  * @returns Whether it does.
  */
 function drawsBetween(low: Mesh, source: Mesh, high: Mesh): boolean {
-    return drawOrder(low, source) < 0 && drawOrder(source, high) < 0;
+    return sourceDrawOrder(low, source) < 0 && sourceDrawOrder(source, high) < 0;
 }
 
 /**
@@ -746,8 +735,8 @@ function drawSpan(first: Mesh, sources: Mesh[]): [Mesh, Mesh] {
     let low = first;
     let high = first;
     for (const source of sources) {
-        low = drawOrder(source, low) < 0 ? source : low;
-        high = drawOrder(source, high) > 0 ? source : high;
+        low = sourceDrawOrder(source, low) < 0 ? source : low;
+        high = sourceDrawOrder(source, high) > 0 ? source : high;
     }
 
     return [low, high];

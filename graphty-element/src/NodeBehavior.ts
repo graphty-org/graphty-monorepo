@@ -404,8 +404,8 @@ export const stillHoverWork = { checks: 0 };
  *
  * NOR DOES A MOVE'S PICK STILL BEING READ. On WebGPU the node ID target answers a move a frame or two later, and a
  * check in between counted as a newer move, so the move's own answer was dropped. Where two nodes overlap at the
- * same depth the target names the one drawn on top and the row scan the lower row, so the hover went to the node
- * drawn underneath (issue #10810). The check waits for the move's answer, and its next check answers as usual.
+ * same depth the target named the one drawn on top and the row scan then the lower row, so the hover went to the node
+ * drawn underneath (issue #10810; the scan now names the one on top too, #11209). The check waits for the move's answer, and its next check answers as usual.
  * @param scene - The scene.
  * @param last - The nodes have stopped moving: check now, not on the frame count.
  * @returns Whether the hover was delivered again.

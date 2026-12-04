@@ -400,13 +400,17 @@ function hearHover(roster: NodePointerRoster, move: number, pick: HoverPick): vo
 function deliverHover(roster: NodePointerRoster, pick: HoverPick): void {
     const { id: pickedId, drawn } = pick;
     roster.overId = pickedId;
-    for (const handler of roster.hovered) {
-        handler.onHover(pickedId, drawn);
-    }
-
+    // The node arrived on hears first, so a move from one node straight onto another reports one hover change,
+    // a to b: the node left then finds the hover already moved on and leaves it be. Heard the other way round,
+    // the move reported a hover of nothing in between (issue #11210).
     const target = pickedId === undefined ? undefined : roster.byId.get(pickedId)?.dragHandler;
+    const before = [...roster.hovered];
     if (target && !roster.hovered.has(target)) {
         target.onHover(pickedId, drawn);
+    }
+
+    for (const handler of before) {
+        handler.onHover(pickedId, drawn);
     }
 }
 

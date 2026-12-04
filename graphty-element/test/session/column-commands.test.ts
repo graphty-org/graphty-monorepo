@@ -6,7 +6,7 @@
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../session";
-import { convertValue, renameColumnIn, ruleScope } from "../../src/session/columns";
+import { convertValue, previewConversion, renameColumnIn, ruleScope } from "../../src/session/columns";
 
 const ACCOUNTS = "id,amount,opened,flagged\na,12,2024-09-01,yes\nb,N/A,2024-09-02,no\nc,7.5,2024,yes\nd,3,soon,maybe\n";
 const TRANSFERS = "source,target,bait,prey\na,b,c,d\nb,c,d,a\n";
@@ -166,6 +166,30 @@ describe("renameColumnIn", () => {
         assert.deepStrictEqual(convertValue({ a: 1 }, "text"), { kind: "value", value: '{"a":1}' });
         assert.deepStrictEqual(convertValue(true, "number"), { kind: "value", value: 1 });
         assert.deepStrictEqual(convertValue("  ", "number"), { kind: "blank" });
+    });
+
+    it("converts only text that reads as a date as a whole, never a name with a number (#11229)", () => {
+        const names = ["Person 12", "Room 2024", "Item 7", "Person 1", "Person 32", "Person 100000"];
+        for (const name of names) {
+            assert.deepStrictEqual(convertValue(name, "date"), { kind: "fail" }, name);
+        }
+        const dates: readonly (readonly [string, string])[] = [
+            ["2024-01-02", "2024-01-02T00:00:00.000Z"],
+            ["2024-01-02T10:00:00Z", "2024-01-02T10:00:00.000Z"],
+            ["March 5, 2024 UTC", "2024-03-05T00:00:00.000Z"],
+            ["5 March 2024 UTC", "2024-03-05T00:00:00.000Z"],
+            ["2024", "2024-01-01T00:00:00.000Z"],
+        ];
+        for (const [text, iso] of dates) {
+            assert.deepStrictEqual(convertValue(text, "date"), { kind: "value", value: iso }, text);
+        }
+        assert.strictEqual(convertValue("03/05/2024", "date").kind, "value");
+        assert.strictEqual(convertValue("Tue Mar 05 2024", "date").kind, "value");
+
+        const people = Array.from({ length: 1000 }, (_, i) => `Person ${i + 1}`);
+        const preview = previewConversion([...people, "2024-09-01", "Sep 1, 2024"], "date");
+        assert.strictEqual(preview.converts, 2);
+        assert.strictEqual(preview.fails, 1000);
     });
 });
 

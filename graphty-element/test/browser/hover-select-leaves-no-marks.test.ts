@@ -33,20 +33,7 @@ const SELECT_COLOR = "#00FFFF";
 /**
  * Cases known to fail, each naming its issue; such a case runs as `it.fails` until its issue is fixed.
  */
-const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
-    ["select then deselect, objects path", "#11208: a node's selection ring stays drawn after it is deselected"],
-    ["select then deselect, batched path", "#11208: a node's selection ring stays drawn after it is deselected"],
-    ["select then switch view, objects path", "#11208: a node's selection ring stays drawn after it is deselected"],
-    ["select then switch view, batched path", "#11208: a node's selection ring stays drawn after it is deselected"],
-    [
-        "select then restyle the node, objects path",
-        "#11208: a node's selection ring stays drawn after it is deselected",
-    ],
-    [
-        "select then restyle the node, batched path",
-        "#11208: a node's selection ring stays drawn after it is deselected",
-    ],
-]);
+const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>();
 
 const mountedElements: Graphty[] = [];
 

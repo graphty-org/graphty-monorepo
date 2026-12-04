@@ -394,6 +394,7 @@ function MemberValues({
     const resolved = useAsyncValue(
         () => (scope === null ? null : session.scope.resolve(scope)),
         `${version}:${layer.id}`,
+        layer.id,
     );
     const nodes: readonly NodeId[] | undefined = listed ?? (resolved === undefined ? undefined : [...resolved.nodes]);
     if (nodes === undefined || nodes.length === 0) {

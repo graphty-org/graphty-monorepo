@@ -1689,6 +1689,10 @@
                             },
                             "params": {
                                 "type": "object"
+                            },
+                            "exclusive": {
+                                "const": true,
+                                "description": "The layer is a highlight: the next highlight of any run replaces it."
                             }
                         }
                     }

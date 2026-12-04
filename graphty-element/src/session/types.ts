@@ -3325,8 +3325,8 @@ export interface DraftColumn extends Pick<
  * `LoadChoices.kindIds` `"scoped"`, or an edge's, which loads as its `kind` attribute. Given in
  * place (`data.setRole`), `kind` names the column `data.kinds()` counts, without reading the rows
  * again. The {@link LocationKind}s (`latitude`, `longitude`, `coordinates`, `country`, `region`, `city`) are
- * where a node's location is read from, one column per kind (`data.setRole` only). `x`, `y` and
- * `z` are the columns a node's drawn position is read from (`data.setRole` only): with an `x` and a
+ * where a node's location is read from, one column per kind. `x`, `y` and
+ * `z` are the columns a node's drawn position is read from: with an `x` and a
  * `y` column, every node whose two values are finite numbers is placed there, as a record's
  * `position` places it (`z` is 0 without a `z` column).
  */
@@ -3464,6 +3464,28 @@ export interface TableMapping {
     readonly sourceKind?: string | Endpoint | null;
     /** An edge table's target nodes' kind, as {@link TableMapping.sourceKind}. */
     readonly targetKind?: string | Endpoint | null;
+    /**
+     * A node table's x position column, as `data.setRole` gives the `x` role: with an `x` and a
+     * `y` column, each node whose two values are finite numbers loads at that position. Written to
+     * `data.knownFields.nodeXPath`.
+     */
+    readonly x?: string | null;
+    /** A node table's y position column. Written to `data.knownFields.nodeYPath`. */
+    readonly y?: string | null;
+    /** A node table's z position column (z is 0 without one). Written to `data.knownFields.nodeZPath`. */
+    readonly z?: string | null;
+    /** A node table's latitude column. Written to `data.knownFields.nodeLatitudePath`. */
+    readonly latitude?: string | null;
+    /** A node table's longitude column. Written to `data.knownFields.nodeLongitudePath`. */
+    readonly longitude?: string | null;
+    /** A node table's coordinates column. Written to `data.knownFields.nodeCoordinatesPath`. */
+    readonly coordinates?: string | null;
+    /** A node table's country column. Written to `data.knownFields.nodeCountryPath`. */
+    readonly country?: string | null;
+    /** A node table's region column. Written to `data.knownFields.nodeRegionPath`. */
+    readonly region?: string | null;
+    /** A node table's city column. Written to `data.knownFields.nodeCityPath`. */
+    readonly city?: string | null;
 }
 
 /** An edge endpoint column. */
@@ -3567,8 +3589,9 @@ export interface LoadChoices extends ImportOptions {
      */
     readonly existing?: "keep" | "update";
     /**
-     * Join the rows onto the graph instead of loading them as they are: needs a draft prepared
-     * with `{ onto: "graph" }`. Every other choice is then ignored. One undoable step; the table
+     * Join the rows onto the graph instead of loading them as they are: `import` reads them as a
+     * table onto the graph itself; a draft's `load` needs it prepared with `{ onto: "graph" }`.
+     * Every other choice is then ignored. One undoable step; the table
      * stays a source and the join is listed by `data.joins()`.
      * @since 3.30.0
      */
@@ -4096,7 +4119,8 @@ export interface JoinChoices {
      * Reduce the rows of one key (for `"edges"`, of one source and target pair) to one value per
      * column instead of keeping one row: the reduction for each column named, written under the
      * column's name, or several, each written as `<column> (<reduction>)`. A column may be a key
-     * column (count the rows). A brought column named here takes its first value. When present,
+     * column (count the rows), always written as `<column> (<reduction>)`, since the key keeps its
+     * own name. A brought column named here takes its first value. When present,
      * `repeated` is ignored and every row of a key counts; for `"edges"`, one edge per pair.
      * @since 3.38.0
      */
@@ -8083,6 +8107,18 @@ export interface SessionEventMap {
      * consumer undoes, records and mirrors.
      */
     "style:changed": StyleChange;
+    /**
+     * What `styles.list()` returns has changed: fires synchronously as soon as the stack moves --
+     * an edit, an undo, a redo, a restore or a rollback -- before the repaint it starts, so a
+     * consumer that shows the list redraws it the moment `list()` reads differently.
+     * `style:changed` follows once that repaint has run; a write that leaves the list as it was
+     * publishes nothing here.
+     * @since 3.62.0
+     */
+    "style:list-changed": {
+        /** What moved the stack. */
+        readonly cause: HistoryCause;
+    };
     /**
      * A layer was refused for what it says about shaders: published as well as rejected, for a
      * `styles.add()` nobody awaits, whose refusal otherwise leaves no trace.

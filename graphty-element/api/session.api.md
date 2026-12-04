@@ -9697,6 +9697,12 @@ export interface TimeApi {
     parse(text: string, options?: {
         readonly timeZone?: string;
     }): number | null;
+    parseSpan(text: string, options?: {
+        readonly timeZone?: string;
+    }): {
+        readonly from: number;
+        readonly to: number;
+    } | null;
     pause(): void;
     play(options?: TimePlayOptions): void;
     readonly playing: boolean;

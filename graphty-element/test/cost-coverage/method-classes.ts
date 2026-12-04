@@ -1504,6 +1504,7 @@ export const READ_ONLY: readonly string[] = [
     "TimeApi.extent",
     "TimeApi.notices",
     "TimeApi.parse",
+    "TimeApi.parseSpan",
     "TimeApi.pause",
     "TimeApi.series",
     "TimeApi.spanOf",

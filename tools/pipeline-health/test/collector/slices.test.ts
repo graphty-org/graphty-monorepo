@@ -199,20 +199,31 @@ describe("decideSlice: the decision table (design 4b)", () => {
             none("in-flight"),
         ],
         [
-            "overdue but the idle hour used up: no flood",
+            "overdue but the idle hour used up: a small base slice, no idle flood",
             input(
                 { store: { lastSlicedSha: "old", oldestAt: T - 5 * HOUR } },
                 { samples: samples({ queued: 1 }), spent: [spend("idle", 100, T - 30 * MIN)] },
             ),
-            none("not-quiet"),
+            dispatch("base"),
         ],
         [
-            "overdue but the idle day used up, busy: nothing",
+            "overdue, the idle day used up, busy: base share instead (#11438)",
             input(
                 { store: { lastSlicedSha: "old", oldestAt: T - 5 * HOUR } },
                 { samples: samples({ running: 60 }), spent: [spend("idle", 680, T - 3 * HOUR)] },
             ),
-            none("busy"),
+            dispatch("base"),
+        ],
+        [
+            "overdue, both shares used up: nothing",
+            input(
+                { store: { lastSlicedSha: "old", oldestAt: T - 5 * HOUR } },
+                {
+                    samples: samples({ running: 60 }),
+                    spent: [spend("idle", 680, T - 3 * HOUR), spend("base", 795, T - HOUR)],
+                },
+            ),
+            none("caps-used"),
         ],
         [
             "nothing captured yet is not overdue: waits for a quiet pool",

@@ -3,7 +3,8 @@
  * over the SPARQL 1.1 protocol (a form POST, N-Triples back) and reads the triples as a graph: an
  * IRI or blank-node object is an edge from the subject (`type` is the predicate's local name,
  * `predicate` the full IRI), a literal is an attribute of the subject named by the predicate's
- * local name. Node ids are the IRIs.
+ * local name. An `rdf:type` with an IRI object is also the subject's `type` attribute (the class's
+ * local name, the first class winning), beside its edge. Node ids are the IRIs.
  *
  * - Paging: the source adds `ORDER BY` (the template's variables) and `LIMIT` / `OFFSET` to the
  *   caller's query, unless it sets its own; a load stops between pages at a cap and hands back

@@ -1568,7 +1568,7 @@ export interface SessionDataApi {
      * run, in the session's order, whose primary field holds one value per record of that kind.
      * Exactly the runs `nodePage({ columns: [run] })` or `edgePage(...)` accepts, so a table
      * offers its result columns without trying each run. A run still computing is listed; its
-     * column comes back `pending`.
+     * column comes back `pending`. A run that stopped with no result (canceled or failed) is not.
      * @param kind - `"node"` for {@link nodePage}, `"edge"` for {@link edgePage}
      * @returns one entry per run, in the order `session.runs.list()` returns them
      */
@@ -4119,7 +4119,8 @@ export interface JoinChoices {
      * Reduce the rows of one key (for `"edges"`, of one source and target pair) to one value per
      * column instead of keeping one row: the reduction for each column named, written under the
      * column's name, or several, each written as `<column> (<reduction>)`. A column may be a key
-     * column (count the rows). A brought column named here takes its first value. When present,
+     * column (count the rows), always written as `<column> (<reduction>)`, since the key keeps its
+     * own name. A brought column named here takes its first value. When present,
      * `repeated` is ignored and every row of a key counts; for `"edges"`, one edge per pair.
      * @since 3.38.0
      */

@@ -108,6 +108,39 @@ describe("JoinChoices.aggregate", () => {
         assert.deepInclude(pair, { "time (count)": 3, "time (first)": "t1", "time (last)": "t2" });
         session.dispose();
     });
+
+    it("counts a key column into its own column, never over the edge's end (#11093)", async () => {
+        const session = await suppliers();
+        const draft = await table(session, "transfers.csv", "from,to,amount\nS1,S2,5\nS1,S2,10\nS2,S3,1\n");
+        const keys = [
+            { file: "from", graph: "id" },
+            { file: "to", graph: "id" },
+        ];
+        await draft.load({
+            join: { keys, aggregate: { amount: "sum", from: "count" }, names: { "from (count)": "count" } },
+        });
+        const edges = session.data.edges();
+        assert.deepEqual(
+            edges.map((edge) => [edge.source, edge.target, edge.amount, edge.count]),
+            [
+                ["S1", "S2", 15, 2],
+                ["S2", "S3", 1, 1],
+            ],
+        );
+        assert.lengthOf(session.data.nodes(), 40, "no node is made from a count");
+        session.dispose();
+    });
+
+    it("counts a node key column into its own column, never over the key (#11093)", async () => {
+        const session = await suppliers();
+        const draft = await table(session, "orders.csv", "supplier,amount\nS1,1\nS1,2\n");
+        await draft.load({
+            join: { keys: [{ file: "supplier", graph: "id" }], shape: "node-values", aggregate: { supplier: "count" } },
+        });
+        assert.deepInclude(session.data.node("S1"), { "supplier (count)": 2 });
+        assert.isUndefined(session.data.node("S1")?.supplier);
+        session.dispose();
+    });
 });
 
 /**

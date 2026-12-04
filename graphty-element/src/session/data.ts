@@ -144,6 +144,8 @@ import {
     readSource,
     weightAmong,
 } from "./draft";
+import { edgeAttributeOf } from "./edgeAttribute";
+import { emptyLoadError, emptyLoadRefusal } from "./emptyLoad";
 import type { LaneStore } from "./GraphSession";
 import { RESTORE as GROUP_RESTORE } from "./groups";
 import { columnMutations } from "./importColumns";
@@ -3580,7 +3582,7 @@ export class SessionData implements SessionDataApi {
         }
 
         const fromRecords = (attribute: string) => (edge: number) => {
-            const value = this.records?.edgeAttributes(edge)?.[attribute];
+            const value = this.records === null ? undefined : edgeAttributeOf(this.records, edge, attribute);
             return typeof value === "number" && Number.isFinite(value) ? value : undefined;
         };
         if (asked !== undefined) {
@@ -3936,7 +3938,7 @@ export class SessionData implements SessionDataApi {
             case "target":
                 return snapshot.ids.idOf(snapshot.edgeTarget(index));
             default:
-                return this.records?.edgeAttributes(index)?.[key];
+                return this.records === null ? undefined : edgeAttributeOf(this.records, index, key);
         }
     }
 
@@ -4088,6 +4090,7 @@ export class SessionData implements SessionDataApi {
 
         const records = new Map(this.ledger.loads().map((record) => [record.key, record]));
         const catalog = new Map(sourceDescriptors().map((entry) => [entry.id, entry.features]));
+        const capped = records.size === 0 ? new Map<string, number>() : this.cappedByLoad(snapshot);
 
         // Each load belongs to one entry: a node two loads share names both, or only the first.
         const taken = new Set<string>();
@@ -4130,6 +4133,7 @@ export class SessionData implements SessionDataApi {
                     ...(this.referenced(key) ? { copy: "reference" as const } : {}),
                     ...(loadKey === undefined ? {} : { loadKey }),
                     ...loadFacts(records.get(loadKey ?? ""), catalog),
+                    ...(loadKey !== undefined && capped.has(loadKey) ? { capped: capped.get(loadKey) } : {}),
                     ...addressOf(kind, each.config, records.get(loadKey ?? "")),
                     counts: Object.freeze(supplied === undefined ? { ...each.added } : heldCounts(supplied, snapshot)),
                 });
@@ -4137,6 +4141,27 @@ export class SessionData implements SessionDataApi {
         );
         this.sourcesMemo = { stored, provenance, snapshot, ledger, copyTick: this.copyTick, result };
         return result;
+    }
+
+    /**
+     * How many nodes of each network load were last expanded with a limit that left neighbors
+     * unfetched (`_source.expansion` is `"partial"`), by load key.
+     * @param snapshot - the graph now
+     * @returns the counts, only for loads that have one
+     */
+    private cappedByLoad(snapshot: GraphSnapshot): Map<string, number> {
+        const counts = new Map<string, number>();
+        for (let index = 0; index < snapshot.nodeCount; index++) {
+            const record = this.records?.nodeAttributes(index, snapshot.ids.idOf(index));
+            if (sourceFactsOf(record).expansion === "partial") {
+                const load = this.ledger.loadOf(sourceLoadsOf(record));
+                if (load !== undefined) {
+                    counts.set(load.key, (counts.get(load.key) ?? 0) + 1);
+                }
+            }
+        }
+
+        return counts;
     }
 
     /**
@@ -4276,6 +4301,8 @@ export class SessionData implements SessionDataApi {
                 },
                 {},
                 this.readConfig().knownFields,
+                // Empty columns load an empty graph, as they do with the experiment off.
+                false,
             );
             return command === null ? Promise.resolve() : send(command);
         }, undefined);
@@ -4336,9 +4363,6 @@ export class SessionData implements SessionDataApi {
                     const compiled = compileImport(withDigest(load, digest), options, this.readConfig().knownFields);
                     if (compiled !== null) {
                         const copies = compiled.copies ?? EMPTY_COPIES;
-                        if (!Object.values(copies).some((tables) => hasRows(tables))) {
-                            throw emptyCopy(load.source.type ?? source.type);
-                        }
                         // Kept, so the source can be read again as a load can.
                         read = { source: { ...compiled.edit.source, input: this.keep(source), read: facts }, copies };
                     }
@@ -5715,8 +5739,9 @@ export class SessionData implements SessionDataApi {
             const table = src.mapping.edges === undefined ? "nodes" : "edges";
             const raw = await readWithProgress(source, undefined, () => undefined);
             const rows = raw.tables.flatMap((held) => held.rows) as readonly Row[];
-            if (rows.length === 0) {
-                throw emptyCopy(source.type);
+            const empty = emptyLoadRefusal(source.type, { nodes: rows.length, edges: 0 });
+            if (empty !== null) {
+                throw empty;
             }
             await this.refuseOtherShape(key, source, table, holdsAnEnd(rows, options));
             const tables: CopyTables = { [table]: rows };
@@ -5737,7 +5762,8 @@ export class SessionData implements SessionDataApi {
             captured === undefined ? null : compileImport(captured, options, this.readConfig().knownFields);
         const tables = compiled?.copies?.[copyKey(compiled.edit.source)];
         if (compiled === null || !hasRows(tables)) {
-            throw emptyCopy(captured?.source.type ?? source.type);
+            // compileImport refuses a load that read no row; null here means it carried no held rows.
+            throw emptyLoadError(captured?.source.type ?? source.type);
         }
         const counts = await this.swapStepsCopy(key, tables, {
             label: compiled.edit.source.label ?? src.label,
@@ -5788,6 +5814,16 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * Rows a draft already read from this very source, read again as they are with no I/O; none
+     * for a web address, whose file may have changed since it was read.
+     * @param source - The source.
+     * @returns The held rows, or undefined when the source must be read again.
+     */
+    private heldRead(source: DataSourceInput): ReadSource | undefined {
+        return hasAddress(source) ? undefined : this.reads.get(source);
+    }
+
+    /**
      * The import a draft of a source would dispatch, read with the given choices and held back.
      * @param source - The source.
      * @param options - How to read its rows.
@@ -5797,8 +5833,7 @@ export class SessionData implements SessionDataApi {
         source: DataSourceInput,
         options: ImportOptions & Pick<LoadChoices, "mapping">,
     ): Promise<DataImportCommand | undefined> {
-        // what an address holds may have changed since it was read
-        const read = hasAddress(source) ? undefined : this.reads.get(source);
+        const read = this.heldRead(source);
         const draft = read === undefined ? await this.readDraft(source) : await this.draftOf(source, read);
         let captured: DataImportCommand | undefined;
         try {
@@ -6139,8 +6174,7 @@ export class SessionData implements SessionDataApi {
         // The command a draft of the copy would load, held back here: its rows are the copy's rows.
         let captured: DataImportCommand | undefined;
         let config: SessionCommand | undefined;
-        // Rows a draft already read from this very source are read as they are, with no I/O.
-        const read = this.reads.get(source);
+        const read = this.heldRead(source);
         const draft = read === undefined ? await this.readDraft(source) : await this.draftOf(source, read);
         await draft.loadVia((command) => {
             const steps = command.op === "batch" ? command.steps : [command];
@@ -9195,7 +9229,7 @@ export class SessionData implements SessionDataApi {
         const snapshot = this.current();
         return kind === "node"
             ? (index) => this.records?.nodeAttributes(index, snapshot.ids.idOf(index))?.[name]
-            : (index) => this.records?.edgeAttributes(index)?.[name];
+            : (index) => (this.records === null ? undefined : edgeAttributeOf(this.records, index, name));
     }
 
     /**
@@ -10310,21 +10344,6 @@ function hasRows(tables: CopyTables | undefined): tables is CopyTables {
 }
 
 /**
- * The refusal of a source that holds no rows, as a load with the source-steps experiment off
- * refuses it.
- * @param format - The format the source was read as.
- * @returns A `GraphtyError` with `E_EMPTY_LOAD`.
- */
-function emptyCopy(format: string | undefined): GraphtyError {
-    return new GraphtyError({
-        code: "E_EMPTY_LOAD",
-        message: `The ${String(format)} source held no nodes and no edges, so there was nothing to load.`,
-        source: "data",
-        details: { format, rowErrors: 0 },
-    });
-}
-
-/**
  * The source-steps choices of a load, for the command that carries them to the compile.
  * @param options - The load's choices.
  * @returns The ones the compile reads.
@@ -10496,17 +10515,28 @@ export function sliceRecords(
     lastImport: () => LoadReport | null,
     fallback: SessionRecordSource | null,
 ): ColumnRecords {
+    const edgeRecord = (index: number): GraphRecord | undefined => {
+        const column = snapshot().edges.value(EDGE_ID_COLUMN, index);
+        const { edges } = slice();
+        // By counter where the map can, so a pass over every edge prints and parses no id (issue #10556).
+        if (typeof column !== "number") {
+            return undefined;
+        }
+        return edges instanceof RecordMap ? edges.atCounter(column) : edges.get(edgeIdOf(column));
+    };
     return {
         nodeAttributes: (index, id) => slice().nodes.get(id) ?? fallback?.nodeAttributes(index, id),
         edgeAttributes: (index) => {
-            const column = snapshot().edges.value(EDGE_ID_COLUMN, index);
-            const { edges } = slice();
-            // By counter where the map can, so a pass over every edge prints and parses no id (issue #10556).
-            let record: GraphRecord | undefined;
-            if (typeof column === "number") {
-                record = edges instanceof RecordMap ? edges.atCounter(column) : edges.get(edgeIdOf(column));
-            }
+            const record = edgeRecord(index);
             return record === undefined ? fallback?.edgeAttributes(index) : withoutEndpointKeys(record, lastImport());
+        },
+        // One key, read off the record rather than off a copy of it without the endpoint keys.
+        edgeAttribute: (index, key) => {
+            const record = edgeRecord(index);
+            if (record === undefined) {
+                return fallback?.edgeAttributes(index)?.[key];
+            }
+            return isEndpointKey(key, lastImport()) ? undefined : record[key];
         },
         column: (kind, key) => {
             const graph = snapshot();
@@ -10686,6 +10716,18 @@ function withoutEndpointKeys(record: SessionAttributes, report: ImportReport | n
     }
 
     return kept;
+}
+
+/**
+ * Whether a key is one {@link withoutEndpointKeys} drops: a plain key the last import read an
+ * edge's endpoint from.
+ * @param key - The record key.
+ * @param report - The last import report, which names the endpoint expressions.
+ * @returns True when an edge's record is handed back without it.
+ */
+function isEndpointKey(key: string, report: ImportReport | null): boolean {
+    const endpoints = report?.endpoints;
+    return endpoints !== undefined && (key === endpoints.source || key === endpoints.target) && PLAIN_KEY.test(key);
 }
 
 /**

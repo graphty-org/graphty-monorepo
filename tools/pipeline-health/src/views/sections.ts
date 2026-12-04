@@ -166,7 +166,7 @@ export async function jobs(reads: Reads, range: Range | "7d"): Promise<Section> 
         queuedMax: per(q, (b) => b.max),
         longestQueuedMs: per(lq, (b) => b.max),
         saturatedMs: per(sat, (b) => b.sum),
-        limit: reads.cfg.runnerLimits.linux_windows ?? 60,
+        limit: reads.cfg.runnerLimits.linux_windows,
         peak: { n: Math.max(0, peak.n), at: peak.at },
         peakQueued: { n: Math.max(0, peakQueued.n), at: peakQueued.at },
     };

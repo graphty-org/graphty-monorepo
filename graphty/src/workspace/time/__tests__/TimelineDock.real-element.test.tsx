@@ -671,6 +671,16 @@ describe("the timeline dock on the real element", () => {
         assert.equal(session.time.settings.timeZone, NEW_YORK);
     });
 
+    it("a typed time in To ends the window at the end of that minute", async () => {
+        const { session, dock } = await openDock(
+            "source,target,sent\nA,B,2026-01-05T07:00Z\nB,C,2026-01-05T08:00Z\nC,D,2026-01-05T09:00Z\n",
+        );
+        await typeWindow(dock, "2026-01-05 08:00", "2026-01-05 08:59");
+        await waitFor(() => {
+            assert.deepEqual(windowOf(session), { from: Date.UTC(2026, 0, 5, 8), to: Date.UTC(2026, 0, 5, 9) });
+        });
+    });
+
     it("switching Zone back and forth leaves the window where it was", async () => {
         await inBrowserZone(NEW_YORK, async () => {
             const { session, dock } = await openDock();

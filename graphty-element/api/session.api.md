@@ -1264,7 +1264,7 @@ export interface ElementSet {
 }
 
 // @public
-export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
 
 // @public
 export interface EnabledFeatures {
@@ -4096,6 +4096,7 @@ export interface LoadedSource extends DataSourceDescriptor {
         readonly nodes: number;
         readonly edges: number;
     };
+    readonly capped?: number;
     readonly choices?: LoadedChoices;
     readonly copy?: "reference";
     readonly counts: {
@@ -7296,6 +7297,7 @@ export interface SessionLayout {
 // @public
 export interface SessionListenOptions {
     readonly afterFrame?: boolean;
+    readonly progress?: "every" | "frame";
 }
 
 // @public
@@ -9697,6 +9699,12 @@ export interface TimeApi {
     parse(text: string, options?: {
         readonly timeZone?: string;
     }): number | null;
+    parseSpan(text: string, options?: {
+        readonly timeZone?: string;
+    }): {
+        readonly from: number;
+        readonly to: number;
+    } | null;
     pause(): void;
     play(options?: TimePlayOptions): void;
     readonly playing: boolean;

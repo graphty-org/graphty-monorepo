@@ -109,7 +109,7 @@ export const LAYOUT_TUNING_DEFAULTS: Readonly<{
     repulsion: "auto";
     /** `EXACT_MAX_NODES`. */
     exactMaxNodes: number;
-    /** The grid tier's near-field neighbour cap. */
+    /** The grid tier's near-field neighbor cap. */
     nearMax: 64;
     /** Fixed summation order. */
     deterministic: true;

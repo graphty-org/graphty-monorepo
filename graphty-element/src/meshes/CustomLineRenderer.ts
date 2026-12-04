@@ -489,7 +489,7 @@ void main() {
     vec2 screenDirPx = (endScreen - startScreen) * resolution * 0.5;
     float screenDirLength = length(screenDirPx);
 
-    // Safety check: a segment that is (near) a point on screen has no direction to normalise.
+    // Safety check: a segment that is (near) a point on screen has no direction to normalize.
     // The threshold is tiny so bezier curves with many short segments still get their width.
     vec2 perpendicular;
     if (screenDirLength < 0.0005) {
@@ -504,7 +504,7 @@ void main() {
     // A LINE THINNER THAN ONE PIXEL IS DRAWN ONE PIXEL WIDE AND FAINTER, the way a canvas or SVG
     // renderer draws a hairline: its stroke covers a fraction of each pixel it crosses, and
     // antialiasing paints that fraction. Rasterized at its own width, a sub-pixel triangle covers
-    // a pixel centre only here and there, and the line breaks into dots. The line's width on
+    // a pixel center only here and there, and the line breaks into dots. The line's width on
     // screen is 'width / 2' pixels over the clip w (see the offset below); under one pixel, the
     // offset grows to one pixel and the fragment's alpha takes the fraction it stands for. A
     // line of one pixel or more is untouched, and a width of 0 still draws nothing.
@@ -768,12 +768,12 @@ void main(void) {
     }
 
     /**
-     * Give a curve run's mesh (`curveRun`) the template a slot draws a whole curve from: {@link MAX_PIECES} (the most pieces a curve is cut into)
-     * copies of the join template, each vertex carrying its copy's number. Done when its batch's first curve is
-     * placed (`EdgeLineBatch.placeCurve`); a batch of straight lines keeps the one-piece template, and a batch whose
-     * last curve left goes back to it (`copies` 1, `EdgeLineBatch.flush`, #10423).
+     * Give a curve's mesh the template a slot draws pieces of a curve from: copies of the join template, each vertex
+     * carrying its copy's number. A curve run's batch (`curveRun`) sets it at each upload (`EdgeLineBatch.flush`):
+     * `CURVE_RUN_COPIES` copies while it holds a curve, whose parts take a slot each, and the one-piece template when
+     * it holds none (#10423); a pulled curve batch takes {@link MAX_PIECES}.
      * @param mesh - A mesh from {@link CustomLineRenderer.createJoinedLineMesh} with `curveRun`.
-     * @param copies - How many copies: {@link MAX_PIECES}, or 1 for the one-piece template.
+     * @param copies - How many copies, 1 for the one-piece template.
      */
     static setCurveTemplate(mesh: Mesh, copies = MAX_PIECES): void {
         const positions: number[] = [];

@@ -93,6 +93,26 @@ async function settled(canvasElement: HTMLElement, element: GraphtyElement): Pro
     return dock;
 }
 
+/**
+ * Waits for the layout to come to rest, without waiting for a frame to draw it.
+ * @param session - the element's session.
+ * @returns once `layout.motion` reads `settled`.
+ */
+function layoutAtRest(session: GraphSession): Promise<void> {
+    return new Promise((resolve) => {
+        if (session.layout.motion === "settled") {
+            resolve();
+            return;
+        }
+        const stop = session.on("layout:motion-changed", ({ motion }) => {
+            if (motion === "settled") {
+                stop();
+                resolve();
+            }
+        });
+    });
+}
+
 // No story here for the touch dock at 820px wide, the phone row or the phone sheet open: the visual
 // capture renders every story at one 1200 x 900 viewport with a fine pointer. The phone dock switches
 // on the top window's `matchMedia(PHONE_WIDTH)`, the touch rules on `(pointer: coarse)`, and the
@@ -254,8 +274,11 @@ export const OutsideGhost: Story = {
         // The layout settled before the window is set: a node the window hides may keep the place
         // it has at that moment (a layout over only what is shown leaves it where it is), and a
         // ghost draws it there, so a window set while the layout still moves puts it somewhere
-        // new on every run (#6541).
-        await element.waitForStableFrame();
+        // new on every run (#6541). Only the layout is waited for, not a finished picture of the
+        // whole graph: that picture is never captured, and on a software-rendered runner its
+        // frames (every one of the 2,102 edges) cost seconds each under load (#10768).
+        await element.waitForSettled();
+        await layoutAtRest(session);
         await session.time.window(LAUNCH_WEEK);
         await session.time.setSettings({ outside: "ghost" });
         await timeCardOpen(context);

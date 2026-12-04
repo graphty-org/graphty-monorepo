@@ -3,7 +3,7 @@
  */
 
 import { assert } from "vitest";
-import { userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
 import { waitFor } from "./test-utils";
 
@@ -29,4 +29,17 @@ export async function clickCardBlank(card: HTMLElement): Promise<void> {
     await waitFor(() => {
         assert.strictEqual(document.activeElement, card, "the click focuses the card");
     });
+}
+
+/**
+ * A locator for a card by its id. `page.elementLocator(card)` would find the card again by its
+ * accessible name, which holds its live count ("A, 0 of 77 nodes"), so it stops matching once
+ * the count changes (#10658); the card's id does not change.
+ * @param card - the card.
+ * @returns a locator that finds the same card whatever its count says.
+ */
+export function cardLocator(card: HTMLElement): Locator {
+    const id = card.dataset.cardId;
+    assert.isDefined(id, "the card has an id");
+    return page.getByCss(`[data-card-id="${CSS.escape(id ?? "")}"]`);
 }

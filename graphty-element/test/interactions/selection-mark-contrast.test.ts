@@ -224,6 +224,53 @@ describe("the selection mark", () => {
         });
     }
 
+    // The owner (2026-10-13): "the highlight for the selected node is grey instead of yellow".
+    // Read from the drawn pixels, not the configured color: every pixel the click changed in the
+    // ring around the node must be yellow in hue (between orange and yellow-green).
+    it("rings a clicked node in yellow", async () => {
+        const element = await mounted();
+        const b = at(element, "b");
+        const before = await read(element);
+        await click(element, b);
+        await applied(element);
+        assert.sameMembers([...element.session.selection.nodes], ["b"], "the click selected node b");
+        const after = await read(element);
+
+        const changed: Rgb[] = [];
+        for (let dy = -b.radius * 1.6; dy <= b.radius * 1.6; dy += 0.5) {
+            for (let dx = -b.radius * 1.6; dx <= b.radius * 1.6; dx += 0.5) {
+                const distance = Math.hypot(dx, dy);
+                if (distance < b.radius * 1.1 || distance > b.radius * 1.6) {
+                    continue;
+                }
+                const point = { x: b.x + dx, y: b.y + dy };
+                const [was, now] = [pixel(before, point), pixel(after, point)];
+                if (Math.hypot(now[0] - was[0], now[1] - was[1], now[2] - was[2]) > 60) {
+                    changed.push(now);
+                }
+            }
+        }
+        assert.isAbove(changed.length, 20, "the click drew a ring around the node");
+        // A gray ring has no hue at all; antialiased edge pixels blend toward the canvas and are
+        // too pale to judge, so only clearly colored pixels are read, and there must be plenty.
+        const colored = changed.filter((rgb) => Math.max(...rgb) - Math.min(...rgb) > 60);
+        assert.isAbove(colored.length, 20, "the ring is drawn in a color, not a gray");
+        for (const [r, g, bl] of colored) {
+            const max = Math.max(r, g, bl);
+            const chroma = max - Math.min(r, g, bl);
+            let hue = 60 * ((r - g) / chroma) + 240;
+            if (max === r) {
+                hue = (60 * ((g - bl) / chroma) + 360) % 360;
+            } else if (max === g) {
+                hue = 60 * ((bl - r) / chroma) + 120;
+            }
+            assert.isTrue(
+                hue >= 35 && hue <= 70,
+                `ring pixel ${String([r, g, bl])} has hue ${hue.toFixed(0)}, not yellow`,
+            );
+        }
+    });
+
     it("is gone once the reader deletes the Selected row", async () => {
         const element = await mounted();
         const a = at(element, "a");

@@ -27,7 +27,7 @@ import { type EdgeRow, type LayoutEngine, layoutEngineInternals } from "../layou
 import { NGraphEngine } from "../layout/NGraphLayoutEngine";
 import { isEdgeLineBatchMesh } from "../meshes/EdgeLineBatch";
 import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
-import { disposeSwappedTogether } from "../meshes/handOverTogether";
+import { disposeSwappedTogether, whileListsSetAside } from "../meshes/handOverTogether";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { MeshCache } from "../meshes/MeshCache";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
@@ -75,6 +75,7 @@ import type { Styles } from "../Styles";
 import type { EventManager } from "./EventManager";
 import type { GraphContext } from "./GraphContext";
 import type { Manager } from "./interfaces";
+import { loadSlicer } from "./loadFrames";
 import { RowRenumbering } from "./RowRenumbering";
 import { bootstrapEdgePaint, bootstrapNodePaint, type EdgePaint, type NodePaint } from "./StylePainter";
 
@@ -225,7 +226,7 @@ function setAsideAndDispose<T>(
     const blocked = scene.blockfreeActiveMeshesAndRenderingGroups;
     scene.blockfreeActiveMeshesAndRenderingGroups = true;
     try {
-        return teardown();
+        return whileListsSetAside(teardown);
     } finally {
         scene.blockfreeActiveMeshesAndRenderingGroups = blocked;
         restore(scene.meshes, meshes, (mesh) => !mesh.isDisposed());
@@ -1255,6 +1256,9 @@ export class DataManager implements Manager {
     // GraphContext for creating nodes and edges
     private graphContext: GraphContext | null = null;
 
+    /** The pause a load takes between chunks, so its first nodes are drawn before it ends. */
+    private readonly loadPause = loadSlicer();
+
     // State management flags
     private shouldStartLayout = false;
     private shouldZoomToFit = false;
@@ -1292,6 +1296,8 @@ export class DataManager implements Manager {
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
         /** The most triangles full-detail nodes draw before nodes are drawn at low detail (`limits.fullDetailTriangleBudget`). */
         fullDetailTriangleBudget?(): number;
+        /** A write is about to bring the graph to `total` nodes, before its ceiling is checked: the graph may switch path. */
+        nodesComing?(total: number): void;
     } | null = null;
 
     /**
@@ -2356,6 +2362,9 @@ export class DataManager implements Manager {
             },
             ceilings: () => this.renderLimits?.ceilings(),
             batched: () => this.renderLimits?.batched() ?? false,
+            nodesComing: (total) => {
+                this.renderLimits?.nodesComing?.(total);
+            },
             nodesArrived: (count) => {
                 this.nodesOnceArrived = 0;
                 this.layOutArrivedRows();
@@ -2408,6 +2417,15 @@ export class DataManager implements Manager {
                 }
             },
             progress: (change) => this.dispatcher?.services.progress?.(change),
+            betweenChunks: (chunks) => {
+                const engine = this.graphContext?.getScene().getEngine();
+                const lane = this.dispatcher?.lane;
+                return this.loadPause(chunks, {
+                    rendering: (engine?.activeRenderLoops.length ?? 0) > 0,
+                    ...(lane === undefined ? {} : { painted: () => lane.settled() }),
+                    held: () => this.drawHeld,
+                });
+            },
             loadFailed: (format, error, progress) => {
                 if (this.graphContext) {
                     const { loadId } = this;

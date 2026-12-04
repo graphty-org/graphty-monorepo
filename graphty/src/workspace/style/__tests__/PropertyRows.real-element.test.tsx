@@ -17,7 +17,7 @@ import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withoutFeatures } from "../../../test/features";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { historyTip } from "../../frame/historyWords";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -147,6 +147,14 @@ describe("the Style tab's property rows", () => {
         assert.equal(sizeBox(), rest, "focus does not move the field");
         await userEvent.keyboard("3{Enter}");
         assert.equal(sizeBox(), rest, "typed: the same width");
+        // The line just added reads as set once the panel redraws after the frame that shows the 3
+        // (`afterFrame`): a minus clicked before then takes away a line not written yet.
+        await waitFor(() => {
+            assert.isTrue(
+                session.styles.list().some((layer) => layer.name === "Key people" && layer.set?.["node.size"] === 3),
+            );
+        });
+        await panelsCaughtUp(session);
 
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node size", exact: true }));
         await waitFor(() => {

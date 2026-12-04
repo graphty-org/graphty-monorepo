@@ -123,7 +123,7 @@ describe("the Assistant keeps graphty-element's error codes", () => {
         refuse = (config) => config.reasoningEffort === "high";
 
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-        await userEvent.click(page.getByRole("menu").getByRole("menuitemradio", { name: "High", exact: true }));
+        await userEvent.click(page.getByRole("radiogroup", { name: "Effort" }).getByText("High", { exact: true }));
 
         await within(notice()).findByText(MISSING);
         assert.notInclude(notice().textContent, ENGLISH);
@@ -149,7 +149,9 @@ describe("the Assistant keeps graphty-element's error codes", () => {
         refuse = () => true;
         await openPanel();
         await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: /^Gemini.*\.\.\.$/ }));
+        await userEvent.click(
+            page.getByRole("dialog", { name: "Options" }).getByRole("button", { name: /^Gemini.*\.\.\.$/ }),
+        );
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
 
         await within(dialog).findByText(MISSING);

@@ -9,6 +9,7 @@ import { modelName, useModelPicture } from "../canvas/models";
 import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { ValueListbox } from "./parts/ValueListbox";
+import { useTypedWords } from "./useTypedWords";
 import { channelWord, colorName, enumWords, GLYPH_TABLES, hexOf, isPercent, TWO_WORDS, valueFieldKind } from "./words";
 
 /**
@@ -365,30 +366,31 @@ function ChoiceValueField(props: KindFieldProps): React.JSX.Element {
 }
 
 /**
- * Typed words, written on Enter or blur.
+ * Typed words, written on Enter or blur. The words typed and not yet written are kept in the
+ * workspace store, by property and field name, so a reload puts them back in the field.
  * @param props - ValueField's props
  * @returns The field
  */
 function TextValueField(props: KindFieldProps): React.JSX.Element {
-    const { label, value, shown, mixed, onChange } = props;
+    const { descriptor, label, value, shown, mixed, onChange } = props;
     const words = typeof value === "string" ? value : "";
     let placeholder = typeof shown === "string" ? shown : "";
     if (mixed) {
         placeholder = "Mixed";
     }
+    const typed = useTypedWords(`field:${descriptor.channel}:${label}`, words, onChange);
     return (
         <TextInput
             // Keyed by the value, so Undo or another edit shows the new words.
             key={mixed ? "mixed-field" : words}
             size="xs"
             aria-label={label}
-            defaultValue={mixed ? "" : words}
+            // on reload: fresh: derived: the kept words typed, else the words set
+            defaultValue={typed.kept ?? (mixed ? "" : words)}
             placeholder={placeholder}
+            onChange={typed.onChange}
             onBlur={(event) => {
-                const next = event.currentTarget.value;
-                if (next !== "" && next !== words) {
-                    onChange(next);
-                }
+                typed.commit(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
                 if (event.key === "Enter") {

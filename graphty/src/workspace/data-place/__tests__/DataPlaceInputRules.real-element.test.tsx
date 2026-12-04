@@ -16,7 +16,7 @@ import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withFeatures } from "../../../test/features";
-import { measureSurface, openPopoverDepth } from "../../../test/input-rules";
+import { measureSurface, openPopoverDepth, untippedButtons } from "../../../test/input-rules";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore } from "../../state/store";
@@ -67,7 +67,7 @@ function drop(file: File): void {
  * @param surface - the open surface.
  * @param what - its name, for the messages.
  */
-function assertRules(surface: HTMLElement, what: string): void {
+async function assertRules(surface: HTMLElement, what: string): Promise<void> {
     const measure = measureSurface(surface);
     assert.isAtMost(measure.rows, 6, `${what}: at most six rows`);
     assert.deepEqual(
@@ -86,6 +86,11 @@ function assertRules(surface: HTMLElement, what: string): void {
         `${what}: every input shows a value`,
     );
     assert.deepEqual(measure.rawMantine, [], `${what}: no raw Mantine input`);
+    assert.deepEqual(
+        await untippedButtons(surface),
+        [],
+        `${what}: every icon button and button-group option shows a tooltip`,
+    );
 }
 
 /**
@@ -116,7 +121,7 @@ describe("the Data place's inputs follow the input rules", () => {
             assert.lengthOf(session.data.edges(), 3);
             within(fields()).getByRole("combobox", { name: "Edge weight" });
         });
-        assertRules(fields(), "Fields");
+        await assertRules(fields(), "Fields");
         // The Weight entry's name is its small label above the drop-down.
         const weight = within(fields()).getByRole("combobox", { name: "Edge weight" });
         const caption = [...fields().querySelectorAll<HTMLElement>("[data-testid=field-row-caption]")].find(
@@ -153,8 +158,11 @@ describe("the Data place's inputs follow the input rules", () => {
     it("opens Read as beside the sidebar from the entry's '...', with Source and Target on one line", async () => {
         const session = await openDataPlace();
         drop(new File([EDGES_CSV], "edges.csv"));
+        // The entry's Fields redraw on the element's data events, heard after the frame that draws
+        // the load: wait for the Fields the reader sees.
         await waitFor(() => {
             assert.lengthOf(session.data.edges(), 3);
+            within(fields()).getByRole("combobox", { name: "Edge weight" });
         });
         // How the rows are read is not in the entry itself.
         assert.isNull(within(fields()).queryByRole("combobox", { name: "Source" }));
@@ -165,7 +173,7 @@ describe("the Data place's inputs follow the input rules", () => {
         await userEvent.click(more);
         await userEvent.click(page.getByRole("menuitem", { name: "Read as...", exact: true }));
         const panel = await screen.findByRole("dialog", { name: "Read edges.csv as" });
-        assertRules(panel, "Read as");
+        await assertRules(panel, "Read as");
         assert.isAtMost(openPopoverDepth(), 2, "at most two pop-overs deep");
         // Beside the sidebar, never over it.
         const sidebar = screen.getByRole("region", { name: "Data place" }).getBoundingClientRect();
@@ -214,7 +222,7 @@ describe("the Data place's inputs follow the input rules", () => {
         await userEvent.click(more);
         await userEvent.click(page.getByRole("menuitem", { name: /^Combine into a score/ }));
         const dialog = await screen.findByRole("dialog", { name: "Custom score" });
-        assertRules(dialog.querySelector<HTMLElement>("[data-score-dialog]") ?? dialog, "Custom score");
+        await assertRules(dialog.querySelector<HTMLElement>("[data-score-dialog]") ?? dialog, "Custom score");
         const name = within(dialog).getByRole("textbox", { name: "Name" });
         // The small label FieldRow draws above the field.
         const caption = [...dialog.querySelectorAll<HTMLElement>("[data-testid=field-row-caption]")].find(

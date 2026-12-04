@@ -49,10 +49,17 @@ export function screenFingerprint() {
         }
         return false;
     };
+    // A closed dropdown's list that its library leaves in the page, drawn nowhere, is no list the
+    // reader sees; whether it is left there depends on what was opened before, not on the screen.
+    const closedList = (element) => {
+        const list = element.closest('[role="listbox"]');
+        return list !== null && typeof list.checkVisibility === "function" && !list.checkVisibility();
+    };
     const transient = (element) =>
         element.matches("[aria-haspopup]:not([aria-haspopup=false])") ||
         element.closest('[role="menu"]') !== null ||
-        inPopup(element);
+        inPopup(element) ||
+        closedList(element);
     const unseen = (element) =>
         transient(element) || element.closest('[hidden], [aria-hidden="true"], [role="status"], [role="log"]') !== null;
     const seen = new Set();

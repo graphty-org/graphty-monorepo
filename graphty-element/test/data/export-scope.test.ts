@@ -7,7 +7,7 @@ import { assert, describe, it } from "vitest";
 
 import { SCREENSHOT_PRESET_DESCRIPTORS } from "../../catalog";
 import type { RuleTree } from "../../src/catalog/types";
-import { exportSession } from "../../src/data/export";
+import { exportRevision, exportSession } from "../../src/data/export";
 import { resolvePreset } from "../../src/screenshot/presets";
 import { type Harness, makeSession } from "../session/helpers";
 
@@ -64,6 +64,18 @@ describe("exportGraph scope", () => {
         assert.strictEqual(shown.length, 140, "no scope writes the working graph");
         assert.strictEqual(edges.length, 139);
         assert.strictEqual(all.length, 900, "all writes the whole graph");
+        h.session.dispose();
+    });
+
+    it("moves the export revision when the working graph is turned off, so a kept export is built again", async () => {
+        const h = chain();
+        h.session.workingGraph = true;
+        await h.session.visibility.set(FIRST_140);
+        const before = exportRevision(h.session, 0);
+
+        h.session.workingGraph = false;
+
+        assert.notDeepEqual(exportRevision(h.session, 0), before);
         h.session.dispose();
     });
 

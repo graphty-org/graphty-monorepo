@@ -2915,6 +2915,29 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         this.keepArrangement();
         super.loadArrangement();
         this.#adoptRows();
+        this.holdArray();
+    }
+
+    /**
+     * The array's `changes` when this engine last held every row as the array has it: after it published its whole
+     * answer, or took the array's. A row the array logs no change of since holds what the engine holds, so a write
+     * of a few rows is taken by those rows alone (see `LayoutManager.loadArrangement`). -1 before either.
+     * @returns The count.
+     * @internal
+     */
+    get heldAt(): number {
+        return this.#heldAt;
+    }
+
+    #heldAt = -1;
+
+    /**
+     * Note that this engine now holds every row as the array has it, after the element handed it the rows changed
+     * since {@link StaticLayoutEngine.heldAt}.
+     * @internal
+     */
+    holdArray(): void {
+        this.#heldAt = layoutEngineInternals.positions(this).changes;
     }
 
     /**
@@ -3232,6 +3255,7 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         // One still waiting for an asynchronous answer is published every frame, so it keeps it.
         try {
             this.#publishComputed();
+            this.holdArray();
         } finally {
             if (this.isSettled) {
                 this.releasePublishScratch();

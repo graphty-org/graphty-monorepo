@@ -6126,6 +6126,8 @@ export class LayoutManager implements Manager {
     steppedPublishes: number;
     // @internal
     takeFrameHold(): boolean;
+    // @internal
+    tookRowsOnly(): boolean;
     updatePositions(nodes: Node_2[]): Promise<void>;
     updateStyles(styles: Styles): void;
     // @internal

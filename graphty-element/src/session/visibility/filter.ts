@@ -680,7 +680,7 @@ function assertComponentFilter(filter: Extract<RuleTree, { kind: "component" }>)
 }
 
 /**
- * Check a "neighborhood" filter's seeds and depth.
+ * Check a "neighborhood" filter's seeds, depth and direction.
  * @param filter - The filter.
  * @throws A `GraphtyError` when either is not one.
  */
@@ -692,6 +692,12 @@ function assertNeighborhoodFilter(filter: Extract<RuleTree, { kind: "neighborhoo
     if (!Number.isInteger(filter.depth) || filter.depth < 0) {
         throw outOfRange('A "neighborhood" filter\'s depth is a whole number of hops, from 0.', {
             depth: filter.depth,
+        });
+    }
+
+    if (filter.direction !== undefined && !["in", "out", "all"].includes(filter.direction)) {
+        throw malformed('A "neighborhood" filter\'s direction is "in", "out" or "all".', {
+            direction: filter.direction,
         });
     }
 }
@@ -1799,15 +1805,21 @@ function nextHop(
 /**
  * A test over the nodes within so many hops of a set of seeds.
  *
- * Hops are counted in BOTH directions even on a directed graph: a neighborhood is what surrounds
- * a node, and a predecessor is as much a neighbor as a successor. A caller that wants only one
- * direction wants a traversal, which is an algorithm and not a filter.
+ * By default hops are counted in BOTH directions even on a directed graph: a neighborhood is what
+ * surrounds a node, and a predecessor is as much a neighbor as a successor. `out` follows edges
+ * from source to target only, `in` from target to source only; an undirected graph ignores it.
  * @param context - The compile context.
  * @param seeds - The nodes to start from; ones the graph does not hold are skipped.
  * @param depth - How many hops to take. Zero keeps the seeds alone.
+ * @param direction - Which edges a hop follows; both when absent.
  * @returns The test.
  */
-function neighborhoodTest(context: CompileContext, seeds: readonly NodeId[], depth: number): ElementTest {
+function neighborhoodTest(
+    context: CompileContext,
+    seeds: readonly NodeId[],
+    depth: number,
+    direction: SelectionDirection | undefined,
+): ElementTest {
     const { graph } = context;
     const reached = new Uint8Array(graph.nodeCount);
     let frontier: number[] = [];
@@ -1821,10 +1833,17 @@ function neighborhoodTest(context: CompileContext, seeds: readonly NodeId[], dep
         }
     }
 
-    const reverse = graph.reverse();
+    const way = graph.directed ? direction : undefined;
+    const views = [];
+    if (way !== "in") {
+        views.push(graph);
+    }
+    if (way !== "out") {
+        views.push(graph.reverse());
+    }
 
     for (let hop = 0; hop < depth && frontier.length > 0; hop++) {
-        frontier = nextHop(frontier, [graph, reverse], reached);
+        frontier = nextHop(frontier, views, reached);
     }
 
     return (index) => reached[index] === 1;
@@ -2111,7 +2130,7 @@ function compileOne(filter: RuleTree, context: CompileContext): CompiledHalves {
         case "component":
             return { node: componentTest(context, filter.id), edge: null };
         case "neighborhood":
-            return { node: neighborhoodTest(context, filter.seeds, filter.depth), edge: null };
+            return { node: neighborhoodTest(context, filter.seeds, filter.depth, filter.direction), edge: null };
         case "isolated":
             return { node: isolatedTest(context), edge: null };
         case "self-loop":

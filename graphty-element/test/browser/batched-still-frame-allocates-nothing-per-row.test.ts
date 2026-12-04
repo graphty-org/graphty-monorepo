@@ -14,6 +14,9 @@ import { cdp } from "vitest/browser";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
+import { dispatcherOf } from "../../src/session/GraphSession";
+import { whenIdle } from "../../src/session/nextTask";
+import { hasDataDigest } from "../../src/session/project/digest";
 
 /** One node of the sampling heap profile. */
 interface ProfileNode {
@@ -75,6 +78,14 @@ async function mounted(count: number): Promise<Graphty> {
     await element.graph.setLayout("fixed", { dim: 2 });
     await operationQueueOf(element.graph).waitForCompletion();
     await element.waitForStableFrame();
+    // The session makes the data's digest while idle after the data moves, a slice at a time: a
+    // pass over every row, once per data change, not per frame. Wait it out so the frames counted
+    // are still ones.
+    while (!hasDataDigest(dispatcherOf(element.session).state.graph)) {
+        await new Promise<void>((done) => {
+            whenIdle(done);
+        });
+    }
     return element;
 }
 

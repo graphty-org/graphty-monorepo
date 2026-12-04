@@ -24,7 +24,7 @@ import type { Node } from "../Node";
 import type { RowMeasure } from "../render/RowTable";
 import { batchUploadFrames } from "./FrameRoster";
 import { handOverTogether } from "./handOverTogether";
-import { blendsRows, viewDepth } from "./instanceRowOrder";
+import { blendsRows, sourceDrawOrder, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
 import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
 import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
@@ -705,24 +705,13 @@ interface RowFamily {
 }
 
 /**
- * The order the objects path draws two sources in: Babylon sorts opaque meshes by material, then
- * keeps the order it met them in, which is the order they were made.
- * @param a - One source.
- * @param b - The other.
- * @returns Negative when `a` draws first.
- */
-function drawOrder(a: Mesh, b: Mesh): number {
-    return (a.material?.uniqueId ?? 0) - (b.material?.uniqueId ?? 0) || a.uniqueId - b.uniqueId;
-}
-
-/**
- * {@link drawOrder} for two groups.
+ * {@link sourceDrawOrder} for two groups.
  * @param a - One group.
  * @param b - The other.
  * @returns Negative when `a` draws first.
  */
 function drawsBefore(a: RowGroup, b: RowGroup): number {
-    return drawOrder(a.source, b.source);
+    return sourceDrawOrder(a.source, b.source);
 }
 
 /**
@@ -733,7 +722,7 @@ function drawsBefore(a: RowGroup, b: RowGroup): number {
  * @returns Whether it does.
  */
 function drawsBetween(low: Mesh, source: Mesh, high: Mesh): boolean {
-    return drawOrder(low, source) < 0 && drawOrder(source, high) < 0;
+    return sourceDrawOrder(low, source) < 0 && sourceDrawOrder(source, high) < 0;
 }
 
 /**
@@ -746,8 +735,8 @@ function drawSpan(first: Mesh, sources: Mesh[]): [Mesh, Mesh] {
     let low = first;
     let high = first;
     for (const source of sources) {
-        low = drawOrder(source, low) < 0 ? source : low;
-        high = drawOrder(source, high) > 0 ? source : high;
+        low = sourceDrawOrder(source, low) < 0 ? source : low;
+        high = sourceDrawOrder(source, high) > 0 ? source : high;
     }
 
     return [low, high];
@@ -831,7 +820,7 @@ export class ColumnRow implements RowMeasure {
      */
     constructor(
         public index: number,
-        readonly paint: NodePaint,
+        public paint: NodePaint,
         readonly paintedSourceMesh: Mesh,
         readonly sourcePaint: NodePaint = paint,
     ) {}
@@ -1673,6 +1662,10 @@ export class NodeBatches {
      */
     paintRow(index: number, paint: NodePaint): boolean {
         const had = this.columnRows.get(index);
+        if (had !== undefined && this.recolor(had, paint)) {
+            return true;
+        }
+
         const measured = had ?? this.hiddenLooks.get(index);
         this.unpaintRow(index);
         if (!ColumnRow.drawable(paint, this.view)) {
@@ -1715,6 +1708,49 @@ export class NodeBatches {
         }
 
         this.sync(row);
+        return true;
+    }
+
+    /**
+     * How many paints {@link NodeBatches.paintRow} took as a new color alone. A caller painting many rows reads it
+     * to tell a recolor, which is one write a row, from a repaint that rebuilds looks.
+     * @internal
+     */
+    recolored = 0;
+
+    /**
+     * Paint a row whose new paint keeps its style object and mesh key, so only its color can differ: one write into
+     * its batch's color column, uploaded once at the flush. Repainted the long way (left, rejoined, measured, synced),
+     * every row of a 50,000-row recolor freed and took back its slot, and the repaint spread over a second of frames
+     * (issue #11236).
+     * @param had - The row as drawn now.
+     * @param paint - Its new paint.
+     * @returns False when the paint changes more than the color, or the row is not drawn by a batch alone.
+     */
+    private recolor(had: ColumnRow, paint: NodePaint): boolean {
+        if (
+            had.paint.style !== paint.style ||
+            had.paint.meshKey !== paint.meshKey ||
+            had.paintedSourceMesh.isDisposed() ||
+            this.objectRows.has(had)
+        ) {
+            return false;
+        }
+
+        const group = this.groupOf(had);
+        if (group === undefined || group.objects > 0) {
+            return false;
+        }
+
+        had.paint = paint;
+        this.recolored++;
+        if (group.batched) {
+            group.family?.batch?.put(had.index, paint.color, group.scale, group.rank);
+            this.dirty.add(group);
+        } else {
+            this.sync(had);
+        }
+
         return true;
     }
 

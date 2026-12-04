@@ -507,19 +507,21 @@ describe("StylePainter shared edge paints", () => {
         assert.isTrue(held.painter.edgePaint(1) === after);
     });
 
-    it("never shares the paint of an edge that carries content of its own", async () => {
+    it("shares the paint of edges whose words are the same (#10323)", async () => {
+        // A tooltip layer over every edge made each edge build, and each built Edge deep-compare, a style of its own.
         const held = harness();
         await held.styles.add({
             name: "labels",
             target: "edge",
             selector: { match: "everything" },
-            set: { "edge.label": "wire" },
+            set: { "edge.label": "wire", "edge.tooltip": "a wire" },
         });
         await held.paintAll();
 
         const first = held.painter.edgePaint(0);
         assert.strictEqual(first?.style.label?.text, "wire");
-        assert.isFalse(held.painter.edgePaint(1) === first, "a label is per edge, so its paint is too");
+        assert.strictEqual(first?.style.tooltip?.text, "a wire");
+        assert.isTrue(held.painter.edgePaint(1) === first, "the same words paint the same");
     });
 });
 
@@ -575,19 +577,22 @@ describe("StylePainter row paints, one look per mesh key", () => {
         assert.strictEqual(styles.size, NODES.length);
     });
 
-    it("never shares the style of a row that carries content of its own", async () => {
+    it("shares the style of rows whose words are the same, and never of rows with words of their own", async () => {
         const held = harness();
         await held.styles.add({
             name: "labels",
             target: "node",
             selector: { match: "everything" },
-            set: { "node.label": "host" },
+            encode: { "node.label": { by: "data.kind" } },
         });
         await held.paintAll();
 
         const first = held.painter.rowPaint(0);
         assert.strictEqual(first?.style.label?.text, "host");
-        assert.isFalse(held.painter.rowPaint(1)?.style === first?.style, "a label is per row, so its style is too");
+        assert.isTrue(held.painter.rowPaint(1)?.style === first?.style, "another host row shares it (#10323)");
+        const other = held.painter.rowPaint(2);
+        assert.strictEqual(other?.style.label?.text, "switch");
+        assert.isFalse(other?.style === first?.style, "a row with other words has a style of its own");
     });
 
     it("hands rows of one halo one style, and rows of two halos two (#10048)", async () => {

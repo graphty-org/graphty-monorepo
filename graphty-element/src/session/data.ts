@@ -4089,6 +4089,7 @@ export class SessionData implements SessionDataApi {
 
         const records = new Map(this.ledger.loads().map((record) => [record.key, record]));
         const catalog = new Map(sourceDescriptors().map((entry) => [entry.id, entry.features]));
+        const capped = records.size === 0 ? new Map<string, number>() : this.cappedByLoad(snapshot);
 
         // Each load belongs to one entry: a node two loads share names both, or only the first.
         const taken = new Set<string>();
@@ -4131,6 +4132,7 @@ export class SessionData implements SessionDataApi {
                     ...(this.referenced(key) ? { copy: "reference" as const } : {}),
                     ...(loadKey === undefined ? {} : { loadKey }),
                     ...loadFacts(records.get(loadKey ?? ""), catalog),
+                    ...(loadKey !== undefined && capped.has(loadKey) ? { capped: capped.get(loadKey) } : {}),
                     ...addressOf(kind, each.config, records.get(loadKey ?? "")),
                     counts: Object.freeze(supplied === undefined ? { ...each.added } : heldCounts(supplied, snapshot)),
                 });
@@ -4138,6 +4140,27 @@ export class SessionData implements SessionDataApi {
         );
         this.sourcesMemo = { stored, provenance, snapshot, ledger, copyTick: this.copyTick, result };
         return result;
+    }
+
+    /**
+     * How many nodes of each network load were last expanded with a limit that left neighbors
+     * unfetched (`_source.expansion` is `"partial"`), by load key.
+     * @param snapshot - the graph now
+     * @returns the counts, only for loads that have one
+     */
+    private cappedByLoad(snapshot: GraphSnapshot): Map<string, number> {
+        const counts = new Map<string, number>();
+        for (let index = 0; index < snapshot.nodeCount; index++) {
+            const record = this.records?.nodeAttributes(index, snapshot.ids.idOf(index));
+            if (sourceFactsOf(record).expansion === "partial") {
+                const load = this.ledger.loadOf(sourceLoadsOf(record));
+                if (load !== undefined) {
+                    counts.set(load.key, (counts.get(load.key) ?? 0) + 1);
+                }
+            }
+        }
+
+        return counts;
     }
 
     /**

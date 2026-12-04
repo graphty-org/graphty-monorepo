@@ -52,6 +52,7 @@ import {
     niceAtLeast,
     niceNear,
     numericBound,
+    readTimeSpan,
     readTimeValue,
     stepLength,
     tallyCandidate,
@@ -478,6 +479,29 @@ export interface TimeApi {
      * @throws `E_BAD_COMMAND` with `reason: "time-zone"` for a bad zone name.
      */
     parse(text: string, options?: { readonly timeZone?: string }): number | null;
+    /**
+     * Read text as the span it names, to the finest field it writes: `"2026"` is that year,
+     * `"Jan 2026"` that month, `"2026-01-05"` that day, `"2026-01-05 08:59"` that minute and
+     * `"08:59:30"` that second; a number is one of its unit (one year under `"year"`, one under
+     * `"ordinal"`). It reads the start as {@link TimeApi.parse} does, so a form taking a first and a
+     * last value sends `{ from: parseSpan(first).from, to: parseSpan(last).to }` to
+     * {@link TimeApi.window}.
+     * @param text - Such as `"2025-03-09"`, `"Mar 2025"` or `"2025-03-09T08:59"`.
+     * @param options - The zone to read in instead of `parseZone`; a day, a month or a year ends at
+     *     midnight there.
+     * @param options.timeZone - An IANA zone name.
+     * @returns The span, or null when the text names no instant.
+     * @throws `E_BAD_COMMAND` with `reason: "time-zone"` for a bad zone name.
+     */
+    parseSpan(
+        text: string,
+        options?: { readonly timeZone?: string },
+    ): {
+        /** Where the span starts, inclusive: what {@link TimeApi.parse} reads. */
+        readonly from: number;
+        /** Just past the span's last instant. */
+        readonly to: number;
+    } | null;
     /**
      * Resolves once the designated field is indexed, so the facts below answer synchronously. It
      * waits for a load running, for a {@link TimeApi.setField} running, and for the last build when
@@ -2835,6 +2859,18 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
             }
 
             return readTimeValue(trimmed, unitNow() ?? "ms", zone);
+        },
+
+        parseSpan(
+            text: string,
+            options: { readonly timeZone?: string } = {},
+        ): { readonly from: number; readonly to: number } | null {
+            const zone = options.timeZone ?? parseZoneNow();
+            if (zone !== undefined && !isTimeZone(zone)) {
+                throw badZone("timeZone", zone);
+            }
+
+            return text.trim() === "" ? null : readTimeSpan(text, unitNow() ?? "ms", zone);
         },
 
         get ready() {

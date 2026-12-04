@@ -3824,6 +3824,14 @@ export interface LoadedSource extends DataSourceDescriptor {
      */
     readonly totalEdges?: number;
     /**
+     * For a network source's load: how many of its nodes were last expanded with a `limit` that
+     * stopped before every neighbor was fetched (the expansion's `partial: true`), so a consumer
+     * can mark the load as capped. Absent when none is; a collapse or an expansion that fetches
+     * the rest clears a node.
+     * @since 3.63.0
+     */
+    readonly capped?: number;
+    /**
      * Where the load stands in the build. Present only under the source-steps experiment.
      * @experimental source-steps
      */

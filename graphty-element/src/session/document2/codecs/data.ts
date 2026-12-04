@@ -238,7 +238,7 @@ const EDGE_MAPPING = new Set([
     "timeParseZone",
     "renamed",
 ]);
-const SETTINGS = new Set(["duplicateIds", "unmatched"]);
+const SETTINGS = new Set(["duplicateIds", "unmatched", "existing"]);
 const TYPE_MEMBERS = new Set(["name", "kind", "plainName", "rules", "schema"]);
 const RULE_MEMBERS = new Set(["source", "part", "end", "column", "values"]);
 const READER_MEMBERS = new Set(["id", "label", "kind", "origin", "copy", "loaded"]);

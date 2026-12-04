@@ -207,6 +207,7 @@ function sourceFacts(
     const settings = defined({
         duplicateIds: command.duplicateIds === "first" ? undefined : command.duplicateIds,
         unmatched: command.unmatched === "leave-out" ? ("leave-out" as const) : undefined,
+        existing: command.mode === "merge" && command.existing === "update" ? ("update" as const) : undefined,
     });
     const { name, type } = importFact(command).params;
     const { url } = command.source.config ?? {};

@@ -2544,6 +2544,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             building: READ,
             preStepsInFlight: READ,
             loadArrangement: DERIVED,
+            // Asked by the redraw after a load: whether the engine took only the rows a forward write changed.
+            tookRowsOnly: TRANSPORT,
             dimension: READ,
             step: TRANSPORT,
             stepBatch: TRANSPORT,

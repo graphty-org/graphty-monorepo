@@ -460,7 +460,11 @@ export function addSource(
         ...base,
         sources: { ...base.sources, [src.id]: added },
         types: withSourceRules(base.types, added),
-        steps: [...base.steps, { op: "join.add", source: src.id }],
+        // One rule with the ingest's merge (#10898): `existing: "update"` makes this source's values win.
+        steps: [
+            ...base.steps,
+            { op: "join.add", source: src.id, ...(src.settings?.existing === "update" ? { clash: "overwrite" } : {}) },
+        ],
     });
     const issues = [met, ownSpaceOverlap(next, src.id, copies)].filter((each) => each !== null);
     if (issues.length === 0) {

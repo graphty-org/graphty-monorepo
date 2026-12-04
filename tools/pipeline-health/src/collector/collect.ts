@@ -813,7 +813,7 @@ async function runners(c: Cycle, xs: Collected[], elapsed: number): Promise<void
     const since = Number((await c.cursor("unassigned-since")) ?? 0);
     const start = unassigned ? since || c.now : 0;
     await setCursor(c.d.store, "unassigned-since", String(start), c.now);
-    // The Runners page's jobs chart (views/sections.ts `jobs`): jobs against the 60-job limit, and jobs waiting.
+    // The Runners page's jobs chart (views/sections.ts `jobs`): jobs against the runner limit (config/slas.json runnerLimits), and jobs waiting.
     c.o("ci.jobs_running", use.running.linux_windows);
     c.o("ci.running_macos", use.running.macos);
     c.o("ci.jobs_queued", use.queued);

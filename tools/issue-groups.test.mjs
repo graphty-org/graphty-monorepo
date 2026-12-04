@@ -32,6 +32,7 @@ import {
     freeze,
     groupClass,
     idleVerdict,
+    fetchMasterBuild,
     fetchRedLane,
     importScan,
     jobLines,
@@ -50,6 +51,7 @@ import {
     ready,
     release,
     route,
+    runnersHold,
     runningJobs,
     setupNetworkRed,
     size,
@@ -1130,7 +1132,15 @@ describe("jobs", () => {
         assert.deepEqual(result.rescan, [10]);
         assert.equal(result.stale, null);
         const lines = jobLines(result);
-        assert.match(lines[1], /^job #6 #5 high g5 tests 6:T3 5:lead -- T3 same block; files a\.ts$/);
+        // g5 and g8 share a.ts with g1: separate jobs, each waiting on the first (#11475)
+        assert.match(
+            lines[1],
+            /^job #6 #5 high g5 tests 6:T3 5:lead -- T3 same block; files a\.ts; waits on #1 \(shares a\.ts\)$/,
+        );
+        assert.deepEqual(
+            result.jobs.map((j) => j.after ?? null),
+            [null, 1, 1, null],
+        );
         assert.match(lines.at(-1), /^rescan: #10/);
     });
 
@@ -1832,6 +1842,56 @@ describe("idle", () => {
         );
     });
 
+    it("is not idle while CI's runners are backed up, read from a fresh runners page (#11457)", () => {
+        // 2026-12-04 06:40 UTC: runner wait 89.5 min, about 1,200 jobs queued, 3 slots free: idle said "start jobs"
+        const page = (wait, sat, at = NOW) => ({
+            generated: new Date(at).toISOString(),
+            members: [
+                { id: "ci.runner_wait", state: wait, value: { n: 89.51, unit: "min" } },
+                { id: "ci.saturated", state: sat, value: { n: 0, unit: "min" } },
+            ],
+        });
+        assert.deepEqual(runnersHold(page("bad", "ok"), NOW), {
+            hold: "CI runners backed up (runner wait 90 min)",
+            info: null,
+        });
+        assert.equal(runnersHold(page("warn", "bad"), NOW).hold, "CI runners backed up (saturated bad)");
+        assert.deepEqual(runnersHold(page("ok", "ok"), NOW), { hold: null, info: null });
+        assert.deepEqual(runnersHold(page("bad", "bad", NOW - HOUR), NOW), {
+            hold: null,
+            info: "CI runners page 60 min old",
+        });
+        assert.deepEqual(runnersHold(null, NOW), { hold: null, info: "CI runners unknown" });
+        const v = idleVerdict({ ...base, runners: "CI runners backed up (runner wait 90 min)" });
+        assert.equal(v.idle, false);
+        assert.match(v.line, / -- CI runners backed up \(runner wait 90 min\)$/);
+
+        const deps = {
+            ledgerPath: join(tempDir(), "groups.json"),
+            now: NOW,
+            fetchOpen: () => [
+                {
+                    ...q([1, "high"])[0],
+                    labels: { nodes: [{ name: "priority:high" }] },
+                    author: { __typename: "User", login: "graphty-agent" },
+                    body: "",
+                },
+            ],
+            session: () => null,
+            sweep: () => ({ line: "claims: x", claims: [] }),
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 1, waitedMs: 0 }, load: 1, cores: 32 }),
+            fetchRunners: () => page("bad", "ok"),
+        };
+        const r = main(["idle"], deps);
+        assert.equal(r.code, 0);
+        assert.match(r.out, /startable 1 .* -- CI runners backed up \(runner wait 90 min\)$/);
+        assert.equal(main(["idle"], { ...deps, fetchRunners: () => page("ok", "ok") }).code, 1);
+        const unread = main(["idle"], { ...deps, fetchRunners: () => null });
+        assert.equal(unread.code, 1, "an unread page holds nothing back");
+        assert.match(unread.out, /-- start jobs; CI runners unknown$/);
+    });
+
     it("counts only the session's live claims, one job per branch, and its dead ones with commits as stuck", () => {
         const claims = [
             { n: 1, kind: "taken", session: "s1", branch: "fix/1-a", live: true, action: null },
@@ -2187,6 +2247,48 @@ describe("pipeline jobs", () => {
         assert.equal(JSON.parse(v.out).startable, 3);
     });
 
+    it("holds a fix-red released to the owner's review or waiting on the app dry run, and idle names them (#11457)", () => {
+        // 2026-12-04: #9676 (an owner-guarded file, released "waits on the owner's review and merge") and #11284
+        // (auto-merge off until the app dry run) were offered every round, so the Stop hook asked for jobs that could
+        // only wait
+        const m = (kind, text, h) => ({ kind, text: `pipeline-round: ${kind} -- ${text}`, at: NOW - h * HOUR });
+        const ownerText =
+            "job ended; its pull request #9401 changes an owner-guarded file and waits on the owner's review";
+        const l = withPrs([
+            pr(9401, { markers: [m("fix attempt", "x", 9), m("released", ownerText, 8)] }),
+            pr(9402, { markers: [m("auto-merge off", "still needs the graphty app dry run", 8)] }),
+            pr(9403, { mergeable: "CONFLICTING", markers: [m("released", ownerText, 8)] }),
+            pr(9404, {
+                markers: [m("auto-merge off", "needs the app dry run", 9), m("auto-merge on", "dry run passed", 8)],
+            }),
+            pr(9405, { markers: [m("released", ownerText, 9), m("released", "job ended; branch kept", 8)] }),
+        ]);
+        const r = ledgerJobs(l, [], NOW, { claims: [] });
+        assert.deepEqual(r.jobs.map((j) => j.pr).sort(), [9403, 9404, 9405], "a conflict or a re-arm is agent work");
+        assert.deepEqual(
+            r.held.map((j) => [j.pr, j.held]),
+            [
+                [9401, "owner review"],
+                [9402, "app dry run"],
+            ],
+        );
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const v = JSON.parse(
+            main(["idle", "--json"], {
+                ledgerPath,
+                now: NOW,
+                sweep: () => ({ claims: [], line: "claims: swept" }),
+                fetchOpen: () => [],
+                session: () => null,
+                sinks: () => ({}),
+                machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+            }).out,
+        );
+        assert.equal(v.startable, 3);
+        assert.match(v.info, /pull requests held: owner review #9401; app dry run #9402/);
+    });
+
     it("holds an open job whose branch touches a red full run's lane, never one outside it (#10758)", () => {
         // 2026-11-29: full run #10645 red on graphty-element/src; 10 to 15 finished branches in that lane read as
         // startable for hours, so idle said "start jobs" while the subagent rules held every one of them
@@ -2268,6 +2370,64 @@ describe("pipeline jobs", () => {
         const mixed = JSON.parse(main(["idle", "--json"], deps([strand(1), strand(3)])).out);
         assert.match(mixed.reason, /^starved: unopened 1 ready branches over 2 h$/);
         assert.match(mixed.line, /1 ready branches held by the red full run lane/);
+    });
+
+    it("holds every finished branch while master's newest build is red, never as an unopened sink (#11376)", () => {
+        // 2026-12-04: idle read "starved: unopened 6 ready branches over 2 h" for hours while the subagent rules held
+        // every one of them, and the Stop hook blocked every turn on a sink no round could clear
+        const l = withPrs([]);
+        make(l, 1);
+        start(l, "g1", "fix/1-x", NOW - 4 * HOUR);
+        ready(l, "g1", "sha1", NOW - 3 * HOUR);
+        l.masterBuild = { at: new Date(NOW).toISOString(), conclusion: "failure", sha: "abc123def" };
+        const diff = () => ["tools/x.mjs"];
+        const r = ledgerJobs(l, [], NOW, { claims: [], diff });
+        assert.deepEqual(r.jobs, []);
+        assert.deepEqual(
+            r.held.map((j) => [j.branch, j.held]),
+            [["fix/1-x", "red master build abc123def"]],
+        );
+        const ledgerPath = join(tempDir(), "groups.json");
+        const strand = (n) => ({ n, kind: "ready", branch: `fix/${n}-y`, action: "stranded", at: NOW - 3 * HOUR });
+        const deps = {
+            ledgerPath,
+            now: NOW,
+            git: { diff },
+            sweep: () => ({ claims: [strand(2), strand(3)], line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        };
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const red = JSON.parse(main(["idle", "--json"], deps).out);
+        assert.equal(red.reason, "nothing startable");
+        assert.equal(red.sinks.unopened, 0);
+        assert.match(red.line, /2 ready branches held by the red master build/);
+        // green or unknown: the open job is startable and the stranded branches are a sink again
+        for (const masterBuild of [{ conclusion: "success" }, undefined, { conclusion: null, error: "HTTP 502" }]) {
+            const u = { ...l, masterBuild };
+            assert.equal(ledgerJobs(u, [], NOW, { claims: [], diff }).jobs.length, 1);
+            writeFileSync(ledgerPath, JSON.stringify({ ...u, groups: [] }));
+            assert.equal(JSON.parse(main(["idle", "--json"], deps).out).sinks.unopened, 2);
+        }
+    });
+
+    it("takes master's newest success or failure as its verdict, skipping canceled builds", () => {
+        const calls = [];
+        const list = (rows) => (args) => {
+            calls.push(args);
+            return rows;
+        };
+        const rows = [
+            { conclusion: "cancelled", headSha: "c".repeat(40) },
+            { conclusion: "failure", headSha: "f".repeat(40) },
+            { conclusion: "success", headSha: "s".repeat(40) },
+        ];
+        assert.deepEqual(fetchMasterBuild(list(rows)), { conclusion: "failure", sha: "fffffffff" });
+        assert.deepEqual(fetchMasterBuild(list(rows.slice(2))), { conclusion: "success", sha: "sssssssss" });
+        assert.deepEqual(fetchMasterBuild(list(rows.slice(0, 1))), { conclusion: null, sha: null });
+        assert.ok(calls.every((a) => a.join(" ").includes("--branch master --event push --status completed")));
     });
 
     it("reads the lane from each open red issue's newest trusted lane comment, in one call", () => {
@@ -2595,6 +2755,7 @@ describe("pipeline jobs", () => {
             p.markers.map((m) => m.kind),
             ["inherited", "fix attempt", "owner-review"],
         );
+        assert.equal(p.markers.at(-1).text, "pipeline-round: owner-review -- code-owner review", "its first line");
         assert.deepEqual(p.failing, ["PR Integrity", "legacy"], "a check's newest result counts");
         assert.doesNotMatch(pages[0], /contexts|comments/, "the page is light (#11223)");
         assert.equal(details.length, 1);

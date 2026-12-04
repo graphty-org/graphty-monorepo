@@ -19,6 +19,7 @@
  * it ({@link viaShare}). Nothing here reads Babylon.js, so it runs in Node.
  */
 
+import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import {
     bendPoints,
     BEZIER_STEPS,
@@ -31,14 +32,14 @@ import {
     type Xyz,
 } from "./edgeRoute";
 
-/** How far the two control points stand off the chord, a share of its length (`EDGE_CONSTANTS.BEZIER_CONTROL_POINT_OFFSET`). */
-const CONTROL_OFFSET = 0.3;
+/** How far the two control points stand off the chord, a share of its length. */
+const CONTROL_OFFSET = EDGE_CONSTANTS.BEZIER_CONTROL_POINT_OFFSET;
 
-/** Samples per unit of the curve's estimated length (`EDGE_CONSTANTS.BEZIER_POINT_DENSITY`). */
-const DENSITY = 8;
+/** Samples per unit of the curve's estimated length. */
+const DENSITY = EDGE_CONSTANTS.BEZIER_POINT_DENSITY;
 
 /** The most and fewest pieces a curve is sampled with (`EDGE_CONSTANTS.BEZIER_MAX_SEGMENTS`, and `createBezierLine`'s 10). */
-export const MAX_PIECES = 64;
+export const MAX_PIECES: number = EDGE_CONSTANTS.BEZIER_MAX_SEGMENTS;
 
 /**
  * Pieces one entry of a curve batch draws (`PulledLineBatch`): every piece of a curve of up to {@link MAX_PIECES}, from

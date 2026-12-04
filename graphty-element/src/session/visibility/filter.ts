@@ -78,7 +78,7 @@ import {
 import { normalizeText, textMatcher } from "../text";
 import { numericBound, readTimeValue, spanEnd, spellPairs } from "../time/parse";
 import { isTimeZone } from "../time/zone";
-import { isConditionList, isSourceScoped, type SourceScopedRule } from "./conditions";
+import { isConditionList, isDefaultEnds, isSourceScoped, type SourceScopedRule } from "./conditions";
 import { slideCounters } from "./slide";
 import {
     type Bytes,
@@ -1424,7 +1424,7 @@ function compileAttribute(
         context,
         filter.kind,
         filter.attribute,
-        filter.nodes,
+        readingOf(filter),
         accept,
         structureReaders(context, filter.attribute),
     );
@@ -1597,7 +1597,7 @@ function compileTimeRange(context: CompileContext, filter: Extract<RuleTree, { k
             : (index) => (Number.isNaN(parsed.rows[index]) ? undefined : parsed.rows[index]);
     const accept = (value: unknown): boolean => within(typeof value === "number" ? value : readTimeValue(value, "ms"));
 
-    return compileValueLeaf(context, filter.kind, filter.attribute, filter.nodes, accept, {
+    return compileValueLeaf(context, filter.kind, filter.attribute, readingOf(filter), accept, {
         node: rowsOf(indexed?.node),
         edge: rowsOf(indexed?.edge),
     });
@@ -1622,7 +1622,22 @@ function compileText(context: CompileContext, filter: Extract<RuleTree, { kind: 
         return { node: (index) => accept(ids.idOf(index)), edge: null };
     }
 
-    return compileValueLeaf(context, "text", filter.reads, filter.nodes, accept);
+    return compileValueLeaf(context, "text", filter.reads, readingOf(filter), accept);
+}
+
+/** A leaf's `"ends"` reading that a keep condition gave it ({@link isDefaultEnds}). */
+const DEFAULT_ENDS = "default-ends";
+
+/** A value leaf's node reading, or {@link DEFAULT_ENDS}. */
+type LeafReading = AttributeLeafNodes | typeof DEFAULT_ENDS | undefined;
+
+/**
+ * A value leaf's node reading, telling a keep condition's default `"ends"` from one the rule wrote.
+ * @param filter - The leaf.
+ * @returns The reading.
+ */
+function readingOf(filter: Extract<RuleTree, { kind: "range" | "categories" | "text" }>): LeafReading {
+    return filter.nodes === "ends" && isDefaultEnds(filter) ? DEFAULT_ENDS : filter.nodes;
 }
 
 /**
@@ -1630,7 +1645,8 @@ function compileText(context: CompileContext, filter: Extract<RuleTree, { kind: 
  * @param context - The compile context.
  * @param kind - The leaf kind, for a refusal.
  * @param attribute - The value path.
- * @param nodes - Which nodes the leaf keeps when the value lives on edges.
+ * @param reading - Which nodes the leaf keeps when the value lives on edges, as {@link readingOf}
+ *     reads it.
  * @param accept - The test of one value.
  * @param readers - Reads one element's value instead of the value source, per half.
  * @param readers.node - Reads one node's value.
@@ -1641,7 +1657,7 @@ function compileValueLeaf(
     context: CompileContext,
     kind: string,
     attribute: Path,
-    nodes: AttributeLeafNodes | undefined,
+    reading: LeafReading,
     accept: (value: unknown) => boolean,
     readers: { readonly node?: (index: number) => unknown; readonly edge?: (index: number) => unknown } = {},
 ): CompiledHalves {
@@ -1653,6 +1669,12 @@ function compileValueLeaf(
     const known = values.halvesOf?.(attribute);
     const onNodes = known?.node ?? carries(graph.nodeCount, readNode);
     const onEdges = known?.edge ?? carries(graph.edgeCount, readEdge);
+    // A keep condition's default "ends" is about a value only the edges carry: nodes that carry
+    // the value are judged by their own.
+    let nodes = reading;
+    if (reading === DEFAULT_ENDS) {
+        nodes = onNodes ? undefined : "ends";
+    }
     const test =
         (read: (index: number) => unknown): ElementTest =>
         (index) =>

@@ -58,13 +58,15 @@ export async function refold(store: Store, now: number): Promise<number> {
 export interface RecomputeDeps {
     getSecret?: (name: string) => Promise<string | undefined>;
     fetch?: typeof globalThis.fetch;
+    /** Epoch ms (Date.now) after which recompute starts no new day of dirty marks, so the cycle still writes its views. */
+    deadline?: number;
 }
 
 /**
  * Recomputes the rollups, judges every member, rewrites every view and sends the alerts due.
  * @param store - the table
  * @param now - the cycle's time, epoch ms
- * @param deps - the SSM getter and fetch the alerts use (SSM and global fetch by default)
+ * @param deps - the SSM getter and fetch the alerts use (SSM and global fetch by default), and the recompute deadline
  * @returns what it did, for the log
  */
 export async function recomputeAll(
@@ -76,7 +78,7 @@ export async function recomputeAll(
     await refold(store, now).catch((err: unknown) => {
         console.error(JSON.stringify({ refold: String(err) }));
     });
-    const rolled = await recompute(store, now);
+    const rolled = await recompute(store, now, undefined, deps.deadline);
     const evaluation = await evaluate(store, now);
     // Alerts before the pages: a cycle whose pages fail still pages the owner, and the "views" write time ages
     // data.collector, so pages that keep failing page too.

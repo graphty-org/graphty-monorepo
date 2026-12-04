@@ -2154,6 +2154,9 @@ const fillOf = (b: PBox, width: number, height: number): number =>
  *     side laid the file out itself (`ownLayouts`, unrelated layouts) a label the oracle does not show and graphty
  *     does is not counted missing (gexf-hsk-chars, #8013: Gephi hides 38 to 50 of 868 labels on its own random
  *     placement, different ones each run). A label the oracle shows and graphty does not still fails.
+ * @param options.loopOrderUnknown - the program nests a node's loops in an order the file does not hold (Cytoscape
+ *     desktop's hash order of its session ids): each loop's route is judged against graphty's loop on that node nearest
+ *     it, one to one, not against the loop it pairs with by paint
  * @param options.judges - which judgments to keep (default: all): a sheet judged per setting keeps, against each
  *     reference, only the properties of the settings that reference draws (`judges.ts`)
  * @returns the report, rounded
@@ -2168,6 +2171,7 @@ export function compareOracle(
         standIn?: boolean;
         ownLayouts?: boolean;
         labelsAvoidOverlap?: boolean;
+        loopOrderUnknown?: boolean;
         judges?: OracleJudges;
     } = {},
 ): OracleReport {
@@ -2925,6 +2929,51 @@ export function compareOracle(
             `${e.source}->${e.target}`,
         );
     }
+    // Where the program nests a node's loops in an order no file holds, which loop is drawn innermost says nothing of
+    // graphty: each loop's route is judged against graphty's loop on that node that the best one-to-one assignment of
+    // routes gives it, while its paint and heads stay judged against the loop it pairs with (cx2-signor-aml's five loops
+    // on 38: Cytoscape desktop nests them in its session ids' hash order, graphty in the file's)
+    const routeMate = new Map<PEdge, PEdge>();
+    if (options.loopOrderUnknown === true && fit !== null && !(transform?.unrelatedLayout ?? false)) {
+        const loopsAt = new Map<string, [PEdge, PEdge][]>();
+        for (const [o, g] of edgePairs) {
+            if (o.source === o.target && g.source === g.target) {
+                loopsAt.set(o.source, [...(loopsAt.get(o.source) ?? []), [o, g]]);
+            }
+        }
+        for (const loops of loopsAt.values()) {
+            if (loops.length < 2 || loops.length > 6) {
+                continue;
+            }
+            const cost = loops.map(([o]) =>
+                loops.map(([, g]) => {
+                    const { gap, near } = routeGap(o, g);
+                    return Math.max(0, gap / near - 1);
+                }),
+            );
+            let best: { total: number; pick: number[] } = { total: Infinity, pick: [] };
+            const search = (pick: number[], total: number): void => {
+                if (total >= best.total) {
+                    return;
+                }
+                if (pick.length === loops.length) {
+                    best = { total, pick };
+                    return;
+                }
+                for (let k = 0; k < loops.length; k++) {
+                    if (!pick.includes(k)) {
+                        search([...pick, k], total + cost[pick.length][k]);
+                    }
+                }
+            };
+            search([], 0);
+            // the loops as paired, unless another assignment fits better
+            const kept = loops.reduce((sum, _, i) => sum + cost[i][i], 0);
+            if (best.total < kept) {
+                best.pick.forEach((k, i) => routeMate.set(loops[i][0], loops[k][1]));
+            }
+        }
+    }
     for (const [drawn, g] of edgePairs) {
         const flipped = flips(drawn, g);
         const swap = { source: "target", target: "source", middle: "middle" } as const;
@@ -2937,7 +2986,7 @@ export function compareOracle(
         // a route of no length is no route: a raster oracle records a self-loop by its one node, not the loop it drew
         const routed = pathLength(o.points) > 0;
         if (framed && routed) {
-            const { gap, near } = routeGap(o, g);
+            const { gap, near } = routeGap(o, routeMate.get(drawn) ?? g);
             j.add("edge.route", "edge", id, Math.max(0, gap / near - 1), R(near), R(gap));
         }
         // how far each route bends between its own nodes, a ratio no frame changes

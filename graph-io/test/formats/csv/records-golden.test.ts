@@ -112,4 +112,11 @@ describe("sniffDelimiter", () => {
         expect(sniffDelimiter("a,b", "\n", [","])).toBe(",");
         expect(sniffDelimiter("\n \n", "\n", [","])).toBeNull();
     });
+
+    it("never picks a candidate that leaves the first row one cell while it splits a later one", () => {
+        // a one-column list of names: the spaces inside the names are not its delimiter
+        expect(sniffDelimiter("name\nhead of state a\nMaria Ortega\nAn Other\n", "\n", [",", " "])).toBeNull();
+        // an adjacency table's widths say nothing: its first row may be one cell
+        expect(sniffDelimiter("a\nb c d\ne f g\n", "\n", [",", " "], '"', true)).toBe(" ");
+    });
 });

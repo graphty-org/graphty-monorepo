@@ -92,7 +92,7 @@ import { isPositive } from "./meshes/shapeOutlines";
 import { SUPPORT_DEFAULTS, type SupportEdge } from "./meshes/supportPoints";
 import { Node, NodeIdType, XLABEL_UNSHARED } from "./Node";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
-import { rowScanOf } from "./render/PickService";
+import { edgePlacements, rowScanOf } from "./render/PickService";
 import type { RowMeasure, RowTable } from "./render/RowTable";
 import { frozenRecord } from "./session/project/draft";
 import { placeOfUse } from "./session/styles/channels";
@@ -2195,6 +2195,7 @@ export class Edge {
      * @param drawn - Both ends where their nodes are drawn, when both are `Node`s drawn from their rows.
      */
     private followLayout(srcPos: Vector3, dstPos: Vector3, drawn: EdgePosition | undefined): void {
+        edgePlacements.count++;
         // before the route is read below: a pulled line the layout's map now arcs leaves its batch here, so this
         // placement lays the arc (and its caps), not the straight line it was
         this.followRoute();

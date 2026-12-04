@@ -695,9 +695,10 @@ for (const option of options) {
 algorithm -- `results.degree.value`, `results.pagerank.value`, `results.shortest_path.onPath` --
 and an algorithm whose settings change what its result means adds the setting once it leaves its
 default: `results.louvain_resolution_1_5.group`, or `results.pagerank_damping_0_9.value`. The
-built-ins name PageRank's damping, Katz's alpha, the direction of eigenvector centrality and HITS,
-the resolution of Louvain and Leiden, the strength of components, and the method of shortest path
-and link prediction.
+built-ins name PageRank's damping, Katz's alpha, the direction of degree
+(`results.degree_direction_in.value`), of eigenvector centrality and of HITS, the resolution of
+Louvain and Leiden, the strength of components, and the method of shortest path and link
+prediction.
 
 **What to call a run is yours to word.** A run (and its `record`, its entry in `results.roots`)
 carries the facts a name is made from: its `algorithm`, whose catalog `plainName` is the

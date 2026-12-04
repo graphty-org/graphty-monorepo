@@ -1124,6 +1124,8 @@ export class NodeBatches {
      * and while its look is batched the batch draws its slot from that mesh ({@link NodeBatches.mirror}).
      */
     private readonly held = new Set<Node>();
+    /** Nodes with no mesh synced to a group not batched yet: the next flush draws each (issue #10018). */
+    private readonly meshless = new Set<Node>();
     private readonly stopFlush: () => void;
     private readonly stopMirror: () => void;
     private view: BatchView;
@@ -1310,6 +1312,17 @@ export class NodeBatches {
     }
 
     /**
+     * Whether a batch can draw a `Node` of this paint as it is built, with nothing that hangs from its mesh (a border,
+     * a decoration, a halo): such a `Node` is built as an anchor only (`Node`'s `drawnByBatch`, issue #10018).
+     * @param paint - The paint.
+     * @returns True when it can.
+     * @internal
+     */
+    drawsBuilt(paint: NodePaint): boolean {
+        return batchableOf(paint, this.view);
+    }
+
+    /**
      * A node was painted: put it where it now belongs.
      * @param node - The node.
      */
@@ -1355,11 +1368,30 @@ export class NodeBatches {
             // A row the table does not hold yet keeps its mesh until the flush settles its group, and a held one for good.
             this.draw(node, !held && node.index < this.host.places.rows ? group.source : null, group.restVisibility);
             this.dirty.add(group);
-        } else {
+        } else if (object || held || !this.waitsForFlush(node, group)) {
             this.draw(node, null);
         }
 
         this.syncRowHalo(node, group, object);
+    }
+
+    /**
+     * Leave a node built as an anchor only, for a group the flush may yet batch, to the flush: before any frame, it
+     * draws the node from the batch or gives it its mesh, rather than a mesh built now for the batch to drop (#10018).
+     * Its source has no instance until then, so it is kept from the mesh cache's prune, as a batched source is.
+     * @param node - A batchable node, not held, in a group not batched now.
+     * @param group - Its group.
+     * @returns True when the flush draws it.
+     */
+    private waitsForFlush(node: BatchRow, group: RowGroup): boolean {
+        if (node instanceof ColumnRow || node.drawnPickMesh !== null) {
+            return false;
+        }
+
+        this.meshless.add(node);
+        this.host.cache.batchedSources.add(group.source);
+        this.dirty.add(group);
+        return true;
     }
 
     /**
@@ -1493,6 +1525,7 @@ export class NodeBatches {
         } else {
             this.nodeGroups.delete(node);
             this.held.delete(node);
+            this.meshless.delete(node);
         }
 
         this.draw(node, null);
@@ -1930,6 +1963,18 @@ export class NodeBatches {
 
         const flushes = new Set<RowFamily>();
         const changed = this.settleDirty(flushes);
+        for (const node of this.meshless) {
+            const group = this.groupOf(node);
+            if (group?.batched !== true && group?.columns === 0) {
+                this.host.cache.batchedSources.delete(group.source);
+            }
+
+            if (!this.draws(node)) {
+                this.draw(node, null);
+            }
+        }
+
+        this.meshless.clear();
         const drained = this.drain(flushes);
         if (this.flushHalos() || drained || changed) {
             this.host.meshesChanged();

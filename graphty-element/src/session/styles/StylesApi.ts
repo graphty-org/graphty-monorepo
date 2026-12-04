@@ -1754,12 +1754,6 @@ export interface StylesSources {
      * layer the element ships is the element's bug and not the caller's.
      */
     readonly base?: readonly ElementLayerSpec[];
-    /**
-     * Element layers painted above the whole stack and never part of it: not listed, saved or
-     * undone, so a passing look (a peek) costs the project nothing. Answer the same array until
-     * they change: each new one is compiled once.
-     */
-    readonly transient?: () => readonly ElementLayerSpec[];
     /** Which paths this session answers. Absent means it cannot say, and none are reported. */
     readonly paths?: PathDirectory;
     /**
@@ -2675,27 +2669,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param stack - The stack.
      * @returns The stack the repaint and every reading of it use.
      */
-    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] => {
-        const shown =
-            branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
-        const specs = sources.transient?.() ?? [];
-        return specs.length === 0 ? shown : [...shown, ...transientLayers(specs)];
-    };
-
-    /** The transient layers last compiled, by the array that named them. */
-    let compiledTransient: { specs: readonly ElementLayerSpec[]; layers: readonly CompiledLayer[] } | undefined;
-    /**
-     * The transient layers, compiled.
-     * @param specs - The layers.
-     * @returns Them, bottom first.
-     */
-    const transientLayers = (specs: readonly ElementLayerSpec[]): readonly CompiledLayer[] => {
-        if (compiledTransient?.specs !== specs) {
-            compiledTransient = { specs, layers: compileElementLayers(specs, minter()) };
-        }
-
-        return compiledTransient.layers;
-    };
+    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] =>
+        branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
 
     /** The branches view drawn now, and the layers it draws. */
     // A draft view (`showDraft`) is held here too, with no branches view to tell.

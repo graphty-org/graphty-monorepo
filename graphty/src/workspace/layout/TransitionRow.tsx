@@ -25,6 +25,7 @@ const NONE = "none";
  */
 function TransitionRow({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
     // Read again after each write: the setting is the element's.
+    // on reload: fresh: read: read again from graphty-element's config.layoutTransition
     const [now, setNow] = useState(() => session.config.layoutTransition);
     const transitions = session.catalog.transitions();
     const descriptor = transitions.find((each) => each.id === now?.transition);

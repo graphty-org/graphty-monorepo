@@ -96,6 +96,12 @@ describe("project file: a file saved without source steps, opened with them on",
         const on = createGraphSession({ features: ["source-steps"] });
         await on.project.open(text);
         const edges = on.data.edges({ scope: "graph" }).map((edge) => edge.id);
+        const facts = (): unknown[] =>
+            on.data
+                .sources({ staged: true })
+                .filter((s) => s.key === "s1" || s.key === "s2")
+                .map((s) => [s.key, s.name, s.type, s.config, s.size, s.loadedAt]);
+        const listed = facts();
         const draft = on.data.draft();
         const key = await draft.stage({ type: "csv", config: { data: OUTLETS_2024 }, name: "outlets-2024.csv" });
         const [match] = draft.suggestMatches(key);
@@ -115,6 +121,7 @@ describe("project file: a file saved without source steps, opened with them on",
             on.data.sources({ staged: true }).map((s) => s.name),
             ["links.csv", "outlets.csv", "outlets-2024.csv"],
         );
+        assert.deepStrictEqual(facts(), listed, "each adopted load keeps what it was listed with");
         const graph = graphOf(on);
         const saved = (await on.project.save()).text;
         on.dispose();

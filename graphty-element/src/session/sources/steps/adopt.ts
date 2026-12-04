@@ -68,6 +68,28 @@ function rowOf(record: GraphRecord, without: ReadonlySet<string>): Row {
 }
 
 /**
+ * What `data.sources()` lists of a load that its source keeps, so a commit that lists the source
+ * from the steps loses none of it: its name, type and options, the token it is read again by (a
+ * network load's resume and refresh), its size and when it was read.
+ * @param load - The load as listed.
+ * @returns The source's members.
+ */
+function listedFacts(load: LoadedSource): Pick<StepsSource, "label" | "type" | "config" | "input" | "read"> {
+    const { input } = load as LoadedSource & { readonly input?: string };
+    const read = {
+        ...(load.size === undefined ? {} : { size: load.size }),
+        ...(load.loadedAt === undefined ? {} : { at: load.loadedAt }),
+    };
+    return {
+        label: load.name ?? null,
+        ...(load.type === undefined ? {} : { type: load.type }),
+        ...(load.config === undefined ? {} : { config: load.config }),
+        ...(input === undefined ? {} : { input }),
+        ...(Object.keys(read).length === 0 ? {} : { read }),
+    };
+}
+
+/**
  * One plain load as a source: the node rows and edge rows it supplied, keyed into the shared space.
  * @param load - The load as listed.
  * @param key - Its key.
@@ -110,10 +132,9 @@ function loadSource(
             id: key,
             origin: { copy },
             kind: load.kind === "join" ? "file" : load.kind,
-            label: load.name ?? null,
             tables: load.tables,
             spacePicked: true,
-            ...(load.type === undefined ? {} : { type: load.type }),
+            ...listedFacts(load),
             ...(load.tableRows === undefined ? {} : { tableRows: load.tableRows }),
             mapping: {
                 ...(nodes.length > 0 ? { nodes: { key: nodeIdPath, space } } : {}),
@@ -173,7 +194,7 @@ export function adoptListed(input: AdoptInput): Adopted | null {
             const src = adopted.sources[key];
             adopted = {
                 ...adopted,
-                sources: { ...adopted.sources, [key]: { ...src, label: load.name ?? src.label } },
+                sources: { ...adopted.sources, [key]: { ...src, ...listedFacts(load), label: load.name ?? src.label } },
             };
             sources.add(key);
         }

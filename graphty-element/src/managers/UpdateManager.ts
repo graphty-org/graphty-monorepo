@@ -1919,16 +1919,24 @@ export class UpdateManager implements Manager {
         // STYLE_FRAME_BUDGET_MS.
         const deadline = performance.now() + budgetMs;
 
-        if (painter.hasPendingNodes) {
-            this.syncNodeStyles(painter, deadline);
-            this.repaintedSinceFit = this.fitRead !== null;
-            this.objectReach = null;
-        }
+        // One read of each node's paint for the whole call, edges included: an edge painted while its end is still
+        // waiting asks that end's paint (`endShownByPendingPaint`), and showing a layer over 50,000 nodes and 100,000
+        // edges built each waiting end's paint again for every edge on it, about 130 ms of one frame (issue #11470).
+        this.framePaints = new Map();
+        try {
+            if (painter.hasPendingNodes) {
+                this.syncNodeStyles(painter, deadline);
+                this.repaintedSinceFit = this.fitRead !== null;
+                this.objectReach = null;
+            }
 
-        // While a load holds the draw (`DataManager.drawHeld`) no frame shows the nodes and edges
-        // out of step, so the nodes finish first and each edge is placed once, at its nodes' sizes.
-        if (painter.hasPendingEdges && !(painter.hasPendingNodes && this.dataManager.drawHeld)) {
-            this.syncEdgeStyles(painter, deadline);
+            // While a load holds the draw (`DataManager.drawHeld`) no frame shows the nodes and edges
+            // out of step, so the nodes finish first and each edge is placed once, at its nodes' sizes.
+            if (painter.hasPendingEdges && !(painter.hasPendingNodes && this.dataManager.drawHeld)) {
+                this.syncEdgeStyles(painter, deadline);
+            }
+        } finally {
+            this.framePaints = null;
         }
 
         // Every element the pass moved has now left its old source mesh, so a mesh this left
@@ -2077,9 +2085,18 @@ export class UpdateManager implements Manager {
         const walkComing =
             !painter.edgesFromRowsOnly &&
             this.edgesPaintedInRun + painter.pendingEdgeCount > this.dataManager.edges.size * MOST_MOVED_SHARE;
+        // The share a frame paints whatever the clock says counts every row it took, a row line's too: counting only
+        // the rows that came back with an `Edge` never reached it on the "batched" path, so showing a layer painted all
+        // 100,000 row lines of the 50k staff file in its first frame, about 290 ms of it (issue #11470). While a load
+        // holds the draw no frame is shown until the paint is done, so it keeps painting every row line at once.
+        const pendingBefore = painter.pendingEdgeCount;
+        const held = this.dataManager.drawHeld;
         do {
             painted += this.paintEdgeBatch(painter, walkComing);
-        } while (painter.hasPendingEdges && (performance.now() < deadline || painted < least));
+        } while (
+            painter.hasPendingEdges &&
+            (performance.now() < deadline || (held ? painted : pendingBefore - painter.pendingEdgeCount) < least)
+        );
 
         this.edgesPaintedInRun += painted;
 
@@ -2471,7 +2488,7 @@ export class UpdateManager implements Manager {
      */
     private endShownByPendingPaint(row: number): boolean {
         const painter = this.graphContext.getStylePainter?.();
-        return painter?.isNodePending(row) === true && painter.nodePaint(row)?.style.visible !== false;
+        return painter?.isNodePending(row) === true && this.paintOf(painter, row)?.style.visible !== false;
     }
 
     /**
@@ -2868,14 +2885,14 @@ export class UpdateManager implements Manager {
     }
 
     /**
-     * The paints one {@link syncNodeStyles} call read, by row; null outside one. A row's paint is read up to three
+     * The paints one {@link syncStyles} call read, by row; null outside one. A row's paint is read up to three
      * times a frame (ranking the view, the batch's teardown check, painting it), and when a binding reads each node's
      * data (a label of its name) every row is a look of its own, built anew each time (issue #11462).
      */
     private framePaints: Map<number, NodePaint | null> | null = null;
 
     /**
-     * One row's paint, read once per {@link syncNodeStyles} call. No pass paints during the call (`syncStyles`), so
+     * One row's paint, read once per {@link syncStyles} call. No pass paints during the call (`syncStyles`), so
      * the paint cannot move under it.
      * @param painter - Where the paint is read from.
      * @param row - The node row.
@@ -2929,20 +2946,6 @@ export class UpdateManager implements Manager {
      * @param deadline - When this frame's paint budget runs out.
      */
     private syncNodeStyles(painter: StylePainter, deadline: number): void {
-        this.framePaints = new Map();
-        try {
-            this.syncNodeStylesNow(painter, deadline);
-        } finally {
-            this.framePaints = null;
-        }
-    }
-
-    /**
-     * {@link syncNodeStyles}, with each row's paint read once.
-     * @param painter - Where the paint is read from.
-     * @param deadline - When this frame's paint budget runs out.
-     */
-    private syncNodeStylesNow(painter: StylePainter, deadline: number): void {
         // A rebuilt mesh leaves the scene's mesh count as it was, and a frozen scene draws the old one.
         // A time window's slide says for itself: only a rebuilt mesh or a node's own meshes shown or
         // hidden reach the list of what is drawn, as a mask's rows do (`applyNodeRows`).

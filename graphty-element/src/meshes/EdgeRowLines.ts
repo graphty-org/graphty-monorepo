@@ -203,6 +203,14 @@ interface RowLook {
     headBatch?: ArrowCapBatch;
     /** In 2D, the line batch an `Edge` of this look draws into, made once for every row the look paints. */
     objectLine?: EdgeLineBatch | null;
+    /** The line batch the look's last row was drawn into, and what found it ({@link EdgeRowLines.lineBatchOf}). */
+    lineBatch?: {
+        readonly cache: MeshCache;
+        readonly batches: number;
+        readonly lean: LeanLines;
+        readonly straightInCurve: boolean;
+        readonly batch: PulledLineBatch;
+    };
 }
 
 /**
@@ -612,7 +620,7 @@ export class EdgeRowLines implements StraightPieceHolder {
         this.unpaintRow(row);
         const { style, meshKey } = paint;
         const look = this.lookOf(style);
-        const { scene, cache, rows } = this.host;
+        const { scene, cache } = this.host;
         const { head } = look;
         // a head is stood at closed ends: a round one at each end, which the shader reaches with no ray
         // (`Edge.interceptPointsFromColumns`)
@@ -631,11 +639,7 @@ export class EdgeRowLines implements StraightPieceHolder {
             look.objectLine = EdgeMesh.lineBatch(cache, { styleId: meshKey, width, color }, style, scene, false, true);
         }
 
-        const batch = EdgeMesh.pulledBatch(cache, { styleId: meshKey, width, color }, style, scene, () => rows, {
-            route: "straight",
-            lean: this.host.lean(),
-            straightInCurve: this.joinsCurves(head, source, target),
-        });
+        const batch = this.lineBatchOf(look, meshKey, this.joinsCurves(head, source, target));
         // as `Edge.pullLine` gives its piece the look: in 2D, or with a pattern, a world width
         const drawnWidth = EdgeMesh.drawsFlat(scene) || look.patterned ? width / 40 : width * 20;
         let piece: number;
@@ -681,6 +685,40 @@ export class EdgeRowLines implements StraightPieceHolder {
 
         this.host.requestFrame();
         return true;
+    }
+
+    /**
+     * The pulled line batch a row of a look is drawn into (`EdgeMesh.pulledBatch`), found once for the rows of a look
+     * that follow one another: finding it builds its cache key from the style, and showing a layer over 100,000 edges
+     * spent about 55 ms of one frame on those keys (issue #11470). The cache only grows until it is cleared, which
+     * disposes every batch, so the same cache at the same size, and a batch not disposed, finds the same batch.
+     * @param look - The row's look.
+     * @param meshKey - The row's mesh key, which names a batch made for it.
+     * @param straightInCurve - Whether the row may join a curve batch of its key.
+     * @returns The batch.
+     */
+    private lineBatchOf(look: RowLook, meshKey: string, straightInCurve: boolean): PulledLineBatch {
+        const { scene, cache, rows } = this.host;
+        const lean = this.host.lean();
+        const kept = look.lineBatch;
+        if (
+            kept?.cache === cache &&
+            kept.batches === cache.pulledBatchMap.size &&
+            kept.lean === lean &&
+            kept.straightInCurve === straightInCurve &&
+            !kept.batch.mesh.isDisposed()
+        ) {
+            return kept.batch;
+        }
+
+        const { width, color, style } = look;
+        const batch = EdgeMesh.pulledBatch(cache, { styleId: meshKey, width, color }, style, scene, () => rows, {
+            route: "straight",
+            lean,
+            straightInCurve,
+        });
+        look.lineBatch = { cache, batches: cache.pulledBatchMap.size, lean, straightInCurve, batch };
+        return batch;
     }
 
     /**

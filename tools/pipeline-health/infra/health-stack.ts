@@ -170,6 +170,9 @@ export class HealthStack extends Stack {
         readParams(ingest, ["ssm:GetParameter"], ["local-token-sha256"]);
         // The collector also recomputes rollups, runs the SLA engine and writes about 40 gzipped page items.
         const collector = fn("Collector", 1, 240, 512);
+        // A cycle that timed out is not run again: Lambda's two default retries of the scheduled invocation each read
+        // another 240 s of raw items, and the next cycle is 5 minutes away anyway (#11436).
+        collector.configureAsyncInvoke({ retryAttempts: 0 });
         readParams(
             collector,
             ["ssm:GetParameter", "ssm:GetParameters"],

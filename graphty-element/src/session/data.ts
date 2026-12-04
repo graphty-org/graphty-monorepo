@@ -315,7 +315,7 @@ import type {
 import { computeDistances, computeFingerprint, computeStatistics, defaultDistanceSources } from "./statistics";
 import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
-import { expressionPaths } from "./styles/predicate";
+import { expressionPaths, quotePath } from "./styles/predicate";
 import { STRUCTURE_VALUES, structureValuesOf } from "./styles/sources";
 import { columnsOf, layersReadingOnly } from "./styles/staleLayers";
 import type {
@@ -1666,20 +1666,28 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
-     * The steps merging each case spelling of a node into the spelling kept, for the merge-case
-     * fix of an id or end column: every edge of a merged node moves to its kept node, read from
-     * the graph as it is now.
+     * The steps merging each node into another, for the merge-case and trim fixes of an id or end
+     * column: every edge of a merged node moves to its kept node, read from the graph as it is
+     * now. A kept node the graph does not hold is made first from the record of the first node
+     * merging into it, so a node whose only spelling is padded is renamed.
      * @param into - each merged node's id, to the id of the node it merges into
      * @returns the steps, as `mergeNodes` takes them
      */
     private mergeCaseSteps(into: ReadonlyMap<NodeId, NodeId>): readonly SessionCommand[] {
         const snapshot = this.current();
         const rows = new Map<number, NodeId>();
+        const made = new Map<NodeId, Record<string, unknown>>();
         for (const [from, to] of into) {
             const row = rowOfEitherSpelling(snapshot.ids, from);
-            if (row !== INVALID_INDEX && rowOfEitherSpelling(snapshot.ids, to) !== INVALID_INDEX) {
-                rows.set(row, to);
+            if (row === INVALID_INDEX) {
+                continue;
             }
+
+            if (rowOfEitherSpelling(snapshot.ids, to) === INVALID_INDEX && !made.has(to)) {
+                made.set(to, { ...this.records?.nodeAttributes(row, from), id: to });
+            }
+
+            rows.set(row, to);
         }
 
         if (rows.size === 0) {
@@ -1687,7 +1695,15 @@ export class SessionData implements SessionDataApi {
         }
 
         const { merged, moved, endpoints } = this.mergeMoves(rows);
-        return mergeNodesCommand(merged[0], undefined, merged, moved, endpoints).steps;
+        const { steps } = mergeNodesCommand(merged[0], undefined, merged, moved, endpoints);
+        if (made.size === 0) {
+            return steps;
+        }
+
+        return [
+            { op: "data.apply", mutation: { kind: "add-nodes", records: [...made.values()], idPath: "id" } },
+            ...steps,
+        ];
     }
 
     /**
@@ -6053,7 +6069,11 @@ export class SessionData implements SessionDataApi {
         return this.afterLoads(() =>
             this.replacing(key, "replaceSource", source, choices, () => {
                 if (!this.stepsHold(key)) {
-                    return this.replaceSourceNow(key, source, choices);
+                    // The copy is read as the load was (its own roles), each choice given still winning.
+                    const entry = this.listed().find((each) => each.key === key);
+                    const read =
+                        entry === undefined ? choices : overChoices(withReadRoles(entry), choices, entry.mapping);
+                    return this.replaceSourceNow(key, source, read);
                 }
                 this.refuseNewReading(key, choices);
                 return this.replaceStepsSource(key, source);
@@ -9021,6 +9041,23 @@ export class SessionData implements SessionDataApi {
             });
         }
 
+        // A term with no number anywhere (a yes-or-no field, a text column) would score every
+        // element null: a column no value describes, which no column API would know (issue #11400).
+        const notNumeric = (score ?? []).find(
+            (term) =>
+                !this.pages
+                    .valuesWhere(quotePath(term.path), kind)
+                    .some((value) => typeof value === "number" && Number.isFinite(value)),
+        );
+        if (notNumeric !== undefined) {
+            throw new GraphtyError({
+                code: "E_BAD_COMMAND",
+                message: `The term ${JSON.stringify(notNumeric.path)} has no numbers to score.`,
+                source: "data",
+                details: { reason: "not-numeric", kind, column: name, path: notNumeric.path },
+            });
+        }
+
         const column: DerivedColumn =
             score === undefined ? { kind, name, expression } : { kind, name, expression, score };
         const columns = replacing
@@ -10646,12 +10683,21 @@ function withoutEndpointKeys(record: SessionAttributes, report: ImportReport | n
         return record;
     }
 
-    const dropped = new Set([endpoints.source, endpoints.target].filter((name) => PLAIN_KEY.test(name)));
-    if (dropped.size === 0 || ![...dropped].some((key) => key in record)) {
+    // Read once per edge on every pass over the edges, so it builds no set and no entry list (issue #11204).
+    const source = PLAIN_KEY.test(endpoints.source) && endpoints.source in record ? endpoints.source : null;
+    const target = PLAIN_KEY.test(endpoints.target) && endpoints.target in record ? endpoints.target : null;
+    if (source === null && target === null) {
         return record;
     }
 
-    return Object.fromEntries(Object.entries(record).filter(([key]) => !dropped.has(key)));
+    const kept: Record<string, unknown> = {};
+    for (const key of Object.keys(record)) {
+        if (key !== source && key !== target) {
+            kept[key] = record[key];
+        }
+    }
+
+    return kept;
 }
 
 /**

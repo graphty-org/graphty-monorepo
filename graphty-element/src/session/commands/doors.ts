@@ -2461,6 +2461,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             notePainted: RENDER,
             notePaintDrawn: RENDER,
             notePaintQueued: RENDER,
+            // Publishes how far a repaint drawn over frames has got: an event, no state.
+            publishProgress: RENDER,
             drawHeld: READ,
             addNode: calls([{ id: "door-c" }], [addNodes({ id: "door-c" })]),
             addNodes: calls([[{ id: "door-d" }]], [addNodes({ id: "door-d" })]),

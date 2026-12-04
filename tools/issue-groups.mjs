@@ -1083,10 +1083,12 @@ const splitRule = (ledger, g, options) => {
  * Jobs no agent can start go in `held` with their reason, listed by jobLines but never counted as startable (#9710):
  * `open` for a group whose every member has a live wait, `fix-red` for a pull request failing only owner-only checks
  * (PR Integrity) or whose newest marker is `owner-review`.
- * @param options `{ everyMemberReviewed, claims, isAncestor, urgent, diff }`: the claims sweep's claims (state.json), git
- *   ancestry on origin/master, the open critical and high issue numbers, in progress or not (default: those of q),
- *   and `(branch) => files` its diff against origin/master: an `open` job touching `ledger.redLane` (check --fix reads
- *   it) is held, as the subagent rules hold it until the red full run clears (#10758)
+ * @param options `{ everyMemberReviewed, claims, isAncestor, urgent, diff, heads }`: the claims sweep's claims
+ *   (state.json), git ancestry on origin/master, the open critical and high issue numbers, in progress or not (default:
+ *   those of q), `(branch) => files` its diff against origin/master: an `open` job touching `ledger.redLane` (check
+ *   --fix reads it) is held, as the subagent rules hold it until the red full run clears (#10758), and
+ *   `(branches) => Map branch -> ms` each red candidate's head commit time read now, since the stored pull requests
+ *   can be 30 minutes old (#11413)
  * @returns `{ jobs, held, rescan, stale, unjustified, openEnded }`, unjustified the critical and high issues the scan
  *   blocked with no `due` time and none of the reasons in JUSTIFIED_BLOCK, openEnded the critical and high issues a
  *   live wait with no `due` time holds
@@ -1229,7 +1231,7 @@ const bestPriority = (labelLists) =>
 const pipeJobs = (ledger, q, now, options, live) => {
     const prs = ledger.openPrs?.prs;
     if (!prs || prsNote(ledger, now)) return [];
-    const out = [...redJobs(ledger, prs, q, now, live), ...openJobs(ledger, prs, now, options, live)];
+    const out = [...redJobs(ledger, prs, q, now, live, options), ...openJobs(ledger, prs, now, options, live)];
     return out.sort((a, b) => prank(a.priority) - prank(b.priority));
 };
 
@@ -1241,11 +1243,17 @@ const idleRed = (p, now, live) => {
     return red && now - Date.parse(p.headAt) >= RED_PR_IDLE_MS && !live.branches.has(p.branch);
 };
 
-const redJobs = (ledger, prs, q, now, live) => {
+const redJobs = (ledger, prs, q, now, live, options) => {
     const byNumber = new Map(q.map((i) => [i.number, i]));
     const out = [];
-    for (const p of prs) {
-        if (!idleRed(p, now, live)) continue;
+    const idle = prs.filter((p) => idleRed(p, now, live));
+    // the stored list can be 30 minutes old: re-read each candidate's head just before offering it, so a push since
+    // the list was read is no idle head (#11413: three jobs offered on heads pushed minutes before)
+    const heads = idle.length ? (options.heads?.(idle.map((p) => p.branch)) ?? new Map()) : new Map();
+    for (const stored of idle) {
+        const headAt = new Date(Math.max(Date.parse(stored.headAt), heads.get(stored.branch) ?? 0)).toISOString();
+        if (now - Date.parse(headAt) < RED_PR_IDLE_MS) continue;
+        const p = { ...stored, headAt };
         // red only from a registry timeout in the pnpm setup (fetchAgentPrs sets it only on an unconflicted one): an
         // outside cause, re-run once and never a fix attempt (#11219: #10904 and #10715 were closed after two
         // "attempts" at reds none of their tests caused)
@@ -2166,12 +2174,37 @@ export function summary(ledger) {
 
 function graphql(query) {
     ghAllowed();
-    const out = execFileSync("gh", ["api", "graphql", "-f", `query=${query}`], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "inherit"],
-        maxBuffer: 1 << 28,
-    });
-    return JSON.parse(out).data;
+    try {
+        const out = execFileSync("gh", ["api", "graphql", "-f", `query=${query}`], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+            maxBuffer: 1 << 28,
+        });
+        return JSON.parse(out).data;
+    } catch (error) {
+        throw ghError(error);
+    }
+}
+
+/**
+ * A failed `gh api graphql` as an error whose message is gh's own text (execFileSync's message starts with the whole
+ * query, which cut gh's reason off every one-line report, #11385), carrying the partial `data` and the GraphQL
+ * `errors` GitHub answered with, when it answered.
+ * @param error execFileSync's error
+ * @returns the error
+ */
+export function ghError(error) {
+    let body;
+    try {
+        body = JSON.parse(error.stdout ?? "");
+    } catch {
+        body = undefined;
+    }
+    const said = String(error.stderr ?? "").trim() || body?.errors?.map((e) => e.message).join("; ");
+    const out = new Error(`gh api graphql: ${(said || String(error.message).split("\n")[0]).replaceAll("\n", " ")}`);
+    out.data = body?.data;
+    out.errors = body?.errors;
+    return out;
 }
 
 const ACTOR = "{ __typename login }";
@@ -2400,22 +2433,35 @@ const PR_DETAILS = (numbers) => `query { repository(owner: "${OWNER}", name: "${
       .join("\n  ")} } }`;
 const DETAIL_BATCH = 10;
 
-// One query for a batch; a batch GitHub refuses (a 502 on its cost) is halved and retried, a single one rethrows.
-const readBatched = (items, query, run, pick = (d) => d?.repository) => {
+const rethrow = (error) => {
+    throw error;
+};
+
+// One query for a batch; a batch GitHub refuses (a 502 on its cost) is halved and retried, a single one goes to
+// `single` (rethrown by default).
+const readBatched = (items, query, run, pick = (d) => d?.repository, single = rethrow) => {
     if (!items.length) return {};
     if (items.length > DETAIL_BATCH) {
         const parts = [];
         for (let k = 0; k < items.length; k += DETAIL_BATCH) parts.push(items.slice(k, k + DETAIL_BATCH));
-        return Object.assign({}, ...parts.map((part) => readBatched(part, query, run, pick)));
+        return Object.assign({}, ...parts.map((part) => readBatched(part, query, run, pick, single)));
     }
     try {
         return pick(run(query(items))) ?? {};
     } catch (error) {
-        if (items.length === 1) throw error;
+        if (items.length === 1) return single(error);
         const half = Math.ceil(items.length / 2);
         const [first, rest] = [items.slice(0, half), items.slice(half)];
-        return { ...readBatched(first, query, run, pick), ...readBatched(rest, query, run, pick) };
+        return { ...readBatched(first, query, run, pick, single), ...readBatched(rest, query, run, pick, single) };
     }
+};
+
+// One check run whose steps GitHub cannot serve (its `steps` field answers HTTP 502 on its own, or its node no longer
+// resolves) is skipped, not the whole read (#11385): its pull request is then simply not an outside cause. A refusal
+// of the caller (rate limit, credentials) still throws.
+const skipCheckRun = (error) => {
+    if (/HTTP 40[13]|rate limit/i.test(error.message)) throw error;
+    return {};
 };
 
 // Each red pull request's rollup with its failing check runs' steps and workflow run filled in, for setupNetworkRed.
@@ -2428,6 +2474,7 @@ const withFailedSteps = (rollups, run) => {
         STEP_NODES,
         run,
         (d) => d,
+        skipCheckRun,
     );
     const byId = new Map(
         Object.values(found)
@@ -2636,6 +2683,19 @@ const GIT = {
     tip: (b) => gitOut(["rev-parse", "--verify", "--quiet", `origin/${b}`]),
     diff: (b) => (gitOut(["diff", "--name-only", `origin/master...origin/${b}`]) ?? "").split("\n").filter(Boolean),
     landed: landedOffLine,
+    // each branch's head commit time on GitHub now (ms), one fetch for all; unreadable, its last fetched head
+    heads: (branches) => {
+        gitOut([
+            "fetch",
+            "-q",
+            "--no-tags",
+            "origin",
+            ...branches.map((b) => `+refs/heads/${b}:refs/remotes/origin/${b}`),
+        ]);
+        return new Map(
+            branches.map((b) => [b, Number(gitOut(["log", "-1", "--format=%ct", `origin/${b}`]) ?? 0) * 1000]),
+        );
+    },
     // a branch whose tip, newer than `since`, reached master another way
     branchLanded: (b, since) => {
         const tip = gitOut(["rev-parse", "--verify", "--quiet", `origin/${b}`]);
@@ -2856,7 +2916,7 @@ const idleFacts = (c, sweep) => {
     const session = c.session();
     const machine = c.machine();
     const running = runningJobs(sweep.claims, session, c.now);
-    const options = { claims: sweep.claims, isAncestor: c.isAncestor, diff: c.git.diff };
+    const options = { claims: sweep.claims, isAncestor: c.isAncestor, diff: c.git.diff, heads: c.git.heads };
     const ledger = readLedger(c.ledgerPath);
     const q = queue(open, c.now).queue;
     const result = ledgerJobs(ledger, q, c.now, options);
@@ -3117,7 +3177,13 @@ const COMMANDS = {
         const ledger = readLedger(c.ledgerPath);
         const sweep = c.sweep(false);
         if (!ledger.groups.length) return c.fallback(c.o.json ? ["--json"] : []);
-        const options = { claims: sweep.claims, isAncestor: c.isAncestor, urgent: c.urgent(), diff: c.git.diff };
+        const options = {
+            claims: sweep.claims,
+            isAncestor: c.isAncestor,
+            urgent: c.urgent(),
+            diff: c.git.diff,
+            heads: c.git.heads,
+        };
         const result = ledgerJobs(ledger, c.fetchQueue(), c.now, options);
         if (c.o.json) return ok(JSON.stringify(result, null, 2));
         const lane = ledger.openPrs ? [laneNote(ledger)].filter(Boolean) : [];
@@ -3218,7 +3284,8 @@ export function main(argv, deps = {}) {
                       )),
         isAncestor: deps.isAncestor ?? gitAncestor,
         fallback: deps.fallback ?? fallbackJobs,
-        git: deps.git ?? GIT,
+        // a caller naming its own ledger (a test) never fetches branch heads from GitHub
+        git: deps.git ?? (deps.ledgerPath ? { ...GIT, heads: undefined } : GIT),
         guard: deps.guard ?? guardPaths,
         change: (fn) => mutate(ledgerPath, fn),
         facts: (numbers) => fetchFacts(numbers, [], run).issues,

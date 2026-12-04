@@ -798,15 +798,17 @@ function badDocument(details: Readonly<Record<string, unknown>> = {}): GraphtyEr
  * @returns The settings as a patch.
  */
 function configOf(session: GraphSession): ProjectConfigPatch {
-    const { data, runAlgorithmsOnLoad, background, selectionStyle, pinnedStyle, layoutBehavior } = session.config;
+    const { data, runAlgorithmsOnLoad, background, selectionStyle, pinnedStyle, hoveredStyle, layoutBehavior } =
+        session.config;
     // Through JSON text, so the settings hold only what the saved file can: no undefined values,
-    // so an unset `pinnedStyle` is left out.
+    // so an unset `pinnedStyle` or `hoveredStyle` is left out.
     const text = JSON.stringify({
         data: { algorithms: data.algorithms, directed: data.directed, knownFields: data.knownFields },
         runAlgorithmsOnLoad,
         background,
         selectionStyle,
         pinnedStyle,
+        hoveredStyle,
         layoutBehavior,
     });
     return JSON.parse(text) as ProjectConfigPatch;
@@ -2117,6 +2119,11 @@ async function clearInto(tx: TransactionScope, playback: unknown): Promise<void>
 
     await clearStyleRows(tx);
 
+    // So no saved palette carries from one project into the next.
+    for (const palette of tx.styles.savedPalettes()) {
+        await tx.styles.removeSavedPalette(palette.id);
+    }
+
     for (const set of tx.sets.list()) {
         tx.sets.remove(set.id);
     }
@@ -2371,17 +2378,20 @@ async function legacyShadersOf(
  * @param members - The document's members.
  * @param remap - Rewrites the set ids a member names to the ones this session gave.
  * @param notesName - What to call the source of the notes.
+ * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`: a project's
+ *     layers come back as they were left, a bare style document's are added disabled.
  */
 async function addStylesAndNotes(
     opening: Opening,
     members: ReadDocument["members"],
     remap: <T>(value: T) => T,
     notesName: string | null,
+    keepEnabled: boolean,
 ): Promise<void> {
     const { tx, problems } = opening;
     for (const { kind: _kind, ...style } of members.get("graphty-style") ?? []) {
         await attempt(opening, "styles", async () => {
-            const report = await tx.styles.applyTemplate(remap(style) as never);
+            const report = await tx.styles.applyTemplate(remap(style) as never, { keepEnabled });
             for (const fact of report.shaders ?? []) {
                 if (fact.code === "shader.unknown") {
                     const { layer, channel, shader } = fact.params;
@@ -2750,7 +2760,7 @@ export function projectOf(
                 }
 
                 await addLegacyShaders(opening, doc.members.get("graphty-style") ?? [], undefined);
-                await addStylesAndNotes(opening, doc.members, (value) => value, doc.name ?? null);
+                await addStylesAndNotes(opening, doc.members, (value) => value, doc.name ?? null, false);
             },
             starts ? { ...OPEN_DOCUMENT, starts } : OPEN_DOCUMENT,
         );

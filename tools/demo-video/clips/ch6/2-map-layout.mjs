@@ -4,7 +4,7 @@ import { FLIGHTS, mapOnCamera, setTransition, still, stillLayout } from "./map.j
 export default {
     id: "map-layout",
     chapter: 6,
-    caption: "Data with places? Put every node where it belongs.",
+    caption: "Put every node where it belongs",
     dataset: FLIGHTS,
     async setup(h) {
         // a still tangle: the live force layout would keep the page too busy to film smoothly

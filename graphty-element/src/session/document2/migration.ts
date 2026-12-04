@@ -537,7 +537,7 @@ function migrateStyle(
         // A channel an earlier build saved under another name reads under its current name.
         const layer = v1Paths(rewriteOldPaths(readRenamedChannels(read), paths));
         const id = ids[at];
-        const { id: _id, name, kind: _kind, fileStyle: _fileStyle, ...withSource } = layer;
+        const { id: _id, name, kind, fileStyle: _fileStyle, ...withSource } = layer;
         const rest = withoutReaderSource(withSource);
         // A layer reading a run sits in view's layers: no recipe step makes a project's runs (spec 5 rule 5).
         const named =
@@ -552,7 +552,17 @@ function migrateStyle(
                 id,
                 name: typeof name === "string" ? name : "",
                 ...renameRuns(rest, rename),
-                ...(source === undefined ? {} : { source: { ...source, runId: rename(String(source.runId)) } }),
+                ...(source === undefined
+                    ? {}
+                    : {
+                          // Version 2 has no layer kind; a version 1 highlight keeps its rule (the
+                          // next highlight replaces it) as its source's `exclusive`.
+                          source: {
+                              ...source,
+                              runId: rename(String(source.runId)),
+                              ...(kind === "highlight" && source.by === "run" ? { exclusive: true } : {}),
+                          },
+                      }),
             },
             context,
         );

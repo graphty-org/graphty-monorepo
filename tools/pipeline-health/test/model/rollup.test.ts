@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
     DAY,
@@ -210,6 +210,31 @@ describe("rollups", () => {
         expect(r.buckets).toBe(5);
         expect((await store.get(LEASE_KEY))?.until).toBe(0);
         expect((await recompute(store, T0 + LEASE_MS + 2)).busy).toBeUndefined();
+    });
+
+    it("stops at its deadline between days of marks, newest day first, and frees the lease (#11335)", async () => {
+        const store = new MemoryStore();
+        const old = T0 - 2 * DAY;
+        await putRaw(
+            store,
+            [job(1), job(2, { createdAt: old - 30 * MIN, startedAt: old - 28 * MIN, completedAt: old - 20 * MIN })],
+            T0,
+        );
+        // Past its deadline before it starts: nothing is rolled up, every mark stays, the next cycle can take the lease.
+        expect(await recompute(store, T0, LEASE_MS, 0)).toEqual({ buckets: 0, items: 0 });
+        expect((await store.query(DIRTY_PK)).length).toBe(4);
+        expect((await store.get(LEASE_KEY))?.until).toBe(0);
+        // The deadline passes after the first day: today's two marks and their parents are done, the old day waits.
+        const now = vi.spyOn(Date, "now").mockReturnValueOnce(0).mockReturnValue(2);
+        try {
+            expect((await recompute(store, T0, LEASE_MS, 1)).buckets).toBe(5);
+        } finally {
+            now.mockRestore();
+        }
+        const left = await store.query(DIRTY_PK);
+        expect(left.map((m) => floorTo(m.start as number, "1d"))).toEqual([floorTo(old, "1d"), floorTo(old, "1d")]);
+        expect((await recompute(store, T0)).buckets).toBe(5);
+        expect((await store.query(DIRTY_PK)).length).toBe(0);
     });
 });
 

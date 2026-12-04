@@ -31,4 +31,9 @@ export async function largeGraphs(): Promise<void> {
     });
 
     graph.antialias = false;
+
+    graph.batchedAboveNodes = 10_000;
+    graph.atRestAboveEdges = 100_000;
+    const path: "objects" | "batched" = graph.renderPath;
+    console.log(path);
 }

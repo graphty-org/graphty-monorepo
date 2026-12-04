@@ -176,6 +176,7 @@ export const OPTION_NAMES: Partial<Readonly<Record<Channel, Readonly<Record<stri
         true: { name: "Tint", glyph: "optTint" },
         untextured: { name: "Plain", glyph: "optPaintPlain", tip: "Paint plain parts" },
         replace: { name: "All", glyph: "optPaintAll", tip: "Paint all parts" },
+        auto: { name: "Auto", glyph: "optAuto", tip: "Own colors, painted where it has no look of its own" },
     },
     "node.modelCenter": {
         bounds: { name: "Bounds", glyph: "optBounds" },

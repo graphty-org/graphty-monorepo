@@ -408,6 +408,8 @@ export const LABEL_OPTION_NAMES: Readonly<Partial<Record<LabelField, Readonly<Re
     gapOf: { box: { name: "Box" }, words: { name: "Words" } },
     backgroundShape: { rectangle: { name: "Box" }, circle: { name: "Circle" } },
     borderStyle: { solid: { name: "Solid" }, double: { name: "Double" } },
+    // How a number past the largest shown is shortened: "1500" as "2k", or as the largest and its suffix.
+    overflowMode: { abbreviate: { name: "1k", tip: "Abbreviate" }, cap: { name: "999+", tip: "Cap" } },
     gradientDirection: { vertical: { name: "Down" }, horizontal: { name: "Across" }, diagonal: { name: "Diagonal" } },
 };
 

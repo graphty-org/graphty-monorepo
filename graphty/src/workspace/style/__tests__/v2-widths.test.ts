@@ -296,8 +296,12 @@ describe("Style panel v2's label rubric", () => {
             assert.isAtMost(group.name === "Background" ? 5 : rows, 6, group.name);
             assert.isAbove(group.lines.length, 1, `${group.name}: a group of one line joins the main lines`);
         }
-        // Every one of graphty-element's label fields has its one place.
-        assert.sameMembers([...LABEL_COVERED], [...LABEL_STYLE_FIELDS]);
+        // Every one of graphty-element's label fields has its one place, but one the panel does not offer (a label's
+        // own Declutter: Graph settings' Hide overlaps is its one home, #10950).
+        assert.sameMembers(
+            [...LABEL_COVERED],
+            LABEL_STYLE_FIELDS.filter((field) => field !== "declutter"),
+        );
         // A line's whole name: a short one under its look's switch ("Color" under Text shadow) is called by it.
         const names = (group: string): readonly (string | undefined)[] =>
             LABEL_RUBRIC.groups.find((each) => each.name === group)?.lines.map((line) => line.fullName ?? line.name) ??

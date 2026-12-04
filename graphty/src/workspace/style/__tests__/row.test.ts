@@ -16,7 +16,7 @@ import {
 
 /**
  * Every channel a "+" can add: drawn, offered somewhere on the Style tab, and not a whole label
- * style or a channel that takes nothing.
+ * style, a label list or a channel that takes nothing.
  * @returns the descriptors.
  */
 function addable(): ChannelDescriptor[] {
@@ -25,6 +25,8 @@ function addable(): ChannelDescriptor[] {
             descriptor.renderable &&
             "place" in CHANNEL_HOMES[descriptor.channel] &&
             descriptor.accepts !== "labelStyle" &&
+            // A further label is added as an entry of its list (its own Text row), never as a line.
+            descriptor.accepts !== "labelEntries" &&
             descriptor.accepts !== "nothing" &&
             // A shader is added from the gallery, never as a line at a starting value.
             descriptor.shaderTarget === undefined,

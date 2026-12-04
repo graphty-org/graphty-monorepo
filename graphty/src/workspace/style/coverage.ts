@@ -541,7 +541,7 @@ export const LABEL_FIELD_HOMES: Readonly<Record<keyof LabelStyle, Home>> = {
     runAlign: NOT_PLACED,
     rotation: NOT_PLACED,
     minScreenSize: NOT_PLACED,
-    declutter: NOT_PLACED,
+    declutter: no("Graph settings' Hide overlaps is its one home (#10950)"),
     minNodeScreenSize: NOT_PLACED,
     opacity: NOT_PLACED,
     backgroundOpacity: NOT_PLACED,
@@ -705,11 +705,11 @@ export const PER_VALUE_CONTROLS: Readonly<Record<string, { readonly file: string
  */
 export const COLOR_BRANCHES: Readonly<Record<string, { readonly count: number; readonly reason: string }>> = {
     "workspace/style/BindingPopover.tsx": {
-        count: 16,
+        count: 19,
         reason: "A palette, a ramp's colors (where every other kind draws its range as a wedge under the histogram), saving a ramp's colors as a new palette, 'Use the values as colors', 'One color per value' on a number and 'More values (or layers) than colors' are color by nature: a number ramps through Range, a shape or pattern steps through the channel's own list (graphty-element's binding choices), and every per-group, per-layer and No value field is a ValueField for every kind",
     },
     "workspace/style/PropertyRow.tsx": {
-        count: 14,
+        count: 15,
         reason: "The color field beside the number, choice and words fields, a just-added color drawn as that same field (so its picker stays open over the first pick) where other kinds wait in their ValueField; the document's colors offered as the color picker's swatches on every color field of the row, set or not; a bound color's swatch strip, where other kinds show their source and range, and a pill without a swatch shows its source rather than the property's name; the Layer source's pill counts 'colors' where other kinds count 'values', compares colors by hex, and puts its tooltip line on the color pill only (a pill without a swatch shows its detail in place of the token); a layer's line entry carries a color only for a color, every kind its words",
     },
     "workspace/style/words.ts": {

@@ -142,13 +142,20 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         "node.pieFitBox",
                         "node.pieOffsetX",
                         "node.pieOffsetY",
+                        "node.pieData",
                     ],
                 },
                 {
                     id: "stripes",
                     name: "Stripes",
                     main: ["node.stripeColors", "node.stripeSizes"],
-                    tail: ["node.stripeOpacities", "node.stripeDirection", "node.stripeSize", "node.stripeFrame"],
+                    tail: [
+                        "node.stripeOpacities",
+                        "node.stripeDirection",
+                        "node.stripeSize",
+                        "node.stripeFrame",
+                        "node.stripeData",
+                    ],
                 },
                 {
                     id: "chart",
@@ -171,6 +178,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         "node.chartBorderWidth",
                         "node.chartBackgroundColor",
                         "node.chartBackgroundOpacity",
+                        "node.chartData",
                     ],
                 },
             ],
@@ -328,7 +336,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         "node.xlabelItalic",
                     ],
                 },
-                { id: "record", name: "Record", tail: ["node.shapeTexts", "node.labelTable"] },
+                { id: "record", name: "Record", tail: ["node.shapeTexts", "node.labelTable", "node.recordData"] },
             ],
         },
         {

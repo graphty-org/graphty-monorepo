@@ -98,6 +98,7 @@ const ARROWS: readonly ValueSection[] = [
             "open-box",
             "open-half-circle",
             "open-vee",
+            "hollow-vee",
         ],
     },
     {

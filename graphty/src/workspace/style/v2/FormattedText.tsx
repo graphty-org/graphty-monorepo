@@ -474,7 +474,7 @@ function Editor(props: EditorArgs): React.JSX.Element {
                                 words="Insert value"
                                 opens="dialog"
                                 expanded={picking}
-                                left={<GLYPHS.add size={12} aria-hidden />}
+                                left={<GLYPHS.attribute size={12} aria-hidden />}
                                 right={<GLYPHS.expand size={12} aria-hidden />}
                             />
                         </Popout.Trigger>

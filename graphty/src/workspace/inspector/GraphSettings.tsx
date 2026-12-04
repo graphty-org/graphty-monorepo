@@ -448,7 +448,9 @@ function BackgroundImage({
             defaultValue={address}
             url
             accept="image/*"
-            placeholder="Image address"
+            placeholder="Image address, or drop a file"
+            urlLabel="Image address"
+            dropLabel="Drop to use as background"
             label="Upload image"
             onUrl={onCommit}
             onFiles={([file]) => {

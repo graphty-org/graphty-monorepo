@@ -8,8 +8,9 @@
 //   node perf-matrix.mjs baseline <results.jsonl> [--baseline <file>]  writes the baseline from a run
 //   node perf-matrix.mjs report <results.jsonl>                        prints the results as Markdown tables
 //
-// `run` runs each scenario on each path in a fresh browser through run.mjs, one at a time: it holds the machine's GPU
-// lock (PERF_LOCK) for each run and starts the run only once the one-minute load average is at most PERF_MAX_LOAD (12).
+// `run` runs each scenario on each path in a fresh browser through run.mjs, one at a time: once it has a browser slot
+// (tools/with-browser.sh) it takes the machine's GPU lock (PERF_LOCK) for the run, and starts the run only once the
+// one-minute load average is at most PERF_MAX_LOAD (12).
 // PERF_WRAP, when set, is a command prefix each timed run goes through instead of the load wait (for example one that
 // gives the run reserved CPU cores for exactly its length); its words are split on spaces.
 import { spawnSync } from "node:child_process";
@@ -290,15 +291,15 @@ function run(results) {
  * @param {string} results - The results file.
  */
 function runOne(s, path, results) {
-    // The lock is held while the load is waited out, so no other GPU run starts in between. With PERF_WRAP the wrapper
-    // takes the place of the load wait, inside the browser slot, so it covers only the timed run.
+    // The browser slot comes first and the GPU lock inside it, so the lock is held only once a browser can start, never
+    // while a slot is waited for (#10908). The lock is held while the load is waited out, so no other GPU run starts in
+    // between. With PERF_WRAP the wrapper takes the place of the load wait, so it covers only the timed run.
     const wait = WRAP.length
         ? 'exec "$@"'
         : `while awk '{exit !($1 > ${MAX_LOAD})}' /proc/loadavg; do sleep 5; done; exec "$@"`;
-    const browser = [join(TOOLS, "tools/with-browser.sh"), ...WRAP, "node", join(HERE, "run.mjs")];
-    const command = [LOCK, "bash", "-c", wait, "_", ...browser];
+    const command = ["flock", LOCK, "bash", "-c", wait, "_", ...WRAP, "node", join(HERE, "run.mjs")];
     const r = spawnSync(
-        "flock", // eslint-disable-line sonarjs/no-os-command-from-path -- a local measuring tool, run from the owner's PATH
+        join(TOOLS, "tools/with-browser.sh"),
         [...command, "graphty", s.mode, s.accel, String(s.n), String(s.m), "1", ...s.flags],
         {
             stdio: ["ignore", "pipe", "inherit"],

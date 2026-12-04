@@ -2,7 +2,7 @@ import { assert, describe, it } from "vitest";
 
 import type { Channel, LayerId, LayerSpec, Path } from "../../../src/catalog/types";
 import { isGraphtyError } from "../../../src/errors";
-import { asColorValue } from "../../../src/session/styles/channels";
+import { asColorValue, CHANNEL_DESCRIPTORS } from "../../../src/session/styles/channels";
 import { prepareBinding, type PreparedBinding } from "../../../src/session/styles/encoding";
 import {
     type ChannelExplanation,
@@ -439,6 +439,47 @@ describe("the swatches are read out of the encoding, whatever shape it has", () 
     });
 });
 
+describe("a channel that holds a list of colors gives each row its colors one by one", () => {
+    // Every list-of-colors channel, so one added later is covered without a new test.
+    const listChannels = Object.values(CHANNEL_DESCRIPTORS).filter((descriptor) => descriptor.listOf === "color");
+
+    it("covers the stripe colors", () => {
+        assert.include(
+            listChannels.map((descriptor) => descriptor.channel),
+            "node.stripeColors",
+        );
+    });
+
+    for (const { channel, target } of listChannels) {
+        it(`${channel}: a chip per color, in order`, () => {
+            const block = onlyBlock([
+                {
+                    name: "Bands",
+                    kind: "custom",
+                    target,
+                    selector: { match: "everything" },
+                    set: { [channel]: "#ff0000 rgb(0, 128, 0) blue" },
+                },
+            ]);
+
+            assert.deepEqual(swatchAt(block, 0).colors, ["#ff0000", "#008000", "#0000ff"]);
+        });
+    }
+
+    it("leaves a channel that holds one color or a name without a list", () => {
+        const block = onlyBlock([
+            {
+                name: "Shape",
+                kind: "custom",
+                selector: { match: "everything" },
+                set: { "node.shape": "box" },
+            },
+        ]);
+
+        assert.isUndefined(swatchAt(block, 0).colors);
+    });
+});
+
 describe("a block states what a higher value means, and the range a number is bound to", () => {
     it("says a higher value is lighter on a ramp that runs from dark to light", () => {
         const block = onlyBlock([betweennessColor()]);
@@ -582,17 +623,32 @@ describe("what a legend leaves out, and why", () => {
         const block = onlyBlock([
             {
                 name: "Selected",
-                kind: "highlight",
                 selector: { match: "ids", nodes: ["n0"] },
                 set: { "node.color": "#ff9900" },
             },
         ]);
 
-        assert.strictEqual(block.kind, "highlight");
+        assert.strictEqual(block.kind, "literal");
         assert.isUndefined(block.field);
         assert.isUndefined(block.scale);
         assert.isUndefined(block.domain);
         assert.deepEqual(block.swatches, [{ value: "#ff9900", color: "#ff9900" }]);
+    });
+
+    it("calls a fixed value on the elements a run chose a highlight, whatever the layer's kind", () => {
+        for (const kind of [undefined, "custom", "encoding", "highlight"] as const) {
+            const block = onlyBlock([
+                {
+                    name: "Route",
+                    ...(kind === undefined ? {} : { kind }),
+                    selector: { match: "expression", where: 'results."shortest-path".onPath == `true`' },
+                    set: { "node.color": "#ff9900" },
+                    source: { by: "run", runId: "shortest-path", algorithm: "shortest-path", params: {} },
+                },
+            ]);
+
+            assert.strictEqual(block.kind, "highlight", `kind ${String(kind)}`);
+        }
     });
 
     it("gives one block per channel a layer paints, fixed values first and rules second", () => {

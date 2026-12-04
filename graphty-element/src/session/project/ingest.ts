@@ -39,6 +39,7 @@ import { keepSourceMetaExtra, readerMetaExtra } from "../../data/graph-io-import
 import type { GraphStore } from "../../data/GraphStore";
 import { containersOf, GROUPS_VALUE, RANK_SETS_VALUE, readGroups, readRankSets, withMembers } from "../../data/groups";
 import { JsonDataSource, setKnownEnds } from "../../data/JsonDataSource";
+import { allowEarlyRecords, lateRecordsOf } from "../../data/lateRecords";
 import { otherIdSpelling } from "../../data/nodeIdSpelling";
 import {
     type ImportReport,
@@ -565,6 +566,8 @@ export interface IngestHost<K extends KnownEdge> {
     rowsRemoved(nodes: readonly NodeIdType[], edges: readonly EdgeId[]): void;
     /** The graph has been emptied. */
     cleared(): void;
+    /** A batch is about to bring the graph to this many nodes: said before the ceiling is checked or any is stored. */
+    nodesComing?(total: number): void;
     /** A non-empty batch of node records has been ingested. */
     nodesArrived(count: number): void;
     /** A non-empty batch of edge records has been ingested. */
@@ -1065,8 +1068,12 @@ export class Ingest<K extends KnownEdge> {
         const earlier = command.mode === "merge" ? listed : [];
         const earlierProvenance =
             command.mode === "merge" ? (writer.graphValue(PROVENANCE_VALUE) as Provenance | undefined) : undefined;
-        // Read before a replacing load empties the list, so a key is never reused.
-        this.sourceSerial = Math.max(this.sourceSerial, ...listed.map((each) => serialOf(each.key)));
+        // Read before a replacing load empties the list, so a key is never reused. An entry saved
+        // before loads had keys has its place in the list as its key, as `sources()` reads it (#11099).
+        this.sourceSerial = Math.max(
+            this.sourceSerial,
+            ...listed.map((each, at) => serialOf(each.key ?? `s${String(at + 1)}`)),
+        );
         if (loads && command.mode !== "merge") {
             this.apply({ kind: "clear" }, writer);
         }
@@ -1517,7 +1524,7 @@ export class Ingest<K extends KnownEdge> {
                     : loadedKey(searchRecord(node, query))) as NodeIdType,
         );
         const fresh = new Set(ids.filter((id) => !this.hasNode(id) && !(isStorableId(id) && reads.hasNode(id))));
-        this.refuseAboveCeiling("nodes", this.heldCounts().nodes, fresh.size, this.ceilings().renderCeiling);
+        this.refuseNodesAboveCeiling(this.heldCounts().nodes, fresh.size);
         this.host.nodesArriving?.(fresh.size);
 
         for (const [i, node] of nodes.entries()) {
@@ -1691,12 +1698,7 @@ export class Ingest<K extends KnownEdge> {
             this.edgesAdded(edges, endpoints, policy, writer),
             this.ceilings().edgesDrawn,
         );
-        this.refuseAboveCeiling(
-            "nodes",
-            this.heldCounts().nodes,
-            this.endpointNodesAdded(edges, endpoints),
-            this.ceilings().renderCeiling,
-        );
+        this.refuseNodesAboveCeiling(this.heldCounts().nodes, this.endpointNodesAdded(edges, endpoints));
 
         const batch: EdgeBatch = {
             endpoints,
@@ -2037,7 +2039,7 @@ export class Ingest<K extends KnownEdge> {
     refuseNodeReplacement(nodes: readonly Record<string | number, unknown>[], idPath?: string): void {
         const query = idPath ?? this.host.dataConfig().knownFields.nodeIdPath;
         const ids = new Set(nodes.map((node) => searchRecord(node, query)));
-        this.refuseAboveCeiling("nodes", 0, ids.size, this.ceilings().renderCeiling);
+        this.refuseNodesAboveCeiling(0, ids.size);
     }
 
     /**
@@ -2567,6 +2569,11 @@ export class Ingest<K extends KnownEdge> {
         // Whether the file's own direction has been dealt with, so the work and the log
         // line happen once per import rather than once per chunk.
         let directionSettled = false;
+        // Whether the pause before this chunk was taken already, after the chunk before it.
+        let paused = false;
+        // The caller writes the late records once the reader ends (writeLateRecords), so the
+        // reader may yield its first nodes before it has read the whole file.
+        allowEarlyRecords(reader);
 
         for await (const chunk of untilAborted(reader.getData(), signal)) {
             // Nothing is written once the load has been canceled: its writes are being
@@ -2575,13 +2582,10 @@ export class Ingest<K extends KnownEdge> {
             // A frame between chunks, so the first chunk's nodes are drawn before the rest are
             // written. Taken before the next chunk rather than after each one: after the last there
             // is nothing left to draw ahead of, and the load ends at once.
-            if (progress.chunks > start.chunks) {
-                const pause = this.host.betweenChunks?.(progress.chunks);
-                if (pause !== undefined) {
-                    await pause;
-                    signal?.throwIfAborted();
-                }
+            if (progress.chunks > start.chunks && !paused) {
+                await this.pauseBetweenChunks(progress.chunks, signal);
             }
+            paused = false;
             // BEFORE this chunk's edges, every time: the builder accepts a direction only
             // while it holds none. Read per chunk rather than once before the loop because
             // a source parses nothing until its first chunk is pulled, so before the loop
@@ -2608,6 +2612,49 @@ export class Ingest<K extends KnownEdge> {
             load.onChunk(progress);
             this.host.loadProgress(progress);
             this.host.progress?.(loadProgressChange(progress, "progress"));
+            // The reader has more of the file to read before its next chunk: what is in is drawn
+            // first, rather than after that read.
+            if (chunk.moreToRead === true) {
+                await this.pauseBetweenChunks(progress.chunks, signal);
+                paused = true;
+            }
+        }
+    }
+
+    /**
+     * Write again the node records a reader yielded before it had read the whole file and that the
+     * whole file reads differently, so the load holds what one read of the whole file would.
+     * ponytail: data only; a stored position read only from such a node's repeat does not move it.
+     * @param reader - The source.
+     * @param idPath - Where a node record holds its id, or undefined for the default.
+     * @param writer - The graph primitives to write through.
+     */
+    private writeLateRecords(reader: ChunkReader, idPath: string | undefined, writer: GraphWriter): void {
+        const late = lateRecordsOf(reader);
+        if (late.length === 0) {
+            return;
+        }
+
+        const query = idPath ?? this.host.dataConfig().knownFields.nodeIdPath;
+        for (const record of late) {
+            const id = loadedKey(searchRecord(record, query)) as NodeIdType;
+            if (this.hasNode(id)) {
+                writer.setAttributes("node", id, frozenRecord(record), true);
+            }
+        }
+        writer.announce();
+    }
+
+    /**
+     * The pause between two chunks of a load, in which a frame draws what is in.
+     * @param chunks - How many chunks are in.
+     * @param signal - The load's cancel signal, checked once the pause ends.
+     */
+    private async pauseBetweenChunks(chunks: number, signal: AbortSignal | undefined): Promise<void> {
+        const pause = this.host.betweenChunks?.(chunks);
+        if (pause !== undefined) {
+            await pause;
+            signal?.throwIfAborted();
         }
     }
 
@@ -2748,6 +2795,7 @@ export class Ingest<K extends KnownEdge> {
                     { type, signal, writer, nodeIdPath, endpointOverrides, onChunk },
                     progress,
                 );
+                this.writeLateRecords(reader, nodeIdPath, writer);
 
                 keepRequestedLayout(reader, writer);
                 keepMetaExtra(held === undefined ? source : HELD_READERS.get(held), writer);
@@ -2940,6 +2988,18 @@ export class Ingest<K extends KnownEdge> {
      */
     private ceilings(): Readonly<Ceilings> {
         return this.host.ceilings?.() ?? DEFAULT_LIMITS;
+    }
+
+    /**
+     * {@link Ingest.refuseAboveCeiling} for nodes, once the host has heard how many are coming:
+     * it may change render path, and with it the ceiling in force.
+     * @param held - how many the graph holds already
+     * @param adding - how many this call would add
+     * @throws A `GraphtyError` with `E_TOO_LARGE` when `held + adding` is past the ceiling
+     */
+    private refuseNodesAboveCeiling(held: number, adding: number): void {
+        this.host.nodesComing?.(held + adding);
+        this.refuseAboveCeiling("nodes", held, adding, this.ceilings().renderCeiling);
     }
 
     /**

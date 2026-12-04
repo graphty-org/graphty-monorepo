@@ -188,8 +188,8 @@ class Page {
 
     /**
      * A circle as the current path.
-     * @param x - Its centre's x.
-     * @param y - Its centre's y.
+     * @param x - Its center's x.
+     * @param y - Its center's y.
      * @param r - Its radius.
      */
     circle(x: number, y: number, r: number): void {

@@ -45,7 +45,7 @@
 import type { Column, GraphSnapshot } from "@graphty/graph-format";
 
 import type { EdgeId, NodeId, Path, RunId, TopTies } from "../../catalog/types";
-import { edgeAttributeOf } from "../data";
+import { edgeAttributeOf } from "../edgeAttribute";
 import { type NoteFacts, type NoteFactsReader, noteFieldOf } from "../notes/paths";
 import { RESULT_ROOT, type RunResult } from "../results";
 import { resultFieldOf } from "../results/RunResult";

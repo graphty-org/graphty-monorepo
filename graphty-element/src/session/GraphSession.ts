@@ -82,7 +82,7 @@ import {
     DEFAULT_COST_GATE_LIMITS,
     type MachineCalibration,
 } from "./cost";
-import { edgeAttributeOf, headlessDataService, SessionData, sliceRecords } from "./data";
+import { headlessDataService, SessionData, sliceRecords } from "./data";
 import {
     dispatcherOf,
     registerDispatcher,
@@ -90,6 +90,7 @@ import {
     registerSessionPlacement,
     registerSessionRuns,
 } from "./dispatchers";
+import { edgeAttributeOf } from "./edgeAttribute";
 import { FILES_API, type FilesApi } from "./files/kindOf";
 import { createGroupsApi, type GroupsApi } from "./groups";
 import { createJournal, type JournalApi } from "./journal";
@@ -1748,7 +1749,11 @@ class Session implements ElementSession {
     ): () => void {
         if (options?.progress === "frame") {
             const steps = stepsPerFrame(event, handler, (run) => this.runs.get(run)?.progress.phase);
-            return this.on(event, steps, { ...options, progress: "every" });
+            const off = this.on(event, steps.handler, { ...options, progress: "every" });
+            return () => {
+                steps.stop();
+                off();
+            };
         }
 
         if (options?.afterFrame === true && !this.disposed) {
@@ -2561,28 +2566,31 @@ function currentCamera(dispatcher: Dispatcher): CameraState {
 }
 
 /**
- * Read the project settings from the `config` slice, rebuilt only when the slice or the base has
- * changed since the last read, so two reads with no change between them return the same object.
- * @param dispatcher - The dispatcher holding the slice.
- * @param base - Reads the data configuration an unset `data.` key falls back to.
- * @returns The reader.
- */
-/**
  * A handler that hears at most one progress step a frame of each run or load (the listen option
  * `progress: "frame"`): a step within a frame of the last one heard of the same task, in the same
- * phase of the work, is skipped. Every other detail is heard.
+ * phase of the work, is held, and the newest one held is heard when that frame ends, so the last
+ * step a task reports is never lost. Every other detail is heard at once, and drops a step held
+ * for its task.
  * @param event - The event listened to.
  * @param handler - The listener's handler.
  * @param phaseOf - The phase of the work a run is in now.
- * @returns The handler, filtered.
+ * @returns The filtered handler, and `stop`, which drops every held step.
  */
 function stepsPerFrame<K extends keyof SessionEventMap>(
     event: K,
     handler: (detail: SessionEventMap[K]) => void,
     phaseOf: (run: RunId) => string | undefined,
-): (detail: SessionEventMap[K]) => void {
-    /** The last step heard of each task, by task. */
-    const heard = new Map<string, { readonly phase: string | undefined; readonly at: number }>();
+): { handler: (detail: SessionEventMap[K]) => void; stop: () => void } {
+    /** The last step heard of each task, and the newest step held for the end of its frame. */
+    const heard = new Map<
+        string,
+        {
+            phase: string | undefined;
+            at: number;
+            held?: SessionEventMap[K];
+            timer?: ReturnType<typeof setTimeout>;
+        }
+    >();
     const taskOf = (detail: SessionEventMap[K]): { key: string; phase: string | undefined } | null => {
         if (event === "run:changed") {
             const { run } = detail as RunChange;
@@ -2594,23 +2602,59 @@ function stepsPerFrame<K extends keyof SessionEventMap>(
         }
         return null;
     };
-    return (detail) => {
+    const forget = (key: string): void => {
+        const timer = heard.get(key)?.timer;
+        if (timer !== undefined) {
+            clearTimeout(timer);
+        }
+        heard.delete(key);
+    };
+    const filtered = (detail: SessionEventMap[K]): void => {
         const task = taskOf(detail);
         const { phase } = detail as { readonly phase?: unknown };
         if (task !== null && phase === "progress") {
             const now = performance.now();
             const last = heard.get(task.key);
-            if (last?.phase === task.phase && last !== undefined && now - last.at < YIELD_BUDGET_MS) {
+            if (last !== undefined && last.phase === task.phase && now - last.at < YIELD_BUDGET_MS) {
+                last.held = detail;
+                last.timer ??= setTimeout(
+                    () => {
+                        last.timer = undefined;
+                        const { held } = last;
+                        if (held !== undefined && heard.get(task.key) === last) {
+                            last.held = undefined;
+                            last.at = performance.now();
+                            handler(held);
+                        }
+                    },
+                    YIELD_BUDGET_MS - (now - last.at),
+                );
                 return;
             }
+            forget(task.key);
             heard.set(task.key, { phase: task.phase, at: now });
         } else if (task !== null) {
-            heard.delete(task.key);
+            forget(task.key);
         }
         handler(detail);
     };
+    return {
+        handler: filtered,
+        stop: () => {
+            for (const key of [...heard.keys()]) {
+                forget(key);
+            }
+        },
+    };
 }
 
+/**
+ * Read the project settings from the `config` slice, rebuilt only when the slice or the base has
+ * changed since the last read, so two reads with no change between them return the same object.
+ * @param dispatcher - The dispatcher holding the slice.
+ * @param base - Reads the data configuration an unset `data.` key falls back to.
+ * @returns The reader.
+ */
 function projectConfigReader(dispatcher: Dispatcher, base: () => SessionDataConfig): () => ProjectConfig {
     let cache: { writes: number; base: SessionDataConfig; value: ProjectConfig } | undefined;
     return () => {

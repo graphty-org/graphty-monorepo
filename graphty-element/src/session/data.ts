@@ -167,6 +167,7 @@ import {
     type JoinPlan,
     joinReport,
     type JoinTable,
+    type LinkFacts,
     planJoin,
 } from "./join";
 import type { RenderLimits } from "./limits";
@@ -9658,6 +9659,7 @@ interface TableJoin {
     readonly shape: JoinShape;
     readonly plan: Exclude<JoinPlan, { kind: "rows" }>;
     readonly matched: number;
+    readonly linked?: LinkFacts;
 }
 
 /**
@@ -9667,7 +9669,8 @@ interface TableJoin {
  * @param choices - The join.
  * @param shape - The shape when the choices give none.
  * @returns The plan, its shape and how many rows matched.
- * @throws A `GraphtyError` with `E_BAD_COMMAND` when the rows read as a load.
+ * @throws A `GraphtyError` with `E_BAD_COMMAND` when the rows read as a load, or `E_JOIN_NO_LINKS` when a
+ *   link join links no pair.
  */
 function planTableJoin(table: JoinedTable, graph: JoinGraph, choices: JoinChoices, shape: JoinShape): TableJoin {
     const planned = planJoin(table, graph, choices, shape);
@@ -9678,6 +9681,14 @@ function planTableJoin(table: JoinedTable, graph: JoinGraph, choices: JoinChoice
             message: `Rows read as ${planned.shape} are a load, not a join: load the draft with a mode instead.`,
             source: "data",
             details: { reason: "not-a-join", shape: planned.shape },
+        });
+    }
+    if (planned.linked && plan.kind === "edges" && plan.edges.length === 0 && plan.nodes.length === 0) {
+        throw new GraphtyError({
+            code: "E_JOIN_NO_LINKS",
+            message: "The link join linked no pair of nodes.",
+            source: "data",
+            details: { shape: planned.shape, ...planned.linked },
         });
     }
     return { ...planned, plan };

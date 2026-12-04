@@ -6,10 +6,15 @@
  * transitions off, and the rise that stands in for one only lifts a simulation, so the static layout's
  * 3D drawing was written at once. Now the nodes travel from where they are drawn to the new places, and
  * with no transition set they still arrive on the first frame.
+ *
+ * The camera follows the same transition (issue #11228): the new camera starts facing the way the
+ * old one faced and turns to its own way over the move, and with no transition set it faces its own
+ * way on the first frame.
  */
 
 import "../../src/graphty-element";
 
+import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
@@ -133,5 +138,95 @@ describe("switching a Circle drawing from 2D to 3D", () => {
         for (const [i, p] of drawn(element).entries()) {
             assert.isAtMost(distance(p, target[i]), tolerance, `${NODES[i].id} is drawn at its 3D place`);
         }
+    });
+});
+
+/** A 3D view turned well away from facing the plane, as the reader leaves it before going to 2D. */
+const TURNED = { position: { x: 40, y: 25, z: -60 }, target: { x: 0, y: 0, z: 0 } };
+
+/**
+ * The way the drawing camera looks, in world space.
+ * @param element - The element.
+ * @returns A unit vector.
+ */
+function facing(element: Graphty): Point {
+    const camera = element.graph.getScene().activeCamera;
+    assert.isNotNull(camera, "the scene has a camera");
+    const { x, y, z } = camera.getDirection(Vector3.Forward()).normalize();
+    return [x, y, z];
+}
+
+/**
+ * The angle between two unit vectors, in radians.
+ * @param a - One vector.
+ * @param b - The other.
+ * @returns The angle.
+ */
+function angle(a: Point, b: Point): number {
+    return Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+}
+
+/**
+ * A Circle drawing, settled in 2D after a visit to 3D that left the 3D view turned.
+ * @returns The element, and the way the turned 3D camera looked.
+ */
+async function drawTurnedCircle(): Promise<{ element: Graphty; turned: Point }> {
+    const element = await drawCircle();
+    await element.setViewMode("3d");
+    await element.waitForSettled();
+    await element.setCameraState(TURNED);
+    await element.waitForStableFrame();
+    const turned = facing(element);
+    await element.setViewMode("2d");
+    await element.waitForSettled();
+    await element.waitForStableFrame();
+    return { element, turned };
+}
+
+/** The way the 2D camera looks: straight at the plane. */
+const FLAT: Point = [0, 0, 1];
+
+describe("the camera across a switch of a Circle drawing between 2D and 3D", () => {
+    it("turns from the 2D view to the 3D one over the transition", async () => {
+        const { element, turned } = await drawTurnedCircle();
+        assert.isAbove(angle(turned, FLAT), 0.5, "the 3D view is turned away from the plane");
+        await element.session.config.set({ layoutTransition: { transition: "glide", seconds: 30 } });
+        await element.setViewMode("3d");
+
+        const scene = element.graph.getScene();
+        await drawnFrames(scene, 2);
+        assert.isBelow(angle(facing(element), FLAT), 0.05, "two frames after the switch it still faces the plane");
+
+        const between = (): boolean => {
+            const way = facing(element);
+            return angle(way, FLAT) > 0.05 && angle(way, turned) > 0.05;
+        };
+        for (let i = 0; i < 600 && !between(); i++) {
+            await drawnFrames(scene, 1);
+        }
+
+        assert.isTrue(between(), "the camera is drawn facing between the 2D and the 3D ways");
+    });
+
+    it("turns from the 3D view to the 2D one over the transition", async () => {
+        const { element } = await drawTurnedCircle();
+        await element.setViewMode("3d");
+        await element.waitForSettled();
+        await element.waitForStableFrame();
+        const turned = facing(element);
+        await element.session.config.set({ layoutTransition: { transition: "glide", seconds: 30 } });
+        await element.setViewMode("2d");
+
+        const scene = element.graph.getScene();
+        await drawnFrames(scene, 2);
+        assert.isBelow(angle(facing(element), turned), 0.05, "two frames after the switch it still faces the 3D way");
+    });
+
+    it("faces the 3D way on the first frame with no transition set", async () => {
+        const { element, turned } = await drawTurnedCircle();
+        await element.setViewMode("3d");
+
+        await drawnFrames(element.graph.getScene(), 1);
+        assert.isBelow(angle(facing(element), turned), 0.01, "the camera faces the 3D way");
     });
 });

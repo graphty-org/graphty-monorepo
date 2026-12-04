@@ -1,6 +1,6 @@
 // CameraManager.ts
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
 import type { ViewInsets } from "../camera/types";
@@ -69,6 +69,13 @@ export interface CameraController {
     autoTurn?(radians: number): void;
     /** Stand where a camera of the same kind on another scene stands. */
     takeView?(from: this): void;
+    /** The way the view faces, in world space: what a 2D/3D switch turns from and to. */
+    viewTurn?(): Quaternion;
+    /**
+     * Face the view a given way about its center, or, given null, its own way again. Returns false,
+     * and faces where it stands, when something else turned the view since the last call.
+     */
+    holdTurn?(turn: Quaternion | null): boolean;
 }
 
 interface InputHandler extends GestureEndHooks {
@@ -116,6 +123,9 @@ export class CameraManager {
 
     /** Told once when a reader's camera gesture ends, on whichever camera; see `camera:gesture-end`. */
     public onGestureEnd: ((kind: CameraGestureKind) => void) | null = null;
+
+    /** The turn from the camera left by a 2D/3D switch to the one activated, while it is under way. */
+    #turn: { readonly from: Quaternion; readonly to: Quaternion; readonly controller: CameraController } | null = null;
 
     /** Frame time since the reader last moved the camera, for `camera.autoRotateResume`; null, not since it turned. */
     #idleMs: number | null = null;
@@ -166,8 +176,12 @@ export class CameraManager {
         }
 
         // Detach previous inputs & camera
+        const previous = this.activeCameraController;
         this.activeInputHandler?.disable();
-        this.activeCameraController?.camera.detachControl();
+        previous?.camera.detachControl();
+        if (previous !== controller) {
+            this.#endTurn();
+        }
 
         // Activate new camera & inputs
         this.scene.activeCamera = controller.camera;
@@ -176,6 +190,42 @@ export class CameraManager {
 
         this.activeCameraController = controller;
         this.activeInputHandler = inputHandler;
+
+        // The new camera starts facing the way the old one faced, and turns its own way under
+        // `stepTurn`: a 2D/3D switch no longer swaps the view in one frame (issue #11228).
+        const from = previous === controller ? undefined : previous?.viewTurn?.();
+        if (from !== undefined && controller.viewTurn !== undefined && controller.holdTurn !== undefined) {
+            this.#turn = { from, to: controller.viewTurn(), controller };
+            controller.holdTurn(from);
+        }
+    }
+
+    /**
+     * Turn the camera a 2D/3D switch activated from the way the old one faced toward its own way,
+     * called each frame with how far the switch's move has come.
+     * @param progress - 0 faces the old way, 1 (or more) ends the turn on the camera's own way.
+     * @returns Whether a turn was under way.
+     */
+    public stepTurn(progress: number): boolean {
+        const turn = this.#turn;
+        if (turn === null) {
+            return false;
+        }
+
+        if (progress >= 1) {
+            this.#endTurn();
+        } else if (turn.controller.holdTurn?.(Quaternion.Slerp(turn.from, turn.to, Math.max(0, progress))) !== true) {
+            // Turned by the reader or a placement mid-turn: theirs wins.
+            this.#turn = null;
+        }
+
+        return true;
+    }
+
+    /** End a turn under way: its camera faces its own way again. */
+    #endTurn(): void {
+        this.#turn?.controller.holdTurn?.(null);
+        this.#turn = null;
     }
 
     /**
@@ -411,6 +461,7 @@ export class CameraManager {
         this.activeCameraController?.camera.detachControl();
 
         // Clear references
+        this.#turn = null;
         this.activeCameraController = null;
         this.activeInputHandler = null;
         this.controllers.clear();

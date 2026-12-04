@@ -4311,6 +4311,7 @@ export class UpdateManager implements Manager {
             camera.autoRotateResume,
         );
         this.pending.cameraTurnsByItself = this.autoTurning;
+        this.stepDimensionTurn();
 
         // Always update camera
         this.camera.update(frameMs);
@@ -4821,6 +4822,24 @@ export class UpdateManager implements Manager {
         }
 
         this.graphContext.getRowTable?.()?.flush();
+    }
+
+    /**
+     * Turn the camera a 2D/3D switch activated from the old view toward its own, on the clock of
+     * the move that carries the nodes there: the layout transition's. Waits facing the old way
+     * while the switch's layout is built with a transition set, and ends at once with none, as the
+     * nodes then arrive in one frame (issue #11228). Before the framing, so it frames this turn.
+     */
+    private stepDimensionTurn(): void {
+        const transitions = transitionsOf(this.layoutManager);
+        let progress = 1;
+        if (transitions?.active === true) {
+            progress = transitions.easedProgress();
+        } else if (this.layoutManager.building && transitions?.enabled() === true) {
+            progress = 0;
+        }
+
+        this.camera.stepTurn(progress);
     }
 
     /** Set while a layout transition runs with a framing owed: the camera follows the move. */

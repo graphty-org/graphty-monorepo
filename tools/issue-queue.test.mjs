@@ -429,55 +429,58 @@ describe("jobs", () => {
         assert.deepEqual(r.rescan, []);
     });
 
-    it("keeps a critical issue's job led by it when a lower multi-issue job joins it, at most four issues", () => {
-        const joined = JSON.parse(
+    it("keeps jobs that share only a file apart, the later one waiting on the earlier (#11475)", () => {
+        const r = JSON.parse(
             run(cache([{ issues: [3, 2], files: ["a.ts"] }, { issues: [1], files: ["a.ts"] }, { issues: [4, 5] }])).out,
         );
         assert.deepEqual(
-            joined.jobs.map((j) => [j.lead, j.priority, j.issues]),
+            r.jobs.map((j) => [j.lead, j.priority, j.issues, j.after ?? null, j.shares ?? null]),
             [
-                [1, "critical", [1, 2, 3]],
-                [4, "low", [4, 5]],
+                [1, "critical", [1], null, null],
+                [2, "medium", [2, 3], 1, "a.ts"],
+                [4, "low", [4, 5], null, null],
             ],
         );
-        const tooBig = JSON.parse(
-            run(
-                cache([
-                    { issues: [2, 3, 4, 5], files: ["a.ts"] },
-                    { issues: [1], files: ["a.ts"] },
-                ]),
-            ).out,
-        );
-        assert.deepEqual(
-            tooBig.jobs.map((j) => [j.lead, j.priority, j.issues]),
-            [
-                [1, "critical", [1]],
-                [2, "medium", [2, 3, 4, 5]],
-            ],
+        const out = run(
+            cache([
+                { issues: [1], files: ["a.ts"] },
+                { issues: [2], files: ["a.ts"] },
+            ]),
+            ["jobs"],
+        ).out;
+        assert.match(
+            out.split("\n")[1],
+            /^job #2 medium -- no reason given; files a\.ts; waits on #1 \(shares a\.ts\)$/,
         );
     });
 
-    it("merges jobs that share a file or a family, leader first in queue order, at most four issues", () => {
+    it("merges jobs that share a family, leader first in queue order, at most four issues", () => {
         const r = JSON.parse(
             run(
                 cache([
                     { issues: [3, 99], files: ["a.ts", "pnpm-lock.yaml"], why: "x" },
                     { issues: [1], files: ["a.ts"], why: "y" },
                     { issues: [2], files: ["pnpm-lock.yaml", "b.ts"] },
-                    { issues: [4], files: ["c.ts"] },
-                    { issues: [5, 1], files: ["d.ts"] },
+                    { issues: [4], files: ["c.ts"], why: "z" },
+                    { issues: [5, 1], files: ["d.ts"], why: "w" },
                 ]),
             ).out,
         );
         assert.deepEqual(
-            r.jobs.map((j) => [j.lead, j.priority, j.issues]),
+            r.jobs.map((j) => [j.lead, j.issues, j.after ?? null]),
             [
-                [1, "critical", [1, 3]],
-                [2, "medium", [2]],
-                [4, "low", [4, 5]],
+                [1, [1], null],
+                [2, [2], null],
+                [3, [3], 1],
+                [4, [4, 5], null],
             ],
         );
-        assert.equal(r.jobs[0].why, "y; x");
+        assert.equal(r.jobs[3].why, "z; w");
+        const tooBig = JSON.parse(run(cache([{ issues: [1, 2, 3, 4] }, { issues: [5] }])).out);
+        assert.deepEqual(
+            tooBig.jobs.map((j) => j.issues),
+            [[1, 2, 3, 4], [5]],
+        );
     });
 
     it("prints one line per job and the grouping count", () => {

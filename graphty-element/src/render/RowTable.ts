@@ -436,9 +436,16 @@ export class RowTable {
     copies = 0;
     /**
      * Told of every row written other than by a repack from the lane, while a layout fills the
-     * `rowPosition` texture on the card: it keeps the layout's copy of those rows the same.
+     * `rowPosition` texture on the card: it keeps the layout's copy of those rows the same. Rows are
+     * told at {@link RowTable.tellMirror}, each run of consecutive rows in one call with its stride-4
+     * rows (x, y, z, w), so a layer shown at 10,000 rows is a few writes to the ring, not 10,000 each
+     * (issue #10323).
      */
-    drawnMirror: ((row: number, x: number, y: number, z: number, w: number) => void) | null = null;
+    drawnMirror: ((first: number, rows: Float32Array) => void) | null = null;
+    /** Calls to {@link RowTable.drawnMirror}: one a run of consecutive rows told together. */
+    mirrorRuns = 0;
+    /** Rows written since the last {@link RowTable.tellMirror}, to tell the mirror then. */
+    private readonly mirrorRows = new Set<number>();
 
     /**
      * Rows brought to a publish the lane owes one at a time, for the texture lines a frame sends while
@@ -1253,6 +1260,7 @@ export class RowTable {
             this.followLane(lane, twoD);
         }
 
+        this.tellMirror();
         for (const table of [this.positions, this.extents, this.outlines]) {
             const bytes = table.upload(whole);
             if (bytes > 0) {
@@ -1457,12 +1465,41 @@ export class RowTable {
     }
 
     private mirror(row: number): void {
+        if (this.drawnMirror !== null) {
+            this.mirrorRows.add(row);
+        }
+    }
+
+    /**
+     * Tell {@link RowTable.drawnMirror} the rows written since the last call, as they stand now, a run of
+     * consecutive rows a call. The layout calls it before it submits a batch or copies a landing, and
+     * {@link RowTable.flush} before every frame, so the ring holds every write a batch or a copy reads.
+     */
+    tellMirror(): void {
         const tell = this.drawnMirror;
-        if (tell !== null) {
-            this.rowsTold++;
-            const base = row * POSITION_FLOATS;
-            const { floats } = this.positions;
-            tell(row, floats[base] ?? 0, floats[base + 1] ?? 0, floats[base + 2] ?? 0, floats[base + 3] ?? 0);
+        const pending = this.mirrorRows;
+        if (pending.size === 0) {
+            return;
+        }
+
+        const rows = Array.from(pending).sort((a, b) => a - b);
+        pending.clear();
+        if (tell === null) {
+            return;
+        }
+
+        const { floats } = this.positions;
+        for (let i = 0; i < rows.length;) {
+            const first = rows[i] ?? 0;
+            let end = i + 1;
+            while (end < rows.length && rows[end] === first + (end - i)) {
+                end++;
+            }
+
+            this.rowsTold += end - i;
+            this.mirrorRuns++;
+            tell(first, floats.subarray(first * POSITION_FLOATS, (first + end - i) * POSITION_FLOATS));
+            i = end;
         }
     }
 }

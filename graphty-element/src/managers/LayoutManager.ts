@@ -539,6 +539,23 @@ function sameArrangement(a: LayoutChoice, b: LayoutChoice): boolean {
 }
 
 /**
+ * Whether a build moves the nodes under the graph's `layoutTransition`. A 2D/3D switch of a static
+ * layout (Circle, Spiral) does too: it computes its own drawing for the new dimension, which
+ * `liftIntoDepth` leaves alone, so with no transition the drawing was replaced in one frame (#11000).
+ * A simulation rises instead, and a fixed layout keeps its nodes (`continueFixed`).
+ * @param engine - The engine just built.
+ * @param how - The build.
+ * @returns True when the build glides.
+ */
+function glides(engine: LayoutEngine, how: BuildOptions): boolean {
+    const dimensionSwitch = how.lift === true || how.flatten === true;
+    return (
+        how.transition === true ||
+        (dimensionSwitch && engine instanceof StaticLayoutEngine && !(engine instanceof FixedLayout))
+    );
+}
+
+/**
  * The error a build that was canceled or overtaken stops with. Nothing reports it: whoever
  * canceled the build already knows.
  * @returns The error.
@@ -1650,7 +1667,7 @@ export class LayoutManager implements Manager {
         const previousDriver = this.runningDriver;
         const previousDriverOptions = this.driverOptions;
         // Where the nodes are drawn now, taken before the new engine can place any of them.
-        const transitions = how.transition === true ? transitionsOf(this) : undefined;
+        const transitions = glides(engine, how) ? transitionsOf(this) : undefined;
         transitions?.begin(transitions.snapshot());
 
         // THE CONSUMER'S OPTIONS, not the merged ones: a driver rebuild builds the layout
@@ -2765,7 +2782,8 @@ export class LayoutManager implements Manager {
                 // Seeded too: the reader sees the drawing they just had, flattened (#9279), not the
                 // seed's own 2D picture.
                 flatten: sameLayout && !restoring && dimension === 2,
-                // A first layout, a restore and a 2D/3D switch place the nodes in one frame.
+                // A first layout, a restore and a 2D/3D switch place the nodes in one frame; a static
+                // layout's 2D/3D switch still glides (see `_setLayoutInternal`, #11000).
                 transition:
                     !restoring && built !== null && this.layoutEngine !== undefined && !sameArrangement(built, choice),
                 fromSeed: !restoring,

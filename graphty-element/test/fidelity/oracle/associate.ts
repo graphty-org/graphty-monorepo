@@ -3808,11 +3808,13 @@ export function associate(
     }
 
     // ---- what is drawn wholly under a shape drawn over it is not seen: no arrowhead, no stray, no group box
-    hiddenShapes(
-        prims,
-        free(),
-        prims.filter((p) => used.has(p.index) && p.kind === "shape"),
-    ).forEach(take);
+    const hiddenUnder = new Set(
+        hiddenShapes(
+            prims,
+            free(),
+            prims.filter((p) => used.has(p.index) && p.kind === "shape"),
+        ).map(take),
+    );
 
     // ---- edges by geometry: open paths whose two ends land on drawn nodes
     const frame = guideFrame(guide, nodes, options.ownLayout === true);
@@ -4533,14 +4535,21 @@ export function associate(
     // of the drawing has taken, is that edge: its route from one end of the run to the other, its line unpainted. A head
     // may be outlined only, and the two heads of one edge colored apart (cx-syn-mappings 189->192: a filled red half,
     // then an outlined dark circle 51 px across, between nodes 45 px apart).
-    const lineless = heads.filter(
-        (q) =>
-            (q.fill !== null || q.stroke !== null) &&
-            q.closed &&
-            !ownCaps.has(q) &&
-            !used.has(q.index) &&
-            !painted.has(q),
-    );
+    // A head drawn wholly under a node the program painted over it is still the program's edge, drawn and then hidden:
+    // which of two nodes a reader sees on top is only the order each program paints them in (#5506), and Cytoscape
+    // desktop paints in the hash order of its session's ids, which no file holds (cx2-signor-aml 99 -> 101: its lone
+    // head lies under NfKb-p65/p50, painted after 99 and 101; graphty paints that node first, as the file lists it).
+    const hiddenHeads = [...hiddenUnder].filter((q) => !nodeList.some((n) => inside([n.cx, n.cy], q.box)));
+    const lineless = [...heads, ...hiddenHeads]
+        .sort((x, y) => x.index - y.index)
+        .filter(
+            (q) =>
+                (q.fill !== null || q.stroke !== null) &&
+                q.closed &&
+                !ownCaps.has(q) &&
+                (!used.has(q.index) || hiddenUnder.has(q)) &&
+                !painted.has(q),
+        );
     const linelessSet = new Set(lineless);
     /** The heads read as an edge drawn with no line: heads by drawing order, whatever words are drawn over them. */
     const linelessCaps = new Set<Prim>();
@@ -4597,6 +4606,9 @@ export function associate(
             ends === null ||
             !wanted(ends[0], ends[1]) ||
             ends.some((n) => boxGap(union, nodeBox(n)) > STUB_TOUCH) ||
+            // a head hidden under a node is an edge only between two nodes apart: between two drawn on one another the
+            // program hides the edge under them, as graphty does (cx2-signor-aml 106 -> 107)
+            (run.some((q) => hiddenUnder.has(q)) && boxGap(nodeBox(ends[0]), nodeBox(ends[1])) <= 0) ||
             // a head is a few times longer than it is wide at most; a long thin fill is a line drawn as one (Graphviz's
             // tapered style, dot-specimen-edges-lines), running along the edge; a half head's lone barb slants off it
             // (cx-syn-mappings 189->192: 45 degrees off, ten times longer than wide)
@@ -4706,6 +4718,8 @@ export function associate(
         // edge's source head, then its target's)
         for (const q of run) {
             linelessCaps.add(q);
+            // read as this edge's head, hidden or not (`markHiddenHeads` says which)
+            used.delete(q.index);
         }
         if (paired) {
             ownCaps.set(first, { e, end: "source" });

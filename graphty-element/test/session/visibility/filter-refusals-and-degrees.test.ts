@@ -1,7 +1,7 @@
 /**
  * @file `visibility.set` and `visibility.setWindow` refuse each malformed filter and window at the
  * call, with the error code that says what is wrong, and a directed graph's in- and out-degree
- * filters count only the edges that point the asked way.
+ * filters, and a neighborhood given a direction, follow only the edges that point the asked way.
  */
 
 import { assert, describe, it } from "vitest";
@@ -53,6 +53,11 @@ describe("a malformed filter is refused at the call", () => {
         ["a component id below 0", { kind: "component", id: -1 }, "E_OPTION_RANGE"],
         ["a component id that is not whole", { kind: "component", id: 1.5 }, "E_OPTION_RANGE"],
         ["neighborhood seeds that are not a list", { kind: "neighborhood", seeds: "a", depth: 1 }, "E_BAD_COMMAND"],
+        [
+            "a neighborhood direction that is not one",
+            { kind: "neighborhood", seeds: ["a"], depth: 1, direction: "up" },
+            "E_BAD_COMMAND",
+        ],
         ["source keys that are not a list", { kind: "source", sources: "people.csv" }, "E_BAD_COMMAND"],
         ["source keys that are not strings", { kind: "source", sources: [1] }, "E_BAD_COMMAND"],
         ["a source side that is neither", { kind: "source", sources: [], side: "both" }, "E_BAD_COMMAND"],
@@ -180,6 +185,48 @@ describe("degree filters on a directed graph", () => {
         await session.visibility.set({ kind: "range", attribute: "graphty.inDegree", min: 2 });
         const shown = session.data.nodes().filter((node) => session.visibility.isVisible(node.id));
         assert.lengthOf(shown, 3, "every node has two neighbors");
+        session.dispose();
+    });
+});
+
+describe("neighborhood filters with a direction", () => {
+    /**
+     * The ids a filter leaves visible.
+     * @param session - The session.
+     * @param filter - The filter.
+     * @returns The visible ids.
+     */
+    async function visible(session: GraphSession, filter: RuleTree): Promise<string[]> {
+        await session.visibility.set(filter);
+        return session.data
+            .nodes()
+            .filter((node) => session.visibility.isVisible(node.id))
+            .map((node) => String(node.id));
+    }
+
+    it("follows out-edges, in-edges or both on a directed graph", async () => {
+        const session = await star(true);
+        const around = (direction?: "in" | "out" | "all"): RuleTree => ({
+            kind: "neighborhood",
+            seeds: ["a"],
+            depth: 1,
+            ...(direction === undefined ? {} : { direction }),
+        });
+
+        assert.sameMembers(await visible(session, around("out")), ["a", "b"]);
+        assert.sameMembers(await visible(session, around("in")), ["a", "hub"]);
+        assert.sameMembers(await visible(session, around("all")), ["a", "b", "hub"]);
+        assert.sameMembers(await visible(session, around()), ["a", "b", "hub"], "both ways by default");
+        session.dispose();
+    });
+
+    it("walks every edge on an undirected graph, whichever way is asked", async () => {
+        const session = await star(false);
+        assert.sameMembers(await visible(session, { kind: "neighborhood", seeds: ["a"], depth: 1, direction: "out" }), [
+            "a",
+            "b",
+            "hub",
+        ]);
         session.dispose();
     });
 });

@@ -531,18 +531,15 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
         listenForDoubleClicks(scene, created);
         listenForLeaving(scene, created);
         // And says it can be clicked, as Babylon says over a mesh with actions. Babylon has just
-        // put back its default cursor on this move.
+        // put back its default cursor on this move. Any hovered node, not only a batched row: a node
+        // drawn smaller than a pixel is hovered within its pick disc, where Babylon's exact pick of
+        // its mesh misses, and the cursor said nothing there on the objects path (issue #11271).
         scene.onPointerObservable.add((pointerInfo) => {
             const canvas = scene.getEngine().getInputElement();
             const { buttons } = pointerInfo.event as { buttons?: number };
             const node = created.overId === undefined ? undefined : created.byId.get(created.overId);
             const overRow = created.overId !== undefined && created.overId === created.rowHoveredId;
-            if (
-                canvas &&
-                !scene.doNotHandleCursors &&
-                (buttons ?? 0) === 0 &&
-                (overRow || (node && drawnByBatch(node)))
-            ) {
+            if (canvas && !scene.doNotHandleCursors && (buttons ?? 0) === 0 && (overRow || node)) {
                 canvas.style.cursor = scene.hoverCursor;
             }
         }, PointerEventTypes.POINTERMOVE);

@@ -26,6 +26,7 @@ import {
     emptyLedger,
     foldsOnly,
     fetchAgentPrs,
+    ghError,
     prsNote,
     fetchFacts,
     freeze,
@@ -2644,6 +2645,79 @@ describe("fetchAgentPrs within GitHub's query cost (#11223)", () => {
     it("throws when even one pull request's details answer 502, so check keeps the old list and marks it stale", () => {
         const run = (query) => (query.includes("pullRequest(number:") ? bad() : page(3));
         assert.throws(() => fetchAgentPrs(run), /HTTP 502/);
+    });
+});
+
+describe("fetchAgentPrs with a check run whose steps GitHub cannot serve (#11385)", () => {
+    const head = (contexts) => ({
+        commits: {
+            nodes: [
+                {
+                    commit: {
+                        committedDate: "2026-12-04T00:00:00Z",
+                        statusCheckRollup: { state: "FAILURE", contexts: { nodes: contexts } },
+                    },
+                },
+            ],
+        },
+    });
+    const prNode = (number) => ({
+        number,
+        headRefName: `fix/${number}-x`,
+        mergeable: "MERGEABLE",
+        author: { login: "graphty-agent" },
+        labels: { nodes: [] },
+        ...head([{ name: "Test (a)", conclusion: "FAILURE" }]),
+    });
+    const stepNode = (id, databaseId) => ({
+        id,
+        databaseId,
+        checkSuite: { workflowRun: { databaseId: 9 } },
+        steps: { nodes: [{ name: "Run ./.github/actions/setup-pnpm", conclusion: "FAILURE" }] },
+    });
+    // what gh does on a 502: exit 1, the nginx page on stdout, its reason on stderr; execFileSync's message starts
+    // with the whole query
+    const ghFailure = (stderr) =>
+        ghError(
+            Object.assign(new Error('Command failed: gh api graphql -f query=query { c0: node(id: "R1") {'), {
+                stdout: "<html><head><title>502 Bad Gateway</title></head></html>",
+                stderr,
+            }),
+        );
+    const runWith = (stepsFail) => (query) => {
+        if (query.includes("steps(first")) {
+            stepsFail(query);
+            const ids = [...query.matchAll(/c(\d+): node\(id: "(R\d)"\)/g)];
+            return Object.fromEntries(ids.map(([, k, id]) => [`c${k}`, stepNode(id, Number(id.slice(1)) + 4)]));
+        }
+        if (query.includes("pullRequest(number:")) {
+            return {
+                repository: {
+                    p1: head([{ id: "R1", name: "Test (a)", conclusion: "FAILURE" }]),
+                    p2: head([{ id: "R2", name: "Test (a)", conclusion: "FAILURE" }]),
+                },
+            };
+        }
+        return { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes: [prNode(1), prNode(2)] } } };
+    };
+
+    it("skips the one check run GitHub answers 502 for, even alone, and keeps the others' steps", () => {
+        const run = runWith((query) => {
+            if (query.includes('"R1"')) throw ghFailure("gh: HTTP 502");
+        });
+        const prs = fetchAgentPrs(run, () => "npm error network read ETIMEDOUT");
+        assert.equal(prs.length, 2);
+        assert.equal(prs[0].outside, null, "the unreadable check run's pull request is not an outside cause");
+        assert.deepEqual(prs[1].outside, { checks: ["Test (a)"], runs: [9] });
+    });
+
+    it("prints gh's own reason, and still throws a rate limit", () => {
+        const error = ghFailure("gh: HTTP 403: API rate limit exceeded");
+        assert.equal(error.message, "gh api graphql: gh: HTTP 403: API rate limit exceeded");
+        const run = runWith(() => {
+            throw error;
+        });
+        assert.throws(() => fetchAgentPrs(run), /API rate limit exceeded/);
     });
 });
 

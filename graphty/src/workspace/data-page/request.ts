@@ -127,6 +127,15 @@ export function openDataPage(store: WorkspaceStore, request: DataPageRequest): v
 }
 
 /**
+ * Whether a door has asked for the Data page and the page has not taken its request yet.
+ * @param store - the workspace store.
+ * @returns true when a request waits.
+ */
+export function dataPageRequested(store: WorkspaceStore): boolean {
+    return requests.has(store);
+}
+
+/**
  * The request the page opened on, taken so a later visit starts clean.
  * @param store - the workspace store.
  * @returns the request; when the page was opened without one, `"add"` to the open project, or

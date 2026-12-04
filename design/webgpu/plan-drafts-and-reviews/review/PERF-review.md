@@ -316,7 +316,7 @@ traversal) amortizes the per-level dispatch overhead the plan says
 dominates; 20-60 s implies 80-230 ms per source, 2-3x the plan's own
 whole-run BFS number, times 256, with none of the batching credited.
 
-Evidence: line 2115 "batching amortises dispatch latency, not bandwidth";
+Evidence: line 2115 "batching amortizes dispatch latency, not bandwidth";
 line 2605 BFS whole run 30-100 ms; far-field-order.mjs measured 2-6 us per
 dispatch, so 20 levels x ~8 dispatches x 2 passes = 0.6-2 ms of overhead per
 source before batching.

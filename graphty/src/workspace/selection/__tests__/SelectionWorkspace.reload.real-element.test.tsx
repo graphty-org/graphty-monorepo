@@ -12,7 +12,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { forgetAutosave, openAutosaved, reload, screenNow } from "../../../test/reload";
+import { expectRestoreMiss, forgetAutosave, openAutosaved, reload, screenNow } from "../../../test/reload";
 import { screen, waitFor, within } from "../../../test/test-utils";
 
 /** Starts with nothing kept: no autosaved work and nothing in this tab's session storage. */
@@ -136,8 +136,8 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             });
             await session.styles.settled();
             const tree = await screen.findByRole("tree", { name: "Style layers" });
-            await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Busy, / }));
-            await userEvent.click(await screen.findByRole("button", { name: /^Style Nodes\.\.\./ }));
+            await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy, / }));
+            await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
             await ws();
             await pickValue("Degree");
             await typeDegreeFrom("5");
@@ -158,7 +158,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             const before = await openAutosaved("Les Miserables");
             const session = await sessionNow();
             await openDataPlace();
-            await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+            await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
             await ws();
             await pickValue("Degree");
             await typeDegreeFrom("5");
@@ -171,7 +171,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             assert.strictEqual((await degreeFrom()).value, "5");
             assert.lengthOf(reopened.visibility.conditions, 0, "still nothing written");
             assert.strictEqual(reopened.visibility.nodes.size, 77, "nothing is filtered yet");
-            await userEvent.click(within(open).getByRole("button", { name: /^Done/ }));
+            await userEvent.click(page.elementLocator(open).getByRole("button", { name: /^Done/ }));
             await waitFor(() => {
                 assert.lengthOf(reopened.visibility.conditions, 1, "Done writes one filter");
             });
@@ -185,19 +185,53 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             const before = await openAutosaved("Les Miserables");
             await openDataPlace();
             const was = screenNow();
-            await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+            await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
             await ws();
             await screen.findByRole("region", { name: "Matches" });
             // The empty card holds nothing graphty-element could keep: its workspace goes with it.
             const workspace = screenNow().filter((each) => !was.includes(each));
+            // A loss by design: the card holds nothing to keep, so its workspace's key names nothing.
+            expectRestoreMiss();
 
             const after = await reload(before, { lostSession, lost: workspace });
             await waitFor(() => {
                 assert.isNull(document.querySelector(".sel-ws"), "no workspace without its card");
                 assert.isNull(document.querySelector("[inert]"), "nothing is left inert");
             });
-            await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+            await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
             await ws();
+            after.view.unmount();
+        });
+
+        it("the matches strip keeps the search typed and the column sorted by", async () => {
+            const before = await openAutosaved("Les Miserables");
+            await openDataPlace();
+            await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
+            await ws();
+            await pickValue("Degree");
+            await typeDegreeFrom("5");
+            await cardCounts(41);
+            const strip = page.getByRole("region", { name: "Matches", exact: true });
+            await userEvent.fill(strip.getByRole("searchbox", { name: "Search matches" }), "a");
+            // The Degree column's header is its sort button: one press sorts by it.
+            const header = strip.getByRole("columnheader", { name: "Degree" });
+            await userEvent.click(header.getByRole("button"));
+            const sorted = await waitFor(() => {
+                const now = header.element().getAttribute("aria-sort");
+                assert.oneOf(now, ["ascending", "descending"]);
+                return now;
+            });
+
+            const after = await reload(before, { lostSession });
+            await ws();
+            await waitFor(() => {
+                const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search matches" });
+                assert.strictEqual(search.value, "a");
+                const back = within(screen.getByRole("region", { name: "Matches" })).getByRole("columnheader", {
+                    name: /^Degree/,
+                });
+                assert.strictEqual(back.getAttribute("aria-sort"), sorted);
+            });
             after.view.unmount();
         });
 
@@ -205,12 +239,12 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             const before = await openAutosaved("Les Miserables");
             const session = await sessionNow();
             await openDataPlace();
-            await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+            await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
             const modal = await ws();
             await pickValue("Degree");
             await typeDegreeFrom("5");
             await cardCounts(41);
-            await userEvent.click(within(modal).getByRole("button", { name: /^Done/ }));
+            await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Done/ }));
             await waitFor(() => {
                 assert.isNull(document.querySelector(".sel-ws"), "Done closes it");
                 assert.strictEqual(writtenFrom(session), "5");
@@ -227,7 +261,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             const reopened = await sessionNow();
             assert.strictEqual((await degreeFrom()).value, "10");
             assert.strictEqual(writtenFrom(reopened), "5", "still the written filter");
-            await userEvent.click(within(open).getByRole("button", { name: /^Cancel/ }));
+            await userEvent.click(page.elementLocator(open).getByRole("button", { name: /^Cancel/ }));
             await waitFor(() => {
                 assert.isNull(document.querySelector(".sel-ws"), "Cancel closes it");
             });

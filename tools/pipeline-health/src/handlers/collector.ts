@@ -19,6 +19,8 @@ const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const getParams = ssmGetParams();
 const awsCosts = costExplorerDaily();
 const awsUsage = cloudWatchUsage(process.env.TABLE_NAME ?? "graphty-health", process.env.API_ID);
+/** The time a scheduled cycle keeps after recompute for the evaluation, alerts and views (#11335). */
+const VIEWS_RESERVE_MS = 60_000;
 const deploy = process.env.DEPLOY_PROJECT ? codeBuildDeploy(process.env.DEPLOY_PROJECT) : undefined;
 
 /**
@@ -26,9 +28,14 @@ const deploy = process.env.DEPLOY_PROJECT ? codeBuildDeploy(process.env.DEPLOY_P
  * cycle (design sections 10.4 and 4), then recomputes the rollups and page items. Without the GitHub App's
  * parameters in SSM it collects nothing from GitHub, and the GitHub sources stay "not set up" on Data sources.
  * @param event - the scheduler's empty payload
+ * @param context - the Lambda context
+ * @param context.getRemainingTimeInMillis - the time left before the timeout, in ms
  * @returns the time of this run and what the cycle did
  */
-export function handler(event?: Record<string, never>): Promise<{ lastRun: string } & CycleReport>;
+export function handler(
+    event?: Record<string, never>,
+    context?: { getRemainingTimeInMillis(): number },
+): Promise<{ lastRun: string } & CycleReport>;
 export function handler(
     event: BackfillEvent,
     context?: { getRemainingTimeInMillis(): number },
@@ -48,6 +55,8 @@ export async function handler(
         return runBackfill(event as BackfillEvent, context);
     }
     const now = Date.now();
+    // Recompute starts no new day of dirty marks in the last minute: the evaluation, alerts and views still fit.
+    const deadline = now + (context?.getRemainingTimeInMillis() ?? 240_000) - VIEWS_RESERVE_MS;
     const lastRun = new Date(now).toISOString();
     await doc.send(
         new PutCommand({
@@ -86,7 +95,7 @@ export async function handler(
             "graphty-org/graphty-monorepo",
         ),
     });
-    const rolled = await recomputeAll(store, Date.now());
+    const rolled = await recomputeAll(store, Date.now(), { deadline });
     // `items` is the rollup items written; `collected` the changed raw items the cycle stored (#6813).
     console.warn(JSON.stringify({ lastRun, ...report, ...rolled, collected: report.items }));
     return { lastRun, ...report };
@@ -146,7 +155,7 @@ async function runBackfill(
     let recomputed = 0;
     let dirtyLeft = true;
     while (Date.now() < end - 30_000) {
-        const r = await recompute(store, Date.now(), Math.max(end - Date.now(), 60_000));
+        const r = await recompute(store, Date.now(), Math.max(end - Date.now(), 60_000), end - 30_000);
         recomputed += r.buckets;
         // The scheduled collector holds the lease: let it finish, then take the rest.
         if (r.busy) {

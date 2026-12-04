@@ -26,6 +26,7 @@ import type { GraphtyErrorCode } from "../errors/codes";
 import type { EstimateRefusalCode } from "../session/cost/estimate";
 import type { CodedFact } from "../session/shared";
 import type { ChannelDescriptor } from "../session/styles/channels";
+import type { StyleRowId } from "../session/styles/tree";
 import type { TransitionDescriptor } from "../transitions/registry";
 import type { ChannelValueDescriptor } from "./channelValues";
 import type { LabelLookDescriptor } from "./label-looks";
@@ -259,10 +260,6 @@ export const DEPRECATED_LAYOUT_IDS = ["force-2d"] as const satisfies readonly (t
 /**
  * The built-in file formats.
  *
- * "sif" and "cx2" are deprecated: no data source reads them (see `UNSERVED_FORMAT_IDS`, and issues
- * #306 and #307). A load that names either fails with that reason. Both are removed at the next
- * major release unless a reader lands first.
- *
  * "graphty" is the project file (Graphty JSON): written by `exportGraph("graphty")` and read by
  * `session.project.open`, never by `session.data.import`.
  */
@@ -304,9 +301,6 @@ export const PROJECT_FILE = Object.freeze({
 
 /**
  * A format id: a built-in name, or a plugin's.
- *
- * The built-in name "sif" is deprecated and unserved (issue #306); it is removed at the next major
- * release unless a reader lands first.
  */
 export type FormatId = (typeof KNOWN_FORMAT_IDS)[number] | (string & {});
 
@@ -762,7 +756,7 @@ export interface OptionUnsupported {
 /**
  * Every property a layer can paint.
  *
- * The label channels `labelColor`, `labelSize`, `labelLetterSize`, `labelFont`, `labelWeight`, `labelItalic`, `labelWrapWidth`, `labelWrapTrailingSpace`, `labelWrapSkipEndSpace`, `labelWrapEllipsis`, `labelWrapAnywhere`, `labelWrapSpaceCount`, `labelMaxLines`, `labelMaxLinesEllipsis`, `labelMinScreenSize`, `labelOnTop`, `labelRotation`, `labelBackground`, `labelOutline`, `labelOutlineWidth`, `labelBorder`, `labelBorderWidth`, `labelOpacity`, `labelBackgroundOpacity`, `labelOutlineOpacity`, `labelBorderOpacity`, `labelPadding`, `labelCornerRadius`, `labelLineHeight`, `labelLineBox`, `labelBorderAlign`, `labelBorderStyle`, `labelBackgroundShape`, `labelImage`, `labelImageWidth`, `labelImageHeight`, `labelImageOffsetX`, `labelImageOffsetY`, `labelOffsetX`, `labelOffsetY`, `labelShiftX`, `labelShiftY`, `labelShiftOf` and `labelGapOf` are
+ * The label channels `labelColor`, `labelSize`, `labelLetterSize`, `labelFont`, `labelWeight`, `labelItalic`, `labelUnderline`, `labelWrapWidth`, `labelWrapTrailingSpace`, `labelWrapSkipEndSpace`, `labelWrapUnkerned`, `labelWrapEllipsis`, `labelWrapAnywhere`, `labelWrapSpaceCount`, `labelMaxLines`, `labelMaxLinesEllipsis`, `labelMinScreenSize`, `labelOnTop`, `labelRotation`, `labelBackground`, `labelOutline`, `labelOutlineWidth`, `labelBorder`, `labelBorderWidth`, `labelOpacity`, `labelBackgroundOpacity`, `labelOutlineOpacity`, `labelBorderOpacity`, `labelPadding`, `labelCornerRadius`, `labelLineHeight`, `labelLineBox`, `labelBorderAlign`, `labelBorderStyle`, `labelBackgroundShape`, `labelImage`, `labelImageWidth`, `labelImageHeight`, `labelImageOffsetX`, `labelImageOffsetY`, `labelOffsetX`, `labelOffsetY`, `labelShiftX`, `labelShiftY`, `labelShiftOf` and `labelGapOf` are
  * single fields of the label style, so they can be bound to a column (`encode`) where the whole
  * `labelStyle` can only be set. They land in the same label style the `labelStyle` channel
  * writes, field by field, the higher layer winning each field.
@@ -785,9 +779,11 @@ export type Channel =
     | "node.labelFont"
     | "node.labelWeight"
     | "node.labelItalic"
+    | "node.labelUnderline"
     | "node.labelWrapWidth"
     | "node.labelWrapTrailingSpace"
     | "node.labelWrapSkipEndSpace"
+    | "node.labelWrapUnkerned"
     | "node.labelWrapEllipsis"
     | "node.labelWrapAnywhere"
     | "node.labelWrapSpaceCount"
@@ -852,6 +848,7 @@ export type Channel =
     | "node.planar"
     | "node.zIndex"
     | "node.drawOrder"
+    | "node.onTop"
     | "node.borderColor"
     | "node.borderWidth"
     | "node.borderScreenWidth"
@@ -949,6 +946,7 @@ export type Channel =
     | "node.stripeSize"
     | "node.stripeFrame"
     | "node.chartKind"
+    | "node.chartPlace"
     | "node.chartValues"
     | "node.chartColors"
     | "node.chartMin"
@@ -1111,18 +1109,24 @@ export type Channel =
     | "edge.animationSpeed"
     | "edge.label"
     | "edge.labelStyle"
+    | "edge.tooltip"
+    | "edge.tooltipStyle"
     | "edge.labelColor"
     | "edge.labelSize"
     | "edge.labelLetterSize"
     | "edge.labelFont"
     | "edge.labelWeight"
     | "edge.labelItalic"
+    | "edge.labelUnderline"
     | "node.visible"
     | "node.tooltipSize"
     | "node.tooltipColor"
     | "node.tooltipBackground"
     | "edge.visible"
     | "edge.labelBackground"
+    | "edge.tooltipSize"
+    | "edge.tooltipColor"
+    | "edge.tooltipBackground"
     | "edge.arrowHeadTextBackground"
     | "edge.arrowTailTextBackground"
     | "node.shaders"
@@ -1133,6 +1137,7 @@ export type Channel =
     | "edge.labelWrapWidth"
     | "edge.labelWrapTrailingSpace"
     | "edge.labelWrapSkipEndSpace"
+    | "edge.labelWrapUnkerned"
     | "edge.labelWrapEllipsis"
     | "edge.labelWrapAnywhere"
     | "edge.labelWrapSpaceCount"
@@ -1268,10 +1273,15 @@ export type StaticStyle = Partial<Record<Channel, ChannelValue>>;
  *   categorical palette that fits, else the sequential default sampled once per group; with a
  *   palette named, its colors and then samples of the sequential default. Distinctness is NOT
  *   guaranteed past the palette's capacity.
+ * - `"wrap"`: each group is painted by its own number: a group whose value is a whole number v
+ *   is color v mod N, so a group keeps its color whatever its size, and groups N apart share
+ *   one. A group whose value is not a whole number is numbered by its place, largest group
+ *   first. This is how graphty-element 1.x colored communities and components. Nothing tells
+ *   two groups that share a color apart. @since 3.64.0
  *
  * Ignored by a scale that reads numbers, which has no groups to overflow.
  */
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 /**
  * How a binding writes a number as text: a label, a tooltip or a caption bound to a number value.
@@ -1333,9 +1343,9 @@ export interface BindingStop {
  * built from several values.
  *
  * The `template` form is accepted only by the text channels (`node.label`, `edge.label`,
- * `node.tooltip`). Each string is one line. `{path}` reads a value with the same path dialect as
+ * `node.tooltip`, `edge.tooltip`). Each string is one line. `{path}` reads a value with the same path dialect as
  * `by`; `{path|count}` is the number of distinct values of that path over the graph's nodes (its
- * edges, for `edge.label`); `{path|rank}` is this element's value's 1-based place among those values, sorted. A line with
+ * edges, for `edge.label` and `edge.tooltip`); `{path|rank}` is this element's value's 1-based place among those values, sorted. A line with
  * any value missing is left out, and every substituted value is escaped so data cannot inject
  * label markup. The consumer writes every word: the element adds none.
  */
@@ -1572,7 +1582,9 @@ export type Selector =
     /**
      * The elements a reader is pointing at now: selected (`"selected"`, the selection's nodes and
      * edges), under the pointer (`"hovered"`, one node at most), drawn while a held filter
-     * condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`:
+     * condition would remove it (`"ghosted"`), left out by a filter (`"filteredOut"`: while any
+     * layer selects it, what the filters leave out is drawn and that layer decides how it looks),
+     * outside the time window (`"outsideWindow"`:
      * a layer selecting it decides how it looks: hidden, faint, or as any other), or pinned in place
      * (`"pinned"`, nodes only, as `session.positions.pinned` holds them). View state: the layer
      * follows each change with no step. The same elements as a rule: a {@link StateLeaf}, which
@@ -1651,6 +1663,12 @@ export type LayerSource =
           algorithm: AlgorithmKey;
           /** The options the run ran with. */
           params: Record<string, unknown>;
+          /**
+           * True when `styles.highlight()` made the layer: the next highlight of any run replaces
+           * it. A `mark()` or `encode()` layer has none.
+           * @since 3.40.0
+           */
+          exclusive?: true;
       }
     | {
           /** A reader or the application added it. */
@@ -1740,6 +1758,15 @@ export interface StyleDocument {
     /** The layers, bottom first. */
     layers: readonly LayerSpec[];
     /**
+     * The id each layer had in the session that wrote it, by its place in `layers`. Applying the
+     * document gives a layer this id again when no layer in the session already has it, and mints a
+     * new one from the layer's name otherwise, so an application that holds a layer by id (the
+     * reader's pick, an open editor) still finds it after the work is opened again. Absent, or a
+     * place left empty, mints every id from the name.
+     * @since 3.40.0
+     */
+    ids?: readonly (LayerId | undefined)[];
+    /**
      * Every palette a layer names, built-ins included, as the writing build painted it. A layer's
      * palette name resolves here before the reader's own catalog, so a file opens with the same
      * colors on a build that no longer ships a palette, or ships it changed. A document written
@@ -1757,6 +1784,13 @@ export interface StyleDocument {
      * names its layer by its place in `layers`. Absent when the tree is one plain row per layer.
      */
     tree?: readonly StyleDocumentRow[];
+    /**
+     * The palettes a person saved in the project (`styles.savePalette`), in the order saved, so
+     * they are offered again when the document is opened or applied. A binding names one by its id
+     * (`palette`). Absent when none is saved.
+     * @since 3.40.0
+     */
+    savedPalettes?: readonly SavedPalette[];
     /**
      * The project's shaders, each `{ id, text }` with the complete shader text (header, parameter
      * declarations and defaults, body, low-detail body), built-ins copied in included. An `id` is a
@@ -1781,6 +1815,43 @@ export interface StyleDocument {
     problems?: readonly ShaderProblem[];
 }
 
+/**
+ * A palette a person saved in a project: a name, a kind and two or more colors, lowest first. It is
+ * listed in `session.catalog.palettes()` beside the element's own, and a binding names it by its id
+ * (`palette`), as it names any palette.
+ * @since 3.40.0
+ */
+export interface SavedPalette {
+    /** Its id in the project, minted by the element; the id a binding's `palette` names. */
+    readonly id: string;
+    /** What a person calls it: its `plainName` in the catalog. */
+    readonly name: string;
+    /** A ramp for amounts, a ramp with a middle, or distinct colors for groups. */
+    readonly kind: PaletteDescriptor["kind"];
+    /** Its colors, lowest first and spread evenly, as lowercase six-digit hex. */
+    readonly colors: readonly string[];
+}
+
+/**
+ * What `styles.savePalette` takes: a name and two or more colors, and optionally the kind and where
+ * along the gradient each color sits.
+ * @since 3.40.0
+ */
+export interface PaletteToSave {
+    /** What to call it. */
+    readonly name: string;
+    /** Two or more CSS colors, lowest first. */
+    readonly colors: readonly string[];
+    /** A ramp for amounts (the default), a ramp with a middle, or distinct colors for groups. */
+    readonly kind?: PaletteDescriptor["kind"];
+    /**
+     * Where each color sits along a ramp, 0 to 1, one per color: a gradient shaped by moving its
+     * stops. The ramp is saved as evenly spread colors sampled from it, so it paints the same
+     * gradient. Absent, the colors are spread evenly. A categorical palette reads only their order.
+     */
+    readonly positions?: readonly number[];
+}
+
 /** One row of a saved style tree: a layer, by its place in the document, or a folder. */
 export type StyleDocumentRow = (
     | {
@@ -1790,6 +1861,12 @@ export type StyleDocumentRow = (
     | {
           /** The folder's name. */
           folder: string;
+          /**
+           * The folder's id in the session that wrote it: applying the document keeps it when it is
+           * free, as {@link StyleDocument.ids} keeps a layer's.
+           * @since 3.40.0
+           */
+          id?: StyleRowId;
           /** The folder's rows, bottom first. */
           children: readonly StyleDocumentRow[];
       }
@@ -2806,6 +2883,12 @@ export type RuleTree =
           readonly seeds: readonly NodeId[];
           /** The most hops from a seed. */
           readonly depth: number;
+          /**
+           * Which edges a hop follows on a directed graph: `out` from source to target, `in` from
+           * target to source, `all` either way. Default `all`; an undirected graph always walks
+           * every edge.
+           */
+          readonly direction?: SelectionDirection;
       }
     /**
      * The nodes with no edge to another node: each is a component of its own, so these are exactly
@@ -2894,10 +2977,12 @@ export type RuleTree =
            */
           readonly missing?: MissingValues;
           /**
-           * Which elements are ranked: `"graph"` (the default) ranks the whole column, so a node's
-           * place does not move as a filter changes; `"visible"` ranks only what the filter and the
-           * time window leave shown. Inside a step, the step's own population is ranked. A filter
-           * cannot rank within what it shows itself.
+           * Which elements are ranked: `"graph"` ranks the whole column, so a node's place does not
+           * move as a filter changes; `"visible"` ranks only what the filter and the time window
+           * leave shown. Unset, a style layer's rule ranks what is shown while the session reads the
+           * working graph (`workingGraph`, on by default), and every other rule ranks the whole
+           * column. Inside a step, the step's own population is ranked. A filter cannot rank within
+           * what it shows itself.
            * @since 3.40.0
            */
           readonly within?: "graph" | "visible";
@@ -2970,11 +3055,12 @@ export type RuleTree =
 
 /**
  * What a reader is doing to an element now: selected, under the pointer, drawn while a held filter
- * condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`), or pinned
- * in place.
+ * condition would remove it (`"ghosted"`), left out by a filter but drawn because a layer selects
+ * this state (`"filteredOut"`: that layer hides it, ghosts it, or draws it as any other), outside
+ * the time window (`"outsideWindow"`), or pinned in place.
  * @since 3.36.0
  */
-export type ElementState = "selected" | "hovered" | "ghosted" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
 
 /**
  * The elements in a state now, as a calculated value: what `{ match: "state", state }` paints,
@@ -3041,7 +3127,8 @@ export interface UnionLeaf {
      * Narrows the base to the nodes and edges these loads supplied (`session.data.sources()`
      * keys, what `session.data.sourcesOf(id)` lists): a branch that starts with `"all"` starts
      * with theirs, a step adds only theirs, and a reading's totals count only theirs. Absent:
-     * every load's. A load that is gone supplies nothing.
+     * every load's. A load that is gone supplies nothing. Under the source-steps experiment, one
+     * staged source's rows are read as they will be once it is added, none of them shown yet.
      * @since 3.36.0
      */
     readonly sources?: readonly SourceKey[];

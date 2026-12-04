@@ -119,9 +119,17 @@ export function dataBlocks(session: GraphSession): LegendBlock[] {
         const layer = session.styles.get(id);
         return layer === undefined || selectorStates(layer.selector).length === 0;
     };
+    // A hidden column is out of the reader's lists, so a binding reading it keys nothing either (the per-element
+    // style values a file's styles carry are loaded hidden).
+    const hidden = new Set(
+        session.data
+            .attributes()
+            .filter((attribute) => attribute.hidden === true)
+            .map((attribute) => attribute.path),
+    );
     return session.styles
         .legend()
-        .filter((block) => onData(block.layerId))
+        .filter((block) => onData(block.layerId) && !(block.field?.path !== undefined && hidden.has(block.field.path)))
         .flatMap((block) => (isEffectBlock(block) ? effectRows(session, block) : [heldRows(session, block)]));
 }
 
@@ -440,9 +448,13 @@ export function factSentence(fact: LegendFact): string | null {
  * ("triangular_prism" reads "Triangular prism"), or a size as its number.
  * @param swatch - the row.
  * @param channel - the channel it paints, so an opacity reads as a percent.
- * @returns the words, or null for a row that paints a color or nothing.
+ * @returns the words, or null for a row that paints a color, a list of colors or nothing.
  */
 export function paintWords(swatch: LegendSwatch, channel?: Channel): string | null {
+    // A list of colors (a node's stripes) is drawn as its chips, never printed.
+    if (swatch.colors !== undefined) {
+        return null;
+    }
     if (typeof swatch.paints === "string" && swatch.paints !== "") {
         const words = swatch.paints.replaceAll(/[-_]+/g, " ");
         return words.charAt(0).toUpperCase() + words.slice(1);
@@ -735,6 +747,7 @@ export function imageLegend(blocks: readonly LegendBlock[], names: KeyNames): Sc
             return {
                 label: swatchName(block, swatch, entry),
                 ...(swatch.color === undefined ? {} : { color: swatch.color }),
+                ...(swatch.colors === undefined ? {} : { colors: swatch.colors }),
                 ...(value === undefined ? {} : { value }),
             };
         });

@@ -23,8 +23,8 @@ const GREEN = (r: number, g: number, b: number): boolean => g > 100 && r < 70 &&
 /** Tinted green at all: a see-through green over the light canvas. */
 const GREENISH = (r: number, g: number, b: number): boolean => g > r + 12 && g > b + 12;
 const BLUE = (r: number, g: number, b: number): boolean => b > 100 && r < 70 && g < 70;
-/** The default Selected layer's halo, #0077BB (selectionStyle's default). */
-const MARK = (r: number, g: number, b: number): boolean => r < 50 && g > 90 && g < 150 && b > 160;
+/** The default Selected layer's halo, #A67C00 (selectionStyle's default gold). */
+const MARK = (r: number, g: number, b: number): boolean => r > 120 && g > 80 && g < r && b < 60;
 const MAGENTA = (r: number, g: number, b: number): boolean => r > 170 && b > 170 && g < 110;
 
 /**
@@ -275,7 +275,9 @@ describe("a picture taken back out while it downloads", () => {
         const element = await mount();
         const { assets } = element.session;
         const heard = new Promise<AssetRecord>((resolve) => {
-            void assets.add(`${base}cube.gltf`, { onWaiting: resolve });
+            // The other pictures still download when the test ends: removing the element stops
+            // them, and that stop rejects this add (#10329).
+            assets.add(`${base}cube.gltf`, { onWaiting: resolve }).catch(() => undefined);
         });
         const early = await heard;
         const first = early.problems.find((p) => p.code === "E_MODEL_MISSING_FILE");
@@ -789,6 +791,79 @@ describe("marks on model nodes", () => {
         assert.strictEqual(glowing.right, 0, "node b, the same model, does not");
     });
 
+    it("draws two overlapping marks the same whichever mark was made first (#10733)", async () => {
+        const element = await mount(600, 300);
+        await drawModel(element, "glb", [
+            { id: "a", x: -0.35 },
+            { id: "b", x: 0.35 },
+        ]);
+        element.graph.zoomToFit();
+        const glow = (id: string, color: string): Parameters<typeof element.session.styles.add>[0] => ({
+            name: `glow ${id}`,
+            target: "node",
+            selector: { match: "ids", nodes: [id] },
+            set: { "node.glow": color, "node.glowStrength": 2 },
+        });
+        const a = await element.session.styles.add(glow("a", "#ff00ff"));
+        const aFrame = await readFrame(element);
+        const aAlone = count(aFrame, MAGENTA);
+        // The settled frame is drawn from the frozen list of what is drawn, which held b's instance
+        // too: b, unmarked, covered a in a's mask and the band stopped at b's edge (#10837).
+        assert.isAbove(countIn(aFrame, MAGENTA).right, 0, "a's band rings all of a, the part b covers too");
+        await element.session.styles.add(glow("b", "#00ff00"));
+        const both = await readFrame(element);
+
+        // a's mark made again, after b's: the state drawn is the same, and so is the overlap
+        await element.session.styles.remove(a.id);
+        const bOnly = await readFrame(element);
+        assert.strictEqual(count(bOnly, MAGENTA), 0, "a is unmarked");
+        // Each band is drawn around its own model's whole silhouette, whatever covers it (#10837),
+        // so where the two cross, the one drawn on top hides part of the other.
+        assert.isBelow(
+            count(both, MAGENTA) + count(both, GREEN),
+            aAlone + count(bOnly, GREEN),
+            "a's and b's bands overlap: one covers the other",
+        );
+        await element.session.styles.add(glow("a", "#ff00ff"));
+        const again = await readFrame(element);
+        assert.strictEqual(count(again, MAGENTA), count(both, MAGENTA), "a's band");
+        assert.strictEqual(count(again, GREEN), count(both, GREEN), "b's band");
+    });
+
+    it("keeps one model node's glow while another node of the same model is selected and deselected (#10683)", async () => {
+        const element = await mount(600, 300);
+        await drawModel(element, "glb", [
+            { id: "a", x: -1 },
+            { id: "b", x: 1 },
+        ]);
+        element.graph.zoomToFit();
+        await element.session.styles.add({
+            name: "glow a",
+            target: "node",
+            selector: { match: "ids", nodes: ["a"] },
+            set: { "node.glow": "#ff00ff" },
+        });
+        const glowOnly = countIn(await readFrame(element), MAGENTA);
+        assert.isAbove(glowOnly.left, 50, "node a glows");
+
+        // Each look is its own outline layer, and both nodes' instances share the model's meshes.
+        assert.isTrue(element.graph.selectNode("b"));
+        const both = await readFrame(element);
+        assert.isAbove(countIn(both, MARK).right, 50, "the selected node b is marked");
+        assert.isAbove(countIn(both, MAGENTA).left, glowOnly.left * 0.8, "node a still glows while b is selected");
+        assert.strictEqual(countIn(both, MARK).left, 0, "b's selection band rings b alone, not a as well");
+
+        element.graph.deselectNode();
+        const after = await readFrame(element);
+        assert.strictEqual(countIn(after, MARK).right, 0, "b's mark goes with its selection");
+        assert.isAbove(countIn(after, MAGENTA).left, glowOnly.left * 0.8, "node a still glows once b is deselected");
+
+        assert.isTrue(element.graph.selectNode("b"));
+        const again = await readFrame(element);
+        assert.isAbove(countIn(again, MARK).right, 50, "b is marked again");
+        assert.isAbove(countIn(again, MAGENTA).left, glowOnly.left * 0.8, "node a still glows when b is reselected");
+    });
+
     it("draws marks of a dozen colors with at most eight outline layers, every node still marked", async () => {
         const element = await mount(600, 300);
         const ids = Array.from({ length: 12 }, (_, i) => `n${String(i)}`);
@@ -812,10 +887,12 @@ describe("marks on model nodes", () => {
         assert.strictEqual(layers.length, 8, "eight layers, the most a scene holds");
         for (const id of ids) {
             const mesh = element.graph.getNodeMesh(id);
-            assert.isAbove(
-                Number(mesh?.instancedBuffers.instanceSelectionId ?? 0),
-                0,
-                `${id} is marked by one of them`,
+            assert.isNotNull(mesh);
+            // Each layer sets the instance ids for its own pass only (#10683), so ask the layers.
+            assert.strictEqual(
+                layers.filter((layer) => layer.hasMesh(mesh)).length,
+                1,
+                `${id} is marked by exactly one of them`,
             );
         }
     });
@@ -879,7 +956,14 @@ describe("model load progress", () => {
         const fetched = new Promise<void>((resolve) => {
             opened = resolve;
         });
-        const spy = vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
+        // Only the model's own request is answered here; any other request goes out as it would.
+        const original = globalThis.fetch.bind(globalThis);
+        let requests = 0;
+        const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+            if ((input instanceof Request ? input.url : String(input)) !== url) {
+                return original(input, init);
+            }
+            requests++;
             const body = new ReadableStream<Uint8Array>({
                 start(controller) {
                     // A real fetch fails its body when its signal aborts: the idle limit's abort.
@@ -888,6 +972,11 @@ describe("model load progress", () => {
                     });
                     opened();
                     send = (chunk) => {
+                        // A stopped body takes nothing more: the add's record then says why.
+                        if (init?.signal?.aborted === true) {
+                            return;
+                        }
+
                         if (chunk === null) {
                             controller.close();
                         } else {
@@ -904,11 +993,47 @@ describe("model load progress", () => {
             spy.mockRestore();
         });
         const element = await mount();
-        const idle = DEFAULT_MODEL_LIMITS.fetchTimeoutMs;
-        // The product's own idle timer, stepped on a fake clock: no wall-clock wait.
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        // An idle limit no other timer of the page shares, so the stand-in below takes the download's
+        // idle timer alone: one keyed on the default 30 s also took any other 30 s timer started meanwhile.
+        const idle = DEFAULT_MODEL_LIMITS.fetchTimeoutMs + 1;
+        element.session.assets.setLimits({ fetchTimeoutMs: idle });
+        // Only the download's idle timer is stepped, on a clock of the test's own: no wall-clock wait.
+        // Every other timer stays real. A fake clock for the whole page dropped Babylon.js's scene
+        // readiness poll when real timers came back, and the scene then never reported ready again.
+        let now = 0;
+        const idleTimers = new Map<number, { due: number; fire: () => void }>();
+        let nextIdleId = 2 ** 31;
+        const realSetTimeout = globalThis.setTimeout;
+        const realClearTimeout = globalThis.clearTimeout;
+        const setSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+            handler: () => void,
+            ms?: number,
+            ...rest: unknown[]
+        ) => {
+            if (ms !== idle) {
+                return realSetTimeout(handler, ms, ...rest);
+            }
+            const id = nextIdleId++;
+            idleTimers.set(id, { due: now + ms, fire: handler });
+            return id;
+        }) as typeof setTimeout);
+        const clearSpy = vi.spyOn(globalThis, "clearTimeout").mockImplementation((id) => {
+            if (!idleTimers.delete(Number(id))) {
+                realClearTimeout(id);
+            }
+        });
+        const advance = (ms: number): void => {
+            now += ms;
+            for (const [id, timer] of idleTimers) {
+                if (timer.due <= now) {
+                    idleTimers.delete(id);
+                    timer.fire();
+                }
+            }
+        };
         cleanups.push(() => {
-            vi.useRealTimers();
+            setSpy.mockRestore();
+            clearSpy.mockRestore();
         });
         const received: number[] = [];
         let heard: () => void = () => undefined;
@@ -929,23 +1054,32 @@ describe("model load progress", () => {
                     }
                 };
             });
-        await fetched;
+        // A download that stops ends the add and is heard no more: each wait ends with the add too,
+        // and fails with its record instead of waiting forever.
+        const unlessSettled = async (step: Promise<void>, before: string): Promise<void> => {
+            const ended = await Promise.race([step, adding]);
+            if (ended !== undefined) {
+                assert.fail(
+                    `settled ${ended.state} before ${before}, having heard ${JSON.stringify(received)} of ${String(bytes.length)} bytes: ${JSON.stringify(ended.problems)}`,
+                );
+            }
+        };
+        await unlessSettled(fetched, "its request was made");
         // Four chunks, each after most of the idle limit: more than twice the limit in all.
         const quarter = Math.ceil(bytes.length / 4);
         for (let at = 0; at < bytes.length; at += quarter) {
             const chunk = bytes.slice(at, at + quarter);
             const arrived = heardUpTo(at + chunk.length);
-            vi.advanceTimersByTime(idle * 0.6);
+            advance(idle * 0.6);
             send(chunk);
-            await arrived;
+            await unlessSettled(arrived, `${String(at + chunk.length)} bytes were heard`);
         }
-        // Every byte has arrived, so the idle timer has nothing left to test. Babylon.js polls a scene's
-        // readiness on setTimeout while its shaders compile, so the model is drawn on the real clock.
-        vi.useRealTimers();
+        assert.strictEqual(idleTimers.size, 1, "the idle timer is armed again after the last chunk");
         send(null);
         const record = await adding;
         assert.strictEqual(record.state, "accepted", JSON.stringify(record.problems));
         assert.strictEqual(received.at(-1), bytes.length);
+        assert.strictEqual(requests, 1, "one request for the model");
     });
 
     it("stops a download when its only caller's signal aborts, and fetches it again on the next add", async () => {

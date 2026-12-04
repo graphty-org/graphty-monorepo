@@ -1,10 +1,11 @@
 import { Popout } from "@graphty/compact-mantine";
-import { Button, Stack, Text, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Button, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import React, { useState } from "react";
 
 import { modelName, useModelPicture } from "../canvas/models";
 import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
+import { closedBy } from "./closedBy";
 import { roveTiles, tileStop } from "./tileRoving";
 import { CUSTOM_MODEL } from "./words";
 
@@ -72,34 +73,85 @@ function tileProps(
 }
 
 /**
- * A model of the project as a tile: its picture drawn by graphty-element, else the cube, and its name.
+ * A model of the project as a tile: its picture drawn by graphty-element, else the cube, and its name,
+ * with a pencil that opens it in the Load custom model dialog and an x that removes it from the
+ * project. The x is off while a layer draws the model: the minus on that layer's Shape line takes it
+ * off first, so no layer is left naming a model the project no longer holds.
  * @param props - Component props
  * @param props.id - the asset id
  * @param props.name - its name
+ * @param props.used - whether a layer draws it
  * @param props.tile - its roving props
  * @param props.onPick - picks it
+ * @param props.onEdit - opens it in the Load custom model dialog
+ * @param props.onRemove - removes it from the project
  * @returns The tile
  */
 function ProjectTile({
     id,
     name,
+    used,
     tile,
     onPick,
-}: Readonly<{ id: string; name: string; tile: TileProps; onPick: () => void }>): React.JSX.Element {
+    onEdit,
+    onRemove,
+}: Readonly<{
+    id: string;
+    name: string;
+    used: boolean;
+    tile: TileProps;
+    onPick: () => void;
+    onEdit: () => void;
+    onRemove: () => void;
+}>): React.JSX.Element {
     const picture = useModelPicture(id, TILE_PX);
+    const removeLabel = used ? CUSTOM_MODEL.inUse(name) : CUSTOM_MODEL.removeFromProject(name);
     return (
-        <UnstyledButton className="ws-gallery-tile" aria-label={name} {...tile} onClick={onPick}>
-            {picture === undefined ? (
-                <span className="ws-gallery-picture ws-gallery-empty">
-                    <GLYPHS.model size={24} aria-hidden />
-                </span>
-            ) : (
-                <img className="ws-gallery-picture" src={picture} alt="" />
-            )}
-            <Text size="xs" truncate>
-                {name}
-            </Text>
-        </UnstyledButton>
+        <div className="ws-gallery-slot">
+            <UnstyledButton className="ws-gallery-tile" aria-label={name} {...tile} onClick={onPick}>
+                {picture === undefined ? (
+                    <span className="ws-gallery-picture ws-gallery-empty">
+                        <GLYPHS.model size={24} aria-hidden />
+                    </span>
+                ) : (
+                    <img className="ws-gallery-picture" src={picture} alt="" />
+                )}
+                <Text size="xs" truncate>
+                    {name}
+                </Text>
+            </UnstyledButton>
+            <div className="ws-gallery-actions">
+                <Tooltip label={CUSTOM_MODEL.edit(name)}>
+                    <ActionIcon
+                        size="xs"
+                        variant="default"
+                        aria-label={CUSTOM_MODEL.edit(name)}
+                        aria-haspopup="dialog"
+                        tabIndex={tile.tabIndex}
+                        onClick={onEdit}
+                    >
+                        <GLYPHS.rename size={10} aria-hidden />
+                    </ActionIcon>
+                </Tooltip>
+                <Tooltip label={removeLabel}>
+                    <ActionIcon
+                        size="xs"
+                        variant="default"
+                        aria-label={CUSTOM_MODEL.removeFromProject(name)}
+                        aria-disabled={used || undefined}
+                        data-disabled={used || undefined}
+                        tabIndex={tile.tabIndex}
+                        onClick={() => {
+                            if (!used) {
+                                onRemove();
+                            }
+                        }}
+                    >
+                        <GLYPHS.close size={10} aria-hidden />
+                    </ActionIcon>
+                </Tooltip>
+            </div>
+        </div>
     );
 }
 
@@ -141,8 +193,11 @@ export function ModelsPopover({
     onBack,
     onClose,
 }: Readonly<ModelsPopoverProps>): React.JSX.Element | null {
-    const { session } = useWorkspace();
+    const { session, store } = useWorkspace();
     const [focused, setFocused] = useState<string | undefined>(undefined);
+    // Drawn again once the reader's x removes a model, so its tile goes.
+    // on reload: fresh: derived: a redraw count, read from nothing
+    const [, setRemoved] = useState(0);
     if (session === null) {
         return null;
     }
@@ -169,18 +224,9 @@ export function ModelsPopover({
         tileProps(id, stop, chosen, autofocus, setFocused);
 
     return (
-        <Popout
-            opened={opened}
-            onOpenChange={(next) => {
-                if (!next) {
-                    onClose();
-                }
-            }}
-        >
+        <Popout opened={opened} onOpenChange={closedBy(onClose)}>
             <Popout.Panel
                 width={WIDTH}
-                placement="left"
-                alignment="start"
                 anchorY={anchor}
                 header={{ variant: "title", title: "Models" }}
                 closeLabel="Close Models"
@@ -248,7 +294,31 @@ export function ModelsPopover({
                                             key={record.id}
                                             id={record.id}
                                             name={modelName(session, record.id)}
+                                            used={session.assets.usedBy(record.id).length > 0}
                                             tile={tile(record.id, ownStop)}
+                                            onEdit={() => {
+                                                // The workspace's Load custom model dialog opens on the
+                                                // model, as a reload would reopen it, whatever field
+                                                // this pop-over was opened from.
+                                                onClose();
+                                                store.set({
+                                                    customModelDraft: {
+                                                        address: "",
+                                                        draft: {},
+                                                        models: {},
+                                                        added: [],
+                                                        editing: record.id,
+                                                    },
+                                                    dialog: "custom-model",
+                                                });
+                                            }}
+                                            onRemove={() => {
+                                                const name = modelName(session, record.id);
+                                                session.assets.remove(record.id);
+                                                setFocused(undefined);
+                                                setRemoved((n) => n + 1);
+                                                store.set({ announcement: CUSTOM_MODEL.removedFromProject(name) });
+                                            }}
                                             onPick={() => {
                                                 // A model held by address is named by it, as the
                                                 // Load custom model dialog names it, so a save can

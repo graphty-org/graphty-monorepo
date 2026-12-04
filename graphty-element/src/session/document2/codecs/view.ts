@@ -2,7 +2,7 @@
  * @file The `view` section codec, version 1 (spec/README.md 4.7, 5 and 8.2): the session a file is
  * opened to -- camera, saved views, selection, pinned positions, every set, the visibility in force,
  * the layer order and the layers that name elements or a dataset, every run record in the order
- * made, and the layout record. Experimental (`save-files-v2`).
+ * made, and the layout record.
  *
  * Opening restores the session: sets, visibility, layers and runs come back under their saved
  * ids, and each run is rerun or restored from saved results. What the session holds no state for
@@ -318,7 +318,15 @@ function layerSourceJson(w: Writer, source: LayerSpec["source"]): JsonObject {
         return { source };
     }
     const { params } = mapParams(w.session, source.algorithm, source.params, w.mapper, "");
-    return { source: { by: "run", runId: source.runId, algorithm: source.algorithm, params } };
+    return {
+        source: {
+            by: "run",
+            runId: source.runId,
+            algorithm: source.algorithm,
+            params,
+            ...(source.exclusive === true ? { exclusive: true } : {}),
+        },
+    };
 }
 
 /**
@@ -507,6 +515,17 @@ function layoutJson(session: GraphSession): JsonObject {
 }
 
 /**
+ * The saved views as the file holds them, in project order. One pose reader serves them all, so
+ * the drawing is measured once, not once a following view (#10314).
+ * @param w - The writer.
+ * @returns The entries.
+ */
+function savedViewsJson(w: Writer): JsonObject[] {
+    const poseOf = dispatcherOf(w.session).services.camera?.poser?.();
+    return [...w.session.views].flatMap(([name, view]) => savedViewJson(w, name, view, poseOf));
+}
+
+/**
  * One saved view as the file holds it: its name, its camera, and every part it keeps. A following
  * view is written with the pose it gives now as well, so a reader that does not know `follows`
  * still opens it at a camera. Node ids are written as element references; a node that names no
@@ -514,11 +533,16 @@ function layoutJson(session: GraphSession): JsonObject {
  * @param w - The writer.
  * @param name - The view's name.
  * @param view - The view.
+ * @param poseOf - Gives a followed view's pose now; absent headless.
  * @returns The entry, or none when it has neither a camera nor a followed view.
  */
-function savedViewJson(w: Writer, name: string, view: SavedView): JsonObject[] {
-    const state =
-        view.follows === undefined ? view.camera : dispatcherOf(w.session).services.camera?.pose?.(view.follows);
+function savedViewJson(
+    w: Writer,
+    name: string,
+    view: SavedView,
+    poseOf: ((follows: string) => CameraState | undefined) | undefined,
+): JsonObject[] {
+    const state = view.follows === undefined ? view.camera : poseOf?.(view.follows);
     const camera = state === undefined ? undefined : cameraJson(state);
     if (camera === undefined && view.follows === undefined) {
         return [];
@@ -591,7 +615,7 @@ function freshBody(w: Writer): JsonObject {
     const layers = layersJson(w);
     return compact({
         camera: liveCamera(session),
-        views: [...session.views].flatMap(([name, view]) => savedViewJson(w, name, view)),
+        views: savedViewsJson(w),
         selection: compact(selection as JsonObject),
         pinned: pinnedJson(w),
         groups: groupsJson(w),
@@ -1690,10 +1714,11 @@ async function addParts(r: Reader, parts: readonly ReadLayer[]): Promise<string[
         ids = [(await tx.styles.add(parts[0].spec)).id];
     } else {
         const before = new Set(tx.styles.list().map((layer) => layer.id));
-        await tx.styles.applyTemplate({
-            version: 1,
-            layers: parts.map((part) => ({ ...part.spec, row: part.row })),
-        });
+        // As it was left, on or off, as `styles.add` gives a layer of its own back (#10843).
+        await tx.styles.applyTemplate(
+            { version: 1, layers: parts.map((part) => ({ ...part.spec, row: part.row })) },
+            { keepEnabled: true },
+        );
         ids = tx.styles
             .list()
             .filter((layer) => !before.has(layer.id))

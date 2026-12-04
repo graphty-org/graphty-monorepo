@@ -13,6 +13,10 @@
  *   node graphty/acceptance/run.mjs --features cosmograph  the app opened with these experiments on
  *                                                      (?features=...); writes tmp/dry-run-<features>/
  *
+ * Every route ends with a reload that empties session storage as Safari does, and fails when the screen
+ * (screen-fingerprint.mjs) comes back with anything gone or changed; a route lists a known loss in
+ * `reloadLoses: [{ what, issue }]`, and a run refuses one whose issue is not open.
+ *
  * Writes tmp/dry-run/report.json (each route's result, time and reason) and, for a failed route,
  * tmp/dry-run/<route>.aria.txt: what the page offered a user when it failed, and tmp/dry-run/<route>.png
  * and <route>.ui.png: the screen each route ended on, as is and with what moves from run to run covered (the
@@ -20,9 +24,11 @@
  * passed, 1 when one failed, 2 on a usage error. See README.md beside this file.
  *
  * The run holds the machine's one GPU slot (tools/test-slots.mjs --gpu) and each browser one of the
- * shared browser slots (design/ui/studio/tool/with-browser.sh, cap 4). It takes its first browser slot
- * BEFORE the GPU slot, and its first browser uses that slot, so it never holds the GPU slot while it waits
- * for a browser: such a wait kept every GPU job on the machine waiting for hours (#8930).
+ * shared browser slots (design/ui/studio/tool/with-browser.sh, cap 4). It takes the GPU slot FIRST and its
+ * first browser slot inside it, and its first browser uses that slot, so it never holds a browser slot while
+ * it waits for the GPU: four such waits held every browser slot on the machine for hours (#10979). Nothing
+ * that holds a browser slot waits for the GPU slot (tools/with-browser.sh reorders a command that would), so
+ * the two never wait on each other.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -37,6 +43,7 @@ import { parseArgs } from "node:util";
 import { TEST_GUARD_MS, WAIT_GUARD_MS } from "../../tools/test-wait-guard.mjs";
 import * as readers from "./readers.mjs";
 import { routes } from "./routes.mjs";
+import { reloadKeepsScreen } from "./reload-check.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../..");
@@ -107,6 +114,7 @@ function options(argv) {
     }
     try {
         select(o.only);
+        if (!o.worker && !o.list) checkLosses(select(o.only));
     } catch (err) {
         console.error(err.message);
         process.exit(2);
@@ -173,7 +181,7 @@ async function runAll(o) {
     // from when the run began to wait for its first browser slot (the entry below), so the report counts that wait
     const started = Number(process.env.DRY_RUN_STARTED) || Date.now();
     const ids = picked.map((r) => r.id).join(",");
-    // the first browser runs in the slot the run took before the GPU slot; the others wait for slots of their own
+    // the first browser runs in the slot the run took inside the GPU slot; the others wait for slots of their own
     const inSlot = process.env.DRY_RUN_SLOT_HELD === "1";
     const children = Array.from({ length: workers }, (_, n) =>
         spawn(
@@ -342,6 +350,31 @@ async function eventually(fn, g) {
     }
 }
 
+/**
+ * The fingerprint entries a route's `reloadLoses` excuses: `[{ what, issue }]`, each a known loss
+ * tracked by an issue that must still be open (checkLosses), so an excuse cannot outlive its bug.
+ * @param route the route
+ * @returns the entries
+ */
+const lossesOf = (route) => (route.reloadLoses ?? []).map((loss) => loss.what);
+
+/**
+ * Refuses a run whose routes excuse a reload loss with an issue that is not open.
+ * @param picked the routes
+ */
+function checkLosses(picked) {
+    const issues = [...new Set(picked.flatMap((r) => (r.reloadLoses ?? []).map((loss) => loss.issue)))];
+    for (const issue of issues) {
+        const args = ["issue", "view", String(issue), "--json", "state", "--jq", ".state"];
+        const view = spawnSync("gh", args, { encoding: "utf8" }); // eslint-disable-line sonarjs/no-os-command-from-path -- the developer's own gh
+        const state = view.stdout.trim() || "unreadable (" + view.stderr.trim() + ")";
+        if (state !== "OPEN")
+            throw new Error(
+                `a route's reloadLoses names issue #${issue}, which is ${state}: remove the excuse, the loss should be fixed`,
+            );
+    }
+}
+
 // What a user could see, read through graphty-element's public API (readers.mjs), bound to the page.
 const readersOf = (page) => ({
     page,
@@ -438,6 +471,9 @@ async function walk(chromium, route, origin) {
         );
         await Promise.race([run(), hang]);
         assert.deepEqual(pageErrors, [], "the page threw script errors");
+        stage = "reloading as Safari does (session storage emptied)";
+        await Promise.race([reloadKeepsScreen(b.page, lossesOf(route)), hang]);
+        assert.deepEqual(pageErrors, [], "the page threw script errors after the reload");
         // which of graphty-element's render paths drew the route (null: no graph open), so a run with the
         // cosmograph experiment on fails when the app still draws with the default path
         stage = "reading the render path";
@@ -489,8 +525,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         console.error(`no built app at ${o.dist}: run pnpm exec nx run graphty:build first`);
         process.exit(2);
     } else if (process.env.DRY_RUN_GPU_HELD !== "1") {
-        // take one browser slot, then the machine's one GPU slot inside it, then run again inside both: the GPU
-        // slot is never held while the run has no browser to use it (#8930)
+        // run again inside the machine's one GPU slot and one browser slot: tools/with-browser.sh runs a
+        // test-slots.mjs --gpu command as test-slots.mjs --gpu with-browser.sh ..., so the GPU slot is taken
+        // first and no browser slot is held while the run waits for the GPU (#10979)
         const child = spawn(
             "bash", // eslint-disable-line sonarjs/no-os-command-from-path -- developer tooling runs the developer's own bash
             [

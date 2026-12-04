@@ -62,6 +62,7 @@ import type {
 import { rowOfEitherSpelling } from "../../data/nodeIdSpelling";
 import { GraphtyError } from "../../errors";
 import { quoteEach } from "../../utils/quote-each";
+import { nextTask } from "../nextTask";
 import { rankEntries, topOfRanking } from "../results/statistics";
 import { type ComponentLabels, edgeSpaceOf, type ElementMask } from "../scope/index";
 import {
@@ -364,6 +365,16 @@ export interface FilterSources {
      * @returns Its values, or undefined.
      */
     readonly own?: (source: SourceKey) => FilterValueSource | undefined;
+    /**
+     * Under the source-steps experiment, a staged source's rows as a graph of their own, which a
+     * condition made for it is counted over while it waits. Absent, or undefined for a source that is
+     * not staged, a condition is counted over the graph.
+     * @param source - The source.
+     * @returns Its graph and its elements' values, or undefined.
+     */
+    readonly waiting?: (
+        source: SourceKey,
+    ) => { readonly graph: GraphSnapshot; readonly values: FilterValueSource } | undefined;
     /**
      * Whether the source-steps experiment is on. Under it, a `source` leaf with `side: "edges"`
      * also keeps the ends of the listed sources' edges, or for sources that supplied no edges,
@@ -669,7 +680,7 @@ function assertComponentFilter(filter: Extract<RuleTree, { kind: "component" }>)
 }
 
 /**
- * Check a "neighborhood" filter's seeds and depth.
+ * Check a "neighborhood" filter's seeds, depth and direction.
  * @param filter - The filter.
  * @throws A `GraphtyError` when either is not one.
  */
@@ -681,6 +692,12 @@ function assertNeighborhoodFilter(filter: Extract<RuleTree, { kind: "neighborhoo
     if (!Number.isInteger(filter.depth) || filter.depth < 0) {
         throw outOfRange('A "neighborhood" filter\'s depth is a whole number of hops, from 0.', {
             depth: filter.depth,
+        });
+    }
+
+    if (filter.direction !== undefined && !["in", "out", "all"].includes(filter.direction)) {
+        throw malformed('A "neighborhood" filter\'s direction is "in", "out" or "all".', {
+            direction: filter.direction,
         });
     }
 }
@@ -1788,15 +1805,21 @@ function nextHop(
 /**
  * A test over the nodes within so many hops of a set of seeds.
  *
- * Hops are counted in BOTH directions even on a directed graph: a neighborhood is what surrounds
- * a node, and a predecessor is as much a neighbor as a successor. A caller that wants only one
- * direction wants a traversal, which is an algorithm and not a filter.
+ * By default hops are counted in BOTH directions even on a directed graph: a neighborhood is what
+ * surrounds a node, and a predecessor is as much a neighbor as a successor. `out` follows edges
+ * from source to target only, `in` from target to source only; an undirected graph ignores it.
  * @param context - The compile context.
  * @param seeds - The nodes to start from; ones the graph does not hold are skipped.
  * @param depth - How many hops to take. Zero keeps the seeds alone.
+ * @param direction - Which edges a hop follows; both when absent.
  * @returns The test.
  */
-function neighborhoodTest(context: CompileContext, seeds: readonly NodeId[], depth: number): ElementTest {
+function neighborhoodTest(
+    context: CompileContext,
+    seeds: readonly NodeId[],
+    depth: number,
+    direction: SelectionDirection | undefined,
+): ElementTest {
     const { graph } = context;
     const reached = new Uint8Array(graph.nodeCount);
     let frontier: number[] = [];
@@ -1810,10 +1833,17 @@ function neighborhoodTest(context: CompileContext, seeds: readonly NodeId[], dep
         }
     }
 
-    const reverse = graph.reverse();
+    const way = graph.directed ? direction : undefined;
+    const views = [];
+    if (way !== "in") {
+        views.push(graph);
+    }
+    if (way !== "out") {
+        views.push(graph.reverse());
+    }
 
     for (let hop = 0; hop < depth && frontier.length > 0; hop++) {
-        frontier = nextHop(frontier, [graph, reverse], reached);
+        frontier = nextHop(frontier, views, reached);
     }
 
     return (index) => reached[index] === 1;
@@ -2100,7 +2130,7 @@ function compileOne(filter: RuleTree, context: CompileContext): CompiledHalves {
         case "component":
             return { node: componentTest(context, filter.id), edge: null };
         case "neighborhood":
-            return { node: neighborhoodTest(context, filter.seeds, filter.depth), edge: null };
+            return { node: neighborhoodTest(context, filter.seeds, filter.depth, filter.direction), edge: null };
         case "isolated":
             return { node: isolatedTest(context), edge: null };
         case "self-loop":
@@ -2241,7 +2271,8 @@ function compileSourceScoped(context: CompileContext, scoped: SourceScopedRule):
 }
 
 /**
- * The value paths a rule's leaves read, however deep (`range`, `categories` and `text` leaves).
+ * The value paths a rule's leaves read, however deep (`range`, `categories` and `text` leaves, a
+ * selection's steps among them).
  * @param rule - The rule.
  * @returns The paths.
  */
@@ -2257,6 +2288,8 @@ export function valuePaths(rule: RuleTree): Path[] {
             return rule.of.flatMap((each) => valuePaths(each));
         case "not":
             return valuePaths(rule.of);
+        case "union":
+            return rule.branches.flatMap((branch) => branch.steps.flatMap((step) => valuePaths(step.rule)));
         default:
             return [];
     }
@@ -2314,8 +2347,9 @@ function withoutHeld(graph: GraphSnapshot, filter: RuleTree, sources: FilterSour
 
 /**
  * A source-scoped rule over that source's own values (source-steps, design 3.8 and 8.4): it reads
- * the source's own value, judges only the elements that carry one for a column it reads, and
- * answers `outside` for every other element. A rule whose columns no element carries is held
+ * the source's own value, judges only the elements that carry one for a column it reads (a rule that
+ * reads no column, such as a selection by degree: the elements the source supplied), and answers
+ * `outside` for every other element. A rule whose columns no element carries is held
  * (`W_FILTER_HELD`): it judges nothing, so it never hides everything.
  * @param context - The compile context.
  * @param scoped - The scoped rule.
@@ -2333,18 +2367,13 @@ function compileOwnScoped(context: CompileContext, scoped: SourceScopedRule, own
                 const v = read(index, path);
                 return v !== undefined && v !== null && v !== "";
             });
+    const supplied = paths.length === 0 ? sourceTests(context, scoped.withinSources, undefined) : null;
     const half = (test: ElementTest | null, mine: ElementTest): ElementTest | null =>
         test === null ? null : (index) => (mine(index) ? test(index) : outside);
 
     return {
-        node: half(
-            inner.node,
-            carries((index, path) => own.nodeValue(index, path)),
-        ),
-        edge: half(
-            inner.edge,
-            carries((index, path) => own.edgeValue(index, path)),
-        ),
+        node: half(inner.node, supplied?.node ?? carries((index, path) => own.nodeValue(index, path))),
+        edge: half(inner.edge, supplied?.edge ?? carries((index, path) => own.edgeValue(index, path))),
     };
 }
 
@@ -2499,6 +2528,32 @@ const heldBranches = new WeakMap<UnionLeaf, Map<string, Bytes>>();
  */
 export function readUnionLeaf(graph: GraphSnapshot, leaf: UnionLeaf, sources: FilterSources): UnionRead {
     return readUnionIn({ graph, sources, marks: new Map<Path, PathMark>(), unresolvedQueries: new Set<Path>() }, leaf);
+}
+
+/** Some rows as a graph of their own: a staged source's, while it waits. */
+interface WaitingRows {
+    readonly graph: GraphSnapshot;
+    readonly values: FilterValueSource;
+}
+
+/**
+ * Where a filter over a staged source's rows reads them: their own values, every row its source's.
+ * @param base - What the graph's filters read.
+ * @param waiting - The rows.
+ * @param waiting.graph - Them as a graph.
+ * @param waiting.values - Their values.
+ * @returns The sources.
+ */
+export function waitingSources(base: FilterSources, { graph, values }: WaitingRows): FilterSources {
+    const space = edgeSpaceOf(graph);
+    const edges = new Set(Array.from({ length: graph.edgeCount }, (_, at) => space.idOf(at)));
+    return {
+        ...base,
+        values,
+        own: () => values,
+        supplied: () => ({ nodes: new Set(graph.ids), edges }),
+        sourceSteps: () => false,
+    };
 }
 
 /**
@@ -3211,9 +3266,7 @@ export async function runPassInSlices(
         }
 
         report(completed, total);
-        await new Promise<void>((resume) => {
-            setTimeout(resume, 0);
-        });
+        await nextTask();
 
         if (signal.aborted) {
             throw signal.reason as Error; // rethrows the abort signal's reason, as the platform does

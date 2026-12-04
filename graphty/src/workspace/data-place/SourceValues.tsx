@@ -1,26 +1,13 @@
 import { ControlSection, DataRow, TargetTooltip } from "@graphty/compact-mantine";
 import { sourceDescriptors } from "@graphty/graphty-element/catalog";
+import type { GraphSession, LoadedSource, SourceKey } from "@graphty/graphty-element/session";
 import { ActionIcon, Text } from "@mantine/core";
 import type React from "react";
 
 import { GLYPHS } from "../glyphs";
 import { editableSettings, openServerForm, settingsFacts } from "../server/commands";
 import { useWorkspace } from "../state/WorkspaceContext";
-import { leftOutRow, leftOutSentence, type SourceFact, sourceFacts, sourceKeyOf } from "./words";
-
-/**
- * Lines with a key each: the line itself, numbered when it repeats.
- * @param lines - the lines, in order.
- * @returns each with its key.
- */
-function keyedLines(lines: readonly string[]): { key: string; line: string }[] {
-    const seen = new Map<string, number>();
-    return lines.map((line) => {
-        const n = (seen.get(line) ?? 0) + 1;
-        seen.set(line, n);
-        return { key: `${line}#${String(n)}`, line };
-    });
-}
+import { leftOutFacts, type SourceFact, sourceFacts, sourceKeyOf } from "./words";
 
 /**
  * One section of facts, or nothing for none.
@@ -45,6 +32,36 @@ function Facts({
 }
 
 /**
+ * What a load left out, as stat rows: the names no node row held, then one section per left-out row
+ * with its values, so a long row reads whole and nothing is told in a sentence.
+ * @param props - Component props
+ * @param props.leftOut - `LoadedSource.leftOut`
+ * @returns the sections
+ */
+function LeftOut({ leftOut }: Readonly<{ leftOut: NonNullable<LoadedSource["leftOut"]> }>): React.JSX.Element {
+    const { missing, rows } = leftOutFacts(leftOut);
+    return (
+        <>
+            <Facts label="Left out" facts={[missing]} />
+            {rows.map(({ label, facts }) => (
+                <Facts key={label} label={`Left out ${label.toLowerCase()}`} facts={facts} />
+            ))}
+        </>
+    );
+}
+
+/**
+ * What the element recorded reading a source (the source-steps experiment): its size, when, and its rows.
+ * @param session - the session.
+ * @param key - the source.
+ * @returns the facts.
+ */
+function readOf(session: GraphSession, key: SourceKey): NonNullable<Parameters<typeof sourceFacts>[2]["read"]> {
+    const { size, loadedAt, tables } = session.data.sourceTable(key).summary();
+    return { size, loadedAt, rows: tables.reduce((sum, table) => sum + table.rows, 0) };
+}
+
+/**
  * A load in the inspector: what it was and when it was retrieved, simple statistics, how a joined
  * table was joined, and the edge rows it left out, which the element keeps with the load (through
  * a save and reopen too). A network load also shows what it connects to and fetches, with an edit
@@ -57,7 +74,7 @@ function Facts({
  */
 export function SourceValues({ row }: Readonly<{ row: string }>): React.JSX.Element | null {
     const { session, store } = useWorkspace();
-    const sources = session?.data.sources() ?? [];
+    const sources = session?.data.sources({ staged: true }) ?? [];
     const key = sourceKeyOf(row);
     const load = sources.find((each) => each.key === key);
     if (session === null || load === undefined) {
@@ -74,6 +91,7 @@ export function SourceValues({ row }: Readonly<{ row: string }>): React.JSX.Elem
         issues: session.data.issues({ source: key }).length,
         waiting: session.data.pendingSourceLoads().some((each) => each.id === load.loadKey),
         ...(network === undefined ? {} : { settings: network.rows }),
+        ...(load.state === undefined ? {} : { read: readOf(session, key) }),
     });
     const { leftOut } = load;
     const edit =
@@ -103,21 +121,7 @@ export function SourceValues({ row }: Readonly<{ row: string }>): React.JSX.Elem
             ))}
             <Facts label="Statistics" facts={facts.statistics} />
             <Facts label="Join" facts={facts.join} />
-            {leftOut === undefined ? null : (
-                <ControlSection label="Left out" defaultOpened>
-                    <Text size="sm" px="md" py={2}>
-                        {leftOutSentence(leftOut)}
-                    </Text>
-                    {/* One wrapping line per row, so a long row reads whole. */}
-                    {keyedLines((leftOut.edges ?? []).map((edge) => leftOutRow(edge, leftOut.endColumns))).map(
-                        ({ key: lineKey, line }) => (
-                            <Text key={lineKey} size="sm" px="md" py={2}>
-                                {line}
-                            </Text>
-                        ),
-                    )}
-                </ControlSection>
-            )}
+            {leftOut === undefined ? null : <LeftOut leftOut={leftOut} />}
         </>
     );
 }

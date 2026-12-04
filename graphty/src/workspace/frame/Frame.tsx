@@ -1,6 +1,6 @@
 import "./frame.css";
 
-import { Popout, ResizeHandle, StatusBar } from "@graphty/compact-mantine";
+import { Popout, PopoutRegion, ResizeHandle, StatusBar } from "@graphty/compact-mantine";
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React, { useEffect, useRef } from "react";
@@ -19,6 +19,7 @@ import { JoinScreen } from "../join/JoinScreen";
 import { NotesPlace } from "../notes/NotesPlace";
 import { PrivacyChip } from "../privacy/PrivacyChip";
 import { NodeMenu } from "../server/NodeMenu";
+import { JoinWorkspaceHost } from "../source-steps/JoinWorkspace";
 import { DOCK_DEFAULT, DOCK_MAX, DOCK_MIN, PANEL_MAX, PANEL_MIN, type WorkspaceStore } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { TableDock } from "../table/TableDock";
@@ -119,8 +120,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
             assistantSpoken: null,
             assistantTalkPress: false,
             assistantRefused: false,
-            // A source card's picks name this project's sources.
-            sourceCard: null,
+            // Staged ends name this project's sources.
             stagedEnds: null,
             draftOpen: null,
         });
@@ -219,33 +219,35 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                     <JoinScreen />
                     <NodeMenu />
                 </main>
-                {/* Every pop-out opened in the inspector opens flush with its edge, level with
-                    the row that opened it (Figma's right panel). */}
-                <Popout.Anchor>
-                    <aside
-                        className="ws-right"
-                        aria-label="Inspector"
-                        hidden={!panels || left.fills}
-                        inert={left.fills || covered !== null}
-                    >
-                        <div className="ws-panel-body">
-                            <PanelBoundary name="Inspector">
-                                <Inspector />
-                            </PanelBoundary>
-                        </div>
-                        <ResizeHandle
-                            edge="start"
-                            label="Resize inspector"
-                            value={rightWidth}
-                            defaultValue={PANEL_MIN}
-                            min={PANEL_MIN}
-                            max={PANEL_MAX}
-                            onChange={(value) => {
-                                store.set({ rightWidth: value });
-                            }}
-                        />
-                    </aside>
-                </Popout.Anchor>
+                {/* Every pop-out opened in the inspector opens to its left, flush with its edge,
+                    level with the row that opened it (Figma's right panel). */}
+                <PopoutRegion id="inspector" placement="left" alignment="start">
+                    <Popout.Anchor>
+                        <aside
+                            className="ws-right"
+                            aria-label="Inspector"
+                            hidden={!panels || left.fills}
+                            inert={left.fills || covered !== null}
+                        >
+                            <div className="ws-panel-body">
+                                <PanelBoundary name="Inspector">
+                                    <Inspector />
+                                </PanelBoundary>
+                            </div>
+                            <ResizeHandle
+                                edge="start"
+                                label="Resize inspector"
+                                value={rightWidth}
+                                defaultValue={PANEL_MIN}
+                                min={PANEL_MIN}
+                                max={PANEL_MAX}
+                                onChange={(value) => {
+                                    store.set({ rightWidth: value });
+                                }}
+                            />
+                        </aside>
+                    </Popout.Anchor>
+                </PopoutRegion>
                 {panels ? null : (
                     <div className="ws-page">
                         <DataPage />
@@ -267,6 +269,9 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                 }
                 right={<PrivacyChip />}
             />
+            {/* The join workspace, drawn over the page: its code comes with the frame's, never the
+                start page's, as it opens only on a project. */}
+            <JoinWorkspaceHost />
         </div>
     );
 }

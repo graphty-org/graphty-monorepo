@@ -116,6 +116,7 @@
     },
     "devDependencies": {
         "@graphty/algorithms": "workspace:^",
+        "@graphty/graph-samples": "workspace:^",
         "@graphty/layout": "workspace:^",
         "@graphty/remote-logger": "workspace:^",
         "@vitest/browser-playwright": "catalog:",

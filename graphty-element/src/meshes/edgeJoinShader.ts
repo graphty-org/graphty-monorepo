@@ -72,8 +72,9 @@ import {
     ROW_EXTENT_ELLIPSE,
     ROW_EXTENT_ROUND,
     ROW_EXTENT_SEEN_THROUGH,
+    rowTexelGlsl,
 } from "./edgeTrim";
-import { CURVE_STRIDE, PULLED_CURVE_GLSL } from "./pulledCurve";
+import { CURVE_RUN_COPIES, CURVE_STRIDE, curvePointGlsl, PULLED_CURVE_GLSL } from "./pulledCurve";
 
 /** The longest miter drawn, as a multiple of half the line's width (SVG's and Canvas's limit). */
 export const EDGE_MITER_LIMIT = 4;
@@ -90,6 +91,78 @@ export const JOIN_FLOATS_PER_PIECE = 20;
  * edge's length along its pieces.
  */
 export const WIDENED_FLOATS_PER_PIECE = 21;
+
+/**
+ * The slot attributes a plain line batch binds, at their offsets in its slot: (name, first float, floats). A curve
+ * run's program (`EDGE_CURVE_RUN`) reads the same floats under the `slot`-prefixed names ({@link CURVE_RUN_SLOT_NAMES}).
+ */
+export const JOIN_SLOT_ATTRIBUTES: readonly (readonly [string, number, number])[] = [
+    ["pPrev", 0, 3],
+    ["pA", 3, 3],
+    ["pB", 6, 3],
+    ["pNext", 9, 3],
+    ["run", 12, 2],
+    ["pPrev2", 14, 3],
+    ["pNext2", 17, 3],
+];
+
+/** The names a curve run's program reads {@link JOIN_SLOT_ATTRIBUTES} under, in the same order. */
+export const CURVE_RUN_SLOT_NAMES = ["slotPrev", "slotA", "slotB", "slotNext", "slotRun", "slotPrev2", "slotNext2"];
+
+/**
+ * A CURVE RUN (`EDGE_CURVE_RUN`, issue #10046): a curve drawn from ONE slot of a plain line batch, not a slot per
+ * piece. The batch's template is then `CURVE_RUN_COPIES` (8) copies of the join template, each vertex carrying its
+ * copy's number (`curvePiece`); a curve takes a slot for each 8 of its pieces, the part number at float 15
+ * (`slotPrev2.y`), and the vertex shader draws piece part * 8 + `curvePiece` of the slot's curve (#10423): its six
+ * points are points
+ * of the curve's cut path, from the slot's two centers and its span, by the very `pulledCurvePoint` a pulled curve
+ * batch runs (`meshes/pulledCurve.ts`), so both render paths draw the same float32 points. A curve slot is marked by
+ * a run spacing of -1 (a solid line's is 0): (source center, target center, (samples, first, pieces), (startAt,
+ * endAt, shape 0), (shape 1, -1), (shape 2, part, 0)), `curveShape`'s numbers. A straight slot draws as it always did
+ * from copy 0, and its other copies draw nothing; a batch with no curve keeps the one-piece template.
+ */
+const CURVE_RUN_GLSL = `
+#ifdef EDGE_CURVE_RUN
+${curvePointGlsl(false)}
+attribute float curvePiece;
+${CURVE_RUN_SLOT_NAMES.map((name, i) => `attribute ${JOIN_SLOT_ATTRIBUTES[i][2] === 2 ? "vec2" : "vec3"} ${name};`).join("\n")}
+vec3 pPrev2;
+vec3 pPrev;
+vec3 pA;
+vec3 pB;
+vec3 pNext;
+vec3 pNext2;
+vec2 run;
+
+// Read the slot: a straight piece from copy 0, or piece curvePiece of a curve. False for a copy that draws nothing.
+bool readSlot() {
+    int j = int(curvePiece + 0.5);
+    if (slotRun.y > -0.5) {
+        pPrev2 = slotPrev2;
+        pPrev = slotPrev;
+        pA = slotA;
+        pB = slotB;
+        pNext = slotNext;
+        pNext2 = slotNext2;
+        run = slotRun;
+        return j == 0;
+    }
+    // the slot draws its curve's part slotPrev2.y: CURVE_RUN_COPIES pieces from part * CURVE_RUN_COPIES (#10423)
+    j += int(slotPrev2.y + 0.5) * ${String(CURVE_RUN_COPIES)};
+    vec4 counts = vec4(slotB, slotPrev2.x);
+    vec4 cut = vec4(slotNext, slotRun.x);
+    int pieces = int(counts.z + 0.5);
+    if (j >= pieces) {
+        return false;
+    }
+    // the neighbors EdgeLineBatch.writeFlat picks for a run's piece j, as a pulled curve's piece picks them
+    pulledCurvePoints(slotPrev, slotA, counts, cut, j, pPrev2, pPrev, pA, pB, pNext, pNext2);
+    // a solid line that does not taper never reads its run (as a pulled curve's)
+    run = vec2(0.0);
+    return true;
+}
+#endif
+`;
 
 /**
  * The static attributes of a widened batch, each a vec4, in their buffer's order: the line color
@@ -190,9 +263,11 @@ const LEAN_CORNERS = LEAN_TEMPLATE_INDICES.map((i) => LEAN_TEMPLATE_OF[i] ?? 0);
  * PULLED EDGES (`EDGE_PULLED`): a piece's six points are not attributes but read at the top of the
  * vertex stage. `edgeRows` holds two row numbers per piece (a texel holds two pieces), and
  * `rowPosition` (`render/RowTable.ts`) holds each row's place and its w; so moving a node uploads
- * its row and no edge byte. The draw is one unindexed, non-instanced draw of 30 corners a piece:
- * `gl_VertexID / 30` is the draw slot (`pulledPiece` names its piece) and the rest names the corner,
- * which `JOIN_TEMPLATE_INDICES` turns into its template vertex (#6389). A straight piece between node
+ * its row and no edge byte. The draw is one unindexed, non-instanced draw of 6 corners a piece:
+ * `gl_VertexID / 6` is the draw slot (`pulledPiece` names its piece) and the rest names the corner,
+ * which `LEAN_CORNERS` turns into its template vertex (#6389). A straight piece has no neighbor, so
+ * the join template's eight join triangles have no area and its rectangle is all it draws, under
+ * either program: 6 vertex shader runs a piece, not 30 (#10057). A straight piece between node
  * centers is all this reads, written as `EdgeLineBatch.place` writes it: its neighbors are its
  * own ends and its run is zero. A free piece (rows below 0), a piece flagged in `edgeHidden` (a byte a
  * piece, four to a texel) and a piece with a row of w = 0 and no place get every point at the origin, as
@@ -205,9 +280,8 @@ const LEAN_CORNERS = LEAN_TEMPLATE_INDICES.map((i) => LEAN_TEMPLATE_OF[i] ?? 0);
  * flat varying `vLook` for the `color` and `opacity` uniforms, with the same values a material
  * would hold.
  *
- * The LEAN program (`EDGE_PULLED_LEAN`, straight pieces only) draws each piece from
- * `LEAN_TEMPLATE_OF`'s four vertices as six corners, instead of the join template's 30: the same rectangle and the same vertex shader after this, at fewer vertex
- * invocations a piece. Its fragment stage skips the ownership test and the pattern (a lean piece
+ * The LEAN program (`EDGE_PULLED_LEAN`, straight pieces only) draws the same rectangle with the same
+ * vertex shader. Its fragment stage skips the ownership test and the pattern (a lean piece
  * has no neighbor and is solid), so it never discards: the rasterizer's coverage is its shape.
  * With `EDGE_LINE_AA` (antialias "shader", on a canvas with no multisampling) the lean rectangle is
  * half a pixel wider at each side, and the fragment stage multiplies the alpha by the share of the
@@ -216,7 +290,9 @@ const LEAN_CORNERS = LEAN_TEMPLATE_INDICES.map((i) => LEAN_TEMPLATE_OF[i] ?? 0);
  *
  * A CURVE's entry (`EDGE_PULLED_CURVE`) takes four texels: the second's alpha is its part of its edge's run of
  * entries, and the third and fourth hold the edge's span (`meshes/pulledCurve.ts`). Each draw slot names an entry
- * and j, one of its `CURVE_STRIDE` pieces (`edgeSlots`): it draws the path's piece k * CURVE_STRIDE + j of part k.
+ * (`edgeSlots`), and the batch's template holds `CURVE_STRIDE` copies of the join template, each vertex carrying its
+ * copy's number j (`curvePiece`, `CustomLineRenderer.setCurveTemplate`): it draws the path's piece k * CURVE_STRIDE + j
+ * of part k, so a curve costs one draw slot, as the object path's (`EDGE_CURVE_RUN`, #10046).
  * Its six points are points of that path, picked as `EdgeLineBatch.writeFlat`
  * picks a run's neighbors (they stop at the run's ends), and its run is zero: a solid line that does not taper
  * never reads it (its `perTotal` is 0 and the pattern branch is off). A piece at or past the span's last point
@@ -235,15 +311,8 @@ uniform highp sampler2D rowOutline;
 ${EDGE_TRIM_GLSL}
 ${ROW_END_GLSL}
 
-// one function a table: WebGPU's GLSL takes no sampler as an argument
-vec4 pulledExtent(int i) {
-    return texelFetch(rowExtent, ivec2(i & 1023, i >> 10), 0);
-}
-
-vec4 pulledSide(int i) {
-    return texelFetch(rowOutline, ivec2(i & 1023, i >> 10), 0);
-}
-
+${rowTexelGlsl("rowExtent", "pulledExtent")}
+${rowTexelGlsl("rowOutline", "pulledSide")}
 // shapeOutlines.rayReach: the farthest crossing of the outline's sides by a ray from its center
 float pulledOutlineReach(float code, vec2 u) {
     int named = int(code + 0.5);
@@ -296,6 +365,39 @@ float pulledReach(int row, float w, vec3 dir) {
     return edgeTrimReach(dir, end) + a.z;
 }
 
+// Edge.transformArrowCap's line under a head pulled from the row table (ArrowCapBatch.setPulled), whose two ends are
+// round rows: trimEnds for two round ends, step for step (a struct-returning trim here left WebGPU's frame empty). The
+// line runs from the source's outline to capBack, at the head's node scale, before the target's; two ends that overlap
+// give the line no ends, and it keeps the centers, as Edge.placeArrowFromCentres leaves it.
+void pulledCapTrim(int fromRow, int toRow, float fromW, float toW, float capBack, inout vec3 head, inout vec3 tail) {
+    vec4 fa = pulledExtent(fromRow * 3);
+    vec4 ta = pulledExtent(toRow * 3);
+    float r1 = fa.y * fromW;
+    float r2 = ta.y * toW;
+    vec3 d = tail - head;
+    float span = length(d);
+    if (span <= r1 + r2) {
+        return;
+    }
+    vec3 dir = d / span;
+    vec3 s = head + dir * r1;
+    vec3 e = tail - dir * r2;
+    // pastBorders
+    vec3 l = e - s;
+    float reached = length(l);
+    if (!((fa.z == 0.0 && ta.z == 0.0) || reached <= fa.z + ta.z)) {
+        vec3 p = l / reached;
+        s += p * fa.z;
+        e -= p * ta.z;
+    }
+    vec3 m = e - s;
+    float len = length(m);
+    vec3 unit = len > 0.0 ? m / len : vec3(0.0);
+    float toScale = ta.x * toW;
+    head = s;
+    tail = e - unit * (capBack * (toScale > 0.0 ? toScale : 1.0));
+}
+
 // Edge.leaveNode at both ends: each moves toward the other by its reach, never past the other center. No name here
 // may be one WGSL reserves ("from"): WebGPU's translation keeps the names, and its pipeline would be invalid.
 void pulledTrim(int fromRow, int toRow, float fromW, float toW, inout vec3 head, inout vec3 tail) {
@@ -335,20 +437,19 @@ ${pulledTexelGlsl("edgeRows", "pulledRowsTexel")}
 ${pulledTexelGlsl("edgeHidden", "pulledHiddenTexel")}
 
 ${PULLED_ORDER_GLSL}
-#ifdef EDGE_PULLED_LEAN
+// a straight piece's join triangles have no area (pPrev is pA, pNext is pB), so either program draws its rectangle
+// alone: 6 vertex shader runs a piece, not the join template's 30 (#10057)
 const int PIECE_CORNERS = ${String(LEAN_CORNERS.length)};
 const int CORNER_OF[PIECE_CORNERS] = int[PIECE_CORNERS](${LEAN_CORNERS.join(", ")});
-#else
-const int PIECE_CORNERS = ${String(JOIN_TEMPLATE_INDICES.length)};
-const int CORNER_OF[PIECE_CORNERS] = int[PIECE_CORNERS](${JOIN_TEMPLATE_INDICES.join(", ")});
-#endif
 
 #ifdef EDGE_PULLED_CURVE
 ${PULLED_CURVE_GLSL}
 
-// pieces an entry holds (PulledLineBatch's CURVE_STRIDE); a longer curve takes a run of entries
+// pieces an entry holds (PulledLineBatch's CURVE_STRIDE), one a copy of the template; a longer line takes a run of entries
 const int CURVE_STRIDE = ${String(CURVE_STRIDE)};
-// each draw slot's entry times CURVE_STRIDE plus its piece, a name a slot (PulledLineBatch's slot table)
+// the template copy this vertex is in: the piece of the entry it draws
+attribute float curvePiece;
+// each draw slot's entry, a name a slot (PulledLineBatch's slot table)
 uniform highp sampler2D edgeSlots;
 ${pulledTexelGlsl("edgeSlots", "pulledSlotsTexel")}
 // set by pullEdge for a slot past its own curve's pieces: the vertex is put outside the clip volume
@@ -359,6 +460,35 @@ ${ROW_END_GLSL}
 #else
 const int PIECE_TEXELS = 2;
 ${PULLED_TRIM_GLSL}
+// A capped piece's ends placed on the CPU at rest (PulledLineBatch.placeEnds, restPlacement.ts), two texels a piece:
+// the source end and 1, then the line's end. Read only while endsPlaced is 1 and the piece's first w is 1.
+uniform highp sampler2D edgeEnds;
+uniform float endsPlaced;
+${pulledTexelGlsl("edgeEnds", "pulledEndsTexel")}
+// A patterned piece's pattern: element length, count and gap (-1 for none), and 1 for a pattern (0 for a solid line).
+uniform vec4 pulledPattern;
+// The spacing a placed piece's end carries (texel 2's w), or -1 for one the shader trims.
+float pulledPlacedSpacing = -1.0;
+// EdgeLineBatch's patternSpacing for a piece of one length, as PatternedLineMesh's discreteMeshCount counts elements.
+float pulledSpacing(float len) {
+    float e = pulledPattern.x;
+    if (pulledPattern.w < 0.5) {
+        return 0.0;
+    }
+    if (pulledPattern.z >= 0.0 && pulledPattern.y < 0.0) {
+        return max(e + pulledPattern.z, 1e-6);
+    }
+    float n;
+    if (pulledPattern.y >= 0.0) {
+        n = min(65536.0, max(2.0, floor(pulledPattern.y)));
+    } else {
+        float dynamicLength = len - 2.0 * e;
+        float period = e + e * 0.5;
+        float minSpacing = period - e;
+        n = dynamicLength < minSpacing ? 1.0 : min(65536.0, 2.0 + max(0.0, floor((dynamicLength - minSpacing) / period)));
+    }
+    return n < 2.0 ? 2.0 * (len + e) : max((len - e) / (n - 1.0), 1e-6);
+}
 #endif
 
 void pullEdge() {
@@ -378,8 +508,8 @@ void pullEdge() {
         pulledSkip = true;
         return;
     }
-    piece = name / CURVE_STRIDE;
-    int j = name - piece * CURVE_STRIDE;
+    piece = name;
+    int j = int(curvePiece + 0.5);
 #endif
     int texel = piece * PIECE_TEXELS;
     vec4 tint = pulledRowsTexel(texel + 1);
@@ -409,16 +539,7 @@ void pullEdge() {
         if (rowEnds(a, int(rows.x + 0.5)) && rowEnds(b, int(rows.y + 0.5))) {
             vec4 counts = vec4(span.xyz, end.w);
             vec4 cut = vec4(span.w, end.xyz);
-            int prev = j == 0 ? 0 : j - 1;
-            int prev2 = j < 2 ? prev : j - 2;
-            int next = j == pieces - 1 ? j + 1 : j + 2;
-            int next2 = j >= pieces - 2 ? next : j + 3;
-            pA = pulledCurvePoint(a.xyz, b.xyz, counts, cut, j);
-            pB = pulledCurvePoint(a.xyz, b.xyz, counts, cut, j + 1);
-            pPrev = pulledCurvePoint(a.xyz, b.xyz, counts, cut, prev);
-            pPrev2 = pulledCurvePoint(a.xyz, b.xyz, counts, cut, prev2);
-            pNext = pulledCurvePoint(a.xyz, b.xyz, counts, cut, next);
-            pNext2 = pulledCurvePoint(a.xyz, b.xyz, counts, cut, next2);
+            pulledCurvePoints(a.xyz, b.xyz, counts, cut, j, pPrev2, pPrev, pA, pB, pNext, pNext2);
         } else {
             pPrev = pA;
             pPrev2 = pA;
@@ -435,15 +556,30 @@ void pullEdge() {
         if (rowEnds(a, int(rows.x + 0.5)) && rowEnds(b, int(rows.y + 0.5))) {
             pA = a.xyz;
             pB = b.xyz;
-            pulledTrim(int(rows.x + 0.5), int(rows.y + 0.5), a.w, b.w, pA, pB);
+            // a straight piece's spare float: how far it stops before a head drawn from the row table
+            vec4 placedFrom = endsPlaced > 0.5 ? pulledEndsTexel(piece * 2) : vec4(0.0);
+            if (placedFrom.w > 0.5) {
+                vec4 placedTo = pulledEndsTexel(piece * 2 + 1);
+                pA = placedFrom.xyz;
+                pB = placedTo.xyz;
+                pulledPlacedSpacing = placedTo.w;
+            } else if (tint.a > 0.0) {
+                pulledCapTrim(int(rows.x + 0.5), int(rows.y + 0.5), a.w, b.w, tint.a, pA, pB);
+            } else {
+                pulledTrim(int(rows.x + 0.5), int(rows.y + 0.5), a.w, b.w, pA, pB);
+            }
         }
     }
     pPrev = pA;
     pPrev2 = pA;
     pNext = pB;
     pNext2 = pB;
+    // a patterned piece's spacing, as EdgeLineBatch.place gives a straight line's slot; 0 for a solid line
+    run = vec2(0.0, pulledPlacedSpacing >= 0.0 ? pulledPlacedSpacing : pulledSpacing(length(pB - pA)));
 #endif
+#ifdef EDGE_PULLED_CURVE
     run = vec2(0.0);
+#endif
 }
 #endif
 `;
@@ -497,6 +633,7 @@ vec3 pNext2;
 vec2 run;
 #else
 attribute vec3 position;
+#ifndef EDGE_CURVE_RUN
 attribute vec3 pPrev2;
 attribute vec3 pPrev;
 attribute vec3 pA;
@@ -504,6 +641,7 @@ attribute vec3 pB;
 attribute vec3 pNext;
 attribute vec3 pNext2;
 attribute vec2 run;
+#endif
 // 1 while the visibility mask hides the piece's edge, which then draws nothing; 0 (and an unbound
 // attribute reads 0) draws it. One float a piece, so hiding or showing an edge writes no point.
 attribute float edgeHidden;
@@ -571,6 +709,7 @@ uniform vec3 edgeAgeWindow;
 
 const float EPS = 1e-4;
 ${PULLED_EDGE_GLSL}
+${CURVE_RUN_GLSL}
 ${NEAR_TRIM_GLSL}
 vec4 clipOf(vec3 p) {
     return viewProjection * (world * vec4(p, 1.0));
@@ -706,6 +845,12 @@ void main() {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
+#ifdef EDGE_CURVE_RUN
+    if (!readSlot()) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+#endif
 #endif
 #ifdef EDGE_SLOT_COLOR
     vEdgeColor = edgeColor;
@@ -944,6 +1089,10 @@ uniform vec2 resolution;
 uniform float miterLimit;
 // The viewport's size in the pixels being drawn (the canvas's, or a capture's); 0 when unknown.
 uniform vec2 fragmentSize;
+#ifdef EDGE_HOLLOW
+// The share of the line's drawn width, down its middle, left undrawn: a casing around another line.
+uniform float hollow;
+#endif
 
 #ifdef EDGE_PULLED
 // The piece's own color and opacity (PULLED_EDGE_GLSL).
@@ -1190,6 +1339,17 @@ void main() {
         }
     }
 
+#endif
+#ifdef EDGE_HOLLOW
+    // A casing leaves its middle to the line it surrounds, drawn there at its own depth: the
+    // casing can then stand in front of every other line and still not cover its own.
+    // The middle is that line's drawn half width, a pixel wide at least as a hairline is
+    // (drawnHalfWidth), and takes a pixel whose center is on its edge.
+    float hollowHw = vScreen.w * hollow;
+    hollowHw = hollowHw > 0.0 && hollowHw < 0.5 ? 0.5 : hollowHw;
+    if (abs(dot(x - vOwn.xy, vec2(-vOwn.w, vOwn.z))) <= hollowHw + TIE) {
+        discard;
+    }
 #endif
 #ifdef EDGE_SHADED
     // Where this pixel is on the whole edge: t along it from its source, side across the line's

@@ -144,6 +144,39 @@ test("a pointer press focuses the canvas without the keyboard ring, even after a
     assert.notStrictEqual(getComputedStyle(canvas).outlineStyle, "none", "a key press left the ring hidden");
 });
 
+test("focus returned to the drawing when a dialog closes shows no ring unless the reader used the keyboard (issue #10992)", async () => {
+    const { host, canvas } = await mount({ "aria-label": "Network drawing" });
+    await host.waitForStableFrame();
+    // A dialog opened from the drawing: a field the reader types in, and a button that closes it
+    // and hands focus back to the drawing, as a page's menu or pop-out does.
+    const dialog = document.createElement("div");
+    const field = document.createElement("input");
+    const close = document.createElement("button");
+    close.textContent = "Expand";
+    close.addEventListener("click", () => {
+        host.focus();
+    });
+    dialog.append(field, close);
+    document.body.appendChild(dialog);
+    mounted.push(dialog);
+
+    await userEvent.click(canvas, { position: { x: 200, y: 150 } });
+    await userEvent.click(field);
+    await userEvent.keyboard("5");
+    await userEvent.click(close);
+
+    assert.strictEqual(host.shadowRoot?.activeElement, canvas, "closing the dialog did not return focus");
+    assert.strictEqual(getComputedStyle(canvas).outlineStyle, "none", "a dialog closed by the mouse left a ring");
+
+    // Closed from the keyboard, the reader is on the keyboard, and the ring shows where focus went.
+    await userEvent.click(field);
+    close.focus();
+    await userEvent.keyboard("{Enter}");
+
+    assert.strictEqual(host.shadowRoot?.activeElement, canvas, "closing the dialog did not return focus");
+    assert.notStrictEqual(getComputedStyle(canvas).outlineStyle, "none", "a dialog closed by a key showed no ring");
+});
+
 /**
  * Resolves on the session's next event of a kind; called before the write that causes it.
  * @param host - The element.
@@ -229,6 +262,33 @@ test("a selection change is announced in a live region, worded by the page when 
     );
 });
 
+test("the default announcement of one selected node looks up no neighbors", async () => {
+    const { host } = await mount({ "aria-label": "Network drawing" });
+    await addPath(host);
+    const live = host.shadowRoot?.querySelector("[role=status]");
+    assert.exists(live);
+    const { data } = host.session;
+    const neighbors = data.neighbors.bind(data);
+    let lookups = 0;
+    data.neighbors = (...args: Parameters<typeof neighbors>): ReturnType<typeof neighbors> => {
+        lookups++;
+        return neighbors(...args);
+    };
+
+    let changed = next(host, "selection:changed");
+    await host.session.selection.apply({ ids: ["b"] });
+    await changed;
+    assert.strictEqual(live.textContent, "b");
+    assert.strictEqual(lookups, 0, "the default announcement says only the names");
+
+    host.accessibleAnnouncement = ({ params }) => params.neighbors.map((n) => n.name).join();
+    changed = next(host, "selection:changed");
+    await host.session.selection.apply({ ids: ["a"] });
+    await changed;
+    assert.strictEqual(live.textContent, "b");
+    assert.strictEqual(lookups, 1, "a page's announcement gets the neighbors");
+});
+
 test("the node list is off by default; on, the keyboard walks it and selects a node", async () => {
     const { host, canvas } = await mount({ "aria-label": "Network drawing" });
     await addPath(host);
@@ -267,6 +327,50 @@ test("the node list is off by default; on, the keyboard walks it and selects a n
 
     host.accessibleNodeList = false;
     assert.isNull(host.shadowRoot?.querySelector("[role=listbox]"));
+});
+
+test("the node list writes only the rows that change: none for a move, one per changed selection", async () => {
+    const { host } = await mount({ "aria-label": "Network drawing", "accessible-node-list": "" });
+    await addPath(host);
+    const list = host.shadowRoot?.querySelector("[role=listbox]");
+    assert.exists(list);
+    // Every write to the list's rows since the last read, as "type:attribute:row text"; the list's
+    // own label and cursor attributes are one write each, whatever the graph's size.
+    const seen: MutationRecord[] = [];
+    const writes = new MutationObserver((records) => seen.push(...records));
+    writes.observe(list, { subtree: true, childList: true, attributes: true, characterData: true });
+    const written = (): string[] =>
+        [...seen.splice(0), ...writes.takeRecords()]
+            .filter((r) => r.type === "childList" || r.target !== list)
+            .map((r) => `${r.type}:${r.attributeName ?? ""}:${(r.target as Element).textContent}`);
+    const rows = (): string[] =>
+        [...list.querySelectorAll("[role=option]")].map((o) => `${o.textContent}=${o.getAttribute("aria-selected")}`);
+
+    let derived = next(host, "project:derived");
+    await host.session.positions.set([{ id: "b", x: 5, y: 7, z: 0 }]);
+    await derived;
+    assert.deepStrictEqual(written(), [], "moving a node rewrote the list");
+
+    let changed = next(host, "selection:changed");
+    await host.session.selection.apply({ ids: ["b"] });
+    await changed;
+    assert.deepStrictEqual(written(), ["attributes:aria-selected:b"]);
+
+    changed = next(host, "selection:changed");
+    await host.session.selection.apply({ ids: ["c"] });
+    await changed;
+    assert.sameMembers(written(), ["attributes:aria-selected:b", "attributes:aria-selected:c"]);
+
+    derived = next(host, "project:derived");
+    await host.addNodes([{ id: "d" }]);
+    await derived;
+    assert.deepStrictEqual(rows(), ["a=false", "b=false", "c=true", "d=false"]);
+    assert.lengthOf(
+        written().filter((w) => !w.startsWith("childList") && !w.endsWith(":d")),
+        0,
+        "adding a node rewrote the rows already there",
+    );
+    writes.disconnect();
 });
 
 test("axe finds no violations on a loaded, described graph with its node list", async () => {

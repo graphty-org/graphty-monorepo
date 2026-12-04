@@ -151,7 +151,7 @@ model loads.
 | A loading screen covers the graph                        | Babylon's default for every load                                    | Turned off                                                                                                                                      |
 | Thousands of nodes load the same file thousands of times | One load per node                                                   | One load per model, every node an instance (3.10)                                                                                               |
 | The frame rate collapses at scale                        | Heavy models times many nodes                                       | Instancing, merged templates, `W_MODEL_HEAVY` and `W_MODEL_BUDGET` (8.2)                                                                        |
-| Edges stop inside or far from the model                  | Edge ends are trimmed for spheres                                   | Model nodes report the radius of their fitted bounding sphere (3.8)                                                                             |
+| Edges stop inside or far from the model                  | Edge ends are trimmed for spheres                                   | Model nodes are met by a ray against every part, through a per-part triangle tree (3.8)                                                         |
 | A compressed model fails in Safari or offline            | Decoders are fetched from Babylon's CDN                             | Never fetched from a CDN: Draco and meshopt decoders and the KTX2 transcoders are files of the element's package (3.3)                          |
 | `color` does nothing on a textured model                 | The texture is the color                                            | `node.color` applies only with `node.modelTint`, and the element reports `W_MODEL_COLOR_IGNORED` when a color is set and not applied (3.5)      |
 | A user's file is hostile                                 | Size, allocation and decompression bombs, external fetches          | Structural checks before decoding, an allowlist of references, and a guard on every request during a load (8.1)                                 |
@@ -601,9 +601,12 @@ tries of 12.2), and a file outside it -- a web address or a climbing path whose 
 same origin as the main file -- from that `url`. The files together are held to `maxBytes`, at most
 64 files are added (`E_MODEL_TOO_LARGE { what: "count" }`), each request is made like the main one
 (no credentials, no referrer), and a file that does not answer stays missing. A file on another
-origin is never fetched by itself: it stays `E_MODEL_MISSING_FILE` with its `url`, which an
-application offers to the reader (12.10); supplying it by that URL (`supply(ref, { name, url })`)
-asks `session.network` first, as any part on another host does (12.7). The same holds for a model
+origin is fetched only through `session.network` (12.7, issue #10936): at once when the page, the
+reader or the project allowed its host, else after a `W_URL_NEEDS_APPROVAL` question with
+`by: "part"` that the reader allows. Denied, or with no network to ask and a host `allowHosts` did
+not name, it stays `E_MODEL_MISSING_FILE` with its `url`, which an application offers to the reader
+(12.10); supplying it by that URL (`supply(ref, { name, url })`) asks first, as any part on another
+host does. The same holds for a model
 from local files: every web address it names is a missing part with its `url`. Sites laid out
 differently -- other folders, other cases, signed URLs, web pages, zips -- are handled by section 12.
 
@@ -741,9 +744,10 @@ instance again.
 - **Picking** of a model instance is by its bounding box only, never by triangles: `scene.pick`
   would otherwise test every triangle of every candidate on each pointer move. A click on empty
   space inside the box of a hollow model still picks the node.
-- **Edges** stop at the fitted bounding sphere (`measureRoundRadius` returns its radius). A long
-  thin model shows a gap at its ends; exact trimming against the model's triangles is a later
-  option.
+- **Edges** stop where a ray from the other node first meets any of the model's parts (one per
+  material group), found through a triangle tree built once per part's geometry
+  (`convexRayHit`), so no edge searches every triangle. A part bent by bones or morphs is left
+  to the model's box.
 - **Labels** are placed against the fitted bounds. **Halos and selection rings** use the fitted
   bounding sphere.
 - Sizes compare reliably within one model; the guide says so for encodings that span models.
@@ -978,7 +982,7 @@ Every model is hostile input, whether a user dropped it or a project file embedd
   and a root URL that cannot resolve against the page (3.3).
 - **No network from a document, data or the AI without the reader.** Only layers added by code, or
   hosts the page or the reader allowed, fetch URLs; everything else waits in `session.network`
-  (2.6). A model's own references reach only its own folder on its own origin (3.3); a part on another host is fetched only when the reader supplies its URL, through the same gate (12.7).
+  (2.6). A model's own references reach only its own folder on its own origin (3.3); a part on another host is fetched only through the same gate, asked by the model (`by: "part"`) or supplied by the reader (12.7).
 - **Allocation bombs.** glTF structure, accessor and count checks before Babylon sees the file;
   per-use triangle counting; OBJ, STL and PLY scans (3.3).
 - **Decompression bombs.** Streaming unzip with real byte counts and ratio caps (3.1); image
@@ -1318,7 +1322,8 @@ suggested? }`. `url` is shown without its query. `part` is the part's name when 
 Nothing in this section raises a limit or opens a path the design closed.
 
 - **Parts by URL go through the gate.** A part the model names by an address on its own origin is
-  fetched with it (3.3); one on another origin is fetched only once it is supplied. A supplied part
+  fetched with it (3.3); one on another origin is a question in `session.network` with `by: "part"`
+  unless its host is already allowed, and is fetched once allowed or once it is supplied. A supplied part
   URL on the main file's own origin is fetched as an automatic try is. On any other host it is a question in `session.network` (2.6),
   `W_URL_NEEDS_APPROVAL` with `kind` the part's kind (`"model"` for geometry and `.mtl`,
   `"texture"` for a picture) and the new `by: "supplied"` (`NetworkRequestAsker` is an open union),

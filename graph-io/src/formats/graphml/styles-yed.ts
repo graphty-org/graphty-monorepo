@@ -1246,6 +1246,9 @@ function readLabelLook(label: unknown, node: boolean, put: PutValue, at: SiteOf,
             put("labelItalic", known[1]);
         }
     }
+    if (treeAttr(label, "underlinedText") === "true") {
+        put("labelUnderline", true);
+    }
     readRotation(label, put, at);
     if (node) {
         const position = sizedLabelPosition(label, nodeLabelPosition(label, geometry, at));
@@ -2574,13 +2577,14 @@ function umlNameDrop(r: unknown): number {
 
 /**
  * The width yEd draws a line or a node's border of a given width: the whole pixels of it, at least 1. 0.2, 0.5, 1.5
- * and 1.9 draw 1, 2.5 and 2.9 draw 2, 3.5 draws 3, 7.5 draws 7 (yEd 3.25.1's own SVG export of a sheet of each width,
+ * and 1.9 draw 1, 0 draws 1, 2.5 and 2.9 draw 2, 3.5 draws 3, 7.5 draws 7 (yEd 3.25.1's own SVG export of a sheet of each width,
  * lines and borders alike; yed-graphml-specimen-arrows, yed-graphml-specimen-node-fills-borders).
  * @param width - the file's width
  * @returns the drawn width
  */
 export function yedDrawnWidth(width: number | null): number | null {
-    return width !== null && width > 0 ? Math.max(1, Math.floor(width)) : width;
+    // Java draws a stroke of width 0 as its thinnest line, one pixel (gml-specimen-node-fills-borders-p2 outlinewidth-0)
+    return width !== null && width >= 0 ? Math.max(1, Math.floor(width)) : width;
 }
 
 /**
@@ -2613,6 +2617,29 @@ export function yedArrowWidth(arrow: unknown): number | null {
 }
 
 /**
+ * Takes off the heads yEd loses on a polyline: yEd aims a head along the leg from the bend beside it to its port, and
+ * with that bend on the port the leg has no direction, so yEd draws the head somewhere else, not at its end
+ * (gml-synthetic-coverage 7 -> 8: its white_diamond lands on the tip of 2 -> 3's head, across the drawing).
+ * @param ends - the route's source and target ports
+ * @param bends - its bends, from the source
+ * @param put - receives the values
+ */
+export function putLostYedHeads(
+    ends: readonly [BendPoint, BendPoint],
+    bends: readonly BendPoint[],
+    put: (property: string, value: string) => void,
+): void {
+    const on = (bend: BendPoint | undefined, end: BendPoint): boolean =>
+        bend !== undefined && Math.hypot(bend[0] - end[0], bend[1] - end[1]) < 1e-6;
+    if (on(bends[0], ends[0])) {
+        put("sourceArrow", "none");
+    }
+    if (on(bends.at(-1), ends[1])) {
+        put("targetArrow", "none");
+    }
+}
+
+/**
  * Reads a framed edge (GenericEdge `com.yworks.edge.framed`) as yEd draws it: a closed outline 1 wide in the line's
  * color round a band as wide as the line, filled with `FramedEdgePainter.fillColor` (graphml-galaxy-lcms-workflow: a
  * band 3 wide stroked 1 wide over a #ffffff fill of the same outline). The fill is the line, 1 narrower than the band,
@@ -2627,11 +2654,7 @@ export function yedArrowWidth(arrow: unknown): number | null {
  */
 function readFramedEdge(r: unknown, line: unknown, put: PutValue, at: SiteOf): string | null {
     const band = canonNumber(treeAttr(line, "width"), at("width")) ?? 1;
-    const props = treeChildren(treeChild(r, "StyleProperties"), "Property");
-    const fill = treeAttr(
-        props.find((p) => treeAttr(p, "name") === "FramedEdgePainter.fillColor"),
-        "value",
-    );
+    const fill = framedFillColor(r);
     if (fill === undefined || band <= 1) {
         put("width", band + 1);
         return null;
@@ -2644,6 +2667,34 @@ function readFramedEdge(r: unknown, line: unknown, put: PutValue, at: SiteOf): s
     put("width", band - 1);
     put("outlineWidth", 2);
     return fill;
+}
+
+/**
+ * A framed edge's `FramedEdgePainter.fillColor`.
+ * @param r - the realizer element
+ * @returns the color as the file writes it, or undefined where it has none
+ */
+function framedFillColor(r: unknown): string | undefined {
+    const props = treeChildren(treeChild(r, "StyleProperties"), "Property");
+    return treeAttr(
+        props.find((p) => treeAttr(p, "name") === "FramedEdgePainter.fillColor"),
+        "value",
+    );
+}
+
+/**
+ * Reads the arrowheads of a framed edge with no fill color as yEd draws them: its outline runs round each head too, so
+ * a standard head is the vee's outline, its inside empty (graphml-stm32-func n2 -> n1: yEd's one closed path runs from
+ * the band round both notched heads, with fill="none").
+ * @param arrows - the edge's `y:Arrows`
+ * @param put - receives the values
+ */
+function readHollowHeads(arrows: unknown, put: PutValue): void {
+    for (const end of ["source", "target"] as const) {
+        if (treeAttr(arrows, end) === "standard") {
+            put(`${end}Arrow`, "other:hollow-vee");
+        }
+    }
 }
 
 /**
@@ -2678,11 +2729,12 @@ function readEdge(real: Realizer, put: PutValue, at: SiteOf): void {
     const { r } = real;
     const line = treeChild(r, "LineStyle");
     let framedFill: string | null = null;
+    const framed = real.type === "GenericEdge" && treeAttr(r, "configuration") === "com.yworks.edge.framed";
     if (line !== undefined) {
         readColor(treeAttr(line, "color"), "color", "opacity", put, at);
         put("width", yedDrawnWidth(canonNumber(treeAttr(line, "width"), at("width"))));
         put("lineStyle", canonEnum("lineStyle", treeAttr(line, "type"), "yed", at("lineStyle")));
-        if (real.type === "GenericEdge" && treeAttr(r, "configuration") === "com.yworks.edge.framed") {
+        if (framed) {
             framedFill = readFramedEdge(r, line, put, at);
         }
     }
@@ -2696,6 +2748,8 @@ function readEdge(real: Realizer, put: PutValue, at: SiteOf): void {
         put("targetArrowWidth", yedArrowWidth(treeAttr(arrows, "target")));
         if (framedFill !== null) {
             readFramedHeads(arrows, framedFill, put, at);
+        } else if (framed && framedFillColor(r) === undefined) {
+            readHollowHeads(arrows, put);
         }
     }
     if (treeAttr(line, "hasColor") === "false") {
@@ -2793,15 +2847,17 @@ function readEdgeRoute(
         Number(treeAttr(p, "x")),
         Number(treeAttr(p, "y")),
     ]);
+    const inside = (k: number, p: BendPoint): boolean =>
+        Math.abs(p[0] - at(k)[0]) < size(k)[0] / 2 - YED_PORT_SLACK &&
+        Math.abs(p[1] - at(k)[1]) < size(k)[1] / 2 - YED_PORT_SLACK;
     // a polyline from a port inside a box node is drawn from where its first leg leaves the box
     // (graphml-libcitygml-mapping e45, between two UML class boxes); a leg that stays inside is left as it is
     const leaves = (k: number, end: BendPoint, toward: BendPoint): BendPoint => {
-        const [w, h] = size(k);
-        const inside = (p: BendPoint): boolean =>
-            Math.abs(p[0] - at(k)[0]) < w / 2 - YED_PORT_SLACK && Math.abs(p[1] - at(k)[1]) < h / 2 - YED_PORT_SLACK;
         const centered = end[0] === at(k)[0] && end[1] === at(k)[1];
         const clipped = STRAIGHT_FROM_ENDS.has(real.type) && source !== target && boxed.has(k);
-        return clipped && !centered && inside(end) && !inside(toward) ? boxExit([...at(k), w, h], end, toward) : end;
+        return clipped && !centered && inside(k, end) && !inside(k, toward)
+            ? boxExit([...at(k), ...size(k)], end, toward)
+            : end;
     };
     const drawn: readonly [BendPoint, BendPoint] = [
         leaves(source, ends[0], stored[0] ?? ends[1]),
@@ -2811,6 +2867,17 @@ function readEdgeRoute(
         end[0] === at(k)[0] && end[1] === at(k)[1] ? null : canonNodeOffsets(at(k), size(k), [end], true);
     put("sourcePort", port(source, drawn[0]));
     put("targetPort", port(target, drawn[1]));
+    if (real.type === "PolyLineEdge") {
+        // yEd loses a head whose bend sits on its port, as in GML (`putLostYedHeads`), unless the port is inside its
+        // node: yEd clips the route to the outline first and draws the head there (yEd 3.25.1, issue #10881)
+        // ponytail: inside is judged by the node's box, so a port between a diamond's outline and its box keeps its head
+        putLostYedHeads(ends, stored, (property, value) => {
+            const end = property === "sourceArrow" ? 0 : 1;
+            if (!inside(end === 0 ? source : target, ends[end])) {
+                put(property, value);
+            }
+        });
+    }
     let points = treeChildren(path, "Point").map((p): BendPoint => [
         Number(treeAttr(p, "x")),
         Number(treeAttr(p, "y")),
@@ -3298,12 +3365,13 @@ const YED_NESTED_GROUP_DARKER = 20;
 /**
  * A put that paints an open group's fill as yEd 3.25 does inside another group: each channel 20 darker
  * (yed-graphml-specimen-groups' #CAECFF inner group is drawn #B6D8EB; graphml-galaxy-lcms-workflow's and
- * graphml-magiclantern-architecture's #F5F5F5 groups inside a group #E1E1E1), its border as stored. Only groups one
- * level down are drawn in the oracles; deeper ones are painted the same.
+ * graphml-magiclantern-architecture's #F5F5F5 groups inside a group #E1E1E1; yEd's GML groups the same:
+ * gml-specimen-groups' #E0E0FF inner group is drawn #CCCCEB, gml-synthetic-coverage's #F5F5F5 one #E1E1E1), its border
+ * as stored. Only groups one level down are drawn in the oracles; deeper ones are painted the same.
  * @param put - where the values go
  * @returns the put
  */
-function nestedGroupPut(put: PutValue): PutValue {
+export function yedNestedGroupPut(put: PutValue): PutValue {
     return (property, value) => {
         const darker =
             property === "fill" && typeof value === "string" && HEX_COLOR.test(value)
@@ -3430,7 +3498,7 @@ export function readYedStyles(snapshot: GraphSnapshot, notes: StyleNotes, budget
     const readNodeRow = (i: number, found: Realizer, put: PutValue, at: SiteOf): void => {
         const box = groups.get(i);
         const real = box === undefined ? found : realizerAt(found, box);
-        readNode(real, box !== undefined && nestedRows.has(i) ? nestedGroupPut(put) : put, at, resources, icons);
+        readNode(real, box !== undefined && nestedRows.has(i) ? yedNestedGroupPut(put) : put, at, resources, icons);
         if (boxOutline(real)) {
             boxOutlined.add(i);
         }
@@ -3504,6 +3572,7 @@ export const GRAPHML_STYLE_CAPABILITIES: StyleWriteCapabilities = Object.freeze(
         "labelFont",
         "labelWeight",
         "labelItalic",
+        "labelUnderline",
         "labelPosition",
     ] as const),
     edge: Object.freeze([
@@ -3523,6 +3592,7 @@ export const GRAPHML_STYLE_CAPABILITIES: StyleWriteCapabilities = Object.freeze(
         "labelFont",
         "labelWeight",
         "labelItalic",
+        "labelUnderline",
     ] as const),
     block: "attributes",
 });
@@ -3582,6 +3652,12 @@ export const YED_ARROWS: ReadonlyMap<string, string> = new Map([
     ["other:open-vee", "plain"],
 ]);
 
+/**
+ * The values the reader keeps as `other:` that are not yEd names, by the yEd name drawn nearest to them: a hollow vee
+ * (an unfilled framed edge's standard head) goes back as the standard head, filled.
+ */
+const YED_NEAREST: ReadonlyMap<string, string> = new Map([["other:hollow-vee", "standard"]]);
+
 /** yEd's internal label model positions by neutral position: the center, and against a side or in a corner inside. */
 const INTERNAL_MODEL_POSITIONS: ReadonlyMap<string, string> = new Map(
     [...INTERNAL_POSITIONS].map(([model, position]) => [position, model]),
@@ -3610,6 +3686,10 @@ export function yedValue(table: ReadonlyMap<string, string>, value: string, near
     const exact = table.get(value);
     if (exact !== undefined) {
         return { value: exact, exact: true };
+    }
+    const near = YED_NEAREST.get(value);
+    if (near !== undefined) {
+        return { value: near, exact: false };
     }
     // a value the reader kept as other:<raw> goes back as written
     return value.startsWith("other:") ? { value: value.slice(6), exact: true } : { value: nearest, exact: false };
@@ -3700,6 +3780,9 @@ function labelFontTree(get: GetValue): Tree {
     if (weight !== null || italic !== null) {
         const style = (isBoldWeight(weight) ? "bold" : "") + (italic === true ? "italic" : "");
         label["@_fontStyle"] = style.length === 0 ? "plain" : style;
+    }
+    if (get("labelUnderline") === true) {
+        label["@_underlinedText"] = "true";
     }
     return label;
 }

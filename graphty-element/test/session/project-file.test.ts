@@ -626,6 +626,32 @@ describe("the project file", () => {
             assert.isTrue(session.project.dirty);
             session.dispose();
         });
+
+        it("is one again after a change and a cleared history, until a save", async () => {
+            const { session } = withDegree().harness;
+            await session.config.set({ name: "Set up first" });
+            session.history.clear();
+            assert.isFalse(session.project.dirty, "what a cleared new session holds is not unsaved");
+            await load(session);
+            assert.isFalse(session.project.dirty, "the import is the baseline");
+            await session.undo();
+            assert.isTrue(session.project.dirty, "undoing past the baseline");
+
+            const saved = withDegree().harness.session;
+            await saved.project.save();
+            await saved.config.set({ name: "Changed" });
+            saved.history.clear();
+            await load(saved);
+            assert.isTrue(saved.project.dirty, "a saved session never starts again");
+
+            const kept = withDegree().harness.session;
+            await kept.project.save({ markSaved: false });
+            await load(kept);
+            assert.isFalse(kept.project.dirty, "a save never marked written is not a save");
+            for (const each of [session, saved, kept]) {
+                each.dispose();
+            }
+        });
     });
 
     it("ignores a save marked after a project was opened over it", async () => {
@@ -691,6 +717,56 @@ describe("the project file", () => {
         source.session.dispose();
         harness.session.dispose();
         other.session.dispose();
+    });
+
+    it("gives back a layer as it was left, on or off, though its binding reads nothing (#10843)", async () => {
+        const source = makeSession();
+        await source.session.data.addNodes([
+            { id: "a", name: "Valjean" },
+            { id: "b", name: "Javert" },
+        ]);
+        await source.session.data.addEdges([{ src: "a", dst: "b" }]);
+        const layer = {
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.color": "#d55e00" },
+            encode: { "node.size": { by: "data.weight" } },
+        } as const;
+        await source.session.styles.add({ name: "Busy", ...layer });
+        await source.session.styles.add({ name: "Quiet", ...layer, enabled: false });
+        const { text } = await source.session.project.save();
+
+        const target = makeSession();
+        const report = await target.session.project.open(text);
+        assert.deepStrictEqual(
+            target.session.styles
+                .list()
+                .filter((each) => each.name === "Busy" || each.name === "Quiet")
+                .map((each) => [each.name, each.enabled]),
+            [
+                ["Busy", true],
+                ["Quiet", false],
+            ],
+            "nothing the reader did turned Busy off",
+        );
+        // That it reads nothing is still reported.
+        assert.isTrue(report.problems.some((problem) => problem.code === "E_UNKNOWN_ATTRIBUTE"));
+
+        // A saved view's layers come back as they were left, too.
+        await target.session.views.save([
+            {
+                name: "Kept",
+                camera: { position: { x: 0, y: 0, z: 10 }, target: { x: 0, y: 0, z: 0 } },
+                include: ["layers"],
+            },
+        ]);
+        await target.session.styles.update(target.session.styles.list().find((each) => each.name === "Busy")!.id, {
+            enabled: false,
+        });
+        await target.session.views.open("Kept");
+        assert.isTrue(target.session.styles.list().find((each) => each.name === "Busy")?.enabled);
+        source.session.dispose();
+        target.session.dispose();
     });
 
     it("adds a bare style document as one undoable step", async () => {
@@ -823,7 +899,7 @@ describe("the project file", () => {
         assert.strictEqual(await refusal(session, "{ not json"), "E_PARSE_FAILED");
         assert.strictEqual(await refusal(session, "<not a graph>"), "E_UNKNOWN_FORMAT");
         assert.strictEqual(
-            // A version no reader takes: version 2 is read with the save-files-v2 experiment on.
+            // A version no reader takes.
             await refusal(session, '{ "kind": "graphty-document", "version": 99, "members": [] }'),
             "E_UNSUPPORTED_VERSION",
         );

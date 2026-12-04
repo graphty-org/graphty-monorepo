@@ -12,12 +12,16 @@
 // Installs scene.pick, scene.pickWithRay and scene.createPickingRay; see
 // test/packaging/babylon-side-effects.test.ts.
 import "@babylonjs/core/Culling/ray.js";
+// Installs Mesh.createInstance for the stand-in of a row a Babylon pick lands on.
+import "@babylonjs/core/Meshes/instancedMesh.js";
 
-import type { PickingInfo } from "@babylonjs/core";
+import type { InstancedMesh } from "@babylonjs/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
+import { PickingInfo } from "@babylonjs/core/Collisions/pickingInfo.js";
 import { Ray } from "@babylonjs/core/Culling/ray.core.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
@@ -27,23 +31,33 @@ import type { Edge } from "../Edge";
 import { drawnCurveInWorld } from "../edgeWorldCurve";
 import { convexRayHit } from "../meshes/convexHit";
 import { isCloseLabel } from "../meshes/labelClose";
-import { ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
+import { labelPlanesOf, ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
 import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
-import type { EdgeCandidates, EdgeIdTarget } from "./EdgeIdTarget";
+import { type EdgeCandidates, edgeDrawChanges, type EdgeIdTarget } from "./EdgeIdTarget";
 import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, type NodeIdTarget } from "./NodeIdTarget";
 
 /**
  * Picks that walk every mesh or every row, counted so a test can show a pointer move makes none:
- * `meshPicks` for Babylon's pick over `scene.meshes`, `rowScans` for a walk over the rows.
+ * `meshPicks` for Babylon's pick over `scene.meshes`, `rowScans` for a walk over the rows, and `pointerPicks` for
+ * Babylon's own pick of a pointer event testing the meshes along the ray ({@link filterPointerPicks}).
  */
-export const pickWork = { meshPicks: 0, rowScans: 0 };
+export const pickWork = { meshPicks: 0, rowScans: 0, pointerPicks: 0 };
 
 /**
  * How many edges the exact edge test measured: `measured` on screen, each with a `worldToScreen`
- * per point, and `fromRows` with both ends read from the rows on the `"batched"` path.
+ * per point, and `fromRows` with both ends read from the rows on the `"batched"` path. `indexed` counts
+ * the edges put on screen to build the objects path's index of edges on screen ({@link EdgeScreenIndex}).
+ * `projections` counts the camera's matrices read for a projection to screen ({@link screenProjector}).
  */
-export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0 };
+export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0, projections: 0 };
+
+/**
+ * How many times a node's mesh was put somewhere it was not (`Node.setMeshPosition`) or handed another mesh: the
+ * objects path's index of edges on screen ({@link EdgeScreenIndex}) is rebuilt when this moved.
+ * ponytail: one count for every graph, as {@link edgeDrawChanges} is; a count per scene if that shows up.
+ */
+export const nodeMeshMoves = { count: 0 };
 
 /**
  * The edges drawn with no `Edge` on the `"batched"` path (`EdgeRowLines`), as an edge pick reads them: each shown
@@ -52,12 +66,43 @@ export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0 };
 export interface RowLinePicks {
     /** Visit each shown line, or only those of `only`. */
     forEachShown(visit: (row: number, source: number, target: number) => void, only?: readonly number[]): void;
+    /**
+     * Visit each shown curve, or only those of `only`, with its points in graph-root's space, four floats a point
+     * (`EdgeRowLines.forEachShownCurve`); `forEachShown` visits only straight lines.
+     */
+    forEachShownCurve?(visit: (row: number, points: Float32Array) => void, only?: readonly number[]): void;
     /** The id of the edge a line draws, or undefined when the row no longer draws one. */
     idOf(row: number): EdgeId | undefined;
 }
 
 /** How far from a drawn edge's line, in CSS pixels, a click still lands on the edge. */
 const EDGE_PICK_TOLERANCE_PX = 6;
+
+/**
+ * The smallest radius, in CSS pixels, a node is hit within: a node drawn smaller than this is hit as a disc of this
+ * radius around its center. A large graph framed whole draws nodes a fraction of a pixel across, which no pointer
+ * lands on exactly, so a reader resting the pointer on one never hovered or clicked it (issue #10553).
+ */
+export const NODE_PICK_MIN_RADIUS_PX = 1.5;
+
+/**
+ * How far past its shape, in CSS pixels, the canvas draws a node: a pixel the shape touches is drawn in the node's
+ * color, so its drawn pixels reach up to about a pixel past its geometry. On a large node that is a sliver of its edge;
+ * on a node a few pixels across it is half of what a reader sees, and the exact pick, which tests the geometry at the
+ * pointer, missed solidly drawn pixels of pointed shapes (issue #11215). A node whose bounding circle on screen is
+ * within this of {@link NODE_PICK_MIN_RADIUS_PX} is hit, after an exact miss, anywhere in that circle.
+ */
+const NODE_PICK_RASTER_SLACK_PX = 1;
+
+/**
+ * How far from its center, in CSS pixels, a node drawn small is hit after an exact pick missed it.
+ * @param drawn - The radius of its bounding circle on screen, in CSS pixels.
+ * @param radius - The small-node disc's radius, in CSS pixels.
+ * @returns The reach, or 0 when the node is drawn large enough that its own shape answers.
+ */
+function smallNodeReach(drawn: number, radius: number): number {
+    return drawn < radius + NODE_PICK_RASTER_SLACK_PX ? Math.max(radius, drawn) : 0;
+}
 
 /**
  * The mesh a click at a canvas point lands on, as the reader sees the picture.
@@ -75,9 +120,84 @@ export function pickAsDrawn(scene: Scene, x: number, y: number): TransformNode |
     // While a layout transition moves the nodes, a click reads the layout's answer, not the
     // moving picture: what is selected is where the node is going.
     return pickAtLayout(scene, () => {
-        const scan = rowScans.get(scene);
-        return scan === undefined ? pickMeshes(scene, x, y, drawnPickable).info.pickedMesh : scan.pickPoint(x, y);
+        const scan = rowScans.get(scene) ?? frozenRowScanOf(scene);
+        const hit = scan === undefined ? pickMeshes(scene, x, y, drawnPickable).info.pickedMesh : scan.pickPoint(x, y);
+        return hit ?? scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y);
     });
+}
+
+/**
+ * The id of the node {@link pickAsDrawn} falls back to near a point that hit nothing, with no exact pick first.
+ * @param scene - The scene.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The id, or undefined.
+ */
+function smallNodeIdNear(scene: Scene, x: number, y: number): NodeIdType | undefined {
+    const near = pickAtLayout(
+        scene,
+        () =>
+            (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
+            smallNodeNear(scene, x, y),
+    );
+    return (near?.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId;
+}
+
+/**
+ * The node mesh drawn small whose center is nearest a point and within its reach of it ({@link smallNodeReach}), for a
+ * point that hit nothing exactly. A node drawn larger is hit by its own shape only.
+ *
+ * ponytail: a linear walk over `scene.meshes` on every miss, a few multiplies per mesh (the exact pick walks them
+ * too); rows are walked by {@link RowScan.smallRowNear}. A spatial index over node centers if misses on huge graphs
+ * cost too much.
+ * @param scene - The scene.
+ * @param x - X in CSS pixels from the canvas's left edge.
+ * @param y - Y in CSS pixels from the canvas's top edge.
+ * @returns The mesh, or null.
+ */
+function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null {
+    const camera = scene.activeCamera;
+    if (!camera || scene.getFrameId() === 0) {
+        return null;
+    }
+
+    const engine = scene.getEngine();
+    const projection = camera.getProjectionMatrix();
+    const { m } = camera.getViewMatrix().multiply(projection);
+    // A world length at the center's depth, in clip units per w: the projection's vertical scale.
+    const scale = Math.abs(projection.m[5]);
+    const css = engine.getHardwareScalingLevel();
+    const halfW = 0.5 * engine.getRenderWidth() * css;
+    const halfH = 0.5 * engine.getRenderHeight() * css;
+    let best = Infinity;
+    let found: AbstractMesh | null = null;
+    for (const mesh of scene.meshes) {
+        if (
+            (mesh.metadata as { nodeId?: unknown } | null)?.nodeId === undefined ||
+            !drawnPickable(mesh) ||
+            !drawsFaces(mesh)
+        ) {
+            continue;
+        }
+
+        const { centerWorld: c, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+        const w = c.x * m[3] + c.y * m[7] + c.z * m[11] + m[15];
+        if (w <= 0) {
+            continue;
+        }
+
+        const dx = ((c.x * m[0] + c.y * m[4] + c.z * m[8] + m[12]) / w + 1) * halfW - x;
+        const dy = (1 - (c.x * m[1] + c.y * m[5] + c.z * m[9] + m[13]) / w) * halfH - y;
+        const d2 = dx * dx + dy * dy;
+        // Drawn larger: its own shape answers, and the exact pick missed it.
+        const reach = smallNodeReach((radiusWorld * scale * halfH) / w, NODE_PICK_MIN_RADIUS_PX);
+        if (d2 < best && d2 < reach * reach) {
+            best = d2;
+            found = mesh;
+        }
+    }
+
+    return found;
 }
 
 /**
@@ -109,8 +229,7 @@ function alongRay(
     // pointer's camera, so the sphere read here could be the other camera's: filter nothing then.
     const cameraDependent =
         (scene.activeCameras?.length ?? 0) > 1 && scene.cameraToUseForPointers !== scene.activeCamera;
-    const { origin, direction } = ray;
-    const usable = !cameraDependent && direction.lengthSquared() > 0;
+    const usable = !cameraDependent && ray.direction.lengthSquared() > 0;
     return (mesh, thinInstanceIndex = -1) => {
         if (thinInstanceIndex >= 0) {
             return admit(mesh, thinInstanceIndex);
@@ -125,19 +244,31 @@ function alongRay(
         }
 
         mesh.computeWorldMatrix();
-        const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
-        const dx = centerWorld.x - origin.x;
-        const dy = centerWorld.y - origin.y;
-        const dz = centerWorld.z - origin.z;
-        const along = dx * direction.x + dy * direction.y + dz * direction.z;
+        const { radiusWorld, offRay } = sphereByRay(mesh, ray);
         // Babylon widens the test by a line mesh's own threshold; no other mesh has one.
         const threshold =
             "intersectionThreshold" in mesh && typeof mesh.intersectionThreshold === "number"
                 ? mesh.intersectionThreshold
                 : 0;
         const radius = radiusWorld * (1 + 1e-5) + threshold;
-        return dx * dx + dy * dy + dz * dz - along * along <= radius * radius;
+        return offRay <= radius * radius;
     };
+}
+
+/**
+ * Where a mesh's bounding sphere, as last computed, lies from a world ray.
+ * @param mesh - The mesh.
+ * @param ray - The ray, its direction of unit length.
+ * @returns The sphere's world radius, how far along the ray its center is, and the square of its distance off it.
+ */
+function sphereByRay(mesh: AbstractMesh, ray: Ray): { radiusWorld: number; along: number; offRay: number } {
+    const { origin, direction } = ray;
+    const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+    const dx = centerWorld.x - origin.x;
+    const dy = centerWorld.y - origin.y;
+    const dz = centerWorld.z - origin.z;
+    const along = dx * direction.x + dy * direction.y + dz * direction.z;
+    return { radiusWorld, along, offRay: dx * dx + dy * dy + dz * dz - along * along };
 }
 
 /** Babylon's own pointer picks, each made with the predicate the scene holds under this name. */
@@ -170,9 +301,15 @@ export function filterPointerPicks(scene: Scene): void {
             let test = base;
             return (mesh, thinInstanceIndex = -1) => {
                 if (thinInstanceIndex < 0 && mesh === scene.meshes[0]) {
-                    const pointer = scene.unTranslatedPointer;
-                    scene.createPickingRayToRef(pointer.x, pointer.y, null, ray, scene.cameraToUseForPointers);
-                    test = alongRay(scene, ray, base);
+                    const pressed = key === "pointerMovePredicate" ? undefined : pressAnswer(scene, key);
+                    if (pressed === undefined) {
+                        pickWork.pointerPicks++;
+                        const pointer = scene.unTranslatedPointer;
+                        scene.createPickingRayToRef(pointer.x, pointer.y, null, ray, scene.cameraToUseForPointers);
+                        test = withFrozenRows(scene, pointer.x, pointer.y, alongRay(scene, ray, base), base);
+                    } else {
+                        test = (candidate, index) => candidate === pressed && base(candidate, index);
+                    }
                 }
 
                 return test(mesh, thinInstanceIndex);
@@ -190,6 +327,66 @@ export function filterPointerPicks(scene: Scene): void {
     }
 }
 
+/** The last pick over `scene.meshes` ({@link pickMeshes}), for {@link pickPressedNodeId}. */
+let lastMeshPick: { readonly scene: Scene; readonly mesh: AbstractMesh | null; readonly onTop: boolean } | null = null;
+
+/** The press each scene's next pointer-down pick answers with; see {@link pickPressedNodeId}. */
+const pressAnswers = new WeakMap<
+    Scene,
+    { readonly x: number; readonly y: number; readonly mesh: AbstractMesh | null }
+>();
+
+/**
+ * {@link pickNodeId} for a press, whose answer also stands for the pick Babylon makes of the same press right after
+ * (for the node's actions and `pointerInfo.pickInfo`): each walks every mesh, about 45 ms at 99,000 nodes, so a click
+ * paid for two (issue #10116). Only an answer that is the nearest hit stands, the one Babylon's own pick gives: a mesh
+ * drawn on top is not (see {@link pickAsDrawn}), nor a row of the batched path.
+ * @param scene - The scene.
+ * @returns The id of the node pressed, or `undefined`.
+ */
+export function pickPressedNodeId(scene: Scene): NodeIdType | undefined {
+    const { pointerX: x, pointerY: y } = scene;
+    lastMeshPick = null;
+    const picked = pickAsDrawn(scene, x, y);
+    const id = (picked?.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId;
+    const pick = meshPickMade();
+    // The frozen scan (objects path, no row table) answers a node with its own mesh, which is its anchor there: the
+    // answer Babylon's nearest-hit pick gives too. The batched path's rows have no mesh to answer with.
+    const frozen = !rowScans.has(scene) && frozenRowScanOf(scene) !== undefined;
+    if (pick !== null && pick.scene === scene && !pick.onTop && !rowScans.has(scene) && !transitionUnderWay(scene)) {
+        pressAnswers.set(scene, { x, y, mesh: frozen ? (picked as AbstractMesh | null) : pick.mesh });
+    } else {
+        pressAnswers.delete(scene);
+    }
+
+    return id;
+}
+
+/**
+ * The pick over `scene.meshes` made since {@link lastMeshPick} was cleared, read through a call so a caller's check is
+ * not narrowed away.
+ * @returns The pick, or null.
+ */
+function meshPickMade(): typeof lastMeshPick {
+    return lastMeshPick;
+}
+
+/**
+ * The mesh the press at the pointer found, for Babylon's pick of that press and of its release at the same point, or
+ * `undefined` when no press at this point left one. The release's pick takes it.
+ * @param scene - The scene.
+ * @param key - Which of Babylon's picks asks.
+ * @returns The mesh, null for none, or undefined.
+ */
+function pressAnswer(scene: Scene, key: (typeof POINTER_PICK_PREDICATES)[number]): AbstractMesh | null | undefined {
+    const answer = pressAnswers.get(scene);
+    if (key === "pointerUpPredicate") {
+        pressAnswers.delete(scene);
+    }
+
+    return answer?.x === scene.pointerX && answer.y === scene.pointerY ? answer.mesh : undefined;
+}
+
 /**
  * The id of the node a click at a canvas point lands on, or `undefined` when it lands on none.
  *
@@ -203,6 +400,194 @@ export function filterPointerPicks(scene: Scene): void {
 export function pickNodeId(scene: Scene, x: number, y: number): NodeIdType | undefined {
     const metadata = pickAsDrawn(scene, x, y)?.metadata as { nodeId?: NodeIdType } | null | undefined;
     return metadata?.nodeId;
+}
+
+/** In how many checks {@link nearRayScan} measures every node's radius once, a slice each check. */
+const RADIUS_SLICES = 128;
+
+/** What {@link nearRayScan} keeps between checks of one scene. */
+interface NearRayState {
+    /** The pass over the nodes measuring their radius, a slice a check; null between passes. */
+    pass: Iterator<FrozenNode> | null;
+    /** The largest radius of the last whole pass over the nodes. */
+    widest: number;
+    /** The largest radius of this pass so far. */
+    widestSoFar: number;
+    readonly ray: Ray;
+    readonly inverse: Matrix;
+}
+
+const nearRayStates = new WeakMap<Scene, NearRayState>();
+
+/**
+ * A scan of only the nodes whose place, as the layout has it, is within the widest node's radius of the ray through a
+ * canvas point: the moving `"objects"` path's answer for {@link rowUnderPoint}. The walk over every row reads the
+ * layout's positions, a typed array, so it costs a few multiplies a row; only the nodes it keeps are read as objects,
+ * and their drawn shapes are tested as a frozen scan tests them. The widest radius is measured a slice of the nodes
+ * per call ({@link RADIUS_SLICES}), so no call reads every node.
+ *
+ * ponytail: one radius for every row, measured over the last pass; a node that grows past it is found once the pass
+ * that measures it ends, or by the next pointer move. A radius per row if sizes vary widely.
+ * @param scene - The scene.
+ * @param rows - Its nodes.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The scan.
+ */
+function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowScan {
+    let state = nearRayStates.get(scene);
+    if (state === undefined) {
+        state = { pass: null, widest: 0, widestSoFar: 0, ray: Ray.Zero(), inverse: Matrix.Identity() };
+        nearRayStates.set(scene, state);
+    }
+
+    const positions = rows.positions();
+    state.pass ??= rows.nodes()[Symbol.iterator]();
+    for (let left = Math.ceil(positions.length / 3 / RADIUS_SLICES); left > 0; left--) {
+        const next = state.pass.next();
+        if (next.done === true) {
+            state.widest = state.widestSoFar;
+            state.widestSoFar = 0;
+            state.pass = null;
+            break;
+        }
+
+        state.widestSoFar = Math.max(state.widestSoFar, next.value.drawnBoundingRadius);
+    }
+
+    const reach = Math.max(state.widest, state.widestSoFar) * BOUND_PAD;
+    const root = rows.root();
+    scene.createPickingRayToRef(x, y, null, state.ray, null, false);
+    (root?.computeWorldMatrix() ?? Matrix.IdentityReadOnly).invertToRef(state.inverse);
+    const { origin, direction } = state.ray;
+    const o = Vector3.TransformCoordinates(origin, state.inverse);
+    const d = Vector3.TransformNormal(direction, state.inverse).normalize();
+    const near: FrozenNode[] = [];
+    for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
+        const cx = (positions[at] ?? 0) - o.x;
+        const cy = (positions[at + 1] ?? 0) - o.y;
+        const cz = (positions[at + 2] ?? 0) - o.z;
+        const along = cx * d.x + cy * d.y + cz * d.z;
+        // NaN (a row no layout placed) fails the test.
+        if (cx * cx + cy * cy + cz * cz - along * along <= reach * reach && along + reach >= 0) {
+            const node = rows.nodeAt(row);
+            if (node !== undefined) {
+                near.push(nearNode(node, near.length));
+            }
+        }
+    }
+
+    const table = new FrozenRowTable(near);
+    return new RowScan(scene, table, (at) => table.byRow[at], root);
+}
+
+/**
+ * A node as {@link nearRayScan}'s table holds it: renumbered from 0, so the table is as long as the nodes kept, not
+ * as the graph.
+ * @param node - The node.
+ * @param index - Its place among the nodes kept.
+ * @returns What the table reads of it.
+ */
+function nearNode(node: FrozenNode, index: number): FrozenNode {
+    return {
+        index,
+        id: node.id,
+        drawnPickMesh: node.drawnPickMesh,
+        drawnAnchor: node.drawnAnchor,
+        drawnSourceMesh: node.drawnSourceMesh,
+        drawnScaling: node.drawnScaling,
+        drawnByRowScan: node.drawnByRowScan,
+        drawnBoundingRadius: node.drawnBoundingRadius,
+    };
+}
+
+/** What {@link rowUnderPoint} found. */
+export interface RowUnderPoint {
+    /** The id of the node a click there lands on, or undefined for none. */
+    readonly id?: NodeIdType;
+}
+
+/** The world ray {@link labelUnderPoint} and {@link rowUnderPoint} test, and a label's own copy of it. */
+const pointRays = { world: Ray.Zero(), local: Ray.Zero(), inverse: Matrix.Identity() };
+
+/**
+ * The label plane a click at a canvas point lands on, of the labels that take the pointer (every label but a node's own
+ * pass-through text): one drawn on top first, as {@link pickAsDrawn} ranks it, then the nearest. Reads the scene's
+ * label planes ({@link labelPlanesOf}), never `scene.meshes`.
+ *
+ * ponytail: a label hit wins over a node shape hit, as it does wherever a label is drawn over its node (2D, or a label
+ * in front); a node shape nearer the camera than a label covers it for a click but not here. Pass the row hit's
+ * distance in if 3D scenes with labels behind nodes need it.
+ * @param scene - The scene.
+ * @param ray - The point's world ray.
+ * @returns The plane, or null.
+ */
+function labelUnderPoint(scene: Scene, ray: Ray): AbstractMesh | null {
+    let best: AbstractMesh | null = null;
+    let bestOnTop = false;
+    let bestAlong = Infinity;
+    for (const mesh of labelPlanesOf(scene) ?? []) {
+        const onTop = mesh.renderingGroupId >= ON_TOP_RENDERING_GROUP;
+        if ((bestOnTop && !onTop) || !drawnPickable(mesh)) {
+            continue;
+        }
+
+        const world = mesh.computeWorldMatrix();
+        const { radiusWorld, along, offRay } = sphereByRay(mesh, ray);
+        const radius = radiusWorld * BOUND_PAD;
+        if (offRay > radius * radius || (onTop === bestOnTop && along >= bestAlong)) {
+            continue;
+        }
+
+        world.invertToRef(pointRays.inverse);
+        Ray.TransformToRef(ray, pointRays.inverse, pointRays.local);
+        if (mesh.intersects(pointRays.local, false).hit) {
+            best = mesh;
+            bestOnTop = onTop;
+            bestAlong = along;
+        }
+    }
+
+    return best;
+}
+
+/**
+ * What a click at a canvas point lands on, found from the rows' bounds and the label planes alone: no Babylon pick over
+ * `scene.meshes`, no frame and no GPU. A label that takes the pointer answers first ({@link labelUnderPoint}); then, on
+ * the `"batched"` path, the row table, and then the few rows drawn as objects of their own, which the batches leave
+ * out of it; on the `"objects"` path, a table of the built nodes near the point (or the frozen scene's, while nothing
+ * moves).
+ * @param scene - The scene.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns What it found, or undefined when the scene keeps no nodes to walk.
+ */
+export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint | undefined {
+    const rows = rowScans.get(scene);
+    const held = frozenRows.get(scene);
+    if (rows === undefined && held === undefined) {
+        return undefined;
+    }
+
+    scene.createPickingRayToRef(x, y, null, pointRays.world, null, false);
+    const label = labelUnderPoint(scene, pointRays.world);
+    if (label !== null) {
+        return { id: (label.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId };
+    }
+
+    const batched = rows?.shapeRayHit(x, y);
+    if (batched !== undefined && batched !== null) {
+        // The row's node, as the node ID target names a batched row on a move: hover is delivered to a built `Node`.
+        return { id: held?.rows.idAt(batched.row) };
+    }
+
+    if (held === undefined) {
+        return {};
+    }
+
+    const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
+    const hit = scan.shapeRayHit(x, y)?.row;
+    return { id: hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id };
 }
 
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */
@@ -247,6 +632,66 @@ export interface DrawnHit {
 
 const drawnPickable = (mesh: AbstractMesh): boolean => mesh.isPickable && mesh.isVisible && mesh.isEnabled();
 const rayPickable = (mesh: AbstractMesh): boolean => mesh.isPickable && mesh.isEnabled();
+/**
+ * Whether a mesh draws a face: a node of shape "none" keeps a slab with no faces, and nothing of it is drawn to pick.
+ * @param mesh - The mesh.
+ * @returns True when it has faces.
+ */
+const drawsFaces = (mesh: AbstractMesh): boolean => mesh.getTotalIndices() > 0;
+
+/** What a node mesh's metadata says of its file's draw order, for {@link drawnLaterOver}. */
+interface DrawnOrder {
+    readonly drawOrder?: number;
+}
+
+/**
+ * The file's draw order of the node a mesh draws (`shape.drawOrder`), or undefined for none.
+ * @param mesh - The mesh.
+ * @returns The order.
+ */
+function drawOrderOf(mesh: AbstractMesh | null): number | undefined {
+    return (mesh?.metadata as DrawnOrder | null | undefined)?.drawOrder;
+}
+
+/**
+ * The hit of a node a file draws later (a higher `shape.drawOrder`) inside the slab of the node the ray hit nearest,
+ * or the nearest hit itself.
+ *
+ * In 3D a flat node is a slab as deep as a fiftieth of its smaller side, and its draw order does not move it (it only
+ * orders 2D, `NodeMesh.placeByDrawOrder`). So where a file draws a box first and nodes over it in the same plane, the
+ * bigger box's front face is the nearer, and a click on a node inside it took the box: every gene of the NDEx CX2
+ * "Toll-like receptor pathway" sample selected its pathway box in 3D (issue #10116). Only when the nearest hit has a
+ * draw order is the ray walked again, for the other hits.
+ * @param scene - The scene.
+ * @param ray - The pick's world ray.
+ * @param admit - Which meshes may be picked.
+ * @param nearest - The nearest hit.
+ * @returns The hit to answer with.
+ */
+function drawnLaterOver(
+    scene: Scene,
+    ray: Ray,
+    admit: (mesh: AbstractMesh) => boolean,
+    nearest: PickingInfo,
+): PickingInfo {
+    const picked = nearest.pickedMesh;
+    let order = drawOrderOf(picked);
+    if (picked === null || order === undefined) {
+        return nearest;
+    }
+
+    const slab = 2 * picked.getBoundingInfo().boundingBox.extendSizeWorld.z;
+    let best = nearest;
+    for (const hit of scene.multiPickWithRay(ray, alongRay(scene, ray, admit)) ?? []) {
+        const hitOrder = drawOrderOf(hit.pickedMesh);
+        if (hitOrder !== undefined && hitOrder > order && hit.distance - nearest.distance <= slab) {
+            best = hit;
+            order = hitOrder;
+        }
+    }
+
+    return best;
+}
 
 /**
  * The on-top rule of {@link pickAsDrawn}: a mesh drawn on top that is hit wins, otherwise the
@@ -265,14 +710,19 @@ function pickMeshes(
 ): { info: PickingInfo; onTop: boolean } {
     pickWork.meshPicks++;
     const ray = scene.createPickingRay(x, y, null, null);
-    const onTop = scene.pick(
+    const onTop = babylonPick(scene)(
         x,
         y,
         alongRay(scene, ray, (mesh) => mesh.renderingGroupId >= ON_TOP_RENDERING_GROUP && admit(mesh)),
     );
-    return onTop.hit
+    const answer = onTop.hit
         ? { info: onTop, onTop: true }
-        : { info: scene.pick(x, y, alongRay(scene, ray, admit)), onTop: false };
+        : {
+              info: drawnLaterOver(scene, ray, admit, babylonPick(scene)(x, y, alongRay(scene, ray, admit))),
+              onTop: false,
+          };
+    lastMeshPick = { scene, mesh: answer.info.pickedMesh, onTop: answer.onTop };
+    return answer;
 }
 
 /**
@@ -306,7 +756,7 @@ export class RowScan {
     constructor(
         private readonly scene: Scene,
         private readonly table: ScannedTable,
-        private readonly nodeAt: (row: number) => ScannedRow | undefined,
+        readonly nodeAt: (row: number) => ScannedRow | undefined,
         private readonly root: TransformNode | null,
         private readonly shapeAt: (row: number) => RowShape | undefined = nodeAt,
     ) {}
@@ -324,6 +774,23 @@ export class RowScan {
             scene.createPickingRayToRef(x, y, world, rowRay, null, false);
             return rowRay;
         });
+    }
+
+    /**
+     * Whether a canvas point lands on one row's own shape, tested as {@link RowScan.shapeRayHit} tests
+     * each row, with no walk over the others.
+     * @param row - The row.
+     * @param x - X in CSS pixels.
+     * @param y - Y in CSS pixels.
+     * @returns Whether it does, or undefined for a row the scan leaves to Babylon's pick.
+     */
+    hitsRowAt(row: number, x: number, y: number): boolean | undefined {
+        const { scene, rowRay } = this;
+        const hit = this.narrow(row, this.root?.computeWorldMatrix() ?? this.identity, (world) => {
+            scene.createPickingRayToRef(x, y, world, rowRay, null, false);
+            return rowRay;
+        });
+        return hit === null ? undefined : hit.hit;
     }
 
     /**
@@ -431,8 +898,8 @@ export class RowScan {
      * The row line nearest a point, within `best`, in one typed walk: each line runs between its two nodes'
      * centers, as `PulledLineBatch` draws it, put on screen as {@link screenProjector} does. A line with an end
      * behind the camera is skipped, as {@link pickEdgeAt} skips such an edge; of lines equally near, the last wins.
-     * @param px - X in render pixels.
-     * @param py - Y in render pixels.
+     * @param px - X in CSS pixels.
+     * @param py - Y in CSS pixels.
      * @param best - The farthest a line may be, in the same pixels.
      * @param lines - The lines.
      * @param only - Measure only these edge rows.
@@ -489,6 +956,32 @@ export class RowScan {
                 found = row;
             }
         }, only);
+        lines.forEachShownCurve?.((row, points) => {
+            measured++;
+            let previous: { x: number; y: number } | null = null;
+            for (let at = 0; at < points.length; at += 4) {
+                const [x, y, z] = [points[at], points[at + 1], points[at + 2]];
+                if (x * view[2] + y * view[6] + z * view[10] + view[14] < minZ) {
+                    previous = null;
+                    continue;
+                }
+
+                const w = x * clip[3] + y * clip[7] + z * clip[11] + clip[15];
+                const point = {
+                    x: ((x * clip[0] + y * clip[4] + z * clip[8] + clip[12]) / w + 1) * halfWidth,
+                    y: (1 - (x * clip[1] + y * clip[5] + z * clip[9] + clip[13]) / w) * halfHeight,
+                };
+                if (previous !== null) {
+                    const distance = distanceToSegment(px, py, previous, point);
+                    if (distance <= nearest) {
+                        nearest = distance;
+                        found = row;
+                    }
+                }
+
+                previous = point;
+            }
+        }, only);
         edgePickWork.rowLines += measured;
         return found === -1 ? null : { row: found, distance: nearest };
     }
@@ -537,6 +1030,50 @@ export class RowScan {
     }
 
     /**
+     * The row drawn small whose center is nearest a point and within its reach of it ({@link smallNodeReach}), in one
+     * typed walk: {@link smallNodeNear} for the rows. Only the row found builds its node.
+     * @param x - X in CSS pixels.
+     * @param y - Y in CSS pixels.
+     * @param radius - The radius, in CSS pixels.
+     * @returns The row's anchor, or null.
+     */
+    smallRowNear(x: number, y: number, radius: number): TransformNode | null {
+        const camera = this.scene.activeCamera;
+        if (!camera) {
+            return null;
+        }
+
+        const { clip, halfHeight, halfWidth } = this.toScreen(camera);
+        const r = this.rootMatrix().m;
+        const scale = Math.hypot(r[0], r[1], r[2]) * Math.abs(camera.getProjectionMatrix().m[5]) * halfHeight;
+        const { rowBounds: bounds, rows } = this.table;
+        let best = Infinity;
+        let found = -1;
+        for (let row = 0, at = 0; row < rows; row++, at += 4) {
+            const size = bounds[at + 3] ?? 0;
+            const cx = bounds[at] ?? 0;
+            const cy = bounds[at + 1] ?? 0;
+            const cz = bounds[at + 2] ?? 0;
+            const w = cx * clip[3] + cy * clip[7] + cz * clip[11] + clip[15];
+            const reach = size <= 0 || w <= 0 ? 0 : smallNodeReach((size * scale) / w, radius);
+            if (reach === 0) {
+                continue;
+            }
+
+            const dx = ((cx * clip[0] + cy * clip[4] + cz * clip[8] + clip[12]) / w + 1) * halfWidth - x;
+            const dy = (1 - (cx * clip[1] + cy * clip[5] + cz * clip[9] + clip[13]) / w) * halfHeight - y;
+            const d2 = dx * dx + dy * dy;
+            const shape = d2 < best && d2 < reach * reach ? this.shapeAt(row) : undefined;
+            if (shape?.drawnByRowScan === true && drawsFaces(shape.drawnSourceMesh)) {
+                best = d2;
+                found = row;
+            }
+        }
+
+        return found < 0 ? null : (this.nodeAt(found)?.drawnAnchor ?? null);
+    }
+
+    /**
      * The world point at a canvas point, as {@link pickWorldPoint} answers it: Babylon's pick
      * among the meshes the scan does not cover, and the nearer of that and the rows.
      * @param x - X in CSS pixels.
@@ -555,15 +1092,16 @@ export class RowScan {
      */
     pickRay(ray: Ray): DrawnHit {
         const admit = (mesh: AbstractMesh): boolean => rayPickable(mesh) && !this.covers(mesh);
-        return this.nearer(this.scene.pickWithRay(ray, alongRay(this.scene, ray, admit)), this.rowRayHit(ray));
+        return this.nearer(babylonPickWithRay(this.scene)(ray, alongRay(this.scene, ray, admit)), this.rowRayHit(ray));
     }
 
     /**
      * Whether the scan answers for a mesh, so Babylon's pick must leave it out.
      * @param mesh - The mesh.
      * @returns True for the own mesh of a row the table holds, unless its kind stays on Babylon.
+     * @internal
      */
-    private covers(mesh: AbstractMesh): boolean {
+    covers(mesh: AbstractMesh): boolean {
         const node = (mesh.metadata as { graphNode?: ScannedRow } | null | undefined)?.graphNode;
         return node?.drawnPickMesh === mesh && node.index < this.table.rows && node.drawnByRowScan;
     }
@@ -610,7 +1148,8 @@ export class RowScan {
         direction.scaleInPlace(1 / stretch);
 
         let best: RowHit | null = null;
-        for (const { row, near } of this.candidates(origin, direction).sort((a, b) => a.near - b.near)) {
+        const sorted = this.candidates(origin, direction).sort((a, b) => a.near - b.near);
+        for (const { row, near } of sorted) {
             if (best !== null && near / stretch > best.distance + STOP_PAST_BEST * (1 + Math.abs(best.distance))) {
                 break;
             }
@@ -621,6 +1160,55 @@ export class RowScan {
                 (best === null || hit.distance < best.distance || (hit.distance === best.distance && row < best.row))
             ) {
                 best = { row, distance: hit.distance, point: hit.pickedPoint };
+            }
+        }
+
+        return best === null ? null : this.drawnLaterRow(best, sorted, stretch, root, rayFor);
+    }
+
+    /**
+     * {@link drawnLaterOver} among the rows: the hit of a row a file draws later (a higher `shape.drawOrder`, read off
+     * its source mesh) inside the slab of the nearest row, or the nearest row itself. Only a nearest row with a draw
+     * order looks again.
+     * @param nearest - The nearest row hit.
+     * @param sorted - The rows the ray reaches, nearest bound first.
+     * @param stretch - How the rows' space stretches the ray.
+     * @param root - {@link RowScan.rootMatrix}.
+     * @param rayFor - The ray Babylon would test a mesh with this world matrix against.
+     * @returns The hit to answer with.
+     */
+    private drawnLaterRow(
+        nearest: RowHit,
+        sorted: readonly { row: number; near: number }[],
+        stretch: number,
+        root: Matrix,
+        rayFor: (world: Matrix) => Ray,
+    ): RowHit {
+        const shape = this.shapeAt(nearest.row);
+        let order = drawOrderOf(shape?.drawnSourceMesh ?? null);
+        if (shape === undefined || order === undefined) {
+            return nearest;
+        }
+
+        const { m } = this.rowWorld(nearest.row, root, shape);
+        const depth = Math.hypot(m[8], m[9], m[10]);
+        const slab = 2 * shape.drawnSourceMesh.getBoundingInfo().boundingBox.extendSize.z * depth;
+        let best = nearest;
+        for (const { row, near } of sorted) {
+            if (near / stretch > nearest.distance + slab) {
+                break;
+            }
+
+            const drawn = this.shapeAt(row);
+            const rowOrder = drawOrderOf(drawn?.drawnSourceMesh ?? null);
+            if (rowOrder === undefined || rowOrder <= order) {
+                continue;
+            }
+
+            const hit = this.narrow(row, root, rayFor, drawn);
+            if (hit?.hit === true && hit.distance - nearest.distance <= slab) {
+                best = { row, distance: hit.distance, point: hit.pickedPoint };
+                order = rowOrder;
             }
         }
 
@@ -798,6 +1386,275 @@ export function rowScanOf(scene: Scene): RowScan | undefined {
     return rowScans.get(scene);
 }
 
+/**
+ * Where a graph on the `"objects"` path, which keeps no row table, tells the picks its nodes while nothing moves.
+ */
+export interface FrozenRows {
+    /**
+     * A number that stays the same while the scene draws the frozen list of what is drawn, so nothing moved, and
+     * changes when it thaws; or null while it is not frozen.
+     */
+    epoch(): number | null;
+    /** The built nodes. */
+    nodes(): Iterable<FrozenNode>;
+    /** What node meshes are placed inside. */
+    root(): TransformNode | null;
+    /** Where the layout has each row, three floats a row in the space of {@link FrozenRows.root}. */
+    positions(): Readonly<Float32Array>;
+    /** A row's built node. */
+    nodeAt(row: number): FrozenNode | undefined;
+    /** The id of the node on a row, building its `Node` as the node ID target's hover of the row does. */
+    idAt(row: number): NodeIdType | undefined;
+}
+
+/** A built node as the table of a frozen graph's nodes reads it. */
+type FrozenNode = ScannedRow & { readonly drawnBoundingRadius: number; readonly id: NodeIdType };
+
+/** The table of a frozen graph's nodes: each row's place in graph-root's space and its radius, 0 when not drawn. */
+class FrozenRowTable implements ScannedTable {
+    readonly rowBounds: Float32Array;
+    readonly rows: number;
+    readonly byRow: (FrozenNode | undefined)[] = [];
+
+    constructor(nodes: Iterable<FrozenNode>) {
+        const listed: FrozenNode[] = [];
+        let rows = 0;
+        for (const node of nodes) {
+            if (node.index !== INVALID_INDEX) {
+                listed.push(node);
+                rows = Math.max(rows, node.index + 1);
+            }
+        }
+
+        this.rows = rows;
+        this.rowBounds = new Float32Array(rows * 4);
+        for (const node of listed) {
+            const at = node.index * 4;
+            const { x, y, z } = node.drawnAnchor.position;
+            const mesh = node.drawnPickMesh;
+            this.rowBounds[at] = x;
+            this.rowBounds[at + 1] = y;
+            this.rowBounds[at + 2] = z;
+            // As the row table's bound: the drawn radius, or 0 for a node Babylon's pick would not find.
+            this.rowBounds[at + 3] = mesh !== null && drawnPickable(mesh) ? node.drawnBoundingRadius : 0;
+            this.byRow[node.index] = node;
+        }
+    }
+
+    centerOf(row: number): Vector3 {
+        const at = row * 4;
+        return new Vector3(this.rowBounds[at] ?? 0, this.rowBounds[at + 1] ?? 0, this.rowBounds[at + 2] ?? 0);
+    }
+}
+
+/** Each objects-path scene's nodes, and the scan of them made for the frozen list now drawn. */
+const frozenRows = new WeakMap<Scene, { readonly rows: FrozenRows; scan: RowScan | null; epoch: number | null }>();
+
+/**
+ * Let the picks of a scene with no row table answer its nodes from a table of them while its list of what is drawn
+ * is frozen: nothing moves then, so the table made at the first pick stands until the list thaws, and a pick tests
+ * the nodes a ray reaches instead of evaluating every node's mesh (issue #10128).
+ * @param scene - The scene.
+ * @param rows - Its nodes and its freeze, or null to stop.
+ */
+export function useFrozenRows(scene: Scene, rows: FrozenRows | null): void {
+    if (rows === null) {
+        frozenRows.delete(scene);
+    } else {
+        frozenRows.set(scene, { rows, scan: null, epoch: null });
+    }
+}
+
+/**
+ * The scan of a frozen scene's nodes, made once per freeze.
+ * @param scene - The scene.
+ * @returns The scan, or undefined while the scene is not frozen or keeps no such table.
+ */
+function frozenRowScanOf(scene: Scene): RowScan | undefined {
+    const held = frozenRows.get(scene);
+    const epoch = held?.rows.epoch() ?? null;
+    if (held === undefined || epoch === null) {
+        return undefined;
+    }
+
+    if (held.scan === null || held.epoch !== epoch) {
+        const table = new FrozenRowTable(held.rows.nodes());
+        held.scan = new RowScan(scene, table, (row) => table.byRow[row], held.rows.root());
+        held.epoch = epoch;
+    }
+
+    return held.scan;
+}
+
+/**
+ * A pointer pick's test with the nodes answered by the frozen scan: a node's mesh passes only when it is the node the
+ * scan finds nearest at the pointer, so Babylon evaluates no other node's mesh; every other mesh takes `test`.
+ * @param scene - The scene.
+ * @param x - The pointer's x.
+ * @param y - The pointer's y.
+ * @param test - The pick's test of every mesh.
+ * @param base - The pick's own predicate, which the nearest node must pass too.
+ * @returns The test.
+ */
+function withFrozenRows(scene: Scene, x: number, y: number, test: PickPredicate, base: PickPredicate): PickPredicate {
+    const camera = scene.cameraToUseForPointers;
+    const scan =
+        rowScans.has(scene) || (camera !== null && camera !== scene.activeCamera) ? undefined : frozenRowScanOf(scene);
+    if (scan === undefined) {
+        return test;
+    }
+
+    const hit = scan.shapeRayHit(x, y);
+    const nearest = hit === null ? null : (scan.nodeAt(hit.row)?.drawnPickMesh ?? null);
+    return (mesh, thinInstanceIndex = -1) =>
+        thinInstanceIndex < 0 && scan.covers(mesh)
+            ? mesh === nearest && base(mesh, thinInstanceIndex)
+            : test(mesh, thinInstanceIndex);
+}
+
+/**
+ * A scene's `pick` as Babylon defines it, under the wrapper {@link pickRowsInBabylon} puts on the scene: the element's
+ * own picks ask the scan for rows themselves.
+ * @param scene - The scene.
+ * @returns The pick, bound to the scene.
+ */
+function babylonPick(scene: Scene): Scene["pick"] {
+    return (Object.getPrototypeOf(scene) as Scene).pick.bind(scene);
+}
+
+/**
+ * A scene's `pickWithRay` as Babylon defines it; see {@link babylonPick}.
+ * @param scene - The scene.
+ * @returns The pick, bound to the scene.
+ */
+function babylonPickWithRay(scene: Scene): Scene["pickWithRay"] {
+    return (Object.getPrototypeOf(scene) as Scene).pickWithRay.bind(scene);
+}
+
+/** The scenes whose Babylon picks {@link pickRowsInBabylon} wrapped. */
+const pickingRows = new WeakSet<Scene>();
+
+/**
+ * Put an instance of a meshless row's source on the row's anchor, named and labeled as the row's mesh was, so a
+ * Babylon pick that sees only meshes can land on the row: the one it had, when it still draws that source.
+ * @param standIn - The stand-in put there before, if any.
+ * @param source - The row's source mesh.
+ * @param anchor - The row's anchor.
+ * @returns The stand-in, enabled.
+ */
+export function rowStandIn(
+    standIn: InstancedMesh | null | undefined,
+    source: Mesh,
+    anchor: TransformNode,
+): InstancedMesh {
+    if (standIn?.sourceMesh !== source || standIn.isDisposed()) {
+        standIn?.dispose();
+        standIn = source.createInstance(anchor.name);
+        // An instance starts at its source's place; the anchor is the whole placement.
+        standIn.position.setAll(0);
+        standIn.rotationQuaternion = null;
+        standIn.rotation.setAll(0);
+        standIn.scaling.setAll(1);
+        // Babylon's pointer predicates admit a mesh with no actions only with this set; a node's mesh has actions.
+        standIn.enablePointerMoveEvents = true;
+    }
+
+    standIn.name = anchor.name;
+    standIn.metadata = anchor.metadata as unknown;
+    standIn.parent = anchor;
+    standIn.setEnabled(true);
+    return standIn;
+}
+
+/**
+ * Let Babylon's own `scene.pick` and `scene.pickWithRay` find the rows a batch draws, which have no mesh of their own.
+ *
+ * On the `"objects"` path every node is a mesh, so those picks name it: a consumer's own pick, the `pickInfo` Babylon
+ * gives a pointer observer, and the action Babylon runs on the mesh it picked. On `"batched"` they saw through the
+ * nodes to whatever was behind, and a click on a node ran the action of a consumer's mesh behind it. Each is wrapped on
+ * the scene, while its graph draws batched: Babylon picks the meshes, the scan the rows, and when a row is nearer the
+ * answer names a stand-in for it -- an instance of the row's source on the row's anchor, with the name and metadata the
+ * node's own mesh would carry. The stand-in is enabled only while the pick's predicate is asked, so no frame draws it
+ * and no other pick finds it.
+ *
+ * Babylon's own pick on a pointer move (made with `scene.pointerMovePredicate`) is left to the meshes: hover reads the
+ * node ID target with no walk over the rows, and a scan on every move would undo that.
+ *
+ * ponytail: one stand-in per scene, so a `pickInfo` kept past a later pick that lands on another row names that row;
+ * one stand-in per picked row is the upgrade if a consumer needs to hold several. A move's `pickInfo` and Babylon's
+ * pointer-over mesh do not name a batched row; answering a move from the hover's one ID-target read is the upgrade.
+ * @param scene - The scene.
+ */
+function pickRowsInBabylon(scene: Scene): void {
+    if (pickingRows.has(scene)) {
+        return;
+    }
+
+    pickingRows.add(scene);
+    const pick = babylonPick(scene);
+    const pickWithRay = babylonPickWithRay(scene);
+    let standIn: InstancedMesh | null = null;
+    const answer = (
+        info: PickingInfo | null,
+        ray: Ray | null,
+        hit: RowHit | null,
+        scan: RowScan,
+        predicate: ((mesh: AbstractMesh, thinInstanceIndex: number) => boolean) | undefined,
+    ): PickingInfo | null => {
+        // A tie keeps Babylon's mesh: a row with a mesh of its own, or XR's own stand-in (`laserOnRows`).
+        if (hit === null || (info?.hit === true && info.distance <= hit.distance)) {
+            return info;
+        }
+
+        const node = scan.nodeAt(hit.row);
+        const source = node?.drawnSourceMesh;
+        if (node?.drawnPickMesh !== null || !(source instanceof Mesh)) {
+            return info;
+        }
+
+        standIn = rowStandIn(standIn, source, node.drawnAnchor);
+        const admitted = predicate
+            ? predicate(standIn, -1)
+            : standIn.isPickable && standIn.isVisible && standIn.isEnabled();
+        standIn.setEnabled(false);
+        if (!admitted) {
+            return info;
+        }
+
+        const result = new PickingInfo();
+        result.hit = true;
+        result.distance = hit.distance;
+        result.pickedPoint = hit.point;
+        result.pickedMesh = standIn;
+        result.ray = info?.ray ?? ray;
+        return result;
+    };
+    const batched = (): RowScan | undefined => (nodeIdTargets.has(scene) ? rowScans.get(scene) : undefined);
+
+    scene.pick = (...args) => {
+        const info = pick(...args);
+        const [x, y, predicate, , camera] = args;
+        const scan = batched();
+        // The scan's ray is the active camera's, as Babylon's is unless a pick names another camera.
+        const moving = predicate !== undefined && predicate === scene.pointerMovePredicate;
+        if (
+            scan === undefined ||
+            moving ||
+            (camera !== undefined && camera !== null && camera !== scene.activeCamera)
+        ) {
+            return info;
+        }
+
+        return answer(info, null, scan.shapeRayHit(x, y), scan, predicate) ?? info;
+    };
+    scene.pickWithRay = (...args) => {
+        const info = pickWithRay(...args);
+        const [ray, predicate] = args;
+        const scan = batched();
+        return scan === undefined ? info : answer(info, ray, scan.rowRayHit(ray), scan, predicate);
+    };
+}
+
 /** Each scene's node ID target, while its graph draws on the `"batched"` path. */
 const nodeIdTargets = new WeakMap<Scene, NodeIdReader>();
 
@@ -820,6 +1677,7 @@ export function useNodeIdTarget(scene: Scene, reader: NodeIdReader | null): void
         nodeIdTargets.delete(scene);
     } else {
         nodeIdTargets.set(scene, reader);
+        pickRowsInBabylon(scene);
     }
 }
 
@@ -855,7 +1713,17 @@ export function hoverNodeId(scene: Scene, x: number, y: number): HoverPick | Pro
             return { id: pickNodeId(scene, x, y) };
         }
 
-        const id = texel === ID_NONE ? undefined : ids.nodeIdAt(texel);
+        // The target draws a row smaller than a pixel larger than it is, and answers for a whole pixel, so a
+        // pointer up to about a pixel off a row's shape can read it there. A read answered from the frame on
+        // screen (WebGL: no `drawn`) is checked against the row's own shape, and a miss asks the pick a click
+        // asks, so hover never names a node where a click and elementAt find none (#9915). Only that row is
+        // tested; the walk happens only on a miss, along a node's rim.
+        if (texel >= 0 && drawn === undefined && rowScans.get(scene)?.hitsRowAt(texel, x, y) === false) {
+            return { id: pickNodeId(scene, x, y) };
+        }
+
+        // Nothing drawn under the point: a node drawn smaller than the pick radius may still be near it.
+        const id = texel === ID_NONE ? smallNodeIdNear(scene, x, y) : ids.nodeIdAt(texel);
         return id === undefined || drawn === undefined ? { id } : { id, drawn };
     };
     return read instanceof Promise ? read.then(answer) : answer(read);
@@ -874,7 +1742,7 @@ export function pickRayAsDrawn(scene: Scene, ray: Ray): DrawnHit {
         return scan.pickRay(ray);
     }
 
-    const info = scene.pickWithRay(ray, alongRay(scene, ray, rayPickable));
+    const info = babylonPickWithRay(scene)(ray, alongRay(scene, ray, rayPickable));
     return { mesh: info?.pickedMesh ?? null, point: info?.pickedPoint ?? null };
 }
 
@@ -887,7 +1755,7 @@ export function pickRayAsDrawn(scene: Scene, ray: Ray): DrawnHit {
  */
 export function pickCloseLabel(scene: Scene, x: number, y: number): AbstractMesh | null {
     const ray = scene.createPickingRay(x, y, null, null);
-    return scene.pick(x, y, alongRay(scene, ray, isCloseLabel)).pickedMesh;
+    return babylonPick(scene)(x, y, alongRay(scene, ray, isCloseLabel)).pickedMesh;
 }
 
 /**
@@ -946,6 +1814,7 @@ export function screenProjector(
     scene: Scene,
     camera: Camera,
 ): (point: { x: number; y: number; z: number }) => { x: number; y: number } {
+    edgePickWork.projections++;
     const engine = scene.getEngine();
     const viewProjection = camera.getViewMatrix().multiply(camera.getProjectionMatrix());
     // The canvas may be drawn at a higher pixel ratio (`pixelRatio`), which the hardware scaling level undoes.
@@ -968,7 +1837,7 @@ export function screenProjector(
  * @param edges - The graph's edges.
  * @param x - X in CSS pixels from the canvas's left edge.
  * @param y - Y in CSS pixels from the canvas's top edge.
- * @param toScreen - A world point's place on screen, in render pixels.
+ * @param toScreen - A world point's place on screen, in CSS pixels (`Graph.worldToScreen`).
  * @param rowEnds - A straight edge's two ends read from the rows, or null to measure it with
  *   `toScreen` point by point; such ends go through one {@link screenProjector}.
  * @param rowLines - The edges drawn with no `Edge`, measured after `edges` ({@link RowScan.nearestRowLine}).
@@ -993,12 +1862,12 @@ export function pickEdgeAt(
         return undefined;
     }
 
-    // worldToScreen answers in render pixels; Babylon's own picking divides CSS pixels by the
-    // hardware scaling level the same way.
-    const scaling = scene.getEngine().getHardwareScalingLevel();
-    const px = x / scaling;
-    const py = y / scaling;
-    let best = EDGE_PICK_TOLERANCE_PX / scaling;
+    // Everything here is in CSS pixels: the point, the tolerance, `toScreen` (`Graph.worldToScreen`),
+    // `screenProjector` and the row lines. Dividing by the hardware scaling level here lost every edge
+    // at a pixel ratio other than 1 (issue #9917).
+    const px = x;
+    const py = y;
+    let best = EDGE_PICK_TOLERANCE_PX;
     let found: EdgeId | undefined;
     const view = scene.getViewMatrix().m;
     const inFront = (p: Vector3): boolean => p.x * view[2] + p.y * view[6] + p.z * view[10] + view[14] >= camera.minZ;
@@ -1126,7 +1995,7 @@ export function useEdgeIdTarget(scene: Scene, target: EdgeIdTarget | null): void
  * @param edges - The graph's edges, for the full walk.
  * @param x - X in CSS pixels.
  * @param y - Y in CSS pixels.
- * @param toScreen - A world point's place on screen, in render pixels.
+ * @param toScreen - A world point's place on screen, in CSS pixels (`Graph.worldToScreen`).
  * @param lines - The edges drawn with no `Edge`, or null when there are none.
  * @returns The edge's id or `undefined`, now or once read.
  */
@@ -1140,12 +2009,183 @@ export function hoverEdgeAt(
 ): EdgeId | undefined | Promise<EdgeId | undefined> {
     const near = edgesNear(scene, x, y);
     if (near === null) {
-        return pickEdgeId(scene, edges(), x, y, toScreen, lines);
+        return pickEdgeId(scene, wholeWalk(scene, edges, x, y), x, y, toScreen, lines);
     }
 
     const measure = (candidates: EdgeCandidates): EdgeId | undefined =>
         pickEdgeId(scene, candidates.edges, x, y, toScreen, lines, candidates.rows);
     return near instanceof Promise ? near.then(measure) : measure(near);
+}
+
+/**
+ * The edges a walk over every edge must measure at a canvas point. On the `"batched"` path they all are (the rows
+ * place their ends). On the objects path only those {@link EdgeScreenIndex} finds near the point, in the same order,
+ * so the exact test names the same edge.
+ * @param scene - The scene.
+ * @param edges - The graph's edges.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The edges to measure.
+ */
+function wholeWalk(scene: Scene, edges: () => Iterable<Edge>, x: number, y: number): Iterable<Edge> {
+    return edgeIdTargets.has(scene) ? edges() : edgesOnScreenNear(scene, edges, x, y);
+}
+
+/**
+ * Every straight edge's two ends on screen, as the exact test puts them there, read once for a still picture: a
+ * pointer move then puts on screen only the edges near it, not every edge's two ends (issue #10301). It holds what
+ * it was built from, and is rebuilt when any of it changed: the camera, the canvas, graph-root, any node's place
+ * ({@link nodeMeshMoves}) or any edge added, removed, shown, hidden or changed between straight and bent
+ * ({@link edgeDrawChanges}, which the edge ID target keeps its list by too).
+ * ponytail: a typed walk over every edge per move, with no object or projection per edge; a grid of cells if
+ * millions of edges on the objects path need it.
+ */
+interface EdgeScreenIndex {
+    /** What it was built from: the view projection, graph-root's world matrix, the canvas and both counts. */
+    key: Float64Array;
+    /** The edges, in the order the walk took them. */
+    edges: Edge[];
+    /** Each edge's two ends on screen (x0, y0, x1, y1); NaN for an edge measured whole each pick (a curve). */
+    ends: Float64Array;
+    /**
+     * The frame it holds for only, or null for every frame. A node put somewhere after a frame placed its mesh keeps
+     * that frame's world place until the next frame (Babylon keeps a world matrix for the frame it was worked out
+     * in), so ends read then are good until that frame only.
+     */
+    renderId: number | null;
+}
+
+/** Each objects-path scene's {@link EdgeScreenIndex}. */
+const edgeScreenIndexes = new WeakMap<Scene, EdgeScreenIndex>();
+
+/** {@link nodeMeshMoves} as each scene's last frame ended. */
+const movesAtFrameEnd = new WeakMap<Scene, number>();
+
+/** Floats in an {@link EdgeScreenIndex} key: two matrices, the canvas's width, height and scaling, and two counts. */
+const SCREEN_KEY_FLOATS = 37;
+
+/**
+ * What the edges on screen are drawn from now, as an {@link EdgeScreenIndex} key.
+ * @param scene - The scene.
+ * @param viewProjection - The camera's view projection.
+ * @returns The key.
+ */
+function screenKey(scene: Scene, viewProjection: Matrix): Float64Array {
+    const key = new Float64Array(SCREEN_KEY_FLOATS);
+    key.set(viewProjection.m, 0);
+    const root = scene.getTransformNodeByName("graph-root");
+    key.set(root === null ? Matrix.IdentityReadOnly.m : root.computeWorldMatrix().m, 16);
+    const engine = scene.getEngine();
+    key[32] = engine.getRenderWidth();
+    key[33] = engine.getRenderHeight();
+    key[34] = engine.getHardwareScalingLevel();
+    key[35] = nodeMeshMoves.count;
+    key[36] = edgeDrawChanges.count;
+    return key;
+}
+
+/**
+ * The edges within the pick tolerance of a point by the scene's {@link EdgeScreenIndex}, built first if what it was
+ * built from changed, plus every edge it measures whole. The exact test then measures these and no others: the
+ * same edges in the same order as a walk over all of them would find there, so it names the same one.
+ * @param scene - The scene.
+ * @param edges - The graph's edges.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The edges to measure.
+ */
+function edgesOnScreenNear(scene: Scene, edges: () => Iterable<Edge>, x: number, y: number): Iterable<Edge> {
+    const camera = scene.activeCamera;
+    if (!camera || scene.getFrameId() === 0) {
+        return edges();
+    }
+
+    const key = screenKey(scene, camera.getViewMatrix().multiply(camera.getProjectionMatrix()));
+    const index = edgeScreenIndexes.get(scene);
+    const held =
+        index !== undefined &&
+        (index.renderId === null || index.renderId === scene.getRenderId()) &&
+        index.key.every((value, i) => value === key[i]);
+    const near = held ? nearInIndex(index, edges(), x, y) : null;
+    if (near !== null) {
+        return near;
+    }
+
+    const built = buildEdgeScreenIndex(scene, camera, [...edges()], key);
+    edgeScreenIndexes.set(scene, built);
+    return nearInIndex(built, built.edges, x, y) ?? built.edges;
+}
+
+/**
+ * The edges of an {@link EdgeScreenIndex} within the pick tolerance of a point, and those it measures whole.
+ * @param index - The index.
+ * @param edges - The graph's edges now.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns They, in the index's order; null when the graph's edges are not the index's.
+ */
+function nearInIndex(index: EdgeScreenIndex, edges: Iterable<Edge>, x: number, y: number): Edge[] | null {
+    // A half-pixel wider than the exact test, so an end put on screen a last bit apart never drops an edge.
+    const reach = EDGE_PICK_TOLERANCE_PX + 0.5;
+    const { ends } = index;
+    const near: Edge[] = [];
+    let i = 0;
+    for (const edge of edges) {
+        if (index.edges[i] !== edge) {
+            return null;
+        }
+
+        const k = 4 * i++;
+        const whole = Number.isNaN(ends[k]);
+        if (
+            whole ||
+            distanceToSegment(x, y, { x: ends[k], y: ends[k + 1] }, { x: ends[k + 2], y: ends[k + 3] }) <= reach
+        ) {
+            near.push(edge);
+        }
+    }
+
+    return i === index.edges.length ? near : null;
+}
+
+/**
+ * Put every straight edge's two ends on screen once, for an {@link EdgeScreenIndex}.
+ * @param scene - The scene.
+ * @param camera - Its active camera.
+ * @param edges - The graph's edges.
+ * @param key - What the edges on screen are drawn from now ({@link screenKey}).
+ * @returns The index.
+ */
+function buildEdgeScreenIndex(scene: Scene, camera: Camera, edges: Edge[], key: Float64Array): EdgeScreenIndex {
+    if (!movesAtFrameEnd.has(scene)) {
+        // Not known until a frame ends: the first index holds for this frame only.
+        movesAtFrameEnd.set(scene, Number.NaN);
+        scene.onAfterRenderObservable.add(() => {
+            movesAtFrameEnd.set(scene, nodeMeshMoves.count);
+        });
+    }
+
+    const renderId = movesAtFrameEnd.get(scene) === nodeMeshMoves.count ? null : scene.getRenderId();
+    const project = screenProjector(scene, camera);
+    const ends = new Float64Array(4 * edges.length);
+    for (let i = 0; i < edges.length; i++) {
+        const edge = edges[i];
+        const k = 4 * i;
+        if (edge.isDisposed() || drawnCurveInWorld(edge) !== null) {
+            ends.fill(Number.NaN, k, k + 4);
+            continue;
+        }
+
+        edgePickWork.indexed++;
+        const a = project(edge.srcNode.drawnWorldPosition);
+        const b = project(edge.dstNode.drawnWorldPosition);
+        ends[k] = a.x;
+        ends[k + 1] = a.y;
+        ends[k + 2] = b.x;
+        ends[k + 3] = b.y;
+    }
+
+    return { key, edges, ends, renderId };
 }
 
 /**
@@ -1168,7 +2208,7 @@ export function pressEdgeAt(...args: Parameters<typeof hoverEdgeAt>): EdgeId | u
     const [scene, edges, x, y, toScreen, lines = null] = args;
     const near = scene.getEngine().isWebGPU ? heldNear(scene, x, y, true) : edgesNear(scene, x, y);
     if (near === null || near instanceof Promise) {
-        return pickEdgeId(scene, edges(), x, y, toScreen, lines);
+        return pickEdgeId(scene, wholeWalk(scene, edges, x, y), x, y, toScreen, lines);
     }
 
     const found = pickEdgeId(scene, near.edges, x, y, toScreen, lines, near.rows);

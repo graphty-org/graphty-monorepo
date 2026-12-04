@@ -180,7 +180,32 @@ describe("the style codec writes", () => {
         assert.deepEqual(invalid(section), []);
     });
 
-    it("writes the style tree by layer id", async () => {
+    it("opens a layer that reads nothing as it was left, on or off (#10843)", async () => {
+        const session = createGraphSession(ON);
+        const layer = {
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.size": { by: "data.weight" } },
+        } as const;
+        await session.styles.add({ name: "Busy", ...layer });
+        await session.styles.add({ name: "Quiet", ...layer, enabled: false });
+        const { section } = await saveStyle(session);
+
+        const opened = createGraphSession(ON);
+        await open(opened, section);
+        assert.deepEqual(
+            opened.styles
+                .list()
+                .filter((each) => !each.locked)
+                .map((each) => [each.name, each.enabled]),
+            [
+                ["Busy", true],
+                ["Quiet", false],
+            ],
+        );
+    });
+
+    it("writes the style tree by layer id, and each folder with its id", async () => {
         const session = createGraphSession(ON);
         await session.styles.add({
             name: "A",
@@ -193,7 +218,7 @@ describe("the style codec writes", () => {
         const [id] = (section.layers as JsonObject[]).map((layer) => layer.id);
         const tree = section.tree as JsonObject[];
         assert.deepEqual(tree[0], { layer: id });
-        assert.deepEqual(tree[1], { folder: "Looks", children: [] });
+        assert.deepEqual(tree[1], { folder: "Looks", id: "folder:looks_1", children: [] });
         assert.deepEqual(invalid(section), []);
     });
 });
@@ -293,6 +318,26 @@ describe("the style codec reads", () => {
         assert.deepEqual(names(), ["Mine", "One"]);
         await session.undo();
         assert.deepEqual(names(), ["Mine"]);
+    });
+
+    it("replaces the open project's style rows with styleMode replace, in one undoable step", async () => {
+        const source = createGraphSession(ON);
+        await source.styles.add({ name: "Kept", target: "node", selector: { match: "everything" } });
+        const { text } = await source.project.save({ format: 2, sections: ["style"], form: "section" });
+        const session = createGraphSession(ON);
+        await session.styles.add({ name: "Mine", target: "node", selector: { match: "everything" } });
+        const names = (): string[] =>
+            session.styles
+                .list()
+                .filter((each) => !each.locked)
+                .map((each) => each.name);
+        await session.project.open(text, { styleMode: "replace" });
+        assert.deepEqual(names(), ["Kept"]);
+        await session.undo();
+        assert.deepEqual(names(), ["Mine"]);
+        // Added beside them by default.
+        await session.project.open(text);
+        assert.deepEqual(names(), ["Mine", "Kept"]);
     });
 
     it("drops an unknown channel and an unknown built-in name, applies the rest, writes both back", async () => {

@@ -8,7 +8,7 @@
 import "../../../src/graphty-element";
 
 import { Vector3 } from "@babylonjs/core";
-import { afterAll, afterEach, assert, beforeAll, describe, it, vi } from "vitest";
+import { afterAll, afterEach, assert, beforeAll, describe, it } from "vitest";
 
 import {
     type AuthoredLayoutDescriptor,
@@ -19,13 +19,17 @@ import {
     type SnapshotLayoutInput,
 } from "../../../extend";
 import type { Graphty } from "../../../index.js";
-import { type Edge, edgeInternals } from "../../../src/Edge";
+import type { Edge } from "../../../src/Edge";
+// edgeInternals is read through the module, not imported by name: the build from before the renderer work lacks
+// it, and this file's other cases run against that build too (benchmarks/compare/parity-vs-reference.mjs).
+import * as edgeModule from "../../../src/Edge";
 import { operationQueueOf } from "../../../src/Graph";
 import { dataManagerInternals } from "../../../src/managers/DataManager";
 import type { RenderPath } from "../../../src/meshes/NodeBatch";
 import type { Node } from "../../../src/Node";
 import { transitionsOf } from "../../../src/transitions/LayoutTransitionRunner";
 import { drawnFrames } from "../../helpers/drawn-frames";
+import { cleanUp as cleanUpClock, frameClock } from "../../helpers/edges-follow";
 import { click } from "../../helpers/real-input";
 
 const WIDTH = 400;
@@ -88,6 +92,7 @@ afterAll(() => {
 });
 
 afterEach(() => {
+    cleanUpClock();
     for (const cleanup of cleanups.splice(0)) {
         cleanup();
     }
@@ -203,7 +208,7 @@ async function until(element: Graphty, what: string, holds: () => boolean): Prom
  * @returns Its two ends, source first.
  */
 function drawnEnds(element: Graphty, edge: Edge): [Vector3, Vector3] {
-    const { lineBatch, lineSlots, pulled } = edgeInternals.drawn(edge);
+    const { lineBatch, lineSlots, pulled } = edgeModule.edgeInternals.drawn(edge);
     if (pulled !== null) {
         const table = element.graph.getRowTable();
         assert.isNotNull(table, "a pulled line is drawn from the row table");
@@ -293,11 +298,13 @@ describe("layout transitions", () => {
         { path: "objects", view: "2d", edge: "arrow" },
         { path: "objects", view: "2d", edge: "no-head" },
         { path: "objects", view: "2d", edge: "undirected" },
+        { path: "objects", view: "3d", edge: "arrow" },
         { path: "objects", view: "3d", edge: "no-head" },
         { path: "objects", view: "3d", edge: "undirected" },
         { path: "batched", view: "2d", edge: "arrow" },
         { path: "batched", view: "2d", edge: "no-head" },
         { path: "batched", view: "2d", edge: "undirected" },
+        { path: "batched", view: "3d", edge: "arrow" },
         { path: "batched", view: "3d", edge: "no-head" },
         { path: "batched", view: "3d", edge: "undirected" },
     ] as const)("an edge ($edge) on the $path path in $view", (setup) => {
@@ -307,6 +314,7 @@ describe("layout transitions", () => {
             const a = nodeOf(element, "a");
             const b = nodeOf(element, "b");
             const edge = [...element.graph.getDataManager().edges.values()][0];
+            frameClock(element);
             await element.session.config.set({ layoutTransition: { transition: "e7/linear", seconds: 0.6 } });
             const runner = (): ReturnType<typeof transitionsOf> => transitionsOf(element.graph.getLayoutManager());
             const misses: string[] = [];
@@ -392,19 +400,9 @@ describe("layout transitions", () => {
         });
         const element = await mounted();
         const scene = element.graph.getScene();
-        // The move runs on the wall clock, and the test samples it once a drawn frame: one slow
-        // frame (the cloud's first draw compiles its shader) stepped the 0.4 s move past the
-        // whole span where node a is shrunk, and the wait never saw it. So time advances one
-        // 60 Hz frame per drawn frame, and the move takes the same 24 frames however slow they are.
-        let clock = performance.now();
-        const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
-        const tick = scene.onBeforeRenderObservable.add(() => {
-            clock += 1000 / 60;
-        });
-        cleanups.push(() => {
-            scene.onBeforeRenderObservable.remove(tick);
-            now.mockRestore();
-        });
+        // One slow frame (the cloud's first draw compiles its shader) stepped the 0.4 s move on the
+        // wall clock past the whole span where node a is shrunk: on the frame clock it takes 24 frames.
+        frameClock(element);
         const cloud = (): boolean => scene.meshes.some((mesh) => mesh.name === "graphtyTransitionParticles");
         // Every drawn frame of the move is checked, not the frames a wait happens to sample: node a
         // must be drawn shrunk on some frame that also draws its cloud.
@@ -429,6 +427,7 @@ describe("layout transitions", () => {
     it("keeps every node on the canvas while they move, and does not jump the camera when they land", async () => {
         const element = await mounted();
         const scene = element.graph.getScene();
+        frameClock(element);
         await element.session.config.set({ layoutTransition: { transition: "e7/linear", seconds: 0.6 } });
         // The row is ten times as wide as the graph was: framed only once it lands, the nodes
         // leave the canvas on their way, and the camera then jumps out to the new layout.
@@ -461,8 +460,9 @@ describe("layout transitions", () => {
 });
 
 // Issue #9864: on the batched path a node added after the first frame is drawn from its row with no
-// Node, and a transition moves that row by itself. A dashed edge is laid on the CPU from its rows,
-// and was left at the old layout while its nodes moved.
+// Node, and a transition moves that row by itself. A dashed edge was laid on the CPU from its rows,
+// and was left at the old layout while its nodes moved. The batched path now pulls a dashed line from
+// the row table, as it does a solid one; the objects path still lays it on the CPU.
 describe.each([
     { path: "objects", view: "2d" },
     { path: "objects", view: "3d" },
@@ -507,7 +507,13 @@ describe.each([
 
             const scene = element.graph.getScene();
             const edge = [...element.graph.getDataManager().edges.values()][0];
-            assert.isNull(edgeInternals.drawn(edge).pulled, "the dashed line is laid on the CPU, not pulled");
+            const { pulled } = edgeModule.edgeInternals.drawn(edge);
+            if (path === "batched") {
+                assert.isNotNull(pulled, "the dashed line is pulled from the row table");
+            } else {
+                assert.isNull(pulled, "the dashed line is laid on the CPU, not pulled");
+            }
+
             const runner = (): ReturnType<typeof transitionsOf> => transitionsOf(element.graph.getLayoutManager());
             const misses: string[] = [];
             let moving = 0;
@@ -542,6 +548,7 @@ describe.each([
             });
             cleanups.push(() => scene.onAfterRenderObservable.remove(watch));
 
+            frameClock(element);
             await element.session.config.set({ layoutTransition: { transition: "e7/linear", seconds: 0.6 } });
             await element.graph.setLayout("e7-row");
             await until(element, "the move ends", () => runner()?.active === false);

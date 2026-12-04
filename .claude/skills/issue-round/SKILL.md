@@ -40,7 +40,8 @@ none) takes it from there.
 
 **Red pull requests and finished branches are jobs.** `node tools/issue-groups.mjs jobs` prints them among the
 issue jobs, before the issue jobs of their priority, from the open pull requests `check --fix` stored (a line
-`pull requests unknown` means run `check --fix` first). Both kinds count against the limits below like any fix job,
+`pull requests unknown` means run `check --fix` first; `pull requests stale <age>` means the last `check --fix`
+could not read them, and no fix-red or open job is offered from a list over 30 minutes old). Both kinds count against the limits below like any fix job,
 at most half the free test slots, and both are claimed like any job (`issue-queue.mjs taken <branch> <worktree> <the
 branch's issues> --files <its changed files> --why "fix-red #<pr>"` or `"open <branch>"`), so no other round takes
 them while the job runs.
@@ -54,6 +55,10 @@ them while the job runs.
   writes the `fix attempt` marker. Outside failures (see "Failure classes"): re-run the failed jobs once instead.
   `2 fix attempts: close it, branch kept`: close the pull request with `pipeline-round: closed -- <reason>; branch
 kept` and give its issues a `released` marker with the evidence; never split it into a new pull request.
+- `rerun #<pr> <priority> <branch> -- setup network error in <checks> ...; gh run rerun <run> --failed; ...`: a
+  pull request red only because the pnpm setup hit a registry timeout (EIDLETIMEOUT, ETIMEDOUT, ECONNRESET,
+  EAI_AGAIN). Run the printed `gh run rerun` yourself (no subagent, no test slot) and write the `pipeline-round:
+rerun` marker on the pull request; it is never a fix attempt. Held after its one re-run per head commit.
 - `open <branch> <priority> <group> -- ready <sha> <h> h ago, no pull request; issues #a ...`: a finished branch
   whose ready commit is not on master, with no pull request for 2 hours and no live claim. Only while master's build
   is green and the branch does not touch a red full run's failing lane ("While master is red" in the shared file;
@@ -339,7 +344,7 @@ owner-guarded paths, breaking with non-breaking, staged behind something else, a
 on master). For source changes the same topic, package, label, oracle program or record file is never enough. Each
 member records its own test, the member it holds against and its own reason, never the group's summary. Caps by the
 group's riskiest member: **docs** (only Markdown, `design/`, READMEs, doc and code comments) 10 issues; **tests**
-(only test files, fixtures, test helpers) 8 issues and 12 points; **source** 5 issues and 8 points (`effort:low` 1,
+(only test files, fixtures, test helpers) 8 issues and 12 points; **source** 2 issues and 3 points (`effort:low` 1,
 `medium` 2, `high` 3, none 2; a fold 0). When unsure about a source change, do not group.
 
 **Routing a single issue** (an `unscanned` job, or the top issue while `jobs` exits 3): read it and the code it points
@@ -532,9 +537,10 @@ Each: signal, meaning, action. Add to this list (see the next section).
   precision (`metrics`).
 - **Grouping metrics.** The first round after 00:00 Pacific runs `node tools/issue-groups.mjs metrics --append`. A
   breach it lists (a guardrail of design/ci/issue-grouping.md section 9, named with its risk class) gets an issue
-  labeled `priority:high` naming it, whose fix lowers that class's cap by about a quarter (source to 3 issues and 4
-  points); two breaches in a week make it `priority:critical`, and until it closes, group that class only by T1
-  folds.
+  labeled `priority:high` naming it, whose fix lowers that class's cap by about a quarter (source to 2 issues and 2
+  points) and sets its `CAP_SINCE`, so the next window judges the new cap alone; two breaches in a week make it
+  `priority:critical`, and run `node tools/issue-groups.mjs folds-only <class> --issue <n>`: until it closes, `jobs`
+  offers that class only a lead with its T1 folds (`check --fix` ends it when the issue closes).
 - **A `ready` marker with no pull request** (the subagent's `pr-open.sh` failed, or master was red): after 2 hours
   `jobs` offers it as an `open` job.
 - **A subagent released every issue of its group** (none reproduced, or all unrelated). The job is over: it holds no

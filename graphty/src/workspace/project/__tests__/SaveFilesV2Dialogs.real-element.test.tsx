@@ -1,5 +1,5 @@
 /**
- * The version 2 Save as, Open and report dialogs (the "save-files-v2" experiment) on the REAL
+ * The version 2 Save as, Open and report dialogs on the REAL
  * graphty-element, past the paths SaveFilesV2.real-element.test.tsx walks: a custom choice of
  * sections, nothing chosen and no name; copy or reference for each source; a source on the web that
  * Open asks before fetching and whose Refresh fails; runs rerun or restored; sections written on
@@ -10,12 +10,12 @@
 import "@graphty/graphty-element";
 
 import { browserProjects, type GraphSession } from "@graphty/graphty-element/session";
-import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
-import { commands, userEvent } from "vitest/browser";
+import { afterEach, assert, beforeAll, beforeEach, describe, it, vi } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
 
-import { withFeatures } from "../../../test/features";
 import { openBy } from "../../../test/open";
 import { pickSample } from "../../../test/samples-dialog";
+import { chosenSections, pickSection } from "../../../test/sections-field";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -45,9 +45,14 @@ async function start(): Promise<{ store: WorkspaceStore; session: GraphSession }
  * @returns the dialog.
  */
 async function saveAs(title: string): Promise<HTMLElement> {
+    // A Save as the test closed through the store leaves the page a moment later, and while it is
+    // there it keeps the command keys: wait until it is gone, so the dialog found is the key's.
+    await waitFor(() => {
+        assert.isNull(screen.queryByRole("dialog", { name: `Save ${title} as` }));
+    });
     await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
     const dialog = await screen.findByRole("dialog", { name: `Save ${title} as` });
-    await within(dialog).findByRole("checkbox", { name: /^Data/ });
+    await within(dialog).findByLabelText("Sections", { exact: true });
     await waitFor(() => {
         assert.isFalse(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
     });
@@ -75,7 +80,12 @@ async function pressOpen(name: string, file: FileJson | string, title = `Open ${
  * @param segment - the segment's words.
  */
 async function segment(container: HTMLElement, control: string, segment: string): Promise<void> {
-    await userEvent.click(within(within(container).getByRole("radiogroup", { name: control })).getByText(segment));
+    await userEvent.click(
+        page
+            .elementLocator(container)
+            .getByRole("radiogroup", { name: control, exact: true })
+            .getByText(segment, { exact: true }),
+    );
 }
 
 /**
@@ -102,42 +112,72 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-describe("version 2 Save as, Open and report dialogs", () => {
-    withFeatures(["save-files-v2"]);
+beforeAll(async () => {
+    // A desktop window: the dialogs' "..." pop-overs open beside them, which needs the room.
+    await page.viewport(1440, 900);
+});
 
+describe("version 2 Save as, Open and report dialogs", () => {
     it("Save as: a custom choice, a full file again, nothing chosen, no name, and Cancel", async () => {
         await start();
         const dialog = await saveAs(SAMPLE);
-        const preset = within(dialog).getByLabelText<HTMLInputElement>("Preset");
-
-        // Leaving one section out matches no preset.
-        await userEvent.click(within(dialog).getByRole("checkbox", { name: /^Notes/ }));
+        // Leaving one section out.
+        await pickSection(dialog, "Notes");
         await waitFor(() => {
-            assert.strictEqual(preset.value, "");
+            assert.notInclude(chosenSections(dialog), "Notes");
         });
 
         // Style only as a section file, then back to a full file: the copy's name follows.
-        await userEvent.click(preset);
-        await userEvent.click(await screen.findByRole("option", { name: "Style only" }));
-        await userEvent.click(within(dialog).getByText("Section file"));
+        await pickSection(dialog, "Style only");
+        assert.deepEqual(chosenSections(dialog), ["Style"], "a preset picks its sections");
+        await userEvent.click(page.elementLocator(dialog).getByText("Section file", { exact: true }));
         await within(dialog).findByText(`${SAMPLE}.graphty-style.json`);
-        await userEvent.click(within(dialog).getByText("Full file"));
+        await userEvent.click(page.elementLocator(dialog).getByText("Full file", { exact: true }));
         await within(dialog).findByText(`${SAMPLE}.graphty.json`);
 
         // Nothing chosen: nothing to save.
-        await userEvent.click(within(dialog).getByRole("checkbox", { name: /^Style/ }));
+        await pickSection(dialog, "Style");
         assert.isTrue(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
 
         // No name: nothing to save either.
-        await userEvent.click(within(dialog).getByRole("checkbox", { name: /^Style/ }));
-        await userEvent.clear(within(dialog).getByRole("textbox", { name: "Name" }));
+        await pickSection(dialog, "Style");
+        await userEvent.clear(page.elementLocator(dialog).getByRole("textbox", { name: "Name", exact: true }));
         assert.isTrue(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
 
-        await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Cancel", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog"));
         });
         assert.strictEqual((await browserProjects.list()).length, 0, "Cancel saves nothing");
+    });
+
+    it("keeps the whole project as a version 1 file, so Save loses nothing version 2 does not hold yet", async () => {
+        const { store, session } = await start();
+        const dialog = await saveAs(SAMPLE);
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Save/ }));
+        await waitFor(() => {
+            assert.strictEqual(store.get().notice?.message, `Saved ${SAMPLE} in this browser.`);
+            assert.isNull(screen.queryByRole("dialog"));
+        });
+
+        // A renamed column is work version 2 files do not hold yet: Save keeps it.
+        const column = session.data.attributes().find((each) => each.kind === "node" && each.name === "name");
+        assert.isDefined(column);
+        if (column !== undefined) {
+            await session.data.renameColumn(column, "family");
+        }
+        store.set({ notice: null });
+        await userEvent.keyboard("{Control>}s{/Control}");
+        await waitFor(() => {
+            assert.strictEqual(store.get().notice?.message, `Saved ${SAMPLE} in this browser.`);
+        });
+        assert.isNull(screen.queryByRole("dialog"), "nothing was left out to report");
+        const [stored] = await browserProjects.list();
+        const file = stored === undefined ? undefined : await browserProjects.get(stored.id);
+        assert.isDefined(file);
+        const text = (await file?.text()) ?? "";
+        assert.strictEqual((JSON.parse(text) as { version?: number }).version, 1);
+        assert.include(text, "family");
     });
 
     it("closes Save as and says so when graphty-element cannot say what the project holds", async () => {
@@ -176,29 +216,40 @@ describe("version 2 Save as, Open and report dialogs", () => {
         saved.origin.url = "https://example.invalid/web.csv";
 
         const open = await pressOpen("web.graphty.json", file);
-        assert.isNotNull(within(open).getByText("https://example.invalid/web.csv"));
-        assert.isNull(within(open).queryByRole("button", { name: "Locate web.csv" }), "nothing to locate");
+        // The referenced sources are behind "...", in a pop-over beside the dialog; this file also
+        // holds runs, so "..." opens a menu of the two groups.
+        await userEvent.click(
+            page.elementLocator(open).getByRole("button", { name: "More for this file", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: "Referenced sources", exact: true }));
+        const sources = await screen.findByRole("dialog", { name: "Referenced sources" });
+        assert.isNotNull(within(sources).getByText("https://example.invalid/web.csv"));
+        assert.isNull(within(sources).queryByRole("button", { name: "Locate..." }), "nothing to locate");
         const fetchSwitch = within(open).getByRole<HTMLInputElement>("switch", { name: "Fetch referenced sources" });
-        await userEvent.click(fetchSwitch);
+        await userEvent.click(
+            page.elementLocator(open).getByRole("switch", { name: "Fetch referenced sources", exact: true }),
+        );
         assert.isTrue(fetchSwitch.checked);
-        await userEvent.click(fetchSwitch);
+        await userEvent.click(
+            page.elementLocator(open).getByRole("switch", { name: "Fetch referenced sources", exact: true }),
+        );
         assert.isFalse(fetchSwitch.checked);
-        await userEvent.click(within(open).getByRole("button", { name: "Open" }));
+        await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Open", exact: true }));
         const discard = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
-        await userEvent.click(within(discard).getByRole("button", { name: "Discard" }));
+        await userEvent.click(page.elementLocator(discard).getByRole("button", { name: "Discard", exact: true }));
 
         // Not fetched: held until the reader clicks Refresh, which fails here and says why.
         const report = await screen.findByRole("dialog", { name: /^Opened / });
         const line = within(report).getByRole("row", { name: /^web\.csv/ });
         assert.isNotNull(within(line).getByText("Needs permission to fetch"));
-        await userEvent.click(within(line).getByRole("button", { name: "Refresh web.csv" }));
+        await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Refresh web.csv", exact: true }));
         await waitFor(() => {
             const button = within(line).getByRole("button", { name: "Refresh web.csv" });
             assert.isNull(button.closest("[data-loading]"));
             assert.isNull(within(line).queryByText("Needs permission to fetch"));
         });
         assert.isNull(within(line).queryByText("Refreshed"));
-        await userEvent.click(within(report).getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(report).getByRole("button", { name: "Done", exact: true }));
 
         // The reader's own edit is always copied; the web source can be kept as a reference.
         await session.data.addNodes([{ id: "Zed" }]);
@@ -209,23 +260,29 @@ describe("version 2 Save as, Open and report dialogs", () => {
         await waitFor(() => {
             assert.strictEqual(checkedSegment(dialog, "Sources"), "copy");
         });
-        await userEvent.click(within(dialog).getByRole("button", { name: "Each source" }));
-        assert.isNotNull(await within(dialog).findByText("Your changes"));
-        assert.isNotNull(within(dialog).getByText(/Always copied$/));
-        assert.strictEqual(checkedSegment(dialog, "Keep web.csv"), "copy");
-        await segment(dialog, "Keep web.csv", "Reference");
+        // Each source's own choice is behind "...", in a pop-over beside the dialog.
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Each source", exact: true }));
+        const each = await screen.findByRole("dialog", { name: "Each source" });
+        assert.isNotNull(within(each).getByText("Your changes"));
+        assert.isNotNull(within(each).getByText(/Always copied$/));
+        assert.strictEqual(checkedSegment(each, "web.csv"), "copy");
+        await segment(each, "web.csv", "Reference");
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(dialog, "Keep web.csv"), "reference");
+            assert.strictEqual(checkedSegment(each, "web.csv"), "reference");
             assert.strictEqual(checkedSegment(dialog, "Sources"), "reference");
         });
-        await segment(dialog, "Keep web.csv", "Copy");
+        await segment(each, "web.csv", "Copy");
         await waitFor(() => {
             assert.strictEqual(checkedSegment(dialog, "Sources"), "copy");
         });
+        // A click in the dialog closes the pop-over beside it; it opens again on what the dialog set.
         await segment(dialog, "Sources", "Reference");
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(dialog, "Keep web.csv"), "reference");
+            assert.isNull(screen.queryByRole("dialog", { name: "Each source" }));
         });
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Each source", exact: true }));
+        const again = await screen.findByRole("dialog", { name: "Each source" });
+        assert.strictEqual(checkedSegment(again, "web.csv"), "reference");
     });
 
     it("lets each run rerun or restore its saved results, and opens as chosen", async () => {
@@ -240,30 +297,42 @@ describe("version 2 Save as, Open and report dialogs", () => {
         saved.frozen = saved.pagerank;
 
         const open = await pressOpen("runs.graphty.json", file);
-        assert.isNotNull(within(open).getByText("Restores saved results"));
-        assert.strictEqual(checkedSegment(open, "On open, pagerank"), "rerun");
-        await segment(open, "On open, pagerank", "Restore");
+        // The runs are behind "...", in a pop-over beside the dialog.
+        const openRuns = async (): Promise<HTMLElement> => {
+            // "..." toggles its pop-over, so it is pressed only while the pop-over is shut. Its name
+            // also says when a run is set to restore.
+            if (screen.queryByRole("dialog", { name: "Runs" }) === null) {
+                await userEvent.click(page.elementLocator(open).getByRole("button", { name: /^More for this file/ }));
+            }
+            return screen.findByRole("dialog", { name: "Runs" });
+        };
+        let runs = await openRuns();
+        assert.isNotNull(within(runs).getByText("Restores saved results"));
+        assert.strictEqual(checkedSegment(runs, "pagerank"), "rerun");
+        await segment(runs, "pagerank", "Restore");
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(open, "On open, pagerank"), "restore");
+            assert.strictEqual(checkedSegment(runs, "pagerank"), "restore");
         });
-        await segment(open, "On open, pagerank", "Rerun");
+        await segment(runs, "pagerank", "Rerun");
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(open, "On open, pagerank"), "rerun");
+            assert.strictEqual(checkedSegment(runs, "pagerank"), "rerun");
         });
-        await segment(open, "On open, pagerank", "Restore");
+        await segment(runs, "pagerank", "Restore");
 
         // Without the results section there is nothing to restore.
-        await userEvent.click(within(open).getByRole("checkbox", { name: /^Results/ }));
-        assert.isNotNull(await within(open).findByText("Not run: no saved results"));
-        assert.strictEqual(checkedSegment(open, "On open, pagerank"), "rerun");
-        await userEvent.click(within(open).getByRole("checkbox", { name: /^Results/ }));
+        await pickSection(open, "Results");
+        runs = await openRuns();
+        assert.isNotNull(await within(runs).findByText("Not run: no saved results"));
+        assert.strictEqual(checkedSegment(runs, "pagerank"), "rerun");
+        await pickSection(open, "Results");
+        runs = await openRuns();
         await waitFor(() => {
-            assert.strictEqual(checkedSegment(open, "On open, pagerank"), "restore");
+            assert.strictEqual(checkedSegment(runs, "pagerank"), "restore");
         });
 
-        await userEvent.click(within(open).getByRole("button", { name: "Open" }));
+        await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Open", exact: true }));
         const discard = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
-        await userEvent.click(within(discard).getByRole("button", { name: "Discard" }));
+        await userEvent.click(page.elementLocator(discard).getByRole("button", { name: "Discard", exact: true }));
         await waitFor(() => {
             assert.include(
                 session.runs.list().map((run) => run.algorithm),
@@ -280,12 +349,15 @@ describe("version 2 Save as, Open and report dialogs", () => {
         file.sections.view.bindsTo = { data: "0".repeat(32) };
 
         const open = await pressOpen("bound.graphty.json", file);
-        assert.isNotNull(await within(open).findByText("Written on other data"));
-        const bind = within(open).getByRole<HTMLInputElement>("switch", { name: "Bind to this data by key" });
-        await userEvent.click(bind);
+        assert.isNotNull(await within(open).findByText(/^Written on other data/));
+        // The switch says which sections under its label, and Mantine's Switch reads that line as
+        // part of its name.
+        const name = /^Bind to this data by key Written on other data: View$/;
+        const bind = within(open).getByRole<HTMLInputElement>("switch", { name });
+        await userEvent.click(page.elementLocator(open).getByRole("switch", { name }));
         assert.isTrue(bind.checked);
 
-        await userEvent.click(within(open).getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.elementLocator(open).getByRole("button", { name: "Cancel", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog"));
         });
@@ -307,7 +379,7 @@ describe("version 2 Save as, Open and report dialogs", () => {
         const add = await pressOpen("new.graphty-style.json", JSON.stringify(file), "Add new.graphty-style.json");
         assert.isNotNull(within(add).getByText("Style: Version 99, newer than this release"));
         assert.isTrue(within(add).getByRole<HTMLButtonElement>("button", { name: "Add style" }).disabled);
-        await userEvent.click(within(add).getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Cancel", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog"));
         });
@@ -338,26 +410,26 @@ describe("version 2 Save as, Open and report dialogs", () => {
         );
 
         const add = await pressOpen("heavy.graphty-style.json", text, "Add heavy.graphty-style.json");
-        await userEvent.click(within(add).getByRole("button", { name: "Map columns" }));
+        await userEvent.click(page.elementLocator(add).getByRole("button", { name: "Map columns", exact: true }));
         let map = await screen.findByRole("dialog", { name: "Map heavy.graphty-style.json" });
         const pick = async (): Promise<void> => {
-            await userEvent.click(within(map).getByLabelText("Open column for weight"));
-            await userEvent.click(await screen.findByRole("option", { name: "kg" }));
+            await userEvent.click(page.elementLocator(map).getByLabelText("Open column for weight", { exact: true }));
+            await userEvent.click(page.getByRole("option", { name: "kg", exact: true }));
         };
         await pick();
-        await userEvent.click(within(map).getByRole("button", { name: "Back" }));
+        await userEvent.click(page.elementLocator(map).getByRole("button", { name: "Back", exact: true }));
         let back = await screen.findByRole("dialog", { name: "Add heavy.graphty-style.json" });
         await within(within(back).getByRole("row", { name: /^weight/ })).findByText("Mapped");
 
         // The mapping step shows the pairing, and picking the same column again unpairs it.
-        await userEvent.click(within(back).getByRole("button", { name: "Map columns" }));
+        await userEvent.click(page.elementLocator(back).getByRole("button", { name: "Map columns", exact: true }));
         map = await screen.findByRole("dialog", { name: "Map heavy.graphty-style.json" });
         assert.strictEqual(within(map).getByLabelText<HTMLInputElement>("Open column for weight").value, "kg");
         await pick();
         await waitFor(() => {
             assert.strictEqual(within(map).getByLabelText<HTMLInputElement>("Open column for weight").value, "");
         });
-        await userEvent.click(within(map).getByRole("button", { name: "Back" }));
+        await userEvent.click(page.elementLocator(map).getByRole("button", { name: "Back", exact: true }));
         back = await screen.findByRole("dialog", { name: "Add heavy.graphty-style.json" });
         await within(within(back).getByRole("row", { name: /^weight/ })).findByText("Missing");
     });

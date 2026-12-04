@@ -59,6 +59,9 @@ function cellValue(
 ): DataTableValue {
     const key = column.attribute ?? column.id;
     const scope = whole ? ({ scope: "graph" } as const) : {};
+    if (column.ofType === true) {
+        return session.data.typeOf(kind, record.id);
+    }
     const value = column.structure === true ? session.data.structureValue(record.id, key, scope) : record[key];
     if (kind === "edge" && (key === "source" || key === "target")) {
         const id = value as NodeId;
@@ -193,9 +196,12 @@ export function RecordTable({
     localSelection = false,
     wholeGraph = false,
 }: Readonly<RecordTableProps>): React.JSX.Element {
+    // on reload: fresh: pointer: the page of rows scrolled to for a look
     const [range, setRange] = useState({ offset: 0, limit: 200 });
+    // on reload: fresh: pointer: rows marked in this table only, for a look; they change nothing
     const [marked, setMarked] = useState<readonly (NodeId | EdgeId)[]>([]);
     // The sort the rows are drawn in: a new one takes over once graphty-element has prepared it.
+    // on reload: fresh: derived: prepared again from the sort the dock keeps
     const [shown, setShown] = useState(sort);
     const { store } = useWorkspace();
     const numberFormats = useNumberFormats();

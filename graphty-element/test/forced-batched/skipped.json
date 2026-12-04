@@ -4,6 +4,10 @@
         "reason": "Measures each Edge object's end caption plane against its Node object's mesh"
     },
     {
+        "file": "test/browser/edge-label-restyle-reads-once.test.ts",
+        "reason": "Sets renderPath itself and runs on both render paths, reading each Edge object's label to check every edge is labelled"
+    },
+    {
         "file": "test/browser/edge-grid-stories-name-alike.test.ts",
         "reason": "Measures each Edge object's caption plane and arrow head, which are the same on either render path"
     },

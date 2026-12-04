@@ -65,7 +65,8 @@ export function ruleWords(rule: RuleTree, names: Namer): string {
         case "neighborhood": {
             // The hop count leads: a cut row still tells two steps on the same node apart.
             const who = rule.seeds.length === 1 ? names.node(rule.seeds[0]) : `${String(rule.seeds.length)} nodes`;
-            return `within ${String(rule.depth)} ${rule.depth === 1 ? "hop" : "hops"} of ${who}`;
+            const way = { in: "into ", out: "out from ", all: "of " }[rule.direction ?? "all"];
+            return `within ${String(rule.depth)} ${rule.depth === 1 ? "hop" : "hops"} ${way}${who}`;
         }
         case "union": {
             // A selection built from steps: each group's steps in order, the groups joined by "or".

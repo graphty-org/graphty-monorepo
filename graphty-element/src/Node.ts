@@ -49,7 +49,7 @@ import {
 import { convexRayHit } from "./meshes/convexHit";
 import { surfaceReach, type Xyz } from "./meshes/edgeRoute";
 import { applyFlatHalo, flatHaloLift, haloAxisScale, haloLookOf, isGrownHalo, sourceHaloLift } from "./meshes/flatHalo";
-import { disposeLater } from "./meshes/handOverTogether";
+import { disposeAtNextFrame, disposeLater } from "./meshes/handOverTogether";
 import { drawInRowOrder } from "./meshes/instanceRowOrder";
 import { oweLabelAnimations } from "./meshes/labelAnimationDebt";
 import { unfreezeFor } from "./meshes/LabelBatch";
@@ -876,14 +876,13 @@ export class Node implements ModelUser {
     tooltip?: RichTextLabel;
 
     /**
-     * The tooltip block the style stack resolved for this node, or undefined when it has none.
+     * The tooltip block the tooltip on screen was drawn from, and undefined when none is shown.
      *
-     * Kept rather than looked up on hover, because the pointer arriving is not a moment at which
-     * a style pass can be run. The whole block is held -- not only the words -- so that a
-     * tooltip drawn while the pointer is already resting on the node can be rebuilt when a layer
-     * changes what it should say.
+     * Only the shown tooltip's block is held. What a node's tooltip should say is asked of the
+     * painter when the pointer arrives ({@link Node.wantedTooltip}): holding a block per node made a
+     * tooltip on every node build and compare a style per node on every restyle (issue #11206).
      */
-    private wantedTooltip?: NodeStyleConfig["tooltip"];
+    private shownTooltip?: NodeStyleConfig["tooltip"];
 
     /**
      * The words the label on screen is drawing, and undefined when this node draws no label.
@@ -1262,7 +1261,7 @@ export class Node implements ModelUser {
 
         // create label
         this.syncLabel(o, true);
-        this.syncTooltip(o);
+        this.syncTooltip();
 
         // Everything that lives on the instance rather than in its source: the color, the
         // outline and the glow. See applyInstancePaint.
@@ -1491,14 +1490,23 @@ export class Node implements ModelUser {
      * @param style - The resolved style.
      * @param border - The border drawn (a screen-pixel border already in scene units).
      * @param perSize - The shape's extent per unit of size.
+     * @param pastFill - Read as how far it reaches past the drawn fill mesh: on a solid in 3D, whose fill keeps its
+     *   plain size under an inside or centered border, only the border's outer edge past the outline.
      * @returns The width.
      */
-    private drawnBorderWidth(style: NodeStyleConfig, border: NodeStyleConfig["border"], perSize: number): number {
+    private drawnBorderWidth(
+        style: NodeStyleConfig,
+        border: NodeStyleConfig["border"],
+        perSize: number,
+        pastFill = false,
+    ): number {
         if ((border?.position ?? "outside") === "outside") {
             return (border?.width ?? 0) * perSize;
         }
         const extents = NodeMesh.extentsOf(style.shape ?? {}, Math.max(style.shape?.size ?? this.size, 1e-3));
-        return NodeMesh.borderFit(style.shape, border, extents).ring;
+        return pastFill
+            ? NodeMesh.drawnFit(style.shape, border, extents, this.context.is2D()).ring
+            : NodeMesh.borderFit(style.shape, border, extents).ring;
     }
 
     /**
@@ -1620,12 +1628,13 @@ export class Node implements ModelUser {
     private syncBorder(meshKey: string, style: NodeStyleConfig): void {
         this.groupBorderSource?.dispose();
         this.groupBorderSource = null;
-        const { scale, dashScale, border, key, width } = this.borderPlan(meshKey, style);
+        const { scale, dashScale, border, key } = this.borderPlan(meshKey, style);
         // a patterned ring drawn with its pattern floored is cached per zoom step, as a screen-pixel border is
         const styleId = dashScale === null ? key : `${key}|dash${String(dashScale)}`;
         this.borderBuilt = { meshKey, style, scale, dashScale };
         const { dashUnit } = this;
-        this.borderWidth = width;
+        // how far the ring reaches past the drawn fill, where an edge stops and a halo starts
+        this.borderWidth = this.drawnBorderWidth(style, border, NodeMesh.extentPerSize(style.shape), true);
         this.border = NodeMesh.createBorder(
             this.context.getMeshCache(),
             { styleId, is2D: this.context.is2D(), size: this.size, dashUnit },
@@ -1655,7 +1664,7 @@ export class Node implements ModelUser {
             this.outerBorder.parent = this.#anchor;
             this.outerBorder.position.setAll(0);
         }
-        this.outlineReach = this.drawnBorderReach(style, width);
+        this.outlineReach = this.drawnBorderReach(style, this.borderWidth);
 
         for (const kind of ["underlay", "overlay"] as const) {
             const old = this[kind];
@@ -2384,19 +2393,21 @@ export class Node implements ModelUser {
         return this.#source;
     }
 
-    /** Dispose the node's mesh and its anchor, when they are apart, with what hangs from them. */
+    /** Dispose the node's mesh and its anchor, when they are apart, with what hangs from them (see {@link disposeAtNextFrame}). */
     private disposeMesh(): void {
         if (this.#kept !== null && this.#kept === this.#mesh) {
             this.dropGroupFill();
             return;
         }
 
-        if (this.#mesh !== null && !this.#mesh.isDisposed()) {
-            this.#mesh.dispose();
+        // Hidden now and freed with the others at the next frame: one at a time, each searched every scene mesh (#2938).
+        const mesh = this.#mesh;
+        if (mesh !== null && !mesh.isDisposed()) {
+            disposeAtNextFrame(mesh);
         }
 
-        if (!this.#anchor.isDisposed()) {
-            this.#anchor.dispose();
+        if (this.#anchor !== mesh && !this.#anchor.isDisposed()) {
+            disposeAtNextFrame(this.#anchor);
         }
 
         this.dropGroupFill();
@@ -3874,7 +3885,7 @@ export class Node implements ModelUser {
         this.syncDecorations(fit.meshKey, fit.style);
         this.applyInstancePaint(o, color);
         this.syncLabel(o, false);
-        this.syncTooltip(o);
+        this.syncTooltip();
         this.syncHalo();
     }
 
@@ -4118,7 +4129,7 @@ export class Node implements ModelUser {
             }
             this.applyInstancePaint(o, color);
             this.syncLabel(o, false);
-            this.syncTooltip(o);
+            this.syncTooltip();
             this.syncHalo();
             return;
         }
@@ -4250,7 +4261,7 @@ export class Node implements ModelUser {
         // hover layer), so without this the tooltip vanished the moment it was drawn.
         const tooltipShown = this.tooltip !== undefined;
         this.hideTooltip();
-        this.syncTooltip(o);
+        this.syncTooltip();
         if (tooltipShown) {
             this.showTooltip();
         }
@@ -4336,7 +4347,6 @@ export class Node implements ModelUser {
         // else would take it down and a hovered node that is then removed would leave its words
         // floating over the graph.
         this.hideTooltip();
-        this.wantedTooltip = undefined;
 
         // Cleared with it, so the cache never says a label is drawn that is not.
         this.drawnLabelText = undefined;
@@ -5778,49 +5788,50 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Remember what this node's tooltip should say, and redraw it if one is on screen.
+     * Redraw the tooltip on screen, if there is one and a layer has changed what it should say.
      *
      * A tooltip is not drawn by a paint. It is drawn when the pointer arrives, which is a moment
-     * the style stack knows nothing about, so what a paint can do is record the answer for when
-     * that happens. If the reader is already resting on this node, the tooltip in front of them
+     * the style stack knows nothing about, so a paint has nothing to record for it: the painter is
+     * asked on hover. If the reader is already resting on this node, the tooltip in front of them
      * is rebuilt so it does not keep saying what a layer has just stopped saying.
-     *
-     * NOT A STYLE DECISION, on exactly the same terms as {@link Node.syncLabel}: what a tooltip
-     * says and how it is drawn is resolved into `o.tooltip` by `StylePainter` from the
-     * `node.tooltip` channel.
-     * @param o - The resolved style.
      */
-    private syncTooltip(o: NodeStyleConfig): void {
-        const wanted = drawnText(o.tooltip);
-
-        if (isEqual(wanted, this.wantedTooltip)) {
+    private syncTooltip(): void {
+        if (this.tooltip === undefined || isEqual(this.wantedTooltip(), this.shownTooltip)) {
             return;
         }
 
-        // CLONED for the reason `drawnLabelStyle` is cloned: the block belongs to a paint the
-        // painter rebuilds on every call, and holding the reference makes the comparison above
-        // start passing whenever somebody else writes through it.
-        this.wantedTooltip = wanted === undefined ? undefined : cloneDeep(wanted);
+        this.hideTooltip();
+        this.showTooltip();
+    }
 
-        if (this.tooltip) {
-            this.hideTooltip();
-            this.showTooltip();
-        }
+    /**
+     * The tooltip block the style stack resolves for this node, asked of the painter when it is
+     * needed: what a tooltip says and how it is drawn is resolved by `StylePainter.nodeTooltip`
+     * from the `node.tooltip` channels, never decided here.
+     * @returns The block, or undefined when no layer gave this node a tooltip, or one switched it off.
+     */
+    private wantedTooltip(): NodeStyleConfig["tooltip"] {
+        const painter = this.context.getStylePainter?.();
+        return painter?.owns === true ? drawnText(painter.nodeTooltip(this.index)) : undefined;
     }
 
     /**
      * Draw this node's tooltip, if a layer gave it one.
      *
      * Called when the pointer arrives over the node. Does nothing at all when no layer has
-     * written `node.tooltip`, which is the ordinary case, so hovering an unannotated graph costs
-     * one comparison per node entered.
+     * written `node.tooltip`, which is the ordinary case.
      */
     showTooltip(): void {
-        if (this.disposed || this.tooltip || this.wantedTooltip === undefined || this.#anchor.isDisposed()) {
+        if (this.disposed || this.tooltip || this.#anchor.isDisposed()) {
             return;
         }
 
-        const text = this.extractLabelText(this.wantedTooltip);
+        const wanted = this.wantedTooltip();
+        if (wanted === undefined) {
+            return;
+        }
+
+        const text = this.extractLabelText(wanted);
         // Empty words draw nothing, as an edge's tooltip and an external label already rule: a file that writes an
         // empty tooltip on every node (Cytoscape's NODE_TOOLTIP="") would otherwise get a blank box on each hover.
         // Only white space is as empty: it draws the same box around no visible words.
@@ -5828,9 +5839,10 @@ export class Node implements ModelUser {
             return;
         }
 
+        this.shownTooltip = wanted;
         this.tooltip = Node.passThrough(
             new RichTextLabel(this.#anchor.getScene(), {
-                ...this.createLabelOptions(text, this.wantedTooltip),
+                ...this.createLabelOptions(text, wanted),
                 onTop: true,
             }),
         );
@@ -5851,6 +5863,7 @@ export class Node implements ModelUser {
 
         this.tooltip.dispose();
         this.tooltip = undefined;
+        this.shownTooltip = undefined;
         this.context.getNodeBatches?.()?.rewalk(this);
     }
 
@@ -5891,7 +5904,8 @@ export class Node implements ModelUser {
      * @returns The tooltip text.
      */
     get tooltipText(): string | undefined {
-        return this.wantedTooltip === undefined ? undefined : this.extractLabelText(this.wantedTooltip);
+        const wanted = this.wantedTooltip();
+        return wanted === undefined ? undefined : this.extractLabelText(wanted);
     }
 
     /**
@@ -6008,10 +6022,11 @@ export class Node implements ModelUser {
             return 0;
         }
         const { shape } = style;
-        return NodeMesh.borderFit(
+        return NodeMesh.drawnFit(
             shape,
             style.border,
             NodeMesh.extentsOf(shape ?? {}, Math.max(shape?.size ?? this.size, 1e-3)),
+            this.context.is2D(),
         ).inset;
     }
 

@@ -587,7 +587,7 @@ describe("EdgeMesh", () => {
 
             assert.equal(geometry.positioningMode, "center");
             assert.equal(geometry.needsRotation, false);
-            assert.equal(geometry.scaleFactor, 0.25); // sphere-dot is smaller
+            assert.isUndefined(geometry.scaleFactor); // sphere-dot is as wide as a dot (#10959)
         });
 
         test("calculateArrowPosition positions tip-based arrow at surface", () => {

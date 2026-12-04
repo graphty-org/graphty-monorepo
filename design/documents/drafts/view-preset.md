@@ -96,7 +96,7 @@ type StoredCamera =
       } // vertical field of view; default: the element's
     | {
           projection: "orthographic";
-          center: [x: number, y: number]; // scene units, the point at the viewport centre
+          center: [x: number, y: number]; // scene units, the point at the viewport center
           height: number; // scene units visible from top to bottom edge
           rotationDeg?: number;
       }; // counter-clockwise; default 0
@@ -114,7 +114,7 @@ interface FigureSettings {
 }
 
 interface Framing {
-    cameraView: string; // a camera view id from the element's catalogue
+    cameraView: string; // a camera view id from the element's catalog
     params?: Record<string, unknown>; // that camera view's options, as applyCameraView takes them
     fit?: Scope; // what to frame; default: the whole graph
 }

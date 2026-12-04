@@ -7,6 +7,7 @@
 
 import {
     type GraphSession,
+    type Layer,
     type LayerId,
     RESULT_SHAPE_CONTRACTS,
     type RowTarget,
@@ -50,6 +51,27 @@ export function groupRowOf(session: GraphSession, run: string, group: string | n
                 layer.selector.where.values.includes(String(group)),
         );
     return own === undefined ? undefined : (own.row ?? own.id);
+}
+
+/**
+ * The run and group a layer paints, when it is one a grouping run made for one of its groups (the
+ * layer `groupRowOf` finds), else undefined.
+ * @param session - the element's session.
+ * @param layer - the layer.
+ * @returns the run and the group, as the run's summary spells it.
+ */
+export function layerGroupOf(
+    session: GraphSession,
+    layer: Layer,
+): { readonly run: Run; readonly group: string | number } | undefined {
+    const { selector } = layer;
+    if (selector.match !== "rule" || selector.where.kind !== "categories" || selector.where.values.length !== 1) {
+        return undefined;
+    }
+    const [value] = selector.where.values;
+    const run = session.runs.list().find((r) => session.runs.bindings(r.id).includes(layer.id));
+    const group = run?.result?.summary().groups?.find((g) => String(g.group) === value)?.group;
+    return run === undefined || group === undefined ? undefined : { run, group };
 }
 
 /** A row found in the tree, with the folders holding it, outermost first. */

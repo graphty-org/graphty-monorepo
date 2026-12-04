@@ -91,6 +91,7 @@ export async function installationToken(cfg: AppConfig, f: Fetch, nowMs: number)
     const res = await f(`${API}/app/installations/${cfg.installationId}/access_tokens`, {
         method: "POST",
         headers: { ...HEADERS, authorization: `Bearer ${appJwt(cfg.appId, cfg.privateKey, nowMs)}` },
+        signal: AbortSignal.timeout(RETRY.timeoutMs),
     });
     if (!res.ok) {
         throw new Error(`installation token: HTTP ${res.status}`);

@@ -27,7 +27,7 @@ const nbrs = [...adj[SEED]].map((i) => NODES[i].label).sort();
 
 export default {
   id: 64,
-  title: "Neighbours tool armed",
+  title: "Neighbors tool armed",
   theme: "light",
   file: "College football",
   left: {
@@ -40,14 +40,14 @@ export default {
     edges: { default: { width: 1, opacity: 0.25 }, byPair },
     overlays: {
       popover: {
-        title: "Neighbours options",
+        title: "Neighbors options",
         left: 84, bottom: 124, caret: "bottom", caretAt: 230,
         rows: [
           { type: "text", text: "Around BrighamYoung, in what is showing" },
           { type: "select", label: "Steps", value: "1" },
           { type: "select", label: "Direction", value: "All (undirected data)", disabled: true },
           { type: "select", label: "Edges", value: "All types" },
-          { type: "segmented", label: "Keep edges", options: ["Among all", "To centre"], value: "Among all" },
+          { type: "segmented", label: "Keep edges", options: ["Among all", "To center"], value: "Among all" },
           { type: "table", columns: ["1fr", "56px", "56px"], head: ["Within", "Nodes", "Edges"], rows: [["1 step", String(step1.size), String(inside(step1))], ["2 steps", String(step2.size), String(inside(step2))]], selected: 0 },
         ],
         footer: [{ label: "Select" }, { label: "Create", primary: true }],
@@ -63,19 +63,19 @@ export default {
   inspector: {
     kind: "Node", sub: `id ${SEED}`, name: "BrighamYoung",
     actions: [{ icon: "locate", title: "Locate" }, { icon: "pin", on: false, title: "Pin" }, { icon: "more" }],
-    summary: `${adj[SEED].size} neighbours`,
+    summary: `${adj[SEED].size} neighbors`,
     reading: null,
     tabs: ["About", "Attributes", "Links"], tab: "Links",
     framing: "100%",
     rows: [
-      { type: "button", label: `${adj[SEED].size} links`, buttons: [{ label: "Select", ghost: true }, { label: "Neighbours (E)", focus: true }] },
+      { type: "button", label: `${adj[SEED].size} links`, buttons: [{ label: "Select", ghost: true }, { label: "Neighbors (E)", focus: true }] },
       { type: "table", columns: ["1fr", "64px"], rows: nbrs.slice(0, 10).map((n) => [n, "game"]) },
       { type: "link", text: `See all ${adj[SEED].size} in table` },
     ],
   },
-  status: { counts: { nodes: 115, edges: 613 }, layout: "Spread out: settled", tool: "Neighbours of BrighamYoung", selection: "1 selected", zoom: "100%" },
+  status: { counts: { nodes: 115, edges: 613 }, layout: "Spread out: settled", tool: "Neighbors of BrighamYoung", selection: "1 selected", zoom: "100%" },
   caption: {
-    title: "Screen 64: the Neighbours tool armed, seeded with the selected node.",
-    text: `Look at: Neighbours armed, seeded from the selection (BrighamYoung, haloed and labelled); the bar's sentence names the centre as a removable chip, the steps and the edge types (the direction select appears only on directed data), then the live size "${step1.size} nodes  ${inside(step1)} edges" and Options, Select, Create, Create and focus, Cancel; the Options popover with the same fields plus "Keep edges" (all edges among the members, or only those to the centre) and a table of the size at 1 and 2 steps so the reader sees the jump before choosing; the canvas preview; the node's Links tab, whose "Neighbours (E)" button is the second door. Clicking another node re-seeds; Enter creates the Set "Around BrighamYoung".`,
+    title: "Screen 64: the Neighbors tool armed, seeded with the selected node.",
+    text: `Look at: Neighbors armed, seeded from the selection (BrighamYoung, haloed and labeled); the bar's sentence names the center as a removable chip, the steps and the edge types (the direction select appears only on directed data), then the live size "${step1.size} nodes  ${inside(step1)} edges" and Options, Select, Create, Create and focus, Cancel; the Options popover with the same fields plus "Keep edges" (all edges among the members, or only those to the centre) and a table of the size at 1 and 2 steps so the reader sees the jump before choosing; the canvas preview; the node's Links tab, whose "Neighbors (E)" button is the second door. Clicking another node re-seeds; Enter creates the Set "Around BrighamYoung".`,
   },
 };

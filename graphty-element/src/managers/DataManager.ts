@@ -25,7 +25,7 @@ import { GraphtyError } from "../errors/GraphtyError";
 import { type EdgeRow, type LayoutEngine, layoutEngineInternals } from "../layout/LayoutEngine";
 import { isEdgeLineBatchMesh } from "../meshes/EdgeLineBatch";
 import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
-import { disposeSwappedTogether } from "../meshes/handOverTogether";
+import { disposeSwappedTogether, whileListsSetAside } from "../meshes/handOverTogether";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { MeshCache } from "../meshes/MeshCache";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
@@ -224,7 +224,7 @@ function setAsideAndDispose<T>(
     const blocked = scene.blockfreeActiveMeshesAndRenderingGroups;
     scene.blockfreeActiveMeshesAndRenderingGroups = true;
     try {
-        return teardown();
+        return whileListsSetAside(teardown);
     } finally {
         scene.blockfreeActiveMeshesAndRenderingGroups = blocked;
         restore(scene.meshes, meshes, (mesh) => !mesh.isDisposed());
@@ -1294,6 +1294,8 @@ export class DataManager implements Manager {
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
         /** The most triangles full-detail nodes draw before nodes are drawn at low detail (`limits.fullDetailTriangleBudget`). */
         fullDetailTriangleBudget?(): number;
+        /** A write is about to bring the graph to `total` nodes, before its ceiling is checked: the graph may switch path. */
+        nodesComing?(total: number): void;
     } | null = null;
 
     /**
@@ -2358,6 +2360,9 @@ export class DataManager implements Manager {
             },
             ceilings: () => this.renderLimits?.ceilings(),
             batched: () => this.renderLimits?.batched() ?? false,
+            nodesComing: (total) => {
+                this.renderLimits?.nodesComing?.(total);
+            },
             nodesArrived: (count) => {
                 this.nodesOnceArrived = 0;
                 this.layOutArrivedRows();

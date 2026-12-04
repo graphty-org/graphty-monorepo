@@ -149,6 +149,37 @@ describe("hiding a layer and showing it again (issue #10323)", () => {
         assert.strictEqual(differing(before, await pixels(element)), 0, "showing it drew the picture it hid");
     });
 
+    it("keeps a node hidden over its mesh hidden when a node batch hands it back", async () => {
+        const { element, everything } = await mounted("objects");
+        const nodes = [...element.graph.getDataManager().nodes.values()];
+        await element.session.styles.hideRow(everything, true);
+        await settle(element);
+        assert.isTrue(
+            nodes.every((node) => node.getRenderState() === "hidden"),
+            "every node is hidden",
+        );
+
+        element.renderPath = "batched";
+        await settle(element);
+        assert.strictEqual(element.graph.rowCounts.batchedNodes, SIDE * SIDE, "the batch took every row");
+        // flat lighting hands every row back to its own mesh
+        element.lighting = "flat";
+        await settle(element);
+        assert.strictEqual(element.graph.rowCounts.objectNodes, SIDE * SIDE, "the batch handed every row back");
+        assert.strictEqual(
+            nodes.filter((node) => node.getRenderState() !== "hidden").length,
+            0,
+            "every node stays hidden while its layer is",
+        );
+
+        await element.session.styles.hideRow(everything, false);
+        await settle(element);
+        assert.isTrue(
+            nodes.every((node) => node.getRenderState() !== "hidden"),
+            "showing the layer shows every node",
+        );
+    });
+
     for (const path of ["objects", "batched"] as const) {
         it(`draws every hidden edge from one paint (${path})`, async () => {
             const { element, everything } = await mounted(path);

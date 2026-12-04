@@ -72,4 +72,30 @@ describe("session.time.parseSpan", () => {
         assert.isNull(session.time.parseSpan("  "));
         session.dispose();
     });
+
+    it("with asDate, reads a four-digit number as a year whatever the unit, and other numbers as nothing", async () => {
+        const session = createGraphSession();
+        await session.data.import({
+            type: "json",
+            config: { data: JSON.stringify({ edges: [{ source: "a", target: "b", at: 1_767_600_000 }] }) },
+        });
+        await session.time.setField({ edges: { start: "at", unit: "s" } });
+        assert.deepEqual(session.time.parseSpan("2005"), { from: 2_005_000, to: 2_006_000 }, "seconds by default");
+        assert.deepEqual(session.time.parseSpan("2005", { asDate: true }), {
+            from: Date.UTC(2005, 0, 1),
+            to: Date.UTC(2006, 0, 1),
+        });
+        assert.deepEqual(session.time.parseSpan("2005", { asDate: true, timeZone: NEW_YORK }), {
+            from: Date.UTC(2005, 0, 1, 5),
+            to: Date.UTC(2006, 0, 1, 5),
+        });
+        assert.deepEqual(session.time.parseSpan("2005-01-01 08:59", { asDate: true }), {
+            from: Date.UTC(2005, 0, 1, 8, 59),
+            to: Date.UTC(2005, 0, 1, 9),
+        });
+        for (const typing of ["2", "20", "200", "2005.5", "-3"]) {
+            assert.isNull(session.time.parseSpan(typing, { asDate: true }), typing);
+        }
+        session.dispose();
+    });
 });

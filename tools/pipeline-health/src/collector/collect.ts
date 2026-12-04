@@ -29,7 +29,7 @@ import {
 import { isLive, type Item, type Store } from "../model/store.js";
 import type { AwsCostDay, DeployBuilds } from "./aws.js";
 import { flakyMembers } from "./flaky.js";
-import { type Fetch, type GitHub, HttpError, runJobs } from "./github.js";
+import { BudgetSpent, type Fetch, type GitHub, HttpError, runJobs } from "./github.js";
 import { definedJobs, jobMembers, nonGatingJobs } from "./jobs.js";
 import {
     canaryAttempts,
@@ -106,6 +106,7 @@ import { budgetShares, contention, reviewLags, type ReviewState, setAge, type St
 import {
     decideSlice,
     newestGreen,
+    newestVerdict,
     nextState,
     type RunnerSample,
     type SliceConfig,
@@ -177,7 +178,7 @@ export interface CycleReport {
     items: number;
     calls: number;
     errors: Record<string, string>;
-    /** Items skipped because one GitHub request kept failing (section 10.4). */
+    /** Items skipped because one GitHub request kept failing (section 10.4), or the run's time for GitHub was spent. */
     skipped: string[];
     /** The slice dispatcher's decision this cycle, and whether it dispatched. */
     slice?: SliceDecision & { dispatched: boolean };
@@ -307,6 +308,11 @@ class Cycle {
             await fn();
             return true;
         } catch (e) {
+            // Out of time, not broken: the part is read next cycle, and its source only ages meanwhile (#11335).
+            if (e instanceof BudgetSpent) {
+                this.skipped.push(`${name}: ${message(e)}`);
+                return false;
+            }
             this.errors[name] = message(e);
             if (source) {
                 await recordSource(this.d.store, source, this.now, { ok: false, error: `${name}: ${message(e)}` });
@@ -438,14 +444,23 @@ async function collectRuns(c: Cycle, gh: GitHub, repos: string[], extra: Collect
         keep.push(x);
     }
     const failed: Collected[] = [];
-    await mapPool(keep, 8, async (x) => {
-        try {
-            x.jobs = await allJobs(gh, x.repo, x.run.id);
-        } catch (e) {
-            failed.push(x);
-            c.skipped.push(`jobs of ${x.repo} run ${x.run.id}: ${message(e)}`);
-        }
-    });
+    // The jobs reads get at most half the time left for GitHub: a run whose job pages GitHub answers 502 after 10 s
+    // each, read again every cycle, once took the whole run (#11335); the parts after this one keep the other half.
+    const outer = gh.deadline;
+    // Whole ms: AbortSignal.timeout refuses a fractional delay, which failed every jobs read (#11436).
+    gh.deadline = Math.min(outer, Math.floor(Date.now() + (outer - Date.now()) / 2));
+    try {
+        await mapPool(keep, 8, async (x) => {
+            try {
+                x.jobs = await allJobs(gh, x.repo, x.run.id);
+            } catch (e) {
+                failed.push(x);
+                c.skipped.push(`jobs of ${x.repo} run ${x.run.id}: ${message(e)}`);
+            }
+        });
+    } finally {
+        gh.deadline = outer;
+    }
     // A run whose jobs could not be read is left out of this cycle and kept open, so the next cycle reads it again.
     for (const x of failed) {
         const open = await c.json<number[]>(`open#${x.repo}`, []);
@@ -798,7 +813,7 @@ async function runners(c: Cycle, xs: Collected[], elapsed: number): Promise<void
     const since = Number((await c.cursor("unassigned-since")) ?? 0);
     const start = unassigned ? since || c.now : 0;
     await setCursor(c.d.store, "unassigned-since", String(start), c.now);
-    // The Runners page's jobs chart (views/sections.ts `jobs`): jobs against the 60-job limit, and jobs waiting.
+    // The Runners page's jobs chart (views/sections.ts `jobs`): jobs against the runner limit (config/slas.json runnerLimits), and jobs waiting.
     c.o("ci.jobs_running", use.running.linux_windows);
     c.o("ci.running_macos", use.running.macos);
     c.o("ci.jobs_queued", use.queued);
@@ -1443,7 +1458,10 @@ const etags = new Map<string, { etag: string; time: Record<string, string> }>();
 async function npmTimes(f: Fetch, pkg: string): Promise<Record<string, string> | undefined> {
     const url = `https://registry.npmjs.org/${pkg.replaceAll("/", "%2F")}`;
     const old = etags.get(pkg);
-    const res = await f(url, { headers: old ? { "if-none-match": old.etag } : {} });
+    const res = await f(url, {
+        headers: old ? { "if-none-match": old.etag } : {},
+        signal: AbortSignal.timeout(15_000),
+    });
     if (res.status === 304 && old) {
         return old.time;
     }
@@ -1563,6 +1581,7 @@ async function deploy(c: Cycle, gh: GitHub, builds: DeployBuilds): Promise<void>
 async function coverage(c: Cycle): Promise<void> {
     const res = await c.d.fetch(`https://coveralls.io/github/${c.d.repo}.json?branch=master`, {
         headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
         throw new Error(`coveralls: HTTP ${res.status}`);
@@ -1673,7 +1692,8 @@ async function changed(store: Store, items: RawItem[]): Promise<RawItem[]> {
         if (r.kind === "obs") {
             return true;
         }
-        const old = await store.get(homeKey(r));
+        // A stale copy costs one needless write at worst: half the read units of a strongly consistent get (#11436).
+        const old = await store.get(homeKey(r), { eventual: true });
         return !old || Object.entries(r).some(([k, v]) => JSON.stringify(old[k]) !== JSON.stringify(v));
     });
     return items.filter((_, i) => keep[i]);
@@ -1805,7 +1825,16 @@ async function collectGitHub(c: Cycle, gh: GitHub, elapsed: number, hourly: bool
         collected = xs;
         c.openRuns = xs.filter((x) => x.run.status !== "completed").map((x) => x.run);
         await master(c, masterList, cancels, elapsed);
-        c.newestMasterRun = masterList.find((x) => x.run.status === "completed")?.run;
+        // the newest verdict, however many canceled builds came after it: the 20 above rarely miss it, else 100
+        c.newestMasterRun =
+            newestVerdict(masterList.map((x) => x.run)) ??
+            newestVerdict(
+                (
+                    await gh.rest<RunsPage>(
+                        `repos/${d.repo}/actions/workflows/ci.yml/runs?branch=master&event=push&status=completed&per_page=100`,
+                    )
+                )?.workflow_runs ?? [],
+            );
         const green = newestGreen(masterList.map((x) => x.run));
         if (green) {
             c.newestGreen = green;

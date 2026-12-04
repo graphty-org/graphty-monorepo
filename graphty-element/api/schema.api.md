@@ -116,7 +116,7 @@ export interface BindingNumberFormat {
 }
 
 // @public
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 // @public
 export interface BindingStop {
@@ -200,7 +200,7 @@ export const EDGE_CONSTANTS: {
     readonly DEFAULT_ARROW_OPACITY: 1;
     readonly DEFAULT_LINE_OPACITY: 1;
     readonly ARROW_DOT_RADIUS_MULTIPLIER: 0.15;
-    readonly ARROW_SPHERE_DOT_DIAMETER_RATIO: 0.25;
+    readonly ARROW_SPHERE_DOT_DIAMETER_RATIO: 1;
     readonly ARROW_DIAMOND_ASPECT_RATIO: 1.5;
     readonly ARROW_BOX_ASPECT_RATIO: 1;
     readonly ARROW_CROW_FORK_ANGLE: 30;
@@ -2164,6 +2164,7 @@ export type LayerSource = {
     runId: RunId;
     algorithm: AlgorithmKey;
     params: Record<string, unknown>;
+    exclusive?: true;
 } | {
     by: "user";
 } | {
@@ -2341,8 +2342,8 @@ export const NodeStyle: z.ZodObject<{
         size: z.ZodOptional<z.ZodNumber>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             scale: "scale";
-            uniform: "uniform";
             diameter: "diameter";
+            uniform: "uniform";
         }>>;
         sizeSpace: z.ZodOptional<z.ZodEnum<{
             screen: "screen";
@@ -2451,7 +2452,7 @@ export const NodeStyle: z.ZodObject<{
             "-x": "-x";
         }>>;
         modelTurn: z.ZodOptional<z.ZodNumber>;
-        modelTint: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodLiteral<"replace">, z.ZodLiteral<"untextured">]>>;
+        modelTint: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodLiteral<"replace">, z.ZodLiteral<"untextured">, z.ZodLiteral<"auto">]>>;
         modelAnimation: z.ZodOptional<z.ZodString>;
         modelAnimationSpeed: z.ZodOptional<z.ZodNumber>;
         modelAnimationOffset: z.ZodOptional<z.ZodNumber>;
@@ -3581,6 +3582,14 @@ export const ORANGES_COLORS: readonly ["#fff5eb", "#fee6ce", "#fdd0a2", "#fdae6b
 export const OTHER_GROUP_COLOR = "#686868";
 
 // @public
+export interface PaletteToSave {
+    readonly colors: readonly string[];
+    readonly kind?: PaletteDescriptor["kind"];
+    readonly name: string;
+    readonly positions?: readonly number[];
+}
+
+// @public
 export const PASTEL_COLORS: readonly ["#FFD699", "#A8D8F0", "#66C9B2", "#FFF099", "#669DD6", "#FF9980", "#EBB8D2", "#CCCCCC"];
 
 // @public
@@ -3618,7 +3627,7 @@ export const PURPLE_GREEN_COLORS: readonly ["#762a83", "#9970ab", "#c2a5cf", "#e
 export type Query = string;
 
 // @public
-export const RED_BLUE_COLORS: readonly ["#67001f", "#b2182b", "#d6604d", "#f4a582", "#fddbc7", "#f7f7f7", "#d1e5f0", "#92c5de", "#4393c3", "#2166ac"];
+export const RED_BLUE_COLORS: readonly ["#67001f", "#b2182b", "#d6604d", "#f4a582", "#fddbc7", "#f7f7f7", "#d1e5f0", "#92c5de", "#4393c3", "#2166ac", "#053061"];
 
 // @public
 export const RESULT_SHAPES: readonly ["node-metric", "edge-metric", "community", "layered-grouping", "category-table", "path", "node-set", "edge-set", "pair-list", "temporal", "fact"];
@@ -3941,6 +3950,7 @@ export type RuleTree = {
     readonly kind: "neighborhood";
     readonly seeds: readonly NodeId[];
     readonly depth: number;
+    readonly direction?: SelectionDirection;
 }
 /**
 * The nodes with no edge to another node: each is a component of its own, so these are exactly
@@ -4035,6 +4045,14 @@ export type RuleTree = {
 export type RunId = string;
 
 // @public
+export interface SavedPalette {
+    readonly colors: readonly string[];
+    readonly id: string;
+    readonly kind: PaletteDescriptor["kind"];
+    readonly name: string;
+}
+
+// @public
 export type Scope = "visible" | "graph" | "selection" | "largest-component" | {
     set: ScopeId;
 } | {
@@ -4116,7 +4134,9 @@ export type Selector = {
 /**
 * The elements a reader is pointing at now: selected (`"selected"`, the selection's nodes and
 * edges), under the pointer (`"hovered"`, one node at most), drawn while a held filter
-* condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`:
+* condition would remove it (`"ghosted"`), left out by a filter (`"filteredOut"`: while any
+* layer selects it, what the filters leave out is drawn and that layer decides how it looks),
+* outside the time window (`"outsideWindow"`:
 * a layer selecting it decides how it looks: hidden, faint, or as any other), or pinned in place
 * (`"pinned"`, nodes only, as `session.positions.pinned` holds them). View state: the layer
 * follows each change with no step. The same elements as a rule: a {@link StateLeaf}, which
@@ -4282,6 +4302,7 @@ export interface StyleDocument {
     layers: readonly LayerSpec[];
     palettes?: readonly PaletteDescriptor[];
     problems?: readonly ShaderProblem[];
+    savedPalettes?: readonly SavedPalette[];
     shaders?: readonly {
         readonly id: string;
         readonly text: ShaderText;

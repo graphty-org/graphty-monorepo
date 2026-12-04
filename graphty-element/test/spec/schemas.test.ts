@@ -182,6 +182,10 @@ describe("defaults in the version 2 schemas", () => {
                     "graphty-data/v2.json/properties/sources/items/else/properties/settings/properties/unmatched/default",
                     "add",
                 ],
+                [
+                    "graphty-data/v2.json/properties/sources/items/else/properties/settings/properties/existing/default",
+                    "keep",
+                ],
                 ["graphty-notes/v2.json/properties/notes/items/properties/mediaType/default", "text/plain"],
                 ["graphty-view/v1.json/properties/runs/items/properties/replayable/default", true],
             ]),
@@ -880,6 +884,7 @@ describe("the built-ins registry", () => {
         skyboxProjections: settingChoices("background"),
         timelineHiddenLooks: settingChoices("timelineHiddenLook"),
         runPlacements: settingChoices("runPlacement"),
+        overflowPolicies: settingChoices("data.algorithms"),
         framingExtents: settingChoices("framing"),
         formats: KNOWN_FORMAT_IDS.filter((id) => id !== "graphty"),
         dtypes: FILE_DTYPES,

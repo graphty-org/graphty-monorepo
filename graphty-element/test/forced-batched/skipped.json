@@ -1,11 +1,31 @@
 [
     {
+        "file": "test/browser/arrow-caption-same-place.test.ts",
+        "reason": "Measures each Edge object's end caption plane against its Node object's mesh"
+    },
+    {
+        "file": "test/browser/edge-label-restyle-reads-once.test.ts",
+        "reason": "Sets renderPath itself and runs on both render paths, reading each Edge object's label to check every edge is labelled"
+    },
+    {
         "file": "test/browser/edge-grid-stories-name-alike.test.ts",
         "reason": "Measures each Edge object's caption plane and arrow head, which are the same on either render path"
     },
     {
+        "file": "test/browser/label-cut-by-neighbors.test.ts",
+        "reason": "Reads a node object's label mesh to find the label's rectangle on the canvas"
+    },
+    {
         "file": "test/browser/label-size-under-view-scale.test.ts",
         "reason": "Measures a node object's label mesh in the world"
+    },
+    {
+        "file": "test/browser/at-rest-frame-walks.test.ts",
+        "reason": "Counts the reads of each Node object's position and label mesh on a frame at rest, the objects path's walks (issue #10582)"
+    },
+    {
+        "file": "test/browser/held-mesh-moved-at-rest.test.ts",
+        "reason": "Moves the Babylon.js meshes a consumer holds through node.mesh, which only Node objects have (issue #10582)"
     },
     {
         "file": "test/browser/view-masks.test.ts",
@@ -38,6 +58,10 @@
         "reason": "Its nodes have a border and an outline, which no batch draws (neither is a batchable key), so they are objects on either path"
     },
     { "file": "test/browser/edges-follow-running-layout.test.ts", "reason": "Sets each case's render path by hand" },
+    {
+        "file": "test/browser/show-layer-keeps-meshes.test.ts",
+        "reason": "Counts Node and Edge mesh builds on the objects path, so it names renderPath objects by hand"
+    },
     {
         "file": "test/browser/node-outline-follows-view.test.ts",
         "reason": "Its node has a border and an outer border, which no batch draws (neither is a batchable key), so it is an object on either path"
@@ -118,6 +142,10 @@
         "reason": "Its nodes have a border, which no batch draws (a node batch has no border), so they are objects on either path"
     },
     {
+        "file": "test/browser/halo-inside-border.test.ts",
+        "reason": "Measures the halo mesh a node object builds (nodeInternals.drawn) against that object's own mesh, which a batched row does not have"
+    },
+    {
         "file": "test/browser/node-plates-own-silhouette-3d.test.ts",
         "reason": "Its nodes have an outer border and an underlay, which no batch draws, so they are objects on either path"
     },
@@ -134,6 +162,10 @@
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     },
     {
+        "file": "test/browser/models/model-plates-follow-model.test.ts",
+        "reason": "Measures a model node's mesh and its plate meshes, which only the mesh path builds"
+    },
+    {
         "file": "test/browser/label-fit-solid-size.test.ts",
         "reason": "Reads a node object's drawn half extents, its mesh path's size"
     },
@@ -144,5 +176,26 @@
     {
         "file": "test/browser/curved-edge-label-screen-size.test.ts",
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
+    },
+    {
+        "file": "test/browser/selection-keeps-freeze.test.ts",
+        "reason": "Counts the objects path's frozen draw list on a selection and reads a Node object's label plane, so it names renderPath objects by hand"
+    },
+    {
+        "file": "test/browser/halo-grown-from-outline.test.ts",
+        "reason": "Measures the selection halo instance beside each Node object's mesh, so it names renderPath objects by hand (issue #10949)"
+    },
+    {
+        "file": "test/browser/show-layer-running-layout-counted.test.ts",
+        "reason": "Counts Edge.update and Edge placements while a running layout waits for a repaint, so it names renderPath objects by hand"
+    },
+    { "file": "test/browser/any-mesh-ends-cast-no-ray.test.ts", "reason": "Sets each case's render path by hand" },
+    {
+        "file": "test/browser/models/model-edge-ends.test.ts",
+        "reason": "Measures each part of a node object's drawn model in the world, which a batched row does not have"
+    },
+    {
+        "file": "test/browser/dimension-switch-glide.test.ts",
+        "reason": "Reads each Node object's drawn position part way through a 2D/3D transition, so it names renderPath objects by hand"
     }
 ]

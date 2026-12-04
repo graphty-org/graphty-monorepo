@@ -192,28 +192,17 @@ function timeSpan(session: GraphSession, path: string): string | undefined {
 /** A day, in epoch milliseconds. */
 const DAY = 86_400_000;
 
-/** Text that names a whole year: "2005". */
-const YEAR_TEXT = /^\s*(\d{4})\s*$/u;
-
 /**
- * The span typed text names: a year from its first instant to the next year's, a date to the next
- * day's, an instant to itself. The session's time parser reads the text, so the card takes what a
- * time field takes ("2005", "2005-03-01", "Mar 1, 2005").
+ * The span typed text names, as graphty-element reads a date box: a year to the next year, a day
+ * to the next day, a time to its next minute (or second), in the time field's zone ("2005",
+ * "2005-03-01", "Mar 1, 2005").
  * @param session - the element's session.
  * @param text - the box's text.
  * @returns the span's first instant and the first one after it, or null when the text names none.
  */
 export function spanOf(session: GraphSession, text: string): { start: number; end: number } | null {
-    const year = YEAR_TEXT.exec(text);
-    if (year !== null) {
-        return { start: Date.UTC(Number(year[1]), 0, 1), end: Date.UTC(Number(year[1]) + 1, 0, 1) };
-    }
-    // A bare number is a year only at four digits: "2", "20" and "200" are a year still being typed.
-    const start = /^\s*[-+]?\d+(?:\.\d*)?\s*$/u.test(text) ? null : session.time.parse(text);
-    if (start === null) {
-        return null;
-    }
-    return { start, end: start % DAY === 0 ? start + DAY : start };
+    const span = session.time.parseSpan(text, { asDate: true });
+    return span === null ? null : { start: span.from, end: span.to };
 }
 
 /** The table's way of writing a day, in UTC as the element's calendar is. */

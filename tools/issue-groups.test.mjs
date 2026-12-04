@@ -26,14 +26,18 @@ import {
     emptyLedger,
     foldsOnly,
     fetchAgentPrs,
+    ghError,
+    prsNote,
     fetchFacts,
     freeze,
     groupClass,
     idleVerdict,
+    fetchMasterBuild,
     fetchRedLane,
     importScan,
     jobLines,
     laneNote,
+    laneFiles,
     laneOf,
     ledgerJobs,
     main,
@@ -47,7 +51,9 @@ import {
     ready,
     release,
     route,
+    runnersHold,
     runningJobs,
+    setupNetworkRed,
     size,
     start,
     summary,
@@ -412,6 +418,28 @@ describe("route", () => {
         const live = l.waits.filter((w) => !w.ended && !w.expired);
         assert.equal(live.length, 1);
         assert.equal(l.groups.find((g) => g.id === "g2").after, "g1");
+    });
+
+    it("keeps a wait on an open pull request live for an issue in its own proposed group (#11231)", () => {
+        const l = fresh();
+        const f = factsOf();
+        l.scannedAt = new Date(NOW).toISOString();
+        make(l, 1);
+        make(l, 2);
+        start(l, "g1", "fix/1", NOW, [1]);
+        addWait(l, { n: 2, on: "fix/1", why: "same file", now: NOW });
+        addWait(l, { n: 2, on: "#901", why: "same file", now: NOW });
+        freeze(l, "g1", 901, NOW, f);
+        assert.equal(l.waits.filter((w) => !w.ended && !w.expired).length, 2, "both waits stay live");
+        assert.equal(l.groups.find((g) => g.id === "g2").state, "proposed");
+        const jobs = ledgerJobs(l, q([2, "high"]), NOW);
+        assert.deepEqual(jobs.jobs, [], "no job while #901 is open");
+        close(l, "g1", true, NOW);
+        assert.deepEqual(
+            ledgerJobs(l, q([2, "high"]), NOW).jobs.map((j) => j.issues),
+            [[2]],
+            "offered once it merges",
+        );
     });
 
     it("refuses a full follow-up group and an owner-only issue", () => {
@@ -1104,7 +1132,15 @@ describe("jobs", () => {
         assert.deepEqual(result.rescan, [10]);
         assert.equal(result.stale, null);
         const lines = jobLines(result);
-        assert.match(lines[1], /^job #6 #5 high g5 tests 6:T3 5:lead -- T3 same block; files a\.ts$/);
+        // g5 and g8 share a.ts with g1: separate jobs, each waiting on the first (#11475)
+        assert.match(
+            lines[1],
+            /^job #6 #5 high g5 tests 6:T3 5:lead -- T3 same block; files a\.ts; waits on #1 \(shares a\.ts\)$/,
+        );
+        assert.deepEqual(
+            result.jobs.map((j) => j.after ?? null),
+            [null, 1, 1, null],
+        );
         assert.match(lines.at(-1), /^rescan: #10/);
     });
 
@@ -1583,7 +1619,22 @@ describe("the command line", () => {
         assert.equal(readLedger(ledgerPath).groups[0].state, "closed");
         assert.equal(main(["nonsense"], deps).code, 2);
 
-        assert.match(main(["wait", "5", "--on", "#8667", "--why", "same file"], deps).out, /waits on #8667/);
+        // #11538: a wait on a pull request that already merged held nothing: the next check ended it, and jobs
+        // offered the issue as unscanned right after `wait` said it waits
+        assert.deepEqual(main(["wait", "5", "--on", "#8667", "--why", "same file"], deps), {
+            code: 1,
+            out: "refused: #8667 already merged: nothing to wait on; rescan #5 instead",
+        });
+        assert.equal(readLedger(ledgerPath).waits.length, 0);
+        const openRun = (query) => {
+            const data = run(query);
+            for (const v of Object.values(data.repository)) if (v.commits) v.state = "OPEN";
+            return data;
+        };
+        assert.match(
+            main(["wait", "5", "--on", "#8667", "--why", "same file"], { ...deps, run: openRun }).out,
+            /waits on #8667/,
+        );
         const fixed = main(["check", "--fix"], deps).out;
         assert.match(fixed, /fixed wait of #5 on #8667 ended/);
         assert.match(readLedger(ledgerPath).waits.at(-1).ended, /#8667 merged$/);
@@ -1806,6 +1857,56 @@ describe("idle", () => {
         );
     });
 
+    it("is not idle while CI's runners are backed up, read from a fresh runners page (#11457)", () => {
+        // 2026-12-04 06:40 UTC: runner wait 89.5 min, about 1,200 jobs queued, 3 slots free: idle said "start jobs"
+        const page = (wait, sat, at = NOW) => ({
+            generated: new Date(at).toISOString(),
+            members: [
+                { id: "ci.runner_wait", state: wait, value: { n: 89.51, unit: "min" } },
+                { id: "ci.saturated", state: sat, value: { n: 0, unit: "min" } },
+            ],
+        });
+        assert.deepEqual(runnersHold(page("bad", "ok"), NOW), {
+            hold: "CI runners backed up (runner wait 90 min)",
+            info: null,
+        });
+        assert.equal(runnersHold(page("warn", "bad"), NOW).hold, "CI runners backed up (saturated bad)");
+        assert.deepEqual(runnersHold(page("ok", "ok"), NOW), { hold: null, info: null });
+        assert.deepEqual(runnersHold(page("bad", "bad", NOW - HOUR), NOW), {
+            hold: null,
+            info: "CI runners page 60 min old",
+        });
+        assert.deepEqual(runnersHold(null, NOW), { hold: null, info: "CI runners unknown" });
+        const v = idleVerdict({ ...base, runners: "CI runners backed up (runner wait 90 min)" });
+        assert.equal(v.idle, false);
+        assert.match(v.line, / -- CI runners backed up \(runner wait 90 min\)$/);
+
+        const deps = {
+            ledgerPath: join(tempDir(), "groups.json"),
+            now: NOW,
+            fetchOpen: () => [
+                {
+                    ...q([1, "high"])[0],
+                    labels: { nodes: [{ name: "priority:high" }] },
+                    author: { __typename: "User", login: "graphty-agent" },
+                    body: "",
+                },
+            ],
+            session: () => null,
+            sweep: () => ({ line: "claims: x", claims: [] }),
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 1, waitedMs: 0 }, load: 1, cores: 32 }),
+            fetchRunners: () => page("bad", "ok"),
+        };
+        const r = main(["idle"], deps);
+        assert.equal(r.code, 0);
+        assert.match(r.out, /startable 1 .* -- CI runners backed up \(runner wait 90 min\)$/);
+        assert.equal(main(["idle"], { ...deps, fetchRunners: () => page("ok", "ok") }).code, 1);
+        const unread = main(["idle"], { ...deps, fetchRunners: () => null });
+        assert.equal(unread.code, 1, "an unread page holds nothing back");
+        assert.match(unread.out, /-- start jobs; CI runners unknown$/);
+    });
+
     it("counts only the session's live claims, one job per branch, and its dead ones with commits as stuck", () => {
         const claims = [
             { n: 1, kind: "taken", session: "s1", branch: "fix/1-a", live: true, action: null },
@@ -1923,6 +2024,103 @@ describe("pipeline jobs", () => {
         assert.equal(JSON.parse(v.out).startable, 37);
     });
 
+    it("re-reads each red candidate's head before offering it, so a push since the stored list is no idle head (#11413)", () => {
+        // 2026-12-04: the stored list said 6 h old; #9002's session had pushed 20 minutes before jobs ran
+        const asked = [];
+        const heads = (branches) => {
+            asked.push(...branches);
+            return new Map([
+                ["fix/9001-x", NOW - 7 * HOUR],
+                ["fix/9002-x", NOW - 20 * 60_000],
+            ]);
+        };
+        const l = withPrs([pr(9001), pr(9002), pr(9003, { checks: "SUCCESS" })]);
+        const r = ledgerJobs(l, q([1, "medium"]), NOW, { claims: [], heads });
+        assert.deepEqual(
+            r.jobs.filter((j) => j.kind === "fix-red").map((j) => j.pr),
+            [9001],
+        );
+        assert.deepEqual(asked, ["fix/9001-x", "fix/9002-x"], "only the red idle candidates, in one read");
+        assert.match(r.jobs.find((j) => j.pr === 9001).why, /head 7 h old/);
+        const unread = ledgerJobs(l, q([1, "medium"]), NOW, { claims: [], heads: () => new Map() });
+        assert.equal(unread.jobs.filter((j) => j.kind === "fix-red").length, 2, "unreadable: the stored head stands");
+    });
+
+    it("holds a red pull request's branch while its claim's own worktree is being edited, though work names the issue (#11413)", () => {
+        const issue = {
+            id: "I_8001",
+            number: 8001,
+            labels: { nodes: [{ id: "L_ip", name: "in-progress" }] },
+            comments: {
+                nodes: [
+                    {
+                        databaseId: 1,
+                        createdAt: new Date(NOW - 8 * HOUR).toISOString(),
+                        body: "pipeline-round: taken by session s2, branch fix/9001-x, worktree .worktrees/w -- x",
+                        author: { __typename: "User", login: "graphty-agent" },
+                        editor: null,
+                        lastEditedAt: null,
+                    },
+                ],
+            },
+            timelineItems: { nodes: [] },
+        };
+        const named = namedIssues({
+            prs: [{ number: 9001, headRefName: "fix/9001-x", title: "x", body: "Fixes #8001" }],
+        });
+        const facts = (edited) => ({
+            namedBy: (n) => named.get(n) ?? null,
+            openPrBranches: new Set(["fix/9001-x"]),
+            roundSession: "round",
+            branchCommitAt: () => NOW - 7 * HOUR,
+            worktreeChangedAt: () => edited,
+            ticketIn: () => false,
+            transcriptAt: () => 0,
+            sessionAlive: () => true,
+            commitsAhead: () => 1,
+        });
+        const editing = sweepClaims([issue], facts(NOW - 10 * 60_000), NOW).claims;
+        assert.deepEqual([editing[0].live, editing[0].byWork], [true, undefined]);
+        assert.deepEqual(ledgerJobs(withPrs([pr(9001)]), [], NOW, { claims: editing }).jobs, []);
+        const idle = sweepClaims([issue], facts(NOW - 7 * HOUR), NOW).claims;
+        assert.deepEqual([idle[0].live, idle[0].byWork], [true, true], "no work of its own: holds only the issue");
+        assert.deepEqual(
+            ledgerJobs(withPrs([pr(9001)]), [], NOW, { claims: idle }).jobs.map((j) => j.pr),
+            [9001],
+        );
+    });
+
+    it("offers no fix-red or open job from pull requests stored over 30 minutes ago, and says how stale (#11223)", () => {
+        const l = withPrs([pr(9001)]);
+        l.openPrs.at = new Date(NOW - 2 * HOUR).toISOString();
+        const r = ledgerJobs(l, q([1, "high"]), NOW);
+        assert.deepEqual(
+            r.jobs.filter((j) => j.kind),
+            [],
+        );
+        assert.equal(
+            prsNote(l, NOW),
+            "pull requests stale 2 h: check --fix could not read them (no fix-red or open jobs)",
+        );
+        assert.match(prsNote(l, NOW - 2 * HOUR + 31 * 60_000), /^pull requests stale 31 min/);
+        assert.equal(prsNote(l, NOW - 2 * HOUR + 29 * 60_000), null);
+        assert.match(prsNote(fresh(), NOW), /^pull requests unknown/);
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const v = main(["idle", "--json"], {
+            ledgerPath,
+            now: NOW,
+            sweep: () => ({ claims: [], line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        });
+        const idle = JSON.parse(v.out);
+        assert.equal(idle.startable, 0);
+        assert.match(idle.line, /pull requests stale 2 h/);
+    });
+
     it("offers fix-red for an agent pull request red with a 7 h old head, ranked by the issues it blocks", () => {
         const l = withPrs([pr(9001)]);
         l.blocked = [{ issue: 1, prs: [9001], reason: "same file" }];
@@ -1971,6 +2169,101 @@ describe("pipeline jobs", () => {
         assert.match(jobLines(old)[0], /2 fix attempts: close it, branch kept$/);
     });
 
+    it("holds a pull request red on an inherited break while its cause is open, then offers it (#11538)", () => {
+        // 2026-12-04: #11386's newest markers were `inherited ... waits on #11498, fix #11513`, then a `released`
+        // saying the same; jobs offered it and idle counted it as startable while nothing could move it
+        const inherited = {
+            kind: "inherited",
+            at: NOW - 9 * HOUR,
+            text: "pipeline-round: inherited Test (graphty-element-browser-5) > a.test.ts > x -- waits on #11498, fix #11513",
+        };
+        const released = { kind: "released", at: NOW - 8 * HOUR, text: "pipeline-round: released -- inherited" };
+        const prs = [pr(11386, { markers: [inherited, released] }), pr(9010, { markers: [inherited] })];
+        const r = ledgerJobs(withPrs(prs), q([1, "low"]), NOW, { open: new Set([11498]) });
+        assert.deepEqual(
+            r.jobs.filter((j) => j.kind),
+            [],
+        );
+        assert.deepEqual(
+            r.held.map((j) => [j.pr, j.held]),
+            [
+                [11386, "inherited: waits on #11498"],
+                [9010, "inherited: waits on #11498"],
+            ],
+        );
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(withPrs(prs)));
+        const deps = {
+            ledgerPath,
+            now: NOW,
+            sweep: () => ({ claims: [], line: "claims: swept" }),
+            fetchOpen: () => [{ number: 11498, title: "t", labels: [], createdAt: "2026-11-01T00:00:00Z" }],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        };
+        const idle = JSON.parse(main(["idle", "--json"], deps).out);
+        assert.equal(idle.startable, 0, "held, never startable");
+        assert.match(idle.line, /pull requests held: inherited: waits on #11498 #11386 #9010/);
+        // its cause closed: merging master is agent work again
+        const done = ledgerJobs(withPrs(prs), q([1, "low"]), NOW, { open: new Set() });
+        assert.deepEqual(
+            done.jobs.filter((j) => j.kind === "fix-red").map((j) => j.pr),
+            [11386, 9010],
+        );
+        assert.equal(JSON.parse(main(["idle", "--json"], { ...deps, fetchOpen: () => [] }).out).startable, 2);
+    });
+
+    it("re-runs a pull request red only from a setup network error once, never as a fix attempt (#11219)", () => {
+        // 2026-12-02: #10904 and #10715 were closed after two "fix attempts" at EIDLETIMEOUT reds in pnpm setup
+        const outside = { checks: ["Test (graphty-38)"], runs: [46907735712] };
+        const attempts = [
+            { kind: "fix attempt", at: NOW - 8 * HOUR },
+            { kind: "fix attempt", at: NOW - 7.5 * HOUR },
+        ];
+        const r = ledgerJobs(withPrs([pr(9301, { outside, markers: attempts })]), [], NOW);
+        assert.deepEqual(
+            r.jobs.map((j) => j.kind),
+            ["rerun"],
+        );
+        const line = jobLines(r)[0];
+        assert.match(line, /^rerun #9301 medium fix\/9301-x -- setup network error in Test \(graphty-38\)/);
+        assert.match(line, /gh run rerun 46907735712 --failed/);
+        assert.doesNotMatch(line, /close it/);
+        // one re-run per head: a second outside red is held, still never a fix-red
+        const rerun = { kind: "rerun", at: NOW - 6.5 * HOUR };
+        const again = ledgerJobs(withPrs([pr(9301, { outside, markers: [rerun] })]), [], NOW);
+        assert.deepEqual([again.jobs.length, again.held[0].kind], [0, "rerun"]);
+        assert.match(again.held[0].held, /after its one re-run/);
+    });
+
+    it("classifies a red as a setup network error only from the setup step's log, never a test's (#11219)", () => {
+        const run = (name, steps, id) => ({
+            name,
+            conclusion: "FAILURE",
+            databaseId: id,
+            checkSuite: { workflowRun: { databaseId: 77 } },
+            steps: { nodes: steps.map(([n, c]) => ({ name: n, conclusion: c })) },
+        });
+        const node = (...contexts) => ({
+            commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: contexts } } } }] },
+        });
+        const setup = run("Test (graphty-38)", [["Run ./.github/actions/setup-pnpm", "FAILURE"]], 1);
+        const gate = { name: "All Checks Pass", conclusion: "FAILURE" };
+        const logs = { 1: "npm error code EIDLETIMEOUT", 2: "AssertionError: ETIMEDOUT expected" };
+        const log = (id) => logs[id];
+        assert.deepEqual(setupNetworkRed(node(setup, gate), log), { checks: ["Test (graphty-38)"], runs: [77] });
+        // a real setup error, a failed test step, another failing check: no outside cause
+        assert.equal(
+            setupNetworkRed(node(setup, gate), () => "npm error code E404"),
+            null,
+        );
+        const test = run("Test (graphty-1)", [["Run tests", "FAILURE"]], 2);
+        assert.equal(setupNetworkRed(node(setup, test, gate), log), null);
+        assert.equal(setupNetworkRed(node(setup, { name: "Lint", conclusion: "FAILURE" }), log), null);
+        assert.equal(setupNetworkRed(node(gate), log), null);
+    });
+
     it("holds an open job whose every issue waits, and a fix-red only the owner can clear, out of startable (#9710)", () => {
         // 2026-11-22: feat/9083 waited on #8596 (pr-open refused it) and #8180 failed only PR Integrity; both were
         // counted startable, so the Stop hook asked for jobs after every reply while nothing could start
@@ -2012,6 +2305,48 @@ describe("pipeline jobs", () => {
             machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
         });
         assert.equal(JSON.parse(v.out).startable, 3);
+    });
+
+    it("holds a fix-red released to the owner's review or waiting on the app dry run, and idle names them (#11457)", () => {
+        // 2026-12-04: #9676 (an owner-guarded file, released "waits on the owner's review and merge") and #11284
+        // (auto-merge off until the app dry run) were offered every round, so the Stop hook asked for jobs that could
+        // only wait
+        const m = (kind, text, h) => ({ kind, text: `pipeline-round: ${kind} -- ${text}`, at: NOW - h * HOUR });
+        const ownerText =
+            "job ended; its pull request #9401 changes an owner-guarded file and waits on the owner's review";
+        const l = withPrs([
+            pr(9401, { markers: [m("fix attempt", "x", 9), m("released", ownerText, 8)] }),
+            pr(9402, { markers: [m("auto-merge off", "still needs the graphty app dry run", 8)] }),
+            pr(9403, { mergeable: "CONFLICTING", markers: [m("released", ownerText, 8)] }),
+            pr(9404, {
+                markers: [m("auto-merge off", "needs the app dry run", 9), m("auto-merge on", "dry run passed", 8)],
+            }),
+            pr(9405, { markers: [m("released", ownerText, 9), m("released", "job ended; branch kept", 8)] }),
+        ]);
+        const r = ledgerJobs(l, [], NOW, { claims: [] });
+        assert.deepEqual(r.jobs.map((j) => j.pr).sort(), [9403, 9404, 9405], "a conflict or a re-arm is agent work");
+        assert.deepEqual(
+            r.held.map((j) => [j.pr, j.held]),
+            [
+                [9401, "owner review"],
+                [9402, "app dry run"],
+            ],
+        );
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const v = JSON.parse(
+            main(["idle", "--json"], {
+                ledgerPath,
+                now: NOW,
+                sweep: () => ({ claims: [], line: "claims: swept" }),
+                fetchOpen: () => [],
+                session: () => null,
+                sinks: () => ({}),
+                machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+            }).out,
+        );
+        assert.equal(v.startable, 3);
+        assert.match(v.info, /pull requests held: owner review #9401; app dry run #9402/);
     });
 
     it("holds an open job whose branch touches a red full run's lane, never one outside it (#10758)", () => {
@@ -2097,6 +2432,64 @@ describe("pipeline jobs", () => {
         assert.match(mixed.line, /1 ready branches held by the red full run lane/);
     });
 
+    it("holds every finished branch while master's newest build is red, never as an unopened sink (#11376)", () => {
+        // 2026-12-04: idle read "starved: unopened 6 ready branches over 2 h" for hours while the subagent rules held
+        // every one of them, and the Stop hook blocked every turn on a sink no round could clear
+        const l = withPrs([]);
+        make(l, 1);
+        start(l, "g1", "fix/1-x", NOW - 4 * HOUR);
+        ready(l, "g1", "sha1", NOW - 3 * HOUR);
+        l.masterBuild = { at: new Date(NOW).toISOString(), conclusion: "failure", sha: "abc123def" };
+        const diff = () => ["tools/x.mjs"];
+        const r = ledgerJobs(l, [], NOW, { claims: [], diff });
+        assert.deepEqual(r.jobs, []);
+        assert.deepEqual(
+            r.held.map((j) => [j.branch, j.held]),
+            [["fix/1-x", "red master build abc123def"]],
+        );
+        const ledgerPath = join(tempDir(), "groups.json");
+        const strand = (n) => ({ n, kind: "ready", branch: `fix/${n}-y`, action: "stranded", at: NOW - 3 * HOUR });
+        const deps = {
+            ledgerPath,
+            now: NOW,
+            git: { diff },
+            sweep: () => ({ claims: [strand(2), strand(3)], line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        };
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const red = JSON.parse(main(["idle", "--json"], deps).out);
+        assert.equal(red.reason, "nothing startable");
+        assert.equal(red.sinks.unopened, 0);
+        assert.match(red.line, /2 ready branches held by the red master build/);
+        // green or unknown: the open job is startable and the stranded branches are a sink again
+        for (const masterBuild of [{ conclusion: "success" }, undefined, { conclusion: null, error: "HTTP 502" }]) {
+            const u = { ...l, masterBuild };
+            assert.equal(ledgerJobs(u, [], NOW, { claims: [], diff }).jobs.length, 1);
+            writeFileSync(ledgerPath, JSON.stringify({ ...u, groups: [] }));
+            assert.equal(JSON.parse(main(["idle", "--json"], deps).out).sinks.unopened, 2);
+        }
+    });
+
+    it("takes master's newest success or failure as its verdict, skipping canceled builds", () => {
+        const calls = [];
+        const list = (rows) => (args) => {
+            calls.push(args);
+            return rows;
+        };
+        const rows = [
+            { conclusion: "cancelled", headSha: "c".repeat(40) },
+            { conclusion: "failure", headSha: "f".repeat(40) },
+            { conclusion: "success", headSha: "s".repeat(40) },
+        ];
+        assert.deepEqual(fetchMasterBuild(list(rows)), { conclusion: "failure", sha: "fffffffff" });
+        assert.deepEqual(fetchMasterBuild(list(rows.slice(2))), { conclusion: "success", sha: "sssssssss" });
+        assert.deepEqual(fetchMasterBuild(list(rows.slice(0, 1))), { conclusion: null, sha: null });
+        assert.ok(calls.every((a) => a.join(" ").includes("--branch master --event push --status completed")));
+    });
+
     it("reads the lane from each open red issue's newest trusted lane comment, in one call", () => {
         const agent = { __typename: "User", login: "graphty-agent" };
         const note = (body, author = agent) => ({ body, author, editor: null, lastEditedAt: null, createdAt: "x" });
@@ -2133,6 +2526,60 @@ describe("pipeline jobs", () => {
         assert.equal(calls.length, 1);
         assert.deepEqual(laneOf("pipeline-round: lane -- a/b/, c"), ["a/b/"]);
         assert.match(laneNote({ redLane: { paths: [], unknown: [10700] } }), /lane of #10700 unknown/);
+    });
+
+    it("narrows a lane naming a test file to that test, its helpers and the modules it imports (#11253)", () => {
+        const files = {
+            "pkg/test/browser/slow.bench.test.ts":
+                'import { a } from "./helper";\nimport { Graph } from "../../src/Graph";\nimport x from "vitest";\nimport { y } from "../../../other/src/y";',
+            "pkg/test/browser/helper.ts": 'export * from "../../src/meshes/Mesh.js";',
+            "pkg/src/Graph.ts": 'import { Node } from "./Node";',
+            "pkg/src/Node.ts": "",
+            "pkg/src/meshes/Mesh.ts": "",
+            "other/src/y.ts": "",
+        };
+        const read = (f) => files[f] ?? null;
+        // the directory entry is dropped; Graph.ts is in the lane, Node.ts (only Graph.ts imports it) is not
+        assert.deepEqual(
+            laneFiles(["pkg/test/browser/slow.bench.test.ts", "pkg/src/", "pkg/src/cause.ts"], read).sort(),
+            [
+                "pkg/src/Graph.ts",
+                "pkg/src/cause.ts",
+                "pkg/src/meshes/Mesh.ts",
+                "pkg/test/browser/helper.ts",
+                "pkg/test/browser/slow.bench.test.ts",
+            ],
+        );
+        // no test file named: the entries are the lane as written
+        assert.deepEqual(laneFiles(["docs/", "graphty/src/main.tsx"], read), ["docs/", "graphty/src/main.tsx"]);
+    });
+
+    it("reads a lane comment only when it is newer than the issue's newest failed run (#11253)", () => {
+        const agent = { __typename: "User", login: "graphty-agent" };
+        const bot = { __typename: "Bot", login: "github-actions" };
+        const note = (body, author = agent) => ({ body, author, editor: null, lastEditedAt: null, createdAt: "x" });
+        const issue = (number, ...comments) => ({ number, title: "Full run red: CI", comments: { nodes: comments } });
+        const run = () => ({
+            search: {
+                nodes: [
+                    issue(
+                        1,
+                        note("The full run failed on aaa (CI)", bot),
+                        note("pipeline-round: lane -- pkg/a/; failing"),
+                    ),
+                    issue(
+                        2,
+                        note("pipeline-round: lane -- pkg/src/; failing"),
+                        note("The full run failed on bbb", bot),
+                    ),
+                ],
+            },
+        });
+        assert.deepEqual(
+            fetchRedLane(run, () => null),
+            { issues: [1, 2], paths: ["pkg/a/"], unknown: [2] },
+        );
+        assert.match(laneNote({ redLane: { paths: [], unknown: [2] } }), /no lane comment since its newest failed run/);
     });
 
     it("offers open for a ready branch with no pull request for over 2 h, never a landed or claimed one", () => {
@@ -2289,7 +2736,7 @@ describe("pipeline jobs", () => {
         assert.deepEqual(r.rescan, [2]);
     });
 
-    it("fetches the open pull requests in one paged query with their markers", () => {
+    it("fetches the open pull requests in one light paged query, then a red one's checks and markers", () => {
         const agent = { __typename: "User", login: "graphty-agent" };
         const c = (body, createdAt) => ({ body, createdAt, author: agent, editor: null, lastEditedAt: null });
         const node = {
@@ -2346,7 +2793,12 @@ describe("pipeline jobs", () => {
             },
         };
         const pages = [];
+        const details = [];
         const run = (query) => {
+            if (query.includes("pullRequest(number:")) {
+                details.push(query);
+                return { repository: { p9020: node } };
+            }
             pages.push(query);
             const after = /after: "(\w+)"/.exec(query)?.[1];
             return {
@@ -2363,12 +2815,196 @@ describe("pipeline jobs", () => {
             p.markers.map((m) => m.kind),
             ["inherited", "fix attempt", "owner-review"],
         );
+        assert.equal(p.markers.at(-1).text, "pipeline-round: owner-review -- code-owner review", "its first line");
         assert.deepEqual(p.failing, ["PR Integrity", "legacy"], "a check's newest result counts");
-        assert.match(pages[0], /contexts\(first: 100\)/);
+        assert.doesNotMatch(pages[0], /contexts|comments/, "the page is light (#11223)");
+        assert.equal(details.length, 1);
+        assert.match(details[0], /p9020: pullRequest\(number: 9020\)[\s\S]*contexts\(first: 100\)/);
         assert.equal(
             fetchAgentPrs(() => ({ repository: {} })),
             null,
         );
+    });
+});
+
+describe("fetchAgentPrs setup network errors", () => {
+    it("asks for the failing check runs' steps of red, unconflicted pull requests only, and stores the outside cause", () => {
+        const head = (state, contexts) => ({
+            commits: {
+                nodes: [{ commit: { committedDate: "2026-11-16T01:00:00Z", statusCheckRollup: { state, contexts } } }],
+            },
+        });
+        const prNode = (number, state, mergeable = "MERGEABLE") => ({
+            number,
+            headRefName: `fix/${number}-x`,
+            mergeable,
+            author: { login: "graphty-agent" },
+            labels: { nodes: [] },
+            ...head(state, { nodes: [{ name: "Test (a)", conclusion: state === "FAILURE" ? "FAILURE" : "SUCCESS" }] }),
+        });
+        // the details carry only the check runs' ids; the steps are read by id for the failing ones alone (#11223)
+        const detailNode = head("FAILURE", {
+            nodes: [
+                { id: "R5", name: "Test (a)", conclusion: "FAILURE" },
+                { id: "R6", name: "Build", conclusion: "SUCCESS" },
+            ],
+        });
+        const stepNode = {
+            id: "R5",
+            databaseId: 5,
+            checkSuite: { workflowRun: { databaseId: 9 } },
+            steps: { nodes: [{ name: "Run ./.github/actions/setup-pnpm", conclusion: "FAILURE" }] },
+        };
+        const queries = [];
+        const run = (query) => {
+            queries.push(query);
+            if (query.includes("steps(first")) return { c0: stepNode };
+            if (query.includes("pullRequest(number:")) return { repository: { p1: detailNode, p3: detailNode } };
+            return {
+                repository: {
+                    pullRequests: {
+                        pageInfo: { hasNextPage: false },
+                        nodes: [prNode(1, "FAILURE"), prNode(2, "SUCCESS"), prNode(3, "FAILURE", "CONFLICTING")],
+                    },
+                },
+            };
+        };
+        const prs = fetchAgentPrs(run, (id) => (id === 5 ? "npm error network read ETIMEDOUT" : ""));
+        const steps = queries.filter((x) => x.includes("steps(first"));
+        assert.equal(steps.length, 1);
+        assert.match(steps[0], /c0: node\(id: "R5"\)/);
+        assert.doesNotMatch(steps[0], /R6/, "never a passing check run's steps");
+        const details = queries.filter((x) => x.includes("comments(last: 20)"));
+        assert.equal(details.length, 1);
+        assert.match(details[0], /number: 1\)[\s\S]*number: 3\)/, "details for the red and the conflicting one");
+        assert.doesNotMatch(details[0], /number: 2\)/, "never for a green one");
+        assert.deepEqual(prs[0].outside, { checks: ["Test (a)"], runs: [9] });
+        assert.equal(prs[1].outside, undefined);
+    });
+});
+
+describe("fetchAgentPrs within GitHub's query cost (#11223)", () => {
+    const prNode = (number) => ({
+        number,
+        headRefName: `fix/${number}-x`,
+        mergeable: "CONFLICTING",
+        author: { login: "graphty-agent" },
+        labels: { nodes: [] },
+        commits: {
+            nodes: [{ commit: { committedDate: "2026-11-16T01:00:00Z", statusCheckRollup: { state: "SUCCESS" } } }],
+        },
+    });
+    const page = (n) => ({
+        repository: {
+            pullRequests: {
+                pageInfo: { hasNextPage: false },
+                nodes: Array.from({ length: n }, (_, k) => prNode(k + 1)),
+            },
+        },
+    });
+    const bad = () => {
+        throw new Error("Command failed: gh api graphql (gh: HTTP 502)");
+    };
+    const agent = { __typename: "User", login: "graphty-agent" };
+    const attempt = { body: "pipeline-round: fix attempt x", createdAt: "2026-11-16T02:00:00Z", author: agent };
+
+    it("halves a detail batch GitHub answers with 502 and keeps every pull request's markers", () => {
+        const sizes = [];
+        const run = (query) => {
+            if (!query.includes("pullRequest(number:")) return page(12);
+            const numbers = [...query.matchAll(/p(\d+): pullRequest/g)].map((m) => Number(m[1]));
+            sizes.push(numbers.length);
+            if (numbers.length > 3) bad();
+            return {
+                repository: Object.fromEntries(numbers.map((n) => [`p${n}`, { comments: { nodes: [attempt] } }])),
+            };
+        };
+        const prs = fetchAgentPrs(run);
+        assert.equal(prs.length, 12);
+        assert.ok(
+            prs.every((p) => p.markers.length === 1),
+            "every one read",
+        );
+        assert.equal(sizes[0], 10, "details batched 10 at a time");
+        assert.ok(Math.max(...sizes.filter((n) => n <= 3)) <= 3);
+    });
+
+    it("throws when even one pull request's details answer 502, so check keeps the old list and marks it stale", () => {
+        const run = (query) => (query.includes("pullRequest(number:") ? bad() : page(3));
+        assert.throws(() => fetchAgentPrs(run), /HTTP 502/);
+    });
+});
+
+describe("fetchAgentPrs with a check run whose steps GitHub cannot serve (#11385)", () => {
+    const head = (contexts) => ({
+        commits: {
+            nodes: [
+                {
+                    commit: {
+                        committedDate: "2026-12-04T00:00:00Z",
+                        statusCheckRollup: { state: "FAILURE", contexts: { nodes: contexts } },
+                    },
+                },
+            ],
+        },
+    });
+    const prNode = (number) => ({
+        number,
+        headRefName: `fix/${number}-x`,
+        mergeable: "MERGEABLE",
+        author: { login: "graphty-agent" },
+        labels: { nodes: [] },
+        ...head([{ name: "Test (a)", conclusion: "FAILURE" }]),
+    });
+    const stepNode = (id, databaseId) => ({
+        id,
+        databaseId,
+        checkSuite: { workflowRun: { databaseId: 9 } },
+        steps: { nodes: [{ name: "Run ./.github/actions/setup-pnpm", conclusion: "FAILURE" }] },
+    });
+    // what gh does on a 502: exit 1, the nginx page on stdout, its reason on stderr; execFileSync's message starts
+    // with the whole query
+    const ghFailure = (stderr) =>
+        ghError(
+            Object.assign(new Error('Command failed: gh api graphql -f query=query { c0: node(id: "R1") {'), {
+                stdout: "<html><head><title>502 Bad Gateway</title></head></html>",
+                stderr,
+            }),
+        );
+    const runWith = (stepsFail) => (query) => {
+        if (query.includes("steps(first")) {
+            stepsFail(query);
+            const ids = [...query.matchAll(/c(\d+): node\(id: "(R\d)"\)/g)];
+            return Object.fromEntries(ids.map(([, k, id]) => [`c${k}`, stepNode(id, Number(id.slice(1)) + 4)]));
+        }
+        if (query.includes("pullRequest(number:")) {
+            return {
+                repository: {
+                    p1: head([{ id: "R1", name: "Test (a)", conclusion: "FAILURE" }]),
+                    p2: head([{ id: "R2", name: "Test (a)", conclusion: "FAILURE" }]),
+                },
+            };
+        }
+        return { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes: [prNode(1), prNode(2)] } } };
+    };
+
+    it("skips the one check run GitHub answers 502 for, even alone, and keeps the others' steps", () => {
+        const run = runWith((query) => {
+            if (query.includes('"R1"')) throw ghFailure("gh: HTTP 502");
+        });
+        const prs = fetchAgentPrs(run, () => "npm error network read ETIMEDOUT");
+        assert.equal(prs.length, 2);
+        assert.equal(prs[0].outside, null, "the unreadable check run's pull request is not an outside cause");
+        assert.deepEqual(prs[1].outside, { checks: ["Test (a)"], runs: [9] });
+    });
+
+    it("prints gh's own reason, and still throws a rate limit", () => {
+        const error = ghFailure("gh: HTTP 403: API rate limit exceeded");
+        assert.equal(error.message, "gh api graphql: gh: HTTP 403: API rate limit exceeded");
+        const run = runWith(() => {
+            throw error;
+        });
+        assert.throws(() => fetchAgentPrs(run), /API rate limit exceeded/);
     });
 });
 

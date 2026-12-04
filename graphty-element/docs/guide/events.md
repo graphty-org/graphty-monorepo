@@ -473,6 +473,16 @@ session.on("style:batch-changed", ({ edits, layers }) => {
 });
 ```
 
+`styles.list()` shows an edit as soon as it is made, while `style:changed` waits for the repaint
+the edit starts. A layer list that redraws on `style:changed` would show the old layers for that
+repaint. It listens to `style:list-changed` instead, with `{ cause }`: it fires as soon as what
+`list()` returns has changed (an edit, an undo, a redo, a restore), before the repaint, and not
+for a write that leaves the list as it was:
+
+```typescript
+session.on("style:list-changed", () => drawLayerList(session.styles.list()));
+```
+
 A layer refused for what it says about shaders rejects its run, and a run nobody awaits leaves no
 trace of that. The session also publishes `style:refused` with `{ problems }`, each a
 `{ code, params }` your application words, such as `shader.uses-not-a-list` for a `node.shaders`
@@ -520,6 +530,15 @@ status.textContent = `Node color now red, on ${session.styles.counts(id).matched
 Any event can be heard after the frame. An event that fires before its repaint has run, such as
 `history:changed` at the moment of an edit, is held until that repaint is drawn, so a listener never
 lands in the middle of it.
+
+A run reports a progress step every 1,024 elements, often many in one task. A listener that redraws
+on `run:changed` or `progress:changed` can pass `{ progress: "frame" }` to hear at most one step of
+each run or load a frame (16 ms); a step that starts a new phase of the work, the end and every other
+event still arrive:
+
+```typescript
+session.on("run:changed", () => drawKey(session.styles.legend()), { progress: "frame" });
+```
 
 ## Event Timing
 

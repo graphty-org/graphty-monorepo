@@ -16,7 +16,7 @@ import { columnsMapping, sourceGraph, toRecords } from "../../data/graph-io-impo
 import { GraphtyError } from "../../errors/GraphtyError";
 import type { SourceCollapseCommand, SourceExpandCommand } from "../commands/source-expand";
 import type { CodedFact, CodedFactParam } from "../shared";
-import { originOf as originOfEndpoint, resolve as storedCredential } from "./credentialLookup";
+import { originOf, resolve as storedCredential } from "./credentialLookup";
 import { notYetRun, toGraphtyError } from "./errors";
 import type { RunningExpansion, SourceHost } from "./host";
 import { isSourceFactKey, sourceFactKeys, sourceFactsOf, sourceLoadsOf } from "./ids";
@@ -105,15 +105,6 @@ export function factParams(details: unknown): Record<string, CodedFactParam> {
     }
 
     return params;
-}
-
-/**
- * The origin of a recorded endpoint.
- * @param endpoint - origin and path, or null
- * @returns the origin, or "" when there is none
- */
-function originOf(endpoint: string | null): string {
-    return endpoint === null ? "" : originOfEndpoint(endpoint);
 }
 
 /**
@@ -342,8 +333,12 @@ async function expandGroup(
     // A capped expansion of one node continues from where it stopped.
     const facts = seeds.length === 1 ? sourceFactsOf(host.node(seeds[0])) : {};
     const cursor = facts.expansion === "partial" ? (facts.next as SourceCursor | null | undefined) : undefined;
+    // No recorded endpoint means no origin to look a credential up by, as at load.
     const credential =
-        options.credential ?? (await storedCredential(host.owner, load.source, originOf(load.endpoint), load.config));
+        options.credential ??
+        (load.endpoint === null
+            ? undefined
+            : await storedCredential(host.owner, load.source, originOf(load.endpoint), load.config));
 
     let fetched: ImportGraphResult;
     try {

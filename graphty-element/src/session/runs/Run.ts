@@ -33,6 +33,7 @@ import { bindResultPath, type ResultSummary, type RunResult } from "../results/t
 import type { HeldCaptures } from "../sets/captures";
 import type { CodedFact, CodedFactParam } from "../shared";
 import { type StyleSuggestion, suggestStyles } from "../styles/derive";
+import { combinedRule } from "../visibility/conditions";
 import { caveat, type PartialCode } from "./caveatFacts";
 import { keepGroupNumbers } from "./groupNumbers";
 import {
@@ -1365,9 +1366,17 @@ export class ManagedRun<T = RunResult> implements Run<T> {
         // The window the scope resolved in travels with the numbers, so a reader can say which
         // stretch of time a result describes.
         const window = this.scopeFactsValue?.window;
+        // A run over the visible graph says whether a filter or a time window narrowed it.
+        const visible = this.scopeFactsValue?.live?.visible;
         const merged: Caveats = {
             ...this.definition.caveats,
             ...(window === undefined || window === null ? {} : { window }),
+            ...(visible === undefined
+                ? {}
+                : {
+                      filterScope: combinedRule(visible.filter, visible.conditions) !== null,
+                      windowScope: visible.window !== null,
+                  }),
             ...reported,
         };
 

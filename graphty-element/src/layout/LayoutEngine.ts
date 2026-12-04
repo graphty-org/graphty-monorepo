@@ -40,6 +40,41 @@ export interface EdgeRow {
 }
 
 /**
+ * How far a node reaches, for `nodeGap`: its radius (`Node.layoutRadius`), and its drawn half extents when it is not
+ * round (null for a sphere).
+ */
+export interface RowExtent {
+    readonly radius: number;
+    readonly half: Readonly<{ x: number; y: number; z: number }> | null;
+}
+
+/** Where a row drawn with no `Node` finds its row, and the element's array its body publishes into. */
+export interface D3RowSource {
+    getSnapshot(): GraphSnapshot;
+    readonly positions: ElementPositions;
+    /** How far a node's row reaches as the row table measured it; null for no row, or before it is measured. */
+    extentOf?(id: NodeIdType): RowExtent | null;
+}
+
+/**
+ * How an engine takes rows stored with no `Node` or `Edge` (renderPath "batched") as bodies of its
+ * own: see `LayoutEngine.rowTaker`.
+ * @internal
+ */
+export interface RowBodies {
+    /** Give each of these rows a body, reading its place and size from `source`. */
+    addRows(ids: readonly NodeIdType[], source: D3RowSource): void;
+    /** Drop the bodies of these rows. */
+    removeRows(ids: Iterable<NodeIdType>): void;
+    /** Link the bodies of these edge rows. */
+    addEdgeRows(rows: readonly EdgeRow[]): void;
+    /** Drop the links of these edge rows, by edge id. */
+    removeEdgeRows(keys: Iterable<string>): void;
+    /** Carry an edge row's link over to the `Edge` built for it; false when the row has none. */
+    adoptEdgeRow(key: string, e: Edge): boolean;
+}
+
+/**
  * A point in the graph's scene, in scene units: where a layout puts a node, or one end of an edge.
  */
 export interface Position {
@@ -382,6 +417,8 @@ export const layoutEngineInternals = {} as {
      * the whole graph's view when the whole graph was chosen by name. See `LayoutEngine.workingGraph`.
      */
     setWorkingSource(engine: LayoutEngine, source: () => WorkingView | null): void;
+    /** See `LayoutEngine.rowTaker`; null for no engine. */
+    rowTaker(engine: LayoutEngine | null | undefined): RowBodies | null;
     /** Whether the engine lays out this node: always, unless its working graph hides it. */
     takesNode(engine: LayoutEngine, n: Node): boolean;
     /** Whether the engine lays out this edge: always, unless its working graph hides it or an end. */
@@ -633,6 +670,7 @@ export abstract class LayoutEngine {
         layoutEngineInternals.setWorkingSource = (engine, source) => {
             engine.workingSource = source;
         };
+        layoutEngineInternals.rowTaker = (engine) => engine?.rowTaker ?? null;
         layoutEngineInternals.takesNode = (engine, n) => engine.takesNode(n);
         layoutEngineInternals.takesEdge = (engine, e) => engine.takesEdge(e);
         layoutEngineInternals.positionOf = (engine, n) => {
@@ -895,6 +933,27 @@ export abstract class LayoutEngine {
      * @internal
      */
     get spacesBySize(): boolean {
+        return false;
+    }
+
+    /**
+     * How this engine takes rows stored with no `Node` or `Edge` as bodies of its own, or null when
+     * it lays out only what it is handed as `Node`s and `Edge`s, or reads every row from the snapshot.
+     * The element reaches it through `layoutEngineInternals.rowTaker`.
+     * @returns The hand-over, or null.
+     * @internal
+     */
+    protected get rowTaker(): RowBodies | null {
+        return null;
+    }
+
+    /**
+     * Whether a 2D/3D switch starts this engine from the element's arrangement (see
+     * {@link LayoutEngine.loadArrangement}) instead of placing its bodies from the seed.
+     * @returns True when it does.
+     * @internal
+     */
+    get startsFromArrangement(): boolean {
         return false;
     }
 
@@ -1728,7 +1787,7 @@ export abstract class LayoutEngine {
                     code: "E_BAD_COMMAND",
                     message:
                         `the layout "${type}" declares no \`static descriptor\`, so nothing could offer it: a ` +
-                        "picker reads the catalogue, and an engine the catalogue does not carry is reachable " +
+                        "picker reads the catalog, and an engine the catalog does not carry is reachable " +
                         "only by a consumer who already knows its name",
                     source: "registry",
                     details: { kind: "layout", name: type, field: "descriptor" },
@@ -1752,7 +1811,7 @@ export abstract class LayoutEngine {
                 code: "E_BAD_COMMAND",
                 message:
                     `the layout "${type}" describes itself as "${descriptor.id}". A layout has ONE key: the name ` +
-                    "`setLayout` takes and the name the catalogue publishes are the same string, so nothing has " +
+                    "`setLayout` takes and the name the catalog publishes are the same string, so nothing has " +
                     "to be named twice and a saved document means one thing",
                 source: "registry",
                 details: { kind: "layout", name: type, field: "descriptor.id", id: descriptor.id },
@@ -2420,6 +2479,11 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         simpleLayoutInternals.empty = (engine) => engine._nodes.length === 0 && engine.#rowSource() === null;
         simpleLayoutInternals.byRow = (engine) => engine.#rowSource() !== null;
         simpleLayoutInternals.adoptEdge = (engine, e) => {
+            // An edge the working graph hides is drawn but never held, as `layoutEngineInternals.addEdge` keeps it.
+            if (!layoutEngineInternals.takesEdge(engine, e)) {
+                return;
+            }
+
             if (engine.#goneEdges.has(e)) {
                 compact(engine.#edges, engine.#goneEdges);
             }
@@ -2787,14 +2851,15 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
 
     /**
      * One end of an edge as {@link LayoutEngine.publishedOr} reads it, but by its row for an end drawn
-     * with no `Node` (`Edge.columnEnd`), whose row the element's array holds.
+     * with no `Node` (`Edge.rowEnd`, also for one its style hides), whose row the element's array
+     * holds.
      * @param e - The edge.
      * @param end - Which end.
      * @returns The coordinates; the origin for a row nothing has placed.
      */
     private endPublished(e: Edge, end: "source" | "target"): Coords {
         const out = { x: 0, y: 0, z: 0 };
-        const row = e.columnEnd(end);
+        const row = e.rowEnd(end);
         if (row === undefined) {
             return this.publishedOr(end === "source" ? e.srcNode : e.dstNode);
         }
@@ -2909,6 +2974,29 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         this.keepArrangement();
         super.loadArrangement();
         this.#adoptRows();
+        this.holdArray();
+    }
+
+    /**
+     * The array's `changes` when this engine last held every row as the array has it: after it published its whole
+     * answer, or took the array's. A row the array logs no change of since holds what the engine holds, so a write
+     * of a few rows is taken by those rows alone (see `LayoutManager.loadArrangement`). -1 before either.
+     * @returns The count.
+     * @internal
+     */
+    get heldAt(): number {
+        return this.#heldAt;
+    }
+
+    #heldAt = -1;
+
+    /**
+     * Note that this engine now holds every row as the array has it, after the element handed it the rows changed
+     * since {@link StaticLayoutEngine.heldAt}.
+     * @internal
+     */
+    holdArray(): void {
+        this.#heldAt = layoutEngineInternals.positions(this).changes;
     }
 
     /**
@@ -3226,6 +3314,7 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         // One still waiting for an asynchronous answer is published every frame, so it keeps it.
         try {
             this.#publishComputed();
+            this.holdArray();
         } finally {
             if (this.isSettled) {
                 this.releasePublishScratch();

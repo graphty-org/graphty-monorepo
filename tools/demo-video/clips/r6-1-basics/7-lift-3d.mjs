@@ -1,4 +1,5 @@
 // Round 6, basics 7: Mode > 3D lifts the drawing into 3D; a short drag turns it so the depth shows.
+import { modeChoice } from "../../lib/app.mjs";
 import { BASICS_DATA, bigger, REST } from "./basics.js";
 
 export default {
@@ -13,7 +14,7 @@ export default {
     async run(h) {
         const { page } = h;
         await h.click(page.getByRole("button", { name: /^Mode, / }));
-        await h.click(page.getByRole("menuitemradio", { name: "3D", exact: true }));
+        await h.click(modeChoice(page, "3D"));
         await h.waitFor(page.getByRole("button", { name: "Mode, 3D" }));
         h.mark("3D");
         await h.move({ x: 1450, y: 620, width: 40, height: 40 });

@@ -48,7 +48,7 @@ import {
 import type { Card } from "../style/cards";
 import type { KeptCustomModel } from "../style/CustomModelDialog";
 import type { KeptGroupList } from "../style/Groups";
-import type { DataBinding, KeptBulk } from "../style/row";
+import type { DataBinding, DataChoice, KeptBulk } from "../style/row";
 import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
 import type { KeptArrangement } from "../table/TableDock";
 
@@ -557,7 +557,9 @@ export interface WorkspaceState {
      * so far, and whether its settings are open. Also the words typed and not yet written in a
      * property row's text field (`node:<row ids>:<channel>`, words only) and in a pop-out's text
      * field (`field:<channel>:<field name>`). And the table column being renamed (`dock:rename`,
-     * its id as `typing`) with the name typed so far (`dock:rename:words`).
+     * its id as `typing`) with the name typed so far (`dock:rename:words`). And the timeline's Time
+     * window pop-over, open (`time:window`, as `settings`), with the From and To typed in it
+     * (`time:window:from`, `time:window:to`), each for the range it opened on (as `typing`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
@@ -586,6 +588,11 @@ export interface WorkspaceState {
      */
     readonly bulkBindings: Readonly<Record<string, KeptBulk>>;
     /**
+     * The field last picked for a property of several layers, by side and layer rows
+     * (`node:<row ids>`): another property of the same layers opens on it.
+     */
+    readonly bulkFields: Readonly<Record<string, DataChoice>>;
+    /**
      * A binding pop-out's group list as the reader left it, by the layers it lists for and channel
      * (`groups:<layer ids>:<channel>`): the groups whose detail is open, the whole list shown, its
      * search, sort and picked rows, and a name being typed; and a group detail's Name being typed
@@ -597,6 +604,22 @@ export interface WorkspaceState {
      * the column it is sorted by.
      */
     readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
+    /**
+     * The toolbar's Layout popover as the reader left it (`popover`): the layout row whose form is
+     * open beside the list (null: the list alone).
+     */
+    readonly layoutWork: Readonly<Record<string, { readonly picked: string | null }>>;
+    /**
+     * What the reader edited in each layout form and has not applied, by layout row
+     * (`<layout id>/<engine>`), with the values the form opened on: a form closed without Apply
+     * opens again on the edits while it would still open on the same values.
+     */
+    readonly layoutDrafts: Readonly<
+        Record<
+            string,
+            { readonly basis: Readonly<Record<string, unknown>>; readonly values: Readonly<Record<string, unknown>> }
+        >
+    >;
     /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
@@ -781,8 +804,11 @@ export const ON_RELOAD = {
     textDrafts: "kept",
     bindingDrafts: "kept",
     bulkBindings: "kept",
+    bulkFields: "kept",
     groupLists: "kept",
     matchesWork: "kept",
+    layoutWork: "kept",
+    layoutDrafts: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -973,8 +999,11 @@ const INITIAL: WorkspaceState = {
     textDrafts: {},
     bindingDrafts: {},
     bulkBindings: {},
+    bulkFields: {},
     groupLists: {},
     matchesWork: {},
+    layoutWork: {},
+    layoutDrafts: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,

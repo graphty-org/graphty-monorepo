@@ -89,9 +89,11 @@ export interface GraphtyElementJSXProps {
     "acceleration-min-nodes"?: string;
     "accessible-node-list"?: boolean;
     "aria-label"?: string;
+    "at-rest-above-edges"?: string;
     "auto-frame"?: boolean;
     "auto-rotate"?: string;
     "autosave-restore"?: string;
+    "batched-above-nodes"?: string;
     "camera-transition-duration"?: string;
     "color-scheme"?: string;
     "data-source"?: string;
@@ -255,12 +257,14 @@ export interface GraphtyElementJSXProps {
     accessibleNodeList?: Graphty["accessibleNodeList"];
     algorithmsOnLoad?: Graphty["algorithmsOnLoad"];
     antialias?: Graphty["antialias"];
+    atRestAboveEdges?: Graphty["atRestAboveEdges"];
     autoFrame?: Graphty["autoFrame"];
     autoRotate?: Graphty["autoRotate"];
     autosave?: Graphty["autosave"];
     autosaveOptions?: Graphty["autosaveOptions"];
     autosaveRestore?: Graphty["autosaveRestore"];
     background?: Graphty["background"];
+    batchedAboveNodes?: Graphty["batchedAboveNodes"];
     cameraTransitionDuration?: Graphty["cameraTransitionDuration"];
     colorScheme?: Graphty["colorScheme"];
     dataSource?: Graphty["dataSource"];

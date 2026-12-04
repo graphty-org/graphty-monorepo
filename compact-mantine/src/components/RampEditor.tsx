@@ -159,6 +159,11 @@ export interface RampEditorProps {
     onNoValueChange?: (paint: boolean) => void;
     /** Replace any of the English words. */
     labels?: Partial<RampEditorLabels>;
+    /**
+     * For a ramp onto a size: the two sizes the domain's ends paint. Given, a wedge under the bars draws the ramp,
+     * growing from the first size at the domain's start to the second at its end, level beyond them.
+     */
+    sizes?: [number, number];
 }
 
 /** The handle track under the bars, tall enough for a 12px caret and its 24px hit area. */
@@ -166,6 +171,9 @@ const TRACK_HEIGHT = 16;
 
 /** A handle's hit area: wider than its caret, so it is easy to catch. */
 const HANDLE_HIT = 16;
+
+/** A size ramp's wedge: its height at the larger of the two sizes. */
+const WEDGE_HEIGHT = 12;
 
 /** A clamp tail's shade over the bars. */
 const TAIL_SHADE = "color-mix(in srgb, var(--cm-bg) 70%, transparent)";
@@ -189,6 +197,30 @@ function fractionOf(bins: RampEditorBin[], value: number): number {
         }
     }
     return 1;
+}
+
+/**
+ * A size wedge's outline in a 100-wide box: level at the first size up to the domain's start, straight to the
+ * second size at its end, level after; each height its size over the larger one.
+ * @param sizes - the sizes the domain's ends paint
+ * @param start - the domain's start on the axis, 0 to 1
+ * @param end - the domain's end on the axis, 0 to 1
+ * @returns the polygon's points
+ */
+function wedgePoints(sizes: [number, number], start: number, end: number): string {
+    const top = Math.max(Math.abs(sizes[0]), Math.abs(sizes[1]));
+    const y = (size: number): number => (top === 0 ? WEDGE_HEIGHT : WEDGE_HEIGHT * (1 - Math.abs(size) / top));
+    const [a, b] = [y(sizes[0]), y(sizes[1])];
+    return [
+        [0, WEDGE_HEIGHT],
+        [0, a],
+        [start * 100, a],
+        [end * 100, b],
+        [100, b],
+        [100, WEDGE_HEIGHT],
+    ]
+        .map(([x, h]) => `${String(x)},${String(h)}`)
+        .join(" ");
 }
 
 /**
@@ -435,6 +467,7 @@ function Handle({
  * @param props.noValue - elements with no value
  * @param props.onNoValueChange - called to paint or skip them
  * @param props.labels - replacement words
+ * @param props.sizes - for a size: the sizes the domain's ends paint, drawn as a wedge under the bars
  * @returns the ramp editor
  * @example
  * ```tsx
@@ -474,6 +507,7 @@ export function RampEditor({
     noValue,
     onNoValueChange,
     labels: overrides,
+    sizes,
 }: Readonly<RampEditorProps>): React.JSX.Element {
     useCompactStyles();
     const labels = { ...DEFAULT_LABELS, ...overrides, handles: { ...DEFAULT_LABELS.handles, ...overrides?.handles } };
@@ -708,6 +742,27 @@ export function RampEditor({
                     )}
                 </Box>
             </Box>
+
+            {sizes !== undefined && (
+                <svg
+                    data-testid="ramp-editor-wedge"
+                    aria-hidden="true"
+                    viewBox={`0 0 100 ${String(WEDGE_HEIGHT)}`}
+                    preserveAspectRatio="none"
+                    style={{
+                        display: "block",
+                        width: "100%",
+                        height: WEDGE_HEIGHT,
+                        transform: direction === "rtl" ? "scaleX(-1)" : undefined,
+                    }}
+                >
+                    {/* ponytail: straight between the handles on the bins' axis, whatever the scale's curve. */}
+                    <polygon
+                        fill={PANEL_INK.CHROME}
+                        points={wedgePoints(sizes, fractionOf(bins, low), fractionOf(bins, high))}
+                    />
+                </svg>
+            )}
 
             <Box ref={trackRef} data-testid="ramp-editor-track" style={{ position: "relative", height: TRACK_HEIGHT }}>
                 {/* Each domain handle's range stops beside the other, so Home and End reach the

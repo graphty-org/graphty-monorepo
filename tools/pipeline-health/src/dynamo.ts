@@ -1,4 +1,5 @@
-// The model's Store (src/model/store.ts) over the single DynamoDB table `graphty-health`: strongly consistent reads,
+// The model's Store (src/model/store.ts) over the single DynamoDB table `graphty-health`: strongly consistent reads
+// unless one asks for `eventual`,
 // paginated queries, conditional puts and updates, and batches chunked into BatchWriteItem calls of 25.
 
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
@@ -65,12 +66,12 @@ export function dynamoStore(
     }),
 ): Store {
     return {
-        async get(key) {
+        async get(key, opts) {
             const r = await client.send(
                 new GetCommand({
                     TableName: tableName,
                     Key: keyOf(key),
-                    ConsistentRead: true,
+                    ConsistentRead: opts?.eventual !== true,
                     ReturnConsumedCapacity: "TOTAL",
                 }),
             );
@@ -128,7 +129,7 @@ export function dynamoStore(
                         KeyConditionExpression: cond,
                         ExpressionAttributeValues: values,
                         // a newest-first read is the results plan's history (handlers/results.ts): half the read cost
-                        ConsistentRead: range.newest === undefined,
+                        ConsistentRead: range.newest === undefined && range.eventual !== true,
                         ExclusiveStartKey: start,
                         ReturnConsumedCapacity: "TOTAL",
                         ...(range.newest === undefined

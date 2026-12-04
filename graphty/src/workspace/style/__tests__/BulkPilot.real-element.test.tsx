@@ -285,10 +285,12 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
         });
         // Each shape row draws the shape beside its name: the picker's glyph at once, then the
         // node itself as graphty-element draws it (its nodeThumbnail).
-        const shapeKey = within(legend).getByRole("group", { name: "Shape: Louvain" });
-        const icons = within(shapeKey).getAllByTestId("data-row-icon");
-        assert.isNotEmpty(icons);
+        // Read the key afresh on every try: a row the key draws again is a new element, and one held
+        // from before would never show its picture.
         await waitFor(() => {
+            const shapeKey = within(legend).getByRole("group", { name: "Shape: Louvain" });
+            const icons = within(shapeKey).getAllByTestId("data-row-icon");
+            assert.isNotEmpty(icons);
             for (const icon of icons) {
                 const picture = icon.querySelector<HTMLImageElement>("img[data-node-picture]");
                 assert.match(picture?.src ?? "", /^data:image\/png/, "the node's own picture");

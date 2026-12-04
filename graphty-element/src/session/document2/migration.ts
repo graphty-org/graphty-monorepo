@@ -484,7 +484,7 @@ function migrateStyle(
         }
 
         used.add(id);
-        const { id: _id, name, kind: _kind, fileStyle: _fileStyle, ...withSource } = layer;
+        const { id: _id, name, kind, fileStyle: _fileStyle, ...withSource } = layer;
         const rest = withoutReaderSource(withSource);
         const named = layerNames(layer, sets);
         const rename = named ? asRunId : asName;
@@ -494,7 +494,17 @@ function migrateStyle(
                 id,
                 name: typeof name === "string" ? name : "",
                 ...renameRuns(rest, rename),
-                ...(source === undefined ? {} : { source: { ...source, runId: rename(String(source.runId)) } }),
+                ...(source === undefined
+                    ? {}
+                    : {
+                          // Version 2 has no layer kind; a version 1 highlight keeps its rule (the
+                          // next highlight replaces it) as its source's `exclusive`.
+                          source: {
+                              ...source,
+                              runId: rename(String(source.runId)),
+                              ...(kind === "highlight" && source.by === "run" ? { exclusive: true } : {}),
+                          },
+                      }),
             },
             context,
         );

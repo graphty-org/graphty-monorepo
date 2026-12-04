@@ -373,7 +373,7 @@ describe("Label Golden Masters - Core Features", () => {
 
             assert.isFalse(built.material.backFaceCulling, "a label must be readable from both sides");
             // The mock asserted an emissive TEXTURE. The real material puts the canvas on
-            // diffuseTexture and lights it with a flat white emissive COLOUR, which is what makes
+            // diffuseTexture and lights it with a flat white emissive COLOR, which is what makes
             // a label legible with no light in the scene.
             assert.isNotNull(built.material.diffuseTexture);
             assert.isNull(built.material.emissiveTexture);

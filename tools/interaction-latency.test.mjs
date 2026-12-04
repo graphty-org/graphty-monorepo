@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { near } from "../benchmarks/compare/look-color.mjs";
+
 import {
     band,
     BUILD_STAMP,
@@ -313,5 +315,51 @@ describe("health dashboard rows", () => {
             { name: "full | click-select-node-cold", value: 27.8, input: "method 2" },
         ]);
         assert.deepEqual(latencyRows([]), []);
+    });
+
+    it("finds a node recolored red where 50,000 nodes are each smaller than a pixel", () => {
+        // The 16 x 16 box at a node of the 50,000-node staff file, read back from the batched path on the RTX card
+        // after the Everything layer turned red: the node's radius is 0.04 px, so red shows only as tints over the
+        // light background (issue #10930). The look needs 6 matching pixels; the old finder counted 3.
+        const tinted = [
+            [231, 184, 184],
+            [231, 186, 186],
+            [247, 185, 185],
+            [241, 185, 185],
+            [244, 127, 127],
+            [243, 186, 186],
+            [241, 185, 185],
+            [244, 189, 189],
+            [244, 185, 185],
+            [244, 186, 186],
+            [231, 185, 185],
+            [241, 185, 185],
+            [235, 184, 184],
+            [241, 185, 185],
+            [232, 186, 186],
+            [226, 184, 184],
+            [217, 127, 127],
+            [243, 185, 185],
+            [228, 128, 128],
+        ];
+        const box = (pixels) => {
+            const a = new Uint8ClampedArray(16 * 16 * 4).fill(245);
+            pixels.forEach(([r, g, b], i) => a.set([r, g, b, 255], i * 4));
+            return a;
+        };
+        assert.ok(near(box(tinted), [255, 0, 0]) >= 6);
+        // The background, a gray edge and the same tints in blue are not red.
+        assert.equal(near(box([]), [255, 0, 0]), 0);
+        assert.equal(
+            near(
+                box([
+                    [160, 160, 160],
+                    [200, 200, 200],
+                ]),
+                [255, 0, 0],
+            ),
+            0,
+        );
+        assert.equal(near(box(tinted.map(([r, g, b]) => [b, g, r])), [255, 0, 0]), 0);
     });
 });

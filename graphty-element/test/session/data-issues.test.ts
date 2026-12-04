@@ -133,6 +133,72 @@ describe("session.data.issues", () => {
         session.dispose();
     });
 
+    it("finds two case spellings of one node in an edge table's ends, and merge-case merges the nodes", async () => {
+        const session = createGraphSession();
+        const csv = [
+            "sender,recipient,messages",
+            "John Smith,ann,3",
+            "John Smith,bob,2",
+            "john smith,cat,1",
+            "ann,john smith,4",
+            "bob,John Smith,5",
+            "ann,bob,1",
+        ].join("\n");
+        await session.data.import(
+            { type: "csv", config: { data: csv } },
+            { mapping: { rowsAre: "edges", source: "sender", target: "recipient", weight: "messages" } },
+        );
+        assert.strictEqual(session.data.nodes().length, 5);
+        // The ends make the nodes, so the spellings are in the node id column.
+        const found = issue(session, "case-variant:node:id");
+        assert.strictEqual(found?.count, 1);
+        assert.deepEqual(found?.fixes, ["merge-case"]);
+        assert.deepEqual(found?.params.examples, ["john smith"]);
+
+        const result = await session.data.fix("case-variant:node:id", "merge-case");
+        assert.deepEqual(result, { nodes: 1, edges: 2 });
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["John Smith", "ann", "bob", "cat"],
+        );
+        const smith = session.data
+            .edges()
+            .filter((edge) => edge.source === "John Smith" || edge.target === "John Smith");
+        assert.strictEqual(smith.length, 5);
+        assert.deepEqual(
+            session.data
+                .edges()
+                .filter((edge) => edge.target === "cat")
+                .map((edge) => [edge.source, edge.messages]),
+            [["John Smith", 1]],
+        );
+        assert.isUndefined(session.data.issues().find((each) => each.code === "case-variant"));
+        await session.undo();
+        assert.strictEqual(session.data.nodes().length, 5);
+        session.dispose();
+    });
+
+    it("finds two case spellings of one node id in a node table's id column", async () => {
+        const session = createGraphSession();
+        await session.data.import(
+            { type: "csv", config: { data: "id,team\nAnn,red\nann,blue\nAnn B,red\nBo,red\n" } },
+            { mapping: { rowsAre: "nodes", key: "id" } },
+        );
+        await session.data.addEdges([
+            { source: "ann", target: "Bo" },
+            { source: "Ann", target: "Ann B" },
+        ]);
+        const found = session.data.issues().find((each) => each.code === "case-variant");
+        assert.strictEqual(found?.id, "case-variant:node:id");
+        await session.data.fix("case-variant:node:id", "merge-case");
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["Ann", "Ann B", "Bo"],
+        );
+        assert.strictEqual(session.data.edges().length, 2);
+        session.dispose();
+    });
+
     it("lists nothing for a clean file", async () => {
         const session = createGraphSession();
         await session.data.import({ type: "csv", config: { data: "source,target,weight\na,b,1\nb,c,2\n" } });

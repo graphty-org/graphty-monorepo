@@ -4096,6 +4096,7 @@ export interface LoadedSource extends DataSourceDescriptor {
         readonly nodes: number;
         readonly edges: number;
     };
+    readonly capped?: number;
     readonly choices?: LoadedChoices;
     readonly copy?: "reference";
     readonly counts: {
@@ -7296,6 +7297,7 @@ export interface SessionLayout {
 // @public
 export interface SessionListenOptions {
     readonly afterFrame?: boolean;
+    readonly progress?: "every" | "frame";
 }
 
 // @public

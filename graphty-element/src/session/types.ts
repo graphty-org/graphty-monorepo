@@ -1370,6 +1370,14 @@ export interface SessionRecordSource {
      * @returns the attribute bag, or undefined when nothing is held for that edge
      */
     edgeAttributes(index: number): SessionAttributes | undefined;
+    /**
+     * One attribute of the edge at this row: what `edgeAttributes(index)?.[key]` answers, without
+     * the copy that call may make of the record.
+     * @param index - the dense edge index in the current snapshot
+     * @param key - the attribute key
+     * @returns the value, or undefined when the edge carries none
+     */
+    edgeAttribute?(index: number, key: string): unknown;
 }
 
 /**
@@ -3823,6 +3831,14 @@ export interface LoadedSource extends DataSourceDescriptor {
      * @since 3.30.0
      */
     readonly totalEdges?: number;
+    /**
+     * For a network source's load: how many of its nodes were last expanded with a `limit` that
+     * stopped before every neighbor was fetched (the expansion's `partial: true`), so a consumer
+     * can mark the load as capped. Absent when none is; a collapse or an expansion that fetches
+     * the rest clears a node.
+     * @since 3.63.0
+     */
+    readonly capped?: number;
     /**
      * Where the load stands in the build. Present only under the source-steps experiment.
      * @experimental source-steps
@@ -7903,6 +7919,20 @@ export interface SessionListenOptions {
      * @defaultValue false
      */
     readonly afterFrame?: boolean;
+    /**
+     * How many of a task's progress steps to hear: `"every"` step as it is reported, or at most one
+     * a `"frame"` (16 ms) for each run or load. Applies to `run:changed` and `progress:changed`
+     * with `phase: "progress"`; a step that starts a new phase of the work, every other phase and
+     * every other event always arrive. A run reports a step every 1,024 elements, many of them in
+     * one task, so a listener that redraws on each (a legend, a progress bar) can ask for one a frame.
+     *
+     * ```ts
+     * session.on("run:changed", redraw, { progress: "frame" });
+     * ```
+     * @defaultValue "every"
+     * @since 3.63.0
+     */
+    readonly progress?: "every" | "frame";
 }
 
 /**

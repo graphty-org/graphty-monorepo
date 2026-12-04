@@ -100,6 +100,11 @@ export interface SourceSettings {
     readonly duplicateIds?: "first" | "merge" | "refuse";
     /** An edge end naming no node: `"add"` (default) makes the node; `"leave-out"` drops the row. */
     readonly unmatched?: "add" | "leave-out";
+    /**
+     * A node row naming a node another source already built: `"keep"` (default) keeps the held
+     * values and fills only the columns the node lacks; `"update"` makes this source's values win.
+     */
+    readonly existing?: "keep" | "update";
 }
 
 /** One loaded input: its rows as read (by copy id) and its mapping (3.1). */

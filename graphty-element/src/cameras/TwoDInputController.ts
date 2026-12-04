@@ -7,7 +7,7 @@ import { type CanvasKeyAction, canvasKeyAction } from "../catalog/canvasKeys";
 import { firstSight } from "../input/first-sight";
 import { type CameraGestureKind, type GestureEndHooks, WheelRun } from "./gestureEnd";
 import { wheelZoomFactor } from "./InputUtils";
-import { nominalFrames, TwoDCameraController, TwoDCameraControlsConfigType } from "./TwoDCameraController";
+import { nominalFrames, TwoDCameraController } from "./TwoDCameraController";
 
 interface GestureSession {
     panX: number;
@@ -100,12 +100,10 @@ export class InputController implements GestureEndHooks {
      * Creates a new InputController instance.
      * @param cam - The 2D camera controller to manipulate
      * @param canvas - The HTML canvas element to attach input listeners to
-     * @param config - Configuration options for 2D camera controls
      */
     constructor(
         private readonly cam: TwoDCameraController,
         private readonly canvas: HTMLCanvasElement,
-        private readonly config: TwoDCameraControlsConfigType,
     ) {
         this.canvas.setAttribute("tabindex", "0"); // Make focusable
         // Note: setupMouse() and setupTouch() are called in enable() to allow re-enabling
@@ -153,13 +151,13 @@ export class InputController implements GestureEndHooks {
                     if (finger) {
                         // Two or more fingers are the gesture recognizer's (setupTouch).
                         if (fingers.size === 1) {
-                            this.panByPixels(e.clientX - finger.x, e.clientY - finger.y, this.config.touchPanScale);
+                            this.panByPixels(e.clientX - finger.x, e.clientY - finger.y, this.cam.config.touchPanScale);
                         }
 
                         finger.x = e.clientX;
                         finger.y = e.clientY;
                     } else if (isPanning && e.buttons === 1) {
-                        this.panByPixels(e.clientX - lastX, e.clientY - lastY, this.config.mousePanScale);
+                        this.panByPixels(e.clientX - lastX, e.clientY - lastY, this.cam.config.mousePanScale);
                         lastX = e.clientX;
                         lastY = e.clientY;
                     }
@@ -178,7 +176,7 @@ export class InputController implements GestureEndHooks {
             if (pi.type === PointerEventTypes.POINTERWHEEL && newWheel(e)) {
                 this.wheelRun.wheel();
                 // In proportion to the delta, so a trackpad zooms no faster than a mouse wheel
-                const delta = wheelZoomFactor(e, this.config.mouseWheelZoomSpeed);
+                const delta = wheelZoomFactor(e, this.cam.config.mouseWheelZoomSpeed);
                 if (this.zoomToPointer) {
                     const rect = this.canvas.getBoundingClientRect();
                     this.cam.zoomAt(
@@ -278,8 +276,8 @@ export class InputController implements GestureEndHooks {
             this.cam.panFrom(
                 this.gestureSession.panStartX,
                 this.gestureSession.panStartY,
-                -dx * scaleX * this.config.touchPanScale,
-                dy * scaleY * this.config.touchPanScale,
+                -dx * scaleX * this.cam.config.touchPanScale,
+                dy * scaleY * this.cam.config.touchPanScale,
             );
 
             const pinch = (ev.scale || 1) / this.gestureSession.scale;
@@ -383,7 +381,7 @@ export class InputController implements GestureEndHooks {
         }
 
         const v = this.cam.velocity;
-        const c = this.config;
+        const c = this.cam.config;
         const before = v.x + v.y + v.zoom + v.rotate;
         const on = (action: CanvasKeyAction): boolean => this.held.has(action) || this.tapped.has(action);
         // The velocity is damped every frame, so a held key settles at push / (1 - damping).

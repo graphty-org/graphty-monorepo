@@ -3065,10 +3065,11 @@ export type RuleTree =
  * What a reader is doing to an element now: selected, under the pointer, drawn while a held filter
  * condition would remove it (`"ghosted"`), left out by a filter but drawn because a layer selects
  * this state (`"filteredOut"`: that layer hides it, ghosts it, or draws it as any other), outside
- * the time window (`"outsideWindow"`), or pinned in place.
+ * the time window (`"outsideWindow"`), pinned in place, or shown by a `session.selection.peek`
+ * (`"peeked"`, since 3.40.0).
  * @since 3.36.0
  */
-export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
 
 /**
  * The elements in a state now, as a calculated value: what `{ match: "state", state }` paints,

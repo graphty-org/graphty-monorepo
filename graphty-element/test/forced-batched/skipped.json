@@ -162,6 +162,10 @@
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     },
     {
+        "file": "test/browser/models/model-plates-follow-model.test.ts",
+        "reason": "Measures a model node's mesh and its plate meshes, which only the mesh path builds"
+    },
+    {
         "file": "test/browser/label-fit-solid-size.test.ts",
         "reason": "Reads a node object's drawn half extents, its mesh path's size"
     },

@@ -40,6 +40,41 @@ export interface EdgeRow {
 }
 
 /**
+ * How far a node reaches, for `nodeGap`: its radius (`Node.layoutRadius`), and its drawn half extents when it is not
+ * round (null for a sphere).
+ */
+export interface RowExtent {
+    readonly radius: number;
+    readonly half: Readonly<{ x: number; y: number; z: number }> | null;
+}
+
+/** Where a row drawn with no `Node` finds its row, and the element's array its body publishes into. */
+export interface D3RowSource {
+    getSnapshot(): GraphSnapshot;
+    readonly positions: ElementPositions;
+    /** How far a node's row reaches as the row table measured it; null for no row, or before it is measured. */
+    extentOf?(id: NodeIdType): RowExtent | null;
+}
+
+/**
+ * How an engine takes rows stored with no `Node` or `Edge` (renderPath "batched") as bodies of its
+ * own: see `LayoutEngine.rowTaker`.
+ * @internal
+ */
+export interface RowBodies {
+    /** Give each of these rows a body, reading its place and size from `source`. */
+    addRows(ids: readonly NodeIdType[], source: D3RowSource): void;
+    /** Drop the bodies of these rows. */
+    removeRows(ids: Iterable<NodeIdType>): void;
+    /** Link the bodies of these edge rows. */
+    addEdgeRows(rows: readonly EdgeRow[]): void;
+    /** Drop the links of these edge rows, by edge id. */
+    removeEdgeRows(keys: Iterable<string>): void;
+    /** Carry an edge row's link over to the `Edge` built for it; false when the row has none. */
+    adoptEdgeRow(key: string, e: Edge): boolean;
+}
+
+/**
  * A point in the graph's scene, in scene units: where a layout puts a node, or one end of an edge.
  */
 export interface Position {
@@ -382,6 +417,8 @@ export const layoutEngineInternals = {} as {
      * the whole graph's view when the whole graph was chosen by name. See `LayoutEngine.workingGraph`.
      */
     setWorkingSource(engine: LayoutEngine, source: () => WorkingView | null): void;
+    /** See `LayoutEngine.rowTaker`; null for no engine. */
+    rowTaker(engine: LayoutEngine | null | undefined): RowBodies | null;
     /** Whether the engine lays out this node: always, unless its working graph hides it. */
     takesNode(engine: LayoutEngine, n: Node): boolean;
     /** Whether the engine lays out this edge: always, unless its working graph hides it or an end. */
@@ -633,6 +670,7 @@ export abstract class LayoutEngine {
         layoutEngineInternals.setWorkingSource = (engine, source) => {
             engine.workingSource = source;
         };
+        layoutEngineInternals.rowTaker = (engine) => engine?.rowTaker ?? null;
         layoutEngineInternals.takesNode = (engine, n) => engine.takesNode(n);
         layoutEngineInternals.takesEdge = (engine, e) => engine.takesEdge(e);
         layoutEngineInternals.positionOf = (engine, n) => {
@@ -895,6 +933,27 @@ export abstract class LayoutEngine {
      * @internal
      */
     get spacesBySize(): boolean {
+        return false;
+    }
+
+    /**
+     * How this engine takes rows stored with no `Node` or `Edge` as bodies of its own, or null when
+     * it lays out only what it is handed as `Node`s and `Edge`s, or reads every row from the snapshot.
+     * The element reaches it through `layoutEngineInternals.rowTaker`.
+     * @returns The hand-over, or null.
+     * @internal
+     */
+    protected get rowTaker(): RowBodies | null {
+        return null;
+    }
+
+    /**
+     * Whether a 2D/3D switch starts this engine from the element's arrangement (see
+     * {@link LayoutEngine.loadArrangement}) instead of placing its bodies from the seed.
+     * @returns True when it does.
+     * @internal
+     */
+    get startsFromArrangement(): boolean {
         return false;
     }
 

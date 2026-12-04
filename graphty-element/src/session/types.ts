@@ -3824,6 +3824,14 @@ export interface LoadedSource extends DataSourceDescriptor {
      */
     readonly totalEdges?: number;
     /**
+     * For a network source's load: how many of its nodes were last expanded with a `limit` that
+     * stopped before every neighbor was fetched (the expansion's `partial: true`), so a consumer
+     * can mark the load as capped. Absent when none is; a collapse or an expansion that fetches
+     * the rest clears a node.
+     * @since 3.63.0
+     */
+    readonly capped?: number;
+    /**
      * Where the load stands in the build. Present only under the source-steps experiment.
      * @experimental source-steps
      */
@@ -7550,7 +7558,9 @@ export interface ProjectConfig {
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
      * nothing), Selected (pinned to the top, drawing a solid node halo and edge band in the selection
      * settings' colors and sizes, a blue ring and band by default) and Hovered (pinned to the
-     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set). False by default. Turning it on writes the rows once, in the same step,
+     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set), and Peeked (pinned to
+     * the top, a slate node halo and edge band on what `session.selection.peek` shows, the state
+     * `"peeked"`). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
      * (the elements outside the time window, the state `"outsideWindow"`, hidden or ghosted as

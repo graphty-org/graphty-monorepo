@@ -590,8 +590,12 @@ const PROBE = () => {
                 }
             }
             for (const l of lists) l.sort((x, y) => y.c - x.c);
-            const cands = lists[0].flatMap((p, i) => [p, lists[1][i]]).filter(Boolean);
-            cands.push(...lists[1].slice(lists[0].length));
+            // concat, never push(...rest): 100k edges seen from the side leave over 100k points beside edges, too many
+            // arguments for one call (RangeError: Maximum call stack size exceeded).
+            const cands = lists[0]
+                .flatMap((p, i) => [p, lists[1][i]])
+                .filter(Boolean)
+                .concat(lists[1].slice(lists[0].length));
             return { cands, rect: r };
         },
     };
@@ -2151,19 +2155,34 @@ const ELEMENT_MORE = [
                         c.x + rad < r.right - 10 &&
                         c.y - rad > r.top + 10 &&
                         c.y + rad < r.bottom - 10;
-                    return [{ x: cx, y: cy }, ...pts].find((c) => fits(c) && holds(c)) ?? null;
+                    // The press must land on empty canvas, or it drags a node instead of starting a lasso (on 100k
+                    // nodes a point of the circle chosen blind was often on one, and the case waited out 30 s): the
+                    // first of the circle's 16 corners the element picks nothing at, up to 80 picks.
+                    let picks = 0;
+                    for (const c of [{ x: cx, y: cy }, ...pts]) {
+                        if (!fits(c) || !holds(c)) continue;
+                        for (let k = 0; k < 16 && picks < 80; k++, picks++) {
+                            const a = (k / 16) * 2 * Math.PI;
+                            const p = { x: c.x + rad * Math.cos(a) - r.left, y: c.y + rad * Math.sin(a) - r.top };
+                            if (el.elementAt(p) === null && !el.groupOutlineAt?.(p)) return { ...c, k };
+                        }
+                    }
+                    return null;
                 },
                 { rad, cx: ctx.center.x, cy: ctx.center.y },
             );
             if (!c) {
                 await setBehavior(page, "selection", { region: "rectangle" });
-                throw new Error("set-up: no lasso circle that fits in the canvas holds a drawn node");
+                throw new Error(
+                    "set-up: no lasso circle that fits in the canvas holds a drawn node and starts on empty canvas",
+                );
             }
             await page.keyboard.down("Shift");
-            await page.mouse.move(c.x + rad, c.y);
+            const at = (i) => (((c.k + i) % 16) / 16) * 2 * Math.PI;
+            await page.mouse.move(c.x + rad * Math.cos(at(0)), c.y + rad * Math.sin(at(0)));
             await page.mouse.down();
             for (let i = 1; i <= 16; i++) {
-                const a = (i / 16) * 2 * Math.PI;
+                const a = at(i);
                 await page.mouse.move(c.x + rad * Math.cos(a), c.y + rad * Math.sin(a));
                 await frames(page, 1);
             }

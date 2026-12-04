@@ -3071,6 +3071,7 @@ function baseStyleOf(style: unknown, target: "node" | "edge"): StaticStyle {
 
 /** The states each live repaint follows: one wakes only for a layer reading its own. */
 const HOVER_STATES: readonly ElementState[] = ["hovered"];
+const PEEK_STATES: readonly ElementState[] = ["peeked"];
 const PIN_STATES: readonly ElementState[] = ["pinned"];
 const SELECTION_STATES: readonly ElementState[] = ["selected", "hovered"];
 const WINDOW_STATES: readonly ElementState[] = ["ghosted", "filteredOut", "outsideWindow"];
@@ -3117,47 +3118,6 @@ function elementBaseLayers(): readonly ElementLayerSpec[] {
             set: baseStyleOf(defaultEdgeStyle, "edge"),
         },
     ];
-}
-
-/** No element layers. */
-const NO_LAYERS: readonly ElementLayerSpec[] = Object.freeze([]);
-
-/**
- * The layers that draw a peek: a slate halo and band, in no hue the data draws with, dark enough to
- * read on the element's light canvas. Base layers, so a key never lists them.
- * @param peeked - What it shows.
- * @param peeked.nodes - The nodes.
- * @param peeked.edges - The edges.
- * @returns The layers.
- */
-function peekLayersOf(peeked: {
-    readonly nodes: readonly NodeId[];
-    readonly edges: readonly EdgeId[];
-}): ElementLayerSpec[] {
-    const made: ElementLayerSpec[] = [];
-    if (peeked.nodes.length > 0) {
-        made.push({
-            name: "Peeked nodes",
-            kind: "base",
-            source: { by: "element", reason: "hover" },
-            target: "node",
-            selector: { match: "ids", nodes: peeked.nodes },
-            set: { "node.haloColor": "#334155", "node.haloScale": 1.6, "node.haloOpacity": 1 },
-        });
-    }
-
-    if (peeked.edges.length > 0) {
-        made.push({
-            name: "Peeked edges",
-            kind: "base",
-            source: { by: "element", reason: "hover" },
-            target: "edge",
-            selector: { match: "ids", edges: peeked.edges },
-            set: { "edge.bandColor": "#334155", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
-        });
-    }
-
-    return made;
 }
 
 /**
@@ -3253,6 +3213,11 @@ function structureCandidate(name: string, data: SessionData): Path | undefined {
  * @returns Whether it is answered.
  */
 function answersReadable(data: SessionData, runs: RunsApi, path: Path, target: "node" | "edge"): boolean {
+    // An edge's endpoints are always answered, from the snapshot, so they describe nothing.
+    if (target === "edge" && (path === "data.source" || path === "data.target")) {
+        return true;
+    }
+
     if (path.startsWith("data.")) {
         return answerablePaths(data, runs, target).includes(path);
     }
@@ -3832,7 +3797,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     let stack: SessionStylesApi | null = null;
     // Set once the stack exists; until then no layer reads the pointer.
     let repaintHover = (): void => undefined;
-    let repaintPeek = (_dirty: ElementIndices): void => undefined;
     // Set once the style stack exists: draws a source draft again after it changed or was shown otherwise.
     let redrawDraft = (): void => undefined;
     // Set once the style stack exists: takes a drawn draft's After off the graph now.
@@ -4829,7 +4793,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     });
     const engine = query;
 
-    let peekLayers: readonly ElementLayerSpec[] = NO_LAYERS;
+    // What a peek shows, as dense rows: a freeze that renumbers ends the peek, so they stay put.
+    let peekedRows: { readonly node: ReadonlySet<number>; readonly edge: ReadonlySet<number> } | null = null;
     selection = createSelectionApi({
         snapshot,
         scope,
@@ -4926,9 +4891,16 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             repaintStates({ node: ids.flatMap((id) => nodeIndex(id) ?? []), edge: [] }, HOVER_STATES);
         },
         onPeek: (dirty, peeked) => {
-            peekLayers = peeked === null ? NO_LAYERS : peekLayersOf(peeked);
+            peekedRows =
+                peeked === null
+                    ? null
+                    : {
+                          node: new Set(peeked.nodes.flatMap((id) => nodeIndex(id) ?? [])),
+                          edge: new Set(peeked.edges.flatMap((id) => edgeIndex(id) ?? [])),
+                      };
             advanceViewTick();
-            repaintPeek(dirty);
+            // A layer on the state `"peeked"` draws it: the elements whose state moved repaint.
+            repaintStates(dirty, PEEK_STATES);
         },
         // The origin moved with no member: `selection:changed` stays a membership event, so the
         // origin has its own.
@@ -5077,16 +5049,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         painter
             .repaintElements(stack.compiled(), dirty, { signal: teardown.signal, report: () => undefined, rowsOnly })
             .catch(repaintFailed("selection"));
-    };
-    // The peek's layers leave the stack as it ends, so its repaint cannot ask what reads a state.
-    repaintPeek = (dirty: ElementIndices): void => {
-        if (stack === null) {
-            return;
-        }
-
-        painter
-            .repaintElements(stack.compiled(), dirty, { signal: teardown.signal, report: () => undefined })
-            .catch(repaintFailed("peek"));
     };
     // A drawn source draft: every element reads `graphty.draft` afresh.
     // ponytail: repaints every element per draft act while one is drawn; repaint only the marks
@@ -5811,6 +5773,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return target === "node" && store.store.positions.isPinned(index);
         }
 
+        if (state === "peeked") {
+            return peekedRows?.[target].has(index) === true;
+        }
+
         const owner = requireSelection(selection);
         if (state === "hovered") {
             return (
@@ -5849,6 +5815,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return rows;
         }
 
+        if (state === "peeked") {
+            return [...(peekedRows?.[target] ?? [])].sort((a, b) => a - b);
+        }
+
         return null;
     };
     const styles = createStylesApi({
@@ -5871,7 +5841,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         admitScope: (spec: unknown) => scope.admit(spec),
         admitRule: (rule: unknown) => scope.canonicalUnions(rule),
         base: elementBaseLayers(),
-        transient: () => peekLayers,
         // Any edge directed: a file can mix directed and undirected edges (graph-format's role
         // "directed" column), and a head no layer chose is drawn on each directed one.
         directed: () => directedness(snapshot()) !== "undirected",
@@ -6653,7 +6622,7 @@ function stylesFilteredOut(stack: readonly CompiledLayer[]): boolean {
     return filteredOutSeen.reads;
 }
 
-const ROW_LOCAL_STATES: ReadonlySet<string> = new Set(["selected", "hovered", "pinned", "outsideWindow"]);
+const ROW_LOCAL_STATES: ReadonlySet<string> = new Set(["selected", "hovered", "pinned", "outsideWindow", "peeked"]);
 
 /**
  * {@link ROW_LOCAL_STATES} while no filter leaves anything out: `"filteredOut"` holds no element

@@ -36,7 +36,7 @@ import { labelPlanesOf, ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
 import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
 import { type EdgeCandidates, edgeDrawChanges, type EdgeIdTarget } from "./EdgeIdTarget";
-import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, type NodeIdTarget } from "./NodeIdTarget";
+import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, MIN_RADIUS_PX, type NodeIdTarget } from "./NodeIdTarget";
 
 /**
  * Picks that walk every mesh or every row, counted so a test can show a pointer move makes none:
@@ -48,7 +48,8 @@ export const pickWork = { meshPicks: 0, rowScans: 0, pointerPicks: 0 };
 /**
  * How many edges the exact edge test measured: `measured` on screen, each with a `worldToScreen`
  * per point, and `fromRows` with both ends read from the rows on the `"batched"` path. `indexed` counts
- * the edges put on screen to build the objects path's index of edges on screen ({@link EdgeScreenIndex}).
+ * the edges put on screen to build the objects path's index of edges on screen ({@link EdgeScreenIndex}),
+ * a curve among them as one edge however many points it has.
  * `projections` counts the camera's matrices read for a projection to screen ({@link screenProjector}).
  */
 export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0, projections: 0 };
@@ -59,6 +60,14 @@ export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0,
  * ponytail: one count for every graph, as {@link edgeDrawChanges} is; a count per scene if that shows up.
  */
 export const nodeMeshMoves = { count: 0 };
+
+/**
+ * How many times an edge was placed again along its nodes, its route or its support point (`Edge.followLayout`): a
+ * curve whose support point settles changes shape with its nodes still, so the {@link EdgeScreenIndex} that holds
+ * its box on screen is rebuilt when this moved (issue #10728).
+ * ponytail: one count for every graph, as {@link nodeMeshMoves} is; a count per scene if that shows up.
+ */
+export const edgePlacements = { count: 0 };
 
 /**
  * The edges drawn with no `Edge` on the `"batched"` path (`EdgeRowLines`), as an edge pick reads them: each shown
@@ -135,13 +144,23 @@ export function pickAsDrawn(scene: Scene, x: number, y: number): TransformNode |
  * @returns The id, or undefined.
  */
 function smallNodeIdNear(scene: Scene, x: number, y: number): NodeIdType | undefined {
-    const near = pickAtLayout(
-        scene,
-        () =>
-            (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
-            smallNodeNear(scene, x, y),
-    );
+    const near = pickAtLayout(scene, () => smallNodeAnchorNear(scene, x, y));
     return (near?.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId;
+}
+
+/**
+ * The node drawn small that {@link pickAsDrawn} falls back to near a point that hit nothing exactly: a row the scan
+ * holds, else a node mesh.
+ * @param scene - The scene.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns Its anchor, or null.
+ */
+function smallNodeAnchorNear(scene: Scene, x: number, y: number): TransformNode | null {
+    return (
+        (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
+        smallNodeNear(scene, x, y)
+    );
 }
 
 /**
@@ -1775,9 +1794,39 @@ export function hoverNodeId(scene: Scene, x: number, y: number): HoverPick | Pro
 
         // Nothing drawn under the point: a node drawn smaller than the pick radius may still be near it.
         const id = texel === ID_NONE ? smallNodeIdNear(scene, x, y) : ids.nodeIdAt(texel);
-        return id === undefined || drawn === undefined ? { id } : { id, drawn };
+        if (id === undefined || drawn === undefined) {
+            return { id };
+        }
+
+        const onDrawn = drawnAtPointer(drawn, x, y, scene.getEngine().getHardwareScalingLevel());
+        return onDrawn === undefined ? { id: pickNodeId(scene, x, y) } : { id, drawn: onDrawn };
     };
     return read instanceof Promise ? read.then(answer) : answer(read);
+}
+
+/**
+ * Where a read from the node ID target found its row, as a disc the pointer lies in, or undefined when the pointer is
+ * off the row as drawn.
+ *
+ * The target answers for a whole pixel: the row is drawn there because the pixel's center lies on its disc, and the
+ * pointer can be up to half a pixel's diagonal from that center. So a pointer just past a row's rim read the row, and
+ * the hover reported a disc the pointer was outside (#11392). A row drawn smaller than {@link MIN_RADIUS_PX} is drawn
+ * that large in the target, so a pointer within that grown disc is on it and reports that radius, as a read in the
+ * grown disc does; farther, the pointer is off the row and the read is a miss.
+ * @param drawn - Where the read says the row was drawn, in CSS pixels.
+ * @param x - The pointer's x, in CSS pixels.
+ * @param y - The pointer's y, in CSS pixels.
+ * @param scaling - CSS pixels per device pixel.
+ * @returns The disc, or undefined.
+ */
+function drawnAtPointer(drawn: IdDrawn, x: number, y: number, scaling: number): IdDrawn | undefined {
+    const off = Math.hypot(x - drawn.x, y - drawn.y);
+    if (off <= drawn.radius) {
+        return drawn;
+    }
+
+    const grown = MIN_RADIUS_PX * scaling;
+    return drawn.radius < grown && off <= grown ? { ...drawn, radius: grown } : undefined;
 }
 
 /**
@@ -1819,7 +1868,12 @@ export function pickCloseLabel(scene: Scene, x: number, y: number): AbstractMesh
 export function pickWorldPoint(scene: Scene, x: number, y: number): { x: number; y: number; z: number } | null {
     // A row drawn by a batch has no pickable mesh of its own, so the row scan answers it (issue #9861).
     const scan = rowScans.get(scene);
-    const point = scan === undefined ? scene.pick(x, y).pickedPoint : scan.pointAt(x, y);
+    // A node drawn smaller than the pointer can land on is hit as a disc (NODE_PICK_MIN_RADIUS_PX): where a click
+    // there finds it, its center is the point, so screenToWorld agrees with elementAt and the click (issue #11271).
+    const point =
+        (scan === undefined ? scene.pick(x, y).pickedPoint : scan.pointAt(x, y)) ??
+        smallNodeAnchorNear(scene, x, y)?.getAbsolutePosition() ??
+        null;
     return point === null ? null : { x: point.x, y: point.y, z: point.z };
 }
 
@@ -2087,7 +2141,11 @@ function wholeWalk(scene: Scene, edges: () => Iterable<Edge>, x: number, y: numb
  * pointer move then puts on screen only the edges near it, not every edge's two ends (issue #10301). It holds what
  * it was built from, and is rebuilt when any of it changed: the camera, the canvas, graph-root, any node's place
  * ({@link nodeMeshMoves}) or any edge added, removed, shown, hidden or changed between straight and bent
- * ({@link edgeDrawChanges}, which the edge ID target keeps its list by too).
+ * ({@link edgeDrawChanges}, which the edge ID target keeps its list by too). Each curve's box on screen is cached
+ * here too, and the same key keeps it fresh when a curve changes shape without turning straight or bent: a node
+ * size change bumps {@link nodeMeshMoves}, a curvature change or restyle goes through paintMarked, which bumps
+ * {@link edgeDrawChanges}, and a curve placed again with its nodes still (its support point settling) bumps
+ * {@link edgePlacements}.
  * ponytail: a typed walk over every edge per move, with no object or projection per edge; a grid of cells if
  * millions of edges on the objects path need it.
  */
@@ -2096,8 +2154,13 @@ interface EdgeScreenIndex {
     key: Float64Array;
     /** The edges, in the order the walk took them. */
     edges: Edge[];
-    /** Each edge's two ends on screen (x0, y0, x1, y1); NaN for an edge measured whole each pick (a curve). */
+    /**
+     * Each straight edge's two ends on screen (x0, y0, x1, y1); each curve's box on screen (left, top, right,
+     * bottom), which holds every point of it; NaN for an edge measured whole each pick (one not put on screen).
+     */
     ends: Float64Array;
+    /** 1 for each edge whose {@link ends} are a curve's box. */
+    curves: Uint8Array;
     /**
      * The frame it holds for only, or null for every frame. A node put somewhere after a frame placed its mesh keeps
      * that frame's world place until the next frame (Babylon keeps a world matrix for the frame it was worked out
@@ -2112,8 +2175,8 @@ const edgeScreenIndexes = new WeakMap<Scene, EdgeScreenIndex>();
 /** {@link nodeMeshMoves} as each scene's last frame ended. */
 const movesAtFrameEnd = new WeakMap<Scene, number>();
 
-/** Floats in an {@link EdgeScreenIndex} key: two matrices, the canvas's width, height and scaling, and two counts. */
-const SCREEN_KEY_FLOATS = 37;
+/** Floats in an {@link EdgeScreenIndex} key: two matrices, the canvas's width, height and scaling, and three counts. */
+const SCREEN_KEY_FLOATS = 38;
 
 /**
  * What the edges on screen are drawn from now, as an {@link EdgeScreenIndex} key.
@@ -2132,6 +2195,7 @@ function screenKey(scene: Scene, viewProjection: Matrix): Float64Array {
     key[34] = engine.getHardwareScalingLevel();
     key[35] = nodeMeshMoves.count;
     key[36] = edgeDrawChanges.count;
+    key[37] = edgePlacements.count;
     return key;
 }
 
@@ -2178,7 +2242,7 @@ function edgesOnScreenNear(scene: Scene, edges: () => Iterable<Edge>, x: number,
 function nearInIndex(index: EdgeScreenIndex, edges: Iterable<Edge>, x: number, y: number): Edge[] | null {
     // A half-pixel wider than the exact test, so an end put on screen a last bit apart never drops an edge.
     const reach = EDGE_PICK_TOLERANCE_PX + 0.5;
-    const { ends } = index;
+    const { ends, curves } = index;
     const near: Edge[] = [];
     let i = 0;
     for (const edge of edges) {
@@ -2186,12 +2250,16 @@ function nearInIndex(index: EdgeScreenIndex, edges: Iterable<Edge>, x: number, y
             return null;
         }
 
-        const k = 4 * i++;
+        const k = 4 * i;
         const whole = Number.isNaN(ends[k]);
-        if (
-            whole ||
-            distanceToSegment(x, y, { x: ends[k], y: ends[k + 1] }, { x: ends[k + 2], y: ends[k + 3] }) <= reach
-        ) {
+        const close =
+            curves[i++] === 1
+                ? x >= ends[k] - reach &&
+                  y >= ends[k + 1] - reach &&
+                  x <= ends[k + 2] + reach &&
+                  y <= ends[k + 3] + reach
+                : distanceToSegment(x, y, { x: ends[k], y: ends[k + 1] }, { x: ends[k + 2], y: ends[k + 3] }) <= reach;
+        if (whole || close) {
             near.push(edge);
         }
     }
@@ -2200,7 +2268,8 @@ function nearInIndex(index: EdgeScreenIndex, edges: Iterable<Edge>, x: number, y
 }
 
 /**
- * Put every straight edge's two ends on screen once, for an {@link EdgeScreenIndex}.
+ * Put every straight edge's two ends, and every curve's box, on screen once, for an {@link EdgeScreenIndex}. A curve's
+ * box holds every point of it on screen, so a pick away from it measures none of its points (issue #10728).
  * @param scene - The scene.
  * @param camera - Its active camera.
  * @param edges - The graph's edges.
@@ -2219,10 +2288,19 @@ function buildEdgeScreenIndex(scene: Scene, camera: Camera, edges: Edge[], key: 
     const renderId = movesAtFrameEnd.get(scene) === nodeMeshMoves.count ? null : scene.getRenderId();
     const project = screenProjector(scene, camera);
     const ends = new Float64Array(4 * edges.length);
+    const curves = new Uint8Array(edges.length);
     for (let i = 0; i < edges.length; i++) {
         const edge = edges[i];
         const k = 4 * i;
-        if (edge.isDisposed() || drawnCurveInWorld(edge) !== null) {
+        const curve = edge.isDisposed() ? null : drawnCurveInWorld(edge);
+        if (curve !== null) {
+            edgePickWork.indexed++;
+            curves[i] = 1;
+            screenBox(curve, project, ends, k);
+            continue;
+        }
+
+        if (edge.isDisposed()) {
             ends.fill(Number.NaN, k, k + 4);
             continue;
         }
@@ -2236,7 +2314,44 @@ function buildEdgeScreenIndex(scene: Scene, camera: Camera, edges: Edge[], key: 
         ends[k + 3] = b.y;
     }
 
-    return { key, edges, ends, renderId };
+    return { key, edges, ends, curves, renderId };
+}
+
+/**
+ * The box on screen that holds every point of a curve, written at `at` in `into` (left, top, right, bottom); NaN in
+ * all four when a point has no place on screen (one in the camera's plane), so the curve is measured whole.
+ * @param points - The curve's points, in world space.
+ * @param project - The projection to screen.
+ * @param into - The array to write it into.
+ * @param at - Where in it.
+ */
+function screenBox(
+    points: readonly Vector3[],
+    project: (point: Vector3) => { x: number; y: number },
+    into: Float64Array,
+    at: number,
+): void {
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const point of points) {
+        const { x, y } = project(point);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+            into.fill(Number.NaN, at, at + 4);
+            return;
+        }
+
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x);
+        bottom = Math.max(bottom, y);
+    }
+
+    into[at] = left;
+    into[at + 1] = top;
+    into[at + 2] = right;
+    into[at + 3] = bottom;
 }
 
 /**

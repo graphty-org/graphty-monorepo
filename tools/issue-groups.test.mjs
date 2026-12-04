@@ -1949,6 +1949,72 @@ describe("pipeline jobs", () => {
         assert.equal(JSON.parse(v.out).startable, 37);
     });
 
+    it("re-reads each red candidate's head before offering it, so a push since the stored list is no idle head (#11413)", () => {
+        // 2026-12-04: the stored list said 6 h old; #9002's session had pushed 20 minutes before jobs ran
+        const asked = [];
+        const heads = (branches) => {
+            asked.push(...branches);
+            return new Map([
+                ["fix/9001-x", NOW - 7 * HOUR],
+                ["fix/9002-x", NOW - 20 * 60_000],
+            ]);
+        };
+        const l = withPrs([pr(9001), pr(9002), pr(9003, { checks: "SUCCESS" })]);
+        const r = ledgerJobs(l, q([1, "medium"]), NOW, { claims: [], heads });
+        assert.deepEqual(
+            r.jobs.filter((j) => j.kind === "fix-red").map((j) => j.pr),
+            [9001],
+        );
+        assert.deepEqual(asked, ["fix/9001-x", "fix/9002-x"], "only the red idle candidates, in one read");
+        assert.match(r.jobs.find((j) => j.pr === 9001).why, /head 7 h old/);
+        const unread = ledgerJobs(l, q([1, "medium"]), NOW, { claims: [], heads: () => new Map() });
+        assert.equal(unread.jobs.filter((j) => j.kind === "fix-red").length, 2, "unreadable: the stored head stands");
+    });
+
+    it("holds a red pull request's branch while its claim's own worktree is being edited, though work names the issue (#11413)", () => {
+        const issue = {
+            id: "I_8001",
+            number: 8001,
+            labels: { nodes: [{ id: "L_ip", name: "in-progress" }] },
+            comments: {
+                nodes: [
+                    {
+                        databaseId: 1,
+                        createdAt: new Date(NOW - 8 * HOUR).toISOString(),
+                        body: "pipeline-round: taken by session s2, branch fix/9001-x, worktree .worktrees/w -- x",
+                        author: { __typename: "User", login: "graphty-agent" },
+                        editor: null,
+                        lastEditedAt: null,
+                    },
+                ],
+            },
+            timelineItems: { nodes: [] },
+        };
+        const named = namedIssues({
+            prs: [{ number: 9001, headRefName: "fix/9001-x", title: "x", body: "Fixes #8001" }],
+        });
+        const facts = (edited) => ({
+            namedBy: (n) => named.get(n) ?? null,
+            openPrBranches: new Set(["fix/9001-x"]),
+            roundSession: "round",
+            branchCommitAt: () => NOW - 7 * HOUR,
+            worktreeChangedAt: () => edited,
+            ticketIn: () => false,
+            transcriptAt: () => 0,
+            sessionAlive: () => true,
+            commitsAhead: () => 1,
+        });
+        const editing = sweepClaims([issue], facts(NOW - 10 * 60_000), NOW).claims;
+        assert.deepEqual([editing[0].live, editing[0].byWork], [true, undefined]);
+        assert.deepEqual(ledgerJobs(withPrs([pr(9001)]), [], NOW, { claims: editing }).jobs, []);
+        const idle = sweepClaims([issue], facts(NOW - 7 * HOUR), NOW).claims;
+        assert.deepEqual([idle[0].live, idle[0].byWork], [true, true], "no work of its own: holds only the issue");
+        assert.deepEqual(
+            ledgerJobs(withPrs([pr(9001)]), [], NOW, { claims: idle }).jobs.map((j) => j.pr),
+            [9001],
+        );
+    });
+
     it("offers no fix-red or open job from pull requests stored over 30 minutes ago, and says how stale (#11223)", () => {
         const l = withPrs([pr(9001)]);
         l.openPrs.at = new Date(NOW - 2 * HOUR).toISOString();

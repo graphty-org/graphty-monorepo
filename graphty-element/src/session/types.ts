@@ -1568,7 +1568,7 @@ export interface SessionDataApi {
      * run, in the session's order, whose primary field holds one value per record of that kind.
      * Exactly the runs `nodePage({ columns: [run] })` or `edgePage(...)` accepts, so a table
      * offers its result columns without trying each run. A run still computing is listed; its
-     * column comes back `pending`.
+     * column comes back `pending`. A run that stopped with no result (canceled or failed) is not.
      * @param kind - `"node"` for {@link nodePage}, `"edge"` for {@link edgePage}
      * @returns one entry per run, in the order `session.runs.list()` returns them
      */
@@ -2512,7 +2512,9 @@ export interface SessionDataApi {
      * @returns settles once the step is recorded
      * @throws A `GraphtyError` with `E_UNKNOWN_ATTRIBUTE` (`details.paths`) for a path nothing
      *     answers, and `E_BAD_COMMAND` (`details.reason` `"empty-name"`, `"name-taken"`,
-     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take.
+     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take,
+     *     and with `details.reason` `"not-numeric"` (`details.path`) for a term with no number
+     *     in any element, such as a text or yes-or-no field.
      * @since 3.57.0
      */
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;

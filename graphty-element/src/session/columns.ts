@@ -8,6 +8,7 @@ import { GraphtyError } from "../errors";
 import { nearestNames } from "./results/ResultsApi";
 import type { ColumnRef } from "./shared";
 import { quotePath } from "./styles/predicate";
+import { readsAsDate } from "./time/parse";
 import type { TypeChangePreview, ValueType } from "./types";
 
 /**
@@ -93,15 +94,51 @@ function toBoolean(value: unknown): Converted {
  * @returns What it becomes.
  */
 function toDate(value: unknown): Converted {
-    let ms = Number.NaN;
+    const ms = dateMs(value);
+    return Number.isFinite(ms) ? { kind: "value", value: new Date(ms).toISOString() } : FAIL;
+}
+
+/**
+ * The instant a value names, in milliseconds since 1970.
+ * @param value - The value, not blank.
+ * @returns The milliseconds, NaN when it names none.
+ */
+function dateMs(value: unknown): number {
     if (typeof value === "number") {
-        ms = Number.isInteger(value) && value >= 1000 && value <= 9999 ? Date.UTC(value, 0, 1) : value;
-    } else if (typeof value === "string") {
-        const text = value.trim();
-        ms = /^\d{4}$/u.test(text) ? Date.UTC(Number(text), 0, 1) : Date.parse(text);
+        return Number.isInteger(value) && value >= 1000 && value <= 9999 ? Date.UTC(value, 0, 1) : value;
     }
 
-    return Number.isFinite(ms) ? { kind: "value", value: new Date(ms).toISOString() } : FAIL;
+    if (typeof value === "string") {
+        const text = value.trim();
+        if (/^\d{4}$/u.test(text)) {
+            return Date.UTC(Number(text), 0, 1);
+        }
+
+        // Date.parse finds a date in a name such as "Person 12" (#11229): only text that reads
+        // as a date on its face converts.
+        return readsAsDate(text) ? Date.parse(text) : Number.NaN;
+    }
+
+    return Number.NaN;
+}
+
+/**
+ * Whether one value converts, without building what it becomes: a preview counts every record,
+ * and writing each date out as text was most of a 100k preview (#10801).
+ * @param value - The value a record holds.
+ * @param type - The type.
+ * @returns What kind of result converting it gives.
+ */
+function conversionKind(value: unknown, type: ValueType): Converted["kind"] {
+    if (type !== "date" || value === null || value === undefined) {
+        return convertValue(value, type).kind;
+    }
+
+    if (typeof value === "string" && value.trim() === "") {
+        return "blank";
+    }
+
+    return Number.isFinite(dateMs(value)) ? "value" : "fail";
 }
 
 /**
@@ -165,17 +202,30 @@ export function previewConversion(values: Iterable<unknown>, type: ValueType): T
     let fails = 0;
     const failed: { value: unknown; converted: unknown }[] = [];
     const passed: { value: unknown; converted: unknown }[] = [];
+    // Each distinct value is converted once: a column repeats its values (a category, a year),
+    // and a preview reads every record (#10801).
+    const seen = new Map<unknown, Converted["kind"]>();
+    const kindOf = (value: unknown): Converted["kind"] => {
+        const known = seen.get(value);
+        if (known !== undefined) {
+            return known;
+        }
+        const kind = conversionKind(value, type);
+        seen.set(value, kind);
+        return kind;
+    };
     for (const value of values) {
-        const converted = convertValue(value, type);
-        if (converted.kind === "fail") {
+        const kind = kindOf(value);
+        if (kind === "fail") {
             fails++;
             if (failed.length < 5) {
                 failed.push({ value, converted: null });
             }
-        } else if (converted.kind === "value") {
+        } else if (kind === "value") {
             converts++;
             if (passed.length < 5) {
-                passed.push({ value, converted: converted.value });
+                const converted = convertValue(value, type);
+                passed.push({ value, converted: converted.kind === "value" ? converted.value : null });
             }
         }
     }

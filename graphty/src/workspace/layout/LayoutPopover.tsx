@@ -1,8 +1,9 @@
 import { PopoutManager } from "@graphty/compact-mantine";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Badge, Group, Stack, Text, UnstyledButton } from "@mantine/core";
+import { Group, Stack, Text, UnstyledButton } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
+import { GlyphMark } from "../GlyphMark";
 import { GLYPHS } from "../glyphs";
 import { isPanelEscape } from "../keys/keys";
 import { usePopoverAnchor } from "../options/MoreOptions";
@@ -243,16 +244,11 @@ export function LayoutPopover({ session, onClose, initialPick }: Readonly<Layout
                                                         Graphviz
                                                     </Text>
                                                 ) : null}
+                                                {/* Marks, not text pills (owner, 2026-11-07): a glyph named by its tooltip. */}
                                                 {choice.recommended ? (
-                                                    <Badge size="xs" variant="light">
-                                                        Recommended
-                                                    </Badge>
+                                                    <GlyphMark name="Recommended" glyph={GLYPHS.suggested} />
                                                 ) : null}
-                                                {choice.slow ? (
-                                                    <Badge size="xs" variant="light" color="gray">
-                                                        slow
-                                                    </Badge>
-                                                ) : null}
+                                                {choice.slow ? <GlyphMark name="Slow" glyph={GLYPHS.waiting} /> : null}
                                             </Group>
                                             <Text size="xs" c="dimmed" data-testid="layout-description">
                                                 {choice.description}

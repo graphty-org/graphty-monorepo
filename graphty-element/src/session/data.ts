@@ -139,6 +139,7 @@ import {
     keyExpression,
     LABEL_COLUMNS,
     LOAD_ROLES,
+    readsGraph,
     type ReadSource,
     readSource,
     weightAmong,
@@ -244,7 +245,7 @@ import {
 import type { DraftMark, DraftMarks } from "./sources/steps/draft";
 import { matchCounts, matchValues } from "./sources/steps/match";
 import { RECORD_NAMES, RECORD_PATHS } from "./sources/steps/paths";
-import { spaceProfile, tableHandle } from "./sources/steps/profile";
+import { spaceProfile, tableHandle, typedByValue } from "./sources/steps/profile";
 import {
     applyEdit,
     buildOf,
@@ -310,7 +311,7 @@ import type {
     SourceRefreshReport,
     SourceSettings,
 } from "./sources/types";
-import { computeFingerprint, computeStatistics } from "./statistics";
+import { computeDistances, computeFingerprint, computeStatistics, defaultDistanceSources } from "./statistics";
 import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
 import { expressionPaths } from "./styles/predicate";
@@ -333,6 +334,7 @@ import type {
     FindKind,
     FindOptions,
     FindResult,
+    GraphDistances,
     GraphKinds,
     GraphStatistics,
     GroupSummary,
@@ -414,6 +416,7 @@ import type {
     SourceStepRow,
     SourceTable,
     SourceTypeEntry,
+    SourceTypeName,
     StageOptions,
     TableMapping,
     TypeChangePreview,
@@ -1303,6 +1306,8 @@ export class SessionData implements SessionDataApi {
     private derived: Derived | null = null;
     /** The statistics of each working graph view read, kept while the view is. */
     private readonly viewStatistics = new WeakMap<WorkingView, GraphStatistics>();
+    /** `distances()` answers, by the graph searched and then by how many sources it searched from. */
+    private readonly heldDistances = new WeakMap<GraphSnapshot, Map<number, GraphDistances>>();
     /** The columns' figures over what one view shows, and the whole graph's columns they were laid on. */
     private readonly viewColumns = new WeakMap<
         WorkingView,
@@ -1351,6 +1356,8 @@ export class SessionData implements SessionDataApi {
     private readonly edgeColumns: RevisionCache<boolean>;
     /** `previewType`'s answers, by column and type, for the current data revision (#10801). */
     private readonly typePreviews: RevisionCache<TypeChangePreview>;
+    /** Each kind's records in graph order, for the current data revision: read once for every column previewed. */
+    private readonly previewRecords: RevisionCache<readonly (Readonly<Record<string, unknown>> | undefined)[]>;
     /** The descriptors with their declarations and roles laid over, and what they were laid from. */
     private attributeOverlay: {
         readonly described: readonly AttributeDescriptor[];
@@ -1481,6 +1488,7 @@ export class SessionData implements SessionDataApi {
         this.attributeCache = new RevisionCache(() => pages.dataRevision());
         this.edgeColumns = new RevisionCache(() => pages.dataRevision());
         this.typePreviews = new RevisionCache(() => pages.dataRevision());
+        this.previewRecords = new RevisionCache(() => pages.dataRevision());
         // Autosave keeps an open source draft with the work and opens it again after a restore.
         setSourceDraftHooks(this, {
             saved: () => this.sourceDraft?.saved() ?? null,
@@ -1652,12 +1660,52 @@ export class SessionData implements SessionDataApi {
         }
 
         const kept = snapshot.ids.idOf(keptRow);
-        const endOf = (row: number): NodeId => (rows.has(row) ? kept : snapshot.ids.idOf(row));
+        const { merged, moved, endpoints } = this.mergeMoves(new Map([...rows].map((row) => [row, kept])));
+        return mergeNodesCommand(kept, options.values, merged, moved, endpoints);
+    }
+
+    /**
+     * The steps merging each case spelling of a node into the spelling kept, for the merge-case
+     * fix of an id or end column: every edge of a merged node moves to its kept node, read from
+     * the graph as it is now.
+     * @param into - each merged node's id, to the id of the node it merges into
+     * @returns the steps, as `mergeNodes` takes them
+     */
+    private mergeCaseSteps(into: ReadonlyMap<NodeId, NodeId>): readonly SessionCommand[] {
+        const snapshot = this.current();
+        const rows = new Map<number, NodeId>();
+        for (const [from, to] of into) {
+            const row = rowOfEitherSpelling(snapshot.ids, from);
+            if (row !== INVALID_INDEX && rowOfEitherSpelling(snapshot.ids, to) !== INVALID_INDEX) {
+                rows.set(row, to);
+            }
+        }
+
+        if (rows.size === 0) {
+            return [];
+        }
+
+        const { merged, moved, endpoints } = this.mergeMoves(rows);
+        return mergeNodesCommand(merged[0], undefined, merged, moved, endpoints).steps;
+    }
+
+    /**
+     * What merging nodes moves: each merged node's edges, re-ended on the node it merges into.
+     * @param into - each merged row, to the id of the node it merges into
+     * @returns the merged ids, the moved edges' records and the keys they name their ends by
+     */
+    private mergeMoves(into: ReadonlyMap<number, NodeId>): {
+        merged: NodeId[];
+        moved: Record<string, unknown>[];
+        endpoints: { source: string; target: string };
+    } {
+        const snapshot = this.current();
+        const endOf = (row: number): NodeId => into.get(row) ?? snapshot.ids.idOf(row);
         const touching: { attributes: Readonly<Record<string, unknown>>; source: NodeId; target: NodeId }[] = [];
         for (let edge = 0; edge < snapshot.edgeCount; edge++) {
             const from = snapshot.edgeSource(edge);
             const to = snapshot.edgeTarget(edge);
-            if (rows.has(from) || rows.has(to)) {
+            if (into.has(from) || into.has(to)) {
                 touching.push({
                     attributes: this.records?.edgeAttributes(edge) ?? {},
                     source: endOf(from),
@@ -1680,8 +1728,7 @@ export class SessionData implements SessionDataApi {
             [endpoints.source]: each.source,
             [endpoints.target]: each.target,
         }));
-        const merged = [...rows].map((row) => snapshot.ids.idOf(row));
-        return mergeNodesCommand(kept, options.values, merged, moved, endpoints);
+        return { merged: [...into.keys()].map((row) => snapshot.ids.idOf(row)), moved, endpoints };
     }
 
     /**
@@ -1782,6 +1829,13 @@ export class SessionData implements SessionDataApi {
         // dispatcher reverts what it wrote, so the graph and the history are as they were.
         const { signal } = options;
         signal?.throwIfAborted();
+        // A join reads the rows as a table onto the graph, as `prepare(source, { onto: "graph" })`
+        // then `load({ join })` would; a plain load would keep only the rows matching no node (#11091).
+        if (options.join !== undefined) {
+            const draft = await this.readDraft(source, { onto: "graph", ...(signal === undefined ? {} : { signal }) });
+            await draft.load(options);
+            return;
+        }
         const turn = this.loadLine.join(signal);
         try {
             if (source.source !== undefined) {
@@ -4653,6 +4707,23 @@ export class SessionData implements SessionDataApi {
         return this.afterReport;
     }
 
+    /**
+     * Whether a source is a graph file, whose format sets every column's role, so it loads with no
+     * draft to decide them: any format but a table (CSV, a JSON collection). Internal.
+     * @param source - What `import` takes.
+     * @returns False for a table, or a source whose format cannot be settled.
+     */
+    async readsAsGraph(source: DataSourceInput): Promise<boolean> {
+        try {
+            const resolving = resolveImportSource(source);
+            const resolved = resolving instanceof Promise ? await resolving : resolving;
+            return readsGraph(resolved.type ?? "", resolved.config ?? {});
+        } catch {
+            // The draft's read refuses it, and says why.
+            return false;
+        }
+    }
+
     /** Discard the open draft, if any: a project opened or the graph cleared replaces what it drafted. */
     discardDraft(): void {
         const draft = this.sourceDraft;
@@ -4785,6 +4856,27 @@ export class SessionData implements SessionDataApi {
     async declareType(entry: SourceTypeEntry): Promise<void> {
         this.requireSteps("declareType");
         await this.stepsEdit(() => ({ kind: "declare-type", entry }));
+    }
+
+    /**
+     * One node type per distinct filled value of a column, as one undoable step.
+     * @param column - The column, by its working name.
+     * @param options - Which source; absent, every source whose node rows hold the column.
+     * @param options.source - The source.
+     * @returns The types named, in the order first read.
+     */
+    async typeByValue(
+        column: string,
+        options: { readonly source?: SourceKey } = {},
+    ): Promise<readonly SourceTypeName[]> {
+        this.requireSteps("typeByValue");
+        const { names } = typedByValue(this.stepsValue(), this.stepsCopies(), column, options.source);
+        await this.stepsEdit(() => {
+            const value = this.stepsValue();
+            const { types } = typedByValue(value, this.stepsCopies(), column, options.source);
+            return { kind: "set", value: { ...value, types } };
+        });
+        return names;
     }
 
     /**
@@ -5156,6 +5248,7 @@ export class SessionData implements SessionDataApi {
             directed: snapshot.directed,
             state,
             places: placeRows(columns, nodes, known),
+            mergeNodes: (into) => this.mergeCaseSteps(into),
         });
         this.issuesMemo = { state, snapshot, columns, known, gazetteer, found };
         return found;
@@ -5603,12 +5696,14 @@ export class SessionData implements SessionDataApi {
             if (!isGraphtyError(error) || Object.keys(options).length === 0) {
                 throw error;
             }
+            const table = src.mapping.edges === undefined ? "nodes" : "edges";
             const raw = await readWithProgress(source, undefined, () => undefined);
             const rows = raw.tables.flatMap((held) => held.rows) as readonly Row[];
             if (rows.length === 0) {
                 throw emptyCopy(source.type);
             }
-            const tables: CopyTables = src.mapping.edges === undefined ? { nodes: rows } : { edges: rows };
+            await this.refuseOtherShape(key, source, table, holdsAnEnd(rows, options));
+            const tables: CopyTables = { [table]: rows };
             const counts = await this.swapStepsCopy(key, tables, {
                 label: source.name ?? src.label,
                 input: this.keep(source),
@@ -5641,6 +5736,39 @@ export class SessionData implements SessionDataApi {
             unbound: counts.unbound,
             issues: counts.issues,
         });
+    }
+
+    /**
+     * Refuse a newer copy of another shape than its source: a new reading, not a vanished column,
+     * which read into the source's table builds nothing (#10896). Node rows for an edge source hold
+     * neither end; edge rows for a node source are what a plain read of the copy finds.
+     * @param key - The source's id.
+     * @param source - The newer copy.
+     * @param table - The table the source's mapping reads.
+     * @param holdsEnd - Whether the copy's rows hold an edge end the mapping reads.
+     * @throws A `GraphtyError` with `E_UNSUPPORTED` (reason `shape`).
+     */
+    private async refuseOtherShape(
+        key: SourceKey,
+        source: DataSourceInput,
+        table: "nodes" | "edges",
+        holdsEnd: boolean,
+    ): Promise<void> {
+        let other = !holdsEnd;
+        if (table === "nodes") {
+            const plain = await this.captureLoad(source, {});
+            const compiled = plain === undefined ? null : compileImport(plain, {}, this.readConfig().knownFields);
+            const tables = compiled?.copies?.[copyKey(compiled.edit.source)];
+            other = tables?.edges !== undefined && tables.nodes === undefined;
+        }
+        if (other) {
+            throw new GraphtyError({
+                code: "E_UNSUPPORTED",
+                message: `The newer copy is not ${table} rows, as load ${JSON.stringify(key)} reads.`,
+                source: "data",
+                details: { reason: "shape", key, table },
+            });
+        }
     }
 
     /**
@@ -8137,6 +8265,29 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * One column's value on every record of a kind, as it arrived.
+     * @param kind - nodes or edges
+     * @param name - the column
+     * @returns each record's value, undefined for none, in the graph's order
+     */
+    private columnValues(kind: "node" | "edge", name: string): unknown[] {
+        // Read straight from the records, which are looked up once for every column: `rawRows`
+        // builds a row object per record, and looking each record up again for each column was
+        // most of the Data rail's first open at 100k nodes (#10801).
+        const records = this.previewRecords.get(kind, () => {
+            const snapshot = this.current();
+            if (kind === "node") {
+                return Array.from({ length: snapshot.nodeCount }, (_unused, index) =>
+                    this.records?.nodeAttributes(index, snapshot.ids.idOf(index)),
+                );
+            }
+
+            return Array.from({ length: snapshot.edgeCount }, (_unused, index) => this.records?.edgeAttributes(index));
+        });
+        return records.map((record) => record?.[name]);
+    }
+
+    /**
      * Every record of a kind, with its id and its attributes as they arrived.
      * @param kind - nodes or edges
      * @returns the rows, in the graph's order
@@ -8557,10 +8708,7 @@ export class SessionData implements SessionDataApi {
         // Read once per column, type and data revision: a panel that lists every column's
         // choices asks for each on every render, and each answer walks every row (#10801).
         return this.typePreviews.get(JSON.stringify([kind, name, type]), () =>
-            previewConversion(
-                this.rawRows(kind).map((row) => row.data?.[name]),
-                type,
-            ),
+            previewConversion(this.columnValues(kind, name), type),
         );
     }
 
@@ -9301,6 +9449,61 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * How far apart the nodes are, searched from at most `sources` nodes: over the working graph
+     * naming no scope, as `statistics()` reads it.
+     * @param options - How much work to spend, and over what.
+     * @param options.sources - The most nodes to search from.
+     * @param options.scope - "all" for the whole graph, "visible" for what is visible now.
+     * @returns the distances
+     * @throws A `GraphtyError` with `E_OPTION_RANGE` for a bad `sources`, `E_DISPOSED` once disposed.
+     */
+    distances(options: { readonly sources?: number; readonly scope?: "all" | "visible" } = {}): GraphDistances {
+        const snapshot = this.distanceGraph(options.scope);
+        const sources = options.sources ?? defaultDistanceSources(snapshot);
+        if (!Number.isInteger(sources) || sources < 1) {
+            throw new GraphtyError({
+                code: "E_OPTION_RANGE",
+                message: `distances() takes a sources that is a whole number of one or more, not ${String(sources)}`,
+                source: "data",
+                details: { option: "sources", value: sources, min: 1 },
+            });
+        }
+        let bySources = this.heldDistances.get(snapshot);
+        if (bySources === undefined) {
+            bySources = new Map();
+            this.heldDistances.set(snapshot, bySources);
+        }
+        let held = bySources.get(sources);
+        if (held === undefined) {
+            held = computeDistances(snapshot, sources);
+            bySources.set(sources, held);
+        }
+        return held;
+    }
+
+    /**
+     * The graph `distances()` searches: the working graph naming no scope, the whole graph for
+     * "all", what is visible now for "visible" -- the graphs `statistics()` reads.
+     * @param scope - The scope named, if any.
+     * @returns The snapshot.
+     */
+    private distanceGraph(scope: "all" | "visible" | undefined): GraphSnapshot {
+        const whole = this.current();
+        const working = this.pages.working?.();
+        const read = scope === undefined ? working?.enabled === true : scope === "visible";
+        if (working !== undefined && read) {
+            return working.view(scope === "visible" ? "visible" : undefined).snapshot;
+        }
+        const masks = scope === "visible" ? this.pages.visibleMasks?.() : undefined;
+        if (masks === undefined || (masks.nodes.count >= whole.nodeCount && masks.edges.count >= whole.edgeCount)) {
+            return whole;
+        }
+        return whole
+            .filterEdges(masks.edges.pack(whole.edgeCount))
+            .snapshot.inducedSubgraph({ mask: masks.nodes.pack(whole.nodeCount) }).snapshot;
+    }
+
+    /**
      * A stable identity for the graph's topology.
      * @returns the fingerprint
      * @throws A `GraphtyError` with `E_DISPOSED` when the session has been disposed.
@@ -10017,6 +10220,17 @@ function withStepsMapping<O extends LoadChoices>(options: O): O {
             ? { rowsAre: "nodes", key: options.key ?? null }
             : { rowsAre: "edges", source: options.edges.from.column, target: options.edges.to.column };
     return { ...options, mapping };
+}
+
+/**
+ * Whether rows hold either edge end column the choices read them by.
+ * @param rows - The rows.
+ * @param options - The choices, from {@link readChoicesOf}.
+ * @returns True when a row holds the source or the target column.
+ */
+function holdsAnEnd(rows: readonly Row[], options: ImportOptions): boolean {
+    const ends = [options.edges?.from.column, options.edges?.to.column];
+    return rows.some((row) => ends.some((column) => column !== undefined && column in row));
 }
 
 /**
@@ -10836,7 +11050,9 @@ function resolveImportSource(source: DataSourceInput, signal?: AbortSignal): Imp
  * @returns the key
  */
 function nextSourceKey(stored: readonly LoadedSource[], provenance: Provenance | undefined): SourceKey {
-    const serials = [...stored.map((each) => each.key), ...Object.keys(provenance ?? {})].map((key) => {
+    // An entry saved before loads had keys has its place in the list as its key, as `sources()` reads it.
+    const keys = stored.map((each, at) => (each as Partial<LoadedSource>).key ?? `s${String(at + 1)}`);
+    const serials = [...keys, ...Object.keys(provenance ?? {})].map((key) => {
         const match = /^s(\d+)$/.exec(key);
         return match === null ? 0 : Number(match[1]);
     });

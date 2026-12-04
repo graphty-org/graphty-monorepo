@@ -2867,8 +2867,8 @@ function FieldMessage({
 }
 
 /**
- * How many a number or date card leaves out for having no value: a fact, not a sentence -- the
- * chip, with what it means in its tooltip. Nothing when every one has a value. Drawn only in the
+ * How many a number or date card leaves out for having no value: a fact, not a sentence -- plain
+ * text (no pill, owner 2026-11-17), with what it means in its tooltip. Nothing when every one has a value. Drawn only in the
  * selection workspace's steps, never in the Style sidebar (#8739).
  * @param props - Component props
  * @param props.missing - how many have no value.
@@ -2884,7 +2884,7 @@ function NotMeasured({ missing, side }: Readonly<{ missing: number; side: Side }
             label={`${many(missing, side)} ${missing === 1 ? "has" : "have"} no value and ${missing === 1 ? "is" : "are"} left out`}
         >
             {/* eslint-disable-next-line graphty/style-sidebar-controls -- drawn only in the selection workspace's steps (a card with a variant), never in the Style sidebar */}
-            <Text span className="ws-chip" style={{ alignSelf: "flex-start" }}>
+            <Text span size="xs" c="dimmed" style={{ alignSelf: "flex-start" }}>
                 Not measured: {missing}
             </Text>
         </Tooltip>

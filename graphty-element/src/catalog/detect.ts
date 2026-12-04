@@ -308,7 +308,7 @@ export function undetectedFormat(describes: string, hint: string): GraphtyError 
     return new GraphtyError({
         code: "E_UNKNOWN_FORMAT",
         message:
-            `nothing recognised the format of "${describes}". The formats this element can read are: ` +
+            `nothing recognized the format of "${describes}". The formats this element can read are: ` +
             `${available.join(", ")}. Name one explicitly: ${hint}`,
         source: "data",
         details: { source: describes, available: [...available] },

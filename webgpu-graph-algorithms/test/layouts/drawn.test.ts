@@ -19,7 +19,7 @@ type Ring = GpuLayoutSimulation<never, LayoutStatsBase> &
     Required<
         Pick<
             GpuLayoutSimulation<never, LayoutStatsBase>,
-            "setDrawn" | "setDrawnTransform" | "setDrawnSkip" | "writeDrawn"
+            "setDrawn" | "setDrawnTransform" | "setDrawnSkip" | "writeDrawn" | "writeDrawnRows"
         >
     > & {
         readonly landedDrawn: GPUBuffer | null;
@@ -147,6 +147,50 @@ describe("the drawn ring", () => {
             );
         }
         assert.ok(Math.abs(far - 50) < 1e-3, `the furthest row is drawn ${far} out`);
+    });
+
+    // A layer hidden at 10,000 rows was told one row at a time: a queue write per slot per row at the write, and again
+    // per slot per row before each slot's next batch (issue #10323). Consecutive rows go in one write a slot each time.
+    it("writes consecutive owner rows in one queue write a slot, and keeps their w over the batches", async (t) => {
+        requireGpu(t);
+        const slots = 3;
+        const simulation = ringed(ctx, 3);
+        simulation.load(snapshot, new Float32Array(3 * n).fill(Number.NaN));
+        simulation.setDrawn({ slots, rows: new Float32Array(4 * n).fill(1) });
+        simulation.setDrawnTransform(TRANSFORM);
+        await simulation.step(1);
+        const { queue } = ctx.device;
+        const write = queue.writeBuffer.bind(queue);
+        const sizes = new Map<number, number>();
+        queue.writeBuffer = (...args: Parameters<GPUQueue["writeBuffer"]>): undefined => {
+            const size = args[4] ?? 0;
+            sizes.set(size, (sizes.get(size) ?? 0) + 1);
+            write(...args);
+        };
+        const rows = new Float32Array(4 * (n - 1));
+        let rowWrites = 0;
+        try {
+            simulation.writeDrawnRows(1, rows);
+            assert.strictEqual(sizes.get(0), slots, "one write a slot at the write, for every row");
+            sizes.clear();
+            for (let batch = 0; batch < slots; batch++) {
+                await simulation.step(1);
+            }
+            rowWrites = sizes.get(rows.length) ?? 0;
+        } finally {
+            queue.writeBuffer = write;
+        }
+        assert.strictEqual(rowWrites, slots, "one write a slot before its next batch, for the rows the owner wrote");
+        assert.strictEqual(sizes.get(4) ?? 0, 0, "no row written alone");
+        await simulation.flush();
+        const landed = simulation.landedDrawn;
+        assert.ok(landed !== null);
+        const drawn = await readF32(ctx, landed, 4 * n);
+        simulation.dispose();
+        assert.strictEqual(drawn[3], 1, "row 0 keeps the seed's w");
+        for (let i = 1; i < n; i++) {
+            assert.strictEqual(drawn[4 * i + 3], 0, `row ${i} takes the owner's w`);
+        }
     });
 
     it("a batch in flight across a load never lands as the drawn buffer", async (t) => {

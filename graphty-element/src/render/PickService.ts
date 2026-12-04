@@ -86,6 +86,25 @@ const EDGE_PICK_TOLERANCE_PX = 6;
 export const NODE_PICK_MIN_RADIUS_PX = 1.5;
 
 /**
+ * How far past its shape, in CSS pixels, the canvas draws a node: a pixel the shape touches is drawn in the node's
+ * color, so its drawn pixels reach up to about a pixel past its geometry. On a large node that is a sliver of its edge;
+ * on a node a few pixels across it is half of what a reader sees, and the exact pick, which tests the geometry at the
+ * pointer, missed solidly drawn pixels of pointed shapes (issue #11215). A node whose bounding circle on screen is
+ * within this of {@link NODE_PICK_MIN_RADIUS_PX} is hit, after an exact miss, anywhere in that circle.
+ */
+const NODE_PICK_RASTER_SLACK_PX = 1;
+
+/**
+ * How far from its center, in CSS pixels, a node drawn small is hit after an exact pick missed it.
+ * @param drawn - The radius of its bounding circle on screen, in CSS pixels.
+ * @param radius - The small-node disc's radius, in CSS pixels.
+ * @returns The reach, or 0 when the node is drawn large enough that its own shape answers.
+ */
+function smallNodeReach(drawn: number, radius: number): number {
+    return drawn < radius + NODE_PICK_RASTER_SLACK_PX ? Math.max(radius, drawn) : 0;
+}
+
+/**
  * The mesh a click at a canvas point lands on, as the reader sees the picture.
  *
  * Babylon's pick returns the hit nearest the camera, whatever group it is drawn in. A label drawn
@@ -125,8 +144,8 @@ function smallNodeIdNear(scene: Scene, x: number, y: number): NodeIdType | undef
 }
 
 /**
- * The node mesh drawn smaller than {@link NODE_PICK_MIN_RADIUS_PX} whose center is nearest a point and within that
- * radius of it, for a point that hit nothing exactly. A node drawn larger is hit by its own shape only.
+ * The node mesh drawn small whose center is nearest a point and within its reach of it ({@link smallNodeReach}), for a
+ * point that hit nothing exactly. A node drawn larger is hit by its own shape only.
  *
  * ponytail: a linear walk over `scene.meshes` on every miss, a few multiplies per mesh (the exact pick walks them
  * too); rows are walked by {@link RowScan.smallRowNear}. A spatial index over node centers if misses on huge graphs
@@ -150,11 +169,14 @@ function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null 
     const css = engine.getHardwareScalingLevel();
     const halfW = 0.5 * engine.getRenderWidth() * css;
     const halfH = 0.5 * engine.getRenderHeight() * css;
-    const r = NODE_PICK_MIN_RADIUS_PX;
-    let best = r * r;
+    let best = Infinity;
     let found: AbstractMesh | null = null;
     for (const mesh of scene.meshes) {
-        if ((mesh.metadata as { nodeId?: unknown } | null)?.nodeId === undefined || !drawnPickable(mesh)) {
+        if (
+            (mesh.metadata as { nodeId?: unknown } | null)?.nodeId === undefined ||
+            !drawnPickable(mesh) ||
+            !drawsFaces(mesh)
+        ) {
             continue;
         }
 
@@ -167,8 +189,9 @@ function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null 
         const dx = ((c.x * m[0] + c.y * m[4] + c.z * m[8] + m[12]) / w + 1) * halfW - x;
         const dy = (1 - (c.x * m[1] + c.y * m[5] + c.z * m[9] + m[13]) / w) * halfH - y;
         const d2 = dx * dx + dy * dy;
-        // Drawn as large as the disc or larger: its own shape answers, and the exact pick missed it.
-        if (d2 < best && (radiusWorld * scale * halfH) / w < r) {
+        // Drawn larger: its own shape answers, and the exact pick missed it.
+        const reach = smallNodeReach((radiusWorld * scale * halfH) / w, NODE_PICK_MIN_RADIUS_PX);
+        if (d2 < best && d2 < reach * reach) {
             best = d2;
             found = mesh;
         }
@@ -609,6 +632,12 @@ export interface DrawnHit {
 
 const drawnPickable = (mesh: AbstractMesh): boolean => mesh.isPickable && mesh.isVisible && mesh.isEnabled();
 const rayPickable = (mesh: AbstractMesh): boolean => mesh.isPickable && mesh.isEnabled();
+/**
+ * Whether a mesh draws a face: a node of shape "none" keeps a slab with no faces, and nothing of it is drawn to pick.
+ * @param mesh - The mesh.
+ * @returns True when it has faces.
+ */
+const drawsFaces = (mesh: AbstractMesh): boolean => mesh.getTotalIndices() > 0;
 
 /** What a node mesh's metadata says of its file's draw order, for {@link drawnLaterOver}. */
 interface DrawnOrder {
@@ -1001,8 +1030,8 @@ export class RowScan {
     }
 
     /**
-     * The row drawn smaller than `radius` whose center is nearest a point and within `radius` of it, in one typed
-     * walk: {@link smallNodeNear} for the rows. Only the row found builds its node.
+     * The row drawn small whose center is nearest a point and within its reach of it ({@link smallNodeReach}), in one
+     * typed walk: {@link smallNodeNear} for the rows. Only the row found builds its node.
      * @param x - X in CSS pixels.
      * @param y - Y in CSS pixels.
      * @param radius - The radius, in CSS pixels.
@@ -1018,7 +1047,7 @@ export class RowScan {
         const r = this.rootMatrix().m;
         const scale = Math.hypot(r[0], r[1], r[2]) * Math.abs(camera.getProjectionMatrix().m[5]) * halfHeight;
         const { rowBounds: bounds, rows } = this.table;
-        let best = radius * radius;
+        let best = Infinity;
         let found = -1;
         for (let row = 0, at = 0; row < rows; row++, at += 4) {
             const size = bounds[at + 3] ?? 0;
@@ -1026,14 +1055,16 @@ export class RowScan {
             const cy = bounds[at + 1] ?? 0;
             const cz = bounds[at + 2] ?? 0;
             const w = cx * clip[3] + cy * clip[7] + cz * clip[11] + clip[15];
-            if (size <= 0 || w <= 0 || (size * scale) / w >= radius) {
+            const reach = size <= 0 || w <= 0 ? 0 : smallNodeReach((size * scale) / w, radius);
+            if (reach === 0) {
                 continue;
             }
 
             const dx = ((cx * clip[0] + cy * clip[4] + cz * clip[8] + clip[12]) / w + 1) * halfWidth - x;
             const dy = (1 - (cx * clip[1] + cy * clip[5] + cz * clip[9] + clip[13]) / w) * halfHeight - y;
             const d2 = dx * dx + dy * dy;
-            if (d2 < best && this.shapeAt(row)?.drawnByRowScan === true) {
+            const shape = d2 < best && d2 < reach * reach ? this.shapeAt(row) : undefined;
+            if (shape?.drawnByRowScan === true && drawsFaces(shape.drawnSourceMesh)) {
                 best = d2;
                 found = row;
             }

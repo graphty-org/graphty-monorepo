@@ -64,8 +64,8 @@ describe("a border's position on a solid shape (#10403)", () => {
             const width = 0.2 * NODE_EXTENT_PER_SIZE;
 
             assert.isAbove(outside.ring - outside.fill, width);
-            // inside: the fill comes in by the whole width on every side, and the ring ends where the plain fill does.
-            // An icosahedron's widest point is a corner, which a side-by-side inset draws in further than its width
+            // inside: the fill comes in by the whole width on every side, and the ring ends where the plain fill does
+            // an icosahedron's widest point is a corner, which a side-by-side inset draws in further than its width
             // (solid-border-parallel-inset.test.ts checks it side by side)
             const corner = type === "icosahedron";
             if (!corner) {

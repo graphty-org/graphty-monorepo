@@ -1,0 +1,643 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": false,
+                "nodes": [
+                    { "id": "A01", "name": "Match 01", "cluster": 1, "shared_cM": 145, "_source.loads": ["s2"] },
+                    { "id": "A02", "name": "Match 02", "cluster": 1, "shared_cM": 58, "_source.loads": ["s2"] },
+                    { "id": "A03", "name": "Match 03", "cluster": 1, "shared_cM": 76, "_source.loads": ["s2"] },
+                    { "id": "A04", "name": "Match 04", "cluster": 1, "shared_cM": 89, "_source.loads": ["s2"] },
+                    { "id": "A05", "name": "Match 05", "cluster": 1, "shared_cM": 28, "_source.loads": ["s2"] },
+                    { "id": "A06", "name": "Match 06", "cluster": 1, "shared_cM": 169, "_source.loads": ["s2"] },
+                    { "id": "A07", "name": "Match 07", "cluster": 1, "shared_cM": 185, "_source.loads": ["s2"] },
+                    { "id": "A08", "name": "Match 08", "cluster": 1, "shared_cM": 187, "_source.loads": ["s2"] },
+                    { "id": "A09", "name": "Match 09", "cluster": 2, "shared_cM": 150, "_source.loads": ["s2"] },
+                    { "id": "A10", "name": "Match 10", "cluster": 2, "shared_cM": 199, "_source.loads": ["s2"] },
+                    { "id": "A11", "name": "Match 11", "cluster": 2, "shared_cM": 208, "_source.loads": ["s2"] },
+                    { "id": "A12", "name": "Match 12", "cluster": 2, "shared_cM": 172, "_source.loads": ["s2"] },
+                    { "id": "A13", "name": "Match 13", "cluster": 2, "shared_cM": 26, "_source.loads": ["s2"] },
+                    { "id": "A14", "name": "Match 14", "cluster": 2, "shared_cM": 194, "_source.loads": ["s2"] },
+                    { "id": "A15", "name": "Match 15", "cluster": 2, "shared_cM": 99, "_source.loads": ["s2"] },
+                    { "id": "A16", "name": "Match 16", "cluster": 2, "shared_cM": 71, "_source.loads": ["s2"] },
+                    { "id": "A17", "name": "Match 17", "cluster": 3, "shared_cM": 76, "_source.loads": ["s2"] },
+                    { "id": "A18", "name": "Match 18", "cluster": 3, "shared_cM": 125, "_source.loads": ["s2"] },
+                    { "id": "A19", "name": "Match 19", "cluster": 3, "shared_cM": 193, "_source.loads": ["s2"] },
+                    { "id": "A20", "name": "Match 20", "cluster": 3, "shared_cM": 47, "_source.loads": ["s2"] },
+                    { "id": "A21", "name": "Match 21", "cluster": 3, "shared_cM": 190, "_source.loads": ["s2"] },
+                    { "id": "A22", "name": "Match 22", "cluster": 3, "shared_cM": 56, "_source.loads": ["s2"] },
+                    { "id": "A23", "name": "Match 23", "cluster": 3, "shared_cM": 96, "_source.loads": ["s2"] },
+                    { "id": "A24", "name": "Match 24", "cluster": 3, "shared_cM": 157, "_source.loads": ["s2"] },
+                    { "id": "A25", "name": "Match 25", "cluster": 4, "shared_cM": 139, "_source.loads": ["s2"] },
+                    { "id": "A26", "name": "Match 26", "cluster": 4, "shared_cM": 69, "_source.loads": ["s2"] },
+                    { "id": "A27", "name": "Match 27", "cluster": 4, "shared_cM": 43, "_source.loads": ["s2"] },
+                    { "id": "A28", "name": "Match 28", "cluster": 4, "shared_cM": 20, "_source.loads": ["s2"] },
+                    { "id": "A29", "name": "Match 29", "cluster": 4, "shared_cM": 97, "_source.loads": ["s2"] },
+                    { "id": "A30", "name": "Match 30", "cluster": 4, "shared_cM": 127, "_source.loads": ["s2"] },
+                    { "id": "A31", "name": "Match 31", "cluster": 4, "shared_cM": 89, "_source.loads": ["s2"] },
+                    { "id": "A32", "name": "Match 32", "cluster": 4, "shared_cM": 121, "_source.loads": ["s2"] },
+                    { "id": "A33", "name": "Match 33", "cluster": 5, "shared_cM": 176, "_source.loads": ["s2"] },
+                    { "id": "A34", "name": "Match 34", "cluster": 5, "shared_cM": 55, "_source.loads": ["s2"] },
+                    { "id": "A35", "name": "Match 35", "cluster": 5, "shared_cM": 162, "_source.loads": ["s2"] },
+                    { "id": "A36", "name": "Match 36", "cluster": 5, "shared_cM": 148, "_source.loads": ["s2"] },
+                    { "id": "A37", "name": "Match 37", "cluster": 5, "shared_cM": 80, "_source.loads": ["s2"] },
+                    { "id": "A38", "name": "Match 38", "cluster": 5, "shared_cM": 163, "_source.loads": ["s2"] },
+                    { "id": "A39", "name": "Match 39", "cluster": 5, "shared_cM": 85, "_source.loads": ["s2"] },
+                    { "id": "A40", "name": "Match 40", "cluster": 5, "shared_cM": 48, "_source.loads": ["s2"] }
+                ],
+                "links": [
+                    { "weight": 29, "source": "A01", "target": "A02", "_source.loads": ["s2"] },
+                    { "weight": 65, "source": "A02", "target": "A03", "_source.loads": ["s2"] },
+                    { "weight": 24, "source": "A03", "target": "A04", "_source.loads": ["s2"] },
+                    { "weight": 69, "source": "A04", "target": "A05", "_source.loads": ["s2"] },
+                    { "weight": 45, "source": "A05", "target": "A06", "_source.loads": ["s2"] },
+                    { "weight": 64, "source": "A06", "target": "A07", "_source.loads": ["s2"] },
+                    { "weight": 43, "source": "A07", "target": "A08", "_source.loads": ["s2"] },
+                    { "weight": 38, "source": "A08", "target": "A01", "_source.loads": ["s2"] },
+                    { "weight": 40, "source": "A07", "target": "A04", "_source.loads": ["s2"] },
+                    { "weight": 62, "source": "A02", "target": "A08", "_source.loads": ["s2"] },
+                    { "weight": 73, "source": "A06", "target": "A08", "_source.loads": ["s2"] },
+                    { "weight": 59, "source": "A01", "target": "A07", "_source.loads": ["s2"] },
+                    { "weight": 33, "source": "A02", "target": "A04", "_source.loads": ["s2"] },
+                    { "weight": 68, "source": "A02", "target": "A05", "_source.loads": ["s2"] },
+                    { "weight": 43, "source": "A01", "target": "A04", "_source.loads": ["s2"] },
+                    { "weight": 36, "source": "A05", "target": "A01", "_source.loads": ["s2"] },
+                    { "weight": 25, "source": "A01", "target": "A06", "_source.loads": ["s2"] },
+                    { "weight": 64, "source": "A04", "target": "A08", "_source.loads": ["s2"] },
+                    { "weight": 32, "source": "A07", "target": "A05", "_source.loads": ["s2"] },
+                    { "weight": 22, "source": "A01", "target": "A03", "_source.loads": ["s2"] },
+                    { "weight": 24, "source": "A03", "target": "A07", "_source.loads": ["s2"] },
+                    { "weight": 24, "source": "A08", "target": "A03", "_source.loads": ["s2"] },
+                    { "weight": 37, "source": "A06", "target": "A03", "_source.loads": ["s2"] },
+                    { "weight": 22, "source": "A03", "target": "A05", "_source.loads": ["s2"] },
+                    { "weight": 42, "source": "A06", "target": "A02", "_source.loads": ["s2"] },
+                    { "weight": 79, "source": "A04", "target": "A06", "_source.loads": ["s2"] },
+                    { "weight": 57, "source": "A05", "target": "A08", "_source.loads": ["s2"] },
+                    { "weight": 50, "source": "A07", "target": "A02", "_source.loads": ["s2"] },
+                    { "weight": 68, "source": "A09", "target": "A10", "_source.loads": ["s2"] },
+                    { "weight": 76, "source": "A10", "target": "A11", "_source.loads": ["s2"] },
+                    { "weight": 59, "source": "A11", "target": "A12", "_source.loads": ["s2"] },
+                    { "weight": 50, "source": "A12", "target": "A13", "_source.loads": ["s2"] },
+                    { "weight": 47, "source": "A13", "target": "A14", "_source.loads": ["s2"] },
+                    { "weight": 43, "source": "A14", "target": "A15", "_source.loads": ["s2"] },
+                    { "weight": 60, "source": "A15", "target": "A16", "_source.loads": ["s2"] },
+                    { "weight": 50, "source": "A16", "target": "A09", "_source.loads": ["s2"] },
+                    { "weight": 72, "source": "A15", "target": "A10", "_source.loads": ["s2"] },
+                    { "weight": 64, "source": "A10", "target": "A16", "_source.loads": ["s2"] },
+                    { "weight": 63, "source": "A12", "target": "A15", "_source.loads": ["s2"] },
+                    { "weight": 78, "source": "A09", "target": "A13", "_source.loads": ["s2"] },
+                    { "weight": 57, "source": "A14", "target": "A16", "_source.loads": ["s2"] },
+                    { "weight": 37, "source": "A15", "target": "A09", "_source.loads": ["s2"] },
+                    { "weight": 36, "source": "A14", "target": "A11", "_source.loads": ["s2"] },
+                    { "weight": 76, "source": "A14", "target": "A09", "_source.loads": ["s2"] },
+                    { "weight": 34, "source": "A13", "target": "A10", "_source.loads": ["s2"] },
+                    { "weight": 57, "source": "A13", "target": "A16", "_source.loads": ["s2"] },
+                    { "weight": 20, "source": "A12", "target": "A14", "_source.loads": ["s2"] },
+                    { "weight": 24, "source": "A15", "target": "A11", "_source.loads": ["s2"] },
+                    { "weight": 44, "source": "A16", "target": "A11", "_source.loads": ["s2"] },
+                    { "weight": 59, "source": "A09", "target": "A11", "_source.loads": ["s2"] },
+                    { "weight": 67, "source": "A12", "target": "A16", "_source.loads": ["s2"] },
+                    { "weight": 20, "source": "A13", "target": "A11", "_source.loads": ["s2"] },
+                    { "weight": 47, "source": "A09", "target": "A12", "_source.loads": ["s2"] },
+                    { "weight": 39, "source": "A12", "target": "A10", "_source.loads": ["s2"] },
+                    { "weight": 35, "source": "A15", "target": "A13", "_source.loads": ["s2"] },
+                    { "weight": 57, "source": "A14", "target": "A10", "_source.loads": ["s2"] },
+                    { "weight": 32, "source": "A17", "target": "A18", "_source.loads": ["s2"] },
+                    { "weight": 20, "source": "A18", "target": "A19", "_source.loads": ["s2"] },
+                    { "weight": 36, "source": "A19", "target": "A20", "_source.loads": ["s2"] },
+                    { "weight": 39, "source": "A20", "target": "A21", "_source.loads": ["s2"] },
+                    { "weight": 54, "source": "A21", "target": "A22", "_source.loads": ["s2"] },
+                    { "weight": 52, "source": "A22", "target": "A23", "_source.loads": ["s2"] },
+                    { "weight": 34, "source": "A23", "target": "A24", "_source.loads": ["s2"] },
+                    { "weight": 36, "source": "A24", "target": "A17", "_source.loads": ["s2"] },
+                    { "weight": 46, "source": "A21", "target": "A17", "_source.loads": ["s2"] },
+                    { "weight": 70, "source": "A20", "target": "A24", "_source.loads": ["s2"] },
+                    { "weight": 41, "source": "A22", "target": "A18", "_source.loads": ["s2"] },
+                    { "weight": 24, "source": "A22", "target": "A24", "_source.loads": ["s2"] },
+                    { "weight": 72, "source": "A19", "target": "A23", "_source.loads": ["s2"] },
+                    { "weight": 58, "source": "A22", "target": "A19", "_source.loads": ["s2"] },
+                    { "weight": 43, "source": "A20", "target": "A22", "_source.loads": ["s2"] },
+                    { "weight": 68, "source": "A20", "target": "A23", "_source.loads": ["s2"] },
+                    { "weight": 62, "source": "A23", "target": "A18", "_source.loads": ["s2"] },
+                    { "weight": 47, "source": "A17", "target": "A20", "_source.loads": ["s2"] },
+                    { "weight": 34, "source": "A23", "target": "A17", "_source.loads": ["s2"] },
+                    { "weight": 27, "source": "A18", "target": "A21", "_source.loads": ["s2"] },
+                    { "weight": 27, "source": "A24", "target": "A19", "_source.loads": ["s2"] },
+                    { "weight": 76, "source": "A22", "target": "A17", "_source.loads": ["s2"] },
+                    { "weight": 61, "source": "A24", "target": "A21", "_source.loads": ["s2"] },
+                    { "weight": 33, "source": "A20", "target": "A18", "_source.loads": ["s2"] },
+                    { "weight": 56, "source": "A19", "target": "A21", "_source.loads": ["s2"] },
+                    { "weight": 28, "source": "A21", "target": "A23", "_source.loads": ["s2"] },
+                    { "weight": 51, "source": "A17", "target": "A19", "_source.loads": ["s2"] },
+                    { "weight": 58, "source": "A24", "target": "A18", "_source.loads": ["s2"] },
+                    { "weight": 66, "source": "A25", "target": "A26", "_source.loads": ["s2"] },
+                    { "weight": 79, "source": "A26", "target": "A27", "_source.loads": ["s2"] },
+                    { "weight": 71, "source": "A27", "target": "A28", "_source.loads": ["s2"] },
+                    { "weight": 64, "source": "A28", "target": "A29", "_source.loads": ["s2"] },
+                    { "weight": 24, "source": "A29", "target": "A30", "_source.loads": ["s2"] },
+                    { "weight": 62, "source": "A30", "target": "A31", "_source.loads": ["s2"] },
+                    { "weight": 34, "source": "A31", "target": "A32", "_source.loads": ["s2"] },
+                    { "weight": 47, "source": "A32", "target": "A25", "_source.loads": ["s2"] },
+                    { "weight": 36, "source": "A32", "target": "A28", "_source.loads": ["s2"] },
+                    { "weight": 37, "source": "A28", "target": "A25", "_source.loads": ["s2"] },
+                    { "weight": 21, "source": "A30", "target": "A25", "_source.loads": ["s2"] },
+                    { "weight": 24, "source": "A32", "target": "A29", "_source.loads": ["s2"] },
+                    { "weight": 57, "source": "A26", "target": "A31", "_source.loads": ["s2"] },
+                    { "weight": 63, "source": "A27", "target": "A29", "_source.loads": ["s2"] },
+                    { "weight": 77, "source": "A28", "target": "A30", "_source.loads": ["s2"] },
+                    { "weight": 27, "source": "A27", "target": "A25", "_source.loads": ["s2"] },
+                    { "weight": 58, "source": "A26", "target": "A32", "_source.loads": ["s2"] },
+                    { "weight": 34, "source": "A31", "target": "A28", "_source.loads": ["s2"] },
+                    { "weight": 38, "source": "A26", "target": "A28", "_source.loads": ["s2"] },
+                    { "weight": 55, "source": "A32", "target": "A30", "_source.loads": ["s2"] },
+                    { "weight": 24, "source": "A32", "target": "A27", "_source.loads": ["s2"] },
+                    { "weight": 49, "source": "A26", "target": "A29", "_source.loads": ["s2"] },
+                    { "weight": 78, "source": "A29", "target": "A25", "_source.loads": ["s2"] },
+                    { "weight": 27, "source": "A27", "target": "A31", "_source.loads": ["s2"] },
+                    { "weight": 78, "source": "A31", "target": "A25", "_source.loads": ["s2"] },
+                    { "weight": 43, "source": "A31", "target": "A29", "_source.loads": ["s2"] },
+                    { "weight": 43, "source": "A27", "target": "A30", "_source.loads": ["s2"] },
+                    { "weight": 31, "source": "A30", "target": "A26", "_source.loads": ["s2"] },
+                    { "weight": 54, "source": "A33", "target": "A34", "_source.loads": ["s2"] },
+                    { "weight": 78, "source": "A34", "target": "A35", "_source.loads": ["s2"] },
+                    { "weight": 53, "source": "A35", "target": "A36", "_source.loads": ["s2"] },
+                    { "weight": 39, "source": "A36", "target": "A37", "_source.loads": ["s2"] },
+                    { "weight": 26, "source": "A37", "target": "A38", "_source.loads": ["s2"] },
+                    { "weight": 72, "source": "A38", "target": "A39", "_source.loads": ["s2"] },
+                    { "weight": 71, "source": "A39", "target": "A40", "_source.loads": ["s2"] },
+                    { "weight": 60, "source": "A40", "target": "A33", "_source.loads": ["s2"] },
+                    { "weight": 39, "source": "A33", "target": "A35", "_source.loads": ["s2"] },
+                    { "weight": 48, "source": "A37", "target": "A33", "_source.loads": ["s2"] },
+                    { "weight": 58, "source": "A35", "target": "A40", "_source.loads": ["s2"] },
+                    { "weight": 78, "source": "A38", "target": "A33", "_source.loads": ["s2"] },
+                    { "weight": 51, "source": "A34", "target": "A38", "_source.loads": ["s2"] },
+                    { "weight": 24, "source": "A37", "target": "A34", "_source.loads": ["s2"] },
+                    { "weight": 67, "source": "A38", "target": "A35", "_source.loads": ["s2"] },
+                    { "weight": 66, "source": "A34", "target": "A39", "_source.loads": ["s2"] },
+                    { "weight": 35, "source": "A33", "target": "A39", "_source.loads": ["s2"] },
+                    { "weight": 65, "source": "A39", "target": "A37", "_source.loads": ["s2"] },
+                    { "weight": 42, "source": "A39", "target": "A36", "_source.loads": ["s2"] },
+                    { "weight": 29, "source": "A39", "target": "A35", "_source.loads": ["s2"] },
+                    { "weight": 47, "source": "A40", "target": "A37", "_source.loads": ["s2"] },
+                    { "weight": 68, "source": "A38", "target": "A40", "_source.loads": ["s2"] },
+                    { "weight": 43, "source": "A37", "target": "A35", "_source.loads": ["s2"] },
+                    { "weight": 74, "source": "A36", "target": "A38", "_source.loads": ["s2"] },
+                    { "weight": 44, "source": "A40", "target": "A36", "_source.loads": ["s2"] },
+                    { "weight": 55, "source": "A34", "target": "A40", "_source.loads": ["s2"] },
+                    { "weight": 53, "source": "A33", "target": "A36", "_source.loads": ["s2"] },
+                    { "weight": 57, "source": "A36", "target": "A34", "_source.loads": ["s2"] }
+                ]
+            },
+            "source": { "type": "csv", "name": "autocluster-members.csv + autocluster-pairs.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "autocluster-members.csv + autocluster-pairs.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "id" },
+                                "edges": {
+                                    "rowsAre": "edges",
+                                    "source": "source",
+                                    "target": "target",
+                                    "weight": "weight"
+                                }
+                            }
+                        },
+                        "unmatched": "leave-out",
+                        "directed": false
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "label": "name", "time": null },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "source" },
+                                "target": { "column": "target" },
+                                "weight": "weight",
+                                "time": null,
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["autocluster-members.csv", "autocluster-pairs.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 40, "edges": 140 },
+                    "leftOut": {
+                        "rows": 4,
+                        "values": 1,
+                        "endColumns": { "source": "source", "target": "target" },
+                        "edges": [
+                            {
+                                "source": "A41",
+                                "target": "A09",
+                                "line": 142,
+                                "values": { "weight": 49 },
+                                "missingEnds": ["source"]
+                            },
+                            {
+                                "source": "A41",
+                                "target": "A10",
+                                "line": 143,
+                                "values": { "weight": 29 },
+                                "missingEnds": ["source"]
+                            },
+                            {
+                                "source": "A41",
+                                "target": "A11",
+                                "line": 144,
+                                "values": { "weight": 54 },
+                                "missingEnds": ["source"]
+                            },
+                            {
+                                "source": "A41",
+                                "target": "A12",
+                                "line": 145,
+                                "values": { "weight": 44 },
+                                "missingEnds": ["source"]
+                            }
+                        ]
+                    },
+                    "loadedAt": "2026-12-04T15:03:26.364Z",
+                    "counts": { "nodes": 40, "edges": 140 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "A01",
+                        "A02",
+                        "A03",
+                        "A04",
+                        "A05",
+                        "A06",
+                        "A07",
+                        "A08",
+                        "A09",
+                        "A10",
+                        "A11",
+                        "A12",
+                        "A13",
+                        "A14",
+                        "A15",
+                        "A16",
+                        "A17",
+                        "A18",
+                        "A19",
+                        "A20",
+                        "A21",
+                        "A22",
+                        "A23",
+                        "A24",
+                        "A25",
+                        "A26",
+                        "A27",
+                        "A28",
+                        "A29",
+                        "A30",
+                        "A31",
+                        "A32",
+                        "A33",
+                        "A34",
+                        "A35",
+                        "A36",
+                        "A37",
+                        "A38",
+                        "A39",
+                        "A40"
+                    ],
+                    "edges": [
+                        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                        26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+                        50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
+                        74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97,
+                        98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
+                        117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135,
+                        136, 137, 138, 139
+                    ]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "d5eff48ce546651b1acb6ceeddb4c80b",
+            "config": {
+                "data": {
+                    "directed": false,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": "name",
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "weight",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.2967357635498047, "y": 44.438446044921875, "z": -1.433669090270996 },
+                        "target": { "x": 0.2967357635498047, "y": -0.32991981506347656, "z": -1.433669090270996 },
+                        "cameraDistance": 44.76836585998535,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.2967357635498047, "y": -45.09828567504883, "z": -1.433669090270996 },
+                        "target": { "x": 0.2967357635498047, "y": -0.32991981506347656, "z": -1.433669090270996 },
+                        "cameraDistance": 44.76836585998535,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.2967357635498047, "y": -0.32991981506347656, "z": 43.334696769714355 },
+                        "target": { "x": 0.2967357635498047, "y": -0.32991981506347656, "z": -1.433669090270996 },
+                        "cameraDistance": 44.76836585998535,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 45.065101623535156, "y": -0.32991981506347656, "z": -1.433669090270996 },
+                        "target": { "x": 0.2967357635498047, "y": -0.32991981506347656, "z": -1.433669090270996 },
+                        "cameraDistance": 44.76836585998535,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 44.76836585998535,
+                        "target": { "x": 0.2967357635498047, "y": -0.32991981506347656, "z": -1.433669090270996 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [
+                "A01",
+                "A02",
+                "A03",
+                "A04",
+                "A05",
+                "A06",
+                "A07",
+                "A08",
+                "A09",
+                "A10",
+                "A11",
+                "A12",
+                "A13",
+                "A14",
+                "A15",
+                "A16",
+                "A17",
+                "A18",
+                "A19",
+                "A20",
+                "A21",
+                "A22",
+                "A23",
+                "A24",
+                "A25",
+                "A26",
+                "A27",
+                "A28",
+                "A29",
+                "A30",
+                "A31",
+                "A32",
+                "A33",
+                "A34",
+                "A35",
+                "A36",
+                "A37",
+                "A38",
+                "A39",
+                "A40"
+            ],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAYNeQBsAAAADgVUkDQAAAAECTA+8/AAAAANCTCUAAAABALoQgwAAAAAA1vQtAAAAAwN18978AAAAAFMoZwAAAAEDaNR1AAAAAYB9gFEAAAACgbPMEwAAAAIBY0CNAAAAAgP5V6T8AAABgHa0FwAAAACCLRx5AAAAAoHaHB8AAAABg2A4bwAAAAMAR5g7AAAAA4NDIJUAAAABgu4MowAAAAKDZdidAAAAAYOYbJ8AAAAAg0z8kwAAAAID9+wlAAAAAIAlQI8AAAADA6dkiwAAAACC6eCdAAAAAwCqfJUAAAADAFw8KwAAAAGD8FAXAAAAAYJGLCEAAAAAA9YgnwAAAAGAkeK+/AAAAQG29JMAAAADglrMpQAAAAEApJSRAAAAAwP6+4D8AAACA41ESwAAAAAAk6RnAAAAAoA1OJUA="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAwAO3BkAAAADAY5f/vwAAACBB7hXAAAAAYMHaHMAAAACAVwQBwAAAAAAnk+I/AAAA4JwAH8AAAACAVi/pPwAAAEBoYRTAAAAAINyKIUAAAABgw+0GQAAAAOCHOtk/AAAA4JmJF0AAAABAaoYjwAAAAMB/9hfAAAAAQGOXJEAAAACAqL4gQAAAACBKvPq/AAAAQLwmJkAAAADAGjcRwAAAAACpfCZAAAAAAIGPJ0AAAADg2+wewAAAAEC/QgzAAAAAALpOKcAAAADgLpkkwAAAACByfh5AAAAAAHERAEAAAACgC+UUQAAAAEA8RiZAAAAAQH/7KEAAAAAATYwAQAAAAGDOyxVAAAAAAM7AIcAAAAAAYwEtwAAAAEAYSifAAAAAAC1tAsAAAABg5HUswAAAAICMrytAAAAA4BAyG8A="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAA4BG4478AAAAgFpAawAAAAIDl0MC/AAAAwHq1HcAAAABAA3YUQAAAAED8/B5AAAAAoAYgEcAAAADgjf0gQAAAAIDTS9K/AAAAACFw9L8AAADgE0UhwAAAAGCTDw9AAAAAQHteJcAAAADgDKMgQAAAACCEhBzAAAAAQGgp9L8AAACAggwgQAAAACAgxhLAAAAAIFHs+D8AAAAgLSoGQAAAAAC6UQ3AAAAAAFVNIkAAAADAfFMNQAAAACDbeyjAAAAAgPe3F0AAAABAmnwjQAAAAIBWdx1AAAAAILvyEMAAAAAg4xUmQAAAACBLzCDAAAAA4NtEF0AAAAAgef0IwAAAAADJKhdAAAAAgG7DJcAAAACAkegiwAAAAKCfhShAAAAAIEBpCMAAAACAch8TwAAAAGAVSCdAAAAAYLNBLsA="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "646c855507d7641b", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "autocluster-members.csv + autocluster-pairs.csv",
+                    "loadedAt": "2026-12-04T15:03:26.364Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id" },
+                            "edges": { "rowsAre": "edges", "source": "source", "target": "target", "weight": "weight" }
+                        }
+                    },
+                    "tables": ["autocluster-members.csv", "autocluster-pairs.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 40, "edges": 140 },
+                    "leftOut": {
+                        "rows": 4,
+                        "values": 1,
+                        "endColumns": { "source": "source", "target": "target" },
+                        "edges": [
+                            {
+                                "source": "A41",
+                                "target": "A09",
+                                "line": 142,
+                                "values": { "weight": 49 },
+                                "missingEnds": ["source"]
+                            },
+                            {
+                                "source": "A41",
+                                "target": "A10",
+                                "line": 143,
+                                "values": { "weight": 29 },
+                                "missingEnds": ["source"]
+                            },
+                            {
+                                "source": "A41",
+                                "target": "A11",
+                                "line": 144,
+                                "values": { "weight": 54 },
+                                "missingEnds": ["source"]
+                            },
+                            {
+                                "source": "A41",
+                                "target": "A12",
+                                "line": 145,
+                                "values": { "weight": 44 },
+                                "missingEnds": ["source"]
+                            }
+                        ]
+                    }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

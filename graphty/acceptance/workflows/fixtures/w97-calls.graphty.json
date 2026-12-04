@@ -290,7 +290,7 @@
                     "tables": ["cdr-carrier-a.csv"],
                     "tableRows": ["edges"],
                     "added": { "nodes": 9, "edges": 9 },
-                    "loadedAt": "2026-12-04T14:53:17.534Z",
+                    "loadedAt": "2026-12-04T15:19:04.780Z",
                     "counts": { "nodes": 9, "edges": 9 }
                 }
             ],
@@ -314,7 +314,7 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "5954a600a1abd3720cd5222640f1ab0c",
+            "id": "db2b1c056c6c386659abf2fffc1d6756",
             "config": {
                 "data": {
                     "directed": true,
@@ -364,9 +364,9 @@
                     "name": "Top",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.059645652770996094, "y": 26.675015211105347, "z": 0.8082489967346191 },
-                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
-                        "cameraDistance": 28.90103244781494,
+                        "position": { "x": -0.03960704803466797, "y": 25.620234489440918, "z": 0.6510558128356934 },
+                        "target": { "x": -0.03960704803466797, "y": -2.3181838989257812, "z": 0.6510558128356934 },
+                        "cameraDistance": 27.9384183883667,
                         "fov": 0.8
                     },
                     "follows": "topView",
@@ -376,9 +376,9 @@
                     "name": "Bottom",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.059645652770996094, "y": -31.127049684524536, "z": 0.8082489967346191 },
-                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
-                        "cameraDistance": 28.90103244781494,
+                        "position": { "x": -0.03960704803466797, "y": -30.25660228729248, "z": 0.6510558128356934 },
+                        "target": { "x": -0.03960704803466797, "y": -2.3181838989257812, "z": 0.6510558128356934 },
+                        "cameraDistance": 27.9384183883667,
                         "fov": 0.8
                     },
                     "follows": "bottomView"
@@ -387,9 +387,9 @@
                     "name": "Front",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 29.70928144454956 },
-                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
-                        "cameraDistance": 28.90103244781494,
+                        "position": { "x": -0.03960704803466797, "y": -2.3181838989257812, "z": 28.589474201202393 },
+                        "target": { "x": -0.03960704803466797, "y": -2.3181838989257812, "z": 0.6510558128356934 },
+                        "cameraDistance": 27.9384183883667,
                         "fov": 0.8
                     },
                     "follows": "frontView",
@@ -399,9 +399,9 @@
                     "name": "Side",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 28.960678100585938, "y": -2.2260172367095947, "z": 0.8082489967346191 },
-                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
-                        "cameraDistance": 28.90103244781494,
+                        "position": { "x": 27.89881134033203, "y": -2.3181838989257812, "z": 0.6510558128356934 },
+                        "target": { "x": -0.03960704803466797, "y": -2.3181838989257812, "z": 0.6510558128356934 },
+                        "cameraDistance": 27.9384183883667,
                         "fov": 0.8
                     },
                     "follows": "sideView",
@@ -413,8 +413,8 @@
                         "type": "arcRotate",
                         "alpha": 0.7853981633974483,
                         "beta": 0.9553166181245092,
-                        "radius": 28.90103244781494,
-                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
+                        "radius": 27.9384183883667,
+                        "target": { "x": -0.03960704803466797, "y": -2.3181838989257812, "z": 0.6510558128356934 },
                         "fov": 0.8
                     },
                     "follows": "isometric"
@@ -437,15 +437,15 @@
             ],
             "x": {
                 "dtype": "f64",
-                "data": "AAAAwKhSBsAAAABgKon9PwAAAGB4Bus/AAAA4M16BUAAAACA56UhwAAAACC23AtAAAAAYGGr+r8AAADANY4YwAAAAED74iFA"
+                "data": "AAAAYKZVBcAAAAAABRD9PwAAAGBeD+s/AAAAAATFBkAAAACAbzQhwAAAAIAGaAtAAAAA4J619b8AAABAg/EZwAAAAMDgCyFA"
             },
             "y": {
                 "dtype": "f64",
-                "data": "AAAAwHd8CkAAAACAVEX2vwAAACDLNhTAAAAAIC/qHsAAAADgBXQFwAAAAGBDHgRAAAAAAB4NH8AAAABAIK7GPwAAAGArHxvA"
+                "data": "AAAAQEbtBkAAAABghh/9vwAAAGAKLxTAAAAA4N02HcAAAAAgoU8CwAAAAOBJkgJAAAAAIEcCHsAAAABAzrrTPwAAACD4xBrA"
             },
             "z": {
                 "dtype": "f64",
-                "data": "AAAAwKYN1b8AAACg0JAbwAAAAMCOCds/AAAAwM70G8AAAABgumMUQAAAAAANNiFAAAAAQHnWFsAAAADA19kbQAAAAGB+A8E/"
+                "data": "AAAAIAKq4L8AAADgUooawAAAAEDv1bO/AAAAQNfJHMAAAACA0UAVQAAAAACa/yBAAAAAgC+qFcAAAADALzEdQAAAACDnm7+/"
             },
             "pins": []
         },
@@ -535,7 +535,7 @@
                     "id": "s1",
                     "kind": "file",
                     "name": "cdr-carrier-a.csv",
-                    "loadedAt": "2026-12-04T14:53:17.534Z",
+                    "loadedAt": "2026-12-04T15:19:04.780Z",
                     "mode": "replace",
                     "format": "csv",
                     "file": { "size": 725 },

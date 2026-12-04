@@ -1,0 +1,1239 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": false,
+                "nodes": [
+                    { "id": "T00", "name": "Tester", "_source.loads": ["s2", "s3"] },
+                    {
+                        "id": "M01",
+                        "name": "Anna Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 36,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M02",
+                        "name": "Piotr Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 334,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M03",
+                        "name": "Mary Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 93,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M04",
+                        "name": "John Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 217,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M05",
+                        "name": "Ines Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 172,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M06",
+                        "name": "Rui Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 283,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M07",
+                        "name": "Karin Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 154,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M08",
+                        "name": "Lars Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 239,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M09",
+                        "name": "Eva Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 116,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M10",
+                        "name": "Tomas Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 387,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M11",
+                        "name": "Rosa Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 66,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M12",
+                        "name": "Sean Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 143,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M13",
+                        "name": "Maja Kowal",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 389,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M14",
+                        "name": "Anna Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 95,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M15",
+                        "name": "Piotr Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 327,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M16",
+                        "name": "Mary Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 62,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M17",
+                        "name": "John Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 177,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M18",
+                        "name": "Ines Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 310,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M19",
+                        "name": "Rui Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 363,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M20",
+                        "name": "Karin Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 25,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M21",
+                        "name": "Lars Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 344,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M22",
+                        "name": "Eva Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 94,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M23",
+                        "name": "Tomas Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 97,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M24",
+                        "name": "Rosa Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 173,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M25",
+                        "name": "Sean Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 324,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M26",
+                        "name": "Maja Brennan",
+                        "surname": "Brennan",
+                        "place": "Cork",
+                        "shared_cM": 88,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M27",
+                        "name": "Anna Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 31,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M28",
+                        "name": "Piotr Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 296,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M29",
+                        "name": "Mary Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 288,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M30",
+                        "name": "John Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 157,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M31",
+                        "name": "Ines Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 124,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M32",
+                        "name": "Rui Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 39,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M33",
+                        "name": "Karin Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 77,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M34",
+                        "name": "Lars Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 209,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M35",
+                        "name": "Eva Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 47,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M36",
+                        "name": "Tomas Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 177,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M37",
+                        "name": "Rosa Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 122,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M38",
+                        "name": "Sean Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 233,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M39",
+                        "name": "Maja Duarte",
+                        "surname": "Duarte",
+                        "place": "Porto",
+                        "shared_cM": 256,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M40",
+                        "name": "Anna Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 73,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M41",
+                        "name": "Piotr Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 125,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M42",
+                        "name": "Mary Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 106,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M43",
+                        "name": "John Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 287,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M44",
+                        "name": "Ines Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 98,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M45",
+                        "name": "Rui Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 122,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M46",
+                        "name": "Karin Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 61,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M47",
+                        "name": "Lars Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 207,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M48",
+                        "name": "Eva Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 80,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M49",
+                        "name": "Tomas Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 126,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M50",
+                        "name": "Rosa Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 69,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M51",
+                        "name": "Sean Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 104,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M52",
+                        "name": "Maja Lind",
+                        "surname": "Lind",
+                        "place": "Uppsala",
+                        "shared_cM": 288,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M53",
+                        "name": "Alex Mystery",
+                        "surname": "Mystery",
+                        "place": "Unknown",
+                        "shared_cM": 89,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M54",
+                        "name": "Other 54",
+                        "surname": "Other",
+                        "place": "Elsewhere",
+                        "shared_cM": 392,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M55",
+                        "name": "Other 55",
+                        "surname": "Other",
+                        "place": "Elsewhere",
+                        "shared_cM": 135,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M56",
+                        "name": "Other 56",
+                        "surname": "Other",
+                        "place": "Elsewhere",
+                        "shared_cM": 327,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M57",
+                        "name": "Other 57",
+                        "surname": "Other",
+                        "place": "Elsewhere",
+                        "shared_cM": 151,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M58",
+                        "name": "Close 58",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 1764,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M59",
+                        "name": "Close 59",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 1838,
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "M60",
+                        "name": "Close 60",
+                        "surname": "Kowal",
+                        "place": "Krakow",
+                        "shared_cM": 1750,
+                        "_source.loads": ["s2", "s3"]
+                    }
+                ],
+                "links": [
+                    { "source": "M01", "target": "M02", "_source.loads": ["s3"] },
+                    { "source": "M02", "target": "M03", "_source.loads": ["s3"] },
+                    { "source": "M03", "target": "M04", "_source.loads": ["s3"] },
+                    { "source": "M04", "target": "M05", "_source.loads": ["s3"] },
+                    { "source": "M05", "target": "M06", "_source.loads": ["s3"] },
+                    { "source": "M06", "target": "M07", "_source.loads": ["s3"] },
+                    { "source": "M07", "target": "M08", "_source.loads": ["s3"] },
+                    { "source": "M08", "target": "M09", "_source.loads": ["s3"] },
+                    { "source": "M09", "target": "M10", "_source.loads": ["s3"] },
+                    { "source": "M10", "target": "M11", "_source.loads": ["s3"] },
+                    { "source": "M11", "target": "M12", "_source.loads": ["s3"] },
+                    { "source": "M12", "target": "M13", "_source.loads": ["s3"] },
+                    { "source": "M13", "target": "M01", "_source.loads": ["s3"] },
+                    { "source": "M07", "target": "M10", "_source.loads": ["s3"] },
+                    { "source": "M13", "target": "M09", "_source.loads": ["s3"] },
+                    { "source": "M10", "target": "M05", "_source.loads": ["s3"] },
+                    { "source": "M11", "target": "M01", "_source.loads": ["s3"] },
+                    { "source": "M03", "target": "M10", "_source.loads": ["s3"] },
+                    { "source": "M09", "target": "M11", "_source.loads": ["s3"] },
+                    { "source": "M13", "target": "M04", "_source.loads": ["s3"] },
+                    { "source": "M04", "target": "M11", "_source.loads": ["s3"] },
+                    { "source": "M09", "target": "M04", "_source.loads": ["s3"] },
+                    { "source": "M09", "target": "M12", "_source.loads": ["s3"] },
+                    { "source": "M11", "target": "M08", "_source.loads": ["s3"] },
+                    { "source": "M04", "target": "M06", "_source.loads": ["s3"] },
+                    { "source": "M05", "target": "M12", "_source.loads": ["s3"] },
+                    { "source": "M01", "target": "M07", "_source.loads": ["s3"] },
+                    { "source": "M07", "target": "M05", "_source.loads": ["s3"] },
+                    { "source": "M10", "target": "M02", "_source.loads": ["s3"] },
+                    { "source": "M10", "target": "M04", "_source.loads": ["s3"] },
+                    { "source": "M14", "target": "M15", "_source.loads": ["s3"] },
+                    { "source": "M15", "target": "M16", "_source.loads": ["s3"] },
+                    { "source": "M16", "target": "M17", "_source.loads": ["s3"] },
+                    { "source": "M17", "target": "M18", "_source.loads": ["s3"] },
+                    { "source": "M18", "target": "M19", "_source.loads": ["s3"] },
+                    { "source": "M19", "target": "M20", "_source.loads": ["s3"] },
+                    { "source": "M20", "target": "M21", "_source.loads": ["s3"] },
+                    { "source": "M21", "target": "M22", "_source.loads": ["s3"] },
+                    { "source": "M22", "target": "M23", "_source.loads": ["s3"] },
+                    { "source": "M23", "target": "M24", "_source.loads": ["s3"] },
+                    { "source": "M24", "target": "M25", "_source.loads": ["s3"] },
+                    { "source": "M25", "target": "M26", "_source.loads": ["s3"] },
+                    { "source": "M26", "target": "M14", "_source.loads": ["s3"] },
+                    { "source": "M26", "target": "M16", "_source.loads": ["s3"] },
+                    { "source": "M26", "target": "M23", "_source.loads": ["s3"] },
+                    { "source": "M22", "target": "M15", "_source.loads": ["s3"] },
+                    { "source": "M22", "target": "M16", "_source.loads": ["s3"] },
+                    { "source": "M19", "target": "M17", "_source.loads": ["s3"] },
+                    { "source": "M17", "target": "M23", "_source.loads": ["s3"] },
+                    { "source": "M17", "target": "M25", "_source.loads": ["s3"] },
+                    { "source": "M26", "target": "M18", "_source.loads": ["s3"] },
+                    { "source": "M22", "target": "M18", "_source.loads": ["s3"] },
+                    { "source": "M25", "target": "M20", "_source.loads": ["s3"] },
+                    { "source": "M21", "target": "M24", "_source.loads": ["s3"] },
+                    { "source": "M20", "target": "M22", "_source.loads": ["s3"] },
+                    { "source": "M16", "target": "M23", "_source.loads": ["s3"] },
+                    { "source": "M21", "target": "M14", "_source.loads": ["s3"] },
+                    { "source": "M24", "target": "M15", "_source.loads": ["s3"] },
+                    { "source": "M19", "target": "M24", "_source.loads": ["s3"] },
+                    { "source": "M20", "target": "M26", "_source.loads": ["s3"] },
+                    { "source": "M27", "target": "M28", "_source.loads": ["s3"] },
+                    { "source": "M28", "target": "M29", "_source.loads": ["s3"] },
+                    { "source": "M29", "target": "M30", "_source.loads": ["s3"] },
+                    { "source": "M30", "target": "M31", "_source.loads": ["s3"] },
+                    { "source": "M31", "target": "M32", "_source.loads": ["s3"] },
+                    { "source": "M32", "target": "M33", "_source.loads": ["s3"] },
+                    { "source": "M33", "target": "M34", "_source.loads": ["s3"] },
+                    { "source": "M34", "target": "M35", "_source.loads": ["s3"] },
+                    { "source": "M35", "target": "M36", "_source.loads": ["s3"] },
+                    { "source": "M36", "target": "M37", "_source.loads": ["s3"] },
+                    { "source": "M37", "target": "M38", "_source.loads": ["s3"] },
+                    { "source": "M38", "target": "M39", "_source.loads": ["s3"] },
+                    { "source": "M39", "target": "M27", "_source.loads": ["s3"] },
+                    { "source": "M38", "target": "M28", "_source.loads": ["s3"] },
+                    { "source": "M32", "target": "M39", "_source.loads": ["s3"] },
+                    { "source": "M28", "target": "M37", "_source.loads": ["s3"] },
+                    { "source": "M28", "target": "M30", "_source.loads": ["s3"] },
+                    { "source": "M29", "target": "M34", "_source.loads": ["s3"] },
+                    { "source": "M36", "target": "M28", "_source.loads": ["s3"] },
+                    { "source": "M38", "target": "M31", "_source.loads": ["s3"] },
+                    { "source": "M35", "target": "M37", "_source.loads": ["s3"] },
+                    { "source": "M39", "target": "M34", "_source.loads": ["s3"] },
+                    { "source": "M29", "target": "M35", "_source.loads": ["s3"] },
+                    { "source": "M34", "target": "M38", "_source.loads": ["s3"] },
+                    { "source": "M33", "target": "M35", "_source.loads": ["s3"] },
+                    { "source": "M29", "target": "M39", "_source.loads": ["s3"] },
+                    { "source": "M39", "target": "M33", "_source.loads": ["s3"] },
+                    { "source": "M27", "target": "M32", "_source.loads": ["s3"] },
+                    { "source": "M36", "target": "M30", "_source.loads": ["s3"] },
+                    { "source": "M33", "target": "M30", "_source.loads": ["s3"] },
+                    { "source": "M40", "target": "M41", "_source.loads": ["s3"] },
+                    { "source": "M41", "target": "M42", "_source.loads": ["s3"] },
+                    { "source": "M42", "target": "M43", "_source.loads": ["s3"] },
+                    { "source": "M43", "target": "M44", "_source.loads": ["s3"] },
+                    { "source": "M44", "target": "M45", "_source.loads": ["s3"] },
+                    { "source": "M45", "target": "M46", "_source.loads": ["s3"] },
+                    { "source": "M46", "target": "M47", "_source.loads": ["s3"] },
+                    { "source": "M47", "target": "M48", "_source.loads": ["s3"] },
+                    { "source": "M48", "target": "M49", "_source.loads": ["s3"] },
+                    { "source": "M49", "target": "M50", "_source.loads": ["s3"] },
+                    { "source": "M50", "target": "M51", "_source.loads": ["s3"] },
+                    { "source": "M51", "target": "M52", "_source.loads": ["s3"] },
+                    { "source": "M52", "target": "M40", "_source.loads": ["s3"] },
+                    { "source": "M44", "target": "M50", "_source.loads": ["s3"] },
+                    { "source": "M40", "target": "M44", "_source.loads": ["s3"] },
+                    { "source": "M49", "target": "M43", "_source.loads": ["s3"] },
+                    { "source": "M49", "target": "M44", "_source.loads": ["s3"] },
+                    { "source": "M43", "target": "M41", "_source.loads": ["s3"] },
+                    { "source": "M48", "target": "M52", "_source.loads": ["s3"] },
+                    { "source": "M45", "target": "M42", "_source.loads": ["s3"] },
+                    { "source": "M51", "target": "M42", "_source.loads": ["s3"] },
+                    { "source": "M52", "target": "M44", "_source.loads": ["s3"] },
+                    { "source": "M47", "target": "M50", "_source.loads": ["s3"] },
+                    { "source": "M45", "target": "M52", "_source.loads": ["s3"] },
+                    { "source": "M43", "target": "M50", "_source.loads": ["s3"] },
+                    { "source": "M40", "target": "M48", "_source.loads": ["s3"] },
+                    { "source": "M47", "target": "M42", "_source.loads": ["s3"] },
+                    { "source": "M51", "target": "M48", "_source.loads": ["s3"] },
+                    { "source": "M50", "target": "M45", "_source.loads": ["s3"] },
+                    { "source": "M47", "target": "M44", "_source.loads": ["s3"] },
+                    { "source": "M53", "target": "M27", "_source.loads": ["s3"] },
+                    { "source": "M53", "target": "M28", "_source.loads": ["s3"] },
+                    { "source": "M53", "target": "M29", "_source.loads": ["s3"] },
+                    { "source": "M53", "target": "M30", "_source.loads": ["s3"] },
+                    { "source": "M53", "target": "M40", "_source.loads": ["s3"] },
+                    { "source": "M53", "target": "M41", "_source.loads": ["s3"] },
+                    { "source": "M53", "target": "M42", "_source.loads": ["s3"] },
+                    { "source": "M53", "target": "M43", "_source.loads": ["s3"] },
+                    { "source": "M54", "target": "M55", "_source.loads": ["s3"] },
+                    { "source": "M56", "target": "M57", "_source.loads": ["s3"] },
+                    { "source": "M58", "target": "M01", "_source.loads": ["s3"] },
+                    { "source": "M59", "target": "M14", "_source.loads": ["s3"] },
+                    { "source": "M60", "target": "M27", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M01", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M02", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M03", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M04", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M05", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M06", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M07", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M08", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M09", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M10", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M11", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M12", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M13", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M14", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M15", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M16", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M17", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M18", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M19", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M20", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M21", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M22", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M23", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M24", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M25", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M26", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M27", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M28", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M29", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M30", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M31", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M32", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M33", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M34", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M35", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M36", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M37", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M38", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M39", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M40", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M41", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M42", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M43", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M44", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M45", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M46", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M47", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M48", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M49", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M50", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M51", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M52", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M53", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M54", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M55", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M56", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M57", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M58", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M59", "_source.loads": ["s3"] },
+                    { "source": "T00", "target": "M60", "_source.loads": ["s3"] }
+                ]
+            },
+            "source": {
+                "type": "csv",
+                "name": "dna-surname-icw.csv",
+                "size": 1574,
+                "fileName": "dna-surname-icw.csv",
+                "config": {}
+            },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "dna-surname-matches.csv",
+                    "size": 1983,
+                    "fileName": "dna-surname-matches.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": { "rowsAre": "nodes", "key": "id" },
+                        "unmatched": "leave-out",
+                        "directed": false
+                    },
+                    "mapping": {
+                        "tables": { "rows": { "rowsAre": "nodes", "key": "id", "label": "name", "time": null } }
+                    },
+                    "tables": ["dna-surname-matches.csv"],
+                    "tableRows": ["nodes"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 61, "edges": 0 },
+                    "loadedAt": "2026-12-04T15:03:21.319Z",
+                    "counts": { "nodes": 61, "edges": 0 },
+                    "reloadable": true
+                },
+                {
+                    "type": "csv",
+                    "name": "dna-surname-icw.csv",
+                    "size": 1574,
+                    "fileName": "dna-surname-icw.csv",
+                    "config": {},
+                    "key": "s3",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": { "rowsAre": "edges", "source": "matchid", "target": "icwid" },
+                        "unmatched": "leave-out",
+                        "directed": false
+                    },
+                    "mapping": {
+                        "tables": {
+                            "rows": {
+                                "rowsAre": "edges",
+                                "weight": null,
+                                "time": null,
+                                "edgeId": null,
+                                "source": { "column": "matchid" },
+                                "target": { "column": "icwid" }
+                            }
+                        }
+                    },
+                    "tables": ["dna-surname-icw.csv"],
+                    "tableRows": ["edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 0, "edges": 193 },
+                    "leftOut": {
+                        "rows": 2,
+                        "values": 1,
+                        "endColumns": { "source": "matchid", "target": "icwid" },
+                        "edges": [
+                            { "source": "M99", "target": "M05", "line": 195, "values": {}, "missingEnds": ["source"] },
+                            { "source": "M12", "target": "M99", "line": 196, "values": {}, "missingEnds": ["target"] }
+                        ]
+                    },
+                    "loadedAt": "2026-12-04T15:03:21.431Z",
+                    "counts": { "nodes": 61, "edges": 193 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "T00",
+                        "M01",
+                        "M02",
+                        "M03",
+                        "M04",
+                        "M05",
+                        "M06",
+                        "M07",
+                        "M08",
+                        "M09",
+                        "M10",
+                        "M11",
+                        "M12",
+                        "M13",
+                        "M14",
+                        "M15",
+                        "M16",
+                        "M17",
+                        "M18",
+                        "M19",
+                        "M20",
+                        "M21",
+                        "M22",
+                        "M23",
+                        "M24",
+                        "M25",
+                        "M26",
+                        "M27",
+                        "M28",
+                        "M29",
+                        "M30",
+                        "M31",
+                        "M32",
+                        "M33",
+                        "M34",
+                        "M35",
+                        "M36",
+                        "M37",
+                        "M38",
+                        "M39",
+                        "M40",
+                        "M41",
+                        "M42",
+                        "M43",
+                        "M44",
+                        "M45",
+                        "M46",
+                        "M47",
+                        "M48",
+                        "M49",
+                        "M50",
+                        "M51",
+                        "M52",
+                        "M53",
+                        "M54",
+                        "M55",
+                        "M56",
+                        "M57",
+                        "M58",
+                        "M59",
+                        "M60"
+                    ],
+                    "edges": []
+                },
+                "s3": {
+                    "nodes": [
+                        "T00",
+                        "M01",
+                        "M02",
+                        "M03",
+                        "M04",
+                        "M05",
+                        "M06",
+                        "M07",
+                        "M08",
+                        "M09",
+                        "M10",
+                        "M11",
+                        "M12",
+                        "M13",
+                        "M14",
+                        "M15",
+                        "M16",
+                        "M17",
+                        "M18",
+                        "M19",
+                        "M20",
+                        "M21",
+                        "M22",
+                        "M23",
+                        "M24",
+                        "M25",
+                        "M26",
+                        "M27",
+                        "M28",
+                        "M29",
+                        "M30",
+                        "M31",
+                        "M32",
+                        "M33",
+                        "M34",
+                        "M35",
+                        "M36",
+                        "M37",
+                        "M38",
+                        "M39",
+                        "M40",
+                        "M41",
+                        "M42",
+                        "M43",
+                        "M44",
+                        "M45",
+                        "M46",
+                        "M47",
+                        "M48",
+                        "M49",
+                        "M50",
+                        "M51",
+                        "M52",
+                        "M53",
+                        "M54",
+                        "M55",
+                        "M56",
+                        "M57",
+                        "M58",
+                        "M59",
+                        "M60"
+                    ],
+                    "edges": [
+                        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                        26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+                        50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
+                        74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97,
+                        98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116,
+                        117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135,
+                        136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154,
+                        155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173,
+                        174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192
+                    ]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "57d50d0be48a245dc6a1305a90ff4729",
+            "config": {
+                "data": {
+                    "directed": false,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": "name",
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": null,
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.8197026252746582, "y": 51.808332443237305, "z": -0.24159860610961914 },
+                        "target": { "x": 0.8197026252746582, "y": 1.4217472076416016, "z": -0.24159860610961914 },
+                        "cameraDistance": 50.3865852355957,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.8197026252746582, "y": -48.9648380279541, "z": -0.24159860610961914 },
+                        "target": { "x": 0.8197026252746582, "y": 1.4217472076416016, "z": -0.24159860610961914 },
+                        "cameraDistance": 50.3865852355957,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.8197026252746582, "y": 1.4217472076416016, "z": 50.144986629486084 },
+                        "target": { "x": 0.8197026252746582, "y": 1.4217472076416016, "z": -0.24159860610961914 },
+                        "cameraDistance": 50.3865852355957,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 51.20628786087036, "y": 1.4217472076416016, "z": -0.24159860610961914 },
+                        "target": { "x": 0.8197026252746582, "y": 1.4217472076416016, "z": -0.24159860610961914 },
+                        "cameraDistance": 50.3865852355957,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 50.3865852355957,
+                        "target": { "x": 0.8197026252746582, "y": 1.4217472076416016, "z": -0.24159860610961914 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [
+                "T00",
+                "M01",
+                "M02",
+                "M03",
+                "M04",
+                "M05",
+                "M06",
+                "M07",
+                "M08",
+                "M09",
+                "M10",
+                "M11",
+                "M12",
+                "M13",
+                "M14",
+                "M15",
+                "M16",
+                "M17",
+                "M18",
+                "M19",
+                "M20",
+                "M21",
+                "M22",
+                "M23",
+                "M24",
+                "M25",
+                "M26",
+                "M27",
+                "M28",
+                "M29",
+                "M30",
+                "M31",
+                "M32",
+                "M33",
+                "M34",
+                "M35",
+                "M36",
+                "M37",
+                "M38",
+                "M39",
+                "M40",
+                "M41",
+                "M42",
+                "M43",
+                "M44",
+                "M45",
+                "M46",
+                "M47",
+                "M48",
+                "M49",
+                "M50",
+                "M51",
+                "M52",
+                "M53",
+                "M54",
+                "M55",
+                "M56",
+                "M57",
+                "M58",
+                "M59",
+                "M60"
+            ],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAQFRL7r8AAAAg9AkBQAAAAGCLCfk/AAAAoJ8cB0AAAAAA58YdwAAAAKA6VApAAAAAIIOj978AAAAAC04YwAAAAGDMSyBAAAAAYOMhEUAAAADAKAsQwAAAACAj9CJAAAAAwLaL7D8AAACg8vMDwAAAAIDjdxtAAAAAYO1VE8AAAADAlwAcwAAAAID1pRPAAAAAoPAWJUAAAADADsMnwAAAAKC22CZAAAAAYKvfJsAAAACgHwMkwAAAACD7UgZAAAAAYAAcJMAAAAAAkIshwAAAAGAxcidAAAAA4PPdJEAAAAAgejEMwAAAACADrv6/AAAAYGS5BkAAAADgxJwpwAAAAMCrJ7+/AAAA4B7dI8AAAAAAdycpQAAAAMAupiNAAAAAACrF9j8AAABgXsEUwAAAAIAYnRnAAAAAwDuEJEAAAAAAFm0FQAAAAABCASlAAAAAgNtGKkAAAADggpkvQAAAAMBCKi5AAAAAYDlbI0AAAAAA90YpQAAAAEBb9ifAAAAAgCtrLUAAAADAIlIswAAAAMDp0x1AAAAAIMx+L0AAAADgelsaQAAAAGC3yCDAAAAA4OF2DEAAAABgD0ztPwAAAGClivS/AAAAoO3c5L8AAADgXhwiwAAAAECJwBJAAAAAACrpK8A="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAoOjuBUAAAADAKIgAwAAAAMDNzRjAAAAAgAvOHcAAAAAAQXcAwAAAAOBIZus/AAAAIAa+IMAAAABAQDPVPwAAAIB5DxrAAAAAwK1aIUAAAADAPisIQAAAAKDfN7w/AAAAQHb2FUAAAABgE+UiwAAAAECjQxfAAAAAAGFpJEAAAABAC2QfQAAAACB1PQrAAAAA4KJSJUAAAACgGBkQwAAAAMCw8iVAAAAAAEIjJkAAAABgjqAcwAAAAKDnKBDAAAAAoGDYKMAAAACAi1wkwAAAAAD9axtAAAAAIFbM8z8AAADgxHcTQAAAAEAhWiRAAAAAoJzzKEAAAAAgWWMLQAAAAIDSwRZAAAAAoEJKIcAAAADAaQMswAAAAMCtSSfAAAAAYNDeCMAAAADgr8krwAAAAAA2KytAAAAAQGc0GMAAAABgoWEmwAAAAACoMCpAAAAAYLeMKkAAAADgRQoqQAAAAOCg2QLAAAAAIIXRBUAAAAAAOxIUQAAAACAO5CLAAAAAAJPkMEAAAADgnM4XQAAAAGD9QB5AAAAAYCAFI0AAAACgUjL7vwAAAIBxGC3AAAAAQGA/LcAAAACA27oaQAAAAGDX3xjAAAAAAIkoJkAAAABgn3cxQAAAAKD4HCLAAAAAgFZwDMA="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAAF2YyL8AAADA3gkewAAAAGCM3rS/AAAAoNtEIMAAAADAX/ISQAAAAMC5ERxAAAAAwH+DEcAAAAAAW8cgQAAAAECrMuo/AAAAQMl+wb8AAABASJYhwAAAAODKtQxAAAAA4F9SJMAAAAAgpv0fQAAAAGA3ihjAAAAAQKdR8L8AAACAa3QeQAAAAIBLkhXAAAAAQCC09D8AAABAjNwDQAAAAODkQAnAAAAAIP5TIkAAAAAAP5gMQAAAAODXTifAAAAAAO9FFEAAAABAj2ojQAAAAEBLNx1AAAAAADtLEcAAAACAVC8lQAAAAEAKJSLAAAAAgKSAE0AAAABAFL0FwAAAAOAsrxNAAAAAoLtxJcAAAABACsUiwAAAAMCHmCdAAAAAYJmZBsAAAAAgRrAPwAAAAODFUyZAAAAAANBSLsAAAABAivAmwAAAAGAn5Q9AAAAAgCXRG8AAAAAAdzXuvwAAAEAvKyTAAAAAAEz9IcAAAADgLtfWPwAAAGBqWy1AAAAA4EqUKEAAAAAgagMrwAAAAMCoqynAAAAAoPyvKcAAAADAngkmQAAAAKDaVCnAAAAAAAYEE8AAAABgjhQfwAAAAKCiCf2/AAAAIHVtIUAAAACA+B0swAAAAICVmRJAAAAAwPLYGUA="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "2aca68cba2ca6f99", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "dna-surname-matches.csv",
+                    "loadedAt": "2026-12-04T15:03:21.319Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {
+                        "name": "dna-surname-matches.csv",
+                        "size": 1983,
+                        "sha256": "8e09c51e5398165421485715b343ae66b0c070a903675d61731506a57021a4a3",
+                        "mediaType": "text/csv"
+                    },
+                    "mapping": { "rowsAre": "nodes", "key": "id" },
+                    "tables": ["dna-surname-matches.csv"],
+                    "tableRows": ["nodes"],
+                    "added": { "nodes": 61, "edges": 0 }
+                },
+                {
+                    "id": "s3",
+                    "kind": "file",
+                    "name": "dna-surname-icw.csv",
+                    "loadedAt": "2026-12-04T15:03:21.431Z",
+                    "mode": "merge",
+                    "format": "csv",
+                    "file": {
+                        "name": "dna-surname-icw.csv",
+                        "size": 1574,
+                        "sha256": "4ca391922db449323b562849dd2fa33d21f39d35f8dff83896e0264ed35809e1",
+                        "mediaType": "text/csv"
+                    },
+                    "options": {
+                        "mapping": { "rowsAre": "edges", "source": "matchid", "target": "icwid" },
+                        "unmatched": "leave-out",
+                        "directed": false
+                    },
+                    "mapping": { "rowsAre": "edges", "source": "matchid", "target": "icwid" },
+                    "tables": ["dna-surname-icw.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 0, "edges": 193 },
+                    "leftOut": {
+                        "rows": 2,
+                        "values": 1,
+                        "endColumns": { "source": "matchid", "target": "icwid" },
+                        "edges": [
+                            { "source": "M99", "target": "M05", "line": 195, "values": {}, "missingEnds": ["source"] },
+                            { "source": "M12", "target": "M99", "line": 196, "values": {}, "missingEnds": ["target"] }
+                        ]
+                    }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

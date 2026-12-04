@@ -190,7 +190,7 @@ describe("the style codec writes", () => {
     });
 
     it("opens a layer that reads nothing as it was left, on or off (#10843)", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         const layer = {
             target: "node",
             selector: { match: "everything" },
@@ -200,7 +200,7 @@ describe("the style codec writes", () => {
         await session.styles.add({ name: "Quiet", ...layer, enabled: false });
         const { section } = await saveStyle(session);
 
-        const opened = createGraphSession(ON);
+        const opened = await blankSession();
         await open(opened, section);
         assert.deepEqual(
             opened.styles

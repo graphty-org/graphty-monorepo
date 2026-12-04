@@ -5,10 +5,11 @@
  * rows share only `RowSettings`, the one "..." of a row.
  */
 
-import React from "react";
+import React, { useContext } from "react";
 
 import { GLYPHS } from "../../glyphs";
 import { SettingsPopout } from "../../options/SettingsPopout";
+import { DraftScope } from "../draftScope";
 
 /**
  * A row's "..." opening its own settings beside the panel: the only settings button a v2 row has.
@@ -36,6 +37,9 @@ export function RowSettings({
     onOpenChange?: (open: boolean) => void;
     children: React.ReactNode;
 }>): React.JSX.Element {
+    // The panel's lines repeat the row's own (its main value's line), so what they keep in the workspace store is
+    // kept apart from the row's.
+    const scope = `${useContext(DraftScope)}>${title}`;
     return (
         <SettingsPopout
             label={label}
@@ -45,7 +49,7 @@ export function RowSettings({
             onOpenChange={onOpenChange}
             icon={<GLYPHS.more size={14} aria-hidden />}
         >
-            {children}
+            <DraftScope.Provider value={scope}>{children}</DraftScope.Provider>
         </SettingsPopout>
     );
 }

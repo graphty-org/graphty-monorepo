@@ -12,7 +12,7 @@ import { type ChannelDescriptor, channelsFor } from "@graphty/graphty-element/ca
 import type { Channel, ChannelValue, LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession, HistoryStepId, Layer, LayerGroup, LegendBlock } from "@graphty/graphty-element/session";
 import { ActionIcon, Button, Tooltip, VisuallyHidden } from "@mantine/core";
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { factSentence, paintWords, swatchName } from "../canvas/legendWords";
 import { stylePanelV2On } from "../features";
@@ -24,6 +24,7 @@ import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
 import { useChangeSource } from "./changeSource";
+import { DraftScope } from "./draftScope";
 import { FieldHint } from "./fieldHint";
 import { useAssetLine } from "./ModelField";
 import type { ValueSection } from "./parts/ValueListbox";
@@ -880,6 +881,7 @@ function OneValue({
     extraChoices: ExtraChoices;
     waiting?: boolean;
 }>): React.JSX.Element {
+    const scope = useContext(DraftScope);
     if (descriptor.accepts === "color") {
         return (
             <ColorValue
@@ -915,7 +917,7 @@ function OneValue({
     }
     return (
         <TextValue
-            keptAs={`${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`}
+            keptAs={`${scope}|${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`}
             name={name}
             value={value}
             writeValue={writeValue}
@@ -1527,7 +1529,10 @@ export function Field({
     const [varyOpen, setVaryOpen] = useState(() => listOpensNext(channel));
     // Several layers: the binding popover opened from Vary (by Layer, or by a value of the data),
     // kept in the workspace store so a reload opens it again as the reader left it.
-    const [bulk, keepBulk] = useKeptEntry("bulkBindings", `${ctx.side}:${ctx.row.join(",")}:${channel}`);
+    const [bulk, keepBulk] = useKeptEntry(
+        "bulkBindings",
+        `${useContext(DraftScope)}|${ctx.side}:${ctx.row.join(",")}:${channel}`,
+    );
     const fail = failureOf(store, channel);
     const { escapedBulk, bulkWrite } = useBulkWrites(session, box, fail, () => {
         keepBulk(undefined);
@@ -2091,7 +2096,10 @@ export function BoundValue({
     const { session } = ctx;
     // The binding pop-out is open, and for several layers the edits it holds until it closes, when
     // they are written to every layer: kept in the workspace store so a reload opens it again.
-    const [kept, keep] = useKeptEntry("bindingDrafts", `${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`);
+    const [kept, keep] = useKeptEntry(
+        "bindingDrafts",
+        `${useContext(DraftScope)}|${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`,
+    );
     const open = kept?.open === true;
     const draft = kept?.draft ?? null;
     const setOpen = (next: boolean): void => {

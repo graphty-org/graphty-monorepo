@@ -1172,18 +1172,42 @@ function percentileFields(
 }
 
 /**
+ * The palette a ramp paints with when its binding names none, and whether the palette in force has a middle.
+ * @param session - the element's session
+ * @param layerId - the binding's layer
+ * @param channel - the bound channel
+ * @param binding - the binding
+ * @returns the palette shown and whether it is diverging
+ */
+function rampPaletteOf(
+    session: GraphSession,
+    layerId: LayerId,
+    channel: string,
+    binding: DataBinding,
+): { shownPalette: string | undefined; diverging: boolean } {
+    const palettes = session.catalog.palettes().filter((p) => p.kind !== "categorical");
+    const shownPalette = session.styles.legendOf(layerId).find((each) => each.channel === channel)?.palette?.name;
+    const diverging = palettes.find((p) => p.id === (binding.palette ?? shownPalette))?.kind === "diverging";
+    return { shownPalette, diverging };
+}
+
+/**
  * v2: a ramp's Scale, and for a stepped scale its Steps beside it, on one line (a number's is beside its Operation).
  * Its reset clears both. A color from a number of few values also offers One color per value here.
  * @param props - Component props
  * @param props.session - the element's session
  * @param props.descriptor - the bound property
+ * @param props.layerId - the binding's layer
  * @param props.binding - the binding
  * @param props.preview - the element's preview of it
  * @param props.patch - writes a change
  * @returns The line
  */
-function RampScale({ session, descriptor, binding, preview, patch }: Readonly<PartProps>): React.JSX.Element {
+function RampScale({ session, descriptor, layerId, binding, preview, patch }: Readonly<PartProps>): React.JSX.Element {
     const scale = binding.scale ?? preview.scale;
+    // A color ramp's "+" that saves its colors as a palette sits at the end of this line, so it adds no line of its
+    // own (owner's input rules: the link dialog is at most 6 components tall).
+    const ramp = descriptor.accepts === "color" ? rampPaletteOf(session, layerId, descriptor.channel, binding) : null;
     // One color per value is one more way to read the number, so it is a choice here (the dialog stays 6 lines tall).
     const scales = perValueOf(session, binding, descriptor)
         ? [...numericScales(session), { value: PER_VALUE_SCALE, label: "One color per value" }]
@@ -1193,14 +1217,26 @@ function RampScale({ session, descriptor, binding, preview, patch }: Readonly<Pa
         <PanelLabelsProvider showLabels>
             <FieldRow
                 trailing={
-                    (binding.scale !== undefined || binding.bins !== undefined) && (
-                        <ResetButton
-                            label="Scale"
-                            onClick={() => {
-                                patch({ scale: undefined, bins: undefined });
-                            }}
-                        />
-                    )
+                    <>
+                        {ramp === null ? null : (
+                            <NewPaletteButton
+                                session={session}
+                                kind={ramp.diverging ? "diverging" : "sequential"}
+                                colors={colorsInForce(session, binding, ramp.shownPalette)}
+                                onSaved={(saved) => {
+                                    patch({ palette: saved.id, colors: undefined });
+                                }}
+                            />
+                        )}
+                        {(binding.scale !== undefined || binding.bins !== undefined) && (
+                            <ResetButton
+                                label="Scale"
+                                onClick={() => {
+                                    patch({ scale: undefined, bins: undefined });
+                                }}
+                            />
+                        )}
+                    </>
                 }
             >
                 <PanelField
@@ -1393,9 +1429,8 @@ function Ramp({
     const v2 = stylePanelV2On(session);
     const palettes = session.catalog.palettes().filter((p) => p.kind !== "categorical");
     const block = session.styles.legendOf(layerId).find((each) => each.channel === descriptor.channel);
-    const shownPalette = block?.palette?.name;
+    const { shownPalette, diverging } = rampPaletteOf(session, layerId, descriptor.channel, binding);
     const sizes = isColor ? undefined : sizesOf(binding, block?.range);
-    const diverging = palettes.find((p) => p.id === (binding.palette ?? shownPalette))?.kind === "diverging";
     const stepped = preview.steps.length > 0;
     // v2: One color per value is a choice of the Scale (RampScale), not a line of its own.
     const perValue = !v2 && perValueOf(session, binding, descriptor);
@@ -1478,7 +1513,8 @@ function Ramp({
     return (
         <Stack gap={8}>
             {editor}
-            {isColor ? (
+            {/* v2: the "+" is on the Scale line (RampScale). */}
+            {isColor && !v2 ? (
                 <RampNewPalette
                     session={session}
                     binding={binding}

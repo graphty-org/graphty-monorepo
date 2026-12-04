@@ -19,7 +19,7 @@ import { screen, waitFor, within } from "../../../test/test-utils";
 import { outsideTheList } from "./approvedControls";
 import { showKind } from "./kindTab";
 import { type Forbidden, OWNER_FORBIDDEN } from "./owner-forbidden";
-import { onlyPlusAdds, openGraph, openShaderList, openStyle, picture, pixelsApart } from "./v2Harness";
+import { onlyPlusAdds, openGraph, openShaderList, openStyle, picture, pixelsApart, switchView } from "./v2Harness";
 
 /** What a walk saw. */
 interface Seen {
@@ -143,20 +143,6 @@ async function closeAll(): Promise<void> {
     }
 }
 
-/**
- * Switches the view from the toolbar's Mode menu, as a reader does.
- * @param to - the view.
- */
-async function switchView(to: "2D" | "3D"): Promise<void> {
-    const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
-    await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: /^Mode, /, exact: true }));
-    const menu = await screen.findByRole("menu", { name: /^Mode/ });
-    await userEvent.click(page.elementLocator(menu).getByRole("menuitemradio", { name: new RegExp(`^${to}`), exact: true }));
-    await waitFor(() => {
-        assert.isNotNull(within(toolbar).queryByRole("button", { name: `Mode, ${to}` }));
-    });
-}
-
 /** Every section "+" of the panel shown now. */
 function pluses(): HTMLElement[] {
     return [...panel().querySelectorAll<HTMLElement>("[data-plus]")].filter(
@@ -231,7 +217,12 @@ async function walkPopovers(seen: Seen): Promise<void> {
         if (button === null) {
             continue;
         }
-        await userEvent.click(page.elementLocator(panel()).getByCss(`button[aria-label="${CSS.escape(name)}"]`).first());
+        await userEvent.click(
+            page
+                .elementLocator(panel())
+                .getByCss(`button[aria-label="${CSS.escape(name)}"]`)
+                .first(),
+        );
         // A row's kinds are recorded as its section's and its thing's ("node-effects[border]").
         const thing = button.closest("[data-thing]")?.getAttribute("data-thing") ?? "";
         const where = button.closest("[data-section]")?.getAttribute("data-section") ?? "";

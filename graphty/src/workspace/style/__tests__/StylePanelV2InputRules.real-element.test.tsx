@@ -128,10 +128,11 @@ const KNOWN_TWO_GROUPS_OPEN: readonly string[] = [];
 
 /**
  * A compact-mantine component's own inner pop-out, not counted as a fourth level: the app cannot change it
- * (compact-mantine is locked to Figma). `CompactColorInput`'s picker holds a Color format select; reported to the
- * owner as a question for compact-mantine, not an app defect.
+ * (compact-mantine is locked to Figma). `CompactColorInput`'s picker holds a Color format select, and the "+" menu in
+ * its header (figma-spec 7.3, named "Add" by the workspace's ColorInputAddProvider); reported to the owner as a
+ * question for compact-mantine, not an app defect.
  */
-const COMPONENT_OWN: readonly string[] = ["Color format"];
+const COMPONENT_OWN: readonly string[] = ["Color format", "Add"];
 
 /** Rows and pop-overs with a line whose minus is not its right-most button. */
 const KNOWN_MINUS_NOT_LAST: readonly string[] = [];
@@ -167,7 +168,10 @@ const KNOWN_FEW_OPTIONS: readonly string[] = [
     "edge.arrow",
     "edge.bundling",
     "edge.endCaption",
+    // A badge's Shorten as (1k | 999+): words with no common-knowledge icon, so a drop-down (layout rule 4).
+    "edge.label",
     "edge.xlabel",
+    "node.label",
     "node.xlabel",
 ];
 
@@ -1459,9 +1463,7 @@ async function deepLevels(
         }
         const line = trigger.closest<HTMLElement>(".ws-row, .ws-member");
         if (line !== null) {
-            await userEvent.hover(
-                page.getByCss(".ws-row, .ws-member").filter({ has: page.elementLocator(trigger) }).last(),
-            );
+            await hoverLineOf(trigger, ".ws-row");
         }
         const title = titleOf(surface);
         await userEvent.click(trigger);
@@ -1790,8 +1792,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
                 // Still open (Escape closed only what it opened): clicking would close it.
                 if (button.getAttribute("aria-expanded") !== "true") {
                     // Shown on hover of its line, as a reader meets it.
-                    await userEvent.hover(button.closest<HTMLElement>(".ws-row, .ws-member") ?? rowNow());
-                    await userEvent.click(button);
+                    return clickSettings(button, `[data-thing="${walk.thing.id}"]`);
                 }
                 return openedBy(button);
             };
@@ -1901,7 +1902,9 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             // Its settings button shows on hover, as a reader meets it.
             await userEvent.hover(page.elementLocator(tab).getByCss('[data-thing="fill"]').first());
             const button = within(row).getByRole("button", { name: /^Node fill settings/ });
-            await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node fill settings/, exact: true }));
+            await userEvent.click(
+                page.elementLocator(row).getByRole("button", { name: /^Node fill settings/, exact: true }),
+            );
             return openedBy(button);
         };
         const pop = await openSettings();
@@ -1909,9 +1912,15 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         // (A hidden button has no accessible name, so it is found by its label.)
         const line = pop.querySelector<HTMLElement>('.ws-row:has([aria-label="Node color by attribute"])');
         assert.isNotNull(line, "the color line");
-        await userEvent.hover(page.elementLocator(pop).getByCss('.ws-row:has([aria-label="Node color by attribute"])').first());
-        await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Node color by attribute", exact: true }));
-        await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/, exact: true }));
+        await userEvent.hover(
+            page.elementLocator(pop).getByCss('.ws-row:has([aria-label="Node color by attribute"])').first(),
+        );
+        await userEvent.click(
+            page.elementLocator(line).getByRole("button", { name: "Node color by attribute", exact: true }),
+        );
+        await userEvent.click(
+            page.elementLocator(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/, exact: true }),
+        );
         await waitFor(() => {
             const bound = session.styles.get(nodes)?.encode?.["node.color"];
             assert.isTrue(bound !== undefined && "by" in bound, "the fill color is bound");
@@ -2019,8 +2028,12 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             return found;
         });
         await userEvent.hover(line);
-        await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Node border width by attribute", exact: true }));
-        await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^weight(,|$)/i, exact: true }));
+        await userEvent.click(
+            page.elementLocator(line).getByRole("button", { name: "Node border width by attribute", exact: true }),
+        );
+        await userEvent.click(
+            page.elementLocator(await findValuePicker()).getByRole("option", { name: /^weight(,|$)/i, exact: true }),
+        );
         // The bound line's pill opens its link dialog.
         const pill = await waitFor(() => {
             const found = tab.querySelector<HTMLElement>('[data-line="node.borderWidth"] .ws-varied button');
@@ -2046,7 +2059,9 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         };
         measure("plain");
         // Clamp outliers on: its percentiles.
-        await userEvent.click(page.elementLocator(dialog).getByRole("checkbox", { name: "Clamp outliers", exact: true }));
+        await userEvent.click(
+            page.elementLocator(dialog).getByRole("checkbox", { name: "Clamp outliers", exact: true }),
+        );
         await within(dialog).findByRole("spinbutton", { name: "Lowest percentile" });
         measure("Clamp outliers");
         // One value: its value.
@@ -2055,7 +2070,11 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         assert.isNotNull(oneLabel, "One value's label");
         await userEvent.click(page.getByCss(`label[for="${one.id}"]`).first());
         await waitFor(() => {
-            assert.isTrue(one.matches(":checked"), "One value is picked");
+            // Picked, the choice is drawn again: read it anew.
+            assert.isTrue(
+                within(dialog).getByRole("radio", { name: "One value" }).matches(":checked"),
+                "One value is picked",
+            );
             assert.isNotNull(dialog.querySelector('[data-pair] [aria-label="Value"], [data-pair] input'), "its value");
         });
         measure("One value");
@@ -2350,7 +2369,9 @@ describe("Style panel v2's group pop-over on an iPad held upright (owner, 2026-1
         });
         await userEvent.hover(row);
         const settings = within(row).getByRole("button", { name: /^Node label settings/ });
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }),
+        );
         const pop = await openedBy(settings);
         const panel = pop.closest<HTMLElement>("[data-popout-id]") ?? pop;
         // A short group and the tallest, each beside the pop-over, above or below it here.
@@ -2364,6 +2385,72 @@ describe("Style panel v2's group pop-over on an iPad held upright (owner, 2026-1
 });
 
 /**
+ * The CSS naming a button by its name: a settings button's name gains " has configured values" as a value is set, so
+ * its start is matched.
+ * @param button - the button.
+ * @returns the CSS, or null for a button with no name.
+ */
+function namedCss(button: HTMLElement): string | null {
+    const label = button.getAttribute("aria-label");
+    return label === null
+        ? null
+        : `button[aria-label^=${JSON.stringify(label.replace(/ has configured values$/, ""))}]`;
+}
+
+/**
+ * Hovers the line a button sits in, as a reader does to show its link and settings buttons. The line is found when
+ * Playwright acts, by the button's name and its place among the lines holding one, so a line drawn anew in between is
+ * still found.
+ * @param button - the button.
+ * @param outside - CSS for what to hover when the button sits in no line.
+ */
+async function hoverLineOf(button: HTMLElement, outside: string): Promise<void> {
+    const named = namedCss(button);
+    const line = button.closest<HTMLElement>(".ws-row, .ws-member");
+    if (named === null || line === null) {
+        await userEvent.hover(page.getByCss(outside).first());
+        return;
+    }
+    // Which of the lines holding a button of that name it is (a line inside another counts too), in page order.
+    const lines = `.ws-row:has(${named}), .ws-member:has(${named})`;
+    const at = [...document.querySelectorAll(lines)].indexOf(line);
+    // A line drawn anew since the button was read: the row itself.
+    await userEvent.hover(at < 0 ? page.getByCss(outside).first() : page.getByCss(lines).nth(at));
+}
+
+/**
+ * Hovers a row's settings button's line and clicks the button, as a reader does. The button is found when
+ * Playwright acts, by its name and its place among the buttons of that name.
+ * @param button - the button.
+ * @param outside - CSS for what to hover when the button sits in no line.
+ * @returns the pop-out it opened.
+ */
+async function clickSettings(button: HTMLElement, outside: string): Promise<HTMLElement> {
+    const named = namedCss(button);
+    assert.isNotNull(named, "the settings button has a name");
+    // A value just set may have drawn the row anew: its button as drawn now, once it is.
+    const current = await waitFor(() => {
+        const now = button.isConnected ? button : document.querySelector(outside)?.querySelector<HTMLElement>(named);
+        assert.isDefined(now ?? undefined, "the settings button is drawn");
+        return now as HTMLElement;
+    });
+    // Its place among the buttons of that name, which stays as hovering draws the row anew.
+    const at = [...document.querySelectorAll(named)].indexOf(current);
+    await hoverLineOf(current, outside);
+    await userEvent.click(page.getByCss(named).nth(at));
+    // The pop-out it opened, read from the button as drawn now: a value set draws the row anew.
+    return waitFor(() => {
+        const now = document.querySelectorAll<HTMLElement>(named)[at];
+        assert.isDefined(now, "the settings button");
+        assert.strictEqual(now.getAttribute("aria-expanded"), "true");
+        const id = now.getAttribute("aria-controls");
+        const found = id === null ? null : document.getElementById(id);
+        assert.isNotNull(found, `${now.getAttribute("aria-label") ?? ""} names the pop-out it opens`);
+        return found;
+    });
+}
+
+/**
  * A row's settings pop-over, opened from its settings button as a reader does: hovered, then clicked.
  * @param row - the row.
  * @returns the pop-over's content.
@@ -2373,9 +2460,7 @@ async function openRowSettings(row: HTMLElement): Promise<HTMLElement> {
         / settings( has configured values)?$/.test(each.getAttribute("aria-label") ?? ""),
     );
     assert.isDefined(button, "the row's settings button");
-    await userEvent.hover(button.closest<HTMLElement>(".ws-row, .ws-member") ?? row);
-    await userEvent.click(button);
-    return openedBy(button);
+    return clickSettings(button, `[data-thing="${row.dataset.thing ?? ""}"]`);
 }
 
 /**
@@ -2807,8 +2892,7 @@ describe("Style panel v2's input rules on data pop-overs (spec 2.5)", () => {
                 ].find((each) => (each.getAttribute("aria-label") ?? "").startsWith(`${walk.title} settings`));
                 assert.isDefined(button, "the data pop-over's button");
                 if (button.getAttribute("aria-expanded") !== "true") {
-                    await userEvent.hover(button.closest<HTMLElement>(".ws-row") ?? row);
-                    await userEvent.click(button);
+                    return clickSettings(button, `[data-thing="${row.dataset.thing ?? ""}"]`);
                 }
                 return openedBy(button);
             };
@@ -2861,9 +2945,7 @@ describe("Style panel v2's input rules on data pop-overs (spec 2.5)", () => {
                 assert.isDefined(button);
                 return button;
             };
-            await userEvent.hover(entryButton().closest<HTMLElement>(".ws-row") ?? row);
-            await userEvent.click(entryButton());
-            const entry = await openedBy(entryButton());
+            const entry = await clickSettings(entryButton(), `[data-thing="${row.dataset.thing ?? ""}"]`);
             found.push(...(await checkedLines("entry", entry)));
             // An entry's source is set on its line under the row alone: the Entry pop-over holds no source control.
             if (
@@ -2882,10 +2964,14 @@ describe("Style panel v2's input rules on data pop-overs (spec 2.5)", () => {
             const formatOpener = within(entry).getByRole("button", { name: / format(, .*| settings)?$/ });
             // Shown on hover of its line, as a reader meets it.
             await userEvent.hover(formatOpener.closest<HTMLElement>(".ws-row") ?? formatOpener);
-            await userEvent.click(page.elementLocator(entry).getByRole("button", { name: / format(, .*| settings)?$/, exact: true }));
+            await userEvent.click(
+                page.elementLocator(entry).getByRole("button", { name: / format(, .*| settings)?$/, exact: true }),
+            );
             const format = await besideNamed("Format");
             found.push(...(await checkedLines("format", format)));
-            await userEvent.click(page.elementLocator(format).getByRole("button", { name: "Close Format", exact: true }));
+            await userEvent.click(
+                page.elementLocator(format).getByRole("button", { name: "Close Format", exact: true }),
+            );
             await waitFor(() => {
                 assert.isNull(document.querySelector('[data-beside-pop="Format"]'), "Format closed");
             });
@@ -2893,7 +2979,9 @@ describe("Style panel v2's input rules on data pop-overs (spec 2.5)", () => {
             // Calculate opens from the Graph value on the entry's line, its one source control.
             const graphLine = row.querySelector<HTMLElement>('[data-entry="1"]');
             assert.isNotNull(graphLine, "the Graph value's line");
-            await userEvent.click(page.elementLocator(graphLine).getByRole("button", { name: /^Graph value/, exact: true }));
+            await userEvent.click(
+                page.elementLocator(graphLine).getByRole("button", { name: /^Graph value/, exact: true }),
+            );
             const calculate = await besideNamed("Calculate");
             found.push(...(await checkedLines("calculate", calculate)));
             // Its drop-downs and pickers are the third level: none opens a fourth.

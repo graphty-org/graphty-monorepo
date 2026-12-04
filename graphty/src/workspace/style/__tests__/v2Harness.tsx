@@ -88,12 +88,16 @@ export function sectionOf(tab: HTMLElement, id: string): HTMLElement {
  */
 export async function switchView(to: "2D" | "3D"): Promise<void> {
     const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
-    await userEvent.click(within(toolbar).getByRole("button", { name: /^Mode, / }));
-    const menu = await screen.findByRole("menu", { name: /^Mode/ });
-    await userEvent.click(within(menu).getByRole("menuitemradio", { name: new RegExp(`^${to}`) }));
+    await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: /^Mode, / }));
+    // The Mode tool opens one line of grouped buttons: 2D | 3D | VR | AR.
+    const picker = await screen.findByRole("dialog", { name: /^Mode/ });
+    await userEvent.click(page.elementLocator(picker).getByText(to, { exact: true }));
     await waitFor(() => {
         assert.isNotNull(within(toolbar).queryByRole("button", { name: `Mode, ${to}` }));
     });
+    if (screen.queryByRole("dialog", { name: /^Mode/ })) {
+        await userEvent.keyboard("{Escape}");
+    }
 }
 
 /**

@@ -35,7 +35,9 @@ describe("Style panel v2's label font style", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -91,7 +93,7 @@ describe("Style panel v2's label font style", () => {
         // button, 4 px past each side), so the link, shown on hover, never sits on Strikethrough.
         const line = toggles.closest<HTMLElement>(".ws-row");
         assert.isNotNull(line);
-        await userEvent.hover(page.getByCss(".ws-row").filter({ has: page.elementLocator(toggles) }));
+        await userEvent.hover(page.elementLocator(pop).getByCss('.ws-row[data-line="node.labelStyle.weight"]'));
         const strike = within(toggles).getByRole("button", { name: "Strikethrough" });
         const link = within(line).getByRole("button", { name: "Node label weight by attribute" });
         assert.isAtMost(strike.getBoundingClientRect().right + 4, link.getBoundingClientRect().left - 4);

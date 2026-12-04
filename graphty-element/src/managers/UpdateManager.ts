@@ -2565,7 +2565,6 @@ export class UpdateManager implements Manager {
         const stops = rebuilt.length === 0 && batches === null;
         const recoloredBefore = batches?.recolored ?? 0;
         let taken = 0;
-        let rebuiltLater = false;
         let resized: ReadonlySet<Node> = new Set();
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
             resized = collectResizedNodes(() => {
@@ -2585,25 +2584,18 @@ export class UpdateManager implements Manager {
                 // that was more than a color, leaves the rest to the frames after.
                 // ponytail: no clock here; a recolor of millions of rows is one long task, add a deadline if that bites.
                 // Not in the minimum-work mode, whose frames each paint the least on purpose (`minimumWorkPerFrame`).
-                // A few rows with a `Node` (a hovered, clicked or dragged node) go along, their meshes torn down
-                // together per chunk as the batch's are: a hide or show of every row met one in most chunks of a
-                // 50,000-row graph and stopped there, spread over frames (issue #11470).
-                let nodeRows = existing.length;
                 while (
                     batches !== null &&
                     !minimumWorkPerFrame() &&
                     taken > 0 &&
                     painter.hasPendingNodes &&
-                    batches.recolored - recoloredBefore + nodeRows === taken
+                    batches.recolored - recoloredBefore === taken
                 ) {
                     const next = painter.peekNodes(RECOLOR_CHUNK);
-                    const built = this.builtAmong(painter, rows, next, NODE_PAINT_BATCH - nodeRows);
-                    if (built === null) {
+                    if (next.some((row) => rows.get(row) !== undefined)) {
                         break;
                     }
 
-                    nodeRows += built.length;
-                    rebuiltLater ||= releaseRebuiltMeshes(built).length > 0;
                     const chunk = painter.takeNodes(next.length);
                     taken += chunk.length;
                     this.notePaintedRows(chunk);
@@ -2612,48 +2604,7 @@ export class UpdateManager implements Manager {
             });
         });
 
-        return { painted, taken, resized, rebuilt: rebuilt.length > 0 || rebuiltLater };
-    }
-
-    /**
-     * The rows among some waiting to be painted that have a `Node`, each with its paint, when there are few enough.
-     * Counted before any paint is read: a row labelled from its data is a look of its own, built anew each time it
-     * is read (issue #11462), and reading the paint of a chunk full of them only to stop cost more than painting.
-     * @param painter - Where the paint is read from.
-     * @param rows - Every node, by index.
-     * @param waiting - The rows.
-     * @param most - The most such rows to take.
-     * @returns Each such row's `Node` and paint, or null when there are more than `most` or one has no paint.
-     */
-    private builtAmong(
-        painter: StylePainter,
-        rows: Pick<ReadonlyMap<number, Node>, "get">,
-        waiting: readonly number[],
-        most: number,
-    ): [Node, NodePaint][] | null {
-        const nodes: [number, Node][] = [];
-        for (const row of waiting) {
-            const node = rows.get(row);
-            if (node !== undefined) {
-                if (nodes.length >= most) {
-                    return null;
-                }
-
-                nodes.push([row, node]);
-            }
-        }
-
-        const built: [Node, NodePaint][] = [];
-        for (const [row, node] of nodes) {
-            const paint = this.paintOf(painter, row);
-            if (paint === null) {
-                return null;
-            }
-
-            built.push([node, paint]);
-        }
-
-        return built;
+        return { painted, taken, resized, rebuilt: rebuilt.length > 0 };
     }
 
     /**

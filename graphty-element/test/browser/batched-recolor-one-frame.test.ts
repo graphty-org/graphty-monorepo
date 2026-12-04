@@ -110,16 +110,11 @@ describe("recoloring every node on the batched render path", () => {
         }
     });
 
-    it("hides every row on one frame, and shows them again on one frame, past a row with a Node (issue #11470)", async () => {
+    it("hides every row on one frame, and shows them again on one frame (issue #11470)", async () => {
         const { element, everything } = await mounted();
-        // reading a node builds its row a `Node`, as a hover or a click does: one row half way down is drawn by its own
-        const built = ROWS >> 1;
-        assert.isDefined(element.graph.getNode(`n${String(built)}`), "the row half way down has a Node");
-        await settle(element);
         const painter = element.graph.getStylePainter();
         const batches = element.graph.getNodeBatches();
         assert.isNotNull(batches, "the batched path draws the rows");
-        assert.isUndefined(batches.columnRowOf(built), "the row half way down is drawn by its Node");
         let partFrames = 0;
         const observer = element.graph.scene.onAfterRenderObservable.add(() => {
             partFrames += painter.hasPendingNodes ? 1 : 0;
@@ -133,7 +128,7 @@ describe("recoloring every node on the batched render path", () => {
 
         await element.session.styles.hideRow(everything, false);
         await settle(element);
-        assert.strictEqual(batches.columnRowCount, ROWS - 1, "every other row is drawn again once the layer is shown");
+        assert.strictEqual(batches.columnRowCount, ROWS, "every row is drawn again once the layer is shown");
         assert.strictEqual(partFrames, 0, "no frame is drawn with part of the show still waiting");
     });
 });

@@ -123,7 +123,8 @@ jobs:
     # The cap on concurrent pull request runs (tools/ci-run-cap.mjs). On a pull request it waits, on one small
     # runner, while earlier pull request runs hold CI_PR_JOB_BUDGET (a repository variable, default 120) or more
     # jobs, while CI_PR_RUN_CAP (default 2) or more of them are active, or while a master push build or a
-    # release.yml run waits for a runner, so master's build and the full run go first (#9153). Every other job needs the Build job, which needs this one, so a waiting
+    # release.yml run waits for a runner, so master's build and the full run go first (#9153), and for up to
+    # MASTER_HOLD_MINUTES while a master push build runs with jobs still to start (#11369). Every other job needs the Build job, which needs this one, so a waiting
     # run holds nothing else. It never fails the run: an API error proceeds, and the wait ends (the run proceeds)
     # at the script's MAX_WAIT_MINUTES, before this job's timeout, since a timed-out job is canceled and that
     # skips Build and every job after it (#8219). A push to master, a dispatch and the release train's call

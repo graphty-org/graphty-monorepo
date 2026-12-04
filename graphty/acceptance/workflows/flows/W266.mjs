@@ -5,14 +5,15 @@
  * the usual first metrics run. The walk reads the Overview, checks the top hub, filters it out as
  * an artifact and reads the Overview again. Step 5's Overview and step 15's Degree row are read
  * inside their steps, before the filter changes what the inspector shows. While a filter is on,
- * the Overview shows only the counts showing, not their components (bug
- * filtered-overview-drops-shape-figures).
+ * the Overview shows only the counts showing, not their components (bug #11398).
+ * The hub is filtered out as a reader does it: a Node id step takes the selected test_user, then
+ * the card is switched to start with all nodes and the step to Except.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-09.json, W266.
  */
 import assert from "node:assert/strict";
 
 import { applyLayout, bindStyle, fixIssues, loadTables, runAlgorithm } from "../prepare-data.mjs";
-import { filterDone, filterStep, filterValues, findNode, graphValues, newFilter } from "../steps.mjs";
+import { filterDone, filterStep, findNode, graphValues, newFilter, place, stepExcept } from "../steps.mjs";
 
 let componentsBefore = null;
 // the Overview's rows at step 5, as the full graph's statistics give them (checked against them)
@@ -76,17 +77,19 @@ export default {
         await u.step("15. Check the top hub, then filter it out as an artifact and see the shape change", async () => {
             await findNode(u, "test_user");
             await u.page.getByRole("tab", { name: "Values", exact: true }).click();
-            // the inspector's Degree row for test_user, read before the filter changes the view
+            // the inspector's Degree row for test_user ("150, #1 of 400"), read before the filter
             await u.page
                 .getByRole("complementary", { name: "Inspector" })
                 .getByRole("group", { name: "Degree", exact: true })
-                .getByText("150", { exact: true })
+                .getByRole("button", { name: /^Degree 150, #1 of / })
                 .waitFor();
-            await newFilter(u, "nodes", "All");
-            await filterStep(u, "Node id", "Except");
-            await filterValues(u, "Node id", ["test_user"]);
+            await newFilter(u, "nodes");
+            await filterStep(u, "Node id");
+            await u.click("Use the selected nodes");
+            await stepExcept(u, "nodes", "Node id");
             await filterDone(u);
             await u.key("Escape");
+            await place(u, "Graph");
             await graphValues(u);
         });
     },
@@ -113,14 +116,14 @@ export default {
         },
         "test_user is the top hub: degree 150 and the top Degree and PageRank": async (g) => {
             const hub = await g.session((s) => {
+                const result = (k) => s.results.get(s.runs.list().find((r) => r.algorithm === k).id);
+                // the whole graph's nodes: the filter hides test_user
                 const top = (k) =>
                     s.data
-                        .nodes()
-                        .reduce((a, n) =>
-                            s.results.get(k).node(n.id).value > s.results.get(k).node(a.id).value ? n : a,
-                        ).id;
+                        .nodes({ scope: "graph" })
+                        .reduce((a, n) => (result(k).node(n.id).value > result(k).node(a.id).value ? n : a)).id;
                 return {
-                    degree: s.results.get("degree").node("test_user").value,
+                    degree: result("degree").node("test_user").value,
                     topDegree: top("degree"),
                     topRank: top("pagerank"),
                 };
@@ -134,19 +137,20 @@ export default {
             ),
         "Components, Degree, PageRank, Betweenness and Louvain are on every node; size follows PageRank": async (g) => {
             const missing = await g.session((s) =>
-                ["components", "degree", "pagerank", "betweenness", "louvain"].flatMap((k) =>
-                    s.data
-                        .nodes()
-                        .filter((n) => s.results.get(k)?.node(n.id) === undefined)
-                        .map((n) => `${k}:${n.id}`),
-                ),
+                ["components", "degree", "pagerank", "betweenness", "louvain"].flatMap((k) => {
+                    const result = s.results.get(s.runs.list().find((r) => r.algorithm === k)?.id);
+                    return s.data
+                        .nodes({ scope: "graph" })
+                        .filter((n) => result?.node(n.id) === undefined)
+                        .map((n) => `${k}:${n.id}`);
+                }),
             );
             assert.deepEqual(missing, []);
             const pairs = await g.session((s) =>
                 s.data
                     .nodes()
                     .map((n) => [
-                        s.results.get("pagerank").node(n.id).value,
+                        s.results.get(s.runs.list().find((r) => r.algorithm === "pagerank").id).node(n.id).value,
                         s.styles.explain({ node: n.id }).merged["node.size"],
                     ]),
             );
@@ -171,7 +175,7 @@ export default {
     knownBugs: [
         {
             check: "after the filter the Overview's component count rises",
-            bug: "filtered-overview-drops-shape-figures",
+            bug: 11398,
         },
     ],
 };

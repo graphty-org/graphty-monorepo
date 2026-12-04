@@ -27,6 +27,14 @@ export default {
         if (!existsSync(fileOf("staff-50k.graphml")))
             execFileSync("/usr/bin/python3", [fileOf("big-50k.py")], { stdio: "inherit" });
         await p.openFile("staff-50k.graphml");
+        // the open shows the Everything row once some nodes are in, while the file still streams (nodes
+        // first, then edges); wait, as a reader does, for the status bar to count the whole file, so the
+        // layout is set and settled over the whole graph rather than while the stream still adds to it
+        await p.page
+            .getByRole("contentinfo", { name: "Status" })
+            .getByRole("status")
+            .filter({ hasText: /^50,?000 nodes, 100,?000 edges$/ })
+            .waitFor();
         await p.session(async (s) => {
             // apply-a-layout: force with the app's starting seed, settled
             await s.layout.set("force", { options: { seed: 1 } });
@@ -65,7 +73,7 @@ export default {
             const { shown, largest, all } = await g.session((s) => ({
                 shown: s.data.statistics({ scope: "visible" }).nodeCount,
                 largest: s.data.statistics({ scope: "all" }).components.largestSize,
-                all: s.data.nodes().length,
+                all: s.data.nodes({ scope: "graph" }).length,
             }));
             assert.equal(all, 50000);
             assert.equal(shown, largest);
@@ -74,7 +82,8 @@ export default {
             const { id, motion, placed } = await g.session((s) => ({
                 id: s.layout.id,
                 motion: s.layout.motion,
-                placed: s.data.nodes().filter((n) => Number.isFinite(s.positions.get(n.id)?.x)).length,
+                placed: s.data.nodes({ scope: "graph" }).filter((n) => Number.isFinite(s.positions.get(n.id)?.x))
+                    .length,
             }));
             assert.equal(id, "force");
             assert.equal(motion, "settled");

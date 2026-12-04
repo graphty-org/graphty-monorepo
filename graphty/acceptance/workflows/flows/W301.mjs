@@ -65,6 +65,8 @@ export default {
                 nodes: s.data.nodes().length,
                 edges: s.data.edges().length,
                 source: s.data.sources()[0],
+                // a capped load keeps where to read on: its record's next cursor (graphty-element SourceLoadRecord.next)
+                next: s.data.loads().find((l) => l.key === s.data.sources()[0].loadKey)?.next ?? null,
             })),
         );
         // refresh-a-network-source: Load more; expand-a-node-from-a-network-source: the first node
@@ -108,10 +110,7 @@ export default {
         "the first page was 20 nodes and 20 edges and was marked as capped": async () => {
             assert.equal(before.edges, 20);
             assert.equal(before.nodes, 20);
-            assert.ok(
-                JSON.stringify(before.source).includes("W_SOURCE_LIMIT") || before.source.capped === true,
-                JSON.stringify(before.source),
-            );
+            assert.notEqual(before.next, null, `the load has a next page: ${JSON.stringify(before.source)}`);
         },
         "the Test preview shows 20 nodes, capped, before Load": async (g) => {
             const text = await g.page

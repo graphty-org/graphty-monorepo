@@ -100,8 +100,9 @@ export default {
     checks: {
         "after the refresh: 10 nodes and 67 edges, p01..p08 kept": async (g) => {
             const facts = await g.session((s) => ({
+                // the whole graph: the "Most recent window" card hides what it does not keep
                 nodes: s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .map((n) => String(n.id))
                     .sort(),
                 edges: s.data.edges({ scope: "graph" }).length,

@@ -7,8 +7,10 @@
  * in Data > Fields, and opens Timeline settings, where the Untimed control must show. Choosing the
  * zone dates without one are read in, and geocoding place names, are missing in the app.
  *
- * Correction to the plan, from the app: the role menu offers installed's time role as "Date or time",
- * not "Date or time (suggested)": two of its eleven values do not parse, so graphty-element does not
+ * Corrections to the plan, from the app: the Data page's Role list offers no Latitude or Longitude
+ * (it lists graphty-element's LOAD_ROLES: key, name, time and kind), so lat and lon become the location
+ * by graphty-element's detection of their names (as shared/load-tables-with-column-roles.mjs found);
+ * and the role menu offers installed's time role as "Date or time", not "Date or time (suggested)": two of its eleven values do not parse, so graphty-element does not
  * mark the column as one that looks like time (graphty/src/workspace/data-page/choices.ts timeMarked).
  *
  * The walk opens the Data page through Quick actions because the start page's "Open a file" loads a
@@ -57,8 +59,8 @@ export default {
                 await (await chooser).setFiles([u.file("gauges-dated.csv"), u.file("flows.csv")]);
                 await u.click(u.page.getByRole("region", { name: "Tables" }).getByText("gauges-dated.csv").first());
                 await role(u, "installed", /^Date or time/);
-                await role(u, "lat", "Latitude");
-                await role(u, "lon", "Longitude");
+                // lat and lon take no role here: the Role list holds only graphty-element's LOAD_ROLES
+                // (key, name, time, kind), so graphty-element detects them as the location by name
                 await role(u, "id", "Key");
                 await u.click(u.button("Load"));
                 await page.waitFor({ state: "hidden" });
@@ -123,6 +125,11 @@ export default {
     },
 
     pending: [
+        {
+            step: 2,
+            action: "Give lat the Latitude role and lon the Longitude role on the Data page",
+            reason: "the Data page's Role list offers no Latitude or Longitude role: it lists graphty-element's LOAD_ROLES (key, name, time and kind for nodes), so lat and lon are only detected by name, never chosen",
+        },
         {
             step: 4,
             action: "Choose the time zone for dates written without one",

@@ -5,7 +5,8 @@
  * The walk redraws the trajectories left to right.
  *
  * Against the plan: the Layout dialog's "Layered" is graphty-element's layout "graphviz-dot" (its
- * "hierarchical" is the Tree layout), so the check reads graphviz-dot with rank direction LR.
+ * "hierarchical" is the Tree layout), so the check reads graphviz-dot with rank direction LR; the
+ * dialog's Rank direction lists its values (TB, LR, BT, RL), so the walk picks LR.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-09.json, W260.
  */
 import assert from "node:assert/strict";
@@ -21,6 +22,7 @@ import {
     rises,
     runAlgorithm,
 } from "../prepare-data.mjs";
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { layeredLayout } from "../steps.mjs";
 
 export default {
@@ -41,7 +43,8 @@ export default {
                 { op: "keep", rule: { kind: "range", attribute: "data.phi", min: 0.06 } },
             ],
         });
-        await runAlgorithm(p, "markov-clustering", "Markov clustering");
+        // the run's group colors sit above the Everything layer: off, so the chapter colors show
+        await hideRunLayers(p, [await runAlgorithm(p, "markov-clustering", "Markov clustering")]);
         await bindStyle(p, "node.color", "chapter");
         await bindStyle(p, "node.size", "prevalence");
         await bindStyle(p, "edge.width", "n");
@@ -49,7 +52,7 @@ export default {
     },
 
     async walk(u) {
-        await u.step("11. Draw trajectories left to right", () => layeredLayout(u, "Left to right"));
+        await u.step("11. Draw trajectories left to right", () => layeredLayout(u, "LR"));
     },
 
     checks: {
@@ -66,17 +69,18 @@ export default {
         },
         "25 of 69 pairs are shown, the self-pair kept in the graph but hidden": async (g) => {
             const { all, shown, loops } = await g.session((s) => ({
-                all: s.data.edges().length,
+                all: s.data.edges({ scope: "graph" }).length,
                 shown: s.data.edges({ scope: "visible" }).length,
-                loops: s.data.edges().filter((e) => e.source === e.target).length,
+                loops: s.data.edges({ scope: "graph" }).filter((e) => e.source === e.target).length,
             }));
             assert.deepEqual({ all, shown, loops }, { all: 69, shown: 25, loops: 1 });
         },
         "a Markov clustering result is on every node": async (g) =>
             assert.ok(
-                await g.session((s) =>
-                    s.data.nodes().every((n) => s.results.get("markov-clustering")?.node(n.id) !== undefined),
-                ),
+                await g.session((s) => {
+                    const result = s.results.get(s.runs.list().find((r) => r.algorithm === "markov-clustering").id);
+                    return s.data.nodes().every((n) => result?.node(n.id) !== undefined);
+                }),
             ),
         "node color has 3 values; size follows prevalence; width follows n": async (g) => {
             assert.equal(new Set(Object.values(await look(g, "node", "node.color"))).size, 3);

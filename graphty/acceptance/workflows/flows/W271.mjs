@@ -2,8 +2,8 @@
  * W271 Port a Graph Algorithm to Another Engine: a developer checks graphty's PageRank on the
  * karate club against a known answer before trusting a port, and compares it with Degree in one
  * score. The known answer is fixtures/karate-pagerank-reference.json, computed outside the app with
- * networkx (the plan names networkx 3.1; the stored values come from networkx 2.8.8, whose
- * PageRank is the same power iteration on the same weighted karate graph the sample converts).
+ * networkx 2.8.8 (the plan names networkx 3.1, whose PageRank is the same power iteration) on the
+ * app's own sample file, graphty/public/samples/karate.gml: node ids 1-34 and no edge weights.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-09.json, W271.
  */
 import assert from "node:assert/strict";
@@ -17,29 +17,32 @@ const reference = JSON.parse(readFileSync(fixturePath("karate-pagerank-reference
 export default {
     id: "W271",
     name: "Port a Graph Algorithm to Another Engine",
-    data: "Sample 'Zachary's karate club' (34 nodes, 78 edges, weight and club columns)",
+    data: "Sample 'Zachary's karate club' (graphty/public/samples/karate.gml: 34 nodes with ids 1-34, 78 unweighted edges)",
 
     async prepare(p) {
         await p.openSample("Zachary's karate club");
-        await runAlgorithm(p, "pagerank", "PageRank");
-        await runAlgorithm(p, "degree", "Degree");
-        await p.session(async (s) => {
-            // combine-results-into-a-score: PageRank weight 1, Degree weight -1
-            await s.data.deriveScore(
-                "Comparison",
-                [
-                    { path: s.results.path("pagerank"), weight: 1 },
-                    { path: s.results.path("degree"), weight: -1 },
-                ],
-                { kind: "node" },
-            );
-            // bind-a-node-style-to-a-column: node color by the PageRank result on the Everything layer
-            const own = s.styles.list().find((l) => l.name === "Everything" && l.target === "node");
-            const proposal = s.styles.proposeEncoding({ run: "pagerank", field: "value", channel: "node.color" });
-            if (!proposal.ok) throw new Error(`no color binding for PageRank: ${JSON.stringify(proposal)}`);
-            const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.color"));
-            await s.styles.update(own.id, { set, encode: { ...own.encode, "node.color": proposal.binding } });
-        });
+        const pagerank = await runAlgorithm(p, "pagerank", "PageRank");
+        const degree = await runAlgorithm(p, "degree", "Degree");
+        await p.session(
+            async (s, ids) => {
+                // combine-results-into-a-score: PageRank weight 1, Degree weight -1
+                await s.data.deriveScore(
+                    "Comparison",
+                    [
+                        { path: s.results.path(ids.pagerank), weight: 1 },
+                        { path: s.results.path(ids.degree), weight: -1 },
+                    ],
+                    { kind: "node" },
+                );
+                // bind-a-node-style-to-a-column: node color by the PageRank result on the Everything layer
+                const own = s.styles.list().find((l) => l.name === "Everything" && l.target === "node");
+                const proposal = s.styles.proposeEncoding({ run: ids.pagerank, field: "value", channel: "node.color" });
+                if (!proposal.ok) throw new Error(`no color binding for PageRank: ${JSON.stringify(proposal)}`);
+                const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.color"));
+                await s.styles.update(own.id, { set, encode: { ...own.encode, "node.color": proposal.binding } });
+            },
+            { pagerank, degree },
+        );
     },
 
     async walk(u) {
@@ -62,7 +65,7 @@ export default {
         },
         "PageRank matches the known answer within 1e-4 on every node": async (g) => {
             const got = await g.session((s) => {
-                const r = s.results.get("pagerank");
+                const r = s.runs.list().find((run) => run.algorithm === "pagerank")?.result;
                 return Object.fromEntries(s.data.nodes().map((n) => [String(n.id), r?.node(n.id)?.value]));
             });
             assert.deepEqual(
@@ -75,12 +78,12 @@ export default {
             const top = Object.keys(got)
                 .sort((a, b) => got[b] - got[a])
                 .slice(0, 2);
-            assert.deepEqual(top, ["33", "0"], "nodes 33 and 0 rank highest");
+            assert.deepEqual(top, ["34", "1"], "nodes 34 and 1 (the Officer and Mr. Hi) rank highest");
         },
         "Comparison is PageRank minus Degree, each rescaled, on all 34 nodes": async (g) => {
             const rows = await g.session((s) => {
-                const pr = s.results.get("pagerank");
-                const dg = s.results.get("degree");
+                const pr = s.runs.list().find((run) => run.algorithm === "pagerank")?.result;
+                const dg = s.runs.list().find((run) => run.algorithm === "degree")?.result;
                 return s.data.nodes().map((n) => [n.Comparison, pr.node(n.id).value, dg.node(n.id).value]);
             });
             assert.equal(rows.length, 34);
@@ -89,7 +92,7 @@ export default {
         },
         "node color follows PageRank": async (g) => {
             const pairs = await g.session((s) => {
-                const r = s.results.get("pagerank");
+                const r = s.runs.list().find((run) => run.algorithm === "pagerank")?.result;
                 return s.data
                     .nodes()
                     .map((n) => [r.node(n.id).value, s.styles.explain({ node: n.id }).merged["node.color"]]);

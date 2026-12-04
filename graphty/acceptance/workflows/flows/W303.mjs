@@ -40,12 +40,12 @@ const overviewRow = (page, name) =>
  */
 async function overviewReads(u, nodes, edges) {
     // a row's label and value are laid out as contents, with no box of their own, so the row is
-    // waited for in the page, not on screen
+    // waited for in the page, not on screen; its text joins label and value with no space ("Nodes8")
     await overviewRow(u.page, "Nodes")
-        .filter({ hasText: new RegExp(String.raw`(Nodes|showing) ${nodes}\b`) })
+        .filter({ hasText: new RegExp(String.raw`(Nodes|showing)\s*${nodes}\b`) })
         .waitFor({ state: "attached" });
     await overviewRow(u.page, "Edges")
-        .filter({ hasText: new RegExp(String.raw`(Edges|showing) ${edges}\b`) })
+        .filter({ hasText: new RegExp(String.raw`(Edges|showing)\s*${edges}\b`) })
         .waitFor({ state: "attached" });
 }
 

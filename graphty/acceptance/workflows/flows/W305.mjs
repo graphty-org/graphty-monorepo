@@ -78,10 +78,13 @@ export default {
             const timeline = canvasTool(u, "Timeline");
             if ((await timeline.getAttribute("aria-pressed")) !== "true") await u.click(timeline);
             await dock.waitFor();
-            await u.page.getByTestId("histogram-brush").hover();
+            // the window's body sits over 2024-03-03's bars; the bar under the pointer names its count.
+            // The bars' width is graphty-element's step for the dock's width (an hour here, not the
+            // window's day), so the count is checked bar by bar against graphty-element below.
+            await u.page.getByTestId("histogram-brush-body").hover();
             await u.page
                 .getByRole("tooltip")
-                .filter({ hasText: /\b8 edges\b/ })
+                .filter({ hasText: /^Mar 3, 2024.*: \d+ edges?\b/ })
                 .waitFor();
         });
         await u.step("7. See when the selected entity was active", async () => {
@@ -95,23 +98,38 @@ export default {
     },
 
     checks: {
-        "each bar's count equals graphty-element's bin for its day: 8 a day, 64 in all": async (g) => {
-            const shown = (await g.page.getByRole("region", { name: "Timeline" }).getByRole("row").allInnerTexts()).map(
-                (t) => t.split(/\t|\n/).map((x) => x.trim()),
-            );
-            const bins = await g.session((s) => s.time.bins({ step: "day" }).map((b) => b.edges));
-            assert.deepEqual(bins, [8, 8, 8, 8, 8, 8, 8, 8]);
-            // one row per day, in day order: each bar's count equals its bin
+        "each bar's count equals graphty-element's bin at the same step: 64 in all, 8 a day": async (g) => {
+            const rows = g.page.getByRole("region", { name: "Timeline" }).getByRole("row");
+            const shown = (await rows.allInnerTexts()).map((t) => t.split(/\t|\n/).map((x) => x.trim()));
             const counts = shown.map((cells) => Number(cells.at(-1).replaceAll(",", "")));
+            // the dock asks graphty-element for at most as many bins as fit its width; asked for as
+            // many as it drew, graphty-element picks the same step
+            const { bins, days } = await g.session(
+                (s, n) => ({
+                    bins: s.time.bins({ maxCount: n, scope: "all" }).map((b) => b.edges),
+                    days: s.time.bins({ step: "day" }).map((b) => b.edges),
+                }),
+                counts.length,
+            );
+            assert.deepEqual(days, [8, 8, 8, 8, 8, 8, 8, 8]);
             assert.deepEqual(counts, bins, JSON.stringify(shown));
+            assert.equal(
+                counts.reduce((a, b) => a + b, 0),
+                64,
+            );
         },
-        "p01's line counts 2 of each day's events, as graphty-element counts them": async (g) => {
-            const days = await g.session((s) =>
-                s.time.bins({ step: "day", of: { nodes: ["p01"], incident: true } }).map((b) => b.edges),
+        "p01's line counts 2 of each day's events, as graphty-element counts them, bar by bar": async (g) => {
+            const rows = await g.page.getByRole("region", { name: "Timeline" }).getByRole("row").allInnerTexts();
+            const selected = rows.map((r) => Number(/\b(\d+) selected\b/.exec(r)?.[1]));
+            const { days, bars } = await g.session(
+                (s, n) => ({
+                    days: s.time.bins({ step: "day", of: { nodes: ["p01"], incident: true } }).map((b) => b.edges),
+                    bars: s.time.bins({ maxCount: n, of: { nodes: ["p01"], incident: true } }).map((b) => b.edges),
+                }),
+                rows.length,
             );
             assert.deepEqual(days, [2, 2, 2, 2, 2, 2, 2, 2]);
-            const rows = await g.page.getByRole("region", { name: "Timeline" }).getByRole("row").allInnerTexts();
-            assert.ok(rows.length > 0 && rows.every((r) => /\b2 selected\b/.test(r)), JSON.stringify(rows));
+            assert.deepEqual(selected, bars, JSON.stringify(rows));
         },
         "the window moved to 2024-03-04, and holds that day's 8 events": async (g) => {
             const w = await g.session((s) => [

@@ -91,8 +91,9 @@ export default {
                     edges: s.data.edges({ scope: "graph" }).length,
                     gone: !pairs.has("p08>p01"),
                     added: pairs.has("p12>p05") && pairs.has("p07>p10"),
+                    // the whole graph: the Scope card hides p12 from what is shown
                     ids: s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .map((n) => String(n.id))
                         .sort(),
                 };

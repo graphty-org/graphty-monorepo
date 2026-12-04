@@ -54,9 +54,10 @@ export default {
             const saved = await s.project.save({ format: 1 });
             await s.project.open(saved.text);
             return {
-                savedPinned: /"pinned"\s*:\s*\[[^\]]*"n06"/.test(saved.text),
+                // the graphty-arrangement member keeps the pinned ids under "pins" (graphty-element projectFile.ts)
+                savedPinned: /"pins"\s*:\s*\[[^\]]*"n06"/.test(saved.text),
                 savedViews: saved.text.includes('"Vault"'),
-                pinText: (/.{0,60}"pin.{0,160}/s.exec(saved.text) ?? [""])[0],
+                pinText: (/.{0,60}"pins".{0,160}/s.exec(saved.text) ?? [""])[0],
                 pinned: [...s.positions.pinned].map(String),
                 view: s.views.has("Vault"),
                 nodes: s.data.nodes({ scope: "graph" }).length,
@@ -76,7 +77,7 @@ export default {
     },
 
     checks: {
-        "the saved project held n06 in positions.pinned and the 'Vault' view": async () => {
+        "the saved project held n06 in the arrangement's pins and the 'Vault' view": async () => {
             assert.equal(reopened.savedPinned, true, reopened.pinText);
             assert.equal(reopened.savedViews, true);
         },

@@ -4,6 +4,9 @@
  * with the 12 errors filtered. The walk opens one error's two-hop neighborhood, shows the legend,
  * selects the neighbors to read their labels and notes the diagnosis.
  *
+ * The node table's "label" column is the paper's class, not its name, so the load names each paper
+ * by its id (the Fields' Name set to none), as a reader whose papers all read "Methods" would.
+ *
  * Step 14 is walked before step 10: its note needs the error node selected, and select-all is then
  * the last action, so the Summary still holds the neighbors' label counts at the end.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-09.json, W268.
@@ -33,7 +36,7 @@ export default {
         await loadTables(p, {
             nodes: "cora-like-nodes.csv",
             edges: "cora-like-edges.csv",
-            roles: { nodes: { key: "id" }, edges: { source: "source", target: "target" } },
+            roles: { nodes: { key: "id", label: null }, edges: { source: "source", target: "target" } },
             directed: true,
         });
         await bindStyle(p, "node.color", "label");
@@ -73,7 +76,7 @@ export default {
                 const near = new Set([id]);
                 for (let hop = 0; hop < 2; hop++) {
                     const reached = new Set(near);
-                    for (const e of s.data.edges()) {
+                    for (const e of s.data.edges({ scope: "graph" })) {
                         if (reached.has(e.source)) near.add(e.target);
                         if (reached.has(e.target)) near.add(e.source);
                     }

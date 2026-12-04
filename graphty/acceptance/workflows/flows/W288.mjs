@@ -2,8 +2,9 @@
  * W288 Testing an Embedded Graph View and Rendering It Headless: a developer writing tests needs a
  * seeded layout to be deterministic. The test opens friends.csv, applies force with seed 1 (prepared)
  * and keeps every node's position; the walk goes back to the start page, opens the same file again
- * and applies Force from the Layout menu, whose seed is the app's starting seed, 1
- * (graphty/src/workspace/layout/methods.ts). The check is that every node lands where it did the
+ * and picks Force from the Layout menu, whose seed is the app's starting seed, 1
+ * (graphty/src/workspace/layout/methods.ts); the open already drew it so, so the form shows
+ * "Applied" unless the drawing differs. The check is that every node lands where it did the
  * first time. Rendering images on a server is pending. The click-and-assert and pin steps are the
  * shared steps inspect-a-node-or-edge and pin-a-node.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-10.json, W288.
@@ -60,7 +61,15 @@ export default {
                 .getByRole("option")
                 .filter({ has: u.page.getByText("Force", { exact: true }) })
                 .click();
-            await u.page.getByRole("form", { name: "Force" }).getByRole("button", { name: "Apply" }).click();
+            const form = u.page.getByRole("form", { name: "Force" });
+            assert.equal(await form.getByRole("spinbutton", { name: "Seed" }).inputValue(), "1");
+            // Opening the file already lays it out with Force at the app's seed, so the form's button
+            // reads a disabled "Applied" (graphty/src/workspace/layout/LayoutForm.tsx, ApplyRow); Apply
+            // shows only when the drawing differs from these settings.
+            const apply = form.getByRole("button", { name: "Apply", exact: true });
+            const applied = form.getByRole("button", { name: "Applied", exact: true });
+            await apply.or(applied).first().waitFor();
+            if (await apply.isVisible()) await apply.click();
         });
     },
 

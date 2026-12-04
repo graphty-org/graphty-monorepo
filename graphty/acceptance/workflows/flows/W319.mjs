@@ -68,7 +68,8 @@ export default {
             await u.click(panel.getByRole("tab", { name: "Values", exact: true }));
             await u.click(panel.getByRole("button", { name: /^Group 1\b/ }).first());
             await u.click(panel.getByRole("tab", { name: "Values", exact: true }));
-            await u.page.getByRole("group", { name: "Over-represented" }).waitFor();
+            // the group's size and members; its over-represented values are read by the check
+            await panel.getByRole("heading", { name: "Members", level: 3 }).waitFor();
         });
     },
 
@@ -94,7 +95,10 @@ export default {
             );
         },
         "the biggest group's over-represented values include age_group 50+ and sex F": async (g) => {
-            const text = await g.page.getByRole("group", { name: "Over-represented" }).innerText();
+            const section = g.page.getByRole("group", { name: "Over-represented", exact: true });
+            // counted, not waited on: a missing section (issue 11089) fails here instead of hanging
+            assert.ok((await section.count()) > 0, "the group's inspector has an Over-represented section");
+            const text = await section.innerText();
             assert.match(text, /50\+/);
             assert.match(text, /\bF\b/);
         },
@@ -124,5 +128,10 @@ export default {
             reason: "deliverable-handling-marking (missing): no handling marking",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "the biggest group's over-represented values include age_group 50+ and sex F",
+            bug: 11089,
+        },
+    ],
 };

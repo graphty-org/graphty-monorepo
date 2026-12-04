@@ -98,17 +98,25 @@ const plain = {
                 );
         },
         "the legend has one entry per Louvain group": async (g) => {
-            const { names, groups } = await g.session((s) => {
-                const block = s.styles.legend().find((b) => b.channel === "node.color");
+            const { entries, groups } = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "louvain");
                 const path = s.results.path(run.id);
+                // the run paints each group as a layer of its own (groups: "layers"), so each group is
+                // a node.color block of the legend, with its one swatch
                 return {
-                    names: (block?.swatches ?? []).map((w) => String(w.name ?? w.value)),
+                    entries: s.styles
+                        .legend()
+                        .filter((b) => b.channel === "node.color" && b.runId === run.id)
+                        .flatMap((b) => b.swatches ?? []).length,
                     groups: new Set(s.data.nodes().map((n) => s.styles.valueAt({ node: n.id }, path))).size,
                 };
             });
-            assert.equal(names.length, groups);
-            await legendNames(g, names);
+            assert.equal(entries, groups);
+            // the prepare names the groups' layers "Group 1".."Group N" by size
+            await legendNames(
+                g,
+                Array.from({ length: groups }, (_, i) => `Group ${i + 1}`),
+            );
         },
         "the Louvain run is finished": async (g) =>
             assert.equal(

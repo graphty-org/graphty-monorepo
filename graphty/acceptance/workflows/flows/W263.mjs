@@ -97,7 +97,7 @@ export default {
                 );
         },
         "after the merge there is one GENE-3": async (g) => {
-            const ids = await g.session((s) => s.data.nodes().map((n) => String(n.id)));
+            const ids = await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => String(n.id)));
             assert.equal(ids.filter((id) => id.startsWith("GENE-3")).length, 1);
             assert.equal(ids.length, 35);
         },

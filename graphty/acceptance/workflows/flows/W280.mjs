@@ -34,6 +34,14 @@ export default {
         if (!existsSync(fileOf("product-10k.graphml")))
             execFileSync("/usr/bin/python3", [fileOf("make-product-10k.py")], { stdio: "inherit" });
         await p.openFile("product-10k.graphml");
+        // the open shows the Everything row once some nodes are in, while the file still streams (nodes
+        // first, then edges); wait, as a reader does, for the status bar to count the whole file, so the
+        // layout is set and settled over the whole graph rather than while the stream still adds to it
+        await p.page
+            .getByRole("contentinfo", { name: "Status" })
+            .getByRole("status")
+            .filter({ hasText: /^10,?000 nodes, 20,?000 edges$/ })
+            .waitFor();
         await p.session(async (s) => {
             // apply-a-layout: force with the app's starting seed, settled
             await s.layout.set("force", { options: { seed: 1 } });

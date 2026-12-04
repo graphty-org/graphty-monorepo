@@ -46,6 +46,18 @@ async function saveAndReopen(u, name) {
     await u.page.getByRole("button", { name: `Project: ${name}` }).waitFor();
 }
 
+/**
+ * A filter card's branch as the check compares it: where it starts and its steps that are on.
+ * @param branch a branch of the card's union rule
+ * @returns its start and its steps' verbs and rules
+ */
+function branchShape(branch) {
+    return {
+        start: branch.start,
+        steps: branch.steps.filter((st) => st.on !== false).map((st) => ({ op: st.op, rule: st.rule })),
+    };
+}
+
 export default {
     id: "W298",
     name: "Saved Import Mappings and the First Minutes After Loading",
@@ -103,13 +115,31 @@ export default {
 
     checks: {
         "the reopened project holds next month's 21 edges": async (g) =>
-            assert.equal(await g.session((s) => s.data.edges().length), 21),
+            assert.equal(await g.session((s) => s.data.edges({ scope: "graph" }).length), 21),
         "the card named Main cluster is listed and on after the reopen": async (g) => {
-            const cards = await g.session((s) =>
-                s.visibility.conditions.map((c) => ({ name: c.name, on: c.on, rule: c.rule })),
+            // a card made in the Filters list holds its steps as a union leaf (UnionLeaf in
+            // graphty-element/src/catalog/types.ts): one node branch that starts with All and keeps
+            // the largest component (newFilterSelection in graphty/src/workspace/data-place/Filters.tsx)
+            const conditions = await g.session((s) =>
+                s.visibility.conditions.map((c) => ({ name: c.name, on: c.on, effect: c.effect, rule: c.rule })),
             );
+            const cards = conditions.map(({ name, on, effect, rule }) => ({
+                name,
+                on,
+                effect,
+                side: rule.side,
+                branches: (rule.branches ?? []).filter((b) => b.on !== false).map((b) => branchShape(b)),
+            }));
             assert.deepEqual(cards, [
-                { name: "Main cluster", on: true, rule: { kind: "member", of: "largest-component" } },
+                {
+                    name: "Main cluster",
+                    on: true,
+                    effect: "keep",
+                    side: "nodes",
+                    branches: [
+                        { start: "all", steps: [{ op: "keep", rule: { kind: "member", of: "largest-component" } }] },
+                    ],
+                },
             ]);
             assert.ok(
                 await g.page.getByRole("list", { name: "Filters" }).getByText("Main cluster").first().isVisible(),
@@ -143,7 +173,7 @@ export default {
             assert.deepEqual(
                 await g.session((s) =>
                     s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .map((n) => String(n.id))
                         .sort(),
                 ),

@@ -12,7 +12,7 @@
  */
 import assert from "node:assert/strict";
 
-import { legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
+import { hideRunLayers, legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
 import { bindStyle } from "../prepare-data.mjs";
 import { canvasTool, place } from "../steps.mjs";
 
@@ -31,8 +31,10 @@ export default {
         });
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [10, 17]);
         const leiden = await runFor(p, "leiden", "Leiden");
-        await runFor(p, "betweenness", "Betweenness");
+        const betweenness = await runFor(p, "betweenness", "Betweenness");
         await bindStyle(p, "node.color", { run: leiden });
+        // the runs' own color layers sit above the Everything layer and would paint over the binding
+        await hideRunLayers(p, [leiden, betweenness]);
         await p.session(async (s) => {
             await s.time.setSettings({ step: "year", mode: "sliding" });
             await s.time.window({ from: "2010-01-01T00:00:00Z", to: "2011-01-01T00:00:00Z" });
@@ -97,13 +99,26 @@ export default {
                     /\b5\b/,
                 );
         },
-        "the bars per year are 2,2,2,1,1,1,2,2,2,1,1 for 2010..2020, as the Timeline shows them": async (g) => {
-            assert.deepEqual(await g.session((s) => s.time.bins({ step: "year" }).map((b) => b.edges)), PER_YEAR);
-            // one row per year, in year order: each bar's count is its row's last cell
-            const shown = await g.page.getByRole("region", { name: "Timeline" }).getByRole("row").allInnerTexts();
-            const counts = shown.map((t) => Number(t.split(/\t|\n/).at(-1).trim().replaceAll(",", "")));
-            assert.deepEqual(counts, PER_YEAR, JSON.stringify(shown));
-        },
+        "the years hold 2,2,2,1,1,1,2,2,2,1,1 edges for 2010..2020, and each Timeline bar equals graphty-element's bin":
+            async (g) => {
+                // the dock's bars are graphty-element's bins at the step that fits the dock's width (months
+                // here, not the window's year); asked for as many bins as the dock drew, it picks the same step
+                const shown = await g.page.getByRole("region", { name: "Timeline" }).getByRole("row").allInnerTexts();
+                const counts = shown.map((t) => Number(t.split(/\t|\n/).at(-1).trim().replaceAll(",", "")));
+                const { years, bins } = await g.session(
+                    (s, n) => ({
+                        years: s.time.bins({ step: "year" }).map((b) => b.edges),
+                        bins: s.time.bins({ maxCount: n, scope: "all" }).map((b) => b.edges),
+                    }),
+                    counts.length,
+                );
+                assert.deepEqual(years, PER_YEAR);
+                assert.deepEqual(counts, bins, JSON.stringify(shown));
+                assert.equal(
+                    counts.reduce((a, b) => a + b, 0),
+                    17,
+                );
+            },
         "stepping moved the window from 2010 to 2011": async (g) =>
             assert.deepEqual(
                 await g.session((s) => s.time.current && [Number(s.time.current.from), Number(s.time.current.to)]),

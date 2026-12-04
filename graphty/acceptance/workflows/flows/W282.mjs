@@ -133,7 +133,7 @@ export default {
             const edges = s.styles.list().find((l) => l.name === "Everything" && l.target === "edge");
             await s.styles.update(
                 edges.id,
-                { set: { ...edges.set, "edge.shaders": [shader.id] } },
+                { set: { ...edges.set, "edge.shaders": [{ shader: shader.id }] } },
                 { keepEmpty: true },
             );
             // add-a-tooltip: success and error share on the Everything node layer
@@ -236,7 +236,7 @@ export default {
         },
         "in-degree ranks svc-d first": async (g) => {
             const first = await g.session((s) => {
-                const result = s.results.get("degree");
+                const result = s.results.get(s.runs.list().find((r) => r.algorithm === "degree").id);
                 return [...s.data.nodes()].sort((a, b) => result.node(b.id).value - result.node(a.id).value)[0].id;
             });
             assert.equal(first, "svc-d");

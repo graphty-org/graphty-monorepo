@@ -42,19 +42,22 @@ function ringsAroundN07(at) {
 }
 
 /**
- * Whether every node is where the prepare left it.
+ * Whether every shown node is where the prepare left it.
  * @param at id to [x, y, z]
  * @returns true when nothing has moved
  */
 function unmoved(at) {
-    return Object.keys(before.at).every((id) =>
-        before.at[id].every((v, i) => Math.abs(v - at[id][i]) <= 1e-6 * Math.max(1, Math.abs(v))),
+    // the shown nodes only: Filter to neighbors hid some of the nodes the prepare read
+    return Object.keys(at).every((id) =>
+        before.at[id]?.every((v, i) => Math.abs(v - at[id][i]) <= 1e-6 * Math.max(1, Math.abs(v))),
     );
 }
 
 /**
  * The canvas toolbar's Layout, Layout settings, Transition: Glide over three seconds, then a layout
- * chosen from the list (which stays open) and its Apply.
+ * chosen from the list (which stays open), its Center set to the selected node, and its Apply. The
+ * drawn layout's form opens on the drawn options (Center: Reading list), so the selected node is
+ * taken with "Use selected node as Center" (graphty/src/workspace/options/OptionsForm.tsx, NodeOption).
  * @param u the user's hands
  * @param layout the layout, as the list names it
  */
@@ -70,6 +73,7 @@ async function glideTo(u, layout) {
     await u.type("3");
     await u.key("Tab");
     await u.click(popover.getByRole("option", { name: new RegExp(String.raw`^${layout}\b`) }).first());
+    await u.click(popover.getByRole("button", { name: "Use selected node as Center", exact: true }));
     await u.click(popover.getByRole("button", { name: "Apply", exact: true }));
 }
 
@@ -115,6 +119,11 @@ export default {
             await u.key("g");
             await u.page.getByRole("group", { name: /^Paper A notes and \d+ connections?/ }).waitFor();
             await filterToNeighbors(u);
+            // opening the neighborhood selected all of it, Reading list first: click Paper A notes
+            // again so it alone is selected, the node the layout's Center takes
+            await centerNode(u, "Paper A notes");
+            await clickCanvasCenter(u);
+            await u.page.getByRole("treeitem", { name: /^Selected, .*\b1 node\b/ }).waitFor();
             await glideTo(u, "Rings around a node");
         });
     },

@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 
 import { bind, loadTables } from "../fixtures/prepared-state.mjs";
-import { filterDone, filterValues, find, newFilter } from "../steps.mjs";
+import { canvasTool, filterDone, filterValues, find, newFilter } from "../steps.mjs";
 
 const VERDICT = "LEAK: n2->n7 val target in message passing; n4->n11 test target after t";
 const PREDICTION = Date.parse("2024-01-10T00:00:00Z");
@@ -73,8 +73,8 @@ export default {
             },
         );
         await u.step("2. Open the Timeline and move the window end to the seed's prediction time", async () => {
-            await u.key("Escape");
-            await u.key("t");
+            // the Timeline canvas tool: T toggles the dock only once the keyboard has left every field (shared/declare-a-field-role.mjs)
+            await u.click(canvasTool(u, "Timeline"));
             const end = u.page.getByRole("region", { name: "Timeline" }).getByRole("slider", { name: "Window end" });
             await end.focus();
             await u.key("End");

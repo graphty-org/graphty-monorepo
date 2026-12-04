@@ -119,7 +119,11 @@ export default {
                 name: "No accounts",
             });
         });
-        const counts = await p.session((s) => [s.data.nodes().length, s.data.edges().length]);
+        // the whole graph: the No accounts card hides 3 accounts and 6 of their relationships
+        const counts = await p.session((s) => [
+            s.data.nodes({ scope: "graph" }).length,
+            s.data.edges({ scope: "graph" }).length,
+        ]);
         assert.deepEqual(
             counts,
             [10, 13],
@@ -137,15 +141,16 @@ export default {
         });
         await u.step("2. Save the workspace and reopen it as the colleague would", async () => {
             await saveAndReopen(u, "Investigation");
-            await u.page.getByRole("treeitem", { name: /^Everything, .*\b10 nodes\b/ }).waitFor();
+            // the reopened project, its No accounts card on: 7 of the 10 entities and 7 of the 13 relationships shown
+            await u.page.getByRole("button", { name: /^Filter: 7 of 10 nodes, 7 of 13 edges\b/ }).waitFor();
         });
     },
 
     checks: {
         "the reopened graph is 10 entities and 13 relationships, no id twice": async (g) => {
             const { ids, edges } = await g.session((s) => ({
-                ids: s.data.nodes().map((n) => String(n.id)),
-                edges: s.data.edges().length,
+                ids: s.data.nodes({ scope: "graph" }).map((n) => String(n.id)),
+                edges: s.data.edges({ scope: "graph" }).length,
             }));
             assert.equal(new Set(ids).size, ids.length);
             assert.equal(ids.length, 10);
@@ -168,7 +173,7 @@ export default {
         "entities are colored by kind": async (g) => {
             const byKind = await g.session((s) => {
                 const out = {};
-                for (const n of s.data.nodes()) {
+                for (const n of s.data.nodes({ scope: "graph" })) {
                     out[n.kind] ??= new Set();
                     out[n.kind].add(JSON.stringify(s.styles.explain({ node: n.id }).merged["node.color"]));
                 }

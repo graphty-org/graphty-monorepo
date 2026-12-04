@@ -27,22 +27,26 @@ export default {
             { key: "id", source: "account", target: "device" },
             { directed: false },
         );
-        for (const key of RUNS) await run(p, key, key);
+        const ids = {};
+        for (const key of RUNS) ids[key] = await run(p, key, key);
         // combine-results-into-a-score, then filter-to-a-neighborhood around its top node
-        await p.session(async (s) => {
+        await p.session(async (s, runIds) => {
             await s.data.deriveScore(
                 "fraud score",
                 [
-                    { path: s.results.path("pagerank"), weight: 1 },
-                    { path: s.results.path("betweenness"), weight: 1 },
+                    { path: s.results.path(runIds.pagerank), weight: 1 },
+                    { path: s.results.path(runIds.betweenness), weight: 1 },
                 ],
                 { kind: "node" },
             );
             const top = [...s.data.nodes()].sort((x, y) => y["fraud score"] - x["fraud score"])[0].id;
             await s.visibility.addCondition({ effect: "keep", rule: { kind: "neighborhood", seeds: [top], depth: 1 } });
-        });
+        }, ids);
         await bind(p, { channel: "node.color", column: "known_fraud" });
-        const counts = await p.session((s) => [s.data.nodes().length, s.data.edges().length]);
+        const counts = await p.session((s) => [
+            s.data.nodes({ scope: "graph" }).length,
+            s.data.edges({ scope: "graph" }).length,
+        ]);
         assert.deepEqual(counts, [14, 16], "the two tables load as 14 nodes and 16 links");
     },
 
@@ -53,9 +57,12 @@ export default {
         "every node carries the six results and the fraud score": async (g) => {
             const missing = await g.session((s, runs) => {
                 const out = [];
-                for (const n of s.data.nodes()) {
+                for (const n of s.data.nodes({ scope: "graph" })) {
                     for (const key of runs) {
-                        const row = s.results.get(key)?.node(n.id);
+                        const row = s.runs
+                            .list()
+                            .find((r) => r.algorithm === key)
+                            ?.result?.node(n.id);
                         if (row === undefined || Object.keys(row).length === 0) out.push(`${n.id} ${key}`);
                     }
                     if (typeof n["fraud score"] !== "number") out.push(`${n.id} fraud score`);
@@ -66,8 +73,10 @@ export default {
         },
         "components finds 3 and the ring is one of them": async (g) => {
             const { ids, ringIds } = await g.session((s, ring) => {
-                const result = s.results.get("components");
-                const ids = new Set(s.data.nodes().map((n) => JSON.stringify(result.node(n.id)?.value)));
+                const result = s.runs.list().find((r) => r.algorithm === "components").result;
+                const ids = new Set(
+                    s.data.nodes({ scope: "graph" }).map((n) => JSON.stringify(result.node(n.id)?.value)),
+                );
                 return {
                     ids: ids.size,
                     ringIds: [...new Set(ring.map((id) => JSON.stringify(result.node(id)?.value)))],
@@ -78,7 +87,7 @@ export default {
         },
         "the top fraud score is d1 or d2, tied": async (g) => {
             const top = await g.session((s) =>
-                [...s.data.nodes()]
+                [...s.data.nodes({ scope: "graph" })]
                     .sort((x, y) => y["fraud score"] - x["fraud score"])
                     .slice(0, 3)
                     .map((n) => [n.id, n["fraud score"]]),

@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { bindStyle, legendShows, loadTables, look, runAlgorithm } from "../prepare-data.mjs";
 import { find, legend } from "../steps.mjs";
 
@@ -27,6 +28,8 @@ export default {
         });
         const louvain = await runAlgorithm(p, "louvain", "Louvain");
         await bindStyle(p, "node.color", "label");
+        // the run's own group colors sit above the Everything layer and paint over the label binding
+        await hideRunLayers(p, [louvain]);
         mixedRule = await p.session(
             (s, id) => `= ${s.results.path(id, "group")} == \`${s.results.get(id).node("E151").group}\``,
             louvain,
@@ -41,7 +44,7 @@ export default {
     checks: {
         "the selected group holds two labels, and every other group one": async (g) => {
             const { selected, mix } = await g.session((s) => {
-                const r = s.results.get("louvain");
+                const r = s.runs.list().find((run) => run.algorithm === "louvain").result;
                 const labels = {};
                 for (const n of s.data.nodes()) {
                     const group = r.node(n.id).group;

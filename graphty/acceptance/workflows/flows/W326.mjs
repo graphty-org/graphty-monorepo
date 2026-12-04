@@ -83,21 +83,16 @@ export default {
             },
             { degreeIn, degreeOut },
         );
-        const facts = await p.session(
-            (s, run) => ({
-                shown: [...s.visibility.nodes].map(String).sort(),
-                n13: {
-                    inDegree: s.styles.valueAt({ node: "n13" }, s.results.path(run)) ?? null,
-                    kind: s.data.nodes({ scope: "graph" }).find((n) => String(n.id) === "n13")?.kind ?? null,
-                },
-            }),
-            degreeIn,
-        );
-        assert.deepEqual(facts.shown, ["n13", "n14"], `the Orphans card keeps n13 and n14: ${JSON.stringify(facts)}`);
     },
 
     async walk(u) {
         await u.step("8. Read each orphan's details to decide what to do with it", async () => {
+            // the Orphans card leaves the two orphans on the canvas, as the top bar's filter count reads
+            // once the bar names the Orphans card alone (the Dead ends card is off)
+            const count = u.page.getByRole("button", {
+                name: /^Filter: \d+ of 21 nodes, .* filtered by "kind is note and Connections is between 0 and 0"$/,
+            });
+            assert.match(await count.innerText(), /^2 of 21 nodes\b/);
             await readNode(u, "Stray thought");
             await readNode(u, "Old draft");
         });
@@ -144,5 +139,10 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [
+        {
+            step: "8. Read each orphan's details to decide what to do with it",
+            bug: 11465,
+        },
+    ],
 };

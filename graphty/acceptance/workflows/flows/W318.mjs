@@ -1,6 +1,7 @@
 /**
  * W318 Interactive Web Exports, Newsroom Embeds and Public Databases: a reporter's sources narrowed
- * to what may be published. Prepared: an "On the record" card, Rita Vance (s02) found and selected,
+ * to what may be published. Prepared: the name column given the Name role, an "On the record" card,
+ * Rita Vance (s02) found and selected,
  * the canvas filtered to her one-hop neighborhood, a tooltip showing each node's kind, the node label
  * taken off the Everything layer and s02 pinned. The walk rests the real pointer on s02 (a tooltip is
  * drawn only on the pointer's path) and shows the legend. A standalone HTML page or embed and a
@@ -28,6 +29,11 @@ export default {
         await p.openFile("sources.graphml");
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [24, 59]);
         await p.session(async (s) => {
+            // A GraphML file's nodes are named by a column called "label"; this file keeps its names
+            // in "name", so the reader gives that column the Name role, as the Fields control does
+            // (graphty/src/workspace/data-place/Fields.tsx). Find and the inspector then call s02
+            // Rita Vance.
+            await s.data.setRole({ kind: "node", name: "name" }, "label");
             await s.visibility.addCondition({
                 effect: "keep",
                 name: "On the record",

@@ -11,7 +11,7 @@
  * (GAL2): 5 genes and 5 edges, and NOTAGENE nowhere; expanding GAL4 answers 2 more partners. The
  * walk pastes the list into the mapping it types (the form has no field for a mapping's own params).
  * The base open is "Open a file" with a small studio file (the app opens network data only into a
- * project); the network load replaces it. fixtures/expression.csv holds log2fc for GAL1, GAL4 and
+ * project); the network load replaces it, with the endpoint passed as the app's form passes it. fixtures/expression.csv holds log2fc for GAL1, GAL4 and
  * GAL80.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-10.json, W296.
  */
@@ -118,11 +118,12 @@ export default {
                         config: { mapping: a.mapping, identifiers: a.list },
                         name: "REST API interactions.example.org",
                     },
-                    { mode: "replace" },
+                    // the endpoint, as the app's Network data form passes it (graphty/src/workspace/server/commands.ts)
+                    { mode: "replace", endpoint: a.endpoint },
                 );
                 await s.data.expand(["GAL4"], { depth: 1 });
             },
-            { mapping: MAPPING, list: LIST },
+            { mapping: MAPPING, list: LIST, endpoint: ENDPOINT },
         );
         // add-a-second-source and join-columns-onto-nodes: log2fc by gene
         await addFile(p, "expression.csv", { join: { keys: [{ file: "gene", graph: "id" }], columns: ["log2fc"] } });
@@ -137,6 +138,9 @@ export default {
             const form = u.page.getByRole("form", { name: "Network data" });
             await form.getByLabel("Kind", { exact: true }).click();
             await u.page.getByRole("option", { name: "REST API", exact: true }).click();
+            // a REST API has no default endpoint, so Test waits for one (formReady in commands.ts)
+            await form.getByLabel("Endpoint", { exact: true }).click();
+            await u.type(ENDPOINT);
             await form.getByLabel("Mapping", { exact: true }).click();
             await u.type(JSON.stringify(PASTED));
             await form.getByRole("button", { name: "Test", exact: true }).click();

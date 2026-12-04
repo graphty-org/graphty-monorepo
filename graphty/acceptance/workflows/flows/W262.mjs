@@ -80,7 +80,8 @@ export default {
                 s.data.edges({ scope: "visible" }).map((e) => [e.source, e.target, e.predicate]),
             );
             const all = await g.session(
-                (s) => s.data.edges().filter((e) => ["INHIBITS", "CAUSES"].includes(e.predicate)).length,
+                (s) =>
+                    s.data.edges({ scope: "graph" }).filter((e) => ["INHIBITS", "CAUSES"].includes(e.predicate)).length,
             );
             assert.equal(shown.length, all, "every INHIBITS and CAUSES edge is shown");
             assert.ok(shown.every((e) => e[2] === "INHIBITS" || e[2] === "CAUSES"));

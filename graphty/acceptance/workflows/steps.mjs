@@ -92,9 +92,12 @@ export async function filterStep(u, column, does) {
     const value = editor.getByRole("button", { name: "Value", exact: true });
     const first = await value.isVisible();
     await (first ? value : editor.getByRole("button", { name: "Condition", exact: true }).last()).click();
+    // The card's own kind's fields list first; a column of the same name on the other kind follows
+    // under "Nodes (edge ends)" or "Edges (nodes touching)" (graphty/src/workspace/selection/values.ts).
     await u.page
         .getByRole("listbox", { name: "Attributes" })
         .getByRole("option", { name: new RegExp(`^${column}(,|$)`) })
+        .first()
         .click();
     // A card's first step takes the card's own verb (Keep when it starts with all, Add when it
     // starts with none) and shows no verb control (graphty/src/workspace/selection/SelectionEditor.tsx).
@@ -521,6 +524,8 @@ export async function addNote(u, text, tags = []) {
             await u.type(tag);
             await u.key("Enter");
         }
+        // the tags' suggestion list covers Save note until it closes
+        await u.key("Escape");
     }
     await u.click("Save note");
 }

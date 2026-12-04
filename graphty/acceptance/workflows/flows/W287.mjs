@@ -99,7 +99,8 @@ export default {
                 .getByRole("option")
                 .filter({ has: u.page.getByText("Force", { exact: true }) })
                 .click();
-            await u.page.getByRole("form", { name: "Force" }).getByRole("button", { name: "Apply" }).click();
+            // the sample opens under Force already ("Applied"): Reshuffle applies it again with a new seed
+            await u.page.getByRole("form", { name: "Force" }).getByRole("button", { name: "Reshuffle" }).click();
         });
     },
 
@@ -123,12 +124,22 @@ export default {
         },
         "the force layout jumped to its end: the drawing did not move before it settled": async (g) => {
             const frames = await g.page.evaluate(() => globalThis.w287MotionRecord.frames);
-            const start = frames.findIndex((f) => f.id === "force");
-            assert.ok(start >= 0, "the force layout ran");
-            const before = frames[Math.max(0, start - 1)].at;
-            const moving = frames.slice(start).filter((f) => f.motion === "running");
-            for (const f of moving) assert.deepEqual(f.at, before, `the node moved while the layout was ${f.motion}`);
-            assert.notDeepEqual(frames.at(-1).at, before, "the node moved once the layout settled");
+            // each stretch of running frames keeps the node where the frame before the stretch drew it
+            let stretches = 0;
+            let lastBefore;
+            for (let i = 1; i < frames.length; i++) {
+                if (frames[i].motion !== "running" || frames[i - 1].motion === "running") continue;
+                stretches++;
+                const before = frames[i - 1].at;
+                lastBefore = before;
+                for (let j = i; j < frames.length && frames[j].motion === "running"; j++)
+                    assert.deepEqual(frames[j].at, before, `the node moved while ${frames[j].id} was running`);
+            }
+            assert.ok(stretches >= 1, "the reshuffled force layout ran");
+            assert.equal(frames.at(-1).id, "force");
+            assert.equal(frames.at(-1).motion, "settled");
+            assert.ok(Array.isArray(lastBefore), "the node was drawn before the reshuffled layout ran");
+            assert.notDeepEqual(frames.at(-1).at, lastBefore, "the node moved once the reshuffled layout settled");
         },
     },
 

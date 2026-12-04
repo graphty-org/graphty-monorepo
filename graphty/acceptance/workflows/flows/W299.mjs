@@ -56,6 +56,13 @@ export default {
         if (!existsSync(fileOf("over-ceiling.graphml")))
             execFileSync("/usr/bin/python3", [fileOf("make-over-ceiling.py")], { stdio: "inherit" });
         await p.openFile("staff-50k.graphml");
+        // the open shows the Everything row once some nodes are in, while the file still streams (nodes
+        // first, then edges); wait, as a reader does, for the status bar to count the whole file
+        await p.page
+            .getByRole("contentinfo", { name: "Status" })
+            .getByRole("status")
+            .filter({ hasText: /^50,?000 nodes, 100,?000 edges$/ })
+            .waitFor();
         // add-a-filter-card: keep five departments
         kept = await p.session(async (s, five) => {
             const dept = "data.dept";

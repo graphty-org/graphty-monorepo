@@ -7,8 +7,8 @@
  * Against the plan: step 13 is walked before step 3, so the Overview step 3 opens is still on screen
  * for the checks; the component it selects comes from the Components result, which raising the
  * threshold does not change, and the inspector's count of it is read inside step 13. While a filter
- * is on, the Overview shows only the counts showing, not their density (bug
- * filtered-overview-drops-shape-figures).
+ * is on, the Overview shows only the counts showing, not their density (bug #11398). The runs'
+ * color layers are switched off, so the pki_bin colors on the Everything layer show.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-09.json, W265.
  */
 import assert from "node:assert/strict";
@@ -25,7 +25,8 @@ import {
     look,
     runAlgorithm,
 } from "../prepare-data.mjs";
-import { editRangeCard, find, graphValues } from "../steps.mjs";
+import { hideRunLayers } from "../prepare-analysis.mjs";
+import { editRangeCard, find, graphValues, place } from "../steps.mjs";
 
 // the Find box rule that selects the largest component, worked out in prepare from the result
 let largestRule = null;
@@ -60,8 +61,9 @@ export default {
         await bindStyle(p, "edge.style", { column: "band", values: { high: "solid", mid: "dash" } });
         await applyLayout(p, "force", { engine: "spring", options: { seed: 1 } });
         const components = await runAlgorithm(p, "components", "Connected components");
-        await runAlgorithm(p, "clustering-coefficient", "Clustering coefficient");
-        await runAlgorithm(p, "louvain", "Louvain");
+        const clustering = await runAlgorithm(p, "clustering-coefficient", "Clustering coefficient");
+        const louvain = await runAlgorithm(p, "louvain", "Louvain");
+        await hideRunLayers(p, [components, clustering, louvain]);
         [largestRule, largestSize] = await p.session((s, id) => {
             const path = s.results.path(id);
             const size = new Map();
@@ -87,6 +89,8 @@ export default {
         await u.step("3. Raise the similarity threshold while watching density", async () => {
             await editRangeCard(u, "Similarity 0.6", "tanimoto", { from: 0.8 });
             await u.key("Escape");
+            // the graph's title is in the Graph place; the card's Edit left the Data place open
+            await place(u, "Graph");
             await graphValues(u);
             await overviewOf(u.page)
                 .getByRole("group", { name: "Edges showing", exact: true })
@@ -112,7 +116,7 @@ export default {
         },
         "the selection is the largest component's members (the inspector counted them in step 13)": async (g) => {
             const { selected, members } = await g.session((s) => {
-                const path = s.results.path("components");
+                const path = s.results.path(s.runs.list().find((r) => r.algorithm === "components").id);
                 const of = (id) => s.styles.valueAt({ node: id }, path);
                 const sel = [...s.selection.nodes].map(String).sort();
                 const c = of(sel[0]);
@@ -164,7 +168,7 @@ export default {
     knownBugs: [
         {
             check: "the Overview showed the density of what is showing at 0.8",
-            bug: "filtered-overview-drops-shape-figures",
+            bug: 11398,
         },
     ],
 };

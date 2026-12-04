@@ -97,7 +97,11 @@ export default {
             ]),
         "node shape has 2 values and size follows prob on the 10 recommended items": async (g) => {
             assert.equal(new Set(Object.values(await look(g, "node", "node.shape"))).size, 2);
-            const [nodes, sizes] = [await g.session((s) => s.data.nodes()), await look(g, "node", "node.size")];
+            // the whole graph's: the neighborhood filter may hide recommended items
+            const [nodes, sizes] = [
+                await g.session((s) => s.data.nodes({ scope: "graph" })),
+                await look(g, "node", "node.size", "graph"),
+            ];
             const recs = nodes.filter((n) => typeof n.prob === "number").sort((a, b) => a.prob - b.prob);
             assert.equal(recs.length, 10);
             for (let i = 1; i < recs.length; i++) assert.ok(sizes[recs[i].id] >= sizes[recs[i - 1].id]);

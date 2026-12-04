@@ -18,7 +18,7 @@
  */
 import assert from "node:assert/strict";
 
-import { declareLocation, legendNames, mapLayout, runFor, showLegend } from "../prepare-analysis.mjs";
+import { declareLocation, hideRunLayers, legendNames, mapLayout, runFor, showLegend } from "../prepare-analysis.mjs";
 import { bindStyle, csvRows, loadTables } from "../prepare-data.mjs";
 
 // visit to the animals seen there
@@ -42,9 +42,12 @@ export default {
         await p.session(async (s) => {
             await s.time.setField({ edges: { start: "data.date" } }, { asDates: true });
         });
-        await runFor(p, "degree", "Degree");
+        const degree = await runFor(p, "degree", "Degree");
         await mapLayout(p);
         await bindStyle(p, "node.color", "sex");
+        // Degree's own color layer sits above the Everything layer and would paint over the colors
+        // by sex; the reader switches it off to read the map by sex.
+        await hideRunLayers(p, [degree]);
     },
 
     async walk(u) {

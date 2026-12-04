@@ -45,7 +45,12 @@ export default {
         "with the cutoff on, 4 of the 15 edges and all 6 items show": async (g) => {
             const st = await g.session((s) => {
                 const v = s.data.statistics({ scope: "visible" });
-                return { nodes: v.nodeCount, edges: v.edgeCount, density: v.density, all: s.data.edges().length };
+                return {
+                    nodes: v.nodeCount,
+                    edges: v.edgeCount,
+                    density: v.density,
+                    all: s.data.edges({ scope: "graph" }).length,
+                };
             });
             assert.equal(st.all, 15);
             assert.equal(st.edges, 4);
@@ -54,10 +59,10 @@ export default {
         },
         "components reports 3: A-B-C, D-E and F alone": async (g) => {
             const groups = await g.session((s) => {
-                const result = s.results.get("components");
+                const result = s.results.get(s.runs.list().find((r) => r.algorithm === "components").id);
                 const by = {};
-                for (const n of s.data.nodes()) {
-                    const key = JSON.stringify(result.node(n.id)?.value);
+                for (const n of s.data.nodes({ scope: "graph" })) {
+                    const key = JSON.stringify(result.node(n.id)?.group);
                     by[key] ??= [];
                     by[key].push(String(n.id));
                 }

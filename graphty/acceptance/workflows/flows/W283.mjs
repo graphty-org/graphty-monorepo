@@ -49,10 +49,10 @@ export default {
         await p.openSample("Les Miserables");
         // switch-2d-and-3d
         await p.session((s) => s.layout.setDimension("3d"));
-        await run(p, "pagerank", "PageRank");
+        const pagerank = await run(p, "pagerank", "PageRank");
         // bind-a-node-style-to-a-column: size by the PageRank result (the sample has no group column: pending)
-        await bind(p, { channel: "node.size", run: "pagerank", field: "value" });
-        const facts = await p.session(async (s) => {
+        await bind(p, { channel: "node.size", run: pagerank, field: "value" });
+        const facts = await p.session(async (s, prId) => {
             // apply-a-layout: force in 3D with the app's starting seed, settled
             await s.layout.set("force", { options: { seed: 1 } });
             await s.layout.settle();
@@ -69,11 +69,11 @@ export default {
             const edges = s.styles.list().find((l) => l.name === "Everything" && l.target === "edge");
             await s.styles.update(
                 edges.id,
-                { set: { ...edges.set, "edge.shaders": [shader.id] } },
+                { set: { ...edges.set, "edge.shaders": [{ shader: shader.id }] } },
                 { keepEmpty: true },
             );
             // what step 5 takes away, read while it is here
-            const pr = s.results.get("pagerank");
+            const pr = s.results.get(prId);
             const bySize = [...s.data.nodes()]
                 .sort((a, b) => pr.node(a.id).value - pr.node(b.id).value)
                 .map((n) => s.styles.explain({ node: n.id }).merged["node.size"]);
@@ -82,7 +82,7 @@ export default {
                 nodes: s.data.nodes().length,
                 sizeRises: bySize.every((v, i) => i === 0 || v >= bySize[i - 1]) && bySize.at(-1) > bySize[0],
             };
-        });
+        }, pagerank);
         // the recorder: the camera just before the canvas first has focus and the last camera before
         // the replace; every node's position on the last frame with 77 nodes and on the last with 80
         await p.element((element) => {

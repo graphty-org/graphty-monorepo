@@ -97,7 +97,7 @@ const test = {
             : {}),
         "p01-p12 carry name and team from people.csv, p13 none": async (g) => {
             const rows = await g.session((s) =>
-                s.data.nodes().map((n) => [String(n.id), n.name ?? null, n.team ?? null]),
+                s.data.nodes({ scope: "graph" }).map((n) => [String(n.id), n.name ?? null, n.team ?? null]),
             );
             const byId = Object.fromEntries(rows.map(([id, ...rest]) => [id, rest]));
             for (const id of PEOPLE) assert.ok(byId[id]?.[0] && byId[id]?.[1], `${id}: ${JSON.stringify(byId[id])}`);
@@ -106,8 +106,10 @@ const test = {
         },
         "the repeated edge is merged: 24 edges, the self-loop among them": async (g) => {
             const { edges, loops } = await g.session((s) => ({
-                edges: s.data.edges().length,
-                loops: s.data.edges().filter((e) => String(e.source) === "p04" && String(e.target) === "p04").length,
+                edges: s.data.edges({ scope: "graph" }).length,
+                loops: s.data
+                    .edges({ scope: "graph" })
+                    .filter((e) => String(e.source) === "p04" && String(e.target) === "p04").length,
             }));
             assert.equal(edges, 24);
             assert.equal(loops, 1);

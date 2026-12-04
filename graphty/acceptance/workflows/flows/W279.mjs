@@ -6,7 +6,7 @@
  * graphty-element to a plain page is pending (developer work outside the app).
  *
  * The drag needs node B's place on the screen, which a walk cannot read: it is read at the end of
- * the prepare (graphty-element's nodeScreenPosition and the drawing's box), after the layout settled,
+ * the prepare (screenPoint: graphty-element's nodeScreenPosition on a still frame), after the layout settled,
  * so the walk drags from there. Where the drag left B is read by a recorder the prepare starts: on
  * every frame while the first drawing is in the page it keeps B's position once B is pinned, through
  * the public session.positions, in a page global the check reads after the reopen. The walk then reopens the project rather than reloading the page,
@@ -16,7 +16,7 @@
  */
 import assert from "node:assert/strict";
 
-import { bind } from "../fixtures/prepared-state.mjs";
+import { bind, screenPoint } from "../fixtures/prepared-state.mjs";
 
 // read at the end of the prepare (Node side): where B is drawn, on the page, and where it is
 const before = { screen: null, at: null };
@@ -82,14 +82,9 @@ export default {
             };
             tick();
         });
-        Object.assign(
-            before,
-            await p.element((element) => {
-                const box = element.getBoundingClientRect();
-                const at = element.nodeScreenPosition("B");
-                return { screen: { x: box.left + at.x, y: box.top + at.y }, at: element.session.positions.get("B") };
-            }),
-        );
+        // B's place on the screen, read on a still frame (the camera framing the settled layout)
+        before.screen = await screenPoint(p, "B");
+        before.at = await p.session((s) => s.positions.get("B"));
     },
 
     async walk(u) {
@@ -118,9 +113,9 @@ export default {
                 at: s.positions.get("B"),
                 all: [...s.positions.pinned],
             }));
-            assert.equal(pinned, true, `pinned after the reopen: ${JSON.stringify(all)}`);
             const dragged = await g.page.evaluate(() => globalThis.w279Record.dragged);
             assert.ok(dragged, "B was pinned by the drag");
+            assert.equal(pinned, true, `pinned after the reopen: ${JSON.stringify(all)}`);
             const off = Math.hypot(dragged.x - before.at.x, dragged.y - before.at.y, dragged.z - (before.at.z ?? 0));
             assert.ok(off > 1e-3, `the drag moved B from ${JSON.stringify(before.at)}`);
             for (const axis of ["x", "y", "z"])

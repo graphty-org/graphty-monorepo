@@ -41,7 +41,7 @@ export default {
         "8 students, the 2 non-respondents in one color and the respondents in another": async (g) => {
             const rows = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .map((n) => [n.responded, JSON.stringify(s.styles.explain({ node: n.id }).merged["node.color"])]),
             );
             assert.equal(rows.length, 8);
@@ -54,9 +54,10 @@ export default {
         },
         "14 directed nominations, none from a non-respondent": async (g) => {
             const { edges, directedness, fromSilent } = await g.session((s) => ({
-                edges: s.data.edges().length,
+                edges: s.data.edges({ scope: "graph" }).length,
                 directedness: s.data.statistics({ scope: "all" }).directedness,
-                fromSilent: s.data.edges().filter((e) => ["s7", "s8"].includes(String(e.source))).length,
+                fromSilent: s.data.edges({ scope: "graph" }).filter((e) => ["s7", "s8"].includes(String(e.source)))
+                    .length,
             }));
             assert.deepEqual([edges, directedness, fromSilent], [14, "directed", 0]);
         },

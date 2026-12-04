@@ -170,6 +170,12 @@ export default {
     ],
     knownBugs: [
         {
+            // an algorithm run's caveats never carry windowScope (or filterScope): only the visibility
+            // filter's own run sets them (VisibilityApi caveatsFor); null, not false, is that gap
+            check: "each buyer's degree equals its events with other buyers in the window (it only grows)",
+            bug: 11469,
+        },
+        {
             check: "the window's buyer-to-buyer events are what the runs' visible scope holds: 6, not the graph's 12",
             bug: 11098,
         },

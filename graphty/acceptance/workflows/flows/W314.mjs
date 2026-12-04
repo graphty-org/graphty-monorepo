@@ -76,12 +76,12 @@ export default {
         // Tree grows from a start node, as the app's Tree starts from the node chosen; J. Doe (e02) is
         // the chart's root: it is linked to and links on, and nothing links to it
         await applyLayout(p, "hierarchical", { options: { seed: 1, start: "e02" } });
-        const gray = await p.session(
-            (s) =>
-                s.catalog.palettes().find((x) => x.kind === "categorical" && /gr[ae]y|neutral/i.test(x.id))?.id ?? null,
-        );
-        assert.ok(gray, "a gray categorical palette is offered");
-        await bindStyle(p, "node.color", "type", { palette: gray });
+        // The palette catalog holds no gray categorical palette (graphty-element/src/catalog/palettes.ts),
+        // so the grays are the binding's own colors per value, as the binding popover sets them.
+        await bindStyle(p, "node.color", {
+            column: "type",
+            values: { company: "#333333", person: "#777777", account: "#BBBBBB" },
+        });
         await noteOn(p, "Account opened 2019 (EX-3)", "e04");
         await p.session(async (s) => {
             await s.views.save([{ name: "Exhibit A" }]);

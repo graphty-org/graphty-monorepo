@@ -87,7 +87,12 @@ export default {
 
     async walk(u) {
         await u.step("1. Read whether WebGPU or workers were refused under the policy", async () => {
-            await u.page.getByText(/^WebGPU: (enabled|disabled)$/).waitFor();
+            // the open either holds (the status bar's WebGPU chip shows) or the app goes back to the start
+            // page with the reason in an alert
+            const chip = u.page.getByText(/^WebGPU: (enabled|disabled)$/);
+            const refused = u.page.getByRole("alert").filter({ hasText: /could not be read/ });
+            await chip.or(refused).first().waitFor();
+            if (await refused.isVisible()) throw new Error(`the open failed: ${await refused.innerText()}`);
         });
     },
 
@@ -114,5 +119,10 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [
+        {
+            step: "1. Read whether WebGPU or workers were refused under the policy",
+            bug: 11468,
+        },
+    ],
 };

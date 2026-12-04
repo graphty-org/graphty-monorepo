@@ -67,6 +67,8 @@ export default {
             await u.page.getByRole("textbox", { name: "Tags" }).click();
             await u.type("review");
             await u.key("Enter");
+            // the tags' suggestion list covers Save note until it closes
+            await u.key("Escape");
             await u.click("Save note");
         });
     },
@@ -95,7 +97,7 @@ export default {
         },
         "at 0.8 components finds the clusters of 3, 5 and 2 among r01-r10": async (g) => {
             const sizes = await g.session((s) => {
-                const result = s.results.get("components");
+                const result = s.runs.list().find((r) => r.algorithm === "components").result;
                 const by = {};
                 for (let i = 1; i <= 10; i++) {
                     const id = `r${String(i).padStart(2, "0")}`;
@@ -109,7 +111,7 @@ export default {
         },
         "removing r06 splits the 5-cluster into two pairs": async (g) => {
             const { cut, graph } = await g.session((s) => {
-                const result = s.results.get("removal-impact");
+                const result = s.runs.list().find((r) => r.algorithm === "removal-impact").result;
                 return { cut: result.memberIds().map(String).sort(), graph: result.graph };
             });
             assert.ok(

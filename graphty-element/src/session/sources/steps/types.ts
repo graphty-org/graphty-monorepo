@@ -639,6 +639,8 @@ export interface BuildResult {
     readonly duplicate?: { readonly from: string; readonly to: string; readonly repeat: Row };
     /** The step place the build went on from, reusing what an earlier build's steps before it built; absent for 0. */
     readonly from?: number;
+    /** The step place from which what the steps built was taken from an earlier build of them alone, running none of them. */
+    readonly tail?: number;
     /** Per source, per `<table>#<row>`. */
     readonly fates: Map<string, Map<string, RowFate>>;
     /** Each reader operation, in order, and whether it applied. */

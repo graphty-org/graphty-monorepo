@@ -39,7 +39,8 @@ export const BLUE_ORANGE_COLORS = [
 ] as const;
 
 /**
- * Red-Blue diverging palette
+ * Red-Blue diverging palette (ColorBrewer RdBu, 11 classes)
+ * White sits at the middle stop, so a declared midpoint paints neutral
  * ⚠️ Not colorblind-safe (red-green vision issues)
  * Use ONLY when temperature metaphor is critical
  */
@@ -53,5 +54,6 @@ export const RED_BLUE_COLORS = [
     "#d1e5f0",
     "#92c5de",
     "#4393c3",
-    "#2166ac", // Deep blue
+    "#2166ac",
+    "#053061", // Deep blue
 ] as const;

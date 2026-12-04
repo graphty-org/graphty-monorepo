@@ -1610,7 +1610,7 @@ describe.each(RENDERERS)("node batches on %s", (renderer) => {
 
     // A pointer reaches a row with no Node by its row and builds the Node there; the event must
     // carry the very Node the graph answers for that id, or a consumer holds two of one node.
-    it("hand a hover on a row with no Node the Node graph.getNode answers", async () => {
+    it("hand a hover on a row with no Node its id, building none", async () => {
         const element = await mounted(renderer);
         const { graph } = element;
         graph.setRenderPath("batched");
@@ -1644,7 +1644,7 @@ describe.each(RENDERERS)("node batches on %s", (renderer) => {
         const hovered: unknown[] = [];
         graph.eventManager.addListener("node-hover", (event) => {
             if (event.type === "node-hover") {
-                hovered.push(event.node);
+                hovered.push(event.nodeId);
             }
         });
         await hover(element, { x: 2, y: 2 });
@@ -1652,7 +1652,8 @@ describe.each(RENDERERS)("node batches on %s", (renderer) => {
         await vi.waitFor(() => {
             assert.lengthOf(hovered, 1, "the hover reached the row");
         });
-        assert.strictEqual(hovered[0], graph.getNode(NODES[row].id), "evt.node === graph.getNode(id)");
+        assert.strictEqual(hovered[0], NODES[row].id, "the event names the row's node");
+        assert.equal(dataManagerInternals.nodesBuilt(manager), 0, "the hover built no Node (issue #11213)");
     });
 
     // Framing needs each row's position and size, which the rows hold: framing ids built a Node for each (#11222).

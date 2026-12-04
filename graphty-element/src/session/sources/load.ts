@@ -8,6 +8,7 @@
  * ledger records only who the credential was (design section 14.2).
  */
 
+import type { DuplicatePolicy } from "@graphty/graph-format";
 import {
     type Credential,
     credentials,
@@ -21,8 +22,6 @@ import {
     type SourceProbe,
     type SourceReportInfo,
 } from "@graphty/graph-io";
-
-import type { DuplicatePolicy } from "@graphty/graph-format";
 
 import type { EdgeId, NodeId, SourceKey } from "../../catalog/types";
 import { fixedIdsOf } from "../../data/declaredPins";

@@ -65,10 +65,10 @@ describe("Style panel v2's budget", () => {
         });
         const marks = marksIn(tab);
         assert.isAtMost(marks, 26, `the Everything node tab draws ${String(marks)} marks`);
-        // A basic shape has no settings pop-over (owner, 2026-11-23): its Kind drop-down is the line under its row,
-        // so Shape draws two carets, the shape list and its Kind; every other section one at most.
+        // A basic shape has no settings pop-over (owner, 2026-11-23): its drop-down is its one control, for a basic
+        // shape, a model or a shader (StylePanelV2InputRules), so Shape draws one caret, as every other section.
         const shape = tab.querySelector<HTMLElement>('[data-section="node-shape"]');
-        assert.lengthOf(shape === null ? [] : caretsIn(shape), 2, "the shape list and its Kind are Shape's carets");
+        assert.lengthOf(shape === null ? [] : caretsIn(shape), 1, "the shape list is Shape's one caret");
         for (const section of sectionsIn(tab).filter((each) => each !== shape)) {
             assert.isAtMost(caretsIn(section).length, 1, `${String(section.dataset.section)} has one caret at most`);
         }

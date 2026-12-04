@@ -94,8 +94,19 @@ function assertBoundLinks(root: HTMLElement, column: string, count: number): voi
  * @param name - the link's name.
  */
 async function bindToDegree(root: HTMLElement, name: string): Promise<void> {
+    // The link shows while its line is hovered (layout rule 1), as a reader meets it: until then it has no role.
+    const line = await waitFor(() => {
+        const found = root.querySelector(`[aria-label="${name}"]`)?.closest<HTMLElement>(".ws-row[data-line]");
+        assert.isDefined(found ?? undefined, `${name} is drawn on a line`);
+        return found as HTMLElement;
+    });
+    await userEvent.hover(
+        page.getByCss(`.ws-row[data-line="${line.dataset.line ?? ""}"]:has([aria-label="${name}"])`).last(),
+    );
     await userEvent.click(page.elementLocator(root).getByRole("button", { name, exact: true }));
-    await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/, exact: true }));
+    await userEvent.click(
+        page.elementLocator(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/, exact: true }),
+    );
 }
 
 describe("Style panel v2's by-data links", () => {
@@ -112,7 +123,9 @@ describe("Style panel v2's by-data links", () => {
         const tab = await openStyle("Key people");
 
         // The border's pop-over: its first line is its main value, with its own link; no By data line.
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Node border settings", exact: true }));
+        await userEvent.click(
+            page.elementLocator(tab).getByRole("button", { name: "Node border settings", exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -161,7 +174,9 @@ describe("Style panel v2's by-data links", () => {
         const { session, nodes } = await openGraph();
         await session.runs.start("degree");
         const tab = await openStyle("Key people");
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Node fill settings", exact: true }));
+        await userEvent.click(
+            page.elementLocator(tab).getByRole("button", { name: "Node fill settings", exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -258,7 +273,9 @@ describe("Style panel v2's by-data links", () => {
                 if (line.pair !== undefined && linked.includes(line.pair)) {
                     // A pair's link binds either value: its list opens with the choice of which.
                     const [inPop] = drawn.filter((each) => pop.contains(each));
-                    await userEvent.click(page.elementLocator(inPop).getByRole("button", { name: / by attribute$/, exact: true }));
+                    await userEvent.click(
+                        page.elementLocator(inPop).getByRole("button", { name: / by attribute$/, exact: true }),
+                    );
                     // Which value is a drop-down of the pair's two values (layout rule 10).
                     await userEvent.click(page.getByRole("combobox", { name: "Which value", exact: true }));
                     assert.lengthOf(await screen.findAllByRole("option"), 2, `${line.field}'s pair offers both values`);
@@ -297,11 +314,15 @@ describe("Style panel v2's by-data links", () => {
                 .filter((each) => each !== null);
             assert.isDefined(line, `${kind.style}.${field}'s line`);
             const before = await picture(element);
-            await userEvent.click(page.elementLocator(line).getByRole("button", { name: / by attribute$/, exact: true }));
+            await userEvent.click(
+                page.elementLocator(line).getByRole("button", { name: / by attribute$/, exact: true }),
+            );
             const column = kind.side === "node" ? /^Degree(,|$)/ : /betweenness(,|$)/i;
             const option = within(await findValuePicker()).getByRole("option", { name: column });
             const columnName = option.textContent.split(",")[0];
-            await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: column, exact: true }));
+            await userEvent.click(
+                page.elementLocator(await findValuePicker()).getByRole("option", { name: column, exact: true }),
+            );
             await waitFor(() => {
                 const encode = session.styles.get(layer)?.encode as
                     Record<string, { by?: string } | undefined> | undefined;

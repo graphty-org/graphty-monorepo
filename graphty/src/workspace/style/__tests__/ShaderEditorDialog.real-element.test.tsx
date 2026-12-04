@@ -218,7 +218,11 @@ describe("the code dialog on the real element", () => {
         await mount();
         const gallery = await openGallery();
         const items = [...gallery.querySelectorAll<HTMLElement>("button, input")];
-        assert.strictEqual(items[0]?.textContent, "New shader...", "New shader... is at the top of the box");
+        assert.strictEqual(
+            items[0],
+            within(gallery).getByRole("button", { name: "New shader..." }),
+            "New shader... is at the top of the box",
+        );
         await userEvent.click(page.elementLocator(gallery).getByRole("button", { name: "New shader...", exact: true }));
         const box = await codeBox();
         const dialog = screen.getByRole("dialog", { name: "New shader" });
@@ -368,10 +372,9 @@ describe("the code dialog on the real element", () => {
         assert.isTrue(added.ok);
 
         const gallery = await openGallery();
-        await userEvent.click(
-            page.elementLocator(gallery).getByRole("button", { name: "Pulse ring", exact: true }),
-            { button: "right" },
-        );
+        await userEvent.click(page.elementLocator(gallery).getByRole("button", { name: "Pulse ring", exact: true }), {
+            button: "right",
+        });
         await userEvent.click(page.getByRole("menuitem", { name: /^Delete from project/ }));
         await waitFor(() => {
             assert.lengthOf(session.shaders.list(), 0);

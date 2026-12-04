@@ -7,6 +7,7 @@
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../src/session";
+import { sourceDraftHooks } from "../../src/session/sourceDraftHooks";
 
 const LINKS = "source,target,links\nwww.a.org,www.b.org,3\nwww.b.org,www.c.org,1";
 const OUTLETS = "id,owner\nwww.a.org,Ann\nwww.b.org,Bo\nwww.c.org,Cy";
@@ -122,6 +123,48 @@ describe("project file: a file saved without source steps, opened with them on",
         assert.deepStrictEqual([...report.problems], []);
         assert.strictEqual(graphOf(again), graph);
         again.dispose();
+    });
+
+    it("draws the draft's After over the adopted loads without adding them again", async () => {
+        const { text } = await savedWithout();
+        const on = createGraphSession({ features: ["source-steps"] });
+        await on.project.open(text);
+        const draft = on.data.draft();
+        const key = await draft.stage({ type: "csv", config: { data: OUTLETS_2024 }, name: "outlets-2024.csv" });
+        const [match] = draft.suggestMatches(key);
+        assert.isDefined(match);
+        draft.merge({ from: match.matches[0].from, into: match.matches[0].into });
+        await draft.display(true);
+        await draft.show("after");
+        assert.lengthOf(on.data.nodes({ scope: "graph" }), 3, "no node twice");
+        assert.lengthOf(on.data.edges({ scope: "graph" }), 2, "no edge twice");
+        assert.strictEqual(on.data.node("www.a.org")?.rank, 1, "After shows the merged column");
+        await draft.show("before");
+        assert.lengthOf(on.data.edges({ scope: "graph" }), 2);
+        draft.dispose();
+        on.dispose();
+    });
+
+    it("a draft autosave kept over the adopted loads opens again with its work", async () => {
+        const { text } = await savedWithout();
+        const on = createGraphSession({ features: ["source-steps"] });
+        await on.project.open(text);
+        const draft = on.data.draft();
+        const key = await draft.stage({ type: "csv", config: { data: OUTLETS_2024 }, name: "outlets-2024.csv" });
+        const hooks = sourceDraftHooks(on.data);
+        const saved = hooks?.saved() ?? null;
+        assert.isNotNull(saved);
+        draft.dispose();
+        assert.isTrue(await hooks?.reopen(JSON.parse(JSON.stringify(saved)) as NonNullable<typeof saved>));
+        const reopened = on.data.currentDraft();
+        assert.isNotNull(reopened);
+        assert.isAbove(
+            reopened?.suggestMatches(key).length ?? 0,
+            0,
+            "the staged file is kept and still finds its matches",
+        );
+        reopened?.dispose();
+        on.dispose();
     });
 
     it("leaves the graph outside every step with the experiment off", async () => {

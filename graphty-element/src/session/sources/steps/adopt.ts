@@ -18,7 +18,6 @@ import {
     buildOf,
     type Copies,
     diffGraph,
-    mintCopyId,
     openedAsBuilt,
     projectBuild,
     type SourceSteps,
@@ -49,6 +48,14 @@ export interface Adopted {
 
 /** The keys a record's columns are copied without: what the build writes itself, and the loads. */
 const NOT_COPIED: ReadonlySet<string> = new Set([...RECORD_PATHS, "_source.loads"]);
+
+/**
+ * The copy id an adopted load's rows are held under: the same each time a draft adopts it, so a
+ * draft autosave kept names the copies the draft that restores it adopts again.
+ * @param key - The load's key.
+ * @returns The copy id.
+ */
+const adoptedCopy = (key: string): string => `adopted-${key}`;
 
 /**
  * A record as a row of its columns, without those named.
@@ -96,7 +103,7 @@ function loadSource(
         return null;
     }
     const { nodeIdPath, source, target } = input.known;
-    const copy = mintCopyId();
+    const copy = adoptedCopy(key);
     return {
         tables: { ...(nodes.length > 0 ? { nodes } : {}), ...(edges.length > 0 ? { edges } : {}) },
         source: {
@@ -152,7 +159,7 @@ export function adoptListed(input: AdoptInput): Adopted | null {
                 }
                 continue;
             }
-            const copy = mintCopyId();
+            const copy = adoptedCopy(key);
             const rows = join.table.rows as readonly Row[];
             copies = { ...copies, [copy]: join.shape === "edges" ? { edges: rows } : { nodes: rows } };
             adopted = compileJoin(adopted, copies, {

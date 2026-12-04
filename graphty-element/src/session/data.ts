@@ -264,6 +264,7 @@ import {
     mintSourceId,
     nodeIdsOf,
     nodeOfId,
+    openedAsBuilt,
     projectBuild,
     type ProjectedGraph,
     refOf,
@@ -4738,11 +4739,22 @@ export class SessionData implements SessionDataApi {
         const value = this.stepsValue();
         const idPath = this.readConfig().knownFields.nodeIdPath;
         const after = projectBuild(buildOf(drawn.value, drawn.copies), drawn.value, idPath);
-        const diff = diffGraph(
-            projectBuild(buildOf(value, this.stepsCopies()), value, idPath),
-            after,
-            this.stepsEdgeIds(),
-        );
+        // Over an older file's loads the draft adopted, the graph is read as their build, as its
+        // commit reads it (issue #11459), so what they build already is no addition.
+        const adopted = this.sourceDraft?.adoptedBase() ?? null;
+        const { nodes, edges } = this.writes.slice();
+        const { before, edgeIds } =
+            adopted === null
+                ? {
+                      before: projectBuild(buildOf(value, this.stepsCopies()), value, idPath),
+                      edgeIds: this.stepsEdgeIds(),
+                  }
+                : openedAsBuilt(
+                      projectBuild(buildOf(adopted.value, adopted.copies), adopted.value, idPath),
+                      nodes,
+                      edges,
+                  );
+        const diff = diffGraph(before, after, edgeIds);
         return { diff, idPath, after };
     }
 

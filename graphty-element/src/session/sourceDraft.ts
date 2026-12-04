@@ -261,6 +261,15 @@ export class SourceDraftHandle implements SourceDraft {
     }
 
     /**
+     * For a draft opened over a graph an older project file brought in: the steps it adopted, which
+     * build that graph as it stands (issue #11459).
+     * @returns The adopted value and copies, or null for a draft over the committed steps alone.
+     */
+    adoptedBase(): Pick<DraftState, "value" | "copies"> | null {
+        return this.adopted === null ? null : { value: this.base.value, copies: this.base.copies };
+    }
+
+    /**
      * The sources and steps a displayed draft's After draws, while it draws them.
      * @returns The draft's value and copies, or null while it is closed, not drawn or showing Before.
      */

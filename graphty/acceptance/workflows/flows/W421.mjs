@@ -22,7 +22,8 @@ export default {
     async prepare(p) {
         await p.openFile("callgraph.graphml");
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [9, 11]);
-        await applyLayout(p, "hierarchical", { options: {} });
+        // the Tree grows from the ui package, where the calls start (the layout needs a start node)
+        await applyLayout(p, "hierarchical", { options: { start: "pkg.ui" } });
         await bindStyle(p, "node.color", "package");
         await bindStyle(p, "edge.width", "count");
     },

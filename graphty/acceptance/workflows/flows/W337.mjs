@@ -46,7 +46,7 @@ const SWEEP = [0.4, 0.5, 0.6, 0.7];
 export default {
     id: "W337",
     name: "Microbial Co-occurrence Network, Built and Thresholded with a Robustness Check",
-    data: "fixtures/microbe-taxa.csv (150 taxa; Key id) and fixtures/taxa-associations.csv (From taxon_a, To taxon_b, Weight coefficient), undirected, unmatched ends left out",
+    data: "fixtures/microbe-taxa.csv (150 taxa; Key id) and fixtures/taxa-associations.csv (From taxon_a, To taxon_b, Weight abs_coefficient), undirected, unmatched ends left out",
 
     async prepare(p) {
         await p.openFile("taxa-associations.csv");
@@ -54,7 +54,8 @@ export default {
             nodes: "microbe-taxa.csv",
             edges: "taxa-associations.csv",
             node: { key: "id" },
-            edge: { source: "taxon_a", target: "taxon_b", weight: "coefficient" },
+            // the weight is the association's strength: Louvain reads strengths and refuses a negative one
+            edge: { source: "taxon_a", target: "taxon_b", weight: "abs_coefficient" },
             directed: false,
             unmatched: "leave-out",
         });

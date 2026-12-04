@@ -57,7 +57,8 @@ export default {
             await u.page.getByRole("textbox", { name: "Betweenness: how many" }).click();
             await u.type("2");
             await u.key("Tab");
-            await stepExcept(u, "nodes", "Betweenness");
+            // the step is named by the run and the field the catalog calls Bridging
+            await stepExcept(u, "nodes", "Betweenness: Bridging");
             await filterDone(u);
         });
     },

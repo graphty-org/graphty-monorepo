@@ -23,11 +23,13 @@ const PHONE_2 = "phone:555-0202";
 export default {
     id: "W419",
     name: "Investigator in 3D on a Desktop (GraphXR)",
-    data: "fixtures/investigation.graphty.json (5 people, 4 accounts, 3 phones; transfers with dates)",
+    data: "fixtures/investigation.graphty.json (5 people, 4 accounts, 2 shared phones; transfers with dates)",
 
     async prepare(p) {
         await p.openProject("investigation.graphty.json");
-        assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [12, 14]);
+        // 9 entities and 9 relations, plus a node for each phone two people share (Ed's phone is
+        // his alone, so the link join makes no node for it) and an edge from each of its 4 holders
+        assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [11, 13]);
         await bindStyle(p, "node.color", "type");
         await p.session((s) => s.layout.setDimension("3d"));
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
@@ -74,16 +76,19 @@ export default {
         },
         "the graph is drawn in 3D": async (g) => assert.equal(await g.session((s) => s.layout.dimension), "3d"),
         "the window holds the four ring transfers and not the June one or the December ownerships": async (g) => {
+            // Rows are the whole graph's, the rows outsideWindow takes. An edge the walk's neighbor
+            // filter hides (P3->A3, P4->A4) is not "outside the window": that reads only edges every
+            // filter keeps, so the December ownerships checked are the two Ann's neighborhood shows.
             const outside = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .map((e, row) => [`${e.source}->${e.target}`, s.visibility.outsideWindow("edge", row)])
                     .filter(([, out]) => out)
                     .map(([edge]) => edge)
                     .sort(),
             );
             for (const ring of ["A1->A2", "A2->A3", "A3->A4", "A4->A1"]) assert.ok(!outside.includes(ring), ring);
-            for (const out of ["A1->A3", "P1->A1", "P2->A2", "P3->A3", "P4->A4"])
+            for (const out of ["A1->A3", "P1->A1", "P2->A2"])
                 assert.ok(outside.includes(out), `${out} is outside: ${JSON.stringify(outside)}`);
         },
         "the two shared phones join P1 with P2 and P3 with P4": async (g) => {
@@ -91,7 +96,7 @@ export default {
                 (s, phones) =>
                     phones.map((phone) =>
                         s.data
-                            .edges()
+                            .edges({ scope: "graph" })
                             .filter((e) => String(e.source) === phone || String(e.target) === phone)
                             .map((e) => (String(e.source) === phone ? String(e.target) : String(e.source)))
                             .sort(),
@@ -106,7 +111,7 @@ export default {
         "every node has a Suspicion score": async (g) => {
             const missing = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => typeof n.Suspicion !== "number")
                     .map((n) => n.id),
             );

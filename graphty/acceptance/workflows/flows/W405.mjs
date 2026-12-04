@@ -68,8 +68,12 @@ export default {
             const id = s.visibility.conditions.find((c) => c.name === "Group B").id;
             await s.visibility.updateCondition(id, { on: false });
         });
-        // fix-a-data-issue: the fixture has none to fix
-        assert.deepEqual(await p.session((s) => s.data.issues().map((i) => i.code)), []);
+        // fix-a-data-issue: the one issue is the repeated pairs, one edge per group between the same
+        // two codes, which the comparison needs, so they stay as they are (Keep, the current choice)
+        const repeats = ROWS.length - new Set(ROWS.map((r) => `${r.code_a}-${r.code_b}`)).size;
+        assert.deepEqual(await p.session((s) => s.data.issues().map((i) => [i.code, i.count, i.current])), [
+            ["repeated-edge", repeats, "keep"],
+        ]);
         before = await p.session((s) => Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])));
     },
 

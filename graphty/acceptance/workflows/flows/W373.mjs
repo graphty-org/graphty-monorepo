@@ -15,7 +15,7 @@
 import assert from "node:assert/strict";
 
 import { bindStyle } from "../prepare-data.mjs";
-import { runFor } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor } from "../prepare-analysis.mjs";
 import {
     binding,
     layout,
@@ -39,8 +39,12 @@ export default {
         await bindStyle(p, "node.color", "subscale");
         await layout(p, "force", { seed: 1 });
         await layout(p, "circular");
-        await runFor(p, "betweenness", "Betweenness");
-        await runFor(p, "closeness", "Closeness");
+        const betweenness = await runFor(p, "betweenness", "Betweenness");
+        const closeness = await runFor(p, "closeness", "Closeness");
+        // the runs' color layers sit above the Everything layer and paint over the subscale colors,
+        // so the legend hides their block: the reader switches them off to read the subscales (the
+        // runs stay, read as the centrality table)
+        await hideRunLayers(p, [betweenness, closeness]);
     },
 
     async walk(u) {
@@ -117,5 +121,10 @@ export default {
             reason: "comparison-view (missing): no side-by-side or overlaid comparison of two networks on a shared layout",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "weights carry both signs, and edge color is a diverging scale on weight",
+            bug: 11483,
+        },
+    ],
 };

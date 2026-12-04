@@ -66,7 +66,14 @@ export default {
         "the style file's layers are the project's, with the trips bindings on color, width and opacity": async (g) => {
             const { name, style } = styleDownload("W383");
             assert.match(name, /\.style\.json$/);
-            const names = await g.session((s) => s.styles.list().map((l) => l.name));
+            // graphty-element's own base layers (Node defaults, Edge defaults) are in every session,
+            // not the project's, and a style file leaves them out: they are told apart by their source
+            const names = await g.session((s) =>
+                s.styles
+                    .list()
+                    .filter((l) => l.source?.by !== "element")
+                    .map((l) => l.name),
+            );
             assert.deepEqual(
                 style.layers.map((l) => l.name),
                 names,

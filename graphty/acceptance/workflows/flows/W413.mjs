@@ -14,7 +14,7 @@
  */
 import assert from "node:assert/strict";
 
-import { legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
+import { hideRunLayers, legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, latestPath, legendShows, look, rises } from "../prepare-data.mjs";
 
 export default {
@@ -30,6 +30,8 @@ export default {
         await runFor(p, "louvain", "Louvain");
         const degree = await runFor(p, "degree", "Degree");
         await bindStyle(p, "node.size", { run: degree, field: "value" });
+        // Degree's own color layer sits above the Louvain group layers and would paint over them all
+        await hideRunLayers(p, [degree]);
         await bindStyle(p, "edge.style", "kind");
         await p.session(async (s) => {
             await s.runs.start("shortest-path", { source: "D1", target: "Z2" }, { style: { name: "Shortest path" } });

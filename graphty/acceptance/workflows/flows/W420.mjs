@@ -44,7 +44,8 @@ export default {
             });
             await s.positions.pin(["Aspirin"]);
             const at = s.positions.get("Aspirin");
-            await s.layout.set("hierarchical", { options: {} });
+            // the Tree grows from Aspirin (its rows are hops from the start node it needs)
+            await s.layout.set("hierarchical", { options: { start: "Aspirin" } });
             await s.layout.settle();
             return at;
         });

@@ -90,7 +90,8 @@ export function joinOntoNodes(p, name, key, columns) {
 }
 
 /**
- * fix-a-data-issue: every open issue of a code fixed with the fix code it offers, or set aside.
+ * fix-a-data-issue: every open issue of a code fixed with the fix code it offers (or the fix its data
+ * already shows, its `current`, which only marks it settled), or set aside.
  * @param p the prepared-state helpers
  * @param fixes issue code to a fix code, or to "ignore"
  * @returns the issue codes there were, before the fixes
@@ -102,7 +103,7 @@ export function fixIssues(p, fixes) {
             const fix = f[issue.code];
             if (fix === "ignore") await s.data.ignoreIssue(issue);
             else if (fix) {
-                if (!(issue.fixes ?? []).some((x) => (x.code ?? x) === fix))
+                if (issue.current !== fix && !(issue.fixes ?? []).some((x) => (x.code ?? x) === fix))
                     throw new Error(`issue ${issue.code} offers no fix ${fix}: ${JSON.stringify(issue.fixes)}`);
                 await s.data.fix(issue, fix);
             }

@@ -12,6 +12,7 @@
  */
 import assert from "node:assert/strict";
 
+import { screenPoint } from "../fixtures/prepared-state.mjs";
 import { legendNames, showLegend } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, legendShows, look, rises } from "../prepare-data.mjs";
 
@@ -48,15 +49,15 @@ export default {
             const layer = s.styles.list().find((l) => l.name === "Everything" && l.target === "node");
             await s.styles.update(layer.id, { set: { ...layer.set, "node.tooltip": "{concordance}" } });
         });
-        doctor = await p.element((e) => {
-            const box = e.getBoundingClientRect();
-            const at = e.nodeScreenPosition("doctor");
-            return { x: box.left + at.x, y: box.top + at.y };
-        });
+        // read once the camera has framed what the cards keep, or the pointer lands where doctor was
+        doctor = await screenPoint(p, "doctor");
     },
 
     async walk(u) {
         await u.step("3. Hover a collocate for its concordance preview", async () => {
+            // doctor is drawn under the "Opened text-words" notice: a person waits for it to go, as a
+            // pointer resting on the notice keeps it open and never reaches the node
+            await u.page.getByText("Opened text-words", { exact: true }).waitFor({ state: "hidden" });
             await u.page.mouse.move(doctor.x - 20, doctor.y);
             await u.page.mouse.move(doctor.x, doctor.y, { steps: 4 });
             await u.page.getByRole("tooltip").filter({ hasText: "the doctor in context" }).waitFor();

@@ -12,6 +12,7 @@
  */
 import assert from "node:assert/strict";
 
+import { layerMembers } from "../prepare-analysis.mjs";
 import { bindStyle, latestPath } from "../prepare-data.mjs";
 import { pathTo } from "../steps.mjs";
 import { oneLookPerValue } from "../fixtures/prepared-state.mjs";
@@ -90,8 +91,9 @@ export default {
         },
         "each action has its own shape": async (g) =>
             oneLookPerValue(g, { kind: "node", column: "action", channel: "node.shape" }, 3),
-        "each coding has its own color": async (g) =>
-            oneLookPerValue(g, { kind: "node", column: "coding", channel: "node.color" }, 3),
+        // the walk's path paints its own color over the branch, so the binding is read off it
+        "each coding has its own color off the painted branch": async (g) =>
+            oneLookPerValue(g, { kind: "node", column: "coding", channel: "node.color", except: BRANCH }, 3),
         "resting on m07 shows its sender, date and attachments": async (g) => {
             const heard = await g.session(() => globalThis.heardHovers ?? []);
             const hover = heard.find((h) => h.kind === "node" && h.id === "m07");
@@ -101,13 +103,18 @@ export default {
         },
         "the path selects the branch from m01 to m30 in reply order": async (g) =>
             assert.deepEqual((await latestPath(g)).nodes, BRANCH),
-        "the path's style layer paints exactly the branch": async (g) => {
-            const name = await g.session((s) => JSON.stringify(s.styles.list()));
-            throw new Error(name);
-        },
+        "the Shortest path layer paints exactly the branch": async (g) =>
+            assert.deepEqual(await layerMembers(g, "Shortest path"), [...BRANCH].sort()),
         "the inspector lists the branch's messages in order": async (g) => {
-            const text = await g.page.getByRole("complementary", { name: "Inspector" }).innerText();
-            throw new Error(text);
+            const shown = await g.page
+                .getByRole("complementary", { name: "Inspector" })
+                .getByRole("group", { name: "Nodes in order" })
+                .getByRole("button")
+                .allInnerTexts();
+            assert.deepEqual(
+                shown.map((t) => t.replaceAll(/\s+/g, " ").trim()),
+                BRANCH.map((id, i) => `${id} ${i + 1}`),
+            );
         },
     },
 

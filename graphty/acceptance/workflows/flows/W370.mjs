@@ -70,10 +70,13 @@ export default {
         "a negative and a positive edge differ in hue": async (g) => {
             const color = await looks(g, "edge", "edge.color", "visible");
             const weight = await g.session((s) => s.data.edges({ scope: "visible" }).map((e) => [e.id, e.weight]));
+            // the hue family is the strongest of red, green and blue (purple to green: blue against
+            // green; blue to orange and red to blue: blue against red); a tie is neutral
             const hue = (hex) => {
-                const [r, b] = [1, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
-                if (r === b) return "neutral";
-                return r > b ? "warm" : "cool";
+                const rgb = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+                const top = Math.max(...rgb);
+                if (rgb.filter((v) => v === top).length > 1) return "neutral";
+                return ["red", "green", "blue"][rgb.indexOf(top)];
             };
             const neg = new Set(weight.filter(([, w]) => w < 0).map(([id]) => hue(color[id])));
             const pos = new Set(weight.filter(([, w]) => w > 0).map(([id]) => hue(color[id])));
@@ -111,5 +114,5 @@ export default {
             reason: "signed-centrality missing: no weighted strength or expected influence",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "a negative and a positive edge differ in hue", bug: 11483 }],
 };

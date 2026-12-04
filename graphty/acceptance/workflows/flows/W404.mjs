@@ -29,7 +29,7 @@ export default {
                 rule: { kind: "threshold", path: "data.jaccard", top: 50 },
             });
         });
-        const louvain = await runFor(p, "louvain", "Louvain", { seed: 1 });
+        const louvain = await runFor(p, "louvain", "Louvain", {}, { seed: 1 });
         await bindStyle(p, "node.labelColor", { run: louvain, field: "group" });
         await p.session(async (s) => {
             const nodes = s.styles.list().find((l) => l.name === "Everything" && l.target === "node");

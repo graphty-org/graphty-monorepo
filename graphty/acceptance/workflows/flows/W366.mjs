@@ -15,7 +15,7 @@
 import assert from "node:assert/strict";
 
 import { oneNoteOn } from "../prepare-data.mjs";
-import { place } from "../steps.mjs";
+import { keyboardToDrawing, place } from "../steps.mjs";
 import { loadWithRoles, shown } from "../fixtures/process-map-state.mjs";
 
 export default {
@@ -54,10 +54,10 @@ export default {
         await u.step("3. Drill time from the month to one day and see an empty day", async () => {
             const dock = u.page.getByRole("region", { name: "Timeline" });
             if (!(await dock.isVisible())) {
-                // "/" then Escape on the empty Find box hands the keyboard to the drawing, where T opens the dock
+                // T stays in a field it is pressed in: the keyboard goes to the drawing first, and
+                // only once the Find box has let go of it
                 await place(u, "Graph");
-                await u.key("/");
-                await u.key("Escape");
+                await keyboardToDrawing(u);
                 await u.key("t");
                 await dock.waitFor();
             }
@@ -83,9 +83,10 @@ export default {
         "Hugo Martin and his neighbors stay drawn": async (g) =>
             assert.deepEqual(await shown(g), ["p01", "p06", "p07", "p08"]),
         "Hugo Martin's neighbors are the people he wrote to or heard from": async (g) => {
+            // the whole graph: the empty day shows no edge, so the shown edges name no neighbor
             const near = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => e.source === "p08" || e.target === "p08")
                     .map((e) => String(e.source === "p08" ? e.target : e.source))
                     .sort(),

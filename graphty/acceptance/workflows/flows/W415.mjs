@@ -27,7 +27,15 @@ export default {
         await p.session(async (s) => {
             // find-a-node: a top-5 cut on a data column is a threshold rule scope
             await s.selection.apply(
-                { scope: { match: "rule", where: { kind: "threshold", path: "data.out_bytes", top: 5 } } },
+                {
+                    scope: {
+                        define: {
+                            kind: "rule",
+                            where: { kind: "threshold", path: "data.out_bytes", top: 5 },
+                            reading: "induced",
+                        },
+                    },
+                },
                 "replace",
                 { cause: "user" },
             );

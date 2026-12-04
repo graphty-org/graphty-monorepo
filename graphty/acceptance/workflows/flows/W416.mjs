@@ -44,7 +44,15 @@ export default {
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [24, 0]);
         await p.session(async (s) => {
             await s.selection.apply(
-                { scope: { match: "rule", where: { kind: "range", attribute: "data.GATA1", min: 5 } } },
+                {
+                    scope: {
+                        define: {
+                            kind: "rule",
+                            where: { kind: "range", attribute: "data.GATA1", min: 5 },
+                            reading: "induced",
+                        },
+                    },
+                },
                 "replace",
                 { cause: "user" },
             );

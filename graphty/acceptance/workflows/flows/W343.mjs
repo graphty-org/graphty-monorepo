@@ -48,7 +48,7 @@ export default {
         await card(p, "No spider", "nodes", [{ op: "except", rule: { kind: "degree", min: 9 } }]);
         const view = await p.session((s) => ({
             hidden: s.data
-                .nodes()
+                .nodes({ scope: "graph" })
                 .filter((n) => !s.visibility.nodes.has(n.id))
                 .map((n) => String(n.id)),
         }));

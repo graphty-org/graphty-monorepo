@@ -252,18 +252,20 @@ export async function inspectorRows(g, fields) {
 
 /**
  * Show the legend (L) as the plan walks it: the card starts shown whenever a layer paints from the
- * data, so L hides it and L again shows it, each change waited for. "/" then Escape on the empty
- * Find box hands the keyboard to the drawing, where L is a shortcut.
+ * data, so L hides it and L again shows it, each change waited for; a hidden card is shown by one L.
  * @param u the user's hands
  */
 export async function legendByKey(u) {
     const region = u.page.getByRole("region", { name: "Legend" });
-    await u.key("/");
-    await u.key("Escape");
+    // L is pressed where the keyboard is: never "/" first, whose Find box takes focus a frame
+    // later and types the L instead. L toggles the card, so a shown card is hidden and shown again.
+    const shown = await region.isVisible();
     await u.key("l");
-    await region.waitFor({ state: "hidden" });
-    await u.key("l");
-    await region.waitFor();
+    await region.waitFor({ state: shown ? "hidden" : "visible" });
+    if (shown) {
+        await u.key("l");
+        await region.waitFor();
+    }
 }
 
 /**

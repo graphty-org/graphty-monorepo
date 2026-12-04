@@ -105,5 +105,10 @@ export default {
             reason: "shared-fixed-layout (missing): no side-by-side or overlaid comparison on a shared layout",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "the graph is directed and edge color is diverging on coef",
+            bug: 11483,
+        },
+    ],
 };

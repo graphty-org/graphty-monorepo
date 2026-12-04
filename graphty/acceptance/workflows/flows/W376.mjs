@@ -1,6 +1,7 @@
 /**
  * W376 Per-Patient Network Feedback Sheet for Therapy: one patient's symptom network for the
- * therapy sheet: problems drawn as circles and resources as triangles, edges on a diverging scale
+ * therapy sheet: problems drawn as round discs (graphty-element's "ellipse" shape; it has no
+ * "circle") and resources as triangles, edges on a diverging scale
  * by weight, short item labels, a radial layout around the most central problem (I2). The walk
  * shows the legend, then the clinician selects I2 and attaches a note to it. A square-matrix
  * reader, width by absolute weight, signed centrality, the daily chart and PDF output are missing.
@@ -34,7 +35,7 @@ export default {
     async prepare(p) {
         await openSymptoms(p);
         await joinOntoNodes(p, "symptom-item-roles.csv", "id", ["role", "influence", "label"]);
-        await bindStyle(p, "node.shape", { column: "role", values: { problem: "circle", resource: "triangle" } });
+        await bindStyle(p, "node.shape", { column: "role", values: { problem: "ellipse", resource: "triangle" } });
         await bindStyle(p, "edge.color", "weight", { midpoint: 0 });
         await bindStyle(p, "node.label", "label");
         await layout(p, "radial", { root: "I2" });
@@ -59,10 +60,10 @@ export default {
                 ],
             ),
         "the one note is on I2": async (g) => oneNoteOn(g, "I2", [], NOTE),
-        "I8 and I9 (the resources) are triangles, the 7 problems circles": async (g) => {
+        "I8 and I9 (the resources) are triangles, the 7 problems round discs": async (g) => {
             const shapes = await looks(g, "node", "node.shape");
             for (const [id, shape] of Object.entries(shapes))
-                assert.equal(shape, ["I8", "I9"].includes(id) ? "triangle" : "circle", id);
+                assert.equal(shape, ["I8", "I9"].includes(id) ? "triangle" : "ellipse", id);
         },
         "labels read the short item labels": async (g) => {
             const labels = await looks(g, "node", "node.label");

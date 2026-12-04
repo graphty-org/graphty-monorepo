@@ -52,8 +52,10 @@ export default {
                     { file: "sender", graph: "id" },
                     { file: "recipient", graph: "id" },
                 ],
-                aggregate: { sender: "count" },
-                names: { "sender (count)": "count" },
+                // the pair's messages counted on the time column, every message having one: counting
+                // the sender key column writes the count over the edge's source end (bug issue #11093)
+                aggregate: { time: ["count"] },
+                names: { "time (count)": "count" },
                 unknownEnds: "add",
             };
             const r = draft.joinReport(join);

@@ -45,9 +45,11 @@ export default {
             const dock = u.page.getByRole("region", { name: "Timeline" });
             if (!(await dock.isVisible())) await u.click(canvasTool(u, "Timeline"));
             await u.click(dock.getByRole("button", { name: /^Time window / }));
+            // To is the last included instant, as the readout writes it: an 08:00-09:00 window
+            // reads "8:00 AM - 8:59 AM", so the reader types 08:59 there.
             for (const [label, value] of [
                 ["From", "2026-01-05 08:00"],
-                ["To", "2026-01-05 09:00"],
+                ["To", "2026-01-05 08:59"],
             ]) {
                 await u.page.getByRole("textbox", { name: label, exact: true }).click();
                 await u.key("ControlOrMeta+a");
@@ -87,5 +89,8 @@ export default {
             reason: "od-flow-import (missing): no stay detection, zoning or point-to-zone assignment",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        { check: "the window is 08:00 to 09:00", bug: 11480 },
+        { check: "the window holds the 08:00 flows of 2 or more trips", bug: 11480 },
+    ],
 };

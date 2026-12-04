@@ -15,12 +15,15 @@ import { canvasTool, legendLists } from "./steps.mjs";
  * @param key the algorithm ("louvain", "degree", ...)
  * @param name the app's name for it, which names its layers ("Louvain")
  * @param [params] its settings
+ * @param [options] the run's own options besides its style, such as `{ seed: 1 }` (a seed is a
+ *   run option, never one of the algorithm's settings)
  * @returns the run's id, for the runs, bindings and filters that read it
  */
-export function runFor(p, key, name, params = {}) {
+export function runFor(p, key, name, params = {}, options = {}) {
     return p.session(
         async (s, o) => {
             const run = s.runs.start(o.key, o.params, {
+                ...o.options,
                 style: {
                     name: o.name,
                     groups: "layers",
@@ -39,7 +42,7 @@ export function runFor(p, key, name, params = {}) {
             if (run.status !== "succeeded") throw new Error(`${o.key} ended ${run.status}: ${run.error?.message}`);
             return run.id;
         },
-        { key, name, params },
+        { key, name, params, options },
     );
 }
 

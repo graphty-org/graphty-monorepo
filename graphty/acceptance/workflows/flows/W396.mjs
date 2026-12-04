@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 
 import { bindStyle, joinOntoNodes } from "../prepare-data.mjs";
-import { runFor } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor } from "../prepare-analysis.mjs";
 import { card, rowsOf } from "../fixtures/process-map-state.mjs";
 import {
     binding,
@@ -44,8 +44,10 @@ export default {
             { op: "keep", rule: { kind: "range", attribute: "data.distance", max: 0.2 } },
         ]);
         const louvain = await runFor(p, "louvain", "Louvain");
-        await runFor(p, "components", "Connected components");
+        const components = await runFor(p, "components", "Connected components");
         const degree = await runFor(p, "degree", "Degree");
+        // each run's own layer sits above the Everything layer and paints over the bindings below
+        await hideRunLayers(p, [louvain, components, degree]);
         await bindStyle(p, "node.color", { run: louvain });
         await bindStyle(p, "node.size", { run: degree });
         await layout(p, "force", { seed: 1 });

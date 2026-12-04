@@ -75,8 +75,9 @@ export default {
                 await place(u, "Data");
                 await useFilter(u, "Group G1", false);
                 await useFilter(u, "Group G2", true);
+                // an edge-value card's group name carries no count (#11481); its chip reads "8 of 16, 0 shown"
                 await filterCard(u, "Group G1")
-                    .and(u.page.getByRole("group", { name: /, 0 shown$/ }))
+                    .getByText(/, 0 shown$/)
                     .waitFor();
             },
         );

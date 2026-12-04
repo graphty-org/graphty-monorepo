@@ -51,7 +51,7 @@ export default {
         await runFor(p, "leiden", "Leiden");
         await bindStyle(p, "node.color", "mean_year");
         assert.deepEqual(
-            await p.session((s) => s.data.count()),
+            await p.session((s) => s.data.count({ scope: "graph" })),
             { nodes: 120, edges: 394 },
             "the 6 rows to unknown keywords are left out",
         );

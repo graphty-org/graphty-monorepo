@@ -88,7 +88,10 @@ export default {
             assert.deepEqual(r, { nodes: 1, edges: 3 });
         },
         "14 people, 13 shown without the shared mailbox": async (g) => {
-            const r = await g.session((s) => [s.data.nodes().length, s.data.nodes({ scope: "visible" }).length]);
+            const r = await g.session((s) => [
+                s.data.nodes({ scope: "graph" }).length,
+                s.data.nodes({ scope: "visible" }).length,
+            ]);
             assert.deepEqual(r, [14, 13]);
         },
         "Degree ranks the people by how many they write to and hear from": async (g) => {

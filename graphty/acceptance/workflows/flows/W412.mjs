@@ -47,7 +47,13 @@ export default {
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         await p.session(async (s) => {
             const listed = { kind: "categories", attribute: "data.list", values: ["seed", "candidate"] };
-            await s.selection.apply({ scope: { match: "rule", where: listed } }, "replace", { cause: "user" });
+            await s.selection.apply(
+                { scope: { define: { kind: "rule", where: listed, reading: "clipped" } } },
+                "replace",
+                {
+                    cause: "user",
+                },
+            );
             await s.visibility.addCondition({ effect: "keep", name: "Seeds and candidates", rule: listed });
         });
         await runFor(p, "components", "Connected components");

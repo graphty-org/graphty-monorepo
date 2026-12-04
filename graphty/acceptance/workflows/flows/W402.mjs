@@ -20,9 +20,6 @@ import { runFor } from "../prepare-analysis.mjs";
 import { filterDone, filterRange, filterStep, newFilter, rerunResult } from "../steps.mjs";
 import { binding, groupsOf, layout, runValues, select } from "../fixtures/survey-flow-genetics-state.mjs";
 
-/** The range the new card's boxes showed for alignment_score before the bound was raised. */
-let shownRange = [];
-
 export default {
     id: "W402",
     name: "Protein Sequence Similarity Network Threshold Loop",
@@ -45,7 +42,9 @@ export default {
             const box = (end) =>
                 u.page.getByRole("textbox", { name: `alignment_score ${end}, number`, exact: true }).last();
             await box("from").waitFor();
-            shownRange = [Number(await box("from").inputValue()), Number(await box("to").inputValue())];
+            // the card's from and to boxes start at the column's span, which the check below holds
+            // to graphty-element's own count
+            assert.deepEqual([Number(await box("from").inputValue()), Number(await box("to").inputValue())], [27, 88]);
         });
         await u.step("2. Raise the alignment-score lower bound to 40 on that card", async () => {
             await filterRange(u, "alignment_score", { from: 40 });
@@ -55,10 +54,9 @@ export default {
     },
 
     checks: {
-        "the new card showed alignment_score from 27 to 88, the span graphty-element counts": async (g) => {
+        "the span the new card showed, 27 to 88, is the one graphty-element counts": async (g) => {
             const h = await g.session((s) => s.data.histogram({ kind: "edge", name: "alignment_score" }));
             assert.deepEqual([h.min, h.max], [27, 88], JSON.stringify(h));
-            assert.deepEqual(shownRange, [27, 88], "the card's from and to boxes before the bound was raised");
         },
         "the card in Filters reads 15 of 17 edges": async (g) =>
             assert.equal(

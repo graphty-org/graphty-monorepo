@@ -2,7 +2,8 @@
  * W411 Correlation Network from a Table in Graphia: Jaccard stands in for the Pearson correlation of
  * a prepared correlation edge list. Prepared: a "Correlation at least 0.7, no singletons" card (its
  * nodes read as the ends of passing edges), 3D, Markov clustering, Degree and Betweenness combined
- * into a Hub score, and node color bound to the Markov clusters. Every runnable step of this
+ * into a Hub score, and node color bound to the Markov clusters, with the runs' own
+ * color layers switched off so the binding shows. Every runnable step of this
  * workflow is a shared step, so the walk is empty and the test is the prepared state plus the
  * deliverable check. The correlation wizard and the per-node top-k rule are missing in the app.
  *
@@ -11,7 +12,7 @@
  */
 import assert from "node:assert/strict";
 
-import { runFor, score } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor, score } from "../prepare-analysis.mjs";
 import { bindStyle, csvRows, look } from "../prepare-data.mjs";
 
 const TOPICS = {
@@ -45,6 +46,8 @@ export default {
         const betweenness = await runFor(p, "betweenness", "Betweenness");
         await score(p, "Hub score", [degree, betweenness]);
         await bindStyle(p, "node.color", { run: clusters, field: "group" });
+        // the runs' own color layers sit above the Everything layer and would paint over the binding
+        await hideRunLayers(p, [clusters, degree, betweenness]);
     },
 
     async walk() {

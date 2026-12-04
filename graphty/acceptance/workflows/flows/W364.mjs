@@ -18,11 +18,16 @@ import { card, conditionLayer, loadWithRoles, rowsOf, shown } from "../fixtures/
 
 const NON_CUSTODIANS = ["p02", "p03", "p05", "p06", "p07", "p08", "p10", "p11"];
 const PEOPLE = new Set(rowsOf("people-custodians.csv").map((r) => r.id));
-const OUT = new Map([...PEOPLE].map((id) => [id, []]));
-for (const r of rowsOf("messages.csv")) if (PEOPLE.has(r.from) && PEOPLE.has(r.to)) OUT.get(r.from).push(r.to);
+const NEAR = new Map([...PEOPLE].map((id) => [id, []]));
+for (const r of rowsOf("messages.csv"))
+    if (PEOPLE.has(r.from) && PEOPLE.has(r.to)) {
+        NEAR.get(r.from).push(r.to);
+        NEAR.get(r.to).push(r.from);
+    }
 
 /**
- * The shortest paths out of one person, by breadth-first search over the directed messages.
+ * The shortest paths out of one person, by breadth-first search over the messages in either
+ * direction.
  * @param source the person
  * @returns the people in the order reached, each one's shortest-path count and predecessors
  */
@@ -36,7 +41,7 @@ function shortestFrom(source) {
     while (queue.length > 0) {
         const v = queue.shift();
         order.push(v);
-        for (const w of OUT.get(v)) {
+        for (const w of NEAR.get(v)) {
             if (!dist.has(w)) {
                 dist.set(w, dist.get(v) + 1);
                 queue.push(w);
@@ -51,9 +56,11 @@ function shortestFrom(source) {
 }
 
 /**
- * Each person's betweenness over the directed message graph, worked out here from the file
- * (Brandes's method, unweighted: graphty's betweenness reads no weights), messages to a person not
- * in the people table left out.
+ * Each person's betweenness over the message graph, worked out here from the file (Brandes's
+ * method, unweighted: graphty's betweenness reads no weights), messages to a person not in the
+ * people table left out. graphty-element's betweenness is undirected (a path may cross a message
+ * either way, its caveats say `direction: "undirected"`), and halves its counts because each pair
+ * is then reached from both ends; so does this.
  */
 const BETWEENNESS = Object.fromEntries([...PEOPLE].map((id) => [id, 0]));
 for (const source of PEOPLE) {
@@ -61,7 +68,7 @@ for (const source of PEOPLE) {
     const delta = new Map([...PEOPLE].map((id) => [id, 0]));
     for (const w of order.reverse()) {
         for (const v of before.get(w)) delta.set(v, delta.get(v) + (paths.get(v) / paths.get(w)) * (1 + delta.get(w)));
-        if (w !== source) BETWEENNESS[w] += delta.get(w);
+        if (w !== source) BETWEENNESS[w] += delta.get(w) / 2;
     }
 }
 
@@ -135,14 +142,16 @@ export default {
                 );
         },
         "the Custodians layer paints p01, p04, p09 and p12": async (g) =>
-            assert.deepEqual(await layerMembers(g, "Custodians"), ["p01", "p04", "p09", "p12"]),
+            assert.deepEqual(await layerMembers(g, "Custodians", "graph"), ["p01", "p04", "p09", "p12"]),
         "the camera ECA overview is saved": async (g) => assert.ok(await g.session((s) => s.views.has("ECA overview"))),
         "p12 is at the center with its neighbors on the first ring": async (g) => {
             const r = await g.session((s) => {
-                const at = Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)]));
+                const at = Object.fromEntries(
+                    s.data.nodes({ scope: "graph" }).map((n) => [n.id, s.positions.get(n.id)]),
+                );
                 const near = new Set(
                     s.data
-                        .edges()
+                        .edges({ scope: "graph" })
                         .filter((e) => e.source === "p12" || e.target === "p12")
                         .map((e) => (e.source === "p12" ? e.target : e.source)),
                 );

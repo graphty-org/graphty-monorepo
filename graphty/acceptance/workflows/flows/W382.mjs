@@ -2,7 +2,8 @@
  * W382 Phone-Derived Hourly Mobility to an Animated, Clustered Flow Map: hourly flows between 12
  * places on a map, each flow's hour as the edges' time, width by count, each place's name as its
  * tooltip and a saved "Morning flows" camera. The walk opens the Timeline and steps the window
- * forward one step, then rests the real pointer on P01 to read its name. Aggregating a very large
+ * forward one step, then finds P01 (the Find box centers it) and rests the real pointer on it to
+ * read its name: a point read in the prepare is stale once the Timeline dock shrinks the drawing. Aggregating a very large
  * source and zoom-dependent clustering are missing.
  *
  * Where this differs from the plan: it checks the visible edges after the step, but a time window
@@ -18,11 +19,10 @@ import assert from "node:assert/strict";
 
 import { bindStyle } from "../prepare-data.mjs";
 import { declareLocation, mapLayout } from "../prepare-analysis.mjs";
-import { canvasTool } from "../steps.mjs";
-import { listenForHovers, nodePoint, tooltip } from "../fixtures/process-map-state.mjs";
-import { layoutNow, openFlows, restAt, unplaced } from "../fixtures/survey-flow-genetics-state.mjs";
+import { canvasTool, centerNode, hoverCanvasCenter } from "../steps.mjs";
+import { listenForHovers, tooltip } from "../fixtures/process-map-state.mjs";
+import { layoutNow, openFlows, unplaced } from "../fixtures/survey-flow-genetics-state.mjs";
 
-let p01 = null;
 let windowBefore = null;
 
 export default {
@@ -39,7 +39,6 @@ export default {
         await tooltip(p, "node", ["site"]);
         await p.session((s) => s.views.save([{ name: "Morning flows" }]));
         await listenForHovers(p);
-        p01 = await nodePoint(p, "P01");
         windowBefore = await p.session(
             (s) => s.time.current && [Number(s.time.current.from), Number(s.time.current.to)],
         );
@@ -51,7 +50,10 @@ export default {
             if (!(await dock.isVisible())) await u.click(canvasTool(u, "Timeline"));
             await u.click(dock.getByRole("button", { name: "Step forward" }));
         });
-        await u.step("4. Rest the real pointer on node P01 to read its tooltip", () => restAt(u, p01));
+        await u.step("4. Rest the real pointer on node P01 to read its tooltip", async () => {
+            await centerNode(u, "P01");
+            await hoverCanvasCenter(u);
+        });
     },
 
     checks: {

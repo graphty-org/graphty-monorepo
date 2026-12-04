@@ -55,8 +55,9 @@ export default {
             assert.equal(await g.session((s) => s.data.statistics({ scope: "visible" }).components.count), 1),
         "the similarity card drops data-weather (0.10) and policy-heat (0.11)": async (g) => {
             const hidden = await g.session((s) =>
+                // every edge, filtered out or not: edges() alone lists only the ones the cards keep
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => !s.visibility.edges.has(e.id))
                     .map((e) => [String(e.source), String(e.target)].sort().join("-"))
                     .sort(),

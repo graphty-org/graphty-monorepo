@@ -12,7 +12,7 @@
  */
 import assert from "node:assert/strict";
 
-import { legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
+import { hideRunLayers, legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
 import { bindStyle, filterCard, loadTables } from "../prepare-data.mjs";
 import { centerNode, clickCanvasCenter } from "../steps.mjs";
 
@@ -36,7 +36,9 @@ export default {
             side: "edges",
             steps: [{ op: "keep", rule: { kind: "categories", attribute: "data.kind", values: ["about"] } }],
         });
-        await runFor(p, "degree", "Degree (In)", { direction: "in" });
+        const degree = await runFor(p, "degree", "Degree (In)", { direction: "in" });
+        // the run's own color layer sits above Everything and would paint over the type and kind colors
+        await hideRunLayers(p, [degree]);
         await bindStyle(p, "node.color", "type");
         await bindStyle(p, "edge.color", "kind");
         await p.session(async (s) => {

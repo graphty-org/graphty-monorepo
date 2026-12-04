@@ -9,6 +9,10 @@
  * I4-I6, but no step filters by weight; the "Without I3" card hides I3's three edges (I1-I3,
  * I2-I3, I3-I5), so the check is that.
  *
+ * Louvain runs unweighted ({ weight: null }, the run's weight choice): the item network's weights
+ * are signed partial correlations, and Louvain refuses negative weights (modularity has no meaning
+ * for them), so the loaded weight cannot be its input.
+ *
  * Data: fixtures/symptom-edges.csv, then subscale and predictability joined from
  * fixtures/symptom-item-roles.csv (the plan's symptom-items.csv; that name holds another
  * workflow's table).
@@ -38,7 +42,7 @@ export default {
     async prepare(p) {
         await openSymptoms(p);
         await joinOntoNodes(p, "symptom-item-roles.csv", "id", ["subscale", "predictability"]);
-        const louvain = await runFor(p, "louvain", "Louvain");
+        const louvain = await runFor(p, "louvain", "Louvain", { weight: null });
         await bindStyle(p, "node.color", { run: louvain });
         await bindStyle(p, "node.opacity", "predictability");
         await card(p, "Without I3", "nodes", [{ op: "except", rule: { kind: "expression", where: "id == 'I3'" } }]);

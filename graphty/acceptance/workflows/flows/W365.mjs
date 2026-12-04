@@ -53,9 +53,19 @@ export default {
         await conditionLayer(p, "Attorneys", "node", "data.role != null && data.role != ''", {
             "node.color": "#1F77B4",
         });
-        await conditionLayer(p, "Privilege breakers", "node", "ends_with(data.email, '@press.example')", {
-            "node.color": "#D62728",
-        });
+        // "email ends with '@press.example'": a selector expression has no functions, so the
+        // condition is the text leaf the condition editor's "ends with" writes
+        await p.session((s) =>
+            s.styles.add({
+                name: "Privilege breakers",
+                target: "node",
+                selector: {
+                    match: "rule",
+                    where: { kind: "text", reads: "data.email", mode: "ends-with", text: "@press.example" },
+                },
+                set: { "node.color": "#D62728" },
+            }),
+        );
         // add-a-note
         await p.session((s) =>
             s.notes.add({ text: "Press contact: breaks privilege", tags: ["breaker"], targets: [{ node: "p08" }] }),

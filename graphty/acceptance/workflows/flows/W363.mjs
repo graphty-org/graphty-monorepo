@@ -41,7 +41,11 @@ export default {
         await runFor(p, "louvain", "Louvain");
         await card(p, "Frequent", "nodes", [{ op: "keep", rule: { kind: "degree", min: 4 } }]);
         await tooltip(p, "node", ["name", "team", { run: "degree", as: "degree" }]);
-        assert.deepEqual(await p.session((s) => s.data.count()), { nodes: 12, edges: 22 }, "12 people and 22 edges");
+        assert.deepEqual(
+            await p.session((s) => s.data.count({ scope: "graph" })),
+            { nodes: 12, edges: 22 },
+            "12 people and 22 edges",
+        );
         await listenForHovers(p);
         lars = await nodePoint(p, "p12");
     },

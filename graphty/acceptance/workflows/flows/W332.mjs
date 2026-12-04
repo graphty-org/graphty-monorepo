@@ -75,8 +75,12 @@ export default {
                 target.id,
             );
             assert.deepEqual(r.selected, [target.id]);
-            const text = await g.page.getByRole("complementary", { name: "Inspector" }).innerText();
-            throw new Error(text);
+            assert.equal(r.record.method, "llm");
+            const panel = g.page.getByRole("complementary", { name: "Inspector" });
+            for (const column of ["source_note", "method", "confidence"]) {
+                const text = await panel.getByRole("group", { name: column, exact: true }).innerText();
+                assert.ok(text.includes(String(r.record[column])), `${column}: ${text}`);
+            }
         },
         "59 entities: the merged AI keeps all 7 relations": async (g) => {
             const r = await g.session((s) => ({

@@ -12,7 +12,7 @@
  */
 import assert from "node:assert/strict";
 
-import { legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
+import { hideRunLayers, legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, look, rises } from "../prepare-data.mjs";
 
 const TOPICS = {
@@ -38,7 +38,10 @@ export default {
         });
         // the runs read the filtered graph, as a reader who filters first gets
         await runFor(p, "louvain", "Louvain");
-        await runFor(p, "betweenness", "Betweenness");
+        const betweenness = await runFor(p, "betweenness", "Betweenness");
+        // the Betweenness run's color layer sits above the Louvain groups and paints over them, so
+        // the legend hides their block: the reader switches it off to read the groups
+        await hideRunLayers(p, [betweenness]);
         await bindStyle(p, "node.size", "frequency");
         await bindStyle(p, "edge.width", "jaccard");
         await applyLayout(p, "force", { engine: "spring", options: { seed: 1 } });

@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 
 import { bindStyle } from "../prepare-data.mjs";
-import { declareLocation, mapLayout, runFor } from "../prepare-analysis.mjs";
+import { declareLocation, hideRunLayers, mapLayout, runFor } from "../prepare-analysis.mjs";
 import { card } from "../fixtures/process-map-state.mjs";
 import {
     binding,
@@ -34,10 +34,12 @@ export default {
             { op: "keep", rule: { kind: "range", attribute: "data.trips", min: 3 } },
         ]);
         const pagerank = await runFor(p, "pagerank", "PageRank");
-        await runFor(p, "betweenness", "Betweenness");
-        await runFor(p, "hits", "HITS");
+        const betweenness = await runFor(p, "betweenness", "Betweenness");
+        const hits = await runFor(p, "hits", "HITS");
         const louvain = await runFor(p, "louvain", "Louvain");
-        await runFor(p, "label-propagation", "Label propagation");
+        const labels = await runFor(p, "label-propagation", "Label propagation");
+        // each run's own layer sits above the Everything layer and paints over the bindings below
+        await hideRunLayers(p, [pagerank, betweenness, hits, louvain, labels]);
         await declareLocation(p);
         await mapLayout(p);
         await bindStyle(p, "node.size", { run: pagerank });

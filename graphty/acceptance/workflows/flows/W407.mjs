@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 
 import { showLegend } from "../prepare-analysis.mjs";
-import { applyLayout, bindStyle, csvRows, legendShows, look } from "../prepare-data.mjs";
+import { applyLayout, bindStyle, csvRows, fixIssues, legendShows, look } from "../prepare-data.mjs";
 import { filterCard, place, useFilter } from "../steps.mjs";
 
 const DIFFERENCE = csvRows("codes-edges.csv")
@@ -42,7 +42,9 @@ export default {
     async prepare(p) {
         await p.openProject("codes.graphty.json");
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [8, 30]);
-        assert.deepEqual(await p.session((s) => s.data.issues().map((i) => i.code)), []);
+        // each pair of codes has one edge per group, so the repeated pairs are kept as edges of their own
+        assert.deepEqual(await fixIssues(p, { "repeated-edge": "keep" }), ["repeated-edge"]);
+        assert.deepEqual(await p.session((s) => [s.data.issues().map((i) => i.code), s.data.edges().length]), [[], 30]);
         await applyLayout(p, "circular", { options: {} });
         await bindStyle(p, "edge.width", "count");
         await bindStyle(p, "edge.color", "larger");

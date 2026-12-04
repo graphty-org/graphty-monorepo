@@ -7,6 +7,13 @@
  * The hierarchical (Tree) layout is given its required start node, S1: the plan passes no
  * options, which the layout refuses (common.json, apply-a-layout).
  *
+ * The Tree layout is set before the filter, and the filter then lays the shown graph out again
+ * (the app reads the working graph): the two arcs the filter hides (S5-S6, S6-S8) are S6's only
+ * ones, and graphty-element's Tree refuses a graph with a node its start does not reach
+ * (E_NOT_CONNECTED), so the plan's order (filter, then layout) threw in the prepare. The relayout's
+ * refusal reaches graphty-element's "error" event instead; a check asks for none, marked with the
+ * known bug.
+ *
  * Data: fixtures/dag-arcs.csv (From from, To to, Weight strength), directed: 8 nodes, 10 arcs.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-13.json, W378.
  */
@@ -40,10 +47,17 @@ export default {
             directed: true,
         });
         assert.deepEqual(counts, { nodes: 8, edges: 10 });
+        await layout(p, "hierarchical", { start: "S1" });
+        await p.element((element) => {
+            globalThis.layoutErrors = [];
+            element.addEventListener("error", (e) => {
+                if (e.detail?.context === "layout") globalThis.layoutErrors.push(String(e.detail.error?.message));
+            });
+        });
         await card(p, "Strong arcs", "edges", [
             { op: "keep", rule: { kind: "range", attribute: "data.strength", min: 0.5 } },
         ]);
-        await layout(p, "hierarchical", { start: "S1" });
+        await p.session((s) => s.layout.settle());
         await bindStyle(p, "edge.width", "strength");
         await bindStyle(p, "edge.opacity", "direction");
         await bindStyle(p, "edge.arrowHeadSize", "direction");
@@ -76,10 +90,17 @@ export default {
             assert.match(JSON.stringify((await binding(g, "edge.arrowHeadSize"))?.by), /direction/);
         },
         "the layout is hierarchical": async (g) => assert.equal((await layoutNow(g)).id, "hierarchical"),
+        "the Tree lays out the strong arcs with no layout error (S6 is left with no arc)": async (g) =>
+            assert.deepEqual(await g.session(() => globalThis.layoutErrors), []),
         "the shortest path runs S1, S2, S7, S8": async (g) =>
             assert.deepEqual((await latestPath(g)).nodes, ["S1", "S2", "S7", "S8"]),
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "the Tree lays out the strong arcs with no layout error (S6 is left with no arc)",
+            bug: 11482,
+        },
+    ],
 };

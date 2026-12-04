@@ -104,5 +104,5 @@ export default {
             reason: "comparison-view (missing): no side-by-side or overlaid comparison of two networks",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "edge color is diverging on weight", bug: 11483 }],
 };

@@ -54,11 +54,9 @@ export default {
                     s.data.nodes().map((n) => [n.id, [s.positions.get(n.id).x, s.positions.get(n.id).y]]),
                 ),
             );
+            // positions are held as 32-bit floats, so 91.4 reads back as Math.fround(91.4)
             for (const [id, [x, y]] of Object.entries(XY))
-                assert.ok(
-                    Math.abs(at[id][0] - x) < 1e-6 && Math.abs(at[id][1] - y) < 1e-6,
-                    `${id}: ${at[id]} vs ${[x, y]}`,
-                );
+                assert.deepEqual(at[id], [Math.fround(x), Math.fround(y)], `${id}: ${at[id]} vs ${[x, y]}`);
             assert.equal(await g.session((s) => s.layout.id), "fixed");
         },
         "the Different layer marks the 6 edges with diff_p under 0.05": async (g) =>

@@ -179,5 +179,5 @@ export default {
             reason: "data-export partial: the app writes network files (export-data) and images, but no interactive HTML export",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "900 links before the reload, 901 and the new note n301 after it", bug: 11479 }],
 };

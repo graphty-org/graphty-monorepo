@@ -1,9 +1,12 @@
 /**
  * W385 Observed Versus Expected Flows: flows between 12 places colored by their residual (trips
  * minus a model's expected flow) on a diverging scale around 0, with only the large residuals
- * shown. The walk reads the residual's distribution on a new edge filter card before choosing the
- * cut (last, so the card stays open to read), after clicking the P01 -> P02 flow to read observed,
- * expected and residual and showing the legend.
+ * shown. The walk clicks the P01 -> P02 flow to read observed, expected and residual, shows the
+ * legend, then reads the residual's distribution on a new edge filter card before choosing the
+ * cut: the walk waits for the card's range boxes to offer -2 and 2 (their placeholders: the boxes
+ * stay empty until a bound is typed), then Cancel takes the unneeded card away. It must: while the
+ * filter workspace is open the drawing is named "Preview: ...", and the readers find the workspace
+ * drawing by its name "Graph drawing".
  * Fitting a gravity or radiation model is missing: the expected flows come from the fixture.
  *
  * Data: fixtures/od-flows.csv (From from, To to, Weight trips, expected, residual) with the
@@ -55,16 +58,28 @@ export default {
         await u.step("2. Read the residual distribution before choosing the cut", async () => {
             await newFilter(u, "edges", "All");
             await filterStep(u, "residual");
-            await u.page.getByRole("textbox", { name: "residual from, number", exact: true }).last().waitFor();
+            for (const [end, value] of [
+                ["from", "-2"],
+                ["to", "2"],
+            ])
+                await u.page
+                    .getByRole("textbox", { name: `residual ${end}, number`, exact: true })
+                    .and(u.page.getByPlaceholder(value, { exact: true }))
+                    .last()
+                    .waitFor();
+            await u.click(
+                u.page
+                    .getByRole("dialog", { name: /^Filters \/ residual/ })
+                    .getByRole("button", { name: "Cancel", exact: true }),
+            );
+            await u.page.getByRole("img", { name: "Graph drawing" }).waitFor();
         });
     },
 
     checks: {
-        "the card's residual range reads -2 to 2, the span graphty-element counts": async (g) => {
+        "graphty-element counts the residual from -2 to 2, the span the card offered": async (g) => {
             const h = await g.session((s) => s.data.histogram({ kind: "edge", name: "residual" }));
             assert.deepEqual([h.min, h.max], [-2, 2], JSON.stringify(h));
-            const box = (end) => g.page.getByRole("textbox", { name: `residual ${end}, number`, exact: true }).last();
-            assert.deepEqual([Number(await box("from").inputValue()), Number(await box("to").inputValue())], [-2, 2]);
         },
         "the inspector shows P01 -> P02's trips 14, expected 16 and residual -2": async (g) => {
             const r = await g.session(

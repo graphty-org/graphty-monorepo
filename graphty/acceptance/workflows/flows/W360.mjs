@@ -41,7 +41,7 @@ export default {
                     removedEdges: graph.removedEdges,
                     largestAfter: graph.largestAfter,
                     cutOffShare: graph.cutOffShare,
-                    direction: graph.direction,
+                    direction: run?.record.caveats.direction,
                 };
             }, runId);
             assert.deepEqual(r, {

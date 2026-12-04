@@ -31,6 +31,7 @@ import {
     freeze,
     groupClass,
     idleVerdict,
+    fetchMasterBuild,
     fetchRedLane,
     importScan,
     jobLines,
@@ -2201,6 +2202,64 @@ describe("pipeline jobs", () => {
         const mixed = JSON.parse(main(["idle", "--json"], deps([strand(1), strand(3)])).out);
         assert.match(mixed.reason, /^starved: unopened 1 ready branches over 2 h$/);
         assert.match(mixed.line, /1 ready branches held by the red full run lane/);
+    });
+
+    it("holds every finished branch while master's newest build is red, never as an unopened sink (#11376)", () => {
+        // 2026-12-04: idle read "starved: unopened 6 ready branches over 2 h" for hours while the subagent rules held
+        // every one of them, and the Stop hook blocked every turn on a sink no round could clear
+        const l = withPrs([]);
+        make(l, 1);
+        start(l, "g1", "fix/1-x", NOW - 4 * HOUR);
+        ready(l, "g1", "sha1", NOW - 3 * HOUR);
+        l.masterBuild = { at: new Date(NOW).toISOString(), conclusion: "failure", sha: "abc123def" };
+        const diff = () => ["tools/x.mjs"];
+        const r = ledgerJobs(l, [], NOW, { claims: [], diff });
+        assert.deepEqual(r.jobs, []);
+        assert.deepEqual(
+            r.held.map((j) => [j.branch, j.held]),
+            [["fix/1-x", "red master build abc123def"]],
+        );
+        const ledgerPath = join(tempDir(), "groups.json");
+        const strand = (n) => ({ n, kind: "ready", branch: `fix/${n}-y`, action: "stranded", at: NOW - 3 * HOUR });
+        const deps = {
+            ledgerPath,
+            now: NOW,
+            git: { diff },
+            sweep: () => ({ claims: [strand(2), strand(3)], line: "claims: swept" }),
+            fetchOpen: () => [],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        };
+        writeFileSync(ledgerPath, JSON.stringify(l));
+        const red = JSON.parse(main(["idle", "--json"], deps).out);
+        assert.equal(red.reason, "nothing startable");
+        assert.equal(red.sinks.unopened, 0);
+        assert.match(red.line, /2 ready branches held by the red master build/);
+        // green or unknown: the open job is startable and the stranded branches are a sink again
+        for (const masterBuild of [{ conclusion: "success" }, undefined, { conclusion: null, error: "HTTP 502" }]) {
+            const u = { ...l, masterBuild };
+            assert.equal(ledgerJobs(u, [], NOW, { claims: [], diff }).jobs.length, 1);
+            writeFileSync(ledgerPath, JSON.stringify({ ...u, groups: [] }));
+            assert.equal(JSON.parse(main(["idle", "--json"], deps).out).sinks.unopened, 2);
+        }
+    });
+
+    it("takes master's newest success or failure as its verdict, skipping cancelled builds", () => {
+        const calls = [];
+        const list = (rows) => (args) => {
+            calls.push(args);
+            return rows;
+        };
+        const rows = [
+            { conclusion: "cancelled", headSha: "c".repeat(40) },
+            { conclusion: "failure", headSha: "f".repeat(40) },
+            { conclusion: "success", headSha: "s".repeat(40) },
+        ];
+        assert.deepEqual(fetchMasterBuild(list(rows)), { conclusion: "failure", sha: "fffffffff" });
+        assert.deepEqual(fetchMasterBuild(list(rows.slice(2))), { conclusion: "success", sha: "sssssssss" });
+        assert.deepEqual(fetchMasterBuild(list(rows.slice(0, 1))), { conclusion: null, sha: null });
+        assert.ok(calls.every((a) => a.join(" ").includes("--branch master --event push --status completed")));
     });
 
     it("reads the lane from each open red issue's newest trusted lane comment, in one call", () => {

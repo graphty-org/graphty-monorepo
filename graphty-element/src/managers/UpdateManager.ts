@@ -30,7 +30,7 @@ import { armPoolReserve, clearPoolReserve } from "../meshes/poolReserve";
 import { pulledEdgesDefault } from "../meshes/PulledLineBatch";
 import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
-import { collectResizedNodes, type Node, type NodeRenderState } from "../Node";
+import { collectResizedNodes, type Node, nodeKeepsMeshFor, type NodeRenderState } from "../Node";
 import { hoverUnderStillPointer } from "../NodeBehavior";
 import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
@@ -2782,6 +2782,12 @@ export class UpdateManager implements Manager {
      * the rows got its label 16 frames (seconds) after the click. The nodes in view go first, nearest the camera
      * first, so the labels a reader can read are drawn on the first frame; the rest follow in row order. A repaint that fits in one frame keeps its
      * row order (see {@link paintNodeBatch} on why that order matters for looks drawn at one depth).
+     *
+     * Only a node whose paint keeps its mesh goes first (a label turned on, a color): one that makes a look's source
+     * or moves its instance to another source keeps its row's turn. Which of two nodes at one depth draws over the
+     * other follows the order their sources were made and their instances joined them, and the view is read from
+     * wherever the nodes stand when the repaint starts, which on a load is before the layout has placed them or after,
+     * by the frame. Promoting those drew one file two ways on two loads (issue #11384).
      * ponytail: the view is read once, when the repaint starts; a camera moved mid-repaint does not reorder it again.
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
@@ -2800,7 +2806,12 @@ export class UpdateManager implements Manager {
         const eye = camera.globalPosition;
         painter.promoteNodes((row) => {
             const node = rows.get(row);
-            return node?.isDrawnInFrustum(planes) === true
+            if (node?.isDrawnInFrustum(planes) !== true) {
+                return Number.POSITIVE_INFINITY;
+            }
+
+            const paint = painter.nodePaint(row);
+            return paint !== null && nodeKeepsMeshFor(node, paint)
                 ? Vector3.DistanceSquared(eye, node.drawnWorldPosition)
                 : Number.POSITIVE_INFINITY;
         });

@@ -20,6 +20,6 @@ export {
     declaredCaveats,
     detachedRunContext,
     forEachChunked,
-    unscoredPartition,
     type ResultFieldSpec,
+    unscoredPartition,
 } from "./types";

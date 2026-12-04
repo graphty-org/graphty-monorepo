@@ -3575,8 +3575,9 @@ export interface LoadChoices extends ImportOptions {
      */
     readonly existing?: "keep" | "update";
     /**
-     * Join the rows onto the graph instead of loading them as they are: needs a draft prepared
-     * with `{ onto: "graph" }`. Every other choice is then ignored. One undoable step; the table
+     * Join the rows onto the graph instead of loading them as they are: `import` reads them as a
+     * table onto the graph itself; a draft's `load` needs it prepared with `{ onto: "graph" }`.
+     * Every other choice is then ignored. One undoable step; the table
      * stays a source and the join is listed by `data.joins()`.
      * @since 3.30.0
      */
@@ -8103,6 +8104,18 @@ export interface SessionEventMap {
      * consumer undoes, records and mirrors.
      */
     "style:changed": StyleChange;
+    /**
+     * What `styles.list()` returns has changed: fires synchronously as soon as the stack moves --
+     * an edit, an undo, a redo, a restore or a rollback -- before the repaint it starts, so a
+     * consumer that shows the list redraws it the moment `list()` reads differently.
+     * `style:changed` follows once that repaint has run; a write that leaves the list as it was
+     * publishes nothing here.
+     * @since 3.62.0
+     */
+    "style:list-changed": {
+        /** What moved the stack. */
+        readonly cause: HistoryCause;
+    };
     /**
      * A layer was refused for what it says about shaders: published as well as rejected, for a
      * `styles.add()` nobody awaits, whose refusal otherwise leaves no trace.

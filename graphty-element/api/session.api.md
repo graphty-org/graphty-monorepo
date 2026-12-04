@@ -3861,6 +3861,7 @@ export type LayerSource = {
     runId: RunId;
     algorithm: AlgorithmKey;
     params: Record<string, unknown>;
+    exclusive?: true;
 } | {
     by: "user";
 } | {
@@ -5921,6 +5922,7 @@ export type RuleTree = {
     readonly kind: "neighborhood";
     readonly seeds: readonly NodeId[];
     readonly depth: number;
+    readonly direction?: SelectionDirection;
 }
 /**
 * The nodes with no edge to another node: each is a component of its own, so these are exactly
@@ -7161,6 +7163,9 @@ export interface SessionEventMap {
         readonly shown: boolean;
     };
     "style:changed": StyleChange;
+    "style:list-changed": {
+        readonly cause: HistoryCause;
+    };
     "style:problem": StyleProblem;
     "style:refused": StyleRefusal;
     "style:repaint-failed": StyleRepaintFailure;
@@ -9642,6 +9647,7 @@ export interface TableMappingRead extends TableMapping {
 // @public
 export interface TemplateOptions extends RunOptions {
     readonly at?: TemplatePosition;
+    readonly keepEnabled?: boolean;
     readonly shaders?: "run" | "hold" | "refuse";
     readonly templateId?: string;
 }

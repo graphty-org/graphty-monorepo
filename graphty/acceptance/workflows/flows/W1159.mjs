@@ -2,16 +2,15 @@
  * W1159 Reduce and Compare Large or Metagenome Assembly Graphs: a 3,000-segment assembly graph
  * (4,000 links, depth 1 to 200) is reduced to the dead ends within 3 hops of two named contigs and a
  * depth of 20 to 80, with overlapping labels hidden. Every runnable step is a shared step, so the
- * test is the prepared state and the deliverable check; GFA reading, a side-by-side comparison of
- * two assemblies and headless batch rendering are pending.
+ * test is the prepared state, the label switch and the deliverable check; GFA reading, a
+ * side-by-side comparison of two assemblies and headless batch rendering are pending.
  *
  * Differences from the plan, from the source:
  *  - the tables are loaded through graphty-element after "Open a file" (load-tables-with-column-roles'
  *    own call), and the statistics before the filters are read in the prepare;
- *  - "Hide overlapping labels" is app state kept for this tab in sessionStorage
- *    (graphty/src/workspace/state/store.ts readKept, "app.graphty.workspace.place"), not in
- *    localStorage, so the prepare writes it there and reloads before the base open (what
- *    p.storage does for localStorage);
+ *  - "Hide overlapping labels" is app state (graphty/src/workspace/state/store.ts, allLabelsShown)
+ *    that a reload puts back only with a reopened project, so no storage can seed it before the
+ *    tables load; the walk switches it on in Graph settings, as set-graph-display-options does;
  *  - the neighborhood and degree cards read the whole graph, not what the other cards show
  *    (common.json, add-a-filter-card), so the expected nodes are worked out the same way.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-15.json, W1159.
@@ -45,11 +44,6 @@ export default {
     data: "fixtures/w1159-segments.csv (3,000 segments) and w1159-links.csv (4,000 links)",
 
     async prepare(p) {
-        // set-graph-display-options, Hide overlapping labels: the tab's kept place, before the app loads
-        await p.page.evaluate(() =>
-            sessionStorage.setItem("app.graphty.workspace.place", JSON.stringify({ allLabelsShown: false })),
-        );
-        await p.page.reload();
         await loadTables(p, {
             nodes: "w1159-segments.csv",
             edges: "w1159-links.csv",
@@ -82,7 +76,13 @@ export default {
         );
     },
 
-    async walk() {},
+    async walk(u) {
+        await u.step("set-graph-display-options: Graph settings, Hide overlapping labels on", async () => {
+            await u.click("Graph settings");
+            const hide = u.page.getByRole("switch", { name: "Hide overlapping labels" });
+            if (!(await hide.isChecked())) await hide.click();
+        });
+    },
 
     checks: {
         "before the filters, 3,000 nodes and 4,000 edges": async () => assert.deepEqual(seen.stats, [3000, 4000]),

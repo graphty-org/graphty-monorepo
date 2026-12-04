@@ -57,7 +57,7 @@ export default {
             await s.selection.apply({ nodes: [hit.id] }, "replace", { cause: "user" });
         });
         assert.deepEqual(
-            await p.session((s) => [s.data.nodes().length, s.data.edges().length]),
+            await p.session((s) => [s.data.nodes({ scope: "graph" }).length, s.data.edges({ scope: "graph" }).length]),
             [40, 60],
             "40 clones and 60 distance pairs",
         );
@@ -82,20 +82,24 @@ export default {
             assert.notEqual(reported, "null", "the element reports its acceleration");
         },
         "Connected components finds exactly 4 clusters of more than one clone": async (g) => {
-            const sizes = await g.session((s) => {
+            // the run reads what the 'Distance <= 1' card keeps, so a clone with no kept link may
+            // carry no group at all rather than a group of its own
+            const { sizes, ungrouped } = await g.session((s) => {
                 const r = s.results.get(s.runs.list().find((x) => x.algorithm === "components").id);
                 const size = {};
-                for (const n of s.data.nodes()) {
+                let none = 0;
+                for (const n of s.data.nodes({ scope: "graph" })) {
                     const group = r.node(n.id)?.group;
-                    size[group] = (size[group] ?? 0) + 1;
+                    if (group === undefined) none += 1;
+                    else size[group] = (size[group] ?? 0) + 1;
                 }
-                return Object.values(size).sort((a, b) => b - a);
+                return { sizes: Object.values(size).sort((a, b) => b - a), ungrouped: none };
             });
             assert.deepEqual(
                 sizes.filter((n) => n > 1),
                 [10, 7, 6, 6],
             );
-            assert.equal(sizes.filter((n) => n === 1).length, 11);
+            assert.equal(sizes.filter((n) => n === 1).length + ungrouped, 11);
         },
         "one cluster holds clones of both samples": async (g) => {
             const samples = await g.session((s, ids) => {

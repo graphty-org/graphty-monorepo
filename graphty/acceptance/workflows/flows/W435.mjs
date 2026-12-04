@@ -55,7 +55,7 @@ export default {
                     },
                 });
                 await s.visibility.addCondition({
-                    effect: "except",
+                    effect: "exclude",
                     name: "Drop Gancao",
                     rule: { kind: "text", reads: "id", mode: "exact", text: "Gancao" },
                 });
@@ -94,13 +94,16 @@ export default {
 
     checks: {
         "the synonym is merged: one Gancao and 11 herbs": async (g) => {
-            const ids = await g.session((s) => s.data.nodes().map((n) => String(n.id)));
+            // over the whole graph: the Drop Gancao card hides Gancao from what is shown
+            const ids = await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => String(n.id)));
             assert.equal(ids.length, 11);
             assert.ok(ids.includes("Gancao") && !ids.includes("Zhi Gancao"), JSON.stringify(ids));
         },
         "every edge's weight is its herbs' shared prescription count": async (g) => {
             const edges = await g.session((s) =>
-                s.data.edges().map((e) => [[String(e.source), String(e.target)].sort().join("|"), e.shared]),
+                s.data
+                    .edges({ scope: "graph" })
+                    .map((e) => [[String(e.source), String(e.target)].sort().join("|"), e.shared]),
             );
             assert.equal(edges.length, Object.keys(SHARED).length);
             for (const [pair, shared] of edges) assert.equal(shared, SHARED[pair], pair);

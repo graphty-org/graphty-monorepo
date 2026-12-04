@@ -94,7 +94,7 @@
                     "tableRows": ["nodes"],
                     "delimiter": { "value": ",", "detected": true },
                     "added": { "nodes": 6, "edges": 0 },
-                    "loadedAt": "2026-12-01T20:42:16.846Z",
+                    "loadedAt": "2026-12-04T14:53:30.871Z",
                     "counts": { "nodes": 6, "edges": 0 },
                     "reloadable": true
                 },
@@ -126,7 +126,7 @@
                     "tableRows": ["edges"],
                     "delimiter": { "value": ",", "detected": true },
                     "added": { "nodes": 0, "edges": 6 },
-                    "loadedAt": "2026-12-01T20:42:16.933Z",
+                    "loadedAt": "2026-12-04T14:53:30.937Z",
                     "counts": { "nodes": 6, "edges": 6 },
                     "reloadable": true
                 }
@@ -139,7 +139,7 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "93ef109e05866678328fa0150270f481",
+            "id": "b44c98f9c71d69b41feea7b0851d5a50",
             "config": {
                 "data": {
                     "directed": false,
@@ -152,7 +152,7 @@
                         "edgeDstIdPath": null,
                         "edgeIdPath": null,
                         "repeatedEdges": "keep",
-                        "edgeWeightPath": null,
+                        "edgeWeightPath": "weight",
                         "edgeWeightMeaning": null,
                         "edgeTimePath": null,
                         "positionScale": 1,
@@ -341,7 +341,7 @@
                     "id": "s2",
                     "kind": "file",
                     "name": "w103-entities.csv",
-                    "loadedAt": "2026-12-01T20:42:16.846Z",
+                    "loadedAt": "2026-12-04T14:53:30.871Z",
                     "mode": "replace",
                     "format": "csv",
                     "file": {
@@ -359,7 +359,7 @@
                     "id": "s3",
                     "kind": "file",
                     "name": "w103-links.csv",
-                    "loadedAt": "2026-12-01T20:42:16.933Z",
+                    "loadedAt": "2026-12-04T14:53:30.937Z",
                     "mode": "merge",
                     "format": "csv",
                     "file": {

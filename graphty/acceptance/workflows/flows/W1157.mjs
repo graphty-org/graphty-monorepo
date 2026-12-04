@@ -114,9 +114,10 @@ export default {
         "the path runs from g02 through g06 to g09, and only off-path segments are dimmed": async (g) => {
             const { nodes } = await latestPath(g);
             assert.deepEqual(nodes, ["g02", "g03", "g04", "g05", "g06", "g07", "g08", "g09"]);
+            // every segment, the ones the 2-hop card hides included
             const dimmed = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => s.styles.explain({ node: n.id }).merged["node.opacity"] === 0.2)
                     .map((n) => String(n.id)),
             );
@@ -127,7 +128,7 @@ export default {
             const rows = await g.session((s) => {
                 const r = s.results.get(s.runs.list().find((x) => x.algorithm === "components").id);
                 return s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => n.identity !== undefined)
                     .map((n) => [String(n.id), typeof r.node(n.id)?.group, n.identity, n.coverage, n.start, n.end]);
             });

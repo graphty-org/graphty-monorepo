@@ -60,18 +60,19 @@ export default {
     async walk(u) {
         await u.step("3. Compare the two regimes", async () => {
             await place(u, "Data");
+            // an edge-value card's group name carries no count (#11481), so each card's chip is read
             // before the switch: regime 1's 4 links, the 3 at alpha 0.01 shown
             await filterCard(u, "Regime 1")
-                .and(u.page.getByRole("group", { name: /, 4 of 7 edges, 3 shown$/ }))
+                .getByText(/^4 of 7, 3 shown$/)
                 .waitFor();
             await useFilter(u, "Regime 1", false);
             await useFilter(u, "Regime 2", true);
             await filterCard(u, "Regime 1")
-                .and(u.page.getByRole("group", { name: /, 0 shown$/ }))
+                .getByText(/^4 of 7, 0 shown$/)
                 .waitFor();
             // after it: regime 2's 3 links, the 2 at alpha 0.01 shown
             await filterCard(u, "Regime 2")
-                .and(u.page.getByRole("group", { name: /, 3 of 7 edges, 2 shown$/ }))
+                .getByText(/^3 of 7, 2 shown$/)
                 .waitFor();
         });
         await u.step("4. Read the Legend card for the deliverable", () => showLegend(u));

@@ -18,7 +18,7 @@
 import assert from "node:assert/strict";
 
 import { applyLayout, bindStyle, loadTables, look } from "../prepare-data.mjs";
-import { runFor, selectNodes } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor, selectNodes } from "../prepare-analysis.mjs";
 import { resultAction, table, tableSort } from "../steps.mjs";
 
 const TOP = ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08", "C09", "C10"];
@@ -38,6 +38,8 @@ export default {
         await applyLayout(p, "layers", { options: { groupBy: "layer" } });
         await bindStyle(p, "node.color", "layer");
         const degree = await runFor(p, "degree", "Degree");
+        // the reader switches the Degree run's own layer off, so the color by layer shows
+        await hideRunLayers(p, [degree]);
         await p.session(async (s, run) => {
             await s.visibility.addCondition({
                 effect: "keep",
@@ -72,11 +74,12 @@ export default {
         await u.step("1. Rank compounds on degree and measured content together", async () => {
             await resultAction(u, "Degree", "Combine into a score");
             const dialog = u.page.getByRole("dialog", { name: "Custom score" });
-            await dialog.getByRole("button", { name: "Add metric" }).click();
-            await dialog.getByRole("textbox", { name: "Metric 2" }).click();
+            // the score dialog offers results only (graphty/src/workspace/data-place/ScoreDialog.tsx
+            // metricOptions): with Degree the one result, Add metric is disabled, and the measured
+            // content column is not in Metric 1's list (a recorded gap)
+            await dialog.getByRole("combobox", { name: "Metric 1" }).click();
             const options = u.page.getByRole("listbox").last().getByRole("option");
             await options.first().waitFor();
-            // the score dialog offers results only: the measured content column is not a metric (a recorded gap)
             const metrics = await options.allInnerTexts();
             if (metrics.some((m) => /content/i.test(m))) throw new Error(`the Metric list offers content: ${metrics}`);
             await u.key("Escape");
@@ -137,9 +140,12 @@ export default {
                 );
         },
         "one color per layer, and one x band per layer": async (g) => {
-            const colors = await look(g, "node", "node.color");
+            // over the whole graph: the Top 10 compounds card shows only compounds
+            const colors = await look(g, "node", "node.color", "graph");
             const nodes = await g.session((s) =>
-                s.data.nodes().map((n) => ({ id: n.id, layer: n.layer, x: Math.round(s.positions.get(n.id).x) })),
+                s.data
+                    .nodes({ scope: "graph" })
+                    .map((n) => ({ id: n.id, layer: n.layer, x: Math.round(s.positions.get(n.id).x) })),
             );
             const by = {};
             for (const n of nodes) {

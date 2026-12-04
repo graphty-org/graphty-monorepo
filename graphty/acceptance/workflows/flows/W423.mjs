@@ -55,7 +55,7 @@ export default {
                 { source: "Smoking", target: "Cancer", direction: "out" },
                 { style: { name: "Shortest path" } },
             );
-            await s.notes.add({ text, tags: ["assumption"] });
+            await s.notes.add({ text, tags: ["assumption"], targets: [{ graph: true }] });
         }, NOTE);
     },
 

@@ -16,7 +16,7 @@
  */
 import assert from "node:assert/strict";
 
-import { cutOff, removalImpact, showLegend } from "../prepare-analysis.mjs";
+import { cutOff, hideRunLayers, removalImpact, showLegend } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, latestPath, legendShows, look } from "../prepare-data.mjs";
 
 export default {
@@ -30,14 +30,19 @@ export default {
         assert.deepEqual(await p.session((s) => s.data.issues().map((i) => i.code)), []);
         await bindStyle(p, "node.color", "attribution");
         await applyLayout(p, "graphviz-dot", { options: { rankdir: "TB" } });
-        await p.session(async (s) => {
-            await s.runs.start(
+        const path = await p.session(async (s) => {
+            const run = s.runs.start(
                 "shortest-path",
                 { source: "db", target: "gateway", direction: "out" },
                 { style: { name: "Shortest path" } },
             );
+            await run;
+            return run.id;
         });
-        await removalImpact(p, { nodes: ["payments"] });
+        const removal = await removalImpact(p, { nodes: ["payments"] });
+        // the runs' own color layers sit above the Everything layer and would paint over the
+        // attribution colors, so the reader switches them off
+        await hideRunLayers(p, [path, removal]);
         await p.session(async (s) => {
             await s.selection.apply({ neighborsOf: ["gateway"], depth: 1, direction: "in" }, "replace", {
                 cause: "user",

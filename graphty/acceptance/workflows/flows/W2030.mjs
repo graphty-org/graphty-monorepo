@@ -7,13 +7,16 @@
  *
  * Differences from the plan, from the source: a walk cannot read the element, so "applying Rings by
  * group twice gives the same positions" is checked by applying the layout's own settings once more
- * through graphty-element and comparing; the No crossings row's state is read during the walk.
+ * through graphty-element and comparing; the No crossings row's state is read during the walk;
+ * Rings by group places each group on a ring and graphty-element refuses it with no grouping
+ * (layout.needs-grouping, the row says "run Louvain in Analyze first"), so the prepare also runs
+ * Louvain, the grouping the app names.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-15.json, W2030.
  */
 import assert from "node:assert/strict";
 
 import { applyLayout, bindStyle, styleLayer } from "../prepare-data.mjs";
-import { layerMembers } from "../prepare-analysis.mjs";
+import { layerMembers, runFor } from "../prepare-analysis.mjs";
 import { canvasTool } from "../steps.mjs";
 
 const EDGES = [
@@ -59,6 +62,8 @@ export default {
             set: { "node.color": "#D62728" },
         });
         await bindStyle(p, "node.label", "id");
+        // the groups Rings by group draws on its rings
+        await runFor(p, "louvain", "Louvain");
         seen.pinned = await p.session(async (s) => {
             const at = s.positions.get("0");
             await s.positions.set([{ id: "0", x: at.x + 20, y: at.y, z: at.z ?? 0 }]);

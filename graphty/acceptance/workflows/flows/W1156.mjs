@@ -8,7 +8,8 @@
  *
  * Difference from the plan, from the source: the tables are loaded through graphty-element after
  * "Open a file" (load-tables-with-column-roles' own call), not from a saved project; the histogram's
- * range is read from the condition's "from" and "to" boxes, which start at the column's ends.
+ * range is read from the condition's "from" and "to" boxes, which start empty and show the column's
+ * ends as their placeholders.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-15.json, W1156.
  */
 import assert from "node:assert/strict";
@@ -52,8 +53,11 @@ export default {
             await filterStep(u, "depth");
             const box = (end) => u.page.getByRole("textbox", { name: `depth ${end}, number`, exact: true }).last();
             await box("from").waitFor();
-            // the condition's range starts at the column's ends, or the step fails
-            const read = async (end) => Number((await box(end).inputValue()).replaceAll(",", ""));
+            // an untouched box is empty and shows the column's end as its placeholder
+            const read = async (end) => {
+                const text = (await box(end).inputValue()) || ((await box(end).getAttribute("placeholder")) ?? "");
+                return Number(text.replaceAll(",", ""));
+            };
             const depths = SEGMENTS.map((r) => r.depth);
             const range = [await read("from"), await read("to")];
             if (range[0] !== Math.min(...depths) || range[1] !== Math.max(...depths))

@@ -15,8 +15,17 @@
  */
 import assert from "node:assert/strict";
 
-import { bindStyle, joinOntoNodes, loadTables } from "../prepare-data.mjs";
+import { bindStyle, csvRows, joinOntoNodes, loadTables } from "../prepare-data.mjs";
 import { runFor } from "../prepare-analysis.mjs";
+
+const HAS_SYMBOL = new Set(csvRows("w1126-orthologs.csv").map((r) => r.gene));
+// a keep card on an edge value keeps only the nodes at the ends of a passing edge, so with
+// "Weight >= 0.25" on, a gene shows only when one of its links weighs 0.25 or more
+const STRONG = new Set(csvRows("w1126-edges.csv").flatMap((r) => (r.weight >= 0.25 ? [r.gene_a, r.gene_b] : [])));
+const NO_ORTHOLOG_SHOWN = csvRows("w1126-modules.csv")
+    .map((r) => r.gene)
+    .filter((gene) => !HAS_SYMBOL.has(gene) && STRONG.has(gene))
+    .sort();
 
 export default {
     id: "W1126",
@@ -59,7 +68,9 @@ export default {
     checks: {
         "90 links show at weight 0.25 or more": async (g) =>
             assert.equal(await g.session((s) => s.data.edges({ scope: "visible" }).length), 90),
-        "turning 'No ortholog' on leaves exactly the 12 genes with no symbol": async (g) => {
+        "turning 'No ortholog' on leaves exactly the 11 genes with no symbol and a link at weight 0.25 or more": async (
+            g,
+        ) => {
             const shown = await g.session(async (s) => {
                 const card = s.visibility.conditions.find((c) => c.name === "No ortholog");
                 await s.visibility.updateCondition(card.id, { on: true });
@@ -67,7 +78,8 @@ export default {
                 await s.visibility.updateCondition(card.id, { on: false });
                 return ids;
             });
-            assert.equal(shown.length, 12);
+            assert.deepEqual(shown.map(([id]) => id).sort(), NO_ORTHOLOG_SHOWN);
+            assert.equal(NO_ORTHOLOG_SHOWN.length, 11);
             assert.ok(
                 shown.every(([, symbol]) => symbol === undefined || symbol === ""),
                 JSON.stringify(shown),
@@ -91,7 +103,7 @@ export default {
         "node labels show the ortholog symbols": async (g) => {
             const pairs = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => n.symbol)
                     .map((n) => [n.symbol, String(s.styles.explain({ node: n.id }).merged["node.label"] ?? "")]),
             );

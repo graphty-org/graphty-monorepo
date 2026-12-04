@@ -68,7 +68,11 @@ export default {
                 set: { "node.color": "#C62828" },
             });
         });
-        assert.deepEqual(await p.session((s) => s.data.issues().map((i) => i.code)), []);
+        // no repeated ids; the one open issue is the advice that the yes/no disease_gene column could be
+        // read as true/false, left as text because the Disease targets layer compares it to 'yes'
+        assert.deepEqual(await p.session((s) => s.data.issues().map((i) => [i.code, i.column?.name])), [
+            ["could-be-yes-no", "disease_gene"],
+        ]);
         await p.session(async (s) => {
             await s.visibility.addCondition({
                 effect: "keep",
@@ -179,12 +183,14 @@ export default {
                         return [
                             key,
                             result
-                                ? s.data.nodes().filter((n) => typeof result.node(n.id)?.value === "number").length
+                                ? s.data
+                                      .nodes({ scope: "graph" })
+                                      .filter((n) => typeof result.node(n.id)?.value === "number").length
                                 : -1,
                         ];
                     });
                     return {
-                        all: [s.data.nodes().length, s.data.edges().length],
+                        all: [s.data.nodes({ scope: "graph" }).length, s.data.edges({ scope: "graph" }).length],
                         shown: s.data.statistics({ scope: "visible" }).nodeCount,
                         scored,
                     };

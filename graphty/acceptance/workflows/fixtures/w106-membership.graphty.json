@@ -136,7 +136,7 @@
                     "tableRows": ["nodes", "edges"],
                     "delimiter": { "value": ",", "detected": true },
                     "added": { "nodes": 11, "edges": 10 },
-                    "loadedAt": "2026-12-01T20:42:22.212Z",
+                    "loadedAt": "2026-12-04T14:53:35.762Z",
                     "counts": { "nodes": 11, "edges": 10 },
                     "reloadable": true
                 }
@@ -163,7 +163,7 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "5d1483102e9532dbc59903c49d2d5cef",
+            "id": "97e6718ca2cf88a87fe179a7b7d18159",
             "config": {
                 "data": {
                     "directed": false,
@@ -176,7 +176,7 @@
                         "edgeDstIdPath": null,
                         "edgeIdPath": null,
                         "repeatedEdges": "keep",
-                        "edgeWeightPath": null,
+                        "edgeWeightPath": "weight",
                         "edgeWeightMeaning": null,
                         "edgeTimePath": "time",
                         "positionScale": 1,
@@ -213,9 +213,9 @@
                     "name": "Top",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.5355772972106934, "y": 28.687204837799072, "z": -0.47439074516296387 },
-                        "target": { "x": 0.5355772972106934, "y": 1.365370512008667, "z": -0.47439074516296387 },
-                        "cameraDistance": 27.321834325790405,
+                        "position": { "x": 0.5248136520385742, "y": 31.571731567382812, "z": 0.5974771976470947 },
+                        "target": { "x": 0.5248136520385742, "y": 1.098808765411377, "z": 0.5974771976470947 },
+                        "cameraDistance": 30.472922801971436,
                         "fov": 0.8
                     },
                     "follows": "topView",
@@ -225,9 +225,9 @@
                     "name": "Bottom",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.5355772972106934, "y": -25.95646381378174, "z": -0.47439074516296387 },
-                        "target": { "x": 0.5355772972106934, "y": 1.365370512008667, "z": -0.47439074516296387 },
-                        "cameraDistance": 27.321834325790405,
+                        "position": { "x": 0.5248136520385742, "y": -29.37411403656006, "z": 0.5974771976470947 },
+                        "target": { "x": 0.5248136520385742, "y": 1.098808765411377, "z": 0.5974771976470947 },
+                        "cameraDistance": 30.472922801971436,
                         "fov": 0.8
                     },
                     "follows": "bottomView"
@@ -236,9 +236,9 @@
                     "name": "Front",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.5355772972106934, "y": 1.365370512008667, "z": 26.84744358062744 },
-                        "target": { "x": 0.5355772972106934, "y": 1.365370512008667, "z": -0.47439074516296387 },
-                        "cameraDistance": 27.321834325790405,
+                        "position": { "x": 0.5248136520385742, "y": 1.098808765411377, "z": 31.07039999961853 },
+                        "target": { "x": 0.5248136520385742, "y": 1.098808765411377, "z": 0.5974771976470947 },
+                        "cameraDistance": 30.472922801971436,
                         "fov": 0.8
                     },
                     "follows": "frontView",
@@ -248,9 +248,9 @@
                     "name": "Side",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 27.8574116230011, "y": 1.365370512008667, "z": -0.47439074516296387 },
-                        "target": { "x": 0.5355772972106934, "y": 1.365370512008667, "z": -0.47439074516296387 },
-                        "cameraDistance": 27.321834325790405,
+                        "position": { "x": 30.99773645401001, "y": 1.098808765411377, "z": 0.5974771976470947 },
+                        "target": { "x": 0.5248136520385742, "y": 1.098808765411377, "z": 0.5974771976470947 },
+                        "cameraDistance": 30.472922801971436,
                         "fov": 0.8
                     },
                     "follows": "sideView",
@@ -262,8 +262,8 @@
                         "type": "arcRotate",
                         "alpha": 0.7853981633974483,
                         "beta": 0.9553166181245092,
-                        "radius": 27.321834325790405,
-                        "target": { "x": 0.5355772972106934, "y": 1.365370512008667, "z": -0.47439074516296387 },
+                        "radius": 30.472922801971436,
+                        "target": { "x": 0.5248136520385742, "y": 1.098808765411377, "z": 0.5974771976470947 },
                         "fov": 0.8
                     },
                     "follows": "isometric"
@@ -288,15 +288,15 @@
             ],
             "x": {
                 "dtype": "f64",
-                "data": "AAAAgP88BcAAAADgHTELQAAAAADFJBdAAAAA4MHkBcAAAABAU34XQAAAAKDN7uW/AAAA4NOoC8AAAACgGDEOQAAAAMCBxw7AAAAAgHY1E8AAAABgOjUCwA=="
+                "data": "AAAAQFaqFkAAAABgbCsIwAAAAMA4EvC/AAAAoOU6BkAAAADg85j7vwAAACBc0gTAAAAAoOFDsr8AAABgWz4iQAAAAOA2cB/AAAAAQCNRHUAAAACg8iQgwA=="
             },
             "y": {
                 "dtype": "f64",
-                "data": "AAAAAHlz+L8AAACApy76vwAAACAduRxAAAAA4PJcBEAAAACgL07sPwAAAGAEmBpAAAAAILf6GMAAAABA2g8VwAAAAEB/8yFAAAAAoDUOGEAAAACA8aQRwA=="
+                "data": "AAAAYJCc+b8AAACAI9sFQAAAAEAfniDAAAAAoHDyBsAAAABgTQMlQAAAAOD0dhtAAAAAICrGrj8AAACAw6UYQAAAAOCfiQ/AAAAAABnyIEAAAACgS1QgQA=="
             },
             "z": {
                 "dtype": "f64",
-                "data": "AAAAIJ7uBkAAAABgfZbTvwAAAACSuN+/AAAAgNCpIcAAAAAgtq0QQAAAACBIBhzAAAAAoBOIH0AAAACgU7sVwAAAAOCCMOG/AAAAYKSFGUAAAAAgDjkHwA=="
+                "data": "AAAAgFckDkAAAACgm3gYwAAAAMA9QB1AAAAAQJKRCMAAAADAZ7vpvwAAAKDzKRVAAAAA4P+pDsAAAABAsJsAQAAAAEBZc9E/AAAAoOpNBsAAAACgw5EZQA=="
             },
             "pins": []
         },
@@ -416,7 +416,7 @@
                     "id": "s2",
                     "kind": "file",
                     "name": "w106-entities.csv + w106-membership.csv",
-                    "loadedAt": "2026-12-01T20:42:22.212Z",
+                    "loadedAt": "2026-12-04T14:53:35.762Z",
                     "mode": "replace",
                     "format": "csv",
                     "file": {},

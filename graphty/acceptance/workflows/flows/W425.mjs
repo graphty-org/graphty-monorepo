@@ -61,9 +61,10 @@ export default {
             await place(u, "Data");
             await useFilter(u, "Strength 0.5", false);
             await useFilter(u, "Strength 0.8", true);
-            // the 0.5 card's six arcs are now four shown
+            // the 0.5 card's six arcs are now four shown; an edge-value card's group name carries no
+            // count (#11481), so its chip is read: "6 of 7, 4 shown"
             await filterCard(u, "Strength 0.5")
-                .and(u.page.getByRole("group", { name: /, 4 shown$/ }))
+                .getByText(/^6 of 7, 4 shown$/)
                 .waitFor();
         });
         await u.step("3. Read the Legend card for the deliverable", () => showLegend(u));

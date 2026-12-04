@@ -2,8 +2,8 @@
  * W1132 Who Still Uses This Application Before We Retire It: an enterprise architecture model (12
  * applications, 6 interfaces, 8 capabilities, 4 data objects, 60 relations); keeping only "uses"
  * links and what lies upstream of the Ledger application leaves the 7 applications that use it,
- * directly or through another. Two in-degree runs (integrations and capabilities) combine into a
- * Complexity score. Every runnable step is a shared step, so the test is the prepared state and the
+ * directly or through another. Two in-degree runs (integrations and capabilities), each rescaled to
+ * 0..1, combine into a Complexity score. Every runnable step is a shared step, so the test is the prepared state and the
  * deliverable check; capability rollup, collapsing a group and comparing with last quarter are pending.
  *
  * Differences from the plan, from the source:
@@ -17,7 +17,7 @@
  */
 import assert from "node:assert/strict";
 
-import { applyLayout, bindStyle, loadTables, look } from "../prepare-data.mjs";
+import { applyLayout, bindStyle, loadTables, look, scoreOf } from "../prepare-data.mjs";
 
 const USERS = ["APP02", "APP03", "APP04", "APP05", "APP06", "APP07", "APP08"];
 const kindRule = (kind) => ({
@@ -103,24 +103,29 @@ export default {
                 JSON.stringify(owners),
             );
         },
-        "the Complexity column adds the two in-degree runs": async (g) => {
+        "the Complexity column adds the two in-degree runs, each rescaled": async (g) => {
             const rows = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .map((n) => [
                         String(n.id),
                         n.Complexity,
-                        (s.results.get("degree-integrations").node(n.id)?.value ?? 0) +
-                            (s.results.get("degree-capabilities").node(n.id)?.value ?? 0),
+                        s.results.get("degree-integrations").node(n.id)?.value,
+                        s.results.get("degree-capabilities").node(n.id)?.value,
                     ]),
             );
-            const scored = rows.filter(([, c]) => typeof c === "number");
-            assert.ok(scored.length > 0);
-            for (const [id, got, want] of scored) assert.ok(Math.abs(got - want) < 1e-9, `${id}: ${got} is ${want}`);
+            // a score rescales each term to 0..1 by its smallest and largest (session.data.deriveScore)
+            const want = scoreOf([rows.map((r) => r[2]), rows.map((r) => r[3])], [1, 1]);
+            assert.ok(want.some((w) => w !== null));
+            rows.forEach(([id, got], at) => {
+                if (want[at] === null) assert.ok(got === null || got === undefined, `${id}: ${got} is none`);
+                else assert.ok(Math.abs(got - want[at]) < 1e-9, `${id}: ${got} is ${want[at]}`);
+            });
         },
         "each type has one color of its own": async (g) => {
-            const colors = await look(g, "node", "node.color");
-            const types = await g.session((s) => s.data.nodes().map((n) => [String(n.id), n.type]));
+            // "Uses Ledger" shows only applications: read every node of the graph
+            const colors = await look(g, "node", "node.color", "graph");
+            const types = await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => [String(n.id), n.type]));
             const by = {};
             for (const [id, type] of types) {
                 by[type] ??= new Set();

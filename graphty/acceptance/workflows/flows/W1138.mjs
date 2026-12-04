@@ -218,5 +218,5 @@ export default {
             reason: "network-collection-small-multiples (pending: missing; shared step compare-networks-side-by-side): no small-multiples view",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ step: "4. Load the next session with the same member ids", bug: 11501 }],
 };

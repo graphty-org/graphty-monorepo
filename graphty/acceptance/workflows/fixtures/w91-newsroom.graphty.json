@@ -198,7 +198,7 @@
                     "tableRows": ["nodes", "edges"],
                     "delimiter": { "value": ",", "detected": true },
                     "added": { "nodes": 11, "edges": 14 },
-                    "loadedAt": "2026-12-01T20:41:46.777Z",
+                    "loadedAt": "2026-12-04T14:53:00.288Z",
                     "counts": { "nodes": 11, "edges": 14 },
                     "reloadable": true
                 }
@@ -213,7 +213,7 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "08b3a1aa6a5a7eeb4519a79717b62e92",
+            "id": "33972e8cc240b62f1b2e36a710dc4cb6",
             "config": {
                 "data": {
                     "directed": false,
@@ -263,9 +263,9 @@
                     "name": "Top",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.35675811767578125, "y": 28.213231563568115, "z": -0.5243120193481445 },
-                        "target": { "x": 0.35675811767578125, "y": 1.34969162940979, "z": -0.5243120193481445 },
-                        "cameraDistance": 26.863539934158325,
+                        "position": { "x": 0.05670928955078125, "y": 28.501221656799316, "z": -0.5879449844360352 },
+                        "target": { "x": 0.05670928955078125, "y": 1.5369758605957031, "z": -0.5879449844360352 },
+                        "cameraDistance": 26.964245796203613,
                         "fov": 0.8
                     },
                     "follows": "topView",
@@ -275,9 +275,9 @@
                     "name": "Bottom",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.35675811767578125, "y": -25.513848304748535, "z": -0.5243120193481445 },
-                        "target": { "x": 0.35675811767578125, "y": 1.34969162940979, "z": -0.5243120193481445 },
-                        "cameraDistance": 26.863539934158325,
+                        "position": { "x": 0.05670928955078125, "y": -25.42726993560791, "z": -0.5879449844360352 },
+                        "target": { "x": 0.05670928955078125, "y": 1.5369758605957031, "z": -0.5879449844360352 },
+                        "cameraDistance": 26.964245796203613,
                         "fov": 0.8
                     },
                     "follows": "bottomView"
@@ -286,9 +286,9 @@
                     "name": "Front",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.35675811767578125, "y": 1.34969162940979, "z": 26.33922791481018 },
-                        "target": { "x": 0.35675811767578125, "y": 1.34969162940979, "z": -0.5243120193481445 },
-                        "cameraDistance": 26.863539934158325,
+                        "position": { "x": 0.05670928955078125, "y": 1.5369758605957031, "z": 26.376300811767578 },
+                        "target": { "x": 0.05670928955078125, "y": 1.5369758605957031, "z": -0.5879449844360352 },
+                        "cameraDistance": 26.964245796203613,
                         "fov": 0.8
                     },
                     "follows": "frontView",
@@ -298,9 +298,9 @@
                     "name": "Side",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 27.220298051834106, "y": 1.34969162940979, "z": -0.5243120193481445 },
-                        "target": { "x": 0.35675811767578125, "y": 1.34969162940979, "z": -0.5243120193481445 },
-                        "cameraDistance": 26.863539934158325,
+                        "position": { "x": 27.020955085754395, "y": 1.5369758605957031, "z": -0.5879449844360352 },
+                        "target": { "x": 0.05670928955078125, "y": 1.5369758605957031, "z": -0.5879449844360352 },
+                        "cameraDistance": 26.964245796203613,
                         "fov": 0.8
                     },
                     "follows": "sideView",
@@ -312,8 +312,8 @@
                         "type": "arcRotate",
                         "alpha": 0.7853981633974483,
                         "beta": 0.9553166181245092,
-                        "radius": 26.863539934158325,
-                        "target": { "x": 0.35675811767578125, "y": 1.34969162940979, "z": -0.5243120193481445 },
+                        "radius": 26.964245796203613,
+                        "target": { "x": 0.05670928955078125, "y": 1.5369758605957031, "z": -0.5879449844360352 },
                         "fov": 0.8
                     },
                     "follows": "isometric"
@@ -339,15 +339,15 @@
             "ids": ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "c1", "c2", "x9"],
             "x": {
                 "dtype": "f64",
-                "data": "AAAAoNQnB8AAAAAA+y8AQAAAACDCpus/AAAAwB4gBkAAAAAAvDwfwAAAAAAwygVAAAAA4JWm978AAACg7CMbwAAAAACwCyFAAAAAAAJxEEAAAADAn/8IwA=="
+                "data": "AAAAgMc6BcAAAABAcOb+PwAAAEA+8Oo/AAAAgNmXB0AAAAAAGgAgwAAAAIDyZAdAAAAAoNZn8r8AAABgtVccwAAAAAAsOiBAAAAAwCaoEUAAAADgc0oHwA=="
             },
             "y": {
                 "dtype": "f64",
-                "data": "AAAAAHwXB0AAAAAAR4YBwAAAAKBXBBbAAAAAgMbzGsAAAABAQ/T/vwAAAAA2n/g/AAAAwCW8GcAAAAAAkTDyPwAAAGBWaxvAAAAAwMAbI0AAAADAkUgPQA=="
+                "data": "AAAA4OylA0AAAABgcPYDwAAAACACbBXAAAAAwNSjGcAAAABAN6f7vwAAAOA2Yvs/AAAAwMUfGsAAAABAgO/sPwAAAMDuzRrAAAAAYNSMI0AAAAAgokoPQA=="
             },
             "z": {
                 "dtype": "f64",
-                "data": "AAAAoDJ0678AAABA22scwAAAAKBeRcG/AAAAAI5aIMAAAADAw4cUQAAAACCP7RtAAAAA4ACDC8AAAADAJOocQAAAAKDJ1Mi/AAAAAKNjvb8AAACg940gwA=="
+                "data": "AAAAwHUV7r8AAACgFuEawAAAAACWk+O/AAAAYHtjH8AAAACAsAgWQAAAACD7nx1AAAAAIBZuDsAAAABA0TYeQAAAAIBR89u/AAAAoJd33L8AAADgdnUhwA=="
             },
             "pins": []
         },
@@ -437,7 +437,7 @@
                     "id": "s2",
                     "kind": "file",
                     "name": "newsroom-people.csv + newsroom-ties.csv",
-                    "loadedAt": "2026-12-01T20:41:46.777Z",
+                    "loadedAt": "2026-12-04T14:53:00.288Z",
                     "mode": "replace",
                     "format": "csv",
                     "file": {},

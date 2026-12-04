@@ -169,5 +169,10 @@ export default {
             reason: "embeddable-query-viewer (element-only): a developer task on graphty-element, outside the app; the app has no embed code",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "the expansion added the 3 targets and moved no node drawn before it",
+            bug: 11499,
+        },
+    ],
 };

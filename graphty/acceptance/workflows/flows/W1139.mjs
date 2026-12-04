@@ -105,7 +105,7 @@ export default {
             assert.deepEqual(seen.repeats, [3]);
             const { left, edges } = await g.session((s) => ({
                 left: s.data.issues().filter((i) => i.code === "repeated-edge").length,
-                edges: s.data.edges().length,
+                edges: s.data.edges({ scope: "graph" }).length,
             }));
             assert.deepEqual({ left, edges }, { left: 0, edges: 47 });
         },
@@ -123,13 +123,16 @@ export default {
             );
         },
         "with 'Alliances only' on, only alliance edges show": async (g) => {
-            const types = await g.session((s) => s.data.edges({ scope: "visible" }).map((e) => e.type));
+            // the working graph: what the filters show, the time window aside ("visible" would also
+            // apply the 2001 window)
+            const types = await g.session((s) => s.data.edges().map((e) => e.type));
             assert.equal(types.length, DYADS.filter((d) => d.type === "alliance").length);
             assert.ok(types.every((t) => t === "alliance"));
         },
         "alliances and disputes are drawn in different colors": async (g) => {
-            const colors = await look(g, "edge", "edge.color");
-            const types = await g.session((s) => s.data.edges().map((e) => [e.id, e.type]));
+            // disputes are hidden by "Alliances only": read every edge of the graph
+            const colors = await look(g, "edge", "edge.color", "graph");
+            const types = await g.session((s) => s.data.edges({ scope: "graph" }).map((e) => [e.id, e.type]));
             const a = types.find(([, t]) => t === "alliance")[0];
             const d = types.find(([, t]) => t === "dispute")[0];
             assert.notEqual(colors[a], colors[d]);

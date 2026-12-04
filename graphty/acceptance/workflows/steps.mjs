@@ -77,6 +77,7 @@ export async function newFilter(u, side = "nodes", start = "No", source) {
     const box = editor.getByRole("radiogroup", { name: "Start with" }).last();
     if ((await box.getByRole("radio", { name: all }).isChecked()) === false)
         await box.getByText(all, { exact: true }).click();
+    await box.getByRole("radio", { name: all, checked: true }).waitFor();
 }
 
 /**
@@ -90,17 +91,14 @@ export async function newFilter(u, side = "nodes", start = "No", source) {
 export async function filterStep(u, column, does) {
     const editor = u.page.getByRole("dialog", { name: /^Filters/ });
     const value = editor.getByRole("button", { name: "Value", exact: true });
+    const condition = editor.getByRole("button", { name: "Condition", exact: true }).last();
+    // An empty card shows its Value; a card holding a step shows Condition instead. Read which is
+    // there only once one is, or a card still opening reads as one with a step.
+    await value.or(condition).first().waitFor();
     const first = await value.isVisible();
-    await (first ? value : editor.getByRole("button", { name: "Condition", exact: true }).last()).click();
-    // The card's own kind's fields list first; a column of the same name on the other kind follows
-    // under "Nodes (edge ends)" or "Edges (nodes touching)" (graphty/src/workspace/selection/values.ts).
-    await u.page
-        .getByRole("listbox", { name: "Attributes" })
-        .getByRole("option", { name: new RegExp(`^${column}(,|$)`) })
-        .first()
-        .click();
     // A card's first step takes the card's own verb (Keep when it starts with all, Add when it
     // starts with none) and shows no verb control (graphty/src/workspace/selection/SelectionEditor.tsx).
+    // The start is read before the pick, when the step's verb is decided: the card redraws after it.
     const startsAll =
         first &&
         (await editor
@@ -108,6 +106,14 @@ export async function filterStep(u, column, does) {
             .last()
             .getByRole("radio", { name: /^All / })
             .isChecked());
+    await (first ? value : condition).click();
+    // The card's own kind's fields list first; a column of the same name on the other kind follows
+    // under "Nodes (edge ends)" or "Edges (nodes touching)" (graphty/src/workspace/selection/values.ts).
+    await u.page
+        .getByRole("listbox", { name: "Attributes" })
+        .getByRole("option", { name: new RegExp(`^${column}(,|$)`) })
+        .first()
+        .click();
     const own = startsAll ? "Keep" : "Add";
     if (does && !(first && does === own)) {
         const what = editor.getByRole("radiogroup", { name: `What ${column} does` }).last();

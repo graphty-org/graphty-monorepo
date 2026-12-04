@@ -9,8 +9,8 @@
  * Differences from the plan, from the source: the annotation table is joined on the families' name
  * (the join's graph key is the name column, not the id); GML writes is_cut_edge as 1 or 0, so 'No
  * cut edges' takes out the links whose is_cut_edge is 1; the histogram's range is read from the
- * condition's "from" and "to" boxes, which start at the column's ends; the import counts are read
- * before the join (whose own report replaces them).
+ * condition's "from" and "to" boxes, which start empty and show the column's ends as their
+ * placeholders; the import counts are read before the join (whose own report replaces them).
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-15.json, W2000.
  */
 import assert from "node:assert/strict";
@@ -62,7 +62,7 @@ export default {
         );
         await p.session((s) =>
             s.visibility.addCondition({
-                effect: "except",
+                effect: "exclude",
                 name: "No cut edges",
                 rule: { kind: "range", attribute: "data.is_cut_edge", min: 1 },
             }),
@@ -76,8 +76,11 @@ export default {
             await filterStep(u, "size");
             const box = (end) => u.page.getByRole("textbox", { name: `size ${end}, number`, exact: true }).last();
             await box("from").waitFor();
+            // an untouched box is empty and shows the column's end as its placeholder
+            const read = async (end) =>
+                Number((await box(end).inputValue()) || ((await box(end).getAttribute("placeholder")) ?? ""));
             // the condition's range spans genome counts 1 to 20, or the step fails
-            const range = [Number(await box("from").inputValue()), Number(await box("to").inputValue())];
+            const range = [await read("from"), await read("to")];
             if (range[0] !== 1 || range[1] !== 20) throw new Error(`the size condition spans ${range}, not 1 to 20`);
             await u.key("Escape");
             await u.page.getByRole("dialog", { name: /^Filters/ }).waitFor({ state: "hidden" });
@@ -95,7 +98,7 @@ export default {
         "the visible families are those in 1 to 3 genomes, and no cut edge shows": async (g) => {
             const { sizes, cut, total } = await g.session((s) => ({
                 sizes: s.data.nodes({ scope: "visible" }).map((n) => n.size),
-                total: s.data.nodes().filter((n) => n.size <= 3).length,
+                total: s.data.nodes({ scope: "graph" }).filter((n) => n.size <= 3).length,
                 cut: s.data.edges({ scope: "visible" }).filter((e) => Number(e.is_cut_edge) === 1).length,
             }));
             assert.ok(sizes.length > 0 && sizes.every((n) => n >= 1 && n <= 3), JSON.stringify(sizes));

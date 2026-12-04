@@ -111,7 +111,7 @@
                     "tableRows": ["nodes", "edges"],
                     "delimiter": { "value": ",", "detected": true },
                     "added": { "nodes": 7, "edges": 6 },
-                    "loadedAt": "2026-12-01T20:42:08.812Z",
+                    "loadedAt": "2026-12-04T14:53:22.762Z",
                     "counts": { "nodes": 7, "edges": 6 },
                     "reloadable": true
                 }
@@ -126,7 +126,7 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "d224fda6011d1d15883d8cb0cde59b20",
+            "id": "aa13fedea06b31d358202f2f9b927686",
             "config": {
                 "data": {
                     "directed": true,
@@ -139,7 +139,7 @@
                         "edgeDstIdPath": null,
                         "edgeIdPath": null,
                         "repeatedEdges": "keep",
-                        "edgeWeightPath": null,
+                        "edgeWeightPath": "weight",
                         "edgeWeightMeaning": null,
                         "edgeTimePath": "time",
                         "positionScale": 1,
@@ -185,9 +185,9 @@
                     "name": "Top",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 2.042056083679199, "y": 24.570762395858765, "z": -2.631452798843384 },
-                        "target": { "x": 2.042056083679199, "y": 1.2113111019134521, "z": -2.631452798843384 },
-                        "cameraDistance": 23.359451293945312,
+                        "position": { "x": 1.211113691329956, "y": 30.47817611694336, "z": 2.164613127708435 },
+                        "target": { "x": 1.211113691329956, "y": 0.9199495315551758, "z": 2.164613127708435 },
+                        "cameraDistance": 29.558226585388184,
                         "fov": 0.8
                     },
                     "follows": "topView",
@@ -197,9 +197,9 @@
                     "name": "Bottom",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 2.042056083679199, "y": -22.14814019203186, "z": -2.631452798843384 },
-                        "target": { "x": 2.042056083679199, "y": 1.2113111019134521, "z": -2.631452798843384 },
-                        "cameraDistance": 23.359451293945312,
+                        "position": { "x": 1.211113691329956, "y": -28.638277053833008, "z": 2.164613127708435 },
+                        "target": { "x": 1.211113691329956, "y": 0.9199495315551758, "z": 2.164613127708435 },
+                        "cameraDistance": 29.558226585388184,
                         "fov": 0.8
                     },
                     "follows": "bottomView"
@@ -208,9 +208,9 @@
                     "name": "Front",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 2.042056083679199, "y": 1.2113111019134521, "z": 20.72799849510193 },
-                        "target": { "x": 2.042056083679199, "y": 1.2113111019134521, "z": -2.631452798843384 },
-                        "cameraDistance": 23.359451293945312,
+                        "position": { "x": 1.211113691329956, "y": 0.9199495315551758, "z": 31.72283971309662 },
+                        "target": { "x": 1.211113691329956, "y": 0.9199495315551758, "z": 2.164613127708435 },
+                        "cameraDistance": 29.558226585388184,
                         "fov": 0.8
                     },
                     "follows": "frontView",
@@ -220,9 +220,9 @@
                     "name": "Side",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 25.40150737762451, "y": 1.2113111019134521, "z": -2.631452798843384 },
-                        "target": { "x": 2.042056083679199, "y": 1.2113111019134521, "z": -2.631452798843384 },
-                        "cameraDistance": 23.359451293945312,
+                        "position": { "x": 30.76934027671814, "y": 0.9199495315551758, "z": 2.164613127708435 },
+                        "target": { "x": 1.211113691329956, "y": 0.9199495315551758, "z": 2.164613127708435 },
+                        "cameraDistance": 29.558226585388184,
                         "fov": 0.8
                     },
                     "follows": "sideView",
@@ -234,8 +234,8 @@
                         "type": "arcRotate",
                         "alpha": 0.7853981633974483,
                         "beta": 0.9553166181245092,
-                        "radius": 23.359451293945312,
-                        "target": { "x": 2.042056083679199, "y": 1.2113111019134521, "z": -2.631452798843384 },
+                        "radius": 29.558226585388184,
+                        "target": { "x": 1.211113691329956, "y": 0.9199495315551758, "z": 2.164613127708435 },
                         "fov": 0.8
                     },
                     "follows": "isometric"
@@ -261,15 +261,15 @@
             "ids": ["T1", "T2", "T3", "+1555A", "+1555B", "+1555C", "+1555D"],
             "x": {
                 "dtype": "f64",
-                "data": "AAAAAAlG0D8AAABAS/oTwAAAAKDWThdAAAAAwIYpBUAAAABgyKESwAAAAGA2KCJAAAAAwNG/AkA="
+                "data": "AAAAwHvJ/T8AAACgccYawAAAAGDK8RBAAAAAQALUA8AAAACARQ4UwAAAAABnOyJAAAAAoF6IE0A="
             },
             "y": {
                 "dtype": "f64",
-                "data": "AAAAQJnYEcAAAAAA9xv8PwAAAGBWrQnAAAAAIF2JG0AAAACACkMIQAAAAADgBuC/AAAA4O6+EUA="
+                "data": "AAAA4CPy3L8AAACAC+IEwAAAAEBTTwpAAAAAAJddIMAAAABg2gUCQAAAAOCLlxzAAAAAQJ4LJEA="
             },
             "z": {
                 "dtype": "f64",
-                "data": "AAAAAOD4278AAABgSm4NQAAAAKCToAjAAAAAYDhN4D8AAADgGjcbwAAAAKAeNhFAAAAA4KohI8A="
+                "data": "AAAAILJuD8AAAACgxd38PwAAAEA63B1AAAAAQHGUDcAAAADgPIQgQAAAAMBsQuE/AAAAYKMc4L8="
             },
             "pins": []
         },
@@ -389,7 +389,7 @@
                     "id": "s2",
                     "kind": "file",
                     "name": "w100-cells.csv + w100-events.csv",
-                    "loadedAt": "2026-12-01T20:42:08.812Z",
+                    "loadedAt": "2026-12-04T14:53:22.762Z",
                     "mode": "replace",
                     "format": "csv",
                     "file": {},

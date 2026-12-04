@@ -1,6 +1,7 @@
 {
     "kind": "graphty-document",
     "version": 1,
+    "name": "Florentine families",
     "generator": { "name": "graphty-element", "version": "3.39.0" },
     "requires": ["graphty-data", "graphty-session", "graphty-results"],
     "members": [
@@ -12,12 +13,12 @@
             "graph": {
                 "directed": true,
                 "nodes": [
-                    { "id": 2, "_source.loads": ["s1"] },
+                    { "id": "seed1", "_source.loads": ["s1"] },
                     { "id": "h1", "_source.loads": ["s1"] },
-                    { "id": 1, "_source.loads": ["s1"] },
                     { "id": "h2", "_source.loads": ["s1"] },
                     { "id": "ex1", "_source.loads": ["s1"] },
                     { "id": "dust1", "_source.loads": ["s1"] },
+                    { "id": "seed2", "_source.loads": ["s1"] },
                     { "id": "h3", "_source.loads": ["s1"] },
                     { "id": "ex2", "_source.loads": ["s1"] },
                     { "id": "svc1", "_source.loads": ["s1"] }
@@ -25,57 +26,64 @@
                 "links": [
                     {
                         "amount": 15,
+                        "count": 2,
                         "token": "BTC",
                         "time": "2026-01-01T10:00",
-                        "source": 2,
+                        "source": "seed1",
                         "target": "h1",
                         "_source.loads": ["s1"]
                     },
                     {
                         "amount": 14,
+                        "count": 1,
                         "token": "BTC",
                         "time": "2026-01-02T10:00",
-                        "source": 1,
+                        "source": "h1",
                         "target": "h2",
                         "_source.loads": ["s1"]
                     },
                     {
                         "amount": 13,
+                        "count": 1,
                         "token": "BTC",
                         "time": "2026-01-03T10:00",
-                        "source": 1,
+                        "source": "h2",
                         "target": "ex1",
                         "_source.loads": ["s1"]
                     },
                     {
                         "amount": 0.01,
+                        "count": 1,
                         "token": "BTC",
                         "time": "2026-01-02T12:00",
-                        "source": 1,
+                        "source": "h1",
                         "target": "dust1",
                         "_source.loads": ["s1"]
                     },
                     {
                         "amount": 8,
+                        "count": 1,
                         "token": "ETH",
                         "time": "2026-01-04T10:00",
-                        "source": 1,
+                        "source": "seed2",
                         "target": "h3",
                         "_source.loads": ["s1"]
                     },
                     {
                         "amount": 8,
+                        "count": 1,
                         "token": "ETH",
                         "time": "2026-01-05T10:00",
-                        "source": 1,
+                        "source": "h3",
                         "target": "ex2",
                         "_source.loads": ["s1"]
                     },
                     {
                         "amount": 1,
+                        "count": 1,
                         "token": "BTC",
                         "time": "2026-01-03T12:00",
-                        "source": 1,
+                        "source": "h2",
                         "target": "svc1",
                         "_source.loads": ["s1"]
                     }
@@ -100,12 +108,12 @@
                                 { "file": "from", "graph": "id" },
                                 { "file": "to", "graph": "id" }
                             ],
-                            "aggregate": { "amount": "sum", "from": "count", "token": "first", "time": "min" },
-                            "names": { "from (count)": "count" }
+                            "aggregate": { "amount": ["sum", "count"], "token": "first", "time": "min" },
+                            "names": { "amount (sum)": "amount", "amount (count)": "count" }
                         },
                         "rows": 8,
                         "matched": 0,
-                        "columns": ["amount", "token", "time"],
+                        "columns": ["amount", "count", "token", "time"],
                         "table": {
                             "name": "w95-transfers.csv",
                             "columns": ["from", "to", "amount", "token", "time"],
@@ -144,18 +152,18 @@
                                 { "from": "h2", "to": "svc1", "amount": 1, "token": "BTC", "time": "2026-01-03T12:00" }
                             ]
                         },
-                        "made": ["2", "h1", "1", "h2", "ex1", "dust1", "h3", "ex2", "svc1"]
+                        "made": ["seed1", "h1", "h2", "ex1", "dust1", "seed2", "h3", "ex2", "svc1"]
                     },
                     "tables": ["w95-transfers.csv"],
                     "tableRows": ["edges"],
                     "added": { "nodes": 9, "edges": 7 },
-                    "loadedAt": "2026-12-01T20:41:57.886Z",
+                    "loadedAt": "2026-12-04T14:53:11.884Z",
                     "counts": { "nodes": 9, "edges": 7 }
                 }
             ],
             "provenance": {
                 "s1": {
-                    "nodes": [2, "h1", 1, "h2", "ex1", "dust1", "h3", "ex2", "svc1"],
+                    "nodes": ["seed1", "h1", "h2", "ex1", "dust1", "seed2", "h3", "ex2", "svc1"],
                     "edges": [0, 1, 2, 3, 4, 5, 6]
                 }
             }
@@ -163,20 +171,20 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "48ce43c30be34128cefc1f091a4e7075",
+            "id": "65b50903f5fd45375aac4ddf9d473454",
             "config": {
                 "data": {
                     "directed": true,
                     "knownFields": {
                         "nodeIdPath": "id",
-                        "nodeLabelPath": null,
+                        "nodeLabelPath": "label",
                         "nodeWeightPath": null,
                         "nodeTimePath": null,
                         "edgeSrcIdPath": null,
                         "edgeDstIdPath": null,
                         "edgeIdPath": null,
                         "repeatedEdges": "keep",
-                        "edgeWeightPath": "amount",
+                        "edgeWeightPath": "weight",
                         "edgeWeightMeaning": null,
                         "edgeTimePath": null,
                         "positionScale": 1,
@@ -213,9 +221,9 @@
                     "name": "Top",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.18813705444335938, "y": 25.70313549041748, "z": 0.03863096237182617 },
-                        "target": { "x": 0.18813705444335938, "y": -2.297152519226074, "z": 0.03863096237182617 },
-                        "cameraDistance": 28.000288009643555,
+                        "position": { "x": 0.4126443862915039, "y": 25.341298937797546, "z": -0.3439614772796631 },
+                        "target": { "x": 0.4126443862915039, "y": -1.9727956056594849, "z": -0.3439614772796631 },
+                        "cameraDistance": 27.31409454345703,
                         "fov": 0.8
                     },
                     "follows": "topView",
@@ -225,9 +233,9 @@
                     "name": "Bottom",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.18813705444335938, "y": -30.29744052886963, "z": 0.03863096237182617 },
-                        "target": { "x": 0.18813705444335938, "y": -2.297152519226074, "z": 0.03863096237182617 },
-                        "cameraDistance": 28.000288009643555,
+                        "position": { "x": 0.4126443862915039, "y": -29.286890149116516, "z": -0.3439614772796631 },
+                        "target": { "x": 0.4126443862915039, "y": -1.9727956056594849, "z": -0.3439614772796631 },
+                        "cameraDistance": 27.31409454345703,
                         "fov": 0.8
                     },
                     "follows": "bottomView"
@@ -236,9 +244,9 @@
                     "name": "Front",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.18813705444335938, "y": -2.297152519226074, "z": 28.03891897201538 },
-                        "target": { "x": 0.18813705444335938, "y": -2.297152519226074, "z": 0.03863096237182617 },
-                        "cameraDistance": 28.000288009643555,
+                        "position": { "x": 0.4126443862915039, "y": -1.9727956056594849, "z": 26.970133066177368 },
+                        "target": { "x": 0.4126443862915039, "y": -1.9727956056594849, "z": -0.3439614772796631 },
+                        "cameraDistance": 27.31409454345703,
                         "fov": 0.8
                     },
                     "follows": "frontView",
@@ -248,9 +256,9 @@
                     "name": "Side",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 28.188425064086914, "y": -2.297152519226074, "z": 0.03863096237182617 },
-                        "target": { "x": 0.18813705444335938, "y": -2.297152519226074, "z": 0.03863096237182617 },
-                        "cameraDistance": 28.000288009643555,
+                        "position": { "x": 27.726738929748535, "y": -1.9727956056594849, "z": -0.3439614772796631 },
+                        "target": { "x": 0.4126443862915039, "y": -1.9727956056594849, "z": -0.3439614772796631 },
+                        "cameraDistance": 27.31409454345703,
                         "fov": 0.8
                     },
                     "follows": "sideView",
@@ -262,8 +270,8 @@
                         "type": "arcRotate",
                         "alpha": 0.7853981633974483,
                         "beta": 0.9553166181245092,
-                        "radius": 28.000288009643555,
-                        "target": { "x": 0.18813705444335938, "y": -2.297152519226074, "z": 0.03863096237182617 },
+                        "radius": 27.31409454345703,
+                        "target": { "x": 0.4126443862915039, "y": -1.9727956056594849, "z": -0.3439614772796631 },
                         "fov": 0.8
                     },
                     "follows": "isometric"
@@ -273,22 +281,22 @@
         {
             "kind": "graphty-arrangement",
             "version": 1,
-            "ids": [2, "h1", 1, "h2", "ex1", "dust1", "h3", "ex2", "svc1"],
+            "ids": ["seed1", "h1", "h2", "ex1", "dust1", "seed2", "h3", "ex2", "svc1"],
             "x": {
                 "dtype": "f64",
-                "data": "AAAAYOAQB8AAAACAsNEBQAAAAEDGet4/AAAAAHgwDUAAAADAY8ogwAAAAABIYgtAAAAAgItG878AAAAAV1wZwAAAAMAKiyFA"
+                "data": "AAAAQNUJB8AAAABgiVb4PwAAAIAs+9g/AAAAgHdYDUAAAADAqcQfwAAAAOBqHQhAAAAAwDfo9b8AAADA6XYZwAAAACDhiCFA"
             },
             "y": {
                 "dtype": "f64",
-                "data": "AAAAACDqBkAAAACAsRsCwAAAACD+aBLAAAAAwMWIGcAAAACgwMABwAAAAID7Bfk/AAAAgKHVHcAAAADg86vpPwAAACDWIRvA"
+                "data": "AAAA4IqlBkAAAABghCf+vwAAAMD2vhTAAAAAYLvgGcAAAAAAAlj8vwAAAEAGcfE/AAAA4BZ9GcAAAAAgFBLVPwAAAIAOGxvA"
             },
             "z": {
                 "dtype": "f64",
-                "data": "AAAAQGJi6L8AAACg3HkcwAAAAABYJsy/AAAAQKqCIMAAAAAga8gUQAAAAEAYrh9AAAAAwPZRFsAAAAAgOaogQAAAAKBFEem/"
+                "data": "AAAAgM0k5b8AAADgqb8awAAAAMAzHcW/AAAAwJdoIMAAAABgKtsTQAAAAMAPchxAAAAA4MLlCsAAAACgwBAeQAAAAKCj4ee/"
             },
             "pins": []
         },
-        { "kind": "graphty-results", "version": 1, "fingerprint": "f0686a4f88c546be", "runs": [] },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "2b6e4b17d1f5e5a3", "runs": [] },
         {
             "kind": "graphty-style",
             "version": 1,
@@ -374,15 +382,10 @@
                     "id": "s1",
                     "kind": "file",
                     "name": "w95-transfers.csv",
-                    "loadedAt": "2026-12-01T20:41:57.886Z",
+                    "loadedAt": "2026-12-04T14:53:11.884Z",
                     "mode": "replace",
                     "format": "csv",
-                    "file": {
-                        "name": "w95-transfers.csv",
-                        "size": 280,
-                        "sha256": "fb7cdee19819181f8beed9f85a3f32d43813a018dab88caae3e37ff047f5257c",
-                        "mediaType": "text/csv"
-                    },
+                    "file": { "size": 280 },
                     "tables": ["w95-transfers.csv"],
                     "tableRows": ["edges"],
                     "join": {
@@ -393,12 +396,12 @@
                                 { "file": "from", "graph": "id" },
                                 { "file": "to", "graph": "id" }
                             ],
-                            "aggregate": { "amount": "sum", "from": "count", "token": "first", "time": "min" },
-                            "names": { "from (count)": "count" }
+                            "aggregate": { "amount": ["sum", "count"], "token": "first", "time": "min" },
+                            "names": { "amount (sum)": "amount", "amount (count)": "count" }
                         },
                         "rows": 8,
                         "matched": 0,
-                        "columns": ["amount", "token", "time"],
+                        "columns": ["amount", "count", "token", "time"],
                         "table": {
                             "name": "w95-transfers.csv",
                             "columns": ["from", "to", "amount", "token", "time"],
@@ -437,7 +440,7 @@
                                 { "from": "h2", "to": "svc1", "amount": 1, "token": "BTC", "time": "2026-01-03T12:00" }
                             ]
                         },
-                        "made": ["2", "h1", "1", "h2", "ex1", "dust1", "h3", "ex2", "svc1"]
+                        "made": ["seed1", "h1", "h2", "ex1", "dust1", "seed2", "h3", "ex2", "svc1"]
                     },
                     "added": { "nodes": 9, "edges": 7 }
                 }

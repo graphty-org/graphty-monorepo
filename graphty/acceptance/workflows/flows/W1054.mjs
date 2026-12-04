@@ -40,7 +40,7 @@ const HUB_TOP = 5;
  * @param p the prepared-state helpers
  * @param name the card's name
  * @param rules the steps' rules, each a Keep
- * @param [effect] "keep" or "except"
+ * @param [effect] "keep" or "exclude"
  * @returns the card's id
  */
 const card = (p, name, rules, effect = "keep") =>
@@ -138,7 +138,7 @@ export default {
             p,
             "No SwissTargetPrediction",
             [{ kind: "categories", attribute: "data.source", values: ["SwissTargetPrediction"] }],
-            "except",
+            "exclude",
         );
         await degreeAs(p, "degree-without-swiss");
         await p.session(
@@ -170,7 +170,7 @@ export default {
                 ["degree", "betweenness", "closeness"].map((key) => {
                     const r = s.results.get(key);
                     return s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter((n) => typeof r?.node(n.id)?.value === "number")
                         .map((n) => String(n.id))
                         .sort();
@@ -191,7 +191,7 @@ export default {
                     const run = s.runs.get(key);
                     const path = s.results.path(run.id);
                     const values = s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .map((n) => [String(n.id), s.styles.valueAt({ node: n.id }, path)])
                         .filter(([, v]) => typeof v === "number")
                         .sort((a, b) => b[1] - a[1]);
@@ -212,9 +212,12 @@ export default {
             assert.match(records[1], /STRING 0\.9|"min":0\.9/);
         },
         "one x band and one color per tier": async (g) => {
-            const colors = await look(g, "node", "node.color");
+            // what is shown: the 5 hubs span the 4 tiers, and a hidden node is never laid out
+            const colors = await look(g, "node", "node.color", "visible");
             const nodes = await g.session((s) =>
-                s.data.nodes().map((n) => ({ id: n.id, tier: n.tier, x: Math.round(s.positions.get(n.id).x) })),
+                s.data
+                    .nodes({ scope: "visible" })
+                    .map((n) => ({ id: n.id, tier: n.tier, x: Math.round(s.positions.get(n.id).x) })),
             );
             const by = {};
             for (const n of nodes) {

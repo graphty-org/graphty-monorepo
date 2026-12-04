@@ -138,9 +138,10 @@ export default {
 
     checks: {
         "the pairs reported from both sides are one edge each": async (g) => {
+            // every edge: the Conflicts and neighborhood cards hide the ally edges and the groups
             const pairs = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => String(e.source).startsWith("GR"))
                     .map((e) => [String(e.source), String(e.target)].sort().join("|")),
             );
@@ -148,18 +149,18 @@ export default {
             assert.equal(new Set(pairs).size, 14);
         },
         "conflict and ally edges are drawn in different colors": async (g) => {
-            const colors = await look(g, "edge", "edge.color");
-            const edges = await g.session((s) => s.data.edges().map((e) => [e.id, e.relation]));
+            const colors = await look(g, "edge", "edge.color", "graph");
+            const edges = await g.session((s) => s.data.edges({ scope: "graph" }).map((e) => [e.id, e.relation]));
             const c = edges.find(([, r]) => r === "conflict")[0];
             const a = edges.find(([, r]) => r === "ally")[0];
             assert.notEqual(colors[c], colors[a]);
         },
         "group size follows conflict degree": async (g) => {
-            const sizes = await look(g, "node", "node.size");
+            const sizes = await look(g, "node", "node.size", "graph");
             const records = await g.session((s) => {
                 const r = s.results.get(s.runs.list().find((x) => x.algorithm === "degree").id);
                 return s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => String(n.id).startsWith("GR") && r.node(n.id) !== undefined)
                     .map((n) => ({ id: n.id, degree: r.node(n.id).value }));
             });
@@ -191,9 +192,9 @@ export default {
         },
         "the 12 persons exist and the person ties join exactly the persons sharing an arrest": async (g) => {
             const { persons, ties } = await g.session((s) => ({
-                persons: s.data.nodes().filter((n) => /^P\d+$/.test(String(n.id))).length,
+                persons: s.data.nodes({ scope: "graph" }).filter((n) => /^P\d+$/.test(String(n.id))).length,
                 ties: s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => /^P\d+$/.test(String(e.source)))
                     .map((e) => [String(e.source), String(e.target)].sort().join("|"))
                     .sort(),
@@ -222,7 +223,9 @@ export default {
         },
         "after the replace there are 11 groups": async (g) =>
             assert.equal(
-                await g.session((s) => s.data.nodes().filter((n) => String(n.id).startsWith("GR")).length),
+                await g.session(
+                    (s) => s.data.nodes({ scope: "graph" }).filter((n) => String(n.id).startsWith("GR")).length,
+                ),
                 11,
             ),
         "the copy for wider sharing holds no notes, though the project has one": async (g) => {

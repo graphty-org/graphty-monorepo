@@ -123,9 +123,8 @@ export default {
                 .click();
             await openWhich(u);
             await u.page
-                .locator(".sel-ws")
-                .getByRole("button", { name: /^rca2019/ })
-                .first()
+                .getByRole("dialog", { name: "Present 2019 / Which nodes" })
+                .getByRole("button", { name: "Value: rca2019", exact: true })
                 .click();
             await u.page.getByRole("combobox", { name: "Find attributes, results" }).waitFor();
             await u.type("rca2020");

@@ -82,7 +82,7 @@
                     "tableRows": ["nodes"],
                     "delimiter": { "value": ",", "detected": true },
                     "added": { "nodes": 6, "edges": 0 },
-                    "loadedAt": "2026-12-01T20:42:13.871Z",
+                    "loadedAt": "2026-12-04T14:53:28.168Z",
                     "counts": { "nodes": 6, "edges": 0 },
                     "reloadable": true
                 },
@@ -114,7 +114,7 @@
                     "tableRows": ["edges"],
                     "delimiter": { "value": ",", "detected": true },
                     "added": { "nodes": 0, "edges": 4 },
-                    "loadedAt": "2026-12-01T20:42:13.993Z",
+                    "loadedAt": "2026-12-04T14:53:28.277Z",
                     "counts": { "nodes": 4, "edges": 4 },
                     "reloadable": true
                 }
@@ -127,7 +127,7 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "418dd082b55125c6f524e70b122c3c7f",
+            "id": "4db93e4e2bc376c98e3971b7e4982207",
             "config": {
                 "data": {
                     "directed": true,
@@ -140,7 +140,7 @@
                         "edgeDstIdPath": null,
                         "edgeIdPath": null,
                         "repeatedEdges": "keep",
-                        "edgeWeightPath": null,
+                        "edgeWeightPath": "weight",
                         "edgeWeightMeaning": null,
                         "edgeTimePath": "time",
                         "positionScale": 1,
@@ -359,7 +359,7 @@
                     "id": "s2",
                     "kind": "file",
                     "name": "w102-people.csv",
-                    "loadedAt": "2026-12-01T20:42:13.871Z",
+                    "loadedAt": "2026-12-04T14:53:28.168Z",
                     "mode": "replace",
                     "format": "csv",
                     "file": {
@@ -377,7 +377,7 @@
                     "id": "s3",
                     "kind": "file",
                     "name": "w102-device1.csv",
-                    "loadedAt": "2026-12-01T20:42:13.993Z",
+                    "loadedAt": "2026-12-04T14:53:28.277Z",
                     "mode": "merge",
                     "format": "csv",
                     "file": {

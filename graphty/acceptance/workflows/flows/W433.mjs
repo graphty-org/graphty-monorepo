@@ -11,6 +11,8 @@
  *  - the compound-target table is added as a second source (session.data.import, mode "merge"),
  *    which adds its compound, pathway and target nodes, as the join screen's "add as a source" does
  *    with the source-steps experiment off (the workflow runner opens the app with no experiment);
+ *  - the edge weight is abs_r (|r|, a column of the fixture), not the signed r the plan names, since
+ *    Louvain needs non-negative strengths;
  *  - the taxon-to-target path has two shortest routes of four edges (through M2 and C1, or through
  *    M3 and C2), so the check reads the route's node kinds in order, not one fixed route.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-15.json, W433.
@@ -27,7 +29,7 @@ import {
     loadTables,
     look,
 } from "../prepare-data.mjs";
-import { runFor } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor } from "../prepare-analysis.mjs";
 
 const isCorrelation = (e) => /^T\d$/.test(String(e.source)) || /^T\d$/.test(String(e.target));
 
@@ -42,7 +44,9 @@ export default {
             edges: "w433-correlations.csv",
             roles: {
                 nodes: { key: "id", kind: "kind" },
-                edges: { source: "taxon", target: "metabolite", weight: "r" },
+                // the weight is the correlation's strength |r|: Louvain reads strengths and refuses a
+                // negative one; the signed r stays a column for the color and the cards
+                edges: { source: "taxon", target: "metabolite", weight: "abs_r" },
             },
             directed: false,
         });
@@ -74,8 +78,9 @@ export default {
         await bindStyle(p, "edge.width", "r");
         await bindStyle(p, "node.color", "kind");
         await applyLayout(p, "bipartite", { options: { groupBy: "kind" } });
-        await runFor(p, "degree", "Degree");
-        await runFor(p, "louvain", "Louvain");
+        const runs = [await runFor(p, "degree", "Degree"), await runFor(p, "louvain", "Louvain")];
+        // the reader switches the runs' own layers off, so the color by kind shows
+        await hideRunLayers(p, runs);
         await addSource(p, "w433-compound-target.csv");
         // find-a-path over the whole graph: the two edge cards hide the joined edges, which have no p or r
         await p.session(async (s) => {
@@ -147,9 +152,12 @@ export default {
             ]);
         },
         "the repeated T1-M1 pair is one edge": async (g) => {
+            // over the whole graph: the 'p < 0.05' card hides T1-M1 (p 0.2)
             const n = await g.session(
                 (s) =>
-                    s.data.edges().filter((e) => [e.source, e.target].map(String).sort().join("-") === "M1-T1").length,
+                    s.data
+                        .edges({ scope: "graph" })
+                        .filter((e) => [e.source, e.target].map(String).sort().join("-") === "M1-T1").length,
             );
             assert.equal(n, 1);
         },

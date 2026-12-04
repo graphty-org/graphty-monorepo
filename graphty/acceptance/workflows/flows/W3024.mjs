@@ -26,7 +26,7 @@ const VIEW = "Working subgraph";
 export default {
     id: "W3024",
     name: "Search-First Exploration of a Stored Graph Too Large to Draw",
-    data: "Stand-in Neo4j server (fixtures/mock-neo4j-acme.json): the search answers 25 nodes and 30 relationships; Acme Holdings has 40 neighbors",
+    data: "Stand-in Neo4j server (fixtures/mock-neo4j-acme.json): the search answers 30 relationships among 25 nodes, Limit 25 keeps its first 25 rows; Acme Holdings has 40 neighbors",
 
     async prepare(p) {
         await serveNeo4j(p.page, {
@@ -45,7 +45,10 @@ export default {
             expand: { depth: 1, direction: "both", limit: 10 },
             name: "Neo4j graph.example",
         });
-        assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [25, 30]);
+        // Limit 25 caps the query's rows (CALL { query } RETURN * LIMIT 25), so the server answers its
+        // first 25 relationships, which already reach all 25 nodes; the last 5 wait behind the load's
+        // "more" cursor and are not drawn
+        assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [25, 25]);
         await p.session(async (s, view) => {
             const acme = s.data.nodes().find((n) => n.name === "Acme Holdings").id;
             await s.selection.apply({ nodes: [acme] }, "replace", { cause: "user" });

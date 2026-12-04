@@ -67,7 +67,7 @@ export default {
         await joinOntoNodes(p, "w438-frequent-hitters.csv", "compound", ["frequentHitter"]);
         await p.session((s) =>
             s.visibility.addCondition({
-                effect: "except",
+                effect: "exclude",
                 name: "No predicted edges",
                 rule: { kind: "categories", attribute: "data.evidence", values: ["predicted"] },
             }),
@@ -103,7 +103,7 @@ export default {
         "the db2 targets added 4 new nodes and matched 11, with no duplicates": async (g) => {
             const { targets, unique, named } = await g.session((s) => {
                 const ids = s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .map((n) => String(n.id))
                     .filter((id) => /^T\d+$/.test(id));
                 return {
@@ -119,7 +119,7 @@ export default {
         "the 2 frequent hitters carry frequentHitter = true": async (g) => {
             const hits = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => n.frequentHitter === true || n.frequentHitter === "true")
                     .map((n) => String(n.id))
                     .sort(),
@@ -151,7 +151,7 @@ export default {
         "every edge carries its source and evidence columns": async (g) => {
             const values = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .map((e) => [
                         s.styles.valueAt({ edge: e.id }, "data.source"),
                         s.styles.valueAt({ edge: e.id }, "data.evidence"),

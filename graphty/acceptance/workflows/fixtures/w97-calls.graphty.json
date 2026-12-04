@@ -1,6 +1,7 @@
 {
     "kind": "graphty-document",
     "version": 1,
+    "name": "Florentine families",
     "generator": { "name": "graphty-element", "version": "3.39.0" },
     "requires": ["graphty-data", "graphty-session", "graphty-results"],
     "members": [
@@ -12,11 +13,10 @@
             "graph": {
                 "directed": true,
                 "nodes": [
-                    { "id": 4, "_source.loads": ["s1"] },
+                    { "id": "+15550001", "_source.loads": ["s1"] },
                     { "id": "+15550101", "_source.loads": ["s1"] },
-                    { "id": 2, "_source.loads": ["s1"] },
-                    { "id": 1, "_source.loads": ["s1"] },
-                    { "id": 3, "_source.loads": ["s1"] },
+                    { "id": "+15550002", "_source.loads": ["s1"] },
+                    { "id": "+15550003", "_source.loads": ["s1"] },
                     { "id": "+15550102", "_source.loads": ["s1"] },
                     { "id": "+15550103", "_source.loads": ["s1"] },
                     { "id": "+15550104", "_source.loads": ["s1"] },
@@ -28,8 +28,9 @@
                         "date": "2026-02-01",
                         "time": "09:00",
                         "duration": 155,
+                        "count": 4,
                         "cell": "C1",
-                        "source": 4,
+                        "source": "+15550001",
                         "target": "+15550101",
                         "_source.loads": ["s1"]
                     },
@@ -37,8 +38,9 @@
                         "date": "2026-02-05",
                         "time": "13:00",
                         "duration": 60,
+                        "count": 2,
                         "cell": "C1",
-                        "source": 2,
+                        "source": "+15550002",
                         "target": "+15550101",
                         "_source.loads": ["s1"]
                     },
@@ -46,8 +48,9 @@
                         "date": "2026-02-07",
                         "time": "15:00",
                         "duration": 40,
+                        "count": 1,
                         "cell": "C3",
-                        "source": 1,
+                        "source": "+15550003",
                         "target": "+15550101",
                         "_source.loads": ["s1"]
                     },
@@ -55,8 +58,9 @@
                         "date": "2026-02-08",
                         "time": "09:00",
                         "duration": 75,
+                        "count": 3,
                         "cell": "C4",
-                        "source": 3,
+                        "source": "+15550001",
                         "target": "+15550102",
                         "_source.loads": ["s1"]
                     },
@@ -64,8 +68,9 @@
                         "date": "2026-02-11",
                         "time": "11:00",
                         "duration": 5,
+                        "count": 1,
                         "cell": "C3",
-                        "source": 1,
+                        "source": "+15550002",
                         "target": "+15550102",
                         "_source.loads": ["s1"]
                     },
@@ -73,8 +78,9 @@
                         "date": "2026-02-12",
                         "time": "12:00",
                         "duration": 90,
+                        "count": 1,
                         "cell": "C4",
-                        "source": 1,
+                        "source": "+15550001",
                         "target": "+15550103",
                         "_source.loads": ["s1"]
                     },
@@ -82,8 +88,9 @@
                         "date": "2026-02-13",
                         "time": "13:00",
                         "duration": 12,
+                        "count": 1,
                         "cell": "C1",
-                        "source": 1,
+                        "source": "+15550002",
                         "target": "+15550104",
                         "_source.loads": ["s1"]
                     },
@@ -91,8 +98,9 @@
                         "date": "2026-02-01",
                         "time": "14:00",
                         "duration": 77,
+                        "count": 2,
                         "cell": "C2",
-                        "source": 2,
+                        "source": "+15550003",
                         "target": "+15550105",
                         "_source.loads": ["s1"]
                     },
@@ -100,8 +108,9 @@
                         "date": "2026-02-02",
                         "time": "16:00",
                         "duration": 7,
+                        "count": 1,
                         "cell": "C4",
-                        "source": 1,
+                        "source": "+15550003",
                         "target": "+15550106",
                         "_source.loads": ["s1"]
                     }
@@ -126,12 +135,12 @@
                                 { "file": "calling", "graph": "id" },
                                 { "file": "called", "graph": "id" }
                             ],
-                            "aggregate": { "duration": "sum", "calling": "count", "date": "min", "time": "min" },
-                            "names": { "calling (count)": "count" }
+                            "aggregate": { "duration": ["sum", "count"], "date": "min", "time": "min" },
+                            "names": { "duration (sum)": "duration", "duration (count)": "count" }
                         },
                         "rows": 16,
                         "matched": 0,
-                        "columns": ["date", "time", "duration", "cell"],
+                        "columns": ["date", "time", "duration", "count", "cell"],
                         "table": {
                             "name": "cdr-carrier-a.csv",
                             "columns": ["calling", "called", "date", "time", "duration", "cell"],
@@ -267,11 +276,10 @@
                             ]
                         },
                         "made": [
-                            "4",
+                            "+15550001",
                             "+15550101",
-                            "2",
-                            "1",
-                            "3",
+                            "+15550002",
+                            "+15550003",
                             "+15550102",
                             "+15550103",
                             "+15550104",
@@ -281,14 +289,24 @@
                     },
                     "tables": ["cdr-carrier-a.csv"],
                     "tableRows": ["edges"],
-                    "added": { "nodes": 10, "edges": 9 },
-                    "loadedAt": "2026-12-01T20:42:03.470Z",
-                    "counts": { "nodes": 10, "edges": 9 }
+                    "added": { "nodes": 9, "edges": 9 },
+                    "loadedAt": "2026-12-04T14:53:17.534Z",
+                    "counts": { "nodes": 9, "edges": 9 }
                 }
             ],
             "provenance": {
                 "s1": {
-                    "nodes": [4, "+15550101", 2, 1, 3, "+15550102", "+15550103", "+15550104", "+15550105", "+15550106"],
+                    "nodes": [
+                        "+15550001",
+                        "+15550101",
+                        "+15550002",
+                        "+15550003",
+                        "+15550102",
+                        "+15550103",
+                        "+15550104",
+                        "+15550105",
+                        "+15550106"
+                    ],
                     "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8]
                 }
             }
@@ -296,20 +314,20 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "11085e975e697cd4910ea5d8dcd8e5d7",
+            "id": "5954a600a1abd3720cd5222640f1ab0c",
             "config": {
                 "data": {
                     "directed": true,
                     "knownFields": {
                         "nodeIdPath": "id",
-                        "nodeLabelPath": null,
+                        "nodeLabelPath": "label",
                         "nodeWeightPath": null,
                         "nodeTimePath": null,
                         "edgeSrcIdPath": null,
                         "edgeDstIdPath": null,
                         "edgeIdPath": null,
                         "repeatedEdges": "keep",
-                        "edgeWeightPath": "duration",
+                        "edgeWeightPath": "weight",
                         "edgeWeightMeaning": null,
                         "edgeTimePath": null,
                         "positionScale": 1,
@@ -346,9 +364,9 @@
                     "name": "Top",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.1975717544555664, "y": 28.658735275268555, "z": 0.34679222106933594 },
-                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
-                        "cameraDistance": 27.879810333251953,
+                        "position": { "x": 0.059645652770996094, "y": 26.675015211105347, "z": 0.8082489967346191 },
+                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
+                        "cameraDistance": 28.90103244781494,
                         "fov": 0.8
                     },
                     "follows": "topView",
@@ -358,9 +376,9 @@
                     "name": "Bottom",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.1975717544555664, "y": -27.10088539123535, "z": 0.34679222106933594 },
-                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
-                        "cameraDistance": 27.879810333251953,
+                        "position": { "x": 0.059645652770996094, "y": -31.127049684524536, "z": 0.8082489967346191 },
+                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
+                        "cameraDistance": 28.90103244781494,
                         "fov": 0.8
                     },
                     "follows": "bottomView"
@@ -369,9 +387,9 @@
                     "name": "Front",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 28.22660255432129 },
-                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
-                        "cameraDistance": 27.879810333251953,
+                        "position": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 29.70928144454956 },
+                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
+                        "cameraDistance": 28.90103244781494,
                         "fov": 0.8
                     },
                     "follows": "frontView",
@@ -381,9 +399,9 @@
                     "name": "Side",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 28.07738208770752, "y": 0.7789249420166016, "z": 0.34679222106933594 },
-                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
-                        "cameraDistance": 27.879810333251953,
+                        "position": { "x": 28.960678100585938, "y": -2.2260172367095947, "z": 0.8082489967346191 },
+                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
+                        "cameraDistance": 28.90103244781494,
                         "fov": 0.8
                     },
                     "follows": "sideView",
@@ -395,8 +413,8 @@
                         "type": "arcRotate",
                         "alpha": 0.7853981633974483,
                         "beta": 0.9553166181245092,
-                        "radius": 27.879810333251953,
-                        "target": { "x": 0.1975717544555664, "y": 0.7789249420166016, "z": 0.34679222106933594 },
+                        "radius": 28.90103244781494,
+                        "target": { "x": 0.059645652770996094, "y": -2.2260172367095947, "z": 0.8082489967346191 },
                         "fov": 0.8
                     },
                     "follows": "isometric"
@@ -406,22 +424,32 @@
         {
             "kind": "graphty-arrangement",
             "version": 1,
-            "ids": [4, "+15550101", 2, 1, 3, "+15550102", "+15550103", "+15550104", "+15550105", "+15550106"],
+            "ids": [
+                "+15550001",
+                "+15550101",
+                "+15550002",
+                "+15550003",
+                "+15550102",
+                "+15550103",
+                "+15550104",
+                "+15550105",
+                "+15550106"
+            ],
             "x": {
                 "dtype": "f64",
-                "data": "AAAAICL7B8AAAABAeir5PwAAAADUqcw/AAAAIFzWEEAAAABg/7AgwAAAACBDtQdAAAAAYHiX/L8AAADgLhcawAAAAKBPeyFAAAAA4Du6E0A="
+                "data": "AAAAwKhSBsAAAABgKon9PwAAAGB4Bus/AAAA4M16BUAAAACA56UhwAAAACC23AtAAAAAYGGr+r8AAADANY4YwAAAAED74iFA"
             },
             "y": {
                 "dtype": "f64",
-                "data": "AAAAgL7wBUAAAACge9z8vwAAAMB2jxXAAAAAgBGEFsAAAAAABcQCwAAAAIAO1vI/AAAAAMpSHcAAAAAA5AnRPwAAAKAqNhvAAAAAgAPHIUA="
+                "data": "AAAAwHd8CkAAAACAVEX2vwAAACDLNhTAAAAAIC/qHsAAAADgBXQFwAAAAGBDHgRAAAAAAB4NH8AAAABAIK7GPwAAAGArHxvA"
             },
             "z": {
                 "dtype": "f64",
-                "data": "AAAAwL9K5L8AAACAjB0awAAAAEAT9dC/AAAAwG/1GMAAAACgBZsVQAAAAGCzQhxAAAAAYG8AEcAAAACAx+McQAAAAECUxeS/AAAA4IBR+78="
+                "data": "AAAAwKYN1b8AAACg0JAbwAAAAMCOCds/AAAAwM70G8AAAABgumMUQAAAAAANNiFAAAAAQHnWFsAAAADA19kbQAAAAGB+A8E/"
             },
             "pins": []
         },
-        { "kind": "graphty-results", "version": 1, "fingerprint": "7d7c83b27949ce7e", "runs": [] },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "3cb9b5a5aaa2f003", "runs": [] },
         {
             "kind": "graphty-style",
             "version": 1,
@@ -507,15 +535,10 @@
                     "id": "s1",
                     "kind": "file",
                     "name": "cdr-carrier-a.csv",
-                    "loadedAt": "2026-12-01T20:42:03.470Z",
+                    "loadedAt": "2026-12-04T14:53:17.534Z",
                     "mode": "replace",
                     "format": "csv",
-                    "file": {
-                        "name": "cdr-carrier-a.csv",
-                        "size": 725,
-                        "sha256": "08b4ba456fcdc7c75b7fb1f0a236c914d7a1b63d3b351f8c31a1f06b806435c4",
-                        "mediaType": "text/csv"
-                    },
+                    "file": { "size": 725 },
                     "tables": ["cdr-carrier-a.csv"],
                     "tableRows": ["edges"],
                     "join": {
@@ -526,12 +549,12 @@
                                 { "file": "calling", "graph": "id" },
                                 { "file": "called", "graph": "id" }
                             ],
-                            "aggregate": { "duration": "sum", "calling": "count", "date": "min", "time": "min" },
-                            "names": { "calling (count)": "count" }
+                            "aggregate": { "duration": ["sum", "count"], "date": "min", "time": "min" },
+                            "names": { "duration (sum)": "duration", "duration (count)": "count" }
                         },
                         "rows": 16,
                         "matched": 0,
-                        "columns": ["date", "time", "duration", "cell"],
+                        "columns": ["date", "time", "duration", "count", "cell"],
                         "table": {
                             "name": "cdr-carrier-a.csv",
                             "columns": ["calling", "called", "date", "time", "duration", "cell"],
@@ -667,11 +690,10 @@
                             ]
                         },
                         "made": [
-                            "4",
+                            "+15550001",
                             "+15550101",
-                            "2",
-                            "1",
-                            "3",
+                            "+15550002",
+                            "+15550003",
                             "+15550102",
                             "+15550103",
                             "+15550104",
@@ -679,7 +701,7 @@
                             "+15550106"
                         ]
                     },
-                    "added": { "nodes": 10, "edges": 9 }
+                    "added": { "nodes": 9, "edges": 9 }
                 }
             ],
             "waiting": []

@@ -12,7 +12,7 @@
  */
 import assert from "node:assert/strict";
 
-import { layerMembers, runFor } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, latestPath, legendShows, look, rises } from "../prepare-data.mjs";
 import { canvasTool } from "../steps.mjs";
 
@@ -46,6 +46,8 @@ export default {
         await bindStyle(p, "node.shape", "type");
         await bindStyle(p, "node.color", "type");
         const degree = await runFor(p, "degree", "Degree");
+        // the reader switches the Degree run's own layer off, so the color by type shows
+        await hideRunLayers(p, [degree]);
         await bindStyle(p, "node.size", { run: degree, field: "value" });
         await p.session(async (s) => {
             const compounds = await s.styles.add({
@@ -82,15 +84,22 @@ export default {
     },
 
     checks: {
-        "C1 is hovered and the Hovered layer paints it": async (g) => {
-            assert.equal(String(await g.session((s) => s.selection.hovered)), "C1");
-            assert.deepEqual(await layerMembers(g, "Hovered"), ["C1"]);
+        // the default Hovered layer writes no channel (the reader gives it a look), so it covers the
+        // hovered node without painting it: explain() lists no contribution from it
+        "C1 is hovered and the Hovered layer covers it alone": async (g) => {
+            const { hovered, covered } = await g.session((s) => ({
+                hovered: String(s.selection.hovered),
+                covered: s.styles.counts(s.styles.list().find((l) => l.name === "Hovered" && l.target === "node").id, {
+                    scope: "graph",
+                }).matched,
+            }));
+            assert.deepEqual({ hovered, covered }, { hovered: "C1", covered: 1 });
         },
         "C7, the compound with no target, is hidden": async (g) =>
             assert.deepEqual(
                 await g.session((s) =>
                     s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter((n) => !s.visibility.nodes.has(n.id))
                         .map((n) => String(n.id)),
                 ),
@@ -163,7 +172,7 @@ export default {
         {
             step: 3,
             action: "Highlight the hovered compound's targets",
-            reason: "partial (hover-highlight): the Hovered layer paints only the hovered node; the app has no hover-neighbor highlight",
+            reason: "partial (hover-highlight): the Hovered layer matches only the hovered node; the app has no hover-neighbor highlight",
         },
     ],
     knownBugs: [],

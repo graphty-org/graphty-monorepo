@@ -104,7 +104,7 @@
                     "tableRows": ["nodes"],
                     "delimiter": { "value": ",", "detected": true },
                     "added": { "nodes": 5, "edges": 0 },
-                    "loadedAt": "2026-12-01T20:42:00.669Z",
+                    "loadedAt": "2026-12-04T14:53:14.595Z",
                     "counts": { "nodes": 5, "edges": 0 },
                     "reloadable": true
                 },
@@ -165,7 +165,7 @@
                             }
                         ]
                     },
-                    "loadedAt": "2026-12-01T20:42:00.874Z",
+                    "loadedAt": "2026-12-04T14:53:14.685Z",
                     "counts": { "nodes": 5, "edges": 5 },
                     "reloadable": true
                 }
@@ -178,7 +178,7 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "014b0481b314538fc2d1e628d7dc823d",
+            "id": "c99f263667d31e7b169ece3442a20103",
             "config": {
                 "data": {
                     "directed": true,
@@ -191,7 +191,7 @@
                         "edgeDstIdPath": null,
                         "edgeIdPath": null,
                         "repeatedEdges": "keep",
-                        "edgeWeightPath": null,
+                        "edgeWeightPath": "weight",
                         "edgeWeightMeaning": null,
                         "edgeTimePath": "start",
                         "positionScale": 1,
@@ -228,9 +228,9 @@
                     "name": "Top",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": -2.1624902486801147, "y": 19.13260269165039, "z": -2.050348997116089 },
-                        "target": { "x": -2.1624902486801147, "y": -1.6863954067230225, "z": -2.050348997116089 },
-                        "cameraDistance": 20.818998098373413,
+                        "position": { "x": -2.3273650407791138, "y": 19.146244168281555, "z": -1.7264089584350586 },
+                        "target": { "x": -2.3273650407791138, "y": -1.8200873136520386, "z": -1.7264089584350586 },
+                        "cameraDistance": 20.966331481933594,
                         "fov": 0.8
                     },
                     "follows": "topView",
@@ -240,9 +240,9 @@
                     "name": "Bottom",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": -2.1624902486801147, "y": -22.505393505096436, "z": -2.050348997116089 },
-                        "target": { "x": -2.1624902486801147, "y": -1.6863954067230225, "z": -2.050348997116089 },
-                        "cameraDistance": 20.818998098373413,
+                        "position": { "x": -2.3273650407791138, "y": -22.786418795585632, "z": -1.7264089584350586 },
+                        "target": { "x": -2.3273650407791138, "y": -1.8200873136520386, "z": -1.7264089584350586 },
+                        "cameraDistance": 20.966331481933594,
                         "fov": 0.8
                     },
                     "follows": "bottomView"
@@ -251,9 +251,9 @@
                     "name": "Front",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": -2.1624902486801147, "y": -1.6863954067230225, "z": 18.768649101257324 },
-                        "target": { "x": -2.1624902486801147, "y": -1.6863954067230225, "z": -2.050348997116089 },
-                        "cameraDistance": 20.818998098373413,
+                        "position": { "x": -2.3273650407791138, "y": -1.8200873136520386, "z": 19.239922523498535 },
+                        "target": { "x": -2.3273650407791138, "y": -1.8200873136520386, "z": -1.7264089584350586 },
+                        "cameraDistance": 20.966331481933594,
                         "fov": 0.8
                     },
                     "follows": "frontView",
@@ -263,9 +263,9 @@
                     "name": "Side",
                     "camera": {
                         "type": "arcRotate",
-                        "position": { "x": 18.6565078496933, "y": -1.6863954067230225, "z": -2.050348997116089 },
-                        "target": { "x": -2.1624902486801147, "y": -1.6863954067230225, "z": -2.050348997116089 },
-                        "cameraDistance": 20.818998098373413,
+                        "position": { "x": 18.63896644115448, "y": -1.8200873136520386, "z": -1.7264089584350586 },
+                        "target": { "x": -2.3273650407791138, "y": -1.8200873136520386, "z": -1.7264089584350586 },
+                        "cameraDistance": 20.966331481933594,
                         "fov": 0.8
                     },
                     "follows": "sideView",
@@ -277,8 +277,8 @@
                         "type": "arcRotate",
                         "alpha": 0.7853981633974483,
                         "beta": 0.9553166181245092,
-                        "radius": 20.818998098373413,
-                        "target": { "x": -2.1624902486801147, "y": -1.6863954067230225, "z": -2.050348997116089 },
+                        "radius": 20.966331481933594,
+                        "target": { "x": -2.3273650407791138, "y": -1.8200873136520386, "z": -1.7264089584350586 },
                         "fov": 0.8
                     },
                     "follows": "isometric"
@@ -289,9 +289,9 @@
             "kind": "graphty-arrangement",
             "version": 1,
             "ids": ["u1", "u2", "u3", "u4", "u5"],
-            "x": { "dtype": "f64", "data": "AAAAIHkwCsAAAABgMpYCQAAAAMCLltc/AAAA4LUr6z8AAADg4JcawA==" },
-            "y": { "dtype": "f64", "data": "AAAAwCapD0AAAABgJcvuvwAAAMDR/BbAAAAAQFBSHcAAAAAAyzECwA==" },
-            "z": { "dtype": "f64", "data": "AAAAoP9owL8AAABA43ogwAAAAADBOfg/AAAAAGWEGcAAAAAgqY4QQA==" },
+            "x": { "dtype": "f64", "data": "AAAAoAnTCcAAAADgIAACQAAAAAC1Udk/AAAAoCvt9D8AAAAAgp4bwA==" },
+            "y": { "dtype": "f64", "data": "AAAAYAL9DEAAAACA6/n1vwAAAOB+yRbAAAAAIAsOHcAAAAAgFn8AwA==" },
+            "z": { "dtype": "f64", "data": "AAAAwLXKu78AAADAWdwfwAAAAGAVR/A/AAAAABVEGsAAAABAqgwSQA==" },
             "pins": []
         },
         { "kind": "graphty-results", "version": 1, "fingerprint": "c7436c06c4feac55", "runs": [] },
@@ -410,7 +410,7 @@
                     "id": "s2",
                     "kind": "file",
                     "name": "w96-units.csv",
-                    "loadedAt": "2026-12-01T20:42:00.669Z",
+                    "loadedAt": "2026-12-04T14:53:14.595Z",
                     "mode": "replace",
                     "format": "csv",
                     "file": {
@@ -428,7 +428,7 @@
                     "id": "s3",
                     "kind": "file",
                     "name": "w96-relations.csv",
-                    "loadedAt": "2026-12-01T20:42:00.874Z",
+                    "loadedAt": "2026-12-04T14:53:14.685Z",
                     "mode": "merge",
                     "format": "csv",
                     "file": {

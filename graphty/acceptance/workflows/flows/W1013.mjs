@@ -107,7 +107,7 @@ export default {
         await u.step("1. See whether an expansion was cut by the cap", async () => {
             await place(u, "Data");
             await u.page.getByRole("tab", { name: "Sources", exact: true }).click();
-            await u.page.getByRole("list", { name: "Data sources" }).getByText("capped").first().waitFor();
+            await u.page.getByRole("listitem", { name: SOURCE, exact: true }).waitFor();
         });
     },
 
@@ -117,7 +117,7 @@ export default {
             assert.match(text, /capped/);
         },
         "P, the subsidiaries, S1's neighbors and S2's first 10 neighbors are nodes": async (g) => {
-            const ids = new Set(await g.session((s) => s.data.nodes().map((n) => String(n.id))));
+            const ids = new Set(await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => String(n.id))));
             for (const id of ["P", "S1", "S2", "S3", "S4", "M1", "M2", "M3", "X1", "X2", "X3"])
                 assert.ok(ids.has(id), id);
             // the server lists S2's neighbors by id (M3, N01 to N30, P), so a limit of 10 takes M3
@@ -173,5 +173,5 @@ export default {
             reason: "hierarchy-scenario-editing (missing): no scenario editing",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "the source's line reads 'capped'", bug: 11500 }],
 };

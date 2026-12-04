@@ -53,7 +53,7 @@ export default {
                 { id: "s3", x: -40, y: -20, z: 0 },
             ]);
             await s.positions.pin(["s1", "s2", "s3"]);
-            await s.notes.add({ text });
+            await s.notes.add({ text, targets: [{ graph: true }] });
         }, NOTE);
     },
 

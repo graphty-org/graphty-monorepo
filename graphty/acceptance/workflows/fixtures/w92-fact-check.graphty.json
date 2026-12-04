@@ -142,7 +142,7 @@
                     "tableRows": ["nodes", "edges"],
                     "delimiter": { "value": ",", "detected": true },
                     "added": { "nodes": 6, "edges": 8 },
-                    "loadedAt": "2026-12-01T20:41:49.341Z",
+                    "loadedAt": "2026-12-04T14:53:03.157Z",
                     "counts": { "nodes": 6, "edges": 8 },
                     "reloadable": true
                 }
@@ -152,7 +152,7 @@
         {
             "kind": "graphty-session",
             "version": 1,
-            "id": "aa18a7518b16bf06dd0be42e6aba54df",
+            "id": "7f3736c9ac30470578e80e43b5b9eb83",
             "config": {
                 "data": {
                     "directed": false,
@@ -165,7 +165,7 @@
                         "edgeDstIdPath": null,
                         "edgeIdPath": null,
                         "repeatedEdges": "keep",
-                        "edgeWeightPath": null,
+                        "edgeWeightPath": "weight",
                         "edgeWeightMeaning": null,
                         "edgeTimePath": null,
                         "positionScale": 1,
@@ -349,14 +349,14 @@
             "version": 1,
             "notes": [
                 {
-                    "id": "note_01M8SNF72QHDRD8SNS6PJADDEF",
-                    "time": "2026-12-01T20:41:49.399Z",
+                    "id": "note_01M90RPRBSFW74QAQC3ZKYQVTF",
+                    "time": "2026-12-04T14:53:03.225Z",
                     "targets": [{ "graph": true }],
                     "text": "Working copy: do not publish"
                 },
                 {
-                    "id": "note_01M8SNF72RKYHE2WJ58PN63AQX",
-                    "time": "2026-12-01T20:41:49.400Z",
+                    "id": "note_01M90RPRBV7QGKX7Z6ZJCAQG67",
+                    "time": "2026-12-04T14:53:03.227Z",
                     "targets": [{ "node": "m1" }],
                     "text": "Right of reply sent 2026-03-12"
                 }
@@ -371,7 +371,7 @@
                     "id": "s2",
                     "kind": "file",
                     "name": "w92-people.csv + w92-ties.csv",
-                    "loadedAt": "2026-12-01T20:41:49.341Z",
+                    "loadedAt": "2026-12-04T14:53:03.157Z",
                     "mode": "replace",
                     "format": "csv",
                     "file": {},

@@ -527,15 +527,21 @@ export function shownIds(g) {
 
 /**
  * For checks: what a score column holds (session.data.deriveScore): each term's values rescaled
- * to 0..1 by their smallest and largest, times the term's weight, summed.
+ * to 0..1 by their smallest and largest number, times the term's weight, summed; an element
+ * missing a number for any term scores null.
  * @param columns one array of values per term, aligned by element
  * @param weights each term's weight
  * @returns the score per element
  */
 export function scoreOf(columns, weights) {
+    const ranges = columns.map((values) => {
+        const numbers = values.filter((v) => Number.isFinite(v));
+        return [Math.min(...numbers), Math.max(...numbers)];
+    });
     return columns[0].map((_, at) =>
         columns.reduce((sum, values, k) => {
-            const [min, max] = [Math.min(...values), Math.max(...values)];
+            if (sum === null || !Number.isFinite(values[at])) return null;
+            const [min, max] = ranges[k];
             return sum + (max > min ? ((values[at] - min) / (max - min)) * weights[k] : 0);
         }, 0),
     );

@@ -67,12 +67,17 @@ export default {
                 .first()
                 .click();
             await u.page.getByRole("option", { name: /^XGMML/ }).click();
+            // the pick reads the file again, which takes File settings off the page: open it again
+            await page.getByRole("button", { name: "More", exact: true }).click();
+            await u.page.getByRole("menuitem", { name: /^File settings/ }).click();
             const format = await u.page
                 .getByRole("textbox", { name: /^Format/ })
                 .or(u.page.getByRole("combobox", { name: /^Format/ }))
                 .first()
                 .inputValue();
             if (!/XGMML/.test(format)) throw new Error(`the Format select shows ${format}`);
+            // closed again, as the pick left it, so it covers nothing the next steps read or press
+            await u.page.getByRole("button", { name: "Close File settings", exact: true }).click();
         });
         await u.step("2. Preview nodes and edges with the format's fields as typed columns", async () => {
             await page

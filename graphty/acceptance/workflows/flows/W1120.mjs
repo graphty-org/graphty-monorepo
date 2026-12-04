@@ -68,7 +68,7 @@ export default {
             assert.deepEqual(report, { edgeRecords: 400, edges: 397, unmatched: 3 });
         },
         "the graph is the 200 nodes of the node table": async (g) =>
-            assert.equal(await g.session((s) => s.data.nodes().length), 200),
+            assert.equal(await g.session((s) => s.data.nodes({ scope: "graph" }).length), 200),
         "the visible nodes are those with score 0.5 or more, under their own ids": async (g) => {
             const shown = await g.session((s) =>
                 s.data

@@ -220,11 +220,14 @@ export default {
 
     checks: {
         "the 'Shared targets' layer paints the 3 targets both Huangqin and Gancao reach": async (g) =>
-            assert.deepEqual(await layerMembers(g, "Shared targets"), ["T1", "T2", "T3"]),
+            // over the whole graph: the cards left on at the end hide these targets
+            assert.deepEqual(await layerMembers(g, "Shared targets", "graph"), ["T1", "T2", "T3"]),
         "the targets are linked by 44 shared-pathway edges": async (g) => {
             const n = await g.session(
                 (s, t) =>
-                    s.data.edges().filter((e) => t.includes(String(e.source)) && t.includes(String(e.target))).length,
+                    s.data
+                        .edges({ scope: "graph" })
+                        .filter((e) => t.includes(String(e.source)) && t.includes(String(e.target))).length,
                 TARGETS,
             );
             assert.equal(n, 44);
@@ -276,7 +279,7 @@ export default {
         "Columns by group draws one x band per kind": async (g) => {
             const bands = await g.session((s) => {
                 const out = {};
-                for (const n of s.data.nodes()) {
+                for (const n of s.data.nodes({ scope: "graph" })) {
                     if (!n.kind) continue;
                     const at = s.positions.get(n.id);
                     out[n.kind] ??= new Set();

@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict";
 
-import { bindStyle } from "../prepare-data.mjs";
+import { bindStyle, filterCard } from "../prepare-data.mjs";
 import { place } from "../steps.mjs";
 
 /** Every request the page made after the prepare, and the app's own origin. */
@@ -23,12 +23,13 @@ export default {
     async prepare(p) {
         await p.openFile("w1084-maltego.graphml");
         await bindStyle(p, "node.color", "type");
+        // nodes carry a type too (Person, Company, Address), so the card names its side
+        await filterCard(p, {
+            name: "Ownership",
+            side: "edges",
+            steps: [{ op: "keep", rule: { kind: "categories", attribute: "data.type", values: ["Ownership"] } }],
+        });
         await p.session(async (s) => {
-            await s.visibility.addCondition({
-                effect: "keep",
-                name: "Ownership",
-                rule: { kind: "categories", attribute: "data.type", values: ["Ownership"] },
-            });
             const hit = s.find("Ana Lima").records.find((r) => r.kind === "node");
             await s.selection.apply({ nodes: [hit.id] }, "replace", { cause: "user" });
         });
@@ -95,10 +96,10 @@ export default {
         ) => {
             const { nodes, edges } = await g.session((s) => ({
                 nodes: s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => /^e\d+$/.test(String(n.id)) && Number(String(n.id).slice(1)) <= 15)
                     .map((n) => ({ type: n.type, url: n.sourceUrl })),
-                edges: s.data.edges().map((e) => ({ type: e.type, share: e.share })),
+                edges: s.data.edges({ scope: "graph" }).map((e) => ({ type: e.type, share: e.share })),
             }));
             assert.equal(nodes.length, 15);
             assert.ok(nodes.every((n) => ["Person", "Company", "Address"].includes(n.type)));

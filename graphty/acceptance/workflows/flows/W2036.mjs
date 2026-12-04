@@ -57,13 +57,20 @@ export default {
                 edges: readFileSync(fixturePath("w2036-citations.csv"), "utf8"),
             },
         );
+        // The date column becomes the time field before anything runs: making it a date column is a
+        // data change, which leaves a finished run out of date for a reason no window move re-runs.
+        await p.session(async (s) => {
+            await s.time.setField({ nodes: { start: "data.date" } }, { asDates: true });
+            await s.time.setSettings({ step: "year", mode: "cumulative", results: "rerun" });
+        });
         await runFor(p, "degree", "Degree", { direction: "in" });
         const pagerank = await runFor(p, "pagerank", "PageRank");
         await runFor(p, "hits", "HITS");
+        // The window opens to 2000, then grows to the end of 2010. A seek waits for the re-runs its
+        // move starts (a window set alone does not), so the checks read the re-run results.
         await p.session(async (s, until) => {
-            await s.time.setField({ nodes: { start: "data.date" } }, { asDates: true });
-            await s.time.setSettings({ step: "year", mode: "cumulative", results: "rerun" });
-            await s.time.window({ from: "1990-01-01", to: until });
+            await s.time.window({ from: "1990-01-01", to: "2000-01-01" });
+            await s.time.seek(Date.parse(until));
         }, UNTIL);
         await applyLayout(p, "layers", { options: { groupBy: "level" } });
         await bindStyle(p, "node.size", { run: pagerank, field: "value" });

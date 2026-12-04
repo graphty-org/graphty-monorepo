@@ -1,0 +1,499 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    {
+                        "id": "alice",
+                        "type": "User",
+                        "tier0": "no",
+                        "owned": "yes",
+                        "kind": "User",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "bob",
+                        "type": "User",
+                        "tier0": "no",
+                        "owned": "no",
+                        "kind": "User",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "helpdesk",
+                        "type": "Group",
+                        "tier0": "no",
+                        "owned": "no",
+                        "kind": "Group",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "ws01",
+                        "type": "Computer",
+                        "tier0": "no",
+                        "owned": "no",
+                        "kind": "Computer",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "srv01",
+                        "type": "Computer",
+                        "tier0": "no",
+                        "owned": "no",
+                        "kind": "Computer",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "it-admins",
+                        "type": "Group",
+                        "tier0": "no",
+                        "owned": "no",
+                        "kind": "Group",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "svc-sql",
+                        "type": "User",
+                        "tier0": "no",
+                        "owned": "no",
+                        "kind": "User",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "domain-admins",
+                        "type": "Group",
+                        "tier0": "yes",
+                        "owned": "no",
+                        "kind": "Group",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "dc01",
+                        "type": "Computer",
+                        "tier0": "yes",
+                        "owned": "no",
+                        "kind": "Computer",
+                        "_source.loads": ["s2"]
+                    }
+                ],
+                "links": [
+                    {
+                        "kind": "MemberOf",
+                        "time": "2026-10-01",
+                        "source": "alice",
+                        "target": "helpdesk",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "AdminTo",
+                        "time": "2026-10-01",
+                        "source": "helpdesk",
+                        "target": "ws01",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "HasSession",
+                        "time": "2026-10-01",
+                        "source": "ws01",
+                        "target": "svc-sql",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "AdminTo",
+                        "time": "2026-10-01",
+                        "source": "svc-sql",
+                        "target": "srv01",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "HasSession",
+                        "time": "2026-10-01",
+                        "source": "srv01",
+                        "target": "it-admins",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "MemberOf",
+                        "time": "2026-10-01",
+                        "source": "it-admins",
+                        "target": "domain-admins",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "CanRDP",
+                        "time": "2026-10-01",
+                        "source": "bob",
+                        "target": "ws01",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "GenericAll",
+                        "time": "2026-10-01",
+                        "source": "bob",
+                        "target": "svc-sql",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "AdminTo",
+                        "time": "2026-10-01",
+                        "source": "domain-admins",
+                        "target": "dc01",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "SameDepartment",
+                        "time": "2026-10-01",
+                        "source": "alice",
+                        "target": "bob",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "kind": "HasSession",
+                        "time": "2026-11-01",
+                        "source": "ws01",
+                        "target": "dc01",
+                        "_source.loads": ["s2"]
+                    }
+                ]
+            },
+            "source": { "type": "csv", "name": "ad-objects.csv + ad-edges.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "ad-objects.csv + ad-edges.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "id", "kind": "type" },
+                                "edges": {
+                                    "rowsAre": "edges",
+                                    "source": "source",
+                                    "target": "target",
+                                    "kind": "kind",
+                                    "time": "time"
+                                }
+                            }
+                        },
+                        "directed": true
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "label": null, "time": null, "kind": "type" },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "source" },
+                                "target": { "column": "target" },
+                                "weight": null,
+                                "time": "time",
+                                "edgeId": null,
+                                "kind": "kind"
+                            }
+                        }
+                    },
+                    "tables": ["ad-objects.csv", "ad-edges.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 9, "edges": 11 },
+                    "loadedAt": "2026-12-04T14:53:41.181Z",
+                    "counts": { "nodes": 9, "edges": 11 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "alice",
+                        "bob",
+                        "helpdesk",
+                        "ws01",
+                        "srv01",
+                        "it-admins",
+                        "svc-sql",
+                        "domain-admins",
+                        "dc01"
+                    ],
+                    "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "ef7995d7f2e3831aa89db31c2701010a",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "weight",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": "time",
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": true,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 1.970658779144287, "y": 24.751060724258423, "z": -1.6389946937561035 },
+                        "target": { "x": 1.970658779144287, "y": 1.5375945568084717, "z": -1.6389946937561035 },
+                        "cameraDistance": 23.21346616744995,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 1.970658779144287, "y": -21.67587161064148, "z": -1.6389946937561035 },
+                        "target": { "x": 1.970658779144287, "y": 1.5375945568084717, "z": -1.6389946937561035 },
+                        "cameraDistance": 23.21346616744995,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 1.970658779144287, "y": 1.5375945568084717, "z": 21.574471473693848 },
+                        "target": { "x": 1.970658779144287, "y": 1.5375945568084717, "z": -1.6389946937561035 },
+                        "cameraDistance": 23.21346616744995,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 25.18412494659424, "y": 1.5375945568084717, "z": -1.6389946937561035 },
+                        "target": { "x": 1.970658779144287, "y": 1.5375945568084717, "z": -1.6389946937561035 },
+                        "cameraDistance": 23.21346616744995,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 23.21346616744995,
+                        "target": { "x": 1.970658779144287, "y": 1.5375945568084717, "z": -1.6389946937561035 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["alice", "bob", "helpdesk", "ws01", "srv01", "it-admins", "svc-sql", "domain-admins", "dc01"],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAAHQRDkAAAAAAviQOwAAAAOB92SBAAAAAgKRcAEAAAACgHroBwAAAAIDvkglAAAAAABCnDcAAAADg28IRwAAAAAAT7xHA"
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAA4MbNHkAAAADgCiq8vwAAAEChx+C/AAAAIG0bF0AAAACAyIASwAAAAAC/DxDAAAAAYBwnHEAAAADgJZIRQAAAAIAuiQnA"
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAgIfi4D8AAACANU8WwAAAAGDRuu4/AAAAIO5AIcAAAAAAPQ8UQAAAAADEIAfAAAAAwFsR9z8AAAAAM2UVQAAAAAC/rPm/"
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "234614aee60739ee", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "edge.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "node.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": [
+                "everything_1",
+                "everything_2",
+                "timeline-hidden_1",
+                "timeline-hidden_2",
+                "pinned_1",
+                "selected_1",
+                "selected_2",
+                "hovered_1"
+            ],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 3, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 6, "pin": "top" },
+                { "layer": 7, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "ad-objects.csv + ad-edges.csv",
+                    "loadedAt": "2026-12-04T14:53:41.181Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "kind": "type" },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": "source",
+                                "target": "target",
+                                "kind": "kind",
+                                "time": "time"
+                            }
+                        }
+                    },
+                    "tables": ["ad-objects.csv", "ad-edges.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 9, "edges": 11 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

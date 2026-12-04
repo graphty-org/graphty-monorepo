@@ -24,6 +24,8 @@ import { applyLayout, bindStyle, fixturePath, joinOntoNodes, legendShows } from 
 
 const SUPPORTED = ["AKT1", "C1", "C2", "C4", "CASP3", "H1", "H2", "IL6", "P1", "P2", "TNF", "VEGFA"];
 
+const REPLACE = "prepared replace-a-source-with-a-file and rerun-a-stale-result";
+
 // what the reader saw before the fold-change table was replaced
 let before = null;
 
@@ -68,15 +70,17 @@ export default {
             shown: [...s.visibility.nodes].map(String).sort(),
             detected: s.styles.counts(s.styles.list().find((l) => l.name === "Detected").id).matched,
         }));
-        // replace-a-source-with-a-file, then rerun-a-stale-result
-        await p.session(
-            async (s, text) => {
-                const source = s.data.sources().find((x) => String(x.name ?? "").includes("fold-change"));
-                const file = new File([text], "fold-change-v2.csv", { type: "text/csv" });
-                await s.data.replaceSource(source.key, { config: { file }, name: file.name });
-                for (const run of s.runs.list().filter((r) => r.stale)) await s.runs.get(run.id).rerun();
-            },
-            readFileSync(fixturePath("fold-change-v2.csv"), "utf8"),
+        // replace-a-source-with-a-file, then rerun-a-stale-result: replaceSource keeps the load's join
+        await p.u.step(REPLACE, () =>
+            p.session(
+                async (s, text) => {
+                    const source = s.data.sources().find((x) => String(x.name ?? "").includes("fold-change"));
+                    const file = new File([text], "fold-change-v2.csv", { type: "text/csv" });
+                    await s.data.replaceSource(source.key, { config: { file }, name: file.name });
+                    for (const run of s.runs.list().filter((r) => r.stale)) await s.runs.get(run.id).rerun();
+                },
+                readFileSync(fixturePath("fold-change-v2.csv"), "utf8"),
+            ),
         );
     },
 
@@ -119,5 +123,7 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    // replaceSource reads the newer copy with fresh guesses, not the load's own choices (its
+    // node-values join), so the two-column fold-change copy is refused as an edge table with no ends
+    knownBugs: [{ step: REPLACE, bug: 11421 }],
 };

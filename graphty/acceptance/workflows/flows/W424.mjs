@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 
 import { legendNames, showLegend } from "../prepare-analysis.mjs";
-import { applyLayout, look } from "../prepare-data.mjs";
+import { applyLayout, fixIssues, look } from "../prepare-data.mjs";
 
 export default {
     id: "W424",
@@ -22,7 +22,9 @@ export default {
     async prepare(p) {
         await p.openFile("causal-dag.gml");
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [8, 10]);
-        // fix-a-data-issue: the names match, so there is none
+        // fix-a-data-issue: the names match; the reversible column's "true" and "false" text is the
+        // one issue, read as yes and no
+        assert.deepEqual(await fixIssues(p, { "could-be-yes-no": "read-yes-no" }), ["could-be-yes-no"]);
         assert.deepEqual(await p.session((s) => s.data.issues().map((i) => i.code)), []);
         await p.session(async (s) => {
             await s.styles.add({

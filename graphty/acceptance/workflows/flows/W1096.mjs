@@ -7,7 +7,8 @@
  * Differences from the plan, from the source: the plot table opens with "Open a file" (its id column
  * makes it a node table) and lat and lon are declared as the location roles; the supply table is
  * added as a source (session.data.import, mode "merge"), which adds the cooperatives, mills and
- * batches; the map notice is read in the prepare, before the walk changes the layout.
+ * batches; the map notice is read in the prepare, before the 'Fed by flagged' card hides nodes (the
+ * notice counts the nodes shown) and before the walk changes the layout.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-15.json, W1096.
  */
 import assert from "node:assert/strict";
@@ -34,6 +35,15 @@ export default {
         await addSource(p, "w1096-supply.csv");
         await p.session((s) => s.config.set({ data: { directed: true } }));
         await mapLayout(p);
+        // read before the card below hides what the flagged plots do not feed: the notice counts the
+        // nodes shown
+        const notice = p.page.getByText(/nodes? unplaced/).first();
+        await notice.waitFor();
+        before.notice = await notice.innerText();
+        before.at = await p.session(
+            (s, ids) => ids.map((id) => [s.positions.get(id).x, s.positions.get(id).y]),
+            PLACED.map((r) => r.id),
+        );
         await p.session(async (s) => {
             const set = await s.sets.createFrom({ nodes: ["P3", "P7"] }, { name: "Flagged plots" });
             await s.visibility.addCondition({
@@ -53,13 +63,6 @@ export default {
             });
             await s.selection.apply({ nodes: ["P7"] }, "replace", { cause: "user" });
         });
-        const notice = p.page.getByText(/nodes? unplaced/).first();
-        await notice.waitFor();
-        before.notice = await notice.innerText();
-        before.at = await p.session(
-            (s, ids) => ids.map((id) => [s.positions.get(id).x, s.positions.get(id).y]),
-            PLACED.map((r) => r.id),
-        );
     },
 
     async walk(u) {

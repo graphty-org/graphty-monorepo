@@ -8,7 +8,7 @@
 import "../../../src/graphty-element";
 
 import { Vector3 } from "@babylonjs/core";
-import { afterAll, afterEach, assert, beforeAll, describe, it, vi } from "vitest";
+import { afterAll, afterEach, assert, beforeAll, describe, it } from "vitest";
 
 import {
     type AuthoredLayoutDescriptor,
@@ -29,6 +29,7 @@ import type { RenderPath } from "../../../src/meshes/NodeBatch";
 import type { Node } from "../../../src/Node";
 import { transitionsOf } from "../../../src/transitions/LayoutTransitionRunner";
 import { drawnFrames } from "../../helpers/drawn-frames";
+import { cleanUp as cleanUpClock, frameClock } from "../../helpers/edges-follow";
 import { click } from "../../helpers/real-input";
 
 const WIDTH = 400;
@@ -91,6 +92,7 @@ afterAll(() => {
 });
 
 afterEach(() => {
+    cleanUpClock();
     for (const cleanup of cleanups.splice(0)) {
         cleanup();
     }
@@ -312,6 +314,7 @@ describe("layout transitions", () => {
             const a = nodeOf(element, "a");
             const b = nodeOf(element, "b");
             const edge = [...element.graph.getDataManager().edges.values()][0];
+            frameClock(element);
             await element.session.config.set({ layoutTransition: { transition: "e7/linear", seconds: 0.6 } });
             const runner = (): ReturnType<typeof transitionsOf> => transitionsOf(element.graph.getLayoutManager());
             const misses: string[] = [];
@@ -397,19 +400,9 @@ describe("layout transitions", () => {
         });
         const element = await mounted();
         const scene = element.graph.getScene();
-        // The move runs on the wall clock, and the test samples it once a drawn frame: one slow
-        // frame (the cloud's first draw compiles its shader) stepped the 0.4 s move past the
-        // whole span where node a is shrunk, and the wait never saw it. So time advances one
-        // 60 Hz frame per drawn frame, and the move takes the same 24 frames however slow they are.
-        let clock = performance.now();
-        const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
-        const tick = scene.onBeforeRenderObservable.add(() => {
-            clock += 1000 / 60;
-        });
-        cleanups.push(() => {
-            scene.onBeforeRenderObservable.remove(tick);
-            now.mockRestore();
-        });
+        // One slow frame (the cloud's first draw compiles its shader) stepped the 0.4 s move on the
+        // wall clock past the whole span where node a is shrunk: on the frame clock it takes 24 frames.
+        frameClock(element);
         const cloud = (): boolean => scene.meshes.some((mesh) => mesh.name === "graphtyTransitionParticles");
         // Every drawn frame of the move is checked, not the frames a wait happens to sample: node a
         // must be drawn shrunk on some frame that also draws its cloud.
@@ -434,6 +427,7 @@ describe("layout transitions", () => {
     it("keeps every node on the canvas while they move, and does not jump the camera when they land", async () => {
         const element = await mounted();
         const scene = element.graph.getScene();
+        frameClock(element);
         await element.session.config.set({ layoutTransition: { transition: "e7/linear", seconds: 0.6 } });
         // The row is ten times as wide as the graph was: framed only once it lands, the nodes
         // leave the canvas on their way, and the camera then jumps out to the new layout.
@@ -554,6 +548,7 @@ describe.each([
             });
             cleanups.push(() => scene.onAfterRenderObservable.remove(watch));
 
+            frameClock(element);
             await element.session.config.set({ layoutTransition: { transition: "e7/linear", seconds: 0.6 } });
             await element.graph.setLayout("e7-row");
             await until(element, "the move ends", () => runner()?.active === false);

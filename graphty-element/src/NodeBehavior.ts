@@ -142,6 +142,8 @@ export interface NodePointerRoster {
      * An id, not a row: a removal or its undo renumbers the rows under a pointer that never moved.
      */
     stillId: NodeIdType | null | undefined;
+    /** The move whose pick is still being read back from the node ID target (WebGPU), or 0 for none. */
+    reading: number;
 }
 
 /**
@@ -308,9 +310,16 @@ function pickHover(scene: Scene, roster: NodePointerRoster): void {
     const move = ++roster.moves;
     const picked = hoverNodeId(scene, scene.pointerX, scene.pointerY);
     if (picked instanceof Promise) {
-        void picked.then((pick) => {
-            hearHover(roster, move, pick);
-        });
+        roster.reading = move;
+        void picked
+            .then((pick) => {
+                hearHover(roster, move, pick);
+            })
+            .finally(() => {
+                if (roster.reading === move) {
+                    roster.reading = 0;
+                }
+            });
     } else {
         hearHover(roster, move, picked);
     }
@@ -331,6 +340,11 @@ export const stillHoverWork = { checks: 0 };
  * over every mesh, no read of the node ID target), and hovers it when that changed, or at the first check after a
  * move. The frame the nodes come to rest is checked whatever the count, so hover ends on what lies under the pointer
  * where they stopped. A pointer outside the canvas or a press or drag in progress checks nothing.
+ *
+ * NOR DOES A MOVE'S PICK STILL BEING READ. On WebGPU the node ID target answers a move a frame or two later, and a
+ * check in between counted as a newer move, so the move's own answer was dropped. Where two nodes overlap at the
+ * same depth the target names the one drawn on top and the row scan the lower row, so the hover went to the node
+ * drawn underneath (issue #10810). The check waits for the move's answer, and its next check answers as usual.
  * @param scene - The scene.
  * @param last - The nodes have stopped moving: check now, not on the frame count.
  * @returns Whether the hover was delivered again.
@@ -343,6 +357,7 @@ export function hoverUnderStillPointer(scene: Scene, last = false): boolean {
         roster.engaged.size > 0 ||
         roster.dragHoldsHover ||
         roster.cameraDrag ||
+        roster.reading !== 0 ||
         (++roster.stillFrames < STILL_POINTER_FRAMES && !last) ||
         inXR(scene)
     ) {
@@ -385,15 +400,28 @@ function hearHover(roster: NodePointerRoster, move: number, pick: HoverPick): vo
 function deliverHover(roster: NodePointerRoster, pick: HoverPick): void {
     const { id: pickedId, drawn } = pick;
     roster.overId = pickedId;
-    for (const handler of roster.hovered) {
-        handler.onHover(pickedId, drawn);
-    }
-
+    // The node arrived on hears first, so a move from one node straight onto another reports one hover change,
+    // a to b: the node left then finds the hover already moved on and leaves it be. Heard the other way round,
+    // the move reported a hover of nothing in between (issue #11210).
     const target = pickedId === undefined ? undefined : roster.byId.get(pickedId)?.dragHandler;
+    const before = [...roster.hovered];
     if (target && !roster.hovered.has(target)) {
         target.onHover(pickedId, drawn);
     }
+
+    for (const handler of before) {
+        handler.onHover(pickedId, drawn);
+    }
 }
+
+/**
+ * The nodes a drop left drawn at the pointer's exact place, which the 32-bit position lane holds only rounded: the
+ * layout's redraw of such a node at the rounded place is no move (`Node.followLayout`). Moved by the rounding error,
+ * it counted as one and redrew every mesh of the scene on the frame after the drop, about 150 ms at 100,000 nodes
+ * (issue #10729). Only a drop: every other place is drawn as the layout gives it, so a node is drawn the same however
+ * its places arrived.
+ */
+export const droppedOffLane = new WeakSet<GraphNode>();
 
 /**
  * The roster of a scene's nodes, created with its one `onPrePointerObservable` observer on first
@@ -418,6 +446,7 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
             pointerIn: false,
             stillFrames: 0,
             stillId: undefined,
+            reading: 0,
         };
         scene.onPrePointerObservable.add((pointerInfo) => {
             deliverPointerEvent(scene, created, pointerInfo);
@@ -1042,6 +1071,7 @@ export class NodeDragHandler {
 
         if (gesture.moved) {
             const { x, y, z } = this.node.drawnPosition;
+            droppedOffLane.add(this.node);
             scope
                 .dispatch({ op: "positions.set", entries: [{ id: this.node.id, x, y, z }] })
                 .catch((error: unknown) => {

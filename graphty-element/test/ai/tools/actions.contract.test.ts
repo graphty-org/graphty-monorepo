@@ -226,6 +226,7 @@ const ROWS: Record<string, Row> = {
     "query.attributes": { args: { action: "attributes" } },
     "query.histogram": { args: { action: "histogram", column: "team" } },
     "query.statistics": { args: { action: "statistics" } },
+    "query.distances": { args: { action: "distances" } },
     "query.count": { args: { action: "count", where: "data.load > `0.5`" } },
     "select.set": { args: { action: "set", where: "data.type == 'server'" } },
     "select.add": { args: { action: "add", ids: ["b"] } },

@@ -2168,6 +2168,11 @@ export const EdgeStyle: z.ZodObject<{
         taperSource: z.ZodOptional<z.ZodNumber>;
         lift: z.ZodOptional<z.ZodNumber>;
         fanSpacing: z.ZodOptional<z.ZodNumber>;
+        fanSlot: z.ZodOptional<z.ZodNumber>;
+        fanFrom: z.ZodOptional<z.ZodEnum<{
+            centers: "centers";
+            outlines: "outlines";
+        }>>;
         fanned: z.ZodOptional<z.ZodBoolean>;
         bendCurve: z.ZodOptional<z.ZodEnum<{
             bezier: "bezier";

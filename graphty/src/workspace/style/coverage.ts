@@ -324,6 +324,8 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "edge.dashArray": NOT_PLACED,
     "edge.fanSpacing": NOT_PLACED,
     "edge.fanned": NOT_PLACED,
+    "edge.fanSlot": NOT_PLACED,
+    "edge.fanFrom": NOT_PLACED,
     "edge.bendCurve": NOT_PLACED,
     "edge.arcRadius": NOT_PLACED,
     "edge.route": NOT_PLACED,

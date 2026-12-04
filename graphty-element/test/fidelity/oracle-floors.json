@@ -549,7 +549,7 @@
             "edge.color": 1,
             "edge.width": 1,
             "edge.opacity": 1,
-            "edge.dash": 0.99,
+            "edge.dash": 1,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
             "edge.arrow": 1,
@@ -600,12 +600,12 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.981,
-            "edge.curve": 0.995,
+            "edge.route": 0.995,
+            "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
             "edge.opacity": 1,
-            "edge.dash": 0.99,
+            "edge.dash": 1,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
             "edge.arrow": 1,
@@ -8093,11 +8093,11 @@
             "frame.rotation": 1,
             "frame.zoom": 1,
             "background": 1,
-            "raster.canvas": 0.98,
-            "raster.edge": 0.96,
-            "raster.label": 0.93,
-            "raster.nodeBody": 0.92,
-            "raster.nodeOutline": 0.95,
+            "raster.canvas": 0.99,
+            "raster.edge": 0.97,
+            "raster.label": 0.94,
+            "raster.nodeBody": 0.94,
+            "raster.nodeOutline": 0.96,
             "edge.wiggle": 1
         },
         "cys-import-and-save@matched": {
@@ -8721,7 +8721,7 @@
             "raster.canvas": 0.99,
             "raster.label": 0.96,
             "raster.nodeBody": 0.99,
-            "raster.nodeOutline": 0.97
+            "raster.nodeOutline": 0.98
         },
         "cys-specimen-groups@matched": {
             "node.present": 1,
@@ -36464,7 +36464,7 @@
             "raster.canvas": 0.99,
             "raster.label": 0.96,
             "raster.nodeBody": 0.99,
-            "raster.nodeOutline": 0.97
+            "raster.nodeOutline": 0.98
         },
         "xgmml-specimen-groups@matched": {
             "node.present": 1,

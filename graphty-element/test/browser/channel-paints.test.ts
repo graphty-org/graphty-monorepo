@@ -80,6 +80,8 @@ const SUPPORTED = { "edge.curvature": true, "edge.supportModel": "barnesHut", "e
 const PREREQUISITES: Readonly<Partial<Record<string, Record<string, unknown>>>> = {
     "edge.fanSpacing": { "edge.curvature": true },
     "edge.fanned": { "edge.curvature": true },
+    "edge.fanSlot": { "edge.curvature": true },
+    "edge.fanFrom": { "edge.curvature": true },
     // An arc radius bends only a curved edge that does not fan out of its bundle, and a bend curve only a
     // curved edge that has a bend to curve through: the table's own caveats say each ignores a straight edge.
     "edge.arcRadius": { "edge.curvature": true, "edge.fanned": false },

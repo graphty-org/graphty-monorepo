@@ -303,6 +303,8 @@ export const STYLE_PROPERTIES: {
         ["curved", "boolean"],
         ["bends", "text"],
         ["fanSpacing", "number"],
+        ["fanSlot", "signed"],
+        ["fanFrom", "text"],
         ["fanned", "boolean"],
         ["bendCurve", "text"],
         ["arcRadius", "number"],

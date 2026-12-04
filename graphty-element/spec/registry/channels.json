@@ -2002,6 +2002,20 @@
             "experimental": "file-styles"
         },
         {
+            "channel": "edge.fanSlot",
+            "target": "edge",
+            "accepts": "number",
+            "step": 0.1,
+            "experimental": "file-styles"
+        },
+        {
+            "channel": "edge.fanFrom",
+            "target": "edge",
+            "accepts": "enum",
+            "values": ["centers", "outlines"],
+            "experimental": "file-styles"
+        },
+        {
             "channel": "edge.fanned",
             "target": "edge",
             "accepts": "boolean",

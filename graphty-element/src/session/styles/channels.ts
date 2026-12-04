@@ -325,6 +325,8 @@ type NodeChartPlaceValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["pl
 type NodeChartKindValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["kind"]>;
 /** How a curved edge is drawn through its bends (`edge.bendCurve`): corners rounded, or through the midpoints. */
 type EdgeBendCurveValue = NonNullable<NonNullable<EdgeStyleConfig["line"]>["bendCurve"]>;
+/** Where a fanned edge's bow is measured from (`edge.fanFrom`). */
+type EdgeFanFromValue = NonNullable<NonNullable<EdgeStyleConfig["line"]>["fanFrom"]>;
 /** What unit an edge's support lengths and forces are in (`edge.supportScale`). */
 type EdgeSupportScaleValue = NonNullable<NonNullable<EdgeStyleConfig["line"]>["supportScale"]>;
 /** The force law an edge's support point settles under (`edge.supportModel`). */
@@ -629,6 +631,8 @@ export interface ChannelValues {
     "edge.curvature": boolean;
     "edge.bends": string;
     "edge.fanSpacing": number;
+    "edge.fanSlot": number;
+    "edge.fanFrom": EdgeFanFromValue;
     "edge.fanned": boolean;
     "edge.bendCurve": EdgeBendCurveValue;
     "edge.arcRadius": number;
@@ -1162,6 +1166,7 @@ const EDGE_BEND_CURVE_VALUES: readonly EdgeBendCurveValue[] = [
     "bezier",
     "arc",
 ];
+const EDGE_FAN_FROM_VALUES: readonly EdgeFanFromValue[] = ["centers", "outlines"];
 const EDGE_SUPPORT_MODEL_VALUES: readonly EdgeSupportModelValue[] = ["barnesHut", "forceAtlas2"];
 const EDGE_SUPPORT_SCALE_VALUES: readonly EdgeSupportScaleValue[] = ["unit", "drawing"];
 const SUPPORT_CAVEAT = " Only an edge with an `edge.supportModel` has a support point; any other ignores it.";
@@ -5027,6 +5032,38 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "How far apart, at their middle, neighboring curved edges between the same two nodes " +
             "are drawn, in the scene's units. Left unset, they are two radii of the larger node " +
             "apart, closer when the nodes are close. A straight edge keeps the line between its nodes.",
+    },
+    "edge.fanSlot": {
+        channel: "edge.fanSlot",
+        target: "edge",
+        plainName: "Edge Fan Slot",
+        shortName: "Fan slot",
+        group: "line",
+        accepts: "number",
+        stylePath: "line.fanSlot",
+        renderable: true,
+        caveat:
+            "Where a fanned curved edge sits among the curved edges between the same two nodes: this " +
+            "many fan spacings to the left of its own direction, source to target, at its middle " +
+            "(negative: to the right). Left unset, the edges spread to alternate sides of the first " +
+            "one's direction. An edge alone between its nodes ignores it.",
+    },
+    "edge.fanFrom": {
+        channel: "edge.fanFrom",
+        target: "edge",
+        plainName: "Edge Fan From",
+        shortName: "Fan from",
+        group: "line",
+        default: "centers",
+        accepts: "enum",
+        values: EDGE_FAN_FROM_VALUES,
+        stylePath: "line.fanFrom",
+        renderable: true,
+        caveat:
+            'Where a fanned curved edge\'s bow is measured from: "centers" draws a curve between the two ' +
+            'node centers whose middle is the fan\'s offset off the line; "outlines" draws a curve through ' +
+            "an anchor twice that offset off the middle of the line, from where the lines to the anchor " +
+            "leave the two nodes, so close or wide nodes bow it further. An edge alone between its nodes ignores it.",
     },
     "edge.fanned": {
         channel: "edge.fanned",

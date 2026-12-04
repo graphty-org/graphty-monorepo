@@ -1021,6 +1021,8 @@ export type Channel =
     | "edge.curvature"
     | "edge.bends"
     | "edge.fanSpacing"
+    | "edge.fanSlot"
+    | "edge.fanFrom"
     | "edge.fanned"
     | "edge.bendCurve"
     | "edge.arcRadius"

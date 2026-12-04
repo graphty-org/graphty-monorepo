@@ -197,6 +197,15 @@ function buildsOf(graph: ProjectState["graph"]): string {
 const dataDigests = new WeakMap<object, string>();
 
 /**
+ * Whether the data digest of a `graph` slice is made (memoized), so reading it hashes nothing.
+ * @param graph - The `graph` slice.
+ * @returns True once it is made.
+ */
+export function hasDataDigest(graph: ProjectState["graph"]): boolean {
+    return dataDigests.has(graph);
+}
+
+/**
  * How many data digests were started (`dataBuilds`) and finished (`dataMade`), not read from the
  * memo: what a counted-work test reads.
  */

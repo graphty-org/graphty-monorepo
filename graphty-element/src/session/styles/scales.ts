@@ -566,7 +566,7 @@ export function createScaleRegistry(): ScaleRegistry {
         if (map === undefined) {
             throw new GraphtyError({
                 code: "E_INTERNAL",
-                message: `The scale catalogue describes "${descriptor.name}", which has no implementation.`,
+                message: `The scale catalog describes "${descriptor.name}", which has no implementation.`,
                 source: "style",
                 details: { scale: descriptor.name, implemented: Object.keys(BUILT_IN_SCALES) },
             });

@@ -15,9 +15,11 @@ import { balancedPart } from "../../tools/balanced-shard.mjs";
  * graphty-element-browser-N logs of full run 46541554895 (2026-12-01), written by browser-file-seconds.mjs. The
  * table before it (full runs 46231552863 and 46266064746, 2026-11-29) lacked 24 files, among them style-novel-matrix
  * (120 s, counted as the median), and graphty-element-browser-5 ran 1,032 s of tests and reached its deadline
- * (#10823).
+ * (#10823). The "forced-batched" and "minimum-work-batched" rows are the graphty-element-forced-batched-N logs of full
+ * runs 46641914899, 46709739021 and 46775042987 (2026-12-01 and 02): without them every file of those shards counted
+ * as the median, so the split was by count, and their parts held from 225 to 1,123 s of tests (#10976).
  * ponytail: refreshed by hand; when a graphty-element-browser-N part drifts more than about 100 s from the others,
- * run browser-file-seconds.mjs on the newest full runs' logs.
+ * or a graphty-element-forced-batched-N part does, run browser-file-seconds.mjs on the newest full runs' logs of both.
  */
 export const FILE_SECONDS: Readonly<Record<string, number>> = JSON.parse(
     readFileSync(new URL("browser-file-seconds.json", import.meta.url), "utf8"),

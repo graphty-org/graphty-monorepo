@@ -25,10 +25,13 @@
  * the same `row` id (`styles.addRow`); the tree holds one row for the pair, keyed by that id, and
  * the pair moves, hides and locks as one.
  *
+ * The palettes saved in the project (`styles.savePalette`) ride on the array the same way, so saving
+ * one is a step that undo takes back and a save file carries.
+ *
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
-import type { LayerId, StyleDocumentRow } from "../../catalog/types";
+import type { LayerId, SavedPalette, StyleDocumentRow } from "../../catalog/types";
 import type { CompiledLayer } from "./Layer";
 
 /** A row's id: its layer's id for a layer row, an element-minted `folder:` id for a folder. */
@@ -85,8 +88,26 @@ export type Rows = readonly RowNode[];
 /** The property of the frozen stack array that carries its rows. */
 const STYLE_ROWS: unique symbol = Symbol("graphty.styleRows");
 
+/** The property of the frozen stack array that carries the project's saved palettes. */
+const STYLE_PALETTES: unique symbol = Symbol("graphty.savedPalettes");
+
 /** A stack as the `styles` slice holds it. */
-type RowedStack = readonly CompiledLayer[] & { readonly [STYLE_ROWS]?: Rows };
+type RowedStack = readonly CompiledLayer[] & {
+    readonly [STYLE_ROWS]?: Rows;
+    readonly [STYLE_PALETTES]?: readonly SavedPalette[];
+};
+
+/** No saved palettes. */
+const NO_PALETTES: readonly SavedPalette[] = Object.freeze([]);
+
+/**
+ * The palettes saved in the project, as a stack carries them.
+ * @param stack - The stack, as the `styles` slice holds it.
+ * @returns The palettes, in the order they were saved.
+ */
+export function palettesOf(stack: readonly CompiledLayer[]): readonly SavedPalette[] {
+    return (stack as RowedStack)[STYLE_PALETTES] ?? NO_PALETTES;
+}
 
 /**
  * The key a layer's tree row is known by: its row's id when it is one part of a two-kind row.
@@ -171,9 +192,14 @@ export function layerIdsOf(rows: Rows): LayerId[] {
  * the other places in the rows' order. The rows ride along on the array.
  * @param stack - The stack whose layers are arranged.
  * @param rows - The rows; every consumer layer of the stack appears in them once.
+ * @param palettes - The project's saved palettes, which ride along too.
  * @returns The stack, frozen.
  */
-export function arrange(stack: readonly CompiledLayer[], rows: Rows): readonly CompiledLayer[] {
+export function arrange(
+    stack: readonly CompiledLayer[],
+    rows: Rows,
+    palettes: readonly SavedPalette[] = NO_PALETTES,
+): readonly CompiledLayer[] {
     const parts = new Map<LayerId, CompiledLayer[]>();
     for (const entry of stack) {
         if (!entry.layer.locked) {
@@ -188,6 +214,10 @@ export function arrange(stack: readonly CompiledLayer[], rows: Rows): readonly C
 
     if (!plain(rows)) {
         Object.defineProperty(arranged, STYLE_ROWS, { value: rows, enumerable: false });
+    }
+
+    if (palettes.length > 0) {
+        Object.defineProperty(arranged, STYLE_PALETTES, { value: palettes, enumerable: false });
     }
 
     return Object.freeze(arranged);

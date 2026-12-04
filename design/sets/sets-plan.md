@@ -1419,7 +1419,7 @@ never had one); the registry test and the device-release tests pass locally.
   asserting it differs from the induced run), `assertOverGeneratedScopes(build)` (fast-check) and
   `assertComputesOverScope`. The registry test's `OPTIONS` table holds per-algorithm options.
 - Two packaging tests (`node-safe-entries.test.ts` "loads in a plain Node import" and
-  `exports-map.test.ts` "publishes the catalogue tables") time out at 30 s when the four gate
+  `exports-map.test.ts` "publishes the catalog tables") time out at 30 s when the four gate
   projects run together and pass alone (about 9 s). Each transforms every Node-safe entry
   point's module graph inside the test; the same timeout is recorded on master-based runs from
   2026-09-24 on, before this phase. Not addressed here.

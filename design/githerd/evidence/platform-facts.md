@@ -632,7 +632,7 @@ default env, 200 s:                     backgrounded at 120 s ("MCP tool "spike/
 CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0, 420 s, no progress:   held the turn; "waited 420s"; "Churned for 7m 7s"
 same, with progress every 20 s:         held; "waited 420s"
 same, CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0:   held; "waited 420s"
-server log: every call "done after 420.0s", none cancelled
+server log: every call "done after 420.0s", none canceled
 ```
 
 The binary names the controls: `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` (0 disables the move to the

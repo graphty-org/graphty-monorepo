@@ -7,6 +7,7 @@
  * only place the answer can be right.
  */
 
+import { distanceMeasures } from "@graphty/algorithms";
 import {
     directedness as edgeDirectedness,
     type GraphSnapshot,
@@ -17,7 +18,13 @@ import {
 
 import { rowOfEitherSpelling } from "../data/nodeIdSpelling";
 import { arrayColumn, buildHistogram } from "./results/statistics";
-import { COMPONENT_SIZE_CAP, type ComponentStatistics, type DirectionProvenance, type GraphStatistics } from "./types";
+import {
+    COMPONENT_SIZE_CAP,
+    type ComponentStatistics,
+    type DirectionProvenance,
+    type GraphDistances,
+    type GraphStatistics,
+} from "./types";
 
 /**
  * Label a node's unlabeled neighbors along one arc direction and push them to walk next.
@@ -407,6 +414,37 @@ export function computeStatistics(
         transitivity: sampledTransitivity(snapshot),
         components: Object.freeze(summariseComponents(snapshot, labels, count)),
     } satisfies GraphStatistics);
+}
+
+/** The search work `distances()` spends by default: sources times (nodes + edges). */
+const DISTANCE_WORK = 20_000_000;
+
+/**
+ * How many nodes `distances()` searches from by default: all of them while the work fits
+ * {@link DISTANCE_WORK}, else as many as fit, and never fewer than 100.
+ * @param snapshot - the snapshot to measure
+ * @returns the number of sources
+ */
+export function defaultDistanceSources(snapshot: GraphSnapshot): number {
+    return Math.max(100, Math.floor(DISTANCE_WORK / Math.max(1, snapshot.nodeCount + snapshot.edgeCount)));
+}
+
+/**
+ * Diameter, radius and average path length of the largest component, searched from every node
+ * when there are no more than `sources` of them, else from a deterministic sample of `sources`.
+ * @param snapshot - the snapshot to measure
+ * @param sources - the most nodes to search from
+ * @returns the distances
+ */
+export function computeDistances(snapshot: GraphSnapshot, sources: number): GraphDistances {
+    const measured = distanceMeasures(snapshot, snapshot.nodeCount > sources ? { k: sources } : {});
+    return Object.freeze({
+        diameter: measured.diameter,
+        radius: measured.radius,
+        averagePathLength: measured.averageShortestPathLength,
+        exact: measured.exact,
+        sourcesSearched: measured.sourcesUsed,
+    });
 }
 
 /**

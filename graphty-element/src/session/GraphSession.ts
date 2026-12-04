@@ -815,11 +815,17 @@ class Session implements ElementSession {
         });
         // Chained: the kept sets hear each change after it, to tell `set:changed`.
         const beside = this.dispatcher.events.project;
+        // The stack `styles.list()` last announced: `style:list-changed` is told when it moves.
+        let listedStack = this.dispatcher.state.styles;
         this.dispatcher.events.project = (change) => {
             publish(this.watchers, "project:changed", {
                 slices: change.slices as readonly ProjectSlice[],
                 cause: change.cause,
             });
+            if (this.dispatcher.state.styles !== listedStack) {
+                listedStack = this.dispatcher.state.styles;
+                publish(this.watchers, "style:list-changed", { cause: change.cause });
+            }
             beside?.(change);
             tellData(this.watchers, change);
         };
@@ -1170,7 +1176,8 @@ class Session implements ElementSession {
                 }
                 if (layers !== undefined) {
                     await clearStyleRows(tx);
-                    await tx.styles.applyTemplate(layers);
+                    // The layers as the view kept them, on or off (#10843).
+                    await tx.styles.applyTemplate(layers, { keepEnabled: true });
                 }
                 if (hidden !== undefined) {
                     const now = tx.hidden.ids;

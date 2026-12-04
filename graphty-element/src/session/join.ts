@@ -997,12 +997,15 @@ function groupValues(
     nameOf: (column: string) => string,
 ): Written[] {
     const out: Written[] = [];
+    const keys = new Set(choices.keys.map((key) => key.file));
     for (const column of columns) {
         const given = rows.map((row) => row[column]).filter((value) => !absent(value));
         if (choices.aggregate !== undefined) {
             const rules = choices.aggregate[column] ?? "first";
+            // A key column's own name holds the key (an edge's end), so its reduction is always suffixed.
+            const own = typeof rules === "string" && !keys.has(column);
             for (const rule of typeof rules === "string" ? [rules] : rules) {
-                const name = typeof rules === "string" ? nameOf(column) : named(choices, `${nameOf(column)} (${rule})`);
+                const name = own ? nameOf(column) : named(choices, `${nameOf(column)} (${rule})`);
                 const value = reduce(rule, given);
                 if (value !== undefined) {
                     out.push({ column, name, value });

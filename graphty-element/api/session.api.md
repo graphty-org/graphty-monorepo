@@ -3861,6 +3861,7 @@ export type LayerSource = {
     runId: RunId;
     algorithm: AlgorithmKey;
     params: Record<string, unknown>;
+    exclusive?: true;
 } | {
     by: "user";
 } | {
@@ -5921,6 +5922,7 @@ export type RuleTree = {
     readonly kind: "neighborhood";
     readonly seeds: readonly NodeId[];
     readonly depth: number;
+    readonly direction?: SelectionDirection;
 }
 /**
 * The nodes with no edge to another node: each is a component of its own, so these are exactly
@@ -9615,11 +9617,17 @@ export interface SweepRow {
 
 // @public
 export interface TableMapping {
+    readonly city?: string | null;
+    readonly coordinates?: string | null;
+    readonly country?: string | null;
     readonly edgeId?: string | null;
     readonly key?: string | null;
     readonly kind?: string | null;
     readonly kindName?: string | null;
     readonly label?: string | null;
+    readonly latitude?: string | null;
+    readonly longitude?: string | null;
+    readonly region?: string | null;
     readonly rowsAre?: "nodes" | "edges";
     readonly source?: string | Endpoint;
     readonly sourceKind?: string | Endpoint | null;
@@ -9630,6 +9638,9 @@ export interface TableMapping {
     readonly timeUnit?: TimeUnit | null;
     readonly weight?: string | null;
     readonly weightMeaning?: WeightMeaning["meaning"] | null;
+    readonly x?: string | null;
+    readonly y?: string | null;
+    readonly z?: string | null;
 }
 
 // @public

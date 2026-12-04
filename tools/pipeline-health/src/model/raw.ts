@@ -2,6 +2,7 @@
 // rollups are recomputed from what they stored (rollup.ts), so nothing here counts anything.
 
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import {
     copyKey,
@@ -25,6 +26,7 @@ import {
     ttlAt,
     utcDay,
 } from "./items.js";
+import { FOLDED } from "./metrics.js";
 import type { BatchOp, Condition, Item, Key, Store } from "./store.js";
 
 /**
@@ -84,8 +86,8 @@ const timesOf = (r: RawItem): [string, number][] =>
 
 /**
  * Stores raw items idempotently: the same id and attempt replaces what was there. Each item is written to its home
- * and copied into the 5-minute bucket of each of its times; every bucket touched (and any a changed time left) is
- * marked dirty. Returns the number of items written.
+ * and copied into the 5-minute bucket of each of its times; every bucket a rollup folds that the write changed (and any
+ * a changed time left) is marked dirty. Returns the number of items written.
  * @param store - the table
  * @param items - raw records to store
  * @param nowMs - current time
@@ -102,6 +104,7 @@ export async function putRaw(
     opts: { merge?: boolean; markSince?: number } = {},
 ): Promise<number> {
     const ops: BatchOp[] = [];
+    const homes: BatchOp[] = [];
     const dirty = new Set<number>();
     items.forEach(check);
     // The old copies are read 25 at a time: one by one, a 500-row post outlived the 10 s Lambda.
@@ -118,7 +121,9 @@ export async function putRaw(
         if (r.kind === "test") {
             tests.set(`${home.pk}\u0000${home.sk}`, () => putTest(store, merged, olds[i], nowMs, dirty));
         } else {
-            ops.push(...writesFor(merged, olds[i], nowMs, dirty));
+            const [home, ...rest] = writesFor(merged, olds[i], nowMs, dirty, true) as [BatchOp, ...BatchOp[]];
+            homes.push(home);
+            ops.push(...rest);
         }
     });
     // Before the batch, which holds the dirty marks: a recompute never runs on a bucket before its rows are in.
@@ -140,6 +145,10 @@ export async function putRaw(
         ops.push({ put: { ...dirtyKey(start), start, markedAt: nowMs } });
     }
     await store.batch(ops);
+    // The home rows last, once their copies and marks are in: an unchanged item marks nothing (writesFor), so a home
+    // row stored by a post that failed before its marks would leave its buckets stale for good. With this order a
+    // failed post leaves the old home row, and the next write of the item differs from it and marks again.
+    await store.batch(homes);
     if (failure) {
         throw failure;
     }
@@ -188,9 +197,17 @@ export function check(r: RawItem): void {
  * @param old - its stored copy, if any
  * @param nowMs - current time, the expiry base of a record with no times
  * @param dirty - collects the 5-minute buckets touched
- * @returns the puts and deletes
+ * @param skipSame - mark nothing when `old` already holds `r`; only for a caller that stores the home row after
+ *   the marks (putRaw's batch), so a stored home row always had its marks written
+ * @returns the home put first, then the other puts and deletes
  */
-function writesFor(r: RawItem, old: RawItem | undefined, nowMs: number, dirty: Set<number>): BatchOp[] {
+function writesFor(
+    r: RawItem,
+    old: RawItem | undefined,
+    nowMs: number,
+    dirty: Set<number>,
+    skipSame = false,
+): BatchOp[] {
     const keep = KEEP_DAYS[r.kind];
     const times = timesOf(r);
     const first = times.length ? Math.min(...times.map(([, t]) => t)) : nowMs;
@@ -206,6 +223,15 @@ function writesFor(r: RawItem, old: RawItem | undefined, nowMs: number, dirty: S
     for (const k of fresh) {
         ops.push({ put: { ...body, ...k } });
     }
+    // #11357: a re-ingest of an unchanged item (an old issue, run or job written again) used to mark its months-old
+    // buckets, and so did a write to a bucket no metric reads (an issue's createdAt); neither changes a rollup. A
+    // test's rows go in one transaction before its marks, so a test still marks every folded bucket it writes.
+    const same = skipSame && old !== undefined && sameRecord(r, old);
+    const mark = (f: string, t: number): void => {
+        if (!same && FOLDED.has(`${r.kind}#${f}`)) {
+            dirty.add(floorTo(t, "5m"));
+        }
+    };
     const now = new Map(times);
     for (const [f, t] of old ? timesOf(old) : []) {
         const moved = now.get(f);
@@ -213,13 +239,25 @@ function writesFor(r: RawItem, old: RawItem | undefined, nowMs: number, dirty: S
             continue;
         }
         ops.push({ delete: copyKey(r, f, t) });
-        dirty.add(floorTo(t, "5m"));
+        mark(f, t);
     }
     for (const [f, t] of times) {
         ops.push({ put: { ...body, ...copyKey(r, f, t), field: f } });
-        dirty.add(floorTo(t, "5m"));
+        mark(f, t);
     }
     return ops;
+}
+
+/**
+ * True when the stored home row holds exactly `r`: the same fields and values, ignoring its keys, expiry and write
+ * id, and the fields `r` leaves undefined (the store drops them).
+ * @param r - the record about to be written
+ * @param old - its stored home row
+ * @returns whether writing `r` changes nothing a rollup reads
+ */
+function sameRecord(r: RawItem, old: RawItem): boolean {
+    const { pk: _pk, sk: _sk, ttl: _ttl, wid: _wid, ...stored } = old as unknown as Item;
+    return isDeepStrictEqual(Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)), stored);
 }
 
 /**

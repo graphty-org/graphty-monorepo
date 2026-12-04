@@ -600,6 +600,23 @@ describe("a version 1 document of one kind, migrated", () => {
         });
     });
 
+    it("keeps a version 1 highlight's rule as its source's exclusive, since version 2 has no kind", () => {
+        const source = { by: "run", runId: "route", algorithm: "dijkstra", params: {} };
+        const selector = { match: "expression", where: "results.route.onPath == `true`" };
+        const set = { "node.color": "#ff0000" };
+        const layers = [
+            { name: "Lit", kind: "highlight", selector, set, source },
+            { name: "Marked", kind: "encoding", selector, set, source },
+        ];
+        const v2 = migrateDocument1({ kind: "graphty-style", version: 1, layers }, []);
+        const { style } = v2?.sections as Record<string, JsonObject>;
+        assert.deepStrictEqual(invalid(style), []);
+        const [lit, marked] = style.layers as JsonObject[];
+        assert.notProperty(lit, "kind");
+        assert.strictEqual((lit.source as JsonObject).exclusive, true);
+        assert.notProperty(marked.source as JsonObject, "exclusive");
+    });
+
     it("keeps a version 1 recipe's id, drops its recipeVersion, and writes every run's style", () => {
         const v2 = migrateDocument1(
             {

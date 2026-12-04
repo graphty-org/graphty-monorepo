@@ -3837,7 +3837,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 // is asked about.
                 selector: { match: "expression", where },
                 set,
-                source: { by: "run", runId: run.id, algorithm: run.algorithm, params: run.params },
+                source: {
+                    by: "run",
+                    runId: run.id,
+                    algorithm: run.algorithm,
+                    params: run.params,
+                    ...(exclusive ? { exclusive: true as const } : {}),
+                },
                 ...(row === undefined ? {} : { row }),
             };
             const checked = check(layerSpec, ids[index]);

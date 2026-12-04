@@ -839,6 +839,26 @@ describe("view codec: opening", () => {
         assert.notProperty(written, "source");
     });
 
+    it("keeps a highlight's exclusive source through a save and an open", async () => {
+        const saved = await sessionWithData();
+        await saved.runs.start("shortest-path", { source: "a", target: "e" }, { style: false });
+        const [run] = saved.runs.list();
+        assert.isDefined(run, "the run started");
+        await saved.styles.highlight({ run: run.id });
+
+        const section = await save(saved);
+        const written = (section.layers as JsonObject[]).map((layer) => (layer.source as JsonObject).exclusive);
+        assert.isNotEmpty(written);
+        assert.isTrue(written.every((exclusive) => exclusive === true));
+        assert.deepEqual(invalid(section), []);
+
+        const opened = await sessionWithData();
+        await open(opened, section);
+        const lit = opened.styles.list().filter((layer) => layer.source.by === "run");
+        assert.isNotEmpty(lit);
+        assert.isTrue(lit.every((layer) => layer.source.by === "run" && layer.source.exclusive === true));
+    });
+
     it("opens the worked example on other data, binding nothing and writing it back unchanged", async () => {
         const example = readJson("examples/card-fraud.graphty-view.json");
         assert.deepEqual(invalid(example), []);

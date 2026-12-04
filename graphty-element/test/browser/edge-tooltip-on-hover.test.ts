@@ -406,3 +406,34 @@ describe("an edge tooltip kept true while the pointer rests on the edge", () => 
         });
     }
 });
+
+describe("an edge under a pointer that left the canvas over a node", () => {
+    for (const path of ["objects", "batched"] as const) {
+        for (const renderer of ["webgl", "webgpu"] as const) {
+            // Leaving over a node kept that node as the one under the pointer, so on WebGPU, where a move's node
+            // pick answers a frame later, the first move back took the pointer as still over it and hovered no
+            // edge there (issue #11293).
+            it.skipIf(renderer === "webgpu" && ADAPTER === "")(
+                `is hovered by the first move back, on ${path}, ${renderer}`,
+                async () => {
+                    const { element, ids } = await threeEdges(path, "2d", renderer);
+                    const node = element.nodeScreenPosition("c");
+                    assert.isDefined(node);
+                    await pointTo(element, { x: node?.x ?? 0, y: node?.y ?? 0 });
+                    while (element.session.selection.hovered !== "c") {
+                        await nextFrame();
+                    }
+
+                    // Past the canvas's right side in one jump off the node: the canvas hears pointerleave and no move.
+                    await hover(element, { x: 405, y: node?.y ?? 0 });
+                    const heard: EdgeEventDetail[] = [];
+                    element.addEventListener("graphty-edge-hover", (event) => {
+                        heard.push(event.detail);
+                    });
+                    await pointTo(element, onLine(element, "a", "b", ids.straight));
+                    assert.deepEqual(heard, [{ edgeId: ids.straight }], "the first move back hovers the edge");
+                },
+            );
+        }
+    }
+});

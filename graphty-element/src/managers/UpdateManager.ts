@@ -30,7 +30,7 @@ import { armPoolReserve, clearPoolReserve } from "../meshes/poolReserve";
 import { pulledEdgesDefault } from "../meshes/PulledLineBatch";
 import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
-import { collectResizedNodes, type Node, type NodeRenderState } from "../Node";
+import { collectResizedNodes, type Node, nodeKeepsMeshFor, type NodeRenderState } from "../Node";
 import { hoverUnderStillPointer } from "../NodeBehavior";
 import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import type { NodeMoves } from "../render/NodeMoveLog";
@@ -602,6 +602,9 @@ export function styleBudgetFor(frameMs: number, heldBatched = false): number {
 
 /** How many nodes are painted between two looks at the clock. */
 const NODE_PAINT_BATCH = 128;
+
+/** How many rows a recolor on the `"batched"` path takes at a time once it knows it is one (`paintNodeBatch`). */
+const RECOLOR_CHUNK = 4096;
 
 /**
  * The share of the nodes past which a frame walks every edge rather than finding the moved nodes'
@@ -2539,7 +2542,9 @@ export class UpdateManager implements Manager {
         // Not under "batched": a row built there is painted when `buildRowsTogether` ends, after the loop, so the
         // clock in it sees none of that paint, and stopping early only split a label build into more batches,
         // each walking the scene's textures once (batched-label-restyle-scene-scans.test.ts).
-        const stops = rebuilt.length === 0 && (this.graphContext.getNodeBatches?.() ?? null) === null;
+        const batches = this.graphContext.getNodeBatches?.() ?? null;
+        const stops = rebuilt.length === 0 && batches === null;
+        const recoloredBefore = batches?.recolored ?? 0;
         let taken = 0;
         let resized: ReadonlySet<Node> = new Set();
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
@@ -2550,6 +2555,30 @@ export class UpdateManager implements Manager {
                         : planned.length;
                     const chunk = painter.takeNodes(end - taken);
                     taken = end;
+                    this.notePaintedRows(chunk);
+                    this.paintTakenNodes(painter, rows, chunk, painted);
+                }
+
+                // A recolor of rows drawn with no `Node` is one color write a row (`NodeBatches.recolor`), and the
+                // whole of it is uploaded once: it finishes on this frame rather than spreading over a second of
+                // frames sized for a repaint that rebuilds looks (issue #11236). A row with a `Node`, or any paint
+                // that was more than a color, leaves the rest to the frames after.
+                // ponytail: no clock here; a recolor of millions of rows is one long task, add a deadline if that bites.
+                // Not in the minimum-work mode, whose frames each paint the least on purpose (`minimumWorkPerFrame`).
+                while (
+                    batches !== null &&
+                    !minimumWorkPerFrame() &&
+                    taken > 0 &&
+                    painter.hasPendingNodes &&
+                    batches.recolored - recoloredBefore === taken
+                ) {
+                    const next = painter.peekNodes(RECOLOR_CHUNK);
+                    if (next.some((row) => rows.get(row) !== undefined)) {
+                        break;
+                    }
+
+                    const chunk = painter.takeNodes(next.length);
+                    taken += chunk.length;
                     this.notePaintedRows(chunk);
                     this.paintTakenNodes(painter, rows, chunk, painted);
                 }
@@ -2783,6 +2812,12 @@ export class UpdateManager implements Manager {
      * the rows got its label 16 frames (seconds) after the click. The nodes in view go first, nearest the camera
      * first, so the labels a reader can read are drawn on the first frame; the rest follow in row order. A repaint that fits in one frame keeps its
      * row order (see {@link paintNodeBatch} on why that order matters for looks drawn at one depth).
+     *
+     * Only a node whose paint keeps its mesh goes first (a label turned on, a color): one that makes a look's source
+     * or moves its instance to another source keeps its row's turn. Which of two nodes at one depth draws over the
+     * other follows the order their sources were made and their instances joined them, and the view is read from
+     * wherever the nodes stand when the repaint starts, which on a load is before the layout has placed them or after,
+     * by the frame. Promoting those drew one file two ways on two loads (issue #11384).
      * ponytail: the view is read once, when the repaint starts; a camera moved mid-repaint does not reorder it again.
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
@@ -2801,7 +2836,12 @@ export class UpdateManager implements Manager {
         const eye = camera.globalPosition;
         painter.promoteNodes((row) => {
             const node = rows.get(row);
-            return node?.isDrawnInFrustum(planes) === true
+            if (node?.isDrawnInFrustum(planes) !== true) {
+                return Number.POSITIVE_INFINITY;
+            }
+
+            const paint = painter.nodePaint(row);
+            return paint !== null && nodeKeepsMeshFor(node, paint)
                 ? Vector3.DistanceSquared(eye, node.drawnWorldPosition)
                 : Number.POSITIVE_INFINITY;
         });
@@ -3452,7 +3492,7 @@ export class UpdateManager implements Manager {
     operationsPending: (() => boolean) | null = null;
 
     /**
-     * The renderer's count of fenced WebGL frames and whether the GPU has finished one, so a wait
+     * The renderer's count of fenced frames and whether the GPU has finished one, so a wait
      * for the final picture ends only once the GPU has finished the frame that drew it; see
      * `RenderManager.gpuFinishedFrame`. Null when nothing fences frames.
      * @internal
@@ -4304,6 +4344,9 @@ export class UpdateManager implements Manager {
             this.camera.resumeAutoTurn();
         }
 
+        // Before autoRotate, which waits for a 2D/3D switch's turn to end rather than breaking it.
+        this.stepDimensionTurn();
+
         // Reduced motion keeps the camera still.
         const turnSpeed = this.reducedMotion || this.cameraHeld ? 0 : camera.autoRotate;
         this.autoTurning = this.camera.autoTurn(
@@ -4818,6 +4861,24 @@ export class UpdateManager implements Manager {
         }
 
         this.graphContext.getRowTable?.()?.flush();
+    }
+
+    /**
+     * Turn the camera a 2D/3D switch activated from the old view toward its own, on the clock of
+     * the move that carries the nodes there: the layout transition's. Waits facing the old way
+     * while the switch's layout is built with a transition set, and ends at once with none, as the
+     * nodes then arrive in one frame (issue #11228). Before the framing, so it frames this turn.
+     */
+    private stepDimensionTurn(): void {
+        const transitions = transitionsOf(this.layoutManager);
+        let progress = 1;
+        if (transitions?.active === true) {
+            progress = transitions.easedProgress();
+        } else if (this.layoutManager.building && transitions?.enabled() === true) {
+            progress = 0;
+        }
+
+        this.camera.stepTurn(progress);
     }
 
     /** Set while a layout transition runs with a framing owed: the camera follows the move. */

@@ -40,7 +40,8 @@ export type IssueId = string; // eslint-disable-line sonarjs/redundant-type-alia
  *   `params.pairs` the pairs.
  * - `repeated-id`: node rows repeat an id an earlier row gave, and were left out;
  *   `params.ids` the ids.
- * - `padded-space`: text values begin or end with spaces.
+ * - `padded-space`: text values begin or end with spaces. In a column of node ids or edge ends it
+ *   is node ids with spaces; `count` is the nodes trim merges into (or renames to) the trimmed id.
  * - `case-variant`: one value spelled in more than one case (`"Acme"`, `"ACME"`); `count` is the
  *   values not in the commonest spelling. In a column of node ids or edge ends it is node ids
  *   that differ only in case; `count` is the nodes merge-case merges away.
@@ -90,7 +91,8 @@ export type IssueCode =
  * - `keep`: keep the repeated edges as edges of their own.
  * - `keep-first`: keep each node as its first row gave it.
  * - `merge-rows`: write each later row's values onto the node, later rows winning.
- * - `trim`: take the spaces off both ends.
+ * - `trim`: take the spaces off both ends; in a column of node ids or edge ends, merge each padded
+ *   node into the node of its trimmed id, with its edges, or rename it when there is none.
  * - `merge-case`: rewrite every spelling to the commonest one; in a column of node ids or edge
  *   ends, merge each spelling's node into the commonest one's node, with its edges.
  * - `read-yes-no`: yes and true become `true`, no and false become `false`.
@@ -303,8 +305,9 @@ export interface IssueInput {
     /** The node location column of place names, and its rows the gazetteer could not place. */
     readonly places?: PlaceRows | null;
     /**
-     * The steps merging each node into another, read from the graph when the fix runs: the
-     * merge-case fix of an id or end column. Without it that issue offers no fix.
+     * The steps merging each node into another, read from the graph when the fix runs, the other
+     * made from the first's record when the graph holds none: the merge-case and trim fixes of an
+     * id or end column. Without it those issues offer no fix.
      */
     readonly mergeNodes?: (into: ReadonlyMap<NodeId, NodeId>) => readonly SessionCommand[];
 }
@@ -574,6 +577,69 @@ function idCaseVariants(
 }
 
 /**
+ * The padded-space issue of an id or end column: node ids with spaces at either end (`"Ava "`),
+ * one of them in this column. Its values are node ids, so trim merges each padded node into the
+ * node of its trimmed id, taking its edges; when the graph holds no such node, the padded node
+ * becomes it. `count` is the padded nodes, `params.examples` their ids.
+ * @param column - The column.
+ * @param rows - The records of its kind.
+ * @param input - The records and the state.
+ * @returns The issue, or nothing.
+ */
+function idPaddedSpace(
+    column: AttributeDescriptor,
+    rows: readonly (NodeRecord | EdgeRecord)[],
+    input: IssueInput,
+): FoundIssue[] {
+    const { kind, name } = column;
+    const inColumn = new Set<string>();
+    const affected: (NodeId | EdgeId)[] = [];
+    for (const row of rows) {
+        const value = row[name];
+        if (typeof value === "string" && value !== value.trim() && value.trim() !== "") {
+            inColumn.add(value);
+            affected.push(row.id);
+        }
+    }
+
+    const into = new Map<NodeId, NodeId>();
+    for (const { id } of input.nodes) {
+        if (typeof id === "string" && inColumn.has(id)) {
+            into.set(id, id.trim());
+        }
+    }
+
+    if (into.size === 0) {
+        return [];
+    }
+
+    const { state, mergeNodes } = input;
+    const trimmed = [...into.keys()];
+    return [
+        {
+            issue: {
+                id: `padded-space:${kind}:${name}`,
+                code: "padded-space",
+                column: Object.freeze({ kind, name }),
+                ...(column.sources?.length === 1 ? { source: column.sources[0] } : {}),
+                count: trimmed.length,
+                params: { examples: trimmed.slice(0, EXAMPLES) },
+                fixes: mergeNodes === undefined ? [] : ["trim"],
+            },
+            affected: { kind, ids: affected },
+            plan: () => ({
+                steps: mergeNodes?.(into) ?? [],
+                state,
+                result: {
+                    nodes: trimmed.length,
+                    edges: input.edges.filter((edge) => into.has(edge.source) || into.has(edge.target)).length,
+                },
+            }),
+        },
+    ];
+}
+
+/**
  * The issues of one column.
  * @param column - The column.
  * @param rows - The records of its kind.
@@ -588,7 +654,7 @@ function columnIssues(
     const { state } = input;
     const { kind, name } = column;
     if (isIdColumn(kind, name, rows)) {
-        return idCaseVariants(column, rows, input);
+        return [...idCaseVariants(column, rows, input), ...idPaddedSpace(column, rows, input)];
     }
 
     const byKind = new Map<ValueKind, Cell[]>();

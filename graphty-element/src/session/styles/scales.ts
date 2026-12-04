@@ -34,6 +34,7 @@ import { SCALE_DESCRIPTORS } from "../../catalog/scales";
 import type { PaletteDescriptor, ScaleDescriptor } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
 import { clamp } from "../../utils/clamp";
+import { plainDateInstant } from "../time/parse";
 import { type CarriedLooks, createCarriedLooks } from "./carried";
 
 // ---------------------------------------------------------------------------------------------
@@ -101,13 +102,16 @@ const UNIT_RANGE: [number, number] = [0, 1];
 const DEFAULT_BIN_COUNT = 5;
 
 /**
- * Read a value as a number.
+ * Read a value as a number: the one reading every numeric scale, domain walk and preview shares,
+ * so a domain worked out over values describes what is painted.
  * @param value - Anything at all, including the absent value of an unmeasured element.
  * @returns The number, or NaN when the value is not one. A numeric string counts, because an
  *   imported column of numbers often arrives as text; a boolean does not, because "true" is a
- *   category rather than the number one.
+ *   category rather than the number one. A date (a `Date`, or text that is plainly one, such as
+ *   `2008-04-30`) reads as its instant in epoch milliseconds, so a time column ramps from its
+ *   earliest time to its latest.
  */
-function asNumber(value: unknown): number {
+export function asNumber(value: unknown): number {
     if (typeof value === "number") {
         return Number.isFinite(value) ? value : Number.NaN;
     }
@@ -115,10 +119,10 @@ function asNumber(value: unknown): number {
     if (typeof value === "string" && value.trim() !== "") {
         const parsed = Number(value);
 
-        return Number.isFinite(parsed) ? parsed : Number.NaN;
+        return Number.isFinite(parsed) ? parsed : plainDateInstant(value);
     }
 
-    return Number.NaN;
+    return value instanceof Date ? value.getTime() : Number.NaN;
 }
 
 /**

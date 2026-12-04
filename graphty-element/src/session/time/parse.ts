@@ -705,6 +705,36 @@ export function numericBound(bound: number | string, timeZone?: string): number 
     return typeof bound === "number" ? bound : readInstant(bound, "ms", timeZone).at;
 }
 
+/** A month's name or its three-letter abbreviation, as a whole word. */
+const MONTH_NAME = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/i;
+/** A four-digit year, as a whole word. */
+const FOUR_DIGIT_YEAR = /\b\d{4}\b/;
+
+/**
+ * Text that is plainly a date, from the text alone, as an instant: ISO 8601 (a year and month at
+ * least, such as `2026-01`, `2026-01-31` or `2026-01-31T09:30Z`), or a month's name with a
+ * four-digit year that the platform reads (`Mar 9, 2025`, `9 March 2025`), read in UTC. A bare
+ * number is never a date: `1995` could as well be a count, and `1.10` a version. This is what
+ * makes a text column measure time, and how a numeric scale reads its values.
+ * @param text - The value.
+ * @returns Epoch milliseconds, or NaN when the text is not plainly a date.
+ */
+export function plainDateInstant(text: string): number {
+    const trimmed = text.trim();
+    if (trimmed.length < 7 || isNumericText(trimmed)) {
+        return Number.NaN;
+    }
+
+    const strict = readInstant(trimmed, "ms");
+    if (strict.how === "strict") {
+        return strict.at;
+    }
+
+    return MONTH_NAME.test(trimmed) && FOUR_DIGIT_YEAR.test(trimmed)
+        ? (readTimeValue(trimmed, "ms") ?? Number.NaN)
+        : Number.NaN;
+}
+
 /**
  * Whether text is a plain decimal number, such as a CSV cell holding an epoch.
  * @param text - The text.

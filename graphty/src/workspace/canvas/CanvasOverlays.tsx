@@ -88,15 +88,11 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             readOpen.current ||= nodeCount > 0 && blocks.length > 0;
             // An effect is listed in a key that shows, and never opens it: a style write of an
             // effect is no reason for the key to appear. Nor is a file's own drawing, the layers its
-            // styles made: the reader opens its key with Legend. Read before the same-reading check:
-            // the load's report arrives after the blocks it keys.
+            // styles made, which the load's report names from the moment they are drawn: the reader
+            // opens its key with Legend.
             const fileLayers = new Set(session.data.lastImport()?.styles?.layers ?? []);
             const keyHasEntries = blocks.some((block) => !isEffectBlock(block) && !fileLayers.has(block.layerId));
-            // While a load's step is still pending the stack already draws the file's layers, but
-            // `lastImport()` names them only once the step commits (#11051, temporary until it is fixed): the key is decided by
-            // the read at the commit, not opened over a file's own drawing for the seconds between.
-            const loading = session.history.pending.some((step) => step.fact.code === "data.import");
-            if (!loading && store.get().keyHasEntries !== keyHasEntries) {
+            if (store.get().keyHasEntries !== keyHasEntries) {
                 store.set({ keyHasEntries });
             }
             // The card names and groups each block from the session (a layer's or a run's name, a

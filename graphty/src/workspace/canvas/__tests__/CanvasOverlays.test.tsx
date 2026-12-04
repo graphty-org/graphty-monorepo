@@ -67,8 +67,6 @@ function standIn(facts: StandInFacts = {}): {
             counts: () => ({ covers: {} }),
             groups: () => [],
         },
-        // No step pending: each read decides the key.
-        history: { pending: [] },
         catalog: { algorithms: () => [{ key: "pagerank", technicalName: "PageRank" }] },
         runs: {
             // No catalog entry, so the app names the run by its algorithm: the fact's name.

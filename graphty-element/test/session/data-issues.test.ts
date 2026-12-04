@@ -178,6 +178,47 @@ describe("session.data.issues", () => {
         session.dispose();
     });
 
+    it("finds node ids with stray spaces in an edge table's ends, and trim merges or renames the nodes", async () => {
+        const session = createGraphSession();
+        const csv = ["source,target,weight", "Ava,Ben,1", "Ava ,Chloe,2", "Ben ,Ava,3", "Chloe, Zed,4"].join("\n");
+        await session.data.import(
+            { type: "csv", config: { data: csv } },
+            { mapping: { rowsAre: "edges", source: "source", target: "target", weight: "weight" } },
+        );
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["Ava", "Ben", "Ava ", "Chloe", "Ben ", " Zed"],
+        );
+        assert.deepEqual(
+            session.data.issues().map((each) => each.id),
+            ["padded-space:node:id"],
+        );
+        const found = issue(session, "padded-space:node:id");
+        assert.strictEqual(found?.count, 3);
+        assert.deepEqual(found?.fixes, ["trim"]);
+        assert.sameMembers(found?.params.examples as unknown[], ["Ava ", "Ben ", " Zed"]);
+
+        const result = await session.data.fix("padded-space:node:id", "trim");
+        assert.deepEqual(result, { nodes: 3, edges: 3 });
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["Ava", "Ben", "Chloe", "Zed"],
+        );
+        assert.sameDeepMembers(
+            session.data.edges().map((edge) => [edge.source, edge.target, edge.weight]),
+            [
+                ["Ava", "Ben", 1],
+                ["Ava", "Chloe", 2],
+                ["Ben", "Ava", 3],
+                ["Chloe", "Zed", 4],
+            ],
+        );
+        assert.isUndefined(session.data.issues().find((each) => each.code === "padded-space"));
+        await session.undo();
+        assert.strictEqual(session.data.nodes().length, 6);
+        session.dispose();
+    });
+
     it("finds two case spellings of one node id in a node table's id column", async () => {
         const session = createGraphSession();
         await session.data.import(

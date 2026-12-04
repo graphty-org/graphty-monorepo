@@ -3,13 +3,15 @@
  * over the SPARQL 1.1 protocol (a form POST, N-Triples back) and reads the triples as a graph: an
  * IRI or blank-node object is an edge from the subject (`type` is the predicate's local name,
  * `predicate` the full IRI), a literal is an attribute of the subject named by the predicate's
- * local name. Node ids are the IRIs.
+ * local name. An `rdf:type` with an IRI object is also the subject's `type` attribute (the class's
+ * local name, the first class winning), beside its edge. Node ids are the IRIs.
  *
  * - Paging: the source adds `ORDER BY` (the template's variables) and `LIMIT` / `OFFSET` to the
  *   caller's query, unless it sets its own; a load stops between pages at a cap and hands back
  *   `{ offset }` as its cursor. A page is `pageSize` solutions, so its triple count varies; the
  *   first empty page ends the load.
- * - Expand: the triples of the seeds, `VALUES ?s { ... }` out and `VALUES ?o { ... }` in.
+ * - Expand: the triples of the seeds, `VALUES ?s { ... }` out and `VALUES ?o { ... }` in;
+ *   relationship types filter in the query, so its `LIMIT` counts only those edges.
  * - Validate: SHA-256 of the first page's triples.
  *
  * Experimental.
@@ -315,7 +317,7 @@ async function expand(
     const depth = integer(request.depth ?? 1, "depth", MAX_DEPTH, ctx);
     const limit = integer(request.limit ?? DEFAULT_EXPAND_LIMIT, "limit", Number.MAX_SAFE_INTEGER, ctx);
     const language = languageOf(request.params, ctx);
-    const filter = { language, predicates: predicatesOf(request.params, ctx) };
+    const filter = { language, predicates: predicatesOf(request.params, ctx), types: request.relationshipTypes };
     const types = request.relationshipTypes === undefined ? null : new Set(request.relationshipTypes);
     // a capped one-hop expansion resumes at its offset; deeper ones are read whole per hop
     const offset = depth === 1 ? Number(ctx.cursor?.offset ?? 0) : 0;

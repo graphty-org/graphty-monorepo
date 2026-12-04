@@ -460,6 +460,32 @@ export class EdgeMesh {
     }
 
     /**
+     * The width a joined line program is handed for an edge's line, and whether it is in world units -- the one rule
+     * for every joined line drawn for an edge: its 3D static line, its pulled piece, a row line, and a shader surface
+     * or effect drawn along it. In 2D, or with a joined pattern ({@link EdgeMesh.pulledPattern}), the width is
+     * `width / 40` world units; otherwise it is the 3D line's screen width, `width * 20`. An animated greased line is
+     * no joined line: it takes `width / 40` in its own units (`createAnimatedLine`). A shader surface replaces the
+     * line, pattern and all, so it passes `patterned: false` and keeps the solid line's width whatever `line.type` is.
+     * @param style - The resolved style.
+     * @param scene - The scene.
+     * @param width - The line's width, as `EdgeMeshOptions` has it.
+     * @param options - Options.
+     * @param options.patterned - False when the program draws no pattern of the line's own (a shader surface).
+     * @returns The width handed to the program, and whether it is in world units.
+     */
+    static drawnLineWidth(
+        style: EdgeStyleConfig,
+        scene: Scene,
+        width: number,
+        { patterned = true }: { patterned?: boolean } = {},
+    ): { width: number; worldWidth: boolean } {
+        // a pattern no joined line draws (null) is drawn as pattern elements, never by a joined line
+        const pattern = patterned ? this.pulledPattern(style, width) : null;
+        const worldWidth = this.drawsFlat(scene) || (pattern !== null && pattern !== undefined);
+        return { width: worldWidth ? width / 40 : width * 20, worldWidth };
+    }
+
+    /**
      * The thin-instance batch that draws one edge appearance, or null for a patterned line.
      *
      * EVERY LINE BUT A PATTERNED ONE IS A SLOT HERE (issues #419 and #444), so a style draws what
@@ -713,8 +739,9 @@ export class EdgeMesh {
 
     /**
      * Whether a plain 3D line's batch lets a slot draw a whole curve (`curveRun`, `EdgeLineBatch.placeCurve`, #10046).
-     * Once one slot of a batch draws a curve, the batch draws every slot from the curve's template of `MAX_PIECES`
-     * copies, so a slot laid as a run of a slot a piece costs 64 times its piece. Not for a style whose curves are
+     * Once one slot of a batch draws a curve, the batch draws every slot from the curve template, `CURVE_RUN_COPIES`
+     * (8) copies of the join template (#10423), so a slot laid as a run of a slot a piece costs 8 times its piece.
+     * Not for a style whose curves are
      * routed (`routed`): a center arc (`line.arcRadius`) or a line through bends is laid a slot a piece, and a batch of
      * them that took the template for its few lone curves drew some fifty times the vertices it needs.
      * @param style - The resolved style.
@@ -1168,7 +1195,7 @@ export class EdgeMesh {
         // calculateArrowPosition() uses actualSize = length * scaleFactor
         // So the sphere's diameter must be length * scaleFactor
         const sphereDotScaleFactor = EdgeMesh.getArrowGeometry("sphere-dot").scaleFactor ?? 1;
-        const sphereDiameter = length * sphereDotScaleFactor; // e.g., 0.5 * 0.25 = 0.125
+        const sphereDiameter = length * sphereDotScaleFactor; // as wide as a dot cap: the whole arrow length
 
         return FilledArrowRenderer.capOf(
             scene,
@@ -1293,8 +1320,7 @@ export class EdgeMesh {
         return CustomLineRenderer.createJoinedLineMesh(
             {
                 // a pattern's width is in world units, as `lineBatch` gives the object path's patterned line
-                width: pattern === undefined ? options.width * 20 : options.width / 40, // Scale factor to match GreasedLine sizing
-                worldWidth: pattern !== undefined,
+                ...this.drawnLineWidth(style, scene, options.width),
                 pattern,
                 color: options.color,
                 opacity: this.opacityOf(style),
@@ -1572,21 +1598,14 @@ export class EdgeMesh {
         cap?: { lineWidth?: number; size?: number; breadth?: number },
     ): ArrowGeometry {
         switch (arrowType) {
-            // Center-based arrows (all use same positioning, no scaling)
+            // Center-based arrows (all use same positioning, no scaling): a sphere dot is as wide as a dot
             case "dot":
             case "open-dot":
-                return {
-                    positioningMode: "center", // Symmetric, positioned by center
-                    needsRotation: false,
-                    positionOffset: 0,
-                };
-
             case "sphere-dot":
                 return {
                     positioningMode: "center", // Symmetric, positioned by center
                     needsRotation: false,
                     positionOffset: 0,
-                    scaleFactor: 0.25, // Small dot-sized sphere (1/4 size)
                 };
 
             // A crossed delta's line runs on through its bar to the back of its delta

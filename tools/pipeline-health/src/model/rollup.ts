@@ -275,7 +275,7 @@ export async function readStored(
     to: number,
     nowMs: number,
 ): Promise<Map<number, Buckets>> {
-    const range = { from: skTime(from), to: skTime(to) };
+    const range = { from: skTime(from), to: skTime(to), eventual: true };
     const metrics = new Set<string>();
     for (const i of await store.query(idxKey(step, 0).pk, range)) {
         if (isLive(i, nowMs)) {
@@ -374,7 +374,7 @@ async function writePeriod(store: Store, step: Step, start: number, buckets: Buc
         return 0;
     }
     const ttl = ttlAt(start + KEEP_MS[step]);
-    const idx = await store.get(idxKey(step, start));
+    const idx = await store.get(idxKey(step, start), { eventual: true });
     const prev = (idx?.metrics as string[] | undefined) ?? [];
     const prevSums = (idx?.sums as Record<string, string> | undefined) ?? {};
     const ops: BatchOp[] = [];
@@ -416,12 +416,14 @@ export const LEASE_MS = 5 * 60_000;
  * @param store - the table
  * @param nowMs - current time
  * @param leaseMs - how long the lease lasts if this holder dies
+ * @param deadline - epoch ms (Date.now) after which no new day of marks is started; its marks stay for the next cycle
  * @returns buckets recomputed and items written, or busy when another holder has the lease
  */
 export async function recompute(
     store: Store,
     nowMs: number,
     leaseMs = LEASE_MS,
+    deadline = Infinity,
 ): Promise<{ buckets: number; items: number; busy?: true }> {
     const token = `${nowMs}-${Math.random()}`;
     const taken = await store.put(
@@ -432,20 +434,27 @@ export async function recompute(
         return { buckets: 0, items: 0, busy: true };
     }
     try {
-        return await recomputeHeld(store, nowMs);
+        return await recomputeHeld(store, nowMs, deadline);
     } finally {
         await store.update(LEASE_KEY, { set: { until: 0 } }, { field: "token", op: "=", value: token });
     }
 }
 
-async function recomputeHeld(store: Store, nowMs: number): Promise<{ buckets: number; items: number }> {
-    // ponytail: newest MAX_MARKS buckets per cycle, so the live hour is right first and a backlog (a backfill, a
-    // local collector's first pass) drains over later cycles instead of outliving the 60 s collector.
-    const marks = (await store.query(DIRTY_PK))
-        .sort((a, b) => (b.start as number) - (a.start as number))
-        .slice(0, MAX_MARKS);
-    const cache = new Map<string, Buckets>();
-    let level = new Set(marks.map((m) => m.start as number));
+/**
+ * Recomputes 5-minute buckets, then their 15m, 1h and 1d parents, level by level so a parent reads fresh children.
+ * @param store - the table
+ * @param nowMs - current time
+ * @param cache - buckets already computed in this pass
+ * @param starts - the 5-minute bucket starts
+ * @returns buckets recomputed and items written
+ */
+async function rollUp(
+    store: Store,
+    nowMs: number,
+    cache: Map<string, Buckets>,
+    starts: number[],
+): Promise<{ buckets: number; items: number }> {
+    let level = new Set(starts);
     let step: Step | undefined = "5m";
     let buckets = 0;
     let items = 0;
@@ -466,14 +475,51 @@ async function recomputeHeld(store: Store, nowMs: number): Promise<{ buckets: nu
         }
         step = parent;
     }
-    // A mark re-set while we worked (a newer markedAt) stays for the next cycle.
-    // ponytail: a write landing between this get and the delete loses its mark until the bucket is next touched;
-    // a conditional delete in the adapter closes it if that ever shows.
+    return { buckets, items };
+}
+
+async function recomputeHeld(
+    store: Store,
+    nowMs: number,
+    deadline: number,
+): Promise<{ buckets: number; items: number }> {
+    // ponytail: newest MAX_MARKS buckets per cycle, so the live hour is right first and a backlog (a backfill, a
+    // local collector's first pass) drains over later cycles instead of outliving the 60 s collector.
+    const marks = (await store.query(DIRTY_PK))
+        .sort((a, b) => (b.start as number) - (a.start as number))
+        .slice(0, MAX_MARKS);
+    const cache = new Map<string, Buckets>();
+    let buckets = 0;
+    let items = 0;
     const clear: BatchOp[] = [];
+    // A day of marks at a time (its 5m buckets, then their 15m, 1h and 1d parents), newest day first: a cycle that
+    // reaches its deadline stops with every mark it cleared fully rolled up and leaves the rest for the next cycle
+    // (#11335: old days rebuilt from raw took the whole Lambda, which died holding the lease and cleared nothing).
+    const days = new Map<number, typeof marks>();
     for (const m of marks) {
-        const cur = await store.get(dirtyKey(m.start as number));
-        if (cur && cur.markedAt === m.markedAt) {
-            clear.push({ delete: dirtyKey(m.start as number) });
+        const d = floorTo(m.start as number, "1d");
+        days.set(d, [...(days.get(d) ?? []), m]);
+    }
+    for (const dayMarks of days.values()) {
+        if (Date.now() >= deadline) {
+            break;
+        }
+        const r = await rollUp(
+            store,
+            nowMs,
+            cache,
+            dayMarks.map((m) => m.start as number),
+        );
+        buckets += r.buckets;
+        items += r.items;
+        // A mark re-set while we worked (a newer markedAt) stays for the next cycle.
+        // ponytail: a write landing between this get and the delete loses its mark until the bucket is next touched;
+        // a conditional delete in the adapter closes it if that ever shows.
+        for (const m of dayMarks) {
+            const cur = await store.get(dirtyKey(m.start as number));
+            if (cur && cur.markedAt === m.markedAt) {
+                clear.push({ delete: dirtyKey(m.start as number) });
+            }
         }
     }
     await store.batch(clear);
@@ -525,6 +571,7 @@ export async function loadSeries(
     for (const r of (await store.query(rollKey(metric, step, 0).pk, {
         from: skTime(from),
         to: skTime(to),
+        eventual: true,
     })) as RollupItem[]) {
         if (isLive(r, nowMs)) {
             out.set(r.start, storedBucket(r));

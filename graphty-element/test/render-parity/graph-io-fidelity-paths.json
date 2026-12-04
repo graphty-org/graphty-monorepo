@@ -1,0 +1,7 @@
+{
+    "gml-synthetic-coverage": "#11166: a pulled edge draws over every object edge of its width, out of edge order",
+    "xgmml-syn-bypass": "#11165: crossing edges of two line batches stack in the order the batches were made",
+    "cx-syn-bypass": "#11165: crossing edges of two line batches stack in the order the batches were made",
+    "cx2-syn-bypass": "#11165: crossing edges of two line batches stack in the order the batches were made",
+    "cys-syn-bypass": "#11165: crossing edges of two line batches stack in the order the batches were made"
+}

@@ -47,6 +47,13 @@ describe("health stack", () => {
         ]);
     });
 
+    it("never retries a scheduled collector cycle that failed or timed out", () => {
+        t.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+            FunctionName: Match.objectLike({ Ref: Match.stringLikeRegexp("^Collector") }),
+            MaximumRetryAttempts: 0,
+        });
+    });
+
     it("keeps logs 14 days", () => {
         const groups = Object.values(t.findResources("AWS::Logs::LogGroup"));
         expect(groups.map((g) => g.Properties.RetentionInDays)).toEqual([14, 14, 14, 14, 14, 14]);

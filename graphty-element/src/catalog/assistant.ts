@@ -75,6 +75,7 @@ export const ASSISTANT_TOOLS: readonly AssistantToolDescriptor[] = Object.freeze
             "attributes",
             "histogram",
             "statistics",
+            "distances",
             "count",
         ],
     },

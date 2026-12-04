@@ -90,6 +90,7 @@ const DEFAULT_RESOLVED = {
     gravity: null,
     dragCoefficient: 0.9,
     timeStep: 0.5,
+    coolingIterations: null,
     dim: 2,
     scale: 1,
     center: [0, 0, 0],
@@ -121,6 +122,7 @@ describe("resolveSpringElectricalOptions (spec 7.20, 9.3; ngraph's names and def
             maxIter: null,
             gravity: null,
             springCoefficient: null,
+            coolingIterations: null,
             center: [0, 0, 0],
             seed: null,
         });
@@ -134,6 +136,7 @@ describe("resolveSpringElectricalOptions (spec 7.20, 9.3; ngraph's names and def
                 gravity: -1.2,
                 dragCoefficient: 0.02,
                 timeStep: 20,
+                coolingIterations: 250,
                 dim: 3,
                 scale: 100,
                 center: [1, 2, 0],
@@ -151,6 +154,7 @@ describe("resolveSpringElectricalOptions (spec 7.20, 9.3; ngraph's names and def
             gravity: -1.2,
             dragCoefficient: 0.02,
             timeStep: 20,
+            coolingIterations: 250,
             dim: 3,
             scale: 100,
             center: [1, 2, 0],
@@ -180,6 +184,8 @@ describe("resolveSpringElectricalOptions (spec 7.20, 9.3; ngraph's names and def
             [{ dragCoefficient: Number.NaN }, "dragCoefficient"],
             [{ timeStep: 0 }, "timeStep"],
             [{ timeStep: -1 }, "timeStep"],
+            [{ coolingIterations: 0 }, "coolingIterations"],
+            [{ coolingIterations: 2.5 }, "coolingIterations"],
             [{ gravity: Number.NaN }, "gravity"],
             [{ gravity: Number.POSITIVE_INFINITY }, "gravity"],
             [{ gravity: Number.NEGATIVE_INFINITY }, "gravity"],
@@ -488,6 +494,37 @@ describe("createSpringElectrical on the device (spec 7.20; PD-12)", () => {
                 expect(Number.isFinite(record.kineticEnergy)).toBe(true);
                 expect(record.kineticEnergy).toBeGreaterThanOrEqual(0);
             }
+        } finally {
+            sim.dispose();
+            ctx.release(s);
+        }
+    });
+
+    it("coolingIterations cools timeStep from 1x to 0.001x exponentially, resumes 70% through on a reheat and lets a large step settle", async (t) => {
+        requireGpu(t);
+        const ctx = await acquire();
+        const sim = asSim(createSpringElectrical(ctx, { seed: 7, timeStep: 4, coolingIterations: 100 }));
+        try {
+            sim.load(s, nanPositions(s.nodeCount));
+            await sim.step(1);
+            const stepAt = (i: number): number => sim.model.paramsFor(i, sim.options).timeStep as number;
+            expect(stepAt(0)).toBe(4);
+            expect(stepAt(50)).toBeCloseTo(4 * 0.001 ** 0.5, 9);
+            expect(stepAt(100)).toBeCloseTo(0.004, 9);
+            expect(stepAt(500), "stays at the floor").toBeCloseTo(0.004, 9);
+            sim.setParams({ springLength: 10 });
+            expect(stepAt(1000), "a reheat resumes at 70 of 100").toBeCloseTo(4 * 0.001 ** 0.7, 9);
+            expect(stepAt(1030)).toBeCloseTo(0.004, 9);
+            sim.setParams({ coolingIterations: null });
+            expect(stepAt(2000), "null: no cooling").toBe(4);
+            sim.setParams({ coolingIterations: 100 });
+            sim.load(s, nanPositions(s.nodeCount));
+            let iterations = 0;
+            while (!sim.settled && iterations < 2000) {
+                await sim.step(50);
+                iterations += 50;
+            }
+            expect(sim.settled, `settled after ${String(iterations)} iterations`).toBe(true);
         } finally {
             sim.dispose();
             ctx.release(s);

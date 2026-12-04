@@ -273,16 +273,17 @@ console.log(sim.iterationsDone, sim.settled, stats.kineticEnergy);
 sim.dispose();
 ```
 
-| Option                                                                | Default                       | Meaning                                                                                                                                                                                    |
-| --------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `maxIter`                                                             | `null`                        | the iteration cap; an integer >= 1, or `null` for none                                                                                                                                     |
-| `springLength`                                                        | `10`                          | the rest length of an edge; a finite number > 0                                                                                                                                            |
-| `springCoefficient`                                                   | `0.8`, size-scaled            | Hooke's constant. Left out or `null` it is ngraph's `0.8` times `min(1, 300 / nodeCount)`, applied once `nodeCount` is known at `load()`; a number you pass is used as given at every size |
-| `gravity`                                                             | `-12`, size-scaled            | ngraph's Coulomb constant, where NEGATIVE repels -- this is not ForceAtlas2's center gravity. Left out or `null` it is ngraph's `-12` times the same factor. Any finite number is accepted |
-| `dragCoefficient`                                                     | `0.9`                         | velocity damping; a finite number >= 0                                                                                                                                                     |
-| `timeStep`                                                            | `0.5`                         | the integrator's step; a finite number > 0                                                                                                                                                 |
-| `dim`, `scale`, `center`, `seed`                                      | `2`, `1`, `[0, 0, 0]`, `null` | as ForceAtlas2                                                                                                                                                                             |
-| `settleThreshold`, `settleWindow`, `iterationsPerStep`, `maxInFlight` | `0.001`, `10`, `1`, `2`       | as ForceAtlas2                                                                                                                                                                             |
+| Option                                                                | Default                       | Meaning                                                                                                                                                                                           |
+| --------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxIter`                                                             | `null`                        | the iteration cap; an integer >= 1, or `null` for none                                                                                                                                            |
+| `springLength`                                                        | `10`                          | the rest length of an edge; a finite number > 0                                                                                                                                                   |
+| `springCoefficient`                                                   | `0.8`, size-scaled            | Hooke's constant. Left out or `null` it is ngraph's `0.8` times `min(1, 300 / nodeCount)`, applied once `nodeCount` is known at `load()`; a number you pass is used as given at every size        |
+| `gravity`                                                             | `-12`, size-scaled            | ngraph's Coulomb constant, where NEGATIVE repels -- this is not ForceAtlas2's center gravity. Left out or `null` it is ngraph's `-12` times the same factor. Any finite number is accepted        |
+| `dragCoefficient`                                                     | `0.9`                         | velocity damping; a finite number >= 0                                                                                                                                                            |
+| `timeStep`                                                            | `0.5`                         | the integrator's step; a finite number > 0                                                                                                                                                        |
+| `coolingIterations`                                                   | `null`                        | cools the step to timeStep / 1,000 over this many iterations (cosmos.gl's alpha), so a large `timeStep` still settles; a reheat resumes 70% of the way through; an integer >= 1, or null for none |
+| `dim`, `scale`, `center`, `seed`                                      | `2`, `1`, `[0, 0, 0]`, `null` | as ForceAtlas2                                                                                                                                                                                    |
+| `settleThreshold`, `settleWindow`, `iterationsPerStep`, `maxInFlight` | `0.001`, `10`, `1`, `2`       | as ForceAtlas2                                                                                                                                                                                    |
 
 The size scaling exists because ngraph's constants were tuned for graphs of a few hundred nodes: on tens of
 thousands the per-node forces are large enough that every node moves at the unit speed clamp and the layout
@@ -641,7 +642,7 @@ keeps a node with no incoming arcs from scoring zero.
 import { katzCentrality } from "@graphty/webgpu-graph-algorithms";
 
 const r = await katzCentrality(ctx, s, { alpha: 0.1, beta: 1 });
-console.log(r.scores); // f32, index-aligned, L2-normalised
+console.log(r.scores); // f32, index-aligned, L2-normalized
 ```
 
 | Option          | Default | Meaning                                                                                                                                  |
@@ -924,7 +925,7 @@ commit work to a device, call it yourself:
 ```ts
 import { verifyDevice } from "@graphty/webgpu-graph-algorithms";
 
-const check = await verifyDevice(ctx); // memoised: the algorithms below reuse this result
+const check = await verifyDevice(ctx); // memoized: the algorithms below reuse this result
 if (!check.ok) {
     // check.mismatch names the first wrong word; check.description is the adapter string that identifies the driver
     runOnTheCpuInstead();

@@ -448,9 +448,13 @@ export function factSentence(fact: LegendFact): string | null {
  * ("triangular_prism" reads "Triangular prism"), or a size as its number.
  * @param swatch - the row.
  * @param channel - the channel it paints, so an opacity reads as a percent.
- * @returns the words, or null for a row that paints a color or nothing.
+ * @returns the words, or null for a row that paints a color, a list of colors or nothing.
  */
 export function paintWords(swatch: LegendSwatch, channel?: Channel): string | null {
+    // A list of colors (a node's stripes) is drawn as its chips, never printed.
+    if (swatch.colors !== undefined) {
+        return null;
+    }
     if (typeof swatch.paints === "string" && swatch.paints !== "") {
         const words = swatch.paints.replaceAll(/[-_]+/g, " ");
         return words.charAt(0).toUpperCase() + words.slice(1);
@@ -743,6 +747,7 @@ export function imageLegend(blocks: readonly LegendBlock[], names: KeyNames): Sc
             return {
                 label: swatchName(block, swatch, entry),
                 ...(swatch.color === undefined ? {} : { color: swatch.color }),
+                ...(swatch.colors === undefined ? {} : { colors: swatch.colors }),
                 ...(value === undefined ? {} : { value }),
             };
         });

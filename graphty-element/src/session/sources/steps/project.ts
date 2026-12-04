@@ -24,6 +24,7 @@ import type {
 import { applyAct, extractOf, movedAfter, type StepsAct, withoutAddsOf, withoutStepAndAdds } from "./acts";
 import {
     build,
+    builtSteps,
     copyKey,
     freeName,
     isStaged,
@@ -316,6 +317,21 @@ export function buildOf(value: SourceSteps, copies: Copies): BuildResult {
 }
 
 /**
+ * A value's nodes as built, for a space, key or type: the steps' nodes before they are settled, which the
+ * build that goes on from them in this task reuses (`builtSteps`), unless the reader's edits change them.
+ * @param value - The sources and steps.
+ * @param copies - The rows as read.
+ * @returns The nodes by id.
+ */
+export function nodesOf(value: SourceSteps, copies: Copies): ReadonlyMap<string, BuiltNode> {
+    const held = builds.get(value);
+    if (value.reader.length > 0 || held?.copies === copies) {
+        return buildOf(value, copies).nodes;
+    }
+    return builtSteps(value, copyMap(copies)).nodes;
+}
+
+/**
  * The values {@link sameAsBefore} handed out lately, held weakly: a draft's history holds the live ones.
  */
 const recent: WeakRef<SourceSteps>[] = [];
@@ -444,16 +460,18 @@ export function addSource(
         ...base,
         sources: { ...base.sources, [src.id]: added },
         types: withSourceRules(base.types, added),
-        steps: [...base.steps, { op: "join.add", source: src.id }],
+        // One rule with the ingest's merge (#10898): `existing: "update"` makes this source's values win.
+        steps: [
+            ...base.steps,
+            { op: "join.add", source: src.id, ...(src.settings?.existing === "update" ? { clash: "overwrite" } : {}) },
+        ],
     });
     const issues = [met, ownSpaceOverlap(next, src.id, copies)].filter((each) => each !== null);
     if (issues.length === 0) {
         return next;
     }
-    // The issues change nothing the build reads, so the value with them shares the build just made.
-    const reported = { ...next, sources: { ...next.sources, [src.id]: { ...added, issues } } };
-    builds.set(reported, { copies, result: buildOf(next, copies) });
-    return reported;
+    // The issues change nothing the build reads: a build of the value with them goes on from what the steps built.
+    return { ...next, sources: { ...next.sources, [src.id]: { ...added, issues } } };
 }
 
 /** The key-overlap question (5.5) a source asks when it is added: the keys it meets, and whose. */
@@ -547,7 +565,7 @@ function ownSpaceOverlap(next: SourceSteps, id: string, copies: Copies): SpaceOv
     const own = ownSpace(id);
     const mine = new Set<string>();
     const other = new Map<string, string>();
-    for (const n of buildOf(next, copies).nodes.values()) {
+    for (const n of nodesOf(next, copies).values()) {
         if (n.space === own) {
             mine.add(n.key);
         } else if (n.space.startsWith("source:") && n.space !== READER_SPACE) {

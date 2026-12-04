@@ -143,8 +143,8 @@ const OPEN: Readonly<Record<string, string>> = {
     "merge onto held nodes, keep / reload": "#11507: reloadSource of a keep merge overwrites another load's values",
     ...pairs(
         ["repeated edges, sum", "repeated edges, max"],
-        ENTRIES.filter((entry) => entry !== "replaceSource"),
-        "#10899: a merged repeated edge keeps a different weight column value",
+        ["reload"],
+        "#10899: reloadSource with source-steps off keeps a held pair's first row instead of reducing its repeats",
     ),
     "join link / prepare then load": "#10900: a link join is refused under source-steps",
 };

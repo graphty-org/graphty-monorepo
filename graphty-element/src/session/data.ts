@@ -144,6 +144,8 @@ import {
     readSource,
     weightAmong,
 } from "./draft";
+import { edgeAttributeOf } from "./edgeAttribute";
+import { emptyLoadError, emptyLoadRefusal } from "./emptyLoad";
 import type { LaneStore } from "./GraphSession";
 import { RESTORE as GROUP_RESTORE } from "./groups";
 import { columnMutations } from "./importColumns";
@@ -314,7 +316,7 @@ import type {
 import { computeDistances, computeFingerprint, computeStatistics, defaultDistanceSources } from "./statistics";
 import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
-import { expressionPaths } from "./styles/predicate";
+import { expressionPaths, quotePath } from "./styles/predicate";
 import { STRUCTURE_VALUES, structureValuesOf } from "./styles/sources";
 import { columnsOf, layersReadingOnly } from "./styles/staleLayers";
 import type {
@@ -1660,12 +1662,68 @@ export class SessionData implements SessionDataApi {
         }
 
         const kept = snapshot.ids.idOf(keptRow);
-        const endOf = (row: number): NodeId => (rows.has(row) ? kept : snapshot.ids.idOf(row));
+        const { merged, moved, endpoints } = this.mergeMoves(new Map([...rows].map((row) => [row, kept])));
+        return mergeNodesCommand(kept, options.values, merged, moved, endpoints);
+    }
+
+    /**
+     * The steps merging each node into another, for the merge-case and trim fixes of an id or end
+     * column: every edge of a merged node moves to its kept node, read from the graph as it is
+     * now. A kept node the graph does not hold is made first from the record of the first node
+     * merging into it, so a node whose only spelling is padded is renamed.
+     * @param into - each merged node's id, to the id of the node it merges into
+     * @returns the steps, as `mergeNodes` takes them
+     */
+    private mergeCaseSteps(into: ReadonlyMap<NodeId, NodeId>): readonly SessionCommand[] {
+        const snapshot = this.current();
+        const rows = new Map<number, NodeId>();
+        const made = new Map<NodeId, Record<string, unknown>>();
+        for (const [from, to] of into) {
+            const row = rowOfEitherSpelling(snapshot.ids, from);
+            if (row === INVALID_INDEX) {
+                continue;
+            }
+
+            if (rowOfEitherSpelling(snapshot.ids, to) === INVALID_INDEX && !made.has(to)) {
+                made.set(to, { ...this.records?.nodeAttributes(row, from), id: to });
+            }
+
+            rows.set(row, to);
+        }
+
+        if (rows.size === 0) {
+            return [];
+        }
+
+        const { merged, moved, endpoints } = this.mergeMoves(rows);
+        const { steps } = mergeNodesCommand(merged[0], undefined, merged, moved, endpoints);
+        if (made.size === 0) {
+            return steps;
+        }
+
+        return [
+            { op: "data.apply", mutation: { kind: "add-nodes", records: [...made.values()], idPath: "id" } },
+            ...steps,
+        ];
+    }
+
+    /**
+     * What merging nodes moves: each merged node's edges, re-ended on the node it merges into.
+     * @param into - each merged row, to the id of the node it merges into
+     * @returns the merged ids, the moved edges' records and the keys they name their ends by
+     */
+    private mergeMoves(into: ReadonlyMap<number, NodeId>): {
+        merged: NodeId[];
+        moved: Record<string, unknown>[];
+        endpoints: { source: string; target: string };
+    } {
+        const snapshot = this.current();
+        const endOf = (row: number): NodeId => into.get(row) ?? snapshot.ids.idOf(row);
         const touching: { attributes: Readonly<Record<string, unknown>>; source: NodeId; target: NodeId }[] = [];
         for (let edge = 0; edge < snapshot.edgeCount; edge++) {
             const from = snapshot.edgeSource(edge);
             const to = snapshot.edgeTarget(edge);
-            if (rows.has(from) || rows.has(to)) {
+            if (into.has(from) || into.has(to)) {
                 touching.push({
                     attributes: this.records?.edgeAttributes(edge) ?? {},
                     source: endOf(from),
@@ -1688,8 +1746,7 @@ export class SessionData implements SessionDataApi {
             [endpoints.source]: each.source,
             [endpoints.target]: each.target,
         }));
-        const merged = [...rows].map((row) => snapshot.ids.idOf(row));
-        return mergeNodesCommand(kept, options.values, merged, moved, endpoints);
+        return { merged: [...into.keys()].map((row) => snapshot.ids.idOf(row)), moved, endpoints };
     }
 
     /**
@@ -1790,6 +1847,13 @@ export class SessionData implements SessionDataApi {
         // dispatcher reverts what it wrote, so the graph and the history are as they were.
         const { signal } = options;
         signal?.throwIfAborted();
+        // A join reads the rows as a table onto the graph, as `prepare(source, { onto: "graph" })`
+        // then `load({ join })` would; a plain load would keep only the rows matching no node (#11091).
+        if (options.join !== undefined) {
+            const draft = await this.readDraft(source, { onto: "graph", ...(signal === undefined ? {} : { signal }) });
+            await draft.load(options);
+            return;
+        }
         const turn = this.loadLine.join(signal);
         try {
             if (source.source !== undefined) {
@@ -3518,7 +3582,7 @@ export class SessionData implements SessionDataApi {
         }
 
         const fromRecords = (attribute: string) => (edge: number) => {
-            const value = this.records?.edgeAttributes(edge)?.[attribute];
+            const value = this.records === null ? undefined : edgeAttributeOf(this.records, edge, attribute);
             return typeof value === "number" && Number.isFinite(value) ? value : undefined;
         };
         if (asked !== undefined) {
@@ -3874,7 +3938,7 @@ export class SessionData implements SessionDataApi {
             case "target":
                 return snapshot.ids.idOf(snapshot.edgeTarget(index));
             default:
-                return this.records?.edgeAttributes(index)?.[key];
+                return this.records === null ? undefined : edgeAttributeOf(this.records, index, key);
         }
     }
 
@@ -4026,6 +4090,7 @@ export class SessionData implements SessionDataApi {
 
         const records = new Map(this.ledger.loads().map((record) => [record.key, record]));
         const catalog = new Map(sourceDescriptors().map((entry) => [entry.id, entry.features]));
+        const capped = records.size === 0 ? new Map<string, number>() : this.cappedByLoad(snapshot);
 
         // Each load belongs to one entry: a node two loads share names both, or only the first.
         const taken = new Set<string>();
@@ -4068,6 +4133,7 @@ export class SessionData implements SessionDataApi {
                     ...(this.referenced(key) ? { copy: "reference" as const } : {}),
                     ...(loadKey === undefined ? {} : { loadKey }),
                     ...loadFacts(records.get(loadKey ?? ""), catalog),
+                    ...(loadKey !== undefined && capped.has(loadKey) ? { capped: capped.get(loadKey) } : {}),
                     ...addressOf(kind, each.config, records.get(loadKey ?? "")),
                     counts: Object.freeze(supplied === undefined ? { ...each.added } : heldCounts(supplied, snapshot)),
                 });
@@ -4075,6 +4141,27 @@ export class SessionData implements SessionDataApi {
         );
         this.sourcesMemo = { stored, provenance, snapshot, ledger, copyTick: this.copyTick, result };
         return result;
+    }
+
+    /**
+     * How many nodes of each network load were last expanded with a limit that left neighbors
+     * unfetched (`_source.expansion` is `"partial"`), by load key.
+     * @param snapshot - the graph now
+     * @returns the counts, only for loads that have one
+     */
+    private cappedByLoad(snapshot: GraphSnapshot): Map<string, number> {
+        const counts = new Map<string, number>();
+        for (let index = 0; index < snapshot.nodeCount; index++) {
+            const record = this.records?.nodeAttributes(index, snapshot.ids.idOf(index));
+            if (sourceFactsOf(record).expansion === "partial") {
+                const load = this.ledger.loadOf(sourceLoadsOf(record));
+                if (load !== undefined) {
+                    counts.set(load.key, (counts.get(load.key) ?? 0) + 1);
+                }
+            }
+        }
+
+        return counts;
     }
 
     /**
@@ -4214,6 +4301,8 @@ export class SessionData implements SessionDataApi {
                 },
                 {},
                 this.readConfig().knownFields,
+                // Empty columns load an empty graph, as they do with the experiment off.
+                false,
             );
             return command === null ? Promise.resolve() : send(command);
         }, undefined);
@@ -4274,9 +4363,6 @@ export class SessionData implements SessionDataApi {
                     const compiled = compileImport(withDigest(load, digest), options, this.readConfig().knownFields);
                     if (compiled !== null) {
                         const copies = compiled.copies ?? EMPTY_COPIES;
-                        if (!Object.values(copies).some((tables) => hasRows(tables))) {
-                            throw emptyCopy(load.source.type ?? source.type);
-                        }
                         // Kept, so the source can be read again as a load can.
                         read = { source: { ...compiled.edit.source, input: this.keep(source), read: facts }, copies };
                     }
@@ -5202,6 +5288,7 @@ export class SessionData implements SessionDataApi {
             directed: snapshot.directed,
             state,
             places: placeRows(columns, nodes, known),
+            mergeNodes: (into) => this.mergeCaseSteps(into),
         });
         this.issuesMemo = { state, snapshot, columns, known, gazetteer, found };
         return found;
@@ -5649,12 +5736,15 @@ export class SessionData implements SessionDataApi {
             if (!isGraphtyError(error) || Object.keys(options).length === 0) {
                 throw error;
             }
+            const table = src.mapping.edges === undefined ? "nodes" : "edges";
             const raw = await readWithProgress(source, undefined, () => undefined);
             const rows = raw.tables.flatMap((held) => held.rows) as readonly Row[];
-            if (rows.length === 0) {
-                throw emptyCopy(source.type);
+            const empty = emptyLoadRefusal(source.type, { nodes: rows.length, edges: 0 });
+            if (empty !== null) {
+                throw empty;
             }
-            const tables: CopyTables = src.mapping.edges === undefined ? { nodes: rows } : { edges: rows };
+            await this.refuseOtherShape(key, source, table, holdsAnEnd(rows, options));
+            const tables: CopyTables = { [table]: rows };
             const counts = await this.swapStepsCopy(key, tables, {
                 label: source.name ?? src.label,
                 input: this.keep(source),
@@ -5672,7 +5762,8 @@ export class SessionData implements SessionDataApi {
             captured === undefined ? null : compileImport(captured, options, this.readConfig().knownFields);
         const tables = compiled?.copies?.[copyKey(compiled.edit.source)];
         if (compiled === null || !hasRows(tables)) {
-            throw emptyCopy(captured?.source.type ?? source.type);
+            // compileImport refuses a load that read no row; null here means it carried no held rows.
+            throw emptyLoadError(captured?.source.type ?? source.type);
         }
         const counts = await this.swapStepsCopy(key, tables, {
             label: compiled.edit.source.label ?? src.label,
@@ -5690,6 +5781,49 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * Refuse a newer copy of another shape than its source: a new reading, not a vanished column,
+     * which read into the source's table builds nothing (#10896). Node rows for an edge source hold
+     * neither end; edge rows for a node source are what a plain read of the copy finds.
+     * @param key - The source's id.
+     * @param source - The newer copy.
+     * @param table - The table the source's mapping reads.
+     * @param holdsEnd - Whether the copy's rows hold an edge end the mapping reads.
+     * @throws A `GraphtyError` with `E_UNSUPPORTED` (reason `shape`).
+     */
+    private async refuseOtherShape(
+        key: SourceKey,
+        source: DataSourceInput,
+        table: "nodes" | "edges",
+        holdsEnd: boolean,
+    ): Promise<void> {
+        let other = !holdsEnd;
+        if (table === "nodes") {
+            const plain = await this.captureLoad(source, {});
+            const compiled = plain === undefined ? null : compileImport(plain, {}, this.readConfig().knownFields);
+            const tables = compiled?.copies?.[copyKey(compiled.edit.source)];
+            other = tables?.edges !== undefined && tables.nodes === undefined;
+        }
+        if (other) {
+            throw new GraphtyError({
+                code: "E_UNSUPPORTED",
+                message: `The newer copy is not ${table} rows, as load ${JSON.stringify(key)} reads.`,
+                source: "data",
+                details: { reason: "shape", key, table },
+            });
+        }
+    }
+
+    /**
+     * Rows a draft already read from this very source, read again as they are with no I/O; none
+     * for a web address, whose file may have changed since it was read.
+     * @param source - The source.
+     * @returns The held rows, or undefined when the source must be read again.
+     */
+    private heldRead(source: DataSourceInput): ReadSource | undefined {
+        return hasAddress(source) ? undefined : this.reads.get(source);
+    }
+
+    /**
      * The import a draft of a source would dispatch, read with the given choices and held back.
      * @param source - The source.
      * @param options - How to read its rows.
@@ -5699,8 +5833,7 @@ export class SessionData implements SessionDataApi {
         source: DataSourceInput,
         options: ImportOptions & Pick<LoadChoices, "mapping">,
     ): Promise<DataImportCommand | undefined> {
-        // what an address holds may have changed since it was read
-        const read = hasAddress(source) ? undefined : this.reads.get(source);
+        const read = this.heldRead(source);
         const draft = read === undefined ? await this.readDraft(source) : await this.draftOf(source, read);
         let captured: DataImportCommand | undefined;
         try {
@@ -5970,7 +6103,11 @@ export class SessionData implements SessionDataApi {
         return this.afterLoads(() =>
             this.replacing(key, "replaceSource", source, choices, () => {
                 if (!this.stepsHold(key)) {
-                    return this.replaceSourceNow(key, source, choices);
+                    // The copy is read as the load was (its own roles), each choice given still winning.
+                    const entry = this.listed().find((each) => each.key === key);
+                    const read =
+                        entry === undefined ? choices : overChoices(withReadRoles(entry), choices, entry.mapping);
+                    return this.replaceSourceNow(key, source, read);
                 }
                 this.refuseNewReading(key, choices);
                 return this.replaceStepsSource(key, source);
@@ -6037,15 +6174,20 @@ export class SessionData implements SessionDataApi {
         // The command a draft of the copy would load, held back here: its rows are the copy's rows.
         let captured: DataImportCommand | undefined;
         let config: SessionCommand | undefined;
-        // Rows a draft already read from this very source are read as they are, with no I/O.
-        const read = this.reads.get(source);
+        const read = this.heldRead(source);
         const draft = read === undefined ? await this.readDraft(source) : await this.draftOf(source, read);
-        await draft.loadVia((command) => {
-            const steps = command.op === "batch" ? command.steps : [command];
-            config = steps.find((step) => step.op === "config.set");
-            captured = steps.find((step): step is DataImportCommand => step.op === "data.import");
-            return Promise.resolve();
-        }, choices);
+        // Read as the load was: a merge's edge table makes no node rows of its ends, so an end
+        // the graph lacks stays unmatched (`unmatched: "leave-out"` leaves its edge out again).
+        const mode = this.loadFacts.get(key)?.mode;
+        await draft.loadVia(
+            (command) => {
+                const steps = command.op === "batch" ? command.steps : [command];
+                config = steps.find((step) => step.op === "config.set");
+                captured = steps.find((step): step is DataImportCommand => step.op === "data.import");
+                return Promise.resolve();
+            },
+            mode === undefined ? choices : { ...choices, mode },
+        );
         if (captured?.held === undefined) {
             throw new GraphtyError({
                 code: "E_BAD_COMMAND",
@@ -6106,6 +6248,8 @@ export class SessionData implements SessionDataApi {
                 source: known.edgeSrcIdPath ?? "source",
                 target: known.edgeDstIdPath ?? "target",
             },
+            repeated: known.repeatedEdges,
+            ...(captured.unmatched === undefined ? {} : { unmatched: captured.unmatched }),
         });
         const unbound = this.unboundBy(key, nodes, edges, held);
         const update = <Id extends NodeId | EdgeId>(
@@ -6260,6 +6404,7 @@ export class SessionData implements SessionDataApi {
             directed: snapshot.directed,
             held: draft.held,
             paths: { nodeId: "id", source: "source", target: "target" },
+            repeated: this.readConfig().knownFields.repeatedEdges,
         });
         const unbound = this.unboundBy(key, nodes, edges, draft.held);
         const readIds = new Set(draft.held.nodes.map((row) => String(row.id)));
@@ -8938,6 +9083,23 @@ export class SessionData implements SessionDataApi {
             });
         }
 
+        // A term with no number anywhere (a yes-or-no field, a text column) would score every
+        // element null: a column no value describes, which no column API would know (issue #11400).
+        const notNumeric = (score ?? []).find(
+            (term) =>
+                !this.pages
+                    .valuesWhere(quotePath(term.path), kind)
+                    .some((value) => typeof value === "number" && Number.isFinite(value)),
+        );
+        if (notNumeric !== undefined) {
+            throw new GraphtyError({
+                code: "E_BAD_COMMAND",
+                message: `The term ${JSON.stringify(notNumeric.path)} has no numbers to score.`,
+                source: "data",
+                details: { reason: "not-numeric", kind, column: name, path: notNumeric.path },
+            });
+        }
+
         const column: DerivedColumn =
             score === undefined ? { kind, name, expression } : { kind, name, expression, score };
         const columns = replacing
@@ -9076,7 +9238,7 @@ export class SessionData implements SessionDataApi {
         const snapshot = this.current();
         return kind === "node"
             ? (index) => this.records?.nodeAttributes(index, snapshot.ids.idOf(index))?.[name]
-            : (index) => this.records?.edgeAttributes(index)?.[name];
+            : (index) => (this.records === null ? undefined : edgeAttributeOf(this.records, index, name));
     }
 
     /**
@@ -10141,6 +10303,17 @@ function withStepsMapping<O extends LoadChoices>(options: O): O {
 }
 
 /**
+ * Whether rows hold either edge end column the choices read them by.
+ * @param rows - The rows.
+ * @param options - The choices, from {@link readChoicesOf}.
+ * @returns True when a row holds the source or the target column.
+ */
+function holdsAnEnd(rows: readonly Row[], options: ImportOptions): boolean {
+    const ends = [options.edges?.from.column, options.edges?.to.column];
+    return rows.some((row) => ends.some((column) => column !== undefined && column in row));
+}
+
+/**
  * The load choices that read a newer copy of a source the way its mapping reads it: its key, or
  * its edge ends, under the names the rows spell them (before a rename).
  * @param src - The source.
@@ -10177,21 +10350,6 @@ const EMPTY_COPIES: Copies = Object.freeze({});
  */
 function hasRows(tables: CopyTables | undefined): tables is CopyTables {
     return (tables?.nodes?.length ?? 0) + (tables?.edges?.length ?? 0) > 0;
-}
-
-/**
- * The refusal of a source that holds no rows, as a load with the source-steps experiment off
- * refuses it.
- * @param format - The format the source was read as.
- * @returns A `GraphtyError` with `E_EMPTY_LOAD`.
- */
-function emptyCopy(format: string | undefined): GraphtyError {
-    return new GraphtyError({
-        code: "E_EMPTY_LOAD",
-        message: `The ${String(format)} source held no nodes and no edges, so there was nothing to load.`,
-        source: "data",
-        details: { format, rowErrors: 0 },
-    });
 }
 
 /**
@@ -10366,17 +10524,28 @@ export function sliceRecords(
     lastImport: () => LoadReport | null,
     fallback: SessionRecordSource | null,
 ): ColumnRecords {
+    const edgeRecord = (index: number): GraphRecord | undefined => {
+        const column = snapshot().edges.value(EDGE_ID_COLUMN, index);
+        const { edges } = slice();
+        // By counter where the map can, so a pass over every edge prints and parses no id (issue #10556).
+        if (typeof column !== "number") {
+            return undefined;
+        }
+        return edges instanceof RecordMap ? edges.atCounter(column) : edges.get(edgeIdOf(column));
+    };
     return {
         nodeAttributes: (index, id) => slice().nodes.get(id) ?? fallback?.nodeAttributes(index, id),
         edgeAttributes: (index) => {
-            const column = snapshot().edges.value(EDGE_ID_COLUMN, index);
-            const { edges } = slice();
-            // By counter where the map can, so a pass over every edge prints and parses no id (issue #10556).
-            let record: GraphRecord | undefined;
-            if (typeof column === "number") {
-                record = edges instanceof RecordMap ? edges.atCounter(column) : edges.get(edgeIdOf(column));
-            }
+            const record = edgeRecord(index);
             return record === undefined ? fallback?.edgeAttributes(index) : withoutEndpointKeys(record, lastImport());
+        },
+        // One key, read off the record rather than off a copy of it without the endpoint keys.
+        edgeAttribute: (index, key) => {
+            const record = edgeRecord(index);
+            if (record === undefined) {
+                return fallback?.edgeAttributes(index)?.[key];
+            }
+            return isEndpointKey(key, lastImport()) ? undefined : record[key];
         },
         column: (kind, key) => {
             const graph = snapshot();
@@ -10541,12 +10710,33 @@ function withoutEndpointKeys(record: SessionAttributes, report: ImportReport | n
         return record;
     }
 
-    const dropped = new Set([endpoints.source, endpoints.target].filter((name) => PLAIN_KEY.test(name)));
-    if (dropped.size === 0 || ![...dropped].some((key) => key in record)) {
+    // Read once per edge on every pass over the edges, so it builds no set and no entry list (issue #11204).
+    const source = PLAIN_KEY.test(endpoints.source) && endpoints.source in record ? endpoints.source : null;
+    const target = PLAIN_KEY.test(endpoints.target) && endpoints.target in record ? endpoints.target : null;
+    if (source === null && target === null) {
         return record;
     }
 
-    return Object.fromEntries(Object.entries(record).filter(([key]) => !dropped.has(key)));
+    const kept: Record<string, unknown> = {};
+    for (const key of Object.keys(record)) {
+        if (key !== source && key !== target) {
+            kept[key] = record[key];
+        }
+    }
+
+    return kept;
+}
+
+/**
+ * Whether a key is one {@link withoutEndpointKeys} drops: a plain key the last import read an
+ * edge's endpoint from.
+ * @param key - The record key.
+ * @param report - The last import report, which names the endpoint expressions.
+ * @returns True when an edge's record is handed back without it.
+ */
+function isEndpointKey(key: string, report: ImportReport | null): boolean {
+    const endpoints = report?.endpoints;
+    return endpoints !== undefined && (key === endpoints.source || key === endpoints.target) && PLAIN_KEY.test(key);
 }
 
 /**
@@ -10957,7 +11147,9 @@ function resolveImportSource(source: DataSourceInput, signal?: AbortSignal): Imp
  * @returns the key
  */
 function nextSourceKey(stored: readonly LoadedSource[], provenance: Provenance | undefined): SourceKey {
-    const serials = [...stored.map((each) => each.key), ...Object.keys(provenance ?? {})].map((key) => {
+    // An entry saved before loads had keys has its place in the list as its key, as `sources()` reads it.
+    const keys = stored.map((each, at) => (each as Partial<LoadedSource>).key ?? `s${String(at + 1)}`);
+    const serials = [...keys, ...Object.keys(provenance ?? {})].map((key) => {
         const match = /^s(\d+)$/.exec(key);
         return match === null ? 0 : Number(match[1]);
     });

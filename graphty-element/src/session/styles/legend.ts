@@ -42,6 +42,7 @@ import { asColorValue, channelDescriptor, toColorValue } from "./channels";
 import type { EncodedValue, PreparedBinding } from "./encoding";
 import type { Layer } from "./Layer";
 import type { SelectorTarget } from "./predicate";
+import { paintsRunChoice } from "./runLayers";
 
 // ---------------------------------------------------------------------------------------------
 // What a legend is made of
@@ -905,7 +906,7 @@ function allSwatches(prepared: PreparedBinding, layer: Layer, sources: LegendSou
  */
 function kindOf(prepared: PreparedBinding, layer: Layer): LegendBlock["kind"] {
     if (prepared.path === null) {
-        return layer.kind === "highlight" ? "highlight" : "literal";
+        return paintsRunChoice(layer) ? "highlight" : "literal";
     }
 
     if (prepared.palette !== null) {
@@ -1234,8 +1235,7 @@ export function buildLegend(sources: LegendSources): readonly LegendBlock[] {
 
         const all = sources.encoding(layer.id);
         const prepared = sources.holdsBase?.(layer) === true ? all.filter((each) => each.path !== null) : all;
-        // ponytail: one count per layer per read, a walk over that layer's elements; memoize by
-        // the counts' revision if legend reads ever show up in a profile.
+        // One count per layer per build; the session keeps the whole legend between reads.
         const painted = prepared.length === 0 ? undefined : sources.painted?.(layer.id);
         const own = prepared.map((binding) => buildBlock(layer, binding, layers, at, sources, painted));
         blocks.push(...(own.some((block) => block.field?.path === DRAFT_PATH) ? draftKey(own, sources) : own));

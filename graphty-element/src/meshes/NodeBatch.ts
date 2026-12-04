@@ -24,10 +24,10 @@ import type { Node } from "../Node";
 import type { RowMeasure } from "../render/RowTable";
 import { batchUploadFrames } from "./FrameRoster";
 import { handOverTogether } from "./handOverTogether";
-import { blendsRows, viewDepth } from "./instanceRowOrder";
+import { blendsRows, sourceDrawOrder, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
 import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
-import { attachRowPull, glowRowsInPlace } from "./RowPullPlugin";
+import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
 import type { Point2 } from "./shapeOutlines";
 
 /**
@@ -705,24 +705,13 @@ interface RowFamily {
 }
 
 /**
- * The order the objects path draws two sources in: Babylon sorts opaque meshes by material, then
- * keeps the order it met them in, which is the order they were made.
- * @param a - One source.
- * @param b - The other.
- * @returns Negative when `a` draws first.
- */
-function drawOrder(a: Mesh, b: Mesh): number {
-    return (a.material?.uniqueId ?? 0) - (b.material?.uniqueId ?? 0) || a.uniqueId - b.uniqueId;
-}
-
-/**
- * {@link drawOrder} for two groups.
+ * {@link sourceDrawOrder} for two groups.
  * @param a - One group.
  * @param b - The other.
  * @returns Negative when `a` draws first.
  */
 function drawsBefore(a: RowGroup, b: RowGroup): number {
-    return drawOrder(a.source, b.source);
+    return sourceDrawOrder(a.source, b.source);
 }
 
 /**
@@ -733,7 +722,7 @@ function drawsBefore(a: RowGroup, b: RowGroup): number {
  * @returns Whether it does.
  */
 function drawsBetween(low: Mesh, source: Mesh, high: Mesh): boolean {
-    return drawOrder(low, source) < 0 && drawOrder(source, high) < 0;
+    return sourceDrawOrder(low, source) < 0 && sourceDrawOrder(source, high) < 0;
 }
 
 /**
@@ -746,8 +735,8 @@ function drawSpan(first: Mesh, sources: Mesh[]): [Mesh, Mesh] {
     let low = first;
     let high = first;
     for (const source of sources) {
-        low = drawOrder(source, low) < 0 ? source : low;
-        high = drawOrder(source, high) > 0 ? source : high;
+        low = sourceDrawOrder(source, low) < 0 ? source : low;
+        high = sourceDrawOrder(source, high) > 0 ? source : high;
     }
 
     return [low, high];
@@ -827,7 +816,7 @@ export class ColumnRow implements RowMeasure {
      */
     constructor(
         public index: number,
-        readonly paint: NodePaint,
+        public paint: NodePaint,
         readonly paintedSourceMesh: Mesh,
         readonly sourcePaint: NodePaint = paint,
     ) {}
@@ -1099,6 +1088,12 @@ export class NodeBatches {
      */
     private readonly nodeGroups = new Map<Node, RowGroup>();
     private readonly objectRows = new Set<BatchRow>();
+    /**
+     * The halo each row style draws around each source (the source carries the view), found once for all its rows:
+     * found per row, a halo restyle of 50,000 rows found 50,000 alike, each a look, a source lookup, a repaint of
+     * that source and a matrix, and their garbage (issue #11205). Forgotten when the selection style changes.
+     */
+    private rowHalos = new WeakMap<object, Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>>();
     /** Of the rows drawn with no `Node`, those drawn from a plain paint ({@link plainRowCount}). */
     private plainRows = 0;
     /** The rows drawn with no `Node`, by row: an array slot each, not a Map entry (G11). */
@@ -1129,6 +1124,8 @@ export class NodeBatches {
      * and while its look is batched the batch draws its slot from that mesh ({@link NodeBatches.mirror}).
      */
     private readonly held = new Set<Node>();
+    /** Nodes with no mesh synced to a group not batched yet: the next flush draws each (issue #10018). */
+    private readonly meshless = new Set<Node>();
     private readonly stopFlush: () => void;
     private readonly stopMirror: () => void;
     private view: BatchView;
@@ -1315,6 +1312,17 @@ export class NodeBatches {
     }
 
     /**
+     * Whether a batch can draw a `Node` of this paint as it is built, with nothing that hangs from its mesh (a border,
+     * a decoration, a halo): such a `Node` is built as an anchor only (`Node`'s `drawnByBatch`, issue #10018).
+     * @param paint - The paint.
+     * @returns True when it can.
+     * @internal
+     */
+    drawsBuilt(paint: NodePaint): boolean {
+        return batchableOf(paint, this.view);
+    }
+
+    /**
      * A node was painted: put it where it now belongs.
      * @param node - The node.
      */
@@ -1360,11 +1368,30 @@ export class NodeBatches {
             // A row the table does not hold yet keeps its mesh until the flush settles its group, and a held one for good.
             this.draw(node, !held && node.index < this.host.places.rows ? group.source : null, group.restVisibility);
             this.dirty.add(group);
-        } else {
+        } else if (object || held || !this.waitsForFlush(node, group)) {
             this.draw(node, null);
         }
 
         this.syncRowHalo(node, group, object);
+    }
+
+    /**
+     * Leave a node built as an anchor only, for a group the flush may yet batch, to the flush: before any frame, it
+     * draws the node from the batch or gives it its mesh, rather than a mesh built now for the batch to drop (#10018).
+     * Its source has no instance until then, so it is kept from the mesh cache's prune, as a batched source is.
+     * @param node - A batchable node, not held, in a group not batched now.
+     * @param group - Its group.
+     * @returns True when the flush draws it.
+     */
+    private waitsForFlush(node: BatchRow, group: RowGroup): boolean {
+        if (node instanceof ColumnRow || node.drawnPickMesh !== null) {
+            return false;
+        }
+
+        this.meshless.add(node);
+        this.host.cache.batchedSources.add(group.source);
+        this.dirty.add(group);
+        return true;
     }
 
     /**
@@ -1388,7 +1415,7 @@ export class NodeBatches {
      */
     private syncHalo(row: ColumnRow, drawn: boolean): void {
         const had = this.haloRows.get(row.index);
-        const halo = drawn && row.paint.style.effect?.halo !== undefined ? (this.host.haloOf?.(row) ?? null) : null;
+        const halo = drawn && row.paint.style.effect?.halo !== undefined ? this.haloOf(row) : null;
         const batch =
             halo === null ? undefined : this.host.cache.batchFor(halo.source, this.host.places, this.host.root());
         if (had !== undefined && had !== batch) {
@@ -1398,6 +1425,10 @@ export class NodeBatches {
         }
 
         if (batch !== undefined && halo !== null) {
+            if (!isHaloRowBatch(batch.mesh)) {
+                batch.mesh.metadata = { ...(batch.mesh.metadata as object), rowHalo: true };
+            }
+
             batch.put(row.index, null, 1, 0, halo.matrix);
             this.haloRows.set(row.index, batch);
             this.haloFlushes.add(batch);
@@ -1409,9 +1440,28 @@ export class NodeBatches {
      * @internal
      */
     refreshHalos(): void {
+        this.rowHalos = new WeakMap();
         for (const [, row] of this.columnRows) {
             this.syncHalo(row, this.groupOf(row)?.batched === true && !this.objectRows.has(row));
         }
+    }
+
+    /**
+     * The halo a row carries ({@link NodeBatchHost.haloOf}), found once for every row of its style and source.
+     * @param row - The row.
+     * @returns Its halo, or null when it draws none.
+     */
+    private haloOf(row: ColumnRow): ReturnType<NonNullable<NodeBatchHost["haloOf"]>> {
+        const bySource =
+            this.rowHalos.get(row.paint.style) ?? new Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>();
+        this.rowHalos.set(row.paint.style, bySource);
+        let halo = bySource.get(row.paintedSourceMesh);
+        if (halo === undefined || halo?.source.isDisposed() === true) {
+            halo = this.host.haloOf?.(row) ?? null;
+            bySource.set(row.paintedSourceMesh, halo);
+        }
+
+        return halo;
     }
 
     /**
@@ -1475,6 +1525,7 @@ export class NodeBatches {
         } else {
             this.nodeGroups.delete(node);
             this.held.delete(node);
+            this.meshless.delete(node);
         }
 
         this.draw(node, null);
@@ -1569,6 +1620,10 @@ export class NodeBatches {
      */
     paintRow(index: number, paint: NodePaint): boolean {
         const had = this.columnRows.get(index);
+        if (had !== undefined && this.recolor(had, paint)) {
+            return true;
+        }
+
         const measured = had ?? this.hiddenLooks.get(index);
         this.unpaintRow(index);
         if (!ColumnRow.drawable(paint, this.view)) {
@@ -1611,6 +1666,49 @@ export class NodeBatches {
         }
 
         this.sync(row);
+        return true;
+    }
+
+    /**
+     * How many paints {@link NodeBatches.paintRow} took as a new color alone. A caller painting many rows reads it
+     * to tell a recolor, which is one write a row, from a repaint that rebuilds looks.
+     * @internal
+     */
+    recolored = 0;
+
+    /**
+     * Paint a row whose new paint keeps its style object and mesh key, so only its color can differ: one write into
+     * its batch's color column, uploaded once at the flush. Repainted the long way (left, rejoined, measured, synced),
+     * every row of a 50,000-row recolor freed and took back its slot, and the repaint spread over a second of frames
+     * (issue #11236).
+     * @param had - The row as drawn now.
+     * @param paint - Its new paint.
+     * @returns False when the paint changes more than the color, or the row is not drawn by a batch alone.
+     */
+    private recolor(had: ColumnRow, paint: NodePaint): boolean {
+        if (
+            had.paint.style !== paint.style ||
+            had.paint.meshKey !== paint.meshKey ||
+            had.paintedSourceMesh.isDisposed() ||
+            this.objectRows.has(had)
+        ) {
+            return false;
+        }
+
+        const group = this.groupOf(had);
+        if (group === undefined || group.objects > 0) {
+            return false;
+        }
+
+        had.paint = paint;
+        this.recolored++;
+        if (group.batched) {
+            group.family?.batch?.put(had.index, paint.color, group.scale, group.rank);
+            this.dirty.add(group);
+        } else {
+            this.sync(had);
+        }
+
         return true;
     }
 
@@ -1865,6 +1963,18 @@ export class NodeBatches {
 
         const flushes = new Set<RowFamily>();
         const changed = this.settleDirty(flushes);
+        for (const node of this.meshless) {
+            const group = this.groupOf(node);
+            if (group?.batched !== true && group?.columns === 0) {
+                this.host.cache.batchedSources.delete(group.source);
+            }
+
+            if (!this.draws(node)) {
+                this.draw(node, null);
+            }
+        }
+
+        this.meshless.clear();
         const drained = this.drain(flushes);
         if (this.flushHalos() || drained || changed) {
             this.host.meshesChanged();

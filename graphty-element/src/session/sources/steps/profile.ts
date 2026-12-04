@@ -6,7 +6,7 @@
  */
 
 import { GraphtyError } from "../../../errors/GraphtyError";
-import { isSourceFactKey } from "../ids";
+import { isColumnEntry } from "../ids";
 import { sourceOf } from "./acts";
 import { isDate, isEmpty, isNumber, normalize, ownSpace, tableRows } from "./build";
 import { buildOf, type Copies, copyMap, declared, type SourceSteps, type StepsSource } from "./project";
@@ -212,7 +212,7 @@ export function columnsOf(rows: readonly Row[], numbered: string | undefined): s
     const known = new Set<string>();
     const out: string[] = [];
     for (const row of rows) {
-        const keys = Object.keys(row).filter((k) => !isSourceFactKey(k) && k !== numbered);
+        const keys = Object.keys(row).filter((k) => isColumnEntry(k, row[k]) && k !== numbered);
         if (keys.every((k) => known.has(k))) {
             continue;
         }
@@ -357,7 +357,7 @@ export function spaceColumns(value: SourceSteps, copies: Copies, space: string):
     for (const n of buildOf(value, copies).nodes.values()) {
         for (const [name, v] of n.space === space ? Object.entries(n.values) : []) {
             // a source's own value of a clash is no column of the space
-            if (!isEmpty(v) && !isSourceFactKey(name) && n.clashColumns?.[name] === undefined) {
+            if (!isEmpty(v) && isColumnEntry(name, v) && n.clashColumns?.[name] === undefined) {
                 const held = cells.get(name) ?? [];
                 held.push(v);
                 cells.set(name, held);

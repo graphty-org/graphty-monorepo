@@ -728,7 +728,7 @@ export type EdgeReading = "induced" | "listed" | "clipped" | "incident";
 export type EdgeRef = EdgeId | EdgeMember;
 
 // @public
-export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
 
 // @public
 export interface EnabledFeatures {
@@ -2025,6 +2025,7 @@ export type LayerSource = {
     runId: RunId;
     algorithm: AlgorithmKey;
     params: Record<string, unknown>;
+    exclusive?: true;
 } | {
     by: "user";
 } | {
@@ -2532,6 +2533,7 @@ export type RuleTree = {
     readonly kind: "neighborhood";
     readonly seeds: readonly NodeId[];
     readonly depth: number;
+    readonly direction?: SelectionDirection;
 }
 /**
 * The nodes with no edge to another node: each is a component of its own, so these are exactly

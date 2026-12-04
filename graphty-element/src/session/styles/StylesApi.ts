@@ -408,6 +408,14 @@ export interface TemplateOptions extends RunOptions {
      * @since 3.36.0
      */
     readonly shaders?: "run" | "hold" | "refuse";
+    /**
+     * Keep every layer's own `enabled`, as the document writes it, even for a layer that reads
+     * nothing this session answers (still reported in `unbound`). For a document that holds layers
+     * somebody left on or off, a saved project or a saved view, where turning one off would undo a
+     * choice nobody undid. Absent: such a layer is added disabled.
+     * @since 4.0.0
+     */
+    readonly keepEnabled?: boolean;
 }
 
 /** Where `applyTemplate` puts a document's layers. */
@@ -1746,12 +1754,6 @@ export interface StylesSources {
      * layer the element ships is the element's bug and not the caller's.
      */
     readonly base?: readonly ElementLayerSpec[];
-    /**
-     * Element layers painted above the whole stack and never part of it: not listed, saved or
-     * undone, so a passing look (a peek) costs the project nothing. Answer the same array until
-     * they change: each new one is compiled once.
-     */
-    readonly transient?: () => readonly ElementLayerSpec[];
     /** Which paths this session answers. Absent means it cannot say, and none are reported. */
     readonly paths?: PathDirectory;
     /**
@@ -2550,6 +2552,25 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      */
     const keptShape = createReadingCache(readingToken, reading);
     /**
+     * The legend, kept while nothing it prints can move: the reading token, plus what a key reads
+     * beside the stack -- the working graph, set commits (a painted count), the columns' and the
+     * runs' names, and the values' names, a slice written in place and so read by content.
+     * A legend reader hears every style batch, catch-up and run report, and on 50,000 nodes one
+     * build took seconds (issue #10227).
+     */
+    const keptLegend = createReadingCache((): readonly unknown[] | null => {
+        const token = readingToken();
+        return token === null
+            ? null
+            : [
+                  ...token,
+                  sources.workingGraph?.() === true,
+                  sources.setsRevision?.() ?? 0,
+                  sources.columns?.attributes(),
+                  JSON.stringify([...dispatcher.state.valueLabels]),
+              ];
+    }, reading);
+    /**
      * What a layer's counts read of the stack. A fixed value is read only for whether it paints
      * and how the element adjusts it, except on the channels a count reads by value; a bound one
      * is its prepared binding. So a color or size edit, which moves the reading token, leaves the
@@ -2648,27 +2669,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param stack - The stack.
      * @returns The stack the repaint and every reading of it use.
      */
-    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] => {
-        const shown =
-            branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
-        const specs = sources.transient?.() ?? [];
-        return specs.length === 0 ? shown : [...shown, ...transientLayers(specs)];
-    };
-
-    /** The transient layers last compiled, by the array that named them. */
-    let compiledTransient: { specs: readonly ElementLayerSpec[]; layers: readonly CompiledLayer[] } | undefined;
-    /**
-     * The transient layers, compiled.
-     * @param specs - The layers.
-     * @returns Them, bottom first.
-     */
-    const transientLayers = (specs: readonly ElementLayerSpec[]): readonly CompiledLayer[] => {
-        if (compiledTransient?.specs !== specs) {
-            compiledTransient = { specs, layers: compileElementLayers(specs, minter()) };
-        }
-
-        return compiledTransient.layers;
-    };
+    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] =>
+        branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
 
     /** The branches view drawn now, and the layers it draws. */
     // A draft view (`showDraft`) is held here too, with no branches view to tell.
@@ -3886,7 +3888,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 // is asked about.
                 selector: { match: "expression", where },
                 set,
-                source: { by: "run", runId: run.id, algorithm: run.algorithm, params: run.params },
+                source: {
+                    by: "run",
+                    runId: run.id,
+                    algorithm: run.algorithm,
+                    params: run.params,
+                    ...(exclusive ? { exclusive: true as const } : {}),
+                },
                 ...(row === undefined ? {} : { row }),
             };
             const checked = check(layerSpec, ids[index]);
@@ -3986,12 +3994,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @param templateId - What to record as the template.
      * @param at - Where the layers go.
+     * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`.
      * @returns The plan.
      */
     const planTemplate = (
         document: StyleDocument,
         templateId: string | undefined,
         at: TemplatePosition | undefined,
+        keepEnabled: boolean,
     ): EditPlan<TemplateReport> => {
         checkDocument(document);
         const index = templateIndex(at);
@@ -4034,11 +4044,15 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
         // Asked of the imported layers ALONE, so a layer that was already in the stack and has
         // been waiting for its run is not reported as this import's problem.
-        const unbound = unboundLayers({
-            ...explainSources,
-            stack: () => imported.map((entry) => entry.compiled),
-        });
-        const disabled = new Set(unbound.map((entry) => entry.layerId));
+        // A layer kept as it was left is still reported when it reads nothing (#10843, #11404).
+        const unbound = unboundLayers(
+            {
+                ...explainSources,
+                stack: () => imported.map((entry) => entry.compiled),
+            },
+            !keepEnabled,
+        );
+        const disabled = new Set(keepEnabled ? [] : unbound.map((entry) => entry.layerId));
         const final = imported.map((entry): CompiledLayer => {
             if (!disabled.has(entry.compiled.layer.id)) {
                 return entry.compiled;
@@ -4813,12 +4827,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @param templateId - What to record as the template.
      * @param at - Where the layers go.
+     * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`.
      * @returns The plan.
      */
     const planCarrying = (
         document: StyleDocument,
         templateId: string | undefined,
         at: TemplatePosition | undefined,
+        keepEnabled: boolean,
     ): EditPlan<TemplateReport> => {
         checkCarried(document);
         // The document's saved palettes first, so its layers resolve the ones they name, under the
@@ -4835,7 +4851,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         );
         pendingPalettes = palettes;
         try {
-            const plan = planTemplate(settled, templateId, at);
+            const plan = planTemplate(settled, templateId, at, keepEnabled);
             return palettes === undefined ? plan : { ...plan, palettes };
         } catch (error) {
             restore();
@@ -4877,7 +4893,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             });
             document = layers.every((spec, at) => spec === document.layers[at]) ? document : { ...document, layers };
 
-            const plan = planCarrying(document, command.templateId, command.at);
+            const plan = planCarrying(document, command.templateId, command.at, command.keepEnabled === true);
             const unknown = dropped.flatMap((uses, at) =>
                 uses.map((use): CodedFact<"shader.unknown"> => ({
                     code: "shader.unknown",
@@ -6025,17 +6041,18 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                     ...(options.templateId === undefined ? {} : { templateId: options.templateId }),
                     ...(options.at === undefined ? {} : { at: options.at }),
                     ...(options.shaders === undefined ? {} : { shaders: options.shaders }),
+                    ...(options.keepEnabled === true ? { keepEnabled: true } : {}),
                 },
                 options,
             );
         },
 
         legend(): readonly LegendBlock[] {
-            return buildLegend(legendSources);
+            return keptLegend("legend", () => buildLegend(legendSources));
         },
 
         legendOf(id: LayerId): readonly LegendBlock[] {
-            const blocks = buildLayerLegend(legendSources, id);
+            const blocks = keptLegend(JSON.stringify(["legendOf", id]), () => buildLayerLegend(legendSources, id));
 
             if (blocks === undefined) {
                 throw new GraphtyError({

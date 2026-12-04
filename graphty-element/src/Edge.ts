@@ -65,7 +65,7 @@ import {
     surfaceReach,
     type Xyz,
 } from "./meshes/edgeRoute";
-import { pulledLineSortsWith } from "./meshes/EdgeRowLines";
+import { type PulledLineOrder, pullLine } from "./meshes/EdgeRowLines";
 import { EDGE_NEVER, EdgeShaderDrawing, type EdgeStaticLook, edgeStaticValues } from "./meshes/EdgeShaderDrawing";
 import { type EdgeTrimInput, TRIM_CLOSED, TRIM_NO_HIT, type TrimEnd, trimEnds } from "./meshes/edgeTrim";
 import { TEE_DEPTH } from "./meshes/FilledArrowRenderer";
@@ -73,7 +73,16 @@ import { batchUploadFrames } from "./meshes/FrameRoster";
 import type { ColumnRow } from "./meshes/NodeBatch";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { movingTexel } from "./meshes/pulledAnimatedLine";
-import { CURVE_STRIDE, curvePath, type CurveSpan, curveSpan, loopShape, routed, viaShare } from "./meshes/pulledCurve";
+import {
+    CURVE_RUN_COPIES,
+    CURVE_STRIDE,
+    curvePath,
+    type CurveSpan,
+    curveSpan,
+    loopShape,
+    routed,
+    viaShare,
+} from "./meshes/pulledCurve";
 import { type PulledHead, pulledHeadBatch, pulledHeadOf, roundRow } from "./meshes/pulledHead";
 import { holdStraightPieces, pulledEdgesDefault, type PulledLineBatch } from "./meshes/PulledLineBatch";
 import { readColor } from "./meshes/readColor";
@@ -83,7 +92,7 @@ import { isPositive } from "./meshes/shapeOutlines";
 import { SUPPORT_DEFAULTS, type SupportEdge } from "./meshes/supportPoints";
 import { Node, NodeIdType, XLABEL_UNSHARED } from "./Node";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
-import { rowScanOf } from "./render/PickService";
+import { edgePlacements, rowScanOf } from "./render/PickService";
 import type { RowMeasure, RowTable } from "./render/RowTable";
 import { frozenRecord } from "./session/project/draft";
 import { placeOfUse } from "./session/styles/channels";
@@ -1259,6 +1268,16 @@ export class Edge {
     /** The cap part-way along this edge's line pointing toward its target (`arrowMiddleHead`), the same way. */
     arrowMiddleHeadCap: ArrowCap | null = null;
 
+    /**
+     * Where the head cap meets its node (its tip, past any gap), the one point of the cap every arrow type shares, so
+     * its caption hangs at the same place whatever the cap's shape; the cap's own position is its mesh origin, which
+     * sits half or a whole cap back for some types (#10945).
+     */
+    private readonly headTip = new Vector3();
+
+    /** The same point for the tail cap. */
+    private readonly tailTip = new Vector3();
+
     /** The caps drawn in a row behind the head (`arrowHead.stack`), each with the part it draws, nearest first. */
     private headStack: { cap: ArrowCap; part: ArrowStackPart }[] = [];
 
@@ -2176,6 +2195,7 @@ export class Edge {
      * @param drawn - Both ends where their nodes are drawn, when both are `Node`s drawn from their rows.
      */
     private followLayout(srcPos: Vector3, dstPos: Vector3, drawn: EdgePosition | undefined): void {
+        edgePlacements.count++;
         // before the route is read below: a pulled line the layout's map now arcs leaves its batch here, so this
         // placement lays the arc (and its caps), not the straight line it was
         this.followRoute();
@@ -2493,7 +2513,7 @@ export class Edge {
                 this.captionOnLine(style.arrowHead, this.endMeasure("target"), dst, src) ??
                 this.captionLaid(style.arrowHead, src, dst, laid.headLabelAt);
             this.arrowHeadText.attachTo(
-                along?.at ?? this.arrowCap?.position ?? this.leaveNode(this.endMeasure("target"), dst, src),
+                along?.at ?? (this.arrowCap ? this.headTip : this.leaveNode(this.endMeasure("target"), dst, src)),
                 along?.attachPosition ?? this._arrowHeadTextAttachPosition,
                 along?.offset ?? this._arrowHeadTextOffset,
             );
@@ -2504,7 +2524,7 @@ export class Edge {
                 this.captionOnLine(style.arrowTail, this.endMeasure("source"), src, dst) ??
                 this.captionLaid(style.arrowTail, src, dst, laid.tailLabelAt);
             this.arrowTailText.attachTo(
-                along?.at ?? this.arrowTailCap?.position ?? this.leaveNode(this.endMeasure("source"), src, dst),
+                along?.at ?? (this.arrowTailCap ? this.tailTip : this.leaveNode(this.endMeasure("source"), src, dst)),
                 along?.attachPosition ?? this._arrowTailTextAttachPosition,
                 along?.offset ?? this._arrowTailTextOffset,
             );
@@ -3289,11 +3309,14 @@ export class Edge {
             return;
         }
 
-        const is2D = EdgeMesh.drawsFlat(this.context.getScene());
-        const line = Edge.effectLineOf(style, width, is2D);
+        const scene = this.context.getScene();
+        const is2D = EdgeMesh.drawsFlat(scene);
+        const line = Edge.effectLineOf(style, width, scene);
+        // a 3D patterned line's effect is world-wide (`EdgeMesh.drawnLineWidth`), so it keys a batch of its own
+        const view = is2D ? "2d" : `3d${line.worldWidth ? "|world" : ""}`;
         const kept = new Set<string>();
         for (const [key, { id, params: values }] of wanted) {
-            const name = `edge-effect|${id}|${String(width)}|${is2D ? "2d" : "3d"}`;
+            const name = `edge-effect|${id}|${String(width)}|${view}`;
             const batch = drawing.effectBatch(this, id, this.context.getMeshCache(), name, line);
             if (batch === null) {
                 continue;
@@ -3317,22 +3340,21 @@ export class Edge {
     }
 
     /**
-     * The line an edge effect's batch is drawn along: the edge's width in the units of the view,
-     * its painted color (dark gray when none is painted) and its opacity.
+     * The line an edge effect's batch is drawn along: the edge's width as its line is drawn
+     * (`EdgeMesh.drawnLineWidth`), its painted color (dark gray when none is painted) and its opacity.
      * @param style - The resolved style.
      * @param width - The line's width as painted.
-     * @param is2D - Whether the scene draws flat.
+     * @param scene - The scene.
      * @returns The line facts the batch is keyed and drawn by.
      */
     private static effectLineOf(
         style: EdgeStyleConfig,
         width: number,
-        is2D: boolean,
+        scene: Scene,
     ): { width: number; worldWidth: boolean; color: string; opacity: number } {
         const painted = style.line?.color;
         return {
-            width: is2D ? width / 40 : width * 20,
-            worldWidth: is2D,
+            ...EdgeMesh.drawnLineWidth(style, scene, width),
             color: typeof painted === "string" ? painted : "#a9a9a9",
             opacity: style.line?.opacity ?? 1,
         };
@@ -3831,12 +3853,29 @@ export class Edge {
         style: EdgeStyleConfig,
         rows: RowTable,
     ): PulledLineBatch {
-        return EdgeMesh.pulledBatch(this.context.getMeshCache(), options, style, this.context.getScene(), () => rows, {
+        return EdgeMesh.pulledBatch(
+            this.context.getMeshCache(),
+            options,
+            style,
+            this.context.getScene(),
+            () => rows,
+            this.pulledRoute(style, rows),
+        );
+    }
+
+    /**
+     * How this edge's pulled line is routed and drawn (`EdgeMesh.pulledBatch`'s `edge`).
+     * @param style - The resolved style.
+     * @param rows - The row table.
+     * @returns The route.
+     */
+    private pulledRoute(style: EdgeStyleConfig, rows: RowTable): PulledLineOrder["route"] {
+        return {
             loop: this.isLoop,
             route: this.routeOf(style),
             lean: this.context.leansLines?.() ?? false,
             straightInCurve: EdgeMesh.drawsNoCap(style.arrowHead) && this.endsOpaque(rows),
-        });
+        };
     }
 
     /**
@@ -3932,10 +3971,7 @@ export class Edge {
             return { color: movingTexel(color), opacity, width: options.width / 40 };
         }
 
-        // a pattern's width is in world units too (`EdgeMesh.pulledPattern`)
-        const world =
-            EdgeMesh.drawsFlat(this.context.getScene()) || EdgeMesh.pulledPattern(style, options.width) !== undefined;
-        return { color, opacity, width: world ? options.width / 40 : options.width * 20 };
+        return { color, opacity, width: EdgeMesh.drawnLineWidth(style, this.context.getScene(), options.width).width };
     }
 
     /**
@@ -3965,31 +4001,25 @@ export class Edge {
             this.headBatchOf(head);
         }
 
-        // in 2D, the line batch of its width is made first and the pulled batch draws where it does, as a row line's
-        // (`EdgeRowLines`): the objects path draws a width's lines in the order their batches were made (#10083)
-        const scene = this.context.getScene();
-        const objectLine = EdgeMesh.drawsFlat(scene)
-            ? EdgeMesh.lineBatch(this.context.getMeshCache(), options, style, scene, false, true)
-            : null;
-        const batch = this.pulledBatchOf(options, style, rows);
-        if (objectLine !== null) {
-            pulledLineSortsWith.set(batch.mesh, objectLine.mesh);
-        }
-
         const look = this.pulledLook(options, style);
-        const { opacity } = look;
-        const animationSpeed = style.line?.animationSpeed ?? 0;
-        const drawOrder = style.line?.drawOrder;
-        let piece: number;
-        try {
-            piece = batch.acquire(look.width, drawOrder, this.pullsCurve(style));
-        } catch (error) {
+        const made = pullLine(this.context.getScene(), this.context.getMeshCache(), {
+            options,
+            style,
+            rows: () => rows,
+            route: this.pulledRoute(style, rows),
+            look,
+            curve: this.pullsCurve(style),
+        });
+        if (made.piece === null) {
             // a batch the card cannot hold more of: this line is drawn as the object path draws it
-            this.refuseTooLarge(batch, error);
+            this.refuseTooLarge(made.batch, made.refused);
             return null;
         }
 
-        batch.setLook(piece, look.color, look.opacity, look.width);
+        const { batch, piece } = made;
+        const { opacity } = look;
+        const animationSpeed = style.line?.animationSpeed ?? 0;
+        const drawOrder = style.line?.drawOrder;
         batch.restFrom(this.restOf(rows));
         if (animationSpeed) {
             batch.setSpeed(piece, animationSpeed);
@@ -4347,8 +4377,7 @@ export class Edge {
                 cache,
                 `edge-surface|${surface}|${meshKey}|${is2D ? "2d" : "3d"}`,
                 {
-                    width: is2D ? options.width / 40 : options.width * 20,
-                    worldWidth: is2D,
+                    ...EdgeMesh.drawnLineWidth(style, scene, options.width, { patterned: false }),
                     color: options.color,
                     opacity,
                     fade: EdgeMesh.fadeOf(style),
@@ -5461,7 +5490,8 @@ export class Edge {
     }
 
     /**
-     * Draw this edge's curve from one slot of its line batch (`EdgeLineBatch.placeCurve`, issue #10046), cut where it
+     * Draw this edge's curve from a slot of its line batch for each `CURVE_RUN_COPIES` pieces (`EdgeLineBatch.placeCurve`,
+     * issues #10046 and #10423), cut where it
      * leaves each node as {@link Edge.placeRoute} cuts it, rather than as a run of a slot a piece: any path a pulled
      * curve batch draws from its span alone (a lone or fanned curve, a raised or great-circle arc, a support point's
      * quadratic, a self-loop's teardrop), with no cap and no bends, in a batch whose slots draw curves. Its selection
@@ -5497,8 +5527,17 @@ export class Edge {
         // a self-loop is cut between its node's center and itself
         const to = this.isLoop ? src : dst;
         this.laidCurve = null;
-        Edge.releaseRun(batch, this.lineSlots);
-        batch.placeCurve(slot ?? this.takeLineSlot(batch), src, to, span);
+        if (slot === undefined) {
+            this.takeLineSlot(batch);
+        }
+
+        // a slot for each CURVE_RUN_COPIES pieces, so the batch's other slots run that many copies, not 64 (#10423)
+        Edge.sizeRun(this, batch, this.lineSlots, Math.ceil(span.pieces / CURVE_RUN_COPIES), (fresh) => {
+            this.prepareLineSlot(fresh);
+        });
+        this.lineSlots.forEach((part, k) => {
+            batch.placeCurve(part, src, to, span, k);
+        });
         this.curveRun = { src: src.clone(), dst: to.clone(), span };
         if (this.haloBatch !== null || this.hasBands()) {
             const flat = curvePath(src, to, span);
@@ -6394,8 +6433,25 @@ export class Edge {
         flat: readonly number[],
         fresh?: (slot: number) => void,
     ): void {
-        const segments = flat.length / 3 - 1;
+        Edge.sizeRun(owner, batch, slots, flat.length / 3 - 1, fresh);
+        batch.placeRun(slots, flat);
+    }
 
+    /**
+     * Grow or shrink a run of slots to a count, never below one.
+     * @param owner - The edge the slots draw.
+     * @param batch - The batch the run is in.
+     * @param slots - The run's slots, grown or shrunk in place.
+     * @param segments - How many slots it takes.
+     * @param fresh - Called with each slot the run takes.
+     */
+    private static sizeRun(
+        owner: Edge,
+        batch: EdgeLineBatch,
+        slots: number[],
+        segments: number,
+        fresh?: (slot: number) => void,
+    ): void {
         // Grow before shrinking, and never below one slot: the batch disposes itself when its last
         // slot goes, which must not happen in the middle of re-sizing a run.
         while (slots.length < segments) {
@@ -6414,8 +6470,6 @@ export class Edge {
                 batch.release(slot);
             }
         }
-
-        batch.placeRun(slots, flat);
     }
 
     /**
@@ -6614,6 +6668,7 @@ export class Edge {
         const arrowPosition = EdgeMesh.arrowPositionToRef(dstPoint, direction, arrowLength, geometry, scratchArrowAt);
 
         arrowCap.place(arrowPosition, direction);
+        this.headTip.copyFrom(dstPoint);
         Edge.placeStack(this.headStack, arrowStyle.arrowHead, dstPoint, direction);
     }
 
@@ -6693,6 +6748,7 @@ export class Edge {
             });
 
         arrowCap.place(arrowPosition, direction);
+        this.headTip.copyFrom(dstSurfacePoint);
         Edge.placeStack(this.headStack, style.arrowHead, dstSurfacePoint, direction);
 
         return {
@@ -6750,6 +6806,7 @@ export class Edge {
             const toward = new Vector3(along.toward.x, along.toward.y, along.toward.z);
             const tip = new Vector3(along.tip.x, along.tip.y, along.tip.z);
             arrowTailCap.place(EdgeMesh.calculateArrowPosition(tip, toward, tailLength, tailGeometry), toward);
+            this.tailTip.copyFrom(tip);
             Edge.placeStack(this.tailStack, tailStyle.arrowTail, tip, toward);
             return srcPoint;
         }
@@ -6770,6 +6827,7 @@ export class Edge {
         const reversedDirection = direction.scale(-1);
 
         arrowTailCap.place(tailPosition, reversedDirection);
+        this.tailTip.copyFrom(srcPoint);
         Edge.placeStack(this.tailStack, tailStyle.arrowTail, srcPoint, tailDirection.scale(-1));
 
         // Adjust line start point to create gap for tail arrow

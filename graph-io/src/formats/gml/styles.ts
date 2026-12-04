@@ -33,11 +33,11 @@ import { putYedRamp, yedGradientAngle } from "../../styles/canon/yed-gradient.js
 import {
     YED_INSIDE_INSET,
     YED_LABEL_BOX_PADDING,
-    YED_LABEL_CHARACTER,
     YED_LABEL_LINE,
     YED_OUTSIDE_DISTANCE,
     yedLabelBox,
     yedLabelFillsNodeHeight,
+    yedLabelWidth,
 } from "../../styles/canon/yed-label.js";
 import { STYLE_ISSUE } from "../../styles/codes.js";
 import { type ValueColumns, valueColumns } from "../../styles/columns.js";
@@ -1916,7 +1916,7 @@ function readYedLabelPlace(
     const text = typeof label.text === "string" ? label.text : "";
     const size = Number(label.fontSize) || 12;
     const lines = text.split("\n");
-    const width = Math.max(...lines.map((l) => l.length)) * YED_LABEL_CHARACTER * size + YED_LABEL_BOX_PADDING;
+    const width = yedLabelWidth(text, size);
     const [x, y] = [Number(label.x), Number(label.y)];
     const stored = label.x !== undefined && label.y !== undefined && Number.isFinite(x) && Number.isFinite(y);
     const spot = yedLabelSpot(label.model, label.position, stored);

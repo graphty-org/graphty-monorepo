@@ -13,6 +13,8 @@ export default {
         "Edge.update",
         "Edge.updateRays",
         "Edge.updateStyle",
+        "Node.applySessionPaint",
+        "Node.dispose",
         "Node.setRenderState",
         "Node.update",
         "Node.updateStyle",

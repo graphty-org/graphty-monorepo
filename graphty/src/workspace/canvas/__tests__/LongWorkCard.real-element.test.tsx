@@ -17,8 +17,11 @@ import { findValuePicker, render, screen, waitFor, within } from "../../../test/
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
-// The Style panel as the app shows it with file styles off (see Labels.real-element.test.tsx).
-withoutFeatures(["file-styles"]);
+// The Style panel as the app shows it with file styles off (see Labels.real-element.test.tsx). The
+// Cosmograph experiment draws on the batched render path, which draws 10,000 labels in well under
+// the card's delay, so it rightly shows no card there: this file pins the objects path, where they
+// take seconds.
+withoutFeatures(["file-styles", "cosmograph"]);
 
 /**
  * Renders the workspace on the Everything row with `count` nodes loaded.

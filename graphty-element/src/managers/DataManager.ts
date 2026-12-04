@@ -2757,7 +2757,7 @@ export class DataManager implements Manager {
      */
     async init(): Promise<void> {
         // DataManager doesn't need async initialization
-        return;
+        return Promise.resolve();
     }
 
     /**

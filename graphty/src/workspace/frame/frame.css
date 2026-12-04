@@ -195,6 +195,12 @@
     visibility: hidden;
 }
 
+/* The Data page takes every column right of the rail, so the hidden panels' widths drop out: kept,
+   they made the page as wide as both panels and ran it past a phone's edge (issue #11356). */
+.ws-body:has(> .ws-page) {
+    grid-template-columns: auto minmax(0, 1fr);
+}
+
 .ws-page {
     grid-column: 2 / -1;
     min-width: 0;

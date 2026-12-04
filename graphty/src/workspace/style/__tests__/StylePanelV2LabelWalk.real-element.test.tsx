@@ -1,5 +1,5 @@
 /**
- * Every one of graphty-element's 99 label style fields is reachable from a node Label's row and changes the
+ * Every one of graphty-element's 100 label style fields is reachable from a node Label's row and changes the
  * picture (owner, 2026-11-20: "it seems like we are missing 90 label styles"; E673), on the REAL graphty-element
  * and real input. For each field the layer holds what the field needs beside it to draw (its `drawnWhen` partners,
  * as graphty-element's own label-fields render test sets them), except the partners graphty-element names as its
@@ -172,8 +172,9 @@ const CASES: Readonly<Record<LabelField, WalkCase>> = {
     iconPosition: { value: "right", base: { icon: "A" } },
     progress: { value: 0.8, base: { badge: "progress", animation: "none" } },
     smartOverflow: { text: "1500" },
-    maxNumber: { value: 9, text: "1500", base: { smartOverflow: true } },
-    overflowSuffix: { value: "WWW", text: "1500", base: { smartOverflow: true, maxNumber: 9 } },
+    // Below 1000, so the default overflowMode ("abbreviate") caps it rather than writing it in thousands.
+    maxNumber: { value: 9, text: "150", base: { smartOverflow: true } },
+    overflowSuffix: { value: "WWW", text: "150", base: { smartOverflow: true, maxNumber: 9 } },
     overflowMode: { value: "cap", text: "1500", base: { smartOverflow: true, maxNumber: 9 } },
     closeButton: {},
 };
@@ -185,6 +186,18 @@ interface Place {
     readonly group?: LabelGroup;
     readonly line: LabelLineSpec;
     readonly how: "field" | "pair" | "side" | "unit" | "toggle";
+}
+
+/**
+ * Whether a unit of a Unit line writes a field: its value's field, or one it writes with it.
+ * @param unit - the unit.
+ * @param unit.field - the field holding its value.
+ * @param unit.also - the fields written with it.
+ * @param field - the field.
+ * @returns true when it does.
+ */
+function inUnit(unit: { readonly field: LabelField; readonly also?: object }, field: LabelField): boolean {
+    return unit.field === field || Object.keys(unit.also ?? {}).includes(field);
 }
 
 /**
@@ -201,10 +214,15 @@ function placeOf(field: LabelField): Place | undefined {
     if (onRow !== undefined) {
         return { row: true, line: onRow, how: "field" };
     }
+    // The row's own Unit line (layout rule 8): its units write the size's other fields.
+    const unitOnRow = LABEL_RUBRIC.common.find((line) => line.unit?.some((unit) => inUnit(unit, field)) === true);
+    if (unitOnRow !== undefined) {
+        return { row: true, line: unitOnRow, how: "unit" };
+    }
     for (const [group, lines] of shelves) {
         for (const line of lines) {
             if (line.unit !== undefined) {
-                if (line.unit.some((unit) => unit.field === field || Object.keys(unit.also ?? {}).includes(field))) {
+                if (line.unit.some((unit) => inUnit(unit, field))) {
                     if (field !== line.field) {
                         return { group, line, how: "unit" };
                     }
@@ -308,7 +326,7 @@ function same(got: unknown, want: unknown): boolean {
 describe("every label field is reachable from the Label row and draws (E673)", () => {
     withFeatures(["file-styles", "style-panel-v2"]);
 
-    it("walks all 99 label fields by real clicks, each changing the picture", async () => {
+    it("walks all 100 label fields by real clicks, each changing the picture", async () => {
         const { session, element, nodes } = await openGraph();
         let tab = await openStyle("Key people");
         // The drawing itself, where a reader clicks.
@@ -506,6 +524,8 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                     // A gradient's direction is its Linear tab's line: picked first, as a reader does.
                     const linear = within(root).getByRole<HTMLInputElement>("radio", { name: "Linear" });
                     await userEvent.click(root.querySelector<HTMLElement>(`label[for="${linear.id}"]`) ?? linear);
+                    // Drawn once the panel reads the gradient back from the session, which redraws when it is ready.
+                    await lineIn(root, `node.labelStyle.${field}`);
                 }
                 if (!(await hasLine(root, place.line.field))) {
                     // A look's settings are drawn once its switch is on (graphty-element's drawnWhen): the reader
@@ -625,7 +645,11 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                         if (rule === "R2") {
                             await pickSegment(line, "Inside");
                         } else if (rule === "R8" || rule === "R8f") {
-                            await pickSegment(line, optionName(field, value));
+                            // Options without icons are a drop-down (layout rule 4), as a badge's Shorten as is.
+                            const option = optionName(field, value);
+                            await (within(line).queryByRole("radio", { name: option }) === null
+                                ? pickOption(line, option)
+                                : pickSegment(line, option));
                         } else if (rule === "R5b") {
                             // A weight's presets are a combo box: its name typed picks it.
                             await typeIn(inputs()[0], optionName(field, value));
@@ -665,6 +689,6 @@ describe("every label field is reachable from the Label row and draws (E673)", (
         }
         assert.deepEqual(failed, [], "every field is reached, written and drawn from the panel");
         assert.sameMembers(reached, inPanel, "every field the panel offers is reached");
-        assert.lengthOf(LABEL_STYLE_FIELDS, 99);
+        assert.lengthOf(LABEL_STYLE_FIELDS, 100);
     });
 });

@@ -169,8 +169,9 @@ export const FIELD_CASES: Readonly<Record<keyof LabelStyle, FieldCase>> = {
     // a progress badge fills from 0 by default: held still so the frame shows the value
     progress: { value: 0.8, base: { badge: "progress", animation: "none" } },
     smartOverflow: { value: true, text: "1500" },
-    maxNumber: { value: 9, text: "1500", base: { smartOverflow: true } },
-    overflowSuffix: { value: "WWW", text: "1500", base: { smartOverflow: true, maxNumber: 9 } },
+    // Below 1000, so the default overflowMode ("abbreviate") caps it rather than writing it in thousands.
+    maxNumber: { value: 9, text: "150", base: { smartOverflow: true } },
+    overflowSuffix: { value: "WWW", text: "150", base: { smartOverflow: true, maxNumber: 9 } },
     // "cap" draws a count of 1000 or more as the maximum and its suffix, where "abbreviate" draws "2k"
     overflowMode: { value: "cap", text: "1500", base: { smartOverflow: true, maxNumber: 9 } },
     closeButton: { value: true },

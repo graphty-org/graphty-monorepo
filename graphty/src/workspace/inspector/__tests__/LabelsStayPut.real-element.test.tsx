@@ -100,11 +100,13 @@ describe("labels stay where they are put, by default", () => {
         });
 
         await session.layout.set("fixed");
-        // Node b sits right below node a, clear of it, where a's label is drawn.
+        // Node b sits right above node a, clear of it, where a's label is drawn: a label's own place, above its
+        // node. A place a layer states (node.labelLocation) is kept even while labels avoid nodes, so the label
+        // is left at its own place for Avoid to move.
         await session.data.addNodes([
             { id: "a", position: { x: 0, y: 0, z: 0 } },
-            { id: "b", position: { x: 0, y: -1.25, z: 0 } },
-            { id: "far", position: { x: 6, y: -1.25, z: 0 } },
+            { id: "b", position: { x: 0, y: 1.25, z: 0 } },
+            { id: "far", position: { x: 6, y: 1.25, z: 0 } },
         ]);
         await session.styles.add({
             name: "Nodes",
@@ -121,7 +123,6 @@ describe("labels stay where they are put, by default", () => {
                 "node.label": "Alpha Alpha",
                 "node.labelColor": "#FF0000",
                 "node.labelSize": 24,
-                "node.labelLocation": "bottom",
                 // Drawn over the neighbor's sphere, not hidden inside it, so the picture shows where it is.
                 "node.labelOnTop": true,
             },

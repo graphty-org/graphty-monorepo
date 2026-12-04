@@ -437,14 +437,8 @@ export class NGraphEngine extends LayoutEngine {
             (resting && overlaps === 0) ||
             this.overlapStandoffSteps >= STALL_STEPS ||
             this._stepCount >= NGRAPH_MAX_STEPS;
-        if (this._settled && overlaps > 0) {
-            for (let sweep = 0; sweep < MAX_FINAL_SWEEPS && this.separate() > 0; sweep++) {
-                // Each sweep resolves what the one before it pushed into a neighbor.
-            }
-        }
-
-        if (this._settled && this.packComponents) {
-            this.pack();
+        if (this._settled) {
+            this.finishSettling(overlaps);
         }
 
         // KEPT DELIBERATELY, even though `LayoutManager` publishes after every step batch as
@@ -454,6 +448,21 @@ export class NGraphEngine extends LayoutEngine {
         // testable without a renderer; an engine that never publishes is still correct, which is
         // what the layout extension test pins from the other side.
         this.publishPositions();
+    }
+
+    /**
+     * On the step that settles: push apart what still overlaps, then pack the components when asked to.
+     * @param overlaps How many pairs of nodes still overlapped after this step's separation.
+     */
+    private finishSettling(overlaps: number): void {
+        if (overlaps > 0) {
+            for (let sweep = 0; sweep < MAX_FINAL_SWEEPS && this.separate() > 0; sweep++) {
+                // Each sweep resolves what the one before it pushed into a neighbor.
+            }
+        }
+        if (this.packComponents) {
+            this.pack();
+        }
     }
 
     /**

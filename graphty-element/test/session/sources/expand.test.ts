@@ -11,6 +11,7 @@ import { afterEach, assert, describe, it } from "vitest";
 import { createGraphSession } from "../../../session";
 import type { GraphtyError } from "../../../src/errors/GraphtyError";
 import { dispatcherOf } from "../../../src/session/GraphSession";
+import { attachCredentials } from "../../../src/session/sources/credentialLookup";
 import { sourceFactsOf } from "../../../src/session/sources/ids";
 import type { GraphSession } from "../../../src/session/types";
 import {
@@ -142,11 +143,19 @@ describe("session.data.expand from a network source", () => {
 
         const session = createGraphSession();
         sessions.push(session);
+        // As the element's credential store does, the resolver parses the origin it is asked about.
+        const asked: string[] = [];
+        attachCredentials(session.data, (_source, origin) => {
+            asked.push(origin);
+            new URL(origin);
+            return Promise.resolve(undefined);
+        });
         await session.data.import({ source: id, config: {} });
         assert.isNull(session.data.loads()[0]?.endpoint ?? null);
 
         await session.data.expand(["a"]);
         assert.strictEqual(session.data.store.getSnapshot().nodeCount, 2);
+        assert.deepEqual(asked, [], "no origin to look a credential up by");
     });
 
     it("continues a partial node from its cursor, then calls it complete", async () => {

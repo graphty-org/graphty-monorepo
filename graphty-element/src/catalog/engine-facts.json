@@ -1296,7 +1296,7 @@
                     "plainName": "Alignment",
                     "technicalName": "align",
                     "type": "enum",
-                    "description": "Direction of BFS tree expansion",
+                    "description": "vertical: each layer is a column, the start node's on the left; horizontal: a row, the start node's on top",
                     "default": "vertical",
                     "values": [
                         {
@@ -1349,7 +1349,7 @@
                     "plainName": "Alignment",
                     "technicalName": "align",
                     "type": "enum",
-                    "description": "Direction of bipartite partitions",
+                    "description": "vertical: the two sets are columns, the first on the left; horizontal: rows, the first on top",
                     "default": "vertical",
                     "values": [
                         {
@@ -2206,7 +2206,7 @@
                     "plainName": "Alignment",
                     "technicalName": "align",
                     "type": "enum",
-                    "description": "Direction of multipartite partitions",
+                    "description": "vertical: each group is a column, the first on the left; horizontal: a row, the first on top",
                     "default": "vertical",
                     "values": [
                         {

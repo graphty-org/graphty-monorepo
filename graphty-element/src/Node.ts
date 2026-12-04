@@ -2193,7 +2193,20 @@ export class Node implements ModelUser {
         }
 
         this.followRow();
+        this.syncAnchorMatrix();
         return this.#anchor.getAbsolutePosition();
+    }
+
+    /**
+     * Bring the anchor's world matrix up to date when it moved since Babylon last computed it. An unforced
+     * `computeWorldMatrix` returns the matrix cached earlier in the same render id even after a move: an anchor-only
+     * node measured at the template's place (`bounds`) and placed at its layout position in that render id kept
+     * reading the template's place, and "pivot" sized it from there (#10018).
+     * @returns The matrix.
+     */
+    private syncAnchorMatrix(): Matrix {
+        const anchor = this.#anchor;
+        return anchor.computeWorldMatrix(!anchor.isSynchronized());
     }
 
     /**
@@ -2424,7 +2437,7 @@ export class Node implements ModelUser {
 
         const { minimum, maximum } = this.#source.getBoundingInfo();
         this.followRow();
-        return new BoundingInfo(minimum, maximum, this.#anchor.computeWorldMatrix());
+        return new BoundingInfo(minimum, maximum, this.syncAnchorMatrix());
     }
 
     /**

@@ -597,6 +597,10 @@ digraph ComprehensiveTest {
   /* Multi-line comment explaining the architecture */
 }`,
         },
+        layout: "ngraph",
+        layoutConfig: {
+            seed: 42, // Unseeded, the starting places follow the order the file's rows arrive in (#11416)
+        },
         setup: storySetup({ preSteps: 8000 }), // Extra preSteps for DOT with ngraph
     },
     play: async ({ canvasElement }) => {

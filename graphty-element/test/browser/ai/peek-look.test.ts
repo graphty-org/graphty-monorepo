@@ -5,7 +5,7 @@
 
 import "../../../src/graphty-element";
 
-import { afterEach, assert, beforeEach, describe, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../../index.js";
 
@@ -72,6 +72,26 @@ describe("selection.peek on an element", () => {
         assert.strictEqual(JSON.stringify(element.getCameraState()), camera);
         assert.deepEqual([...session.selection.nodes], ["c"]);
         assert.strictEqual(session.history.steps.length, steps);
+
+        await session.selection.peek(null);
+        assert.strictEqual(await slatePixels(), bare);
+    });
+
+    it("clears its halo while the list of what is drawn is frozen", async () => {
+        // A still graph freezes Babylon's list of what is drawn after a quiet frame. A peek cleared then hid its
+        // halo, the last of its look, and the frozen list went on drawing it where it was (#10827): the case above
+        // failed whenever a quiet frame landed between its read and the clear.
+        const { session } = element;
+        const { scene } = element.graph;
+        const bare = await slatePixels();
+        await session.selection.peek({ ids: ["a"] });
+        assert.isAbove(await slatePixels(), bare + 50, "the halo is on the canvas");
+        await vi.waitFor(() => {
+            assert.isTrue(
+                (scene as unknown as { _activeMeshesFrozen: boolean })._activeMeshesFrozen,
+                "the still scene's drawn list is frozen",
+            );
+        });
 
         await session.selection.peek(null);
         assert.strictEqual(await slatePixels(), bare);

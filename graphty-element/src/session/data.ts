@@ -314,7 +314,7 @@ import type {
 import { computeDistances, computeFingerprint, computeStatistics, defaultDistanceSources } from "./statistics";
 import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
-import { expressionPaths } from "./styles/predicate";
+import { expressionPaths, quotePath } from "./styles/predicate";
 import { STRUCTURE_VALUES, structureValuesOf } from "./styles/sources";
 import { columnsOf, layersReadingOnly } from "./styles/staleLayers";
 import type {
@@ -9037,6 +9037,23 @@ export class SessionData implements SessionDataApi {
                 message: `The expression reads ${unknown.join(", ")}, which nothing in the graph answers.`,
                 source: "data",
                 details: { paths: unknown, expression },
+            });
+        }
+
+        // A term with no number anywhere (a yes-or-no field, a text column) would score every
+        // element null: a column no value describes, which no column API would know (issue #11400).
+        const notNumeric = (score ?? []).find(
+            (term) =>
+                !this.pages
+                    .valuesWhere(quotePath(term.path), kind)
+                    .some((value) => typeof value === "number" && Number.isFinite(value)),
+        );
+        if (notNumeric !== undefined) {
+            throw new GraphtyError({
+                code: "E_BAD_COMMAND",
+                message: `The term ${JSON.stringify(notNumeric.path)} has no numbers to score.`,
+                source: "data",
+                details: { reason: "not-numeric", kind, column: name, path: notNumeric.path },
             });
         }
 

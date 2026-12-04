@@ -178,6 +178,11 @@ export const OPTION_NAMES: Partial<Readonly<Record<Channel, Readonly<Record<stri
         replace: { name: "All", glyph: "optPaintAll", tip: "Paint all parts" },
         auto: { name: "Auto", glyph: "optAuto", tip: "Own colors, painted where it has no look of its own" },
     },
+    // A chart drawn over the node's shape, or in place of it.
+    "node.chartPlace": {
+        over: { name: "Over", glyph: "optOver", tip: "Over the shape" },
+        replace: { name: "Instead", glyph: "optShape", tip: "In place of the shape" },
+    },
     "node.modelCenter": {
         bounds: { name: "Bounds", glyph: "optBounds" },
         origin: { name: "Origin", glyph: "optOrigin" },
@@ -556,7 +561,11 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
         // first line in both modes (tmp/entries-first/spec.md 2.3), where a full-width line has room.
         row: { channel: "node.chartKind", name: "Kind", rule: "R8f" },
         rowOwns: ["node.chartValues", "node.chartColors"],
-        main: [{ channel: "node.chartLineWidth", name: "Line width" }],
+        // Place: over the node's shape, or in place of it.
+        main: [
+            { channel: "node.chartLineWidth", name: "Line width" },
+            { channel: "node.chartPlace", name: "Place", rule: "R8" },
+        ],
         groups: [
             {
                 name: "Axis",

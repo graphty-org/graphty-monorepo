@@ -496,6 +496,8 @@ export const BASE_LABEL_FIELDS: readonly (keyof LabelStyle)[] = [
  */
 export const MASTER_CHANNELS: readonly string[] = [
     "edge.colorFrom",
+    // A node chart drawn over its shape or in place of it (13b075da00).
+    "node.chartPlace",
     ...(["node", "edge"] as const).flatMap((side) =>
         ["BorderStyle", "Image", "ImageWidth", "ImageHeight", "ImageOffsetX", "ImageOffsetY", "WrapUnkerned"].map(
             (field) => `${side}.label${field}`,
@@ -512,6 +514,8 @@ export const MASTER_LABEL_FIELDS: readonly (keyof LabelStyle)[] = [
     "imageOffsetX",
     "imageOffsetY",
     "wrapUnkerned",
+    // A badge's smart overflow shortening 1500 as 1k (87daee68da).
+    "overflowMode",
 ];
 
 /**

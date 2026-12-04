@@ -638,7 +638,7 @@ function dataParts(
             ) : null,
         rampScale:
             preview !== null && !categorical && (isColor || descriptor.accepts === "number") ? (
-                <RampScale {...part} preview={preview} />
+                <RampScale {...part} preview={preview} savesPalette={isColor} />
             ) : null,
         rampClamp:
             preview !== null && !categorical && (isColor || descriptor.accepts === "number") ? (
@@ -1201,13 +1201,22 @@ function rampPaletteOf(
  * @param props.binding - the binding
  * @param props.preview - the element's preview of it
  * @param props.patch - writes a change
+ * @param props.savesPalette - a color ramp: its "+" that saves its colors as a palette ends the line
  * @returns The line
  */
-function RampScale({ session, descriptor, layerId, binding, preview, patch }: Readonly<PartProps>): React.JSX.Element {
+function RampScale({
+    session,
+    descriptor,
+    layerId,
+    binding,
+    preview,
+    patch,
+    savesPalette,
+}: Readonly<PartProps & { savesPalette: boolean }>): React.JSX.Element {
     const scale = binding.scale ?? preview.scale;
     // A color ramp's "+" that saves its colors as a palette sits at the end of this line, so it adds no line of its
     // own (owner's input rules: the link dialog is at most 6 components tall).
-    const ramp = descriptor.accepts === "color" ? rampPaletteOf(session, layerId, descriptor.channel, binding) : null;
+    const ramp = savesPalette ? rampPaletteOf(session, layerId, descriptor.channel, binding) : null;
     // One color per value is one more way to read the number, so it is a choice here (the dialog stays 6 lines tall).
     const scales = perValueOf(session, binding, descriptor)
         ? [...numericScales(session), { value: PER_VALUE_SCALE, label: "One color per value" }]

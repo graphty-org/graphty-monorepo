@@ -1365,8 +1365,11 @@ export class UpdateManager implements Manager {
             return;
         }
 
-        // A time window's slide says which rows it moved, so a step costs those rows and not the
-        // graph. Anything else that moved a mask answers null here and walks, as below.
+        // An undo or redo of a filter step (`ElementMask.load`) and a fill with no filter
+        // (`ElementMask.fillAll`) say which rows they moved, so they cost those rows and not the
+        // graph. Anything else that moved a mask answers null here and walks, as below. A time
+        // window's slide never reaches this: it moves the in-window masks, and the element binds
+        // the drawn masks, since what lies outside a window is hidden or ghosted by style (#10578).
         const sameLook = this.appliedAnything && showContext === this.appliedShowContext && ghost === this.appliedGhost;
         const nodeRows = sameLook ? inRowOrder(nodeVisibility?.changedSince(this.appliedNodeVisibility) ?? null) : null;
         const edgeRows = sameLook ? inRowOrder(edgeVisibility?.changedSince(this.appliedEdgeVisibility) ?? null) : null;
@@ -2798,6 +2801,41 @@ export class UpdateManager implements Manager {
     /** How many nodes the last node batch painted a millisecond, or 0 before one has been timed. */
     private nodePaintRate = 0;
 
+    /** Whether the repaint now waiting has had its nodes in view moved to the front; see {@link paintInViewFirst}. */
+    private inViewFirst = false;
+
+    /**
+     * Move the waiting nodes the camera sees ahead of the rest, once per repaint that spans frames (issue #10800).
+     *
+     * A repaint too large for one frame was painted in row order, so the node a reader zoomed in on waited for every
+     * row before it: turning labels on at 10,000 nodes builds about 313 labels a frame, and a node in the middle of
+     * the rows got its label 16 frames (seconds) after the click. The nodes in view go first, nearest the camera
+     * first, so the labels a reader can read are drawn on the first frame; the rest follow in row order. A repaint that fits in one frame keeps its
+     * row order (see {@link paintNodeBatch} on why that order matters for looks drawn at one depth).
+     * ponytail: the view is read once, when the repaint starts; a camera moved mid-repaint does not reorder it again.
+     * @param painter - Where the paint is read from.
+     * @param rows - Every node, by index.
+     * @param least - How many nodes a frame paints whatever the clock says.
+     */
+    private paintInViewFirst(painter: StylePainter, rows: Pick<ReadonlyMap<number, Node>, "get">, least: number): void {
+        const waiting = painter.pendingNodeCount;
+        const camera = this.graphContext.getScene().activeCamera;
+        // Under "batched" a row has no `Node` to read a view from until it is built.
+        const batched = (this.graphContext.getNodeBatches?.() ?? null) !== null;
+        if (this.inViewFirst || waiting <= least || batched || !camera) {
+            return;
+        }
+        this.inViewFirst = true;
+        const planes = Frustum.GetPlanes(camera.getViewMatrix().multiply(camera.getProjectionMatrix()));
+        const eye = camera.globalPosition;
+        painter.promoteNodes((row) => {
+            const node = rows.get(row);
+            return node?.isDrawnInFrustum(planes) === true
+                ? Vector3.DistanceSquared(eye, node.drawnWorldPosition)
+                : Number.POSITIVE_INFINITY;
+        });
+    }
+
     /** How long the render loop's last pass spent applying paint, in ms. */
     private lastPaintMs = 0;
 
@@ -2855,21 +2893,17 @@ export class UpdateManager implements Manager {
         // less than a REPAINT_FRAMES-th of the graph, so the pass is paid at most that many times
         // however large the graph. Labels the batch's rebuilds drop are released together too.
         const nodes = this.dataManager.nodes.size;
+        const least = minimumWorkPerFrame()
+            ? MINIMUM_PAINT_BATCH
+            : Math.max(NODE_PAINT_BATCH, Math.ceil(nodes / REPAINT_FRAMES));
+        this.paintInViewFirst(painter, rows, least);
         const { resized, rebuilt } = disposeLabelsTogether(() => {
             const start = performance.now();
             const {
                 painted: batch,
                 taken,
                 ...painted
-            } = this.paintNodeBatch(
-                painter,
-                rows,
-                this.nodeBatchSize(deadline - start, nodes),
-                minimumWorkPerFrame()
-                    ? MINIMUM_PAINT_BATCH
-                    : Math.max(NODE_PAINT_BATCH, Math.ceil(nodes / REPAINT_FRAMES)),
-                deadline,
-            );
+            } = this.paintNodeBatch(painter, rows, this.nodeBatchSize(deadline - start, nodes), least, deadline);
             if (painter.nodesFromBuildsOnly) {
                 for (const [node] of batch) {
                     this.builtNodesPainted.add(node);
@@ -2883,6 +2917,8 @@ export class UpdateManager implements Manager {
             return { resized: new Set(painted.resized), rebuilt: painted.rebuilt };
         });
 
+        // The next repaint reads the view again.
+        this.inViewFirst &&= painter.pendingNodeCount > 0;
         // A paint that only gave nodes drawn by their own meshes a halo, or took one away (pinning a node), leaves
         // the rest of the list of what is drawn as it was: the halos report themselves (`haloTouched`).
         // A frame that painted nothing is not one: it says nothing about what the repaint changed.

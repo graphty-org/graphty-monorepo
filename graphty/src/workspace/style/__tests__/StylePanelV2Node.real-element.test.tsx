@@ -77,7 +77,9 @@ async function clickSegment(name: string): Promise<void> {
  */
 async function addBorder(tab: HTMLElement): Promise<HTMLElement> {
     const effects = sectionOf(tab, "node-effects");
-    await userEvent.click(page.elementLocator(effects).getByRole("button", { name: /^Add to node effects/, exact: true }));
+    await userEvent.click(
+        page.elementLocator(effects).getByRole("button", { name: /^Add to node effects/, exact: true }),
+    );
     await userEvent.click(page.getByRole("menuitem", { name: "Border", exact: true }));
     return rowOf(effects, "border");
 }
@@ -118,7 +120,9 @@ describe("Style panel v2's node things", () => {
             assert.equal(written(session, id, "node.borderWidth"), 2);
         });
 
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node border settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node border settings/, exact: true }),
+        );
         await clickSegment("Inside");
         await waitFor(() => {
             assert.equal(written(session, id, "node.borderPosition"), "inside");
@@ -143,7 +147,9 @@ describe("Style panel v2's node things", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const shape = sectionOf(tab, "node-shape");
-        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
+        await userEvent.click(
+            page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }),
+        );
         // Shape's "+" lists Size and Shape (ia-design 2).
         await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         const row = await rowOf(shape, "shape");
@@ -169,7 +175,9 @@ describe("Style panel v2's node things", () => {
         await openProject();
         const tab = await openStyle("Key people");
         const shape = sectionOf(tab, "node-shape");
-        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
+        await userEvent.click(
+            page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }),
+        );
         // Shape's "+" lists Size and Shape (ia-design 2).
         await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         const row = await rowOf(shape, "shape");
@@ -205,7 +213,9 @@ describe("Style panel v2's node things", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill|^Add Fill/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(fill).getByRole("button", { name: /^Add to node fill|^Add Fill/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Pie", exact: true }));
         const slices = (): number =>
             String(written(session, id, "node.pieColors"))
@@ -218,7 +228,9 @@ describe("Style panel v2's node things", () => {
         // one line, which opens the list beside (design "Lists in pop-overs").
         await userEvent.keyboard("{Escape}");
         const pie = await rowOf(fill, "pie");
-        await userEvent.click(page.elementLocator(pie).getByRole("button", { name: /^Node pie settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(pie).getByRole("button", { name: /^Node pie settings/, exact: true }),
+        );
         await userEvent.click(page.getByRole("button", { name: /^Edit slices/, exact: true }));
         await screen.findByRole("button", { name: "Add slice" });
         await userEvent.click(page.getByRole("button", { name: "Add slice", exact: true }));
@@ -236,7 +248,9 @@ describe("Style panel v2's node things", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const text = sectionOf(tab, "node-text");
-        await userEvent.click(page.elementLocator(text).getByRole("button", { name: /^Add to node text|^Add Text/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(text).getByRole("button", { name: /^Add to node text|^Add Text/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Record", exact: true }));
         await waitFor(() => {
             assert.isString(written(session, id, "node.shapeTexts"), "Record starts with one field");
@@ -249,7 +263,9 @@ describe("Style panel v2's node things", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(page.elementLocator(record).getByRole("button", { name: /^Node record settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(record).getByRole("button", { name: /^Node record settings/, exact: true }),
+        );
         await userEvent.click(page.getByRole("button", { name: /^Edit fields/, exact: true }));
         const words = await screen.findByRole("textbox", { name: "Field 1 text" });
         // A new field starts with words (design "Input rules": no empty input), typed over.
@@ -264,7 +280,9 @@ describe("Style panel v2's node things", () => {
 
         // Inner lines are the custom shape's (ia-design 2): lines a layer sets are drawn under the Shape row.
         const shape = sectionOf(tab, "node-shape");
-        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
+        await userEvent.click(
+            page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }),
+        );
         // Shape's "+" lists Size and Shape (ia-design 2).
         await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         await rowOf(shape, "shape");
@@ -276,7 +294,9 @@ describe("Style panel v2's node things", () => {
             assert.isNotNull(found);
             return found;
         };
-        await userEvent.click(page.elementLocator(innerLines()).getByRole("button", { name: "Add line", exact: true }));
+        // Drawn once the panel has drawn the write.
+        const inner = await waitFor(innerLines);
+        await userEvent.click(page.elementLocator(inner).getByRole("button", { name: "Add line", exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "node.shapeLines"), "-1,0 1,0; -1,0 1,0", "a second line");
         });

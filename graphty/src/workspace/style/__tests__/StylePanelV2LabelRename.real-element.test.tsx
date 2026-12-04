@@ -91,7 +91,11 @@ async function showsName(tab: HTMLElement, id: string, name: string): Promise<vo
  * @returns its items and dividers, and their names ("-" for a divider).
  */
 async function openTextPlus(tab: HTMLElement): Promise<{ rows: HTMLElement[]; names: (string | null)[] }> {
-    await userEvent.click(page.elementLocator(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/, exact: true }));
+    await userEvent.click(
+        page
+            .elementLocator(sectionOf(tab, "node-text"))
+            .getByRole("button", { name: /^Add to node text/, exact: true }),
+    );
     const menu = await screen.findByRole("menu");
     const rows = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"], .mantine-Menu-divider')];
     const names = rows.map((each) =>
@@ -110,7 +114,12 @@ describe("renaming a further label", () => {
         await showsName(tab, "l2", "Card 2");
         const name = (await rowOf(tab, "l2")).querySelector<HTMLElement>('[data-testid="control-group-label"]');
         assert.isNotNull(name);
-        await userEvent.dblClick(page.elementLocator((await rowOf(tab, "l2"))).getByCss('[data-testid="control-group-label"]').first());
+        await userEvent.dblClick(
+            page
+                .elementLocator(await rowOf(tab, "l2"))
+                .getByCss('[data-testid="control-group-label"]')
+                .first(),
+        );
         const field = await screen.findByRole("textbox", { name: "Node card 2 name" });
         assert.equal((field as HTMLInputElement).value, "Card 2", "the field opens holding the name");
         await userEvent.keyboard("{Control>}a{/Control}Price{Enter}");
@@ -240,12 +249,21 @@ describe("renaming the main label", () => {
         assert.equal(written(session, id, "node.label"), "Hello", "its words are kept");
         assert.deepEqual(written(session, id, "node.labelStyle"), { look: "card" }, "its look is kept");
         assert.equal(entry(session, id, "l2")?.text, "two", "the further label is kept");
-        const renamed = sectionOf(tab, "node-text").querySelector<HTMLElement>(
-            '[data-thing="label"]:not([data-label-entry]) [data-testid="control-group-label"]',
-        );
-        assert.equal(renamed?.textContent, "Title");
+        // The row shows the new name once the panel has drawn the change.
+        const renamed = await waitFor(() => {
+            const found = sectionOf(tab, "node-text").querySelector<HTMLElement>(
+                '[data-thing="label"]:not([data-label-entry]) [data-testid="control-group-label"]',
+            );
+            assert.equal(found?.textContent, "Title");
+            return found;
+        });
         assert.isNotNull(renamed);
-        await userEvent.dblClick(page.elementLocator(sectionOf(tab, "node-text")).getByCss('[data-thing="label"]:not([data-label-entry]) [data-testid="control-group-label"]',).first());
+        await userEvent.dblClick(
+            page
+                .elementLocator(sectionOf(tab, "node-text"))
+                .getByCss('[data-thing="label"]:not([data-label-entry]) [data-testid="control-group-label"]')
+                .first(),
+        );
         await screen.findByRole("textbox", { name: "Node Title name" });
         await userEvent.keyboard("{Control>}a{/Control}TITLE{Enter}");
         await waitFor(() => {
@@ -303,7 +321,7 @@ describe('the Text "+" menu', () => {
         for (const each of rows.slice(0, 2)) {
             assert.isNotNull(each.querySelector("svg.lucide-pencil"), `${each.textContent ?? ""} has a pencil`);
         }
-        assert.isNull(rows[2]?.querySelector("svg"), "a new label has none");
+        assert.isNull(rows[2]?.querySelector("svg.lucide-pencil"), "a new label has none");
 
         await userEvent.click(page.getByRole("menuitem", { name: "Edit Price", exact: true }));
         await rowOf(tab, "l2");

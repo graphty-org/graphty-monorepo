@@ -31,7 +31,9 @@ describe("Style panel v2's Select line", () => {
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
         await showKind("node");
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Select nodes... all 3 nodes", exact: true }));
+        await userEvent.click(
+            page.elementLocator(tab).getByRole("button", { name: "Select nodes... all 3 nodes", exact: true }),
+        );
         const workspace = await waitFor(() => {
             const found = document.querySelector<HTMLElement>(".sel-ws");
             assert.isNotNull(found, "the workspace is open");
@@ -39,7 +41,9 @@ describe("Style panel v2's Select line", () => {
         });
         await waitFor(() => {
             assert.strictEqual(workspace.querySelector(".sel-count")?.textContent, "3 of 3");
-            assert.strictEqual(workspace.querySelector(".sel-card-start")?.textContent, "All nodes");
+            // Start with is a grouped-buttons line: All nodes is the one picked.
+            const start = within(workspace).getByRole("radiogroup", { name: "Start with" });
+            assert.isTrue(within(start).getByRole<HTMLInputElement>("radio", { name: "All nodes" }).checked);
         });
         await userEvent.click(page.elementLocator(workspace).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
@@ -53,7 +57,9 @@ describe("Style panel v2's Select line", () => {
         const tab = await openStyle("Links");
         await showKind("node");
         assert.isNull(within(tab).queryByRole("checkbox", { name: /^Style (nodes|edges)/ }));
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Select nodes... none", exact: true }));
+        await userEvent.click(
+            page.elementLocator(tab).getByRole("button", { name: "Select nodes... none", exact: true }),
+        );
         await waitFor(() => {
             const parts = session.styles.parts(edges);
             assert.isDefined(parts?.node, "the layer now styles nodes");

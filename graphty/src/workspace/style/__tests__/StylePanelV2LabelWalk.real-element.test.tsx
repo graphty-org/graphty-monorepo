@@ -20,6 +20,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
+import { locate } from "../../../test/locate";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import colormapUrl from "../__fixtures__/car-kit/Textures/colormap.png?url";
 import {
@@ -258,7 +259,7 @@ async function pickSegment(line: HTMLElement, name: string): Promise<void> {
     const radio = within(line).getByRole("radio", { name });
     const segment = line.querySelector<HTMLElement>(`label[for="${radio.id}"]`);
     assert.isNotNull(segment, name);
-    await userEvent.click(page.elementLocator(line).getByCss(`label[for="${radio.id}"]`).first());
+    await userEvent.click(locate(line).getByCss(`label[for="${radio.id}"]`).first());
 }
 
 /**
@@ -269,7 +270,7 @@ async function pickSegment(line: HTMLElement, name: string): Promise<void> {
 async function pickOption(line: HTMLElement, name: string): Promise<void> {
     const input = line.querySelector<HTMLInputElement>("input");
     assert.isNotNull(input);
-    await userEvent.click(page.elementLocator(line).getByCss("input").first());
+    await userEvent.click(locate(line).getByCss("input").first());
     await userEvent.click(page.getByRole("option", { name, exact: true }));
 }
 
@@ -329,7 +330,9 @@ describe("every label field is reachable from the Label row and draws (E673)", (
             await session.styles.settled();
         };
         const openSettings = async (): Promise<HTMLElement> => {
-            await userEvent.click(page.elementLocator(await rowOf()).getByRole("button", { name: /^Node label settings/, exact: true }));
+            await userEvent.click(
+                locate(await rowOf()).getByRole("button", { name: /^Node label settings/, exact: true }),
+            );
             return waitFor(() => {
                 const found = document.querySelector<HTMLElement>("[data-thing-popover]");
                 assert.isNotNull(found);
@@ -513,7 +516,7 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                         );
                         assert.isNotNull(switchLine, `${field}: its line is not drawn, nor ${need.field}'s`);
                         if (typeof need.value === "boolean") {
-                            await userEvent.click(page.elementLocator(switchLine).getByRole("checkbox"));
+                            await userEvent.click(locate(switchLine).getByRole("checkbox"));
                         } else {
                             const box = within(switchLine).getByRole<HTMLInputElement>("textbox");
                             await typeIn(box, String(need.value).slice(1));
@@ -537,7 +540,7 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                     // A font style toggle (owner, 2026-11-23) writes its flag; the line's own field, the weight, is Bold.
                     const weight = field === place.line.field;
                     const word = weight ? "Bold" : `${field.charAt(0).toUpperCase()}${field.slice(1)}`;
-                    await userEvent.click(page.elementLocator(line).getByRole("button", { name: word, exact: true }));
+                    await userEvent.click(locate(line).getByRole("button", { name: word, exact: true }));
                     return weight ? "bold" : true;
                 }
                 // The fields a reader types in: a slider's hidden value input is not one.
@@ -559,7 +562,7 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                 }
                 if (place.how === "side") {
                     const split = await lineIn(root, `node.labelStyle.${place.line.field}:sides`);
-                    await userEvent.click(page.elementLocator(split).getByRole("checkbox", { name: "Separate sides", exact: true }));
+                    await userEvent.click(locate(split).getByRole("checkbox", { name: "Separate sides", exact: true }));
                     await waitFor(() => {
                         assert.lengthOf(inputs(), 4);
                     });
@@ -570,13 +573,13 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                 switch (descriptor.accepts) {
                     case "boolean": {
                         const on = !(descriptor.default === true);
-                        await userEvent.click(page.elementLocator(line).getByRole("checkbox"));
+                        await userEvent.click(locate(line).getByRole("checkbox"));
                         return on;
                     }
                     case "number":
                         if (field.endsWith("pacity")) {
                             // An opacity is a slider in percent (owner's input rules): Home, then 1% a key.
-                            await userEvent.click(page.elementLocator(line).getByRole("slider"));
+                            await userEvent.click(locate(line).getByRole("slider"));
                             await userEvent.keyboard(
                                 `{Home}${"{ArrowRight}".repeat(Math.round(Number(test.value) * 100))}`,
                             );
@@ -588,7 +591,9 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                         await typeIn(within(line).getByRole<HTMLInputElement>("textbox"), String(test.value).slice(1));
                         return test.value;
                     case "colors": {
-                        await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Node label gradient colors", exact: true }));
+                        await userEvent.click(
+                            locate(line).getByRole("button", { name: "Node label gradient colors", exact: true }),
+                        );
                         const editor = await screen.findByTestId("gradient-editor");
                         const [first] = within(editor).getAllByTestId("gradient-editor-stop-hex");
                         await userEvent.tripleClick(first);

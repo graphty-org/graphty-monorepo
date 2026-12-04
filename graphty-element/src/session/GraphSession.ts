@@ -3964,6 +3964,19 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         readingGraph.graph ??= wholeGraph(store.store);
         return readingGraph.graph;
     };
+    /**
+     * The input tick with every graph write in it. Only a freeze moves the tick for the rows a
+     * write adds, so a write nothing has frozen yet (an import's next chunk) left a reading keyed
+     * on the tick answering for the graph before it (issue #11498): freeze it first, as a read of
+     * the graph would (straight from the store: a reading's kept snapshot would skip the freeze).
+     * @returns The tick.
+     */
+    const frozenTick = (): number => {
+        if ((store.store as { readonly stale?: boolean }).stale === true) {
+            wholeGraph(store.store);
+        }
+        return inputs.tick.value;
+    };
     const dataRevision = dataRevisionOf(snapshot, inputs);
     dispatcher.arrangement.bind({
         snapshot,
@@ -5995,10 +6008,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         drawn: () =>
             visibility.outsideWindowBytes() !== null && drawsOutsideWindow(dispatcher.state.styles) ? drawnRows : null,
         engine: runsOptions.engine ?? runEngine(),
-        inputRevision: () => inputs.tick.value,
+        inputRevision: () => frozenTick(),
         stateRevision: () => stateRevision,
         stateRevisionBesidesPointer: () => stateRevisionBesidesPointer,
-        inputRevisionBesidesPointer: () => inputs.tick.value - pointerTicks,
+        inputRevisionBesidesPointer: () => frozenTick() - pointerTicks,
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.

@@ -255,13 +255,12 @@ describe("one click on a node", () => {
         // Babylon picks the move, the press and the release again, for the cursor and the node's actions. On "objects"
         // the press and the release are answered from the press's walk, where they were two more walks of every mesh,
         // about 45 ms each at 99,000 nodes (issue #10116). On "batched" the row scan answers the press, which Babylon's
-        // picks cannot reuse, so it makes all three.
+        // picks cannot reuse, so it picks the press and the release; the hover built no `Node`, so no mesh carries
+        // pointer actions and Babylon does not pick the move (issue #11213).
         assert.strictEqual(
             pickWork.pointerPicks - babylonBefore,
-            batched ? 3 : 1,
-            batched
-                ? "Babylon picks the move, the press and the release"
-                : "Babylon walks the meshes for the move only",
+            batched ? 2 : 1,
+            batched ? "Babylon picks the press and the release" : "Babylon walks the meshes for the move only",
         );
     });
 });
@@ -305,7 +304,13 @@ describe("a camera drag", () => {
         await babylonPicksInCameraDrag(element, 3);
         const before = pickWork.pointerPicks;
         await hover(element, target(element));
-        assert.strictEqual(pickWork.pointerPicks - before, 1, "the move after the drag is picked by Babylon");
+        // On "batched" a hover builds no `Node`, so no mesh carries pointer actions and Babylon picks no move at all
+        // (issue #11213).
+        assert.strictEqual(
+            pickWork.pointerPicks - before,
+            element.renderPath === "batched" ? 0 : 1,
+            "the move after the drag is picked by Babylon as any move is",
+        );
         assert.isFalse(element.graph.scene.skipPointerMovePicking, "nothing is left skipping");
     });
 });

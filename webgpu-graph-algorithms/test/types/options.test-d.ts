@@ -168,6 +168,7 @@ expectTypeOf<keyof SpringElectricalOptions>().toEqualTypeOf<
     | "gravity"
     | "dragCoefficient"
     | "timeStep"
+    | "coolingIterations"
 >();
 expectTypeOf<keyof GpuLayoutTuning>().toEqualTypeOf<
     "repulsion" | "exactMaxNodes" | "nearMax" | "deterministic" | "gridMax2D" | "gridMax3D" | "extentFactor" | "compat"

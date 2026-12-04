@@ -204,70 +204,6 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
  */
 const DETAILED_MAP_SPAN = 20;
 
-/** The element's long work the canvas shows a bar for, with the words the card says. */
-const LONG_WORK_TITLES: Readonly<Record<"dimension" | "layout", (session: GraphSession) => string>> = {
-    dimension: (session) => `Switching to ${session.layout.dimension === "2d" ? "2D" : "3D"}`,
-    layout: () => "Arranging the graph",
-};
-
-/** Long work under way: what the card says, and how far along it is (null: not known). */
-interface LongWork {
-    /** The task the report is about: `"dimension"`, `"layout"`, or `"run:<id>"` for one analysis run. */
-    readonly key: string;
-    readonly title: string;
-    readonly fraction: number | null;
-    /**
-     * Shown from the first frame, not faded in: a change of layout that is not animated ends on its
-     * first frame, often within 0.5 s, and the reader is owed a bar for it all the same.
-     */
-    readonly now: boolean;
-}
-
-/**
- * The 2D/3D switch, change of layout or analysis run the element reports while it runs, or null.
- * The element sends a switch's start a frame before the work, which may hold the main thread until
- * it ends, so the card mounts on the start. A switch's card is faded in by CSS after 0.5 s: work done
- * sooner never shows it, and work that may pass 1.5 s shows it for at least the last second. A change
- * of layout's card shows at once. Each task's end clears only its own card; while several run, the
- * last one started shows.
- * @param session - the element's session, or null.
- * @returns the work, or null.
- */
-function useLongWork(session: GraphSession | null): LongWork | null {
-    // on reload: fresh: in flight: the element's work under way, which a reload does not carry
-    const [works, setWorks] = useState<readonly LongWork[]>([]);
-    useEffect(() => {
-        setWorks([]);
-        if (session === null) {
-            return undefined;
-        }
-        return session.on("progress:changed", (change) => {
-            const { task, phase, fraction } = change;
-            let work: LongWork | null = null;
-            if (task === "dimension" || task === "layout") {
-                work = { key: task, title: LONG_WORK_TITLES[task](session), fraction: null, now: task === "layout" };
-            } else if (task === "run" && change.run !== undefined) {
-                const run = session.runs.get(change.run);
-                const title = run === undefined ? "" : `Running ${runName(session, run)}`;
-                work = { key: `run:${change.run}`, title, fraction, now: false };
-            }
-            if (work === null) {
-                return;
-            }
-            const { key } = work;
-            const shown = phase === "end" || work.title === "" ? null : work;
-            setWorks((current) => {
-                const at = current.findIndex((each) => each.key === key);
-                if (shown === null) {
-                    return at === -1 ? current : current.filter((each) => each.key !== key);
-                }
-                return at === -1 ? [...current, shown] : current.map((each, i) => (i === at ? shown : each));
-            });
-        });
-    }, [session]);
-    return works.at(-1) ?? null;
-}
-
 /**
  * The street map the app draws small data over: free and keyless; the map only loads the tiles in
  * view and never prefetches (https://operations.osmfoundation.org/policies/tiles/).
@@ -434,8 +370,24 @@ const WORK_CARD_DELAY_MS = 500;
 /** The tasks whose progress has a card of its own elsewhere: the load card, the Data page, the model dialog. */
 const OWN_CARD: ReadonlySet<string> = new Set(["load", "prepare", "asset"]);
 
+/**
+ * The element's work that holds the main thread from its start report to its end (a 2D/3D switch, a
+ * change of layout), with the words its card says. Its card mounts on the start, since no timer
+ * fires while the work runs; a switch's card is faded in by CSS after the delay instead
+ * (`.ws-long-work`), and a change of layout's shows at once: one that is not animated often ends
+ * within 0.5 s, and the reader is owed a bar for it all the same.
+ */
+const BLOCKING_WORK: Readonly<Partial<Record<string, (session: GraphSession) => string>>> = {
+    dimension: (session) => `Switching to ${session.layout.dimension === "2d" ? "2D" : "3D"}`,
+    layout: () => "Arranging the graph",
+};
+
 /** One piece of the element's work in flight, as its progress reports it. */
 interface Work {
+    /** The task its progress names. */
+    readonly task: string;
+    /** What its card says, for a task in {@link BLOCKING_WORK}. */
+    readonly title?: string;
     /** The run, when the work is one. */
     readonly run?: RunId;
     /** How far it has got, from 0 to 1, or null when the element cannot say. */
@@ -471,8 +423,10 @@ function useLongWork(session: GraphSession | null): Work | null {
                 setShown(null);
                 return;
             }
-            if (showing) {
-                setShown([...going.values()].at(-1) ?? null);
+            const newest = [...going.values()].at(-1);
+            if (showing || newest?.title !== undefined) {
+                showing = true;
+                setShown(newest ?? null);
             } else {
                 timer ??= setTimeout(() => {
                     timer = null;
@@ -490,7 +444,10 @@ function useLongWork(session: GraphSession | null): Work | null {
                 if (change.phase === "end") {
                     going.delete(key);
                 } else {
+                    const title = BLOCKING_WORK[change.task]?.(session);
                     going.set(key, {
+                        task: change.task,
+                        ...(title === undefined ? {} : { title }),
                         ...(change.run === undefined ? {} : { run: change.run }),
                         fraction: change.fraction,
                     });
@@ -500,7 +457,7 @@ function useLongWork(session: GraphSession | null): Work | null {
             session.on("run:changed", ({ run, phase }) => {
                 const key = `run:${run.id}`;
                 if (phase === "start") {
-                    going.set(key, { run: run.id, fraction: null });
+                    going.set(key, { task: "run", run: run.id, fraction: null });
                 } else if (phase === "end" || phase === "removed") {
                     going.delete(key);
                 } else {
@@ -534,13 +491,20 @@ function LongWorkCard({ session }: Readonly<{ session: GraphSession }>): React.J
         return null;
     }
     const run = work.run === undefined ? undefined : session.runs.get(work.run);
+    const card = (
+        <StateCard
+            icon={<GLYPHS.loading size={20} />}
+            title={work.title ?? (run === undefined ? "Drawing" : `Running ${runName(session, run)}`)}
+            progress={work.fraction}
+        />
+    );
     return (
         <div className="ws-state-card-slot">
-            <StateCard
-                icon={<GLYPHS.loading size={20} />}
-                title={run === undefined ? "Drawing" : `Running ${runName(session, run)}`}
-                progress={work.fraction}
-            />
+            {work.title === undefined ? (
+                card
+            ) : (
+                <div className={work.task === "layout" ? "ws-long-work ws-long-work-now" : "ws-long-work"}>{card}</div>
+            )}
         </div>
     );
 }
@@ -570,7 +534,6 @@ export function CanvasOverlays(): React.JSX.Element | null {
     // When filters hide every node the way back is the filters, never loading other data.
     const filterDoors = [useCommand("filters.open")].filter((door) => door !== null);
     const { blocks, nodeCount, edgeCount, totalNodes, load } = useCanvasReading(session, workspaceOpen);
-    const longWork = useLongWork(session);
     useLayoutWarningNotice();
     useDetailedMapForSmallData();
 
@@ -589,12 +552,6 @@ export function CanvasOverlays(): React.JSX.Element | null {
                 edgeCount={edgeCount}
                 fraction={load.fraction}
             />
-        );
-    } else if (longWork !== null) {
-        card = (
-            <div className={longWork.now ? "ws-long-work ws-long-work-now" : "ws-long-work"}>
-                <StateCard icon={<GLYPHS.loading size={20} />} title={longWork.title} progress={longWork.fraction} />
-            </div>
         );
     } else if (nodeCount === 0) {
         const hidden = totalNodes > 0;

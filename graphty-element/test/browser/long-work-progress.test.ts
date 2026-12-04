@@ -12,8 +12,8 @@ import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
+import { dataManagerInternals } from "../../src/managers/DataManager";
 import type { ProgressChange } from "../../src/session/shared";
-import { nextFrame } from "../helpers/real-input";
 
 /** 17,000 nodes and 34,000 edges: 51,000 together, over the 50,000 from which the work is reported. */
 const N = 17_000;
@@ -67,7 +67,9 @@ async function loaded(n: number, path: "objects" | "batched", fixed: boolean): P
     if (fixed) {
         await element.waitForStableFrame();
     } else {
-        await nextFrame();
+        // The load's paint may be spread over frames: a switch started part way through it frames the
+        // switched scene itself, since the next pass waits for that paint before it frames.
+        await element.waitForPainted();
     }
     return element;
 }
@@ -150,6 +152,28 @@ describe("long work on a graph of 51,000 nodes and edges", () => {
         assert.strictEqual(seen.frameAfterStart, "3d", "the page presented a frame before the switch ran");
         assert.include(seen.drawnBeforeEnd, "2d", "the end came once the switched scene was drawn");
         assert.strictEqual(framed.mock.calls.length, 0, "the switch left the framing to the pass after it");
+    });
+
+    it("keeps a batched graph on batched rows through a reported switch, with the force layout running", async () => {
+        const element = await loaded(N, "batched", false);
+        const manager = element.graph.getDataManager();
+        const scene = element.graph.getScene();
+        const built = (): number => [...dataManagerInternals.builtNodes(manager)].length;
+        assert.strictEqual(built(), 0, "the batched load built no node");
+        const meshes = scene.meshes.length;
+
+        // The end report comes once the switched scene is drawn.
+        const seen = await watch(
+            element,
+            () => "",
+            () => element.setViewMode("2d"),
+        );
+
+        // Each node built as its own mesh is one more mesh Babylon walks on every frame of the running
+        // layout: at 100,000 nodes, a frame every half second (issue #11313).
+        assert.deepEqual(seen.reports, ["dimension:progress", "dimension:end:succeeded"]);
+        assert.strictEqual(built(), 0, "the switch built no node");
+        assert.isBelow(scene.meshes.length - meshes, 100, "the switch added no mesh per node");
     });
 
     it("reports a change of layout engine, with a frame of the old layout before the work", async () => {

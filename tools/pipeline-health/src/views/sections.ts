@@ -183,7 +183,11 @@ export async function jobs(reads: Reads, range: Range | "7d"): Promise<Section> 
 async function dimsOver(reads: Reads, metric: string, days: number): Promise<Map<string, Agg>> {
     const today = floorTo(reads.now, "1d");
     const out = new Map<string, Agg>();
-    for (const b of (await reads.series(metric, "1d", today - (days - 1) * DAY, today)).values()) {
+    // One 28-day read shared by both ranges: flaky.file_runs's daily items are about 50 KB each (#11436).
+    for (const [start, b] of await reads.series(metric, "1d", today - 27 * DAY, today)) {
+        if (start < today - (days - 1) * DAY) {
+            continue;
+        }
         for (const [d, a] of Object.entries(b.dims ?? {})) {
             const into = out.get(d) ?? emptyAgg();
             out.set(d, into);

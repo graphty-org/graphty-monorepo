@@ -295,7 +295,8 @@ export class LabelAtlas {
     /**
      * Whether a label was put, moved or dropped since the last frame's instances were written. While the scene's list
      * of active meshes is frozen nothing else can change them: whatever moves, hides, shows, adds or removes a mesh
-     * thaws it first (UpdateManager's `settleActiveMeshFreeze`).
+     * thaws it first (UpdateManager's `settleActiveMeshFreeze`), but for a label that moves clear of a selection's
+     * halo, which says so ({@link LabelAtlas.moved}).
      */
     private changed = true;
     /** Instances written since the atlas was made, for tests: a still scene writes none. */
@@ -336,6 +337,18 @@ export class LabelAtlas {
         // nothing in the scene, and the next label makes a new one.
         if (atlas.entries.size === 0) {
             atlas.dispose();
+        }
+    }
+
+    /**
+     * Say that a label drawn from the array moved while the list of what is drawn may be frozen (a label clearing a
+     * selection's halo), so the next frame writes the instances again.
+     * @param scene - The label's scene.
+     */
+    static moved(scene: Scene): void {
+        const atlas = LabelAtlas.perScene.get(scene);
+        if (atlas) {
+            atlas.changed = true;
         }
     }
 

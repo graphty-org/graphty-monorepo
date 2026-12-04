@@ -21,4 +21,5 @@ export {
     detachedRunContext,
     forEachChunked,
     type ResultFieldSpec,
+    unscoredPartition,
 } from "./types";

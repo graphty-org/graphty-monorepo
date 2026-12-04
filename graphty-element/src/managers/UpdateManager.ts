@@ -4291,6 +4291,7 @@ export class UpdateManager implements Manager {
         this.camera.setFitInsets(camera.fitInsets);
         this.camera.setFitBounds(camera.fitBounds);
         this.camera.setFitPadding(this.framing?.padding);
+        this.camera.setFitMaxZoom(this.fitMaxZoom());
         if (this.fitIsStale()) {
             // An input the last fit read changed before its picture was final: owe it again.
             this.fitRead = null;
@@ -4867,6 +4868,21 @@ export class UpdateManager implements Manager {
             const { min, max } = transitions.framing(box);
             this.camera.zoomToBoundingBox(new Vector3(min.x, min.y, min.z), new Vector3(max.x, max.y, max.z));
         }
+    }
+
+    /**
+     * The largest zoom the project setting `framing.maxZoom` allows, in CSS pixels per world unit: per position unit
+     * over the scale `graph-root` draws positions at (an XR gesture scales it).
+     * @returns The zoom, or undefined for no limit.
+     */
+    private fitMaxZoom(): number | undefined {
+        const zoom = this.framing?.maxZoom;
+        if (zoom === undefined) {
+            return undefined;
+        }
+
+        const scale = this.graphContext.getScene().getTransformNodeByName("graph-root")?.scaling.x ?? 1;
+        return zoom / (Math.abs(scale) || 1);
     }
 
     /**

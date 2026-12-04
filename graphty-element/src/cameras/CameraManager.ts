@@ -65,6 +65,8 @@ export interface CameraController {
     fitBounds?: FitBounds;
     /** CSS pixels a fit keeps clear at each end of the free area's shorter side; see `ProjectConfig.framing`. */
     fitPadding?: number;
+    /** The largest zoom a fit may use, in CSS pixels per world unit; see `ProjectConfig.framing`. */
+    fitMaxZoom?: number;
     /** Turn the view on its own by an angle, for `camera.autoRotate`; a camera that never turns has none. */
     autoTurn?(radians: number): void;
     /** Stand where a camera of the same kind on another scene stands. */
@@ -331,6 +333,16 @@ export class CameraManager {
     public setFitPadding(padding: number | undefined): void {
         for (const controller of this.controllers.values()) {
             controller.fitPadding = padding;
+        }
+    }
+
+    /**
+     * Hand every camera the largest zoom a fit may use.
+     * @param zoom - CSS pixels per world unit, or undefined for no limit.
+     */
+    public setFitMaxZoom(zoom: number | undefined): void {
+        for (const controller of this.controllers.values()) {
+            controller.fitMaxZoom = zoom;
         }
     }
 

@@ -289,8 +289,14 @@ function spacedLayout(read: FileStylesRead | null, sceneScale: number | null): R
 function fileFraming(read: FileStylesRead | null, k: number): GraphFraming | undefined {
     const padding = read?.framingPadding;
     const box = read?.framingBox;
+    // The program's largest fit zoom, per one of the file's lengths, is per scene unit 1 / k as much (yEd: 100 percent)
+    const stated = read?.extracted.styles.lengths?.maxZoom;
+    const zoom = stated === undefined ? {} : { maxZoom: stated / k };
     if (box === undefined) {
-        return padding === undefined ? undefined : { extent: "centers", padding };
+        if (padding === undefined) {
+            return stated === undefined ? undefined : { extent: "drawn", ...zoom };
+        }
+        return { extent: "centers", padding, ...zoom };
     }
 
     // ponytail: the fixed layout's scale only; a positionScale the reader set is not applied to the box
@@ -298,6 +304,7 @@ function fileFraming(read: FileStylesRead | null, k: number): GraphFraming | und
         extent: "centers",
         padding: padding ?? 0,
         box: { min: [box.min[0] * k, box.min[1] * k], max: [box.max[0] * k, box.max[1] * k] },
+        ...zoom,
     };
 }
 

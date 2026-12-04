@@ -24610,13 +24610,13 @@
             "edge.arrow": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
-            "frame.zoom": 0,
+            "frame.zoom": 1,
             "background": 1,
             "raster.nodeBody": 0.98,
-            "raster.nodeOutline": 0.71,
-            "raster.edge": 0.74,
-            "raster.label": 0.95,
-            "raster.canvas": 0.97
+            "raster.nodeOutline": 0.99,
+            "raster.edge": 0.99,
+            "raster.label": 0.97,
+            "raster.canvas": 0.99
         },
         "gml-jgrapht-grid-territorio@matched": {
             "node.present": 1,
@@ -24661,7 +24661,7 @@
             "edge.arrow": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
-            "frame.zoom": 0,
+            "frame.zoom": 1,
             "background": 1
         },
         "gml-need4stacks261": {
@@ -28011,12 +28011,12 @@
             "edge.arrowToSpacing": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
-            "frame.zoom": 0,
+            "frame.zoom": 1,
             "background": 1,
-            "raster.nodeBody": 0.97,
-            "raster.nodeOutline": 0.86,
-            "raster.edge": 0.79,
-            "raster.arrowhead": 0.93,
+            "raster.nodeBody": 0.98,
+            "raster.nodeOutline": 0.99,
+            "raster.edge": 0.92,
+            "raster.arrowhead": 0.97,
             "raster.label": 0.97,
             "raster.canvas": 0.99
         },
@@ -28071,7 +28071,7 @@
             "edge.arrowToSpacing": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
-            "frame.zoom": 0,
+            "frame.zoom": 1,
             "background": 1
         },
         "gml-yed-pmodel": {

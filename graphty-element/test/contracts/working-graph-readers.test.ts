@@ -218,6 +218,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "config.editableBase": "not the graph",
     "config.framing.box": "not the graph",
     "config.framing.extent": "not the graph",
+    "config.framing.maxZoom": "not the graph",
     "config.framing.padding": "not the graph",
     "config.layoutBehavior": "not the graph",
     "config.layoutTransition": "not the graph",

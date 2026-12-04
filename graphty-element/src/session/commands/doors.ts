@@ -2653,6 +2653,12 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
         whole: RENDER,
     },
     {
+        name: "NodeMoveLog",
+        file: "src/render/NodeMoveLog.ts",
+        half: "renderer",
+        whole: RENDER,
+    },
+    {
         name: "CameraController",
         file: "src/cameras/CameraManager.ts",
         half: "renderer",

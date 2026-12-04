@@ -34,6 +34,7 @@ import { texturesFreeing, texturesLoading } from "../models/TextureCache";
 import { collectResizedNodes, type Node, nodeKeepsMeshFor, type NodeRenderState } from "../Node";
 import { hoverUnderStillPointer } from "../NodeBehavior";
 import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
+import type { NodeMoves } from "../render/NodeMoveLog";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
 import type { RowTable } from "../render/RowTable";
 import { sceneWrites } from "../render/sceneWrites";
@@ -4876,13 +4877,9 @@ export class UpdateManager implements Manager {
             this.updateRoster(roster);
         }
 
-        // The rows drawn with no Node, which no walk above reaches, move by their rows. A transition's write is a
-        // `RowTable.place`, which says no row moved but by its own Node, and the lane under it is already at the new
-        // layout: noted here, so the edge walk lays the placed edges at those rows from where they are drawn now.
-        const table = this.graphContext.getRowTable?.();
-        const moves = table?.moves;
+        // The rows drawn with no Node, which no walk above reaches, move by their rows: each is told to the row
+        // table's move log, so the edge walk lays the placed edges at those rows from where they are drawn now.
         transitionsOf(this.layoutManager)?.placeRows();
-        this.transitionRowsMoved ||= moves !== undefined && table?.moves !== moves;
         if (roster === null) {
             this.nodesFollowed = writableLane(this.dataManager)?.changes ?? -1;
             this.engineFollowed = this.layoutManager.layoutEngine;
@@ -5319,15 +5316,6 @@ export class UpdateManager implements Manager {
     /** Where each node's mesh sat at the last edge walk, as x, y, z per node index. */
     private lastNodePositions = new Float64Array(0);
 
-    /** The row table's `moves` at the last walk of the node positions, or -1. */
-    private lastRowMoves = -1;
-
-    /** The row table's `unplacedMoves` at the last walk of the node positions, or -1. */
-    private lastUnplacedMoves = -1;
-
-    /** How many `Node`s had been built at the last walk of the node positions (`nodesBuilt`). */
-    private lastNodesBuilt = -1;
-
     /** Set by anything in this frame that changed what is drawn. See `settleActiveMeshFreeze`. */
     private sceneChanged = true;
     /** Whether the node paint running now showed, hid or rebuilt a node's own meshes. */
@@ -5534,20 +5522,11 @@ export class UpdateManager implements Manager {
         }
     }
 
-    /** The lane's `relocations` at the last walk of the nodes; see {@link nodesMoved}. */
-    private lastLaneRelocations = -1;
-
     /** Whether the row table moved a row since the last edge walk while some row has no Node. */
     private unbuiltRowsMoved = false;
 
-    /** Whether a layout transition moved a row with no Node since the last walk of the nodes. */
-    private transitionRowsMoved = false;
-
-    /** The lane rows that moved since the last walk of the nodes, when the lane could say; see {@link nodesMoved}. */
+    /** The rows with no Node that moved since the last walk of the nodes, or null for every row; see {@link nodesMoved}. */
     private unbuiltRowsChanged: readonly number[] | null = null;
-
-    /** The lane's `changes` at the last walk of the nodes, or -1. */
-    private lastLaneChanges = -1;
 
     /**
      * Update the placed edges -- every edge whose line does not follow its rows ({@link Edge.followsRows}) -- after
@@ -5897,12 +5876,9 @@ export class UpdateManager implements Manager {
 
         this.lastWalkedEdgeCount = edgeCount;
         this.lastWalkedEdgeVersion = edgeVersion;
-        // The table's moves too: left behind, the next frame took every row as moved and compared each batched row
+        // The table's move log too: left unread, the next frame took every row as moved and compared each batched row
         // again, on a frame at rest.
-        const table = this.graphContext.getRowTable?.();
-        this.lastRowMoves = table?.moves ?? -1;
-        this.lastUnplacedMoves = table?.unplacedMoves ?? -1;
-        this.lastNodesBuilt = dataManagerInternals.nodesBuilt(this.dataManager);
+        this.graphContext.getRowTable?.()?.moveLog.take();
         let highest = -1;
         for (const { index } of this.layoutManager.nodes) {
             highest = Math.max(highest, index === INVALID_INDEX ? -1 : index);
@@ -5932,7 +5908,7 @@ export class UpdateManager implements Manager {
         let unseen = false;
         let nodeCount = 0;
         let highest = -1;
-        const { walked, rowsStill, total, rowsMoved } = this.movedWalk();
+        const { walked, rowsStill, total, rows } = this.movedWalk();
 
         for (const node of walked) {
             const { index } = node;
@@ -5961,7 +5937,7 @@ export class UpdateManager implements Manager {
             }
         }
 
-        this.noteUnbuiltRows(rowsMoved, total === undefined && nodeCount < this.dataManager.nodes.size);
+        this.noteUnbuiltRows(rows, total === undefined && nodeCount < this.dataManager.nodes.size);
         // A share of the graph's nodes, not of the `Node`s walked: under "batched" one built `Node` that moved
         // was every `Node`, and walked every edge (issue #9164).
         nodeCount = total ?? Math.max(nodeCount, this.dataManager.nodes.size);
@@ -5980,8 +5956,20 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * Record which rows with no Node moved since the last walk of the nodes, for {@link nodesMoved}. A row with no
+     * Node is in no walk, so its move reaches the edges only from the table's move log, and only matters when some
+     * node has no Node.
+     * @param rows - The rows the move log says moved (`NodeMoves.rows`).
+     * @param walkMissedNodes - Whether the walk saw fewer than every node of the graph.
+     */
+    private noteUnbuiltRows(rows: NodeMoves["rows"], walkMissedNodes: boolean): void {
+        this.unbuiltRowsMoved = rows !== false && walkMissedNodes;
+        this.unbuiltRowsChanged = rows === false ? null : rows;
+    }
+
+    /**
      * Whether no write that can move a node was made since a walk of the nodes that saw every one: then none moved,
-     * and the rows with no Node are noted as a walk would note them.
+     * and no row with no Node moved either.
      * @returns Null when they are at rest; else the counts now, for the walk to note once it saw every node.
      */
     private nodesAtRest(): number[] | null {
@@ -5994,6 +5982,7 @@ export class UpdateManager implements Manager {
         const unchanged = !this.positionsUnnoted && sameWrites(writes, this.positionWritesSeen);
         this.positionsUnnoted = false;
         if (unchanged) {
+            // No write since the last walk, so the table's move log is empty too: no row with no Node moved.
             this.noteUnbuiltRows(false, false);
             return null;
         }
@@ -6009,67 +5998,27 @@ export class UpdateManager implements Manager {
     private readonly positionWritesNow: number[] = [];
 
     /**
-     * Record which rows with no Node moved since the last walk of the nodes, for {@link nodesMoved}.
-     *
-     * A row with no Node is in no walk, so a move of the table's rows says only that an edge at
-     * such a row may have moved (see placedEdgesAtRows).
-     * Only a placed row drawn somewhere else moves one: a seeded new row, or a freeze that renumbered rows,
-     * leaves every other row where it was, and walking every placed edge for them was the cost of an add
-     * (issue #9164).
-     * @param rowsMoved - Whether the table moved a row other than by a `Node`'s own mesh (see {@link movedWalk}).
-     * @param walkMissedNodes - Whether the walk saw fewer than every node of the graph.
-     */
-    private noteUnbuiltRows(rowsMoved: boolean, walkMissedNodes: boolean): void {
-        const lane = writableLane(this.dataManager);
-        const relocations = lane?.relocations ?? Number.NaN;
-        const laneMoved = relocations !== this.lastLaneRelocations;
-        this.lastLaneRelocations = relocations;
-        const listed = lane?.rowsChangedSince(this.lastLaneChanges) ?? null;
-        // A GPU landing owes the lane its publish (ElementPositions.owe): its rows moved, but `changes` waits for the
-        // publish, so the lane lists none of them, and placing the edges of no row left every arrowed edge between
-        // rows with no Node where it was first drawn. A move the lane cannot list asks every placed edge.
-        this.unbuiltRowsChanged = laneMoved && listed?.length === 0 ? null : listed;
-        this.lastLaneChanges = lane?.changes ?? -1;
-        this.unbuiltRowsMoved = this.transitionRowsMoved || (rowsMoved && laneMoved && walkMissedNodes);
-        if (this.transitionRowsMoved) {
-            // The lane names none of the rows a transition moved: every placed edge is asked.
-            this.unbuiltRowsChanged = null;
-            this.transitionRowsMoved = false;
-        }
-    }
-
-    /**
      * The nodes {@link nodesMoved} compares. A batched row is drawn where its table row says, so
      * while the table moved no row, no batched row moved: under `"batched"` only the roster is
      * walked then (`NodeBatches.roster`).
-     * @returns The nodes; whether the table moved no row; and the graph's node count when the walk
-     *     is not every node, else undefined; and whether the table moved a row since the last walk other than by
-     *     a `Node`'s own mesh (`RowTable.place`), which the walk of the built Nodes sees.
+     * @returns The nodes; whether the table moved no row; the graph's node count when the walk is not every node,
+     *     else undefined; and the rows with no Node the table's move log says moved (`NodeMoves.rows`).
      */
     private movedWalk(): {
         walked: Iterable<Node>;
         rowsStill: boolean;
         total: number | undefined;
-        rowsMoved: boolean;
+        rows: NodeMoves["rows"];
     } {
-        const table = this.graphContext.getRowTable?.();
-        const moves = table?.moves ?? -1;
-        // A Node built since the last walk is on no roster, and only a walk of every Node finds it and places its
-        // edges. Its build moved no row when it put its row where the row already was, so the table cannot say
-        // (#9739: every batched Node of a load was missed, and its edges kept the place they were first given).
-        const built = dataManagerInternals.nodesBuilt(this.dataManager);
-        const rowsStill = moves !== -1 && moves === this.lastRowMoves && built === this.lastNodesBuilt;
-        this.lastRowMoves = moves;
-        this.lastNodesBuilt = built;
-        // A drag places its Node's row alone: a row with no Node moved only by a write of the table's other kinds, so
-        // a drag on a graph of rows with no Node visits the dragged node's edges, not every placed edge (issue #9166).
-        const unplaced = table?.unplacedMoves ?? -1;
-        const rowsMoved = unplaced !== -1 && unplaced !== this.lastUnplacedMoves;
-        this.lastUnplacedMoves = unplaced;
+        // The one log of what moved (issue #10871). A Node built since the last walk is on no roster, and only a walk of
+        // every Node finds it: the log counts its build as a move (#9739). A drag places its Node's row alone, so it
+        // lists no row, and a drag on a graph of rows with no Node visits the dragged node's edges (issue #9166).
+        const { moved, rows } = this.graphContext.getRowTable?.()?.moveLog.take() ?? { moved: true, rows: false };
+        const rowsStill = !moved;
         const roster = rowsStill ? this.roster() : null;
         return roster === null
-            ? { walked: this.layoutManager.nodes, rowsStill, total: undefined, rowsMoved }
-            : { walked: roster, rowsStill, total: this.dataManager.nodes.size, rowsMoved };
+            ? { walked: this.layoutManager.nodes, rowsStill, total: undefined, rows }
+            : { walked: roster, rowsStill, total: this.dataManager.nodes.size, rows };
     }
 
     /**

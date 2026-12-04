@@ -12,6 +12,7 @@
  */
 
 import type { TimeStep } from "../visibility/filter";
+import { daysIn, isNumericText, isoWall, utc } from "./plainDate";
 import { instantOfWall, UTC_ZONE, wallClock } from "./zone";
 
 /**
@@ -29,16 +30,6 @@ export const TIME_UNITS: readonly TimeUnit[] = Object.freeze(["ms", "s", "year",
 export type InstantReading = "strict" | "loose" | "missing" | "unparsed";
 
 /**
- * Strict ISO 8601: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, a date-time with an optional offset or `Z`,
- * and the expanded signed year (`-000500`, `+012000`) for years before 1000 CE and BCE dates.
- */
-const ISO =
-    /^([+-]\d{6}|\d{4})(?:-(\d{2})(?:-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})?)?)?)?$/; // one anchored pattern for the whole ISO 8601 subset; splitting it hides which forms are accepted
-
-/** A plain decimal number written as text, such as a CSV cell holding an epoch. */
-const NUMERIC = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
-
-/**
  * Text that says its own zone, as `Date.parse` reads one: a zone name, or an offset after a clock
  * time (a dash after a date is no offset: `01-15-2026`).
  */
@@ -48,72 +39,18 @@ const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 
 /**
- * Milliseconds since the epoch for a UTC calendar moment, including years 0 to 99 and BCE, which
- * `Date.UTC` maps into the twentieth century.
- * @param year - The proleptic Gregorian year.
- * @param month - The month, 0 to 11; it may overflow, as `Date` allows.
- * @param day - The day of the month, from 1.
- * @param ms - Milliseconds into that day.
- * @returns The instant.
- */
-function utc(year: number, month: number, day: number, ms = 0): number {
-    const date = new Date(0);
-    date.setUTCFullYear(year, month, day);
-
-    return date.getTime() + ms;
-}
-
-/**
- * How many days a month holds.
- * @param year - The year.
- * @param month - The month, 0 to 11.
- * @returns The day count.
- */
-function daysIn(year: number, month: number): number {
-    return new Date(utc(year, month + 1, 0)).getUTCDate();
-}
-
-/**
  * A strict ISO 8601 string as an instant, or null when it is not one or names no real date.
  * @param text - The trimmed text.
  * @param zone - The zone text with no offset reads in.
  * @returns Milliseconds, or null.
  */
 function strictIso(text: string, zone: string): number | null {
-    const match = ISO.exec(text);
-    if (match === null) {
+    const wall = isoWall(text);
+    if (wall === null) {
         return null;
     }
 
-    const [, y, mo, d, h, mi, s, frac, offset] = match;
-    const year = Number(y);
-    const month = mo === undefined ? 1 : Number(mo);
-    const day = d === undefined ? 1 : Number(d);
-    const hour = h === undefined ? 0 : Number(h);
-    const minute = mi === undefined ? 0 : Number(mi);
-    const second = s === undefined ? 0 : Number(s);
-    if (
-        month < 1 ||
-        month > 12 ||
-        day < 1 ||
-        day > daysIn(year, month - 1) ||
-        hour > 23 ||
-        minute > 59 ||
-        second > 59 ||
-        (y.length === 7 && year === 0 && y.startsWith("-"))
-    ) {
-        return null;
-    }
-
-    const millis = frac === undefined ? 0 : Math.floor(Number(`0.${frac}`) * 1000);
-    let at = utc(year, month - 1, day, ((hour * 60 + minute) * 60 + second) * 1000 + millis);
-    if (offset !== undefined && offset !== "Z") {
-        const sign = offset.startsWith("-") ? -1 : 1;
-        const digits = offset.slice(1).replace(":", "");
-        at -= sign * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2))) * 60_000;
-    } else if (offset === undefined) {
-        at = instantOfWall(at, zone);
-    }
+    const at = wall.zoned ? wall.at : instantOfWall(wall.at, zone);
 
     return Number.isFinite(at) ? at : null;
 }
@@ -562,7 +499,7 @@ function readText(
     }
 
     const text = value.trim();
-    const numeric = NUMERIC.test(text);
+    const numeric = isNumericText(text);
     if (numeric && unit !== "ms") {
         return { at: numberOf(Number(text), unit), how: "strict" };
     }
@@ -703,45 +640,6 @@ export function readTimeValue(value: unknown, unit: TimeUnit, timeZone?: string)
  */
 export function numericBound(bound: number | string, timeZone?: string): number {
     return typeof bound === "number" ? bound : readInstant(bound, "ms", timeZone).at;
-}
-
-/** A month's name or its three-letter abbreviation, as a whole word. */
-const MONTH_NAME = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/i;
-/** A four-digit year, as a whole word. */
-const FOUR_DIGIT_YEAR = /\b\d{4}\b/;
-
-/**
- * Text that is plainly a date, from the text alone, as an instant: ISO 8601 (a year and month at
- * least, such as `2026-01`, `2026-01-31` or `2026-01-31T09:30Z`), or a month's name with a
- * four-digit year that the platform reads (`Mar 9, 2025`, `9 March 2025`), read in UTC. A bare
- * number is never a date: `1995` could as well be a count, and `1.10` a version. This is what
- * makes a text column measure time, and how a numeric scale reads its values.
- * @param text - The value.
- * @returns Epoch milliseconds, or NaN when the text is not plainly a date.
- */
-export function plainDateInstant(text: string): number {
-    const trimmed = text.trim();
-    if (trimmed.length < 7 || isNumericText(trimmed)) {
-        return Number.NaN;
-    }
-
-    const strict = readInstant(trimmed, "ms");
-    if (strict.how === "strict") {
-        return strict.at;
-    }
-
-    return MONTH_NAME.test(trimmed) && FOUR_DIGIT_YEAR.test(trimmed)
-        ? (readTimeValue(trimmed, "ms") ?? Number.NaN)
-        : Number.NaN;
-}
-
-/**
- * Whether text is a plain decimal number, such as a CSV cell holding an epoch.
- * @param text - The text.
- * @returns True for a number written as text.
- */
-export function isNumericText(text: string): boolean {
-    return NUMERIC.test(text.trim());
 }
 
 /** The calendar steps, shortest first, with their length (a month and longer, on average). */

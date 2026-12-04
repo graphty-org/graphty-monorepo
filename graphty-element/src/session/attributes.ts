@@ -20,7 +20,7 @@ import { type GraphSnapshot, maskTest, type U32 } from "@graphty/graph-format";
 import type { AttributeDescriptor, AttributeType, Measurement } from "../catalog/types";
 import type { MovedInput } from "./sets/notify";
 import { toColorValue } from "./styles/channels";
-import { plainDateInstant } from "./time/parse";
+import { plainDateInstant } from "./time/plainDate";
 import { ATTRIBUTE_SAMPLE_CAP, ATTRIBUTE_UNIQUE_CAP, type SessionRecordSource } from "./types";
 
 /** What one attribute looked like as the walk accumulated it. */

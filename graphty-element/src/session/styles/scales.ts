@@ -34,7 +34,7 @@ import { SCALE_DESCRIPTORS } from "../../catalog/scales";
 import type { PaletteDescriptor, ScaleDescriptor } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
 import { clamp } from "../../utils/clamp";
-import { plainDateInstant } from "../time/parse";
+import { plainDateInstant } from "../time/plainDate";
 import { type CarriedLooks, createCarriedLooks } from "./carried";
 
 // ---------------------------------------------------------------------------------------------

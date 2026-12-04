@@ -1,7 +1,7 @@
 /**
- * @file A project saved without the source-steps experiment, opened with it on: the graph the file
- * embeds becomes one source and its step, so a staged file can be matched and joined onto it, as it
- * can onto a graph loaded with the experiment on (issue #11459).
+ * @file A project saved without the source-steps experiment, opened with it on: a draft opened over
+ * its graph adopts each load the file lists as its own source and step, so a staged file can be
+ * matched and joined onto it, as it can onto a graph loaded with the experiment on (issue #11459).
  */
 
 import { assert, describe, it } from "vitest";
@@ -66,33 +66,61 @@ async function suggested(session: GraphSession): Promise<number> {
     return count;
 }
 
+const OUTLETS_2024 = "id,rank\nwww.a.org,1\nwww.c.org,2";
+
 describe("project file: a file saved without source steps, opened with them on", () => {
-    it("opens the same graph as one source and its step, so a staged file finds its matches", async () => {
+    it("opens the graph as saved, and a draft adopts its loads so a staged file finds its matches", async () => {
         const { text, graph } = await savedWithout();
         const on = createGraphSession({ features: ["source-steps"] });
         const report = await on.project.open(text);
         assert.deepStrictEqual([...report.problems], []);
         assert.strictEqual(graphOf(on), graph, "the graph as saved, no edge twice");
+        assert.lengthOf(on.data.steps(), 0, "opening writes no step");
+        const draft = on.data.draft();
         assert.deepStrictEqual(
-            on.data.steps().map((step) => step.op),
-            ["join.add"],
-            "the embedded graph is one source's step",
+            draft.steps().map((step) => [step.op, step.source]),
+            [
+                ["join.add", "s1"],
+                ["join.node-values", "s2"],
+            ],
+            "each load its own source and step, the joined table its join",
         );
+        draft.dispose();
         assert.isAbove(await suggested(on), 0, "the 2024 ends meet the graph's nodes");
         on.dispose();
     });
 
-    it("saves the step it made, and the file reopens to the same graph", async () => {
-        const { text, graph } = await savedWithout();
+    it("commits a join onto the adopted loads, writing only what the join adds, and reopens to it", async () => {
+        const { text } = await savedWithout();
         const on = createGraphSession({ features: ["source-steps"] });
         await on.project.open(text);
+        const edges = on.data.edges({ scope: "graph" }).map((edge) => edge.id);
+        const draft = on.data.draft();
+        const key = await draft.stage({ type: "csv", config: { data: OUTLETS_2024 }, name: "outlets-2024.csv" });
+        const [match] = draft.suggestMatches(key);
+        assert.isDefined(match);
+        assert.strictEqual(match.result, "merge");
+        draft.merge({ from: match.matches[0].from, into: match.matches[0].into });
+        await draft.commit();
+        assert.strictEqual(on.data.node("www.a.org")?.rank, 1);
+        assert.strictEqual(on.data.node("www.a.org")?.owner, "Ann", "the joined table's values stay");
+        assert.lengthOf(on.data.nodes({ scope: "graph" }), 3);
+        assert.deepStrictEqual(
+            on.data.edges({ scope: "graph" }).map((edge) => edge.id),
+            edges,
+            "the edges are kept as they were",
+        );
+        assert.deepStrictEqual(
+            on.data.sources({ staged: true }).map((s) => s.name),
+            ["links.csv", "outlets.csv", "outlets-2024.csv"],
+        );
+        const graph = graphOf(on);
         const saved = (await on.project.save()).text;
         on.dispose();
         const again = createGraphSession({ features: ["source-steps"] });
         const report = await again.project.open(saved);
         assert.deepStrictEqual([...report.problems], []);
         assert.strictEqual(graphOf(again), graph);
-        assert.strictEqual(again.data.steps().length, 1);
         again.dispose();
     });
 
@@ -102,31 +130,5 @@ describe("project file: a file saved without source steps, opened with them on",
         await off.project.open(text);
         assert.strictEqual(graphOf(off), graph);
         off.dispose();
-    });
-
-    it("opens a plain document's graph as a step too", async () => {
-        const doc = JSON.stringify({
-            kind: "graphty-document",
-            version: 1,
-            members: [
-                {
-                    kind: "graphty-data",
-                    version: 1,
-                    format: "json",
-                    dialect: "node-link",
-                    graph: {
-                        nodes: [{ id: "www.a.org" }, { id: "www.b.org" }, { id: "www.c.org" }],
-                        links: [{ source: "www.a.org", target: "www.b.org" }],
-                    },
-                },
-            ],
-        });
-        const on = createGraphSession({ features: ["source-steps"] });
-        await on.project.open(doc);
-        assert.strictEqual(on.data.nodes({ scope: "graph" }).length, 3);
-        assert.strictEqual(on.data.edges({ scope: "graph" }).length, 1);
-        assert.strictEqual(on.data.steps().length, 1);
-        assert.isAbove(await suggested(on), 0);
-        on.dispose();
     });
 });

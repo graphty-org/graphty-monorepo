@@ -53,6 +53,7 @@ import {
     editRows,
     mintEditId,
     rowSources,
+    type SourceSteps,
     spaceRows,
     stepRows,
     type StepsEdit,
@@ -178,11 +179,17 @@ export class SourceDraftHandle implements SourceDraft {
      * @param host - The session.
      * @param base - The committed value and copies.
      * @param options - Whether its adds ask the key-overlap question.
+     * @param adopted - For a draft opened over a graph an older project file brought in: the
+     *   committed value, and the loads `base` adopted as sources and steps (issue #11459).
      */
     constructor(
         private readonly host: SourceDraftHost,
         base: Omit<DraftState, "owned">,
         private readonly options: SourceDraftOptions = {},
+        private readonly adopted: {
+            readonly committed: SourceSteps;
+            readonly sources: ReadonlySet<string>;
+        } | null = null,
     ) {
         this.base = { ...base, owned: new Set() };
         this.state = this.base;
@@ -555,9 +562,9 @@ export class SourceDraftHandle implements SourceDraft {
     /** @inheritdoc */
     removeSource(source: SourceKey, options: { readonly adds?: "keep" | "remove" } = {}): void {
         this.live("removeSource");
-        if (this.state.value.sources[source] === undefined) {
-            // A source a file saved without the experiment brought in: the steps do not build it,
-            // so only data.removeSource takes it out.
+        if (this.state.value.sources[source] === undefined || this.adopted?.sources.has(source) === true) {
+            // A source a file saved without the experiment brought in: the committed steps do not
+            // build it, so only data.removeSource takes it out.
             throw new GraphtyError({
                 code: "E_BAD_COMMAND",
                 message: `The steps do not read ${JSON.stringify(source)}: data.removeSource takes it out.`,
@@ -894,7 +901,14 @@ export class SourceDraftHandle implements SourceDraft {
             const removed = Object.keys(this.base.value.sources).filter((id) => value.sources[id] === undefined);
             try {
                 await this.host.send(
-                    { kind: "set", value, draftBase: { value: this.base.value, draft: this.id } },
+                    {
+                        kind: "set",
+                        value,
+                        draftBase:
+                            this.adopted === null
+                                ? { value: this.base.value, draft: this.id }
+                                : { value: this.adopted.committed, draft: this.id, adopted: this.base.value },
+                    },
                     staged,
                     removed,
                 );

@@ -51,7 +51,6 @@ import {
 } from "./assets/projectMember";
 import { COLUMNS_VALUE, type ColumnSettings } from "./commands/data";
 import { shaderIdsIn } from "./commands/shaderCopies";
-import type { DataStepsSetCommand } from "./commands/source-steps";
 import { type CameraService, startingCamerasOf } from "./commands/view";
 import type { SessionData } from "./data";
 // The rest of document2/ is imported on demand from
@@ -85,8 +84,7 @@ import {
 } from "./sources/member";
 import { isProvenance, type Provenance } from "./sources/provenance";
 import { fillReferences, type LeaveOut, planLeaveOut, REF_KEY, unreadLoads } from "./sources/references";
-import { compileRecords } from "./sources/steps/compile";
-import { applyEdit, EMPTY_STEPS } from "./sources/steps/project";
+import { EMPTY_STEPS } from "./sources/steps/project";
 import { computeFingerprint } from "./statistics";
 import { upgradeStorePaths } from "./storePaths";
 import { oldLookColumns, rewriteOldPaths } from "./styles/fileStyles/oldLooks";
@@ -2370,8 +2368,6 @@ interface Opening {
     readonly linkAt?: readonly (number | undefined)[];
     /** The session's starting cameras, written once into a project that never had them. */
     readonly starting?: readonly StartingCamera[] | null;
-    /** Whether the session runs the `source-steps` experiment. */
-    readonly steps?: boolean;
 }
 
 /**
@@ -2860,7 +2856,7 @@ async function readProject(
     await readSettings(opening, doc, state.config, name);
     const records =
         loads.graph === undefined ? graph : { ...graph, nodes: loads.graph.nodes, links: loads.graph.links };
-    const edgeIds = await importWithSteps(opening, loads.steps, records, () =>
+    const edgeIds = await importWithSteps(opening, loads.steps, () =>
         importInto(tx, records, source, sources, provenance, opening.linkAt),
     );
     opening.restored.add("graph");
@@ -3060,54 +3056,29 @@ const SOURCE_LOADS = "_source.loads";
 
 /**
  * Put the embedded graph in, then the sources and steps the file saved (the `source-steps`
- * experiment) over it. A file saved without them, opened with the experiment on, has its embedded
- * graph made into one source of kind `derived` and its step, as `nodeData` is (design 9.1), so a
- * staged file can be matched and joined onto it (issue #11459).
+ * experiment) over it.
  * @param opening - The open.
  * @param steps - The sources and steps the file saved, if any were read.
- * @param graph - The embedded graph.
  * @param importGraph - Puts the embedded graph in and gives its edge ids by position.
  * @returns The edge ids this session gave the file's edges, by position.
  */
 async function importWithSteps(
     opening: Opening,
     steps: SourcesRead["steps"],
-    graph: NodeLink,
     importGraph: () => Promise<(EdgeId | undefined)[]>,
 ): Promise<(EdgeId | undefined)[]> {
     const edgeIds = await importGraph();
-    const adopting = steps === undefined && opening.steps === true && graph.nodes.length + graph.links.length > 0;
-    const restoring = adopting ? adoptedSteps(graph) : steps;
-    if (restoring === undefined || (await restoreSteps(opening.tx, restoring))) {
+    if (steps === undefined || (await restoreSteps(opening.tx, steps))) {
         return edgeIds;
     }
     // The embedded graph is newer than the steps (a release without the experiment edited it and
-    // wrote the member back as read), or one the derived step does not build as embedded: it
-    // applies, and the steps are left out.
+    // wrote the member back as read): it applies, and the steps are left out.
     await opening.tx.execute({ op: "data.steps-set", edit: { kind: "set", value: EMPTY_STEPS } });
-    if (!adopting) {
-        opening.problems.push({
-            code: "W_SOURCE_STEPS_IGNORED",
-            params: { kind: SOURCE_RECORD_MEMBER, pointer: "/members", graph: null },
-        });
-    }
+    opening.problems.push({
+        code: "W_SOURCE_STEPS_IGNORED",
+        params: { kind: SOURCE_RECORD_MEMBER, pointer: "/members", graph: null },
+    });
     return importGraph();
-}
-
-/**
- * An embedded graph as one `derived` source and its `join.add`, as `nodeData` is (design 9.1).
- * @param graph - The embedded graph.
- * @returns The sources and steps, and their rows as read.
- */
-function adoptedSteps(graph: NodeLink): NonNullable<SourcesRead["steps"]> {
-    const [step] = compileRecords(
-        { nodes: graph.nodes, edges: graph.links },
-        new Map(),
-        { nodeIdPath: "id", source: "source", target: "target" },
-        false,
-    ).steps as [DataStepsSetCommand];
-    const copies = step.copies ?? {};
-    return { value: applyEdit(EMPTY_STEPS, step.edit, copies), copies };
 }
 
 /**
@@ -3947,7 +3918,6 @@ export function projectOf(
                             scopeCountOf,
                             ...(filled.linkAt === undefined ? {} : { linkAt: filled.linkAt }),
                             starting: startingCamerasOf(dispatcher),
-                            steps: session.features.has("source-steps"),
                         },
                         doc,
                         opened,
@@ -4003,12 +3973,9 @@ export function projectOf(
                     services: dispatcher.services,
                     restoreDerived,
                     scopeCountOf,
-                    steps: session.features.has("source-steps"),
                 };
                 if (graph !== undefined) {
-                    await importWithSteps(opening, undefined, graph, () =>
-                        importInto(tx, graph, data?.source, data?.sources),
-                    );
+                    await importInto(tx, graph, data?.source, data?.sources);
                     restored.add("graph");
                 }
 

@@ -235,6 +235,7 @@ import {
 import { type LoadHow, type NetworkRecord, refusalOf } from "./sources/references";
 import { refreshReport } from "./sources/refreshReport";
 import { rowsCopies, type StepsAct } from "./sources/steps/acts";
+import { adoptListed } from "./sources/steps/adopt";
 import { copyKey, resolveNode } from "./sources/steps/build";
 import {
     compileCommand,
@@ -4388,6 +4389,24 @@ export class SessionData implements SessionDataApi {
         if (this.sourceDraft !== null) {
             throw draftOpenError(this.sourceDraft.id);
         }
+        const committed = this.stepsValue();
+        // A graph an older project file brought in is records no step builds: the draft adopts its
+        // loads as sources and steps, so a staged file can be matched and joined onto it (#11459).
+        const { knownFields } = this.readConfig();
+        const slice = this.writes.slice();
+        const adopted = adoptListed({
+            value: committed,
+            copies: this.stepsCopies(),
+            listed: this.storedSources(),
+            provenance: (slice.values.get(PROVENANCE_VALUE) as Provenance | undefined) ?? {},
+            nodes: slice.nodes,
+            edges: slice.edges,
+            known: {
+                nodeIdPath: knownFields.nodeIdPath,
+                source: knownFields.edgeSrcIdPath ?? "source",
+                target: knownFields.edgeDstIdPath ?? "target",
+            },
+        });
         const draft = new SourceDraftHandle(
             {
                 read: (source, options) => this.readStaged(source, options),
@@ -4416,8 +4435,9 @@ export class SessionData implements SessionDataApi {
                 redraw: () => this.writes.drawing?.resume(),
                 edgeIds: (side) => (side === "after" ? this.afterEdgeIds : null) ?? this.stepsEdgeIds(),
             },
-            { value: this.stepsValue(), copies: this.stepsCopies() },
+            adopted ?? { value: committed, copies: this.stepsCopies() },
             { ...(options.askOverlap === undefined ? {} : { askOverlap: options.askOverlap }) },
+            adopted === null ? null : { committed, sources: adopted.sources },
         );
         this.sourceDraft = draft;
         this.writes.emit?.("data:draft-changed", { draft: draft.id, reason: "opened" });

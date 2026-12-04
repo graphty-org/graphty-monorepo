@@ -384,6 +384,9 @@ export function adoptNodeRecord(node: Node, record: AdHocData<string | number>):
 /** Reads whether a paint rebuilds a node's mesh; see {@link nodeRebuildsFor}. */
 let rebuildsFor: (node: Node, paint: NodePaint) => boolean;
 
+/** Reads whether a paint keeps a node's mesh; see {@link nodeKeepsMeshFor}. */
+let keepsMesh: (node: Node, paint: NodePaint) => boolean;
+
 /** Reads a node's own mesh in this module, where the consumer's {@link Node.mesh} is not read. */
 let ownAnchor: (node: Node) => TransformNode;
 
@@ -486,6 +489,18 @@ function compareStyles(drawn: NodeStyleConfig | null, o: NodeStyleConfig): Style
  */
 export function nodeRebuildsFor(node: Node, paint: NodePaint): boolean {
     return rebuildsFor(node, paint);
+}
+
+/**
+ * Whether {@link Node.applySessionPaint} with this paint would keep the node's mesh and its source, so painting it
+ * makes no source mesh and moves no instance: nothing that decides which of two nodes at one depth draws over the
+ * other (see `UpdateManager.paintInViewFirst`).
+ * @param node - The node.
+ * @param paint - The paint it is about to be handed.
+ * @returns Whether the mesh is kept.
+ */
+export function nodeKeepsMeshFor(node: Node, paint: NodePaint): boolean {
+    return keepsMesh(node, paint);
 }
 
 /** Tells a node its geometry changed; see {@link nodeResizedFrom}. */
@@ -692,6 +707,14 @@ export class Node implements ModelUser {
             halo: node.halo,
             decorations: node.decorations,
         });
+        keepsMesh = (node, paint) => {
+            if (node.disposed) {
+                return false;
+            }
+
+            const shaded = node.shadedPaint(paint.meshKey, paint.style);
+            return node.keepsMeshFor(shaded.meshKey, shaded.style, paint.color);
+        };
         rebuildsFor = (node, paint) => {
             if (node.disposed || node.hidesOverDrawn(paint.style)) {
                 return false;

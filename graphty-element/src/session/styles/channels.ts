@@ -6095,6 +6095,7 @@ export const OPEN_OUTLINE_CAPS: readonly string[] = [
     "open-dot",
     "open-inverted",
     "open-box",
+    "hollow-vee",
 ];
 
 /** The line patterns drawn as separate elements a count caps: every one but solid, zigzag and sinewave. */

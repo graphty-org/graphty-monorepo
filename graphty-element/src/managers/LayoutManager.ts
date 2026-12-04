@@ -42,7 +42,7 @@ import {
     simpleLayoutInternals,
     StaticLayoutEngine,
 } from "../layout/LayoutEngine";
-import { NGraphEngine } from "../layout/NGraphLayoutEngine";
+import { NGRAPH_MAX_STEPS, NGraphEngine } from "../layout/NGraphLayoutEngine";
 import {
     SIMULATION_CAPABILITY,
     type SimulationEngineInit,
@@ -210,7 +210,27 @@ interface ParsedSimulationOptions {
  * The iteration cap of a spring-electrical layout with `nodeGap` and no `maxIter` of its own: a spring pulling against a
  * collision never stops moving, so without one that run would never end. The ngraph engine's cap for the same reason.
  */
-const NODE_GAP_MAX_ITERATIONS = 1000;
+const NODE_GAP_MAX_ITERATIONS = NGRAPH_MAX_STEPS;
+
+/**
+ * The options the accelerated driver draws ngraph's arrangement with when it stands in for ngraph
+ * ({@link FORCE_ACCELERATED_ENGINE}): ngraph's own, and ngraph's step cap when they set no `maxIter`. ngraph calls
+ * itself at rest after {@link NGRAPH_MAX_STEPS} steps; uncapped, its stand-in ran for good on a graph with a node no
+ * edge holds, pushed outward every step, and the camera framing it backed away with it until every node was smaller
+ * than a pixel and nothing on screen held still (issue #11311). `spring-electrical` asked for by name keeps its own
+ * meaning of no `maxIter`: no cap.
+ * @param type - The layout the consumer asked for.
+ * @param driver - The engine that draws it.
+ * @param options - The consumer's options.
+ * @returns The options the driver is built with.
+ */
+function standInOptions(type: string, driver: string, options: Record<string, unknown>): Record<string, unknown> {
+    if (type !== FORCE_CPU_ENGINE || driver !== FORCE_ACCELERATED_ENGINE || (options.maxIter ?? null) !== null) {
+        return options;
+    }
+
+    return { ...options, maxIter: NGRAPH_MAX_STEPS };
+}
 
 /**
  * Turn the options a reader set into the options the chosen simulation takes.
@@ -1925,7 +1945,11 @@ export class LayoutManager implements Manager {
                 const init: SimulationEngineInit = {
                     type: simulationType,
                     layoutType: type,
-                    options: resolveSimulationOptions(simulationType, layoutOpts, this.styles.config.behavior.layout),
+                    options: resolveSimulationOptions(
+                        simulationType,
+                        standInOptions(type, driver, layoutOpts),
+                        this.styles.config.behavior.layout,
+                    ),
                     controller: this.acceleration,
                     report: (error) => {
                         this.reportLayoutFailure(type, error, "stepped");

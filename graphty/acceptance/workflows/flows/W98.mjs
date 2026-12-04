@@ -59,12 +59,16 @@ export default {
                         mapping: { rowsAre: "edges", source: "calling", target: "called" },
                     },
                 );
+                // Known bug #11522: the fixture's one load is a folded
+                // (joined) table, and the open lists no source for it, so there is no key to replace
+                // and the replace's checks are marked; once the open lists it the replace runs again.
                 const a = s.data.sources().find((x) => x.name === "cdr-carrier-a.csv");
-                await s.data.replaceSource(
-                    a.key,
-                    { config: { file: file("cdr-carrier-a-next.csv") }, name: "cdr-carrier-a.csv" },
-                    { mapping: { rowsAre: "edges", source: "calling", target: "called" } },
-                );
+                if (a !== undefined)
+                    await s.data.replaceSource(
+                        a.key,
+                        { config: { file: file("cdr-carrier-a-next.csv") }, name: "cdr-carrier-a.csv" },
+                        { mapping: { rowsAre: "edges", source: "calling", target: "called" } },
+                    );
                 await s.time.setField({ edges: { start: "data.date" } }, { asDates: true });
                 await s.time.window({ from: "2026-02-01", to: "2026-02-10" });
                 const { id } = await s.visibility.addCondition({
@@ -107,7 +111,7 @@ export default {
         },
         "Betweenness ranks +15550101 above every contact of one subject": async (g) => {
             const v = await g.session((s) => {
-                const r = s.results.get("betweenness");
+                const r = s.results.get(s.runs.list().find((run) => run.algorithm === "betweenness").id);
                 return Object.fromEntries(
                     ["+15550101", "+15550103", "+15550104", "+15550105", "+15550106"].map((id) => [
                         id,
@@ -156,5 +160,14 @@ export default {
             reason: "missing capability incremental-append: no app or package feature: a 'new since last update' mark",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "'No one-off contacts' would hide +15550103 to +15550106 and +15550301",
+            bug: 11522,
+        },
+        {
+            check: "after the replace +15550301 exists and carrier A's source holds the next file's 10 links",
+            bug: 11522,
+        },
+    ],
 };

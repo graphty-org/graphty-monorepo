@@ -149,7 +149,9 @@ export default {
                 let frontier = ["CLM-0042"];
                 for (let hop = 0; hop < 2; hop++) {
                     const next = [];
-                    for (const e of s.data.edges())
+                    // the neighborhood condition reads the whole graph: conditions combine by AND,
+                    // each over the graph, whatever their order (graphty-element VisibilityApi.conditions)
+                    for (const e of s.data.edges({ scope: "graph" }))
                         for (const [a, b] of [
                             [e.source, e.target],
                             [e.target, e.source],

@@ -109,8 +109,10 @@ export default {
             const fan = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "degree");
                 const result = s.results.get(run.id);
+                // the scanner's single connections are hidden by 'Repeated connections', and the
+                // scanner with them: read the whole graph, as the run did
                 return s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => result.node(n.id)?.outDegree === 20)
                     .map((n) => String(n.id));
             });
@@ -126,11 +128,27 @@ export default {
             );
             assert.deepEqual(shown, ["10.0.0.7->198.51.100.50"]);
         },
+        // Degree's group layers paint the nodes above the Everything layer: read the color the
+        // reader's own layers give, which is the role binding's
         "source and destination hosts get different colors": async (g) => {
             const c = await g.session(
-                (s, ids) => ids.map((id) => JSON.stringify(s.styles.explain({ node: id }).merged["node.color"])),
+                (s, ids) => {
+                    const byRun = new Set(
+                        s.styles
+                            .list()
+                            .filter((l) => l.source?.by === "run")
+                            .map((l) => l.id),
+                    );
+                    return ids.map((id) => {
+                        const own = s.styles
+                            .explain({ node: id })
+                            .contributions.filter((x) => !byRun.has(x.layerId) && x.values["node.color"] !== undefined);
+                        return JSON.stringify(own.at(-1)?.values["node.color"] ?? null);
+                    });
+                },
                 [BEACON, "198.51.100.50"],
             );
+            assert.notEqual(c[0], "null");
             assert.notEqual(c[0], c[1]);
         },
         "10.0.0.7 is selected": async (g) =>

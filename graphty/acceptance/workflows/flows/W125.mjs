@@ -12,6 +12,8 @@
  *    it would have;
  *  - the runner opens the app without the source-steps experiment, so Bank B's file is added the
  *    way the join screen adds it: joined onto the nodes by id, its unmatched rows added.
+ *  - the map is laid out in the 2D view (a flat map): in the 3D view Map is a globe, whose screen
+ *    x does not follow longitude alone;
  *  - the plan's map check counts every subject; the app keeps the element's working graph on, so
  *    the Map layout, applied after the Largest cluster filter, places only the shown subjects.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-05.json, W125.
@@ -19,6 +21,7 @@
 import assert from "node:assert/strict";
 
 import { addFile, loadTables, run } from "../fixtures/prepared-state.mjs";
+import { declareLocation, mapLayout } from "../prepare-analysis.mjs";
 
 export default {
     id: "W125",
@@ -57,11 +60,13 @@ export default {
             });
             // find-a-node: the facilitator
             await s.selection.apply({ nodes: ["S-07"] }, "replace", { cause: "user" });
-            // apply-a-layout: Map, with the app's starting values
-            await s.data.setRole({ kind: "node", name: "lat" }, "latitude");
-            await s.data.setRole({ kind: "node", name: "lon" }, "longitude");
-            await s.layout.set("location-map", { options: { seed: 1, mapScale: 6, flatNodeScale: 2 } });
-            await s.layout.settle();
+        });
+        // apply-a-layout: Map, with the app's starting values, in 2D. The 3D view draws Map as a globe
+        // turned to face the data, where a node's screen x depends on its latitude too, so west to
+        // east reads on the flat map the 2D view draws.
+        await declareLocation(p);
+        await mapLayout(p);
+        await p.session(async (s) => {
             // add-a-note: the proposal, on the graph
             await s.notes.add({
                 text: "Case proposal: S-07 links both filers' reports",

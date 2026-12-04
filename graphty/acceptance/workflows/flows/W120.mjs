@@ -12,6 +12,8 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
+
 const ROUTES = [
     ["S1", "M1", "M3", "D1"],
     ["S1", "M2", "M3", "D1"],
@@ -61,6 +63,10 @@ export default {
             await s.layout.settle();
             s.notes.add({ text: "Layering path through M1 and M3", targets: [{ node: "M3" }] });
         });
+        // The path runs' layers paint every edge on a route three times the default width
+        // (graphty-element/src/session/styles/derive.ts, SUGGESTED_MARK_STYLE), over the amount
+        // binding: the reader switches them off to compare the flows' widths, as the Style tree does.
+        await hideRunLayers(p, await p.session((s) => s.runs.list().map((r) => r.id)));
     },
 
     // every runnable step is a shared step: nothing is walked here

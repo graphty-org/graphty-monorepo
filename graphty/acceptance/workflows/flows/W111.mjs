@@ -11,7 +11,9 @@
  * the events' times rather than set.
  * The Tree is laid out as the app's Tree form passes it, with the default align "vertical"; the
  * plan reads it top-down, so each parent is checked to be drawn above its child on the screen
- * (graphty-element's nodeScreenPosition, where a smaller y is higher).
+ * (graphty-element's nodeScreenPosition, where a smaller y is higher). graphty-element's Tree
+ * draws its layers as columns by default and grows upward with align "horizontal", so no option
+ * draws it top-down: that check is marked with the known bug.
  */
 import assert from "node:assert/strict";
 
@@ -109,10 +111,24 @@ export default {
             });
             assert.deepEqual(held, ["p6"]);
         },
+        // p2, p4 and p5 are all on the lineage, whose run layer paints them one highlight color
+        // above the Everything layer: read the color the reader's own layers give, the severity binding's
         "the high-severity p4 and p5 share a color that the low-severity p2 does not": async (g) => {
-            const c = await g.session((s) =>
-                ["p4", "p5", "p2"].map((id) => JSON.stringify(s.styles.explain({ node: id }).merged["node.color"])),
-            );
+            const c = await g.session((s) => {
+                const byRun = new Set(
+                    s.styles
+                        .list()
+                        .filter((l) => l.source?.by === "run")
+                        .map((l) => l.id),
+                );
+                return ["p4", "p5", "p2"].map((id) => {
+                    const own = s.styles
+                        .explain({ node: id })
+                        .contributions.filter((x) => !byRun.has(x.layerId) && x.values["node.color"] !== undefined);
+                    return JSON.stringify(own.at(-1)?.values["node.color"] ?? null);
+                });
+            });
+            assert.notEqual(c[0], "null");
             assert.equal(c[0], c[1]);
             assert.notEqual(c[0], c[2]);
         },
@@ -131,5 +147,5 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [{ check: "the Tree draws each parent above its child, p7 to p5", bug: 11402 }],
 };

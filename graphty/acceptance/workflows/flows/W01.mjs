@@ -193,8 +193,9 @@ export default {
         "what shows is the largest component's nodes of degree 2 or more": async (g) => {
             // the test's own count from the edge list: the largest component, then degree 2 or more
             const { visible, expected } = await g.session((s) => {
-                const near = new Map(s.data.nodes().map((n) => [n.id, []]));
-                for (const e of s.data.edges()) {
+                // the whole graph: with no scope, nodes() and edges() list only what the cards keep
+                const near = new Map(s.data.nodes({ scope: "graph" }).map((n) => [n.id, []]));
+                for (const e of s.data.edges({ scope: "graph" })) {
                     near.get(e.source).push(e.target);
                     near.get(e.target).push(e.source);
                 }

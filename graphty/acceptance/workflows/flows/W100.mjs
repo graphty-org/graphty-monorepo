@@ -85,15 +85,15 @@ export default {
             );
             assert.deepEqual(phones, ["+1555A", "+1555B"]);
         },
-        "the towers sit apart on the map, the farther north the higher on the screen": async (g) => {
-            const lat = await g.session((s) => ["T1", "T2", "T3"].map((id) => [id, Number(s.data.node(id)?.lat)]));
-            const screen = await g.element(
-                (e, ids) => Object.fromEntries(ids.map((id) => [id, e.nodeScreenPosition(id)])),
-                ["T1", "T2", "T3"],
+        // 'At every scene' keeps only phones, so the towers are hidden and drawn nowhere: the map
+        // layout's own positions say where it put them (the plan's deliverable check)
+        "the map layout puts the towers apart, the farther north the higher": async (g) => {
+            const towers = await g.session((s) =>
+                ["T1", "T2", "T3"].map((id) => ({ id, lat: Number(s.data.node(id)?.lat), at: s.positions.get(id) })),
             );
-            const north = lat.toSorted((a, b) => b[1] - a[1]).map(([id]) => id);
-            const y = north.map((id) => screen[id]?.y);
-            assert.ok(y[0] < y[1] && y[1] < y[2], `north first: ${JSON.stringify({ lat, screen })}`);
+            const north = towers.toSorted((a, b) => b.lat - a.lat);
+            for (let i = 1; i < north.length; i++)
+                assert.ok(north[i - 1].at.y > north[i].at.y, `north higher: ${JSON.stringify(towers)}`);
         },
         "'One phone' holds only +1555A's two events": async (g) => {
             const held = await g.session(async (s, where) => {

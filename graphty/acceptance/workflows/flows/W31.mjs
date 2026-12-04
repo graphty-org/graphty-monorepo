@@ -6,6 +6,13 @@
  * the prepare builds the figure and the walk shows the legend, then saves the project and reopens
  * it ("Open a file" from the start page), so the checks read the figure as it comes back.
  *
+ * The relation filter leaves every position where it was only with the Layout settings' "Shown
+ * nodes only" off: on (the app's default) a filter change lays out what is shown again. That is app
+ * state a project does not save, so the prepare adds the "Works with" card switched off and saves
+ * the figure; the walk switches "Shown nodes only" off as a reader would (before the reopen, since
+ * switching it lays the open graph out again), reopens the figure, then switches the card on, and the
+ * checks find every node where the saved figure put it.
+ *
  * Against the plan: the app's Run paints each Louvain group in a layer of its own, in a folder above
  * the Everything layer, so node color by role written into Everything would not show; the prepare
  * switches those group layers off, as a reader would, and the hull still outlines the groups.
@@ -21,9 +28,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { legend, opened } from "../steps.mjs";
+import { canvasTool, legend, opened, place, useFilter } from "../steps.mjs";
 
-// what the prepare recorded: positions before and after the relation filter, and the figure before saving
+// what the prepare recorded: Maria Lopez's moved place, and the figure before saving
 let recorded = null;
 // the saved project, written where the walk's file chooser can pick it
 let savedProject = null;
@@ -36,12 +43,13 @@ let savedProject = null;
 function figure(s) {
     const round = (v) => Math.round(v * 1000) / 1000;
     const positions = {};
-    for (const n of s.data.nodes()) {
+    // the whole graph: what a filter hides keeps its place too
+    for (const n of s.data.nodes({ scope: "graph" })) {
         const at = s.positions.get(n.id);
         positions[n.id] = at && [round(at.x), round(at.y), round(at.z)];
     }
     const colors = {};
-    for (const n of s.data.nodes()) {
+    for (const n of s.data.nodes({ scope: "graph" })) {
         const c = s.styles.explain({ node: n.id }).merged["node.color"];
         colors[n.id] = c && typeof c === "object" && "hex" in c ? c.hex.toUpperCase() : (c ?? null);
     }
@@ -83,13 +91,6 @@ export default {
         await p.openFile("sociogram.graphml");
         recorded = await p.session(async (s) => {
             const everything = () => s.styles.list().find((l) => l.name === "Everything" && l.target === "node");
-            const positions = () =>
-                Object.fromEntries(
-                    s.data.nodes().map((n) => {
-                        const at = s.positions.get(n.id);
-                        return [n.id, [at.x, at.y, at.z]];
-                    }),
-                );
             // add-a-filter-card: the two isolates hidden
             await s.visibility.addCondition({ effect: "exclude", rule: { kind: "isolated" }, name: "No isolates" });
             // apply-a-layout: force, ForceAtlas2, with the app's starting seed
@@ -150,17 +151,17 @@ export default {
             const at = s.positions.get(maria);
             await s.positions.set([{ id: maria, x: at.x + 40, y: at.y, z: at.z }]);
             await s.positions.pin([maria]);
-            // add-a-filter-card: only the works-with ties, positions recorded before and after
-            const before = positions();
+            // add-a-filter-card: only the works-with ties, added off; the walk switches it on once
+            // "Shown nodes only" is off, so the figure is compared before and after it
             await s.visibility.addCondition({
                 effect: "keep",
                 rule: { kind: "edges", where: "data.relation == 'works-with'" },
                 name: "Works with",
+                on: false,
             });
-            const after = positions();
             // save-and-open-a-camera-view: the current camera as Figure
             await s.views.save([{ name: "Figure" }]);
-            return { before, after, maria: { id: maria, x: at.x + 40 } };
+            return { maria: { id: maria, x: at.x + 40 } };
         });
         recorded.figure = await p.session(figure);
         // save-and-reopen-a-project: the project's text, for the walk to open again
@@ -170,10 +171,30 @@ export default {
     },
 
     async walk(u) {
+        // before the reopen: unticking "Shown nodes only" lays the open graph out again over all of it
+        // (graphty-element's Graph.ts, followShown on a layout.visibleOnly switch), which would move
+        // the reopened figure's nodes; the setting is the reader's and stays through Open a file
+        await u.step('Layout settings: "Shown nodes only" off, so a filter moves no node', async () => {
+            await u.click(canvasTool(u, "Layout"));
+            const popover = u.page.getByRole("dialog", { name: "Layout" });
+            await u.click(popover.getByRole("button", { name: "Layout settings", exact: true }));
+            const settings = u.page.getByRole("dialog", { name: "Layout settings" });
+            const shownOnly = settings.getByRole("checkbox", { name: "Shown nodes only", exact: true });
+            if (await shownOnly.isChecked()) await u.click(shownOnly);
+            await settings.getByRole("checkbox", { name: "Shown nodes only", exact: true, checked: false }).waitFor();
+            await u.key("Escape");
+            await settings.waitFor({ state: "hidden" });
+            if (await popover.isVisible()) await u.key("Escape");
+            await popover.waitFor({ state: "hidden" });
+        });
         await u.step("reopen the saved figure: Main menu, the start page, Open a file", async () => {
             await backToStart(u);
             await u.upload(u.page.getByRole("button", { name: /^Open a file/ }), savedProject);
             await opened(u);
+        });
+        await u.step('switch the "Works with" card on', async () => {
+            await place(u, "Data");
+            await useFilter(u, "Works with", true);
         });
         await u.step("show the legend (L)", () => legend(u));
     },
@@ -236,16 +257,13 @@ export default {
             assert.ok(pinned, "Maria Lopez is pinned");
             assert.ok(Math.abs(x - recorded.maria.x) < 1e-3, `x ${x} is ${recorded.maria.x}`);
         },
-        "the relation filter moved no node: positions before and after it, and after the reopen, are equal": async (
-            g,
-        ) => {
-            assert.deepEqual(recorded.after, recorded.before);
+        "the 'Works with' card is on, and with it on every node is where the saved figure put it": async (g) => {
+            const now = await g.session((s) => ({
+                on: s.visibility.conditions.find((c) => c.name === "Works with")?.on,
+            }));
+            assert.equal(now.on, true);
             // the live positions after the walk: a filter that set off a re-layout on later frames moves them
-            const round = (v) => Math.round(v * 1000) / 1000;
-            const before = Object.fromEntries(
-                Object.entries(recorded.before).map(([id, at]) => [id, at.map((v) => round(v))]),
-            );
-            assert.deepEqual((await g.session(figure)).positions, before);
+            assert.deepEqual((await g.session(figure)).positions, recorded.figure.positions);
         },
         "only works-with ties are shown": async (g) => {
             const shown = await g.session((s) => s.data.edges({ scope: "visible" }).map((e) => e.relation));

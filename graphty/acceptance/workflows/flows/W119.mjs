@@ -93,9 +93,12 @@ export default {
 
     checks: {
         "Merge rows leaves the repeated u1,dup-row row as one edge": async (g) => {
+            // 'Projection rule' shows only the link edges, so the user-identifier rows are read
+            // from the whole graph
             const facts = await g.session((s) => ({
-                pair: s.data.edges().filter((e) => [e.source, e.target].map(String).sort().join() === "dup-row,u1")
-                    .length,
+                pair: s.data
+                    .edges({ scope: "graph" })
+                    .filter((e) => [e.source, e.target].map(String).sort().join() === "dup-row,u1").length,
                 repeats: s.data.issues().filter((issue) => issue.code === "repeated-edge").length,
             }));
             assert.deepEqual(facts, { pair: 1, repeats: 0 });
@@ -122,10 +125,24 @@ export default {
             }, USERS);
             for (const [id, risk, degree] of rows) assert.equal(risk, degree, `${id}: ${risk} is ${degree}`);
         },
+        // the runs' group layers paint the nodes above the Everything layer: read the color the
+        // reader's own layers give, which is the flagged binding's
         "the flagged u1 and u11 share a color the others do not": async (g) => {
-            const c = await g.session((s) =>
-                ["u1", "u11", "u2"].map((id) => JSON.stringify(s.styles.explain({ node: id }).merged["node.color"])),
-            );
+            const c = await g.session((s) => {
+                const byRun = new Set(
+                    s.styles
+                        .list()
+                        .filter((l) => l.source?.by === "run")
+                        .map((l) => l.id),
+                );
+                return ["u1", "u11", "u2"].map((id) => {
+                    const own = s.styles
+                        .explain({ node: id })
+                        .contributions.filter((x) => !byRun.has(x.layerId) && x.values["node.color"] !== undefined);
+                    return JSON.stringify(own.at(-1)?.values["node.color"] ?? null);
+                });
+            });
+            assert.notEqual(c[0], "null");
             assert.equal(c[0], c[1]);
             assert.notEqual(c[0], c[2]);
         },

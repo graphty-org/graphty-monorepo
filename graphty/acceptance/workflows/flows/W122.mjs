@@ -41,8 +41,9 @@ export default {
                 await s.time.setField({ edges: { start: "time" } }, { asDates: true });
                 // find-a-node: MULE-1 selected
                 await s.selection.apply({ nodes: ["MULE-1"] }, "replace", { cause: "user" });
-                // move-the-timeline-window: from the victim's payment to the day's last
-                await s.time.window({ from: s.time.parse("2025-03-14T09:02"), to: s.time.parse("2025-03-14T17:40") });
+                // move-the-timeline-window: from the victim's payment to the day's last (17:40); a
+                // window's "to" is the first instant past it (graphty-element TimeWindow.to), so 17:41
+                await s.time.window({ from: s.time.parse("2025-03-14T09:02"), to: s.time.parse("2025-03-14T17:41") });
                 // filter-to-a-neighborhood: what MULE-1 pays onward, up to 5 hops
                 await s.visibility.addCondition({
                     effect: "keep",
@@ -101,19 +102,23 @@ export default {
             assert.deepEqual(shown, reach);
         },
         "the time window is the prepared one and leaves out exactly the 4 earlier payments": async (g) => {
-            // the window never hides anything (common.json, move-the-timeline-window): count what is inside it
-            const { current, from, to, inside, early } = await g.session((s) => ({
-                current: s.time.current,
-                from: s.time.parse("2025-03-14T09:02"),
-                to: s.time.parse("2025-03-14T17:40"),
-                inside: s.time.inside,
-                early: s.data
-                    .edges({ scope: "graph" })
-                    .filter((e) => Date.parse(e.time) < Date.parse("2025-03-14T09:02")).length,
-            }));
+            // the window never hides anything (common.json, move-the-timeline-window): time.inside counts
+            // what the filters keep inside it, and the trace filter drops VICTIM's own payment
+            const { current, from, to, inside, kept, early } = await g.session((s) => {
+                const traced = s.data.edges({ scope: "graph" }).filter((e) => s.visibility.edges.has(e.id));
+                return {
+                    current: s.time.current,
+                    from: s.time.parse("2025-03-14T09:02"),
+                    to: s.time.parse("2025-03-14T17:41"),
+                    inside: s.time.inside,
+                    kept: traced.length,
+                    early: traced.filter((e) => Date.parse(e.time) < Date.parse("2025-03-14T09:02")).length,
+                };
+            });
             assert.deepEqual([current.from, current.to], [from, to]);
-            assert.equal(early, 4, "4 payments are dated before the victim's");
-            assert.equal(inside.edges, 36 - 4, "every payment but the 4 earlier ones is inside the window");
+            assert.equal(kept, 36 - 1, "the trace keeps every payment but VICTIM's");
+            assert.equal(early, 4, "4 traced payments are dated before the victim's");
+            assert.equal(inside.edges, kept - 4, "every traced payment but the 4 earlier ones is inside the window");
         },
         "the trace is drawn as a tree from MULE-1, one rank per hop": async (g) => {
             const { id, ranks } = await g.session((s) => {

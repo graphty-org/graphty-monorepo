@@ -7,7 +7,9 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W97.
  * Corrections to the plan, from the source: carrier B's numbers are the same node ids, so it is
  * added as a second source with its nodes merged onto those already there (overlap "merge"); its
- * edges' sources are read with session.data.sourcesOf.
+ * edges' sources are read with session.data.sourcesOf. The plan expects no data issue, but the one
+ * number only carrier B has (+15550201) is an unknown end of the merge, the issue graphty-element raises
+ * for an edge naming a node the graph did not hold.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -68,17 +70,21 @@ export default {
     async walk() {},
 
     checks: {
-        "no data issue, both carriers' files are sources, and the numbers are 10": async (g) => {
-            const facts = await g.session((s) => ({
-                issues: s.data.issues().length,
-                sources: s.data.sources().map((x) => x.name),
-                nodes: s.data.nodes().length,
-            }));
-            assert.equal(facts.issues, 0);
-            for (const name of ["cdr-carrier-a.csv", "cdr-carrier-b.csv"])
-                assert.ok(facts.sources.includes(name), JSON.stringify(facts.sources));
-            assert.equal(facts.nodes, 10, "carrier A's 9 numbers and +15550201, the shared ones not repeated");
-        },
+        "the one data issue is carrier B's new number, both carriers' files are sources, and the numbers are 10":
+            async (g) => {
+                const facts = await g.session((s) => ({
+                    issues: s.data.issues().map((issue) => ({ code: issue.code, nodes: issue.params.examples })),
+                    sources: s.data.sources().map((x) => x.name),
+                    nodes: s.data.nodes().length,
+                }));
+                // carrier B's edges name +15550201, which carrier A's graph does not hold, so graphty-element
+                // reports it as an unknown end of a merge (graphty-element/src/session/project/ingest.ts,
+                // isUnmatched); the analyst keeps it, and no other issue is raised
+                assert.deepEqual(facts.issues, [{ code: "unknown-end", nodes: ["+15550201"] }]);
+                for (const name of ["cdr-carrier-a.csv", "cdr-carrier-b.csv"])
+                    assert.ok(facts.sources.includes(name), JSON.stringify(facts.sources));
+                assert.equal(facts.nodes, 10, "carrier A's 9 numbers and +15550201, the shared ones not repeated");
+            },
         "S1's folded link to +15550101 counts 4 calls and 155 seconds": async (g) => {
             const link = await g.session(
                 (s, [from, to]) => {

@@ -6,7 +6,8 @@
  *
  * Data: design/ui/studio/tool/files/yeast-galactose.graphml and fixtures/yeast-expression.csv
  * (name,logFC: one row per named gene of the largest component, logFC -3 to 3). Two nodes of the
- * largest component carry no name in the file, so they cannot be joined by name and carry no logFC.
+ * largest component carry an empty name in the file, so they cannot be joined by name and carry no
+ * logFC.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-01.json, W20.
  */
 import assert from "node:assert/strict";
@@ -109,7 +110,10 @@ export default {
                 return {
                     shown: shown.length,
                     largest: s.data.statistics({ scope: "all" }).components.largestSize,
-                    missing: shown.filter((n) => typeof n.name === "string" && typeof n.logFC !== "number").length,
+                    // an empty name names no gene: two nodes carry one
+                    missing: shown.filter(
+                        (n) => typeof n.name === "string" && n.name !== "" && typeof n.logFC !== "number",
+                    ).length,
                     joined: shown.filter((n) => typeof n.logFC === "number").length,
                 };
             });
@@ -135,7 +139,7 @@ export default {
                     .filter((n) => typeof n.gal4RGexp === "number")
                     .map((n) => ({ v: n.gal4RGexp, look: s.styles.explain({ node: n.id }).merged, name: n.name }));
                 rows.sort((a, b) => a.v - b.v);
-                const named = rows.find((r) => typeof r.name === "string");
+                const named = rows.find((r) => typeof r.name === "string" && r.name !== "");
                 return {
                     low: rows[0].look["node.size"],
                     high: rows.at(-1).look["node.size"],

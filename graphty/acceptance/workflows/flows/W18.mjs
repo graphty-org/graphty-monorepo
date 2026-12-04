@@ -126,5 +126,11 @@ export default {
     },
 
     pending: [],
-    knownBugs: [{ check: "'Ava ' and 'Ava' are one node, and Zed is a node", bug: 11396 }],
+    knownBugs: [
+        { check: "'Ava ' and 'Ava' are one node, and Zed is a node", bug: 11396 },
+        {
+            check: "the Ava-Ben pair is one edge whose weight is the sum of its rows, 6",
+            bug: 11520,
+        },
+    ],
 };

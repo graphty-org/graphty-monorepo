@@ -83,10 +83,12 @@ export default {
             await graphValues(u);
             const overview = u.page.getByRole("group", { name: "Overview" });
             // while a filter is on, the Overview counts what is showing, "10 of 13"
-            // (graphty/src/workspace/inspector/GraphValues.tsx)
+            // (graphty/src/workspace/inspector/GraphValues.tsx). hasText reads the row's text content,
+            // where the name and the value run together ("Nodes showing10 of 13"), so the number is
+            // bounded by "not a digit" rather than a word boundary.
             await overview
                 .getByRole("group", { name: "Nodes showing", exact: true })
-                .filter({ hasText: /\b10 of 13\b/ })
+                .filter({ hasText: /(?<!\d)10 of 13(?!\d)/ })
                 .waitFor();
             // the card off: the Overview reads the whole graph, its density included
             await place(u, "Data");
@@ -96,7 +98,7 @@ export default {
             await graphValues(u);
             await overview
                 .getByRole("group", { name: "Nodes", exact: true })
-                .filter({ hasText: /\b13\b/ })
+                .filter({ hasText: /(?<!\d)13(?!\d)/ })
                 .waitFor();
             await overview.getByRole("group", { name: "Density", exact: true }).waitFor();
             // and on again, so the checks read the Overview with the treatment applied
@@ -106,7 +108,7 @@ export default {
             await graphValues(u);
             await overview
                 .getByRole("group", { name: "Nodes showing", exact: true })
-                .filter({ hasText: /\b10 of 13\b/ })
+                .filter({ hasText: /(?<!\d)10 of 13(?!\d)/ })
                 .waitFor();
         });
         await u.step("8. Show the legend", async () => {

@@ -67,7 +67,20 @@ export default {
             await bind("edge", "edge.color", "kind");
             const { id } = await s.visibility.addCondition({
                 effect: "keep",
-                rule: { kind: "hops", of: { set: owned }, direction: "out", max: 3 },
+                // a "hops" leaf is valid only as a step of a "union" leaf
+                rule: {
+                    kind: "union",
+                    side: "nodes",
+                    within: "graph",
+                    branches: [
+                        {
+                            start: "none",
+                            steps: [
+                                { op: "add", rule: { kind: "hops", of: { set: owned }, direction: "out", max: 3 } },
+                            ],
+                        },
+                    ],
+                },
                 name: "Reach of owned",
             });
             await s.visibility.updateCondition(id, { on: false });

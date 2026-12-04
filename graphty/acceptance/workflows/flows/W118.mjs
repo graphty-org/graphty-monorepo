@@ -7,7 +7,8 @@
  * step, prepared through graphty-element. Typology search and period comparison are pending.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W118.
  * Corrections to the plan, from the source: the names and the screening hit name B200 by its
- * account id, so each is joined onto it as node values (the names kept as a list under "aliases");
+ * account id, so each is joined onto it as node values (the names kept as a list under "aliases",
+ * beside the account's own name);
  * the prepared selection ends on the transactions source, so the two-hop neighborhood is read
  * through its rule.
  */
@@ -37,7 +38,14 @@ export default {
                     join: { keys: [{ file: "account", graph: "id" }], shape: "node-values", ...choices },
                 });
             };
-            await join("w118-names.csv", { repeated: "both", names: { name: "aliases" } });
+            // the accounts already hold a name column, so the incoming names clash with it: "both" keeps
+            // the account's own name and writes the incoming ones beside it as "name (<table name>)",
+            // which `names` renames to aliases (graphty-element JoinChoices.clash and names)
+            await join("w118-names.csv", {
+                repeated: "both",
+                clash: { name: "both" },
+                names: { "name (w118-names.csv)": "aliases" },
+            });
             await join("w118-screening.csv", {});
             const hit = s.find("A100").records.find((r) => r.kind === "node");
             await s.selection.apply({ nodes: [hit.id] }, "replace", { cause: "user" });

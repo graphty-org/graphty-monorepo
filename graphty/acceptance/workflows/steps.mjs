@@ -77,7 +77,9 @@ export async function newFilter(u, side = "nodes", start = "No", source) {
     const box = editor.getByRole("radiogroup", { name: "Start with" }).last();
     if ((await box.getByRole("radio", { name: all }).isChecked()) === false)
         await box.getByText(all, { exact: true }).click();
-    await box.getByRole("radio", { name: all, checked: true }).waitFor();
+    // a segmented control's radio input is drawn hidden (its label is what shows), so the wait is on
+    // the checked input being there, not on it being visible
+    await box.getByRole("radio", { name: all, checked: true }).waitFor({ state: "attached" });
 }
 
 /**

@@ -202,5 +202,13 @@ export default {
             reason: "missing capability flow-of-funds-diagram: no Sankey view",
         },
     ],
-    knownBugs: [],
+    // graphty-element's repeated-edge issue counts every edge after the first between a pair, and
+    // its one fix ("merge") removes them all: the exact duplicate goes, and so do 8 distinct transfers
+    // (other dates, amounts and pages), leaving 28 of the banks' 36 rows
+    knownBugs: [
+        {
+            check: "the banks' rows are 36 edges, each with its statement file and page",
+            bug: 11521,
+        },
+    ],
 };

@@ -193,6 +193,10 @@ export const PROJECTS = [
     },
     {
         output: "kinase.graphty.json",
+        // the base open reads the sites table (a node table opens as git-files.csv does): opening the
+        // two-column kinase,site links file never showed a graph with nodes, so the builder waited
+        // on it until its hang guard; loadTables replaces whatever the open read
+        open: "ks-sites.csv",
         nodes: "ks-sites.csv",
         edges: "ks-links.csv",
         mapping: { nodes: N("site", { kind: "kind" }), edges: E("kinase", "site") },
@@ -249,7 +253,7 @@ if (!holdSlots(process.argv[1], process.argv.slice(2))) {
         await buildFixture({
             output: spec.output,
             async build(p) {
-                await p.openFile(spec.edges ?? spec.nodes);
+                await p.openFile(spec.open ?? spec.edges ?? spec.nodes);
                 await loadTables(p, spec);
                 await spec.after?.(p);
             },

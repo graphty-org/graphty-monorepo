@@ -177,7 +177,8 @@ const plain = {
                         .nodes({ scope: "graph" })
                         .filter(
                             (n) =>
-                                String(s.styles.explain({ node: n.id }).merged["node.color"]).toUpperCase() ===
+                                // a merged color is a ColorValue ({ r, g, b, a, hex }), not a string
+                                String(s.styles.explain({ node: n.id }).merged["node.color"]?.hex).toUpperCase() ===
                                 "#D62728",
                         )
                         .map((n) => String(n.id))

@@ -18,6 +18,9 @@ import { canvasTool } from "../steps.mjs";
 /** The id prepare gives the Markov clustering run (runs.start's `as`), so later reads can name it. */
 const MCL = "markov-clustering";
 
+/** Group 1's size, read at the end of prepare (a walk cannot read the element). */
+let groupOneSize;
+
 /**
  * A result's own inspector, opened from the Data place's Calculated tab: its summary, Top 10,
  * distribution and group sizes (graphty/src/workspace/inspector/RunValues.tsx). A layer or folder
@@ -89,6 +92,7 @@ export default {
                 targets: [{ item: { result: id, key: { field: "group", value: first.group } } }],
             });
         }, MCL);
+        groupOneSize = await p.session((s, id) => s.results.get(id).groups()[0].size, MCL);
     },
 
     async walk(u) {
@@ -109,6 +113,15 @@ export default {
             await u.page.getByRole("treeitem", { name: /^Group 1,/ }).click();
             await inspector.getByRole("tab", { name: "Values", exact: true }).click();
             await inspector.getByRole("heading", { name: "Members", level: 3 }).waitFor();
+            // the list shows its first eight members, then "N more" lists the rest
+            // (graphty/src/workspace/inspector/LayerValues.tsx FirstRows)
+            if (groupOneSize > 8) {
+                await u.click(
+                    inspector
+                        .getByRole("group", { name: "Members", exact: true })
+                        .getByRole("button", { name: /^\d+ more$/ }),
+                );
+            }
         });
         await u.step("11. Show the legend", async () => {
             const legend = canvasTool(u, "Legend");
@@ -124,14 +137,30 @@ export default {
                 return {
                     size: first.size,
                     members: s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter((n) => result.node(n.id)?.group === first.group)
-                        .map((n) => n.name ?? String(n.id)),
+                        // the name the inspector writes for a node (graphty/src/workspace/inspector/words.ts
+                        // nodeName): this graph has no label column, so each node's id
+                        .map((n) => s.data.nodeName(n.id).name),
                 };
             }, MCL);
-            const text = await g.page.getByRole("complementary", { name: "Inspector" }).innerText();
-            assert.match(text, new RegExp(String.raw`\b${size}\b`), "the Summary size");
-            for (const name of members.slice(0, 10)) assert.ok(text.includes(name), `Members lists ${name}`);
+            assert.equal(members.length, size);
+            const inspector = g.page.getByRole("complementary", { name: "Inspector" });
+            // a group painted by its own layer opens that layer's inspector: its size is the
+            // layer's "Matched nodes" row
+            assert.match(
+                await inspector.getByRole("group", { name: "Matched nodes", exact: true }).innerText(),
+                new RegExp(String.raw`\b${size}\b`),
+            );
+            const listed = await inspector
+                .getByRole("group", { name: "Members", exact: true })
+                .getByRole("button")
+                .allInnerTexts();
+            assert.deepEqual(
+                listed.map((text) => text.trim()).sort(),
+                [...members].sort(),
+                "Members lists exactly the group's nodes",
+            );
         },
         "the Legend region lists the cluster colors": async (g) => {
             // the region itself names what it keys, each section titled "<Property>: <name>"
@@ -145,7 +174,8 @@ export default {
             const facts = await g.session((s, id) => {
                 const result = s.results.get(id);
                 const visible = new Set(s.data.nodes({ scope: "visible" }).map((n) => n.id));
-                const wrong = s.data.nodes().filter((n) => {
+                // the whole graph: with no scope, nodes() lists only what the card keeps
+                const wrong = s.data.nodes({ scope: "graph" }).filter((n) => {
                     const size = result.node(n.id)?.groupSize;
                     return size === undefined || visible.has(n.id) !== size >= 3;
                 });

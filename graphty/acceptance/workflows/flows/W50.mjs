@@ -2,11 +2,15 @@
  * W50 VOSviewer Bibliometric Review from Web of Science: a keyword co-occurrence map built from a
  * keyword table and a prepared co-occurrence list: the unknown keyword k99 added by the data fix,
  * rare keywords filtered out, Louvain clusters, a seeded layout, color by cluster, size by
- * occurrences, edge width by co-occurrence count, k01 found, and the legend. Every runnable step is a
+ * occurrences, edge width by co-occurrence count, k12 found, and the legend. Every runnable step is a
  * shared step, so the prepare builds it and the walk shows the legend; the year overlay (step 11) is
  * the plan's closing check, which switches the cluster layers off (they paint above the Everything
  * layer) and rebinds node color to the average year. Web of Science readers,
  * normalization choices and VOSviewer export are pending.
+ *
+ * Against the plan: the plan finds k01, but in keywords.csv k01 is one of the six rare keywords (3
+ * occurrences) the filter hides, and find searches what is shown (graphty-element's FindOptions.scope
+ * defaults to "visible"); the test finds k12, the most frequent keyword, instead.
  *
  * Fixtures: fixtures/keywords.csv (id, label, occurrences 2-40 with six under 5, avg_year 2015-2023:
  * k01-k20) and fixtures/cooccurrence.csv (source, target, count 1-12: 45 pairs, two naming k99, which
@@ -121,9 +125,10 @@ export default {
                     const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== spec.channel));
                     await s.styles.update(own.id, { set, encode: { ...own.encode, [spec.channel]: proposal.binding } });
                 }
-                // find-a-node: k01, selected
-                const hit = s.find("k01");
-                const found = hit.records.filter((r) => r.kind === "node" && r.id === "k01").map((r) => r.id);
+                // find-a-node: k12 (k01 is rare, so the filter hides it), selected
+                const hit = s.find("k12");
+                const found = hit.records.filter((r) => r.kind === "node" && r.id === "k12").map((r) => r.id);
+                if (found.length !== 1) throw new Error(`find did not list k12: ${JSON.stringify(hit.records)}`);
                 await s.selection.apply({ nodes: found }, "replace", { cause: "user" });
             },
             { nodes: text("keywords.csv"), edges: text("cooccurrence.csv") },
@@ -176,7 +181,7 @@ export default {
             for (let i = 1; i < sorted.length; i++)
                 assert.ok(widths[sorted[i].id] >= widths[sorted[i - 1].id], sorted[i].id);
         },
-        "k01 is selected": async (g) => assert.deepEqual(await g.session((s) => [...s.selection.nodes]), ["k01"]),
+        "k12 is selected": async (g) => assert.deepEqual(await g.session((s) => [...s.selection.nodes]), ["k12"]),
         "the legend lists the clusters": async (g) => {
             const region = g.page.getByRole("region", { name: "Legend" });
             assert.ok(await region.isVisible(), "the Legend region is visible");

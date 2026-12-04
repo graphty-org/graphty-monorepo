@@ -136,8 +136,9 @@ export default {
                     const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== spec.channel));
                     await s.styles.update(own.id, { set, encode: { ...own.encode, [spec.channel]: proposal.binding } });
                 }
-                // add-a-note on the highest-Degree organization
-                const top = s.results.get(degree.id).top("value", 1).entries[0].id;
+                // add-a-note on the highest-Degree organization (ranking, not top: top(1) is empty
+                // when two organizations tie for the most partners, as it never splits a tie)
+                const top = s.results.get(degree.id).ranking("value", 1)[0].id;
                 s.notes.add({ text: note, tags: [], targets: [{ node: top }] });
             },
             { pairs: text("org-pairs.csv"), aliases: text("org-aliases.csv"), note: NOTE },
@@ -204,12 +205,17 @@ export default {
         "the key-partner note is on the highest-Degree organization": async (g) => {
             const facts = await g.session((s) => {
                 const run = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "degree");
+                const result = s.results.get(run.id);
+                const notes = s.notes.list().map((n) => ({ text: n.text, nodes: n.targets.map((t) => t.node) }));
                 return {
-                    top: s.results.get(run.id).top("value", 1).entries[0].id,
-                    notes: s.notes.list().map((n) => ({ text: n.text, nodes: n.targets.map((t) => t.node) })),
+                    most: result.ranking("value", 1)[0].value,
+                    noted: notes[0]?.nodes.map((id) => result.node(id)?.value),
+                    notes: notes.map((n) => ({ text: n.text, count: n.nodes.length })),
                 };
             });
-            assert.deepEqual(facts.notes, [{ text: NOTE, nodes: [facts.top] }]);
+            // a tie for the most partners leaves the choice open; any one of the tied is right
+            assert.deepEqual(facts.notes, [{ text: NOTE, count: 1 }]);
+            assert.deepEqual(facts.noted, [facts.most]);
         },
     },
 

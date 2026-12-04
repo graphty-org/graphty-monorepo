@@ -69,7 +69,8 @@ export default {
                 name: "Top 300",
             });
             // run-an-algorithm: Betweenness on the 300 shown
-            await s.runs.start("betweenness", {}, { style: style("Betweenness") });
+            const betweenness = s.runs.start("betweenness", {}, { style: style("Betweenness") });
+            await betweenness;
             // apply-a-layout: force, ForceAtlas2, the app's starting seed
             await s.layout.set("force", { engine: "forceatlas2", options: { seed: 1 } });
             await s.layout.settle();
@@ -79,6 +80,12 @@ export default {
             if (!proposal.ok) throw new Error(`no color binding for the Leiden groups: ${JSON.stringify(proposal)}`);
             const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.color"));
             await s.styles.update(own.id, { set, encode: { ...own.encode, "node.color": proposal.binding } });
+            // the reader colors by the first partition: the other runs' own layers, which paint over
+            // it, are turned off (the hideRunLayers way)
+            const others = new Set([coarse.id, degree.id, betweenness.id]);
+            for (const layer of s.styles.list())
+                if (layer.source?.by === "run" && others.has(layer.source.runId))
+                    await s.styles.update(layer.id, { enabled: false });
             return { fine: fine.id, coarse: coarse.id, degree: degree.id };
         });
         made = { loading, ...runs };

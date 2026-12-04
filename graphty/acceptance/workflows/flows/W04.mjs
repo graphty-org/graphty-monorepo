@@ -13,6 +13,7 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { canvasTool } from "../steps.mjs";
 
 /**
@@ -148,7 +149,15 @@ export default {
             }),
         );
         await p.session(runAndBind, { key: "leiden", name: "Leiden", seed: 1, channel: "node.color", field: "group" });
-        await p.session(runAndBind, { key: "betweenness", name: "Betweenness", channel: "node.size", field: "value" });
+        const betweenness = await p.session(runAndBind, {
+            key: "betweenness",
+            name: "Betweenness",
+            channel: "node.size",
+            field: "value",
+        });
+        // the Betweenness run's own color layer paints over the Leiden group colors; the reader
+        // switches it off in the Style tree (the Leiden group layers stay: step 6 opens Group 1)
+        await hideRunLayers(p, [betweenness]);
         shown = await p.session(leidenFacts);
     },
 

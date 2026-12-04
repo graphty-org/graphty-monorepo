@@ -16,6 +16,38 @@ const shownEdges = (g) =>
             .sort(),
     );
 
+/**
+ * For checks: the colors the reader's own layers give, leaving out the layers runs added. Every
+ * element read here is on the shortest path, whose run layer paints it one highlight color above
+ * the Everything layer (and PageRank's group layers color the nodes), so the merged color would
+ * hide the column bindings these checks are about. Read by graphty-element's explanation.
+ * @param g the readers
+ * @param items each `{ node: id }` or `{ edge: [source, target] }` with the channel to read
+ * @returns each item's color as JSON, "null" when no own layer paints it
+ */
+const ownColors = (g, items) =>
+    g.session((s, items) => {
+        const byRun = new Set(
+            s.styles
+                .list()
+                .filter((l) => l.source?.by === "run")
+                .map((l) => l.id),
+        );
+        return items.map(({ node, edge, channel }) => {
+            const target =
+                node === undefined
+                    ? {
+                          edge: s.data.edges().find((x) => String(x.source) === edge[0] && String(x.target) === edge[1])
+                              .id,
+                      }
+                    : { node };
+            const own = s.styles
+                .explain(target)
+                .contributions.filter((x) => !byRun.has(x.layerId) && x.values[channel] !== undefined);
+            return JSON.stringify(own.at(-1)?.values[channel] ?? null);
+        });
+    }, items);
+
 export default {
     id: "W112",
     name: "Host-to-Host Logon Graph During Incident Response",
@@ -104,19 +136,19 @@ export default {
             assert.deepEqual(path, ["wks1", "jump1", "db1", "dc1"]);
         },
         "RemoteInteractive and Network logons get different colors": async (g) => {
-            const c = await g.session((s) => {
-                const of = (a, b) => {
-                    const e = s.data.edges().find((x) => String(x.source) === a && String(x.target) === b);
-                    return JSON.stringify(s.styles.explain({ edge: e.id }).merged["edge.color"]);
-                };
-                return [of("db1", "dc1"), of("jump1", "db1")];
-            });
+            const c = await ownColors(g, [
+                { edge: ["db1", "dc1"], channel: "edge.color" },
+                { edge: ["jump1", "db1"], channel: "edge.color" },
+            ]);
+            assert.notEqual(c[0], "null");
             assert.notEqual(c[0], c[1]);
         },
         "the tier0 dc1 is colored apart from the standard wks1": async (g) => {
-            const c = await g.session((s) =>
-                ["dc1", "wks1"].map((id) => JSON.stringify(s.styles.explain({ node: id }).merged["node.color"])),
-            );
+            const c = await ownColors(g, [
+                { node: "dc1", channel: "node.color" },
+                { node: "wks1", channel: "node.color" },
+            ]);
+            assert.notEqual(c[0], "null");
             assert.notEqual(c[0], c[1]);
         },
         "the shown hops carry their times, in order": async (g) => {

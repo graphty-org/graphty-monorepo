@@ -75,7 +75,14 @@ export default {
             });
             const louvain = s.runs.start("louvain", {}, { seed: 1, style: style("Louvain") });
             await louvain;
-            await s.runs.start("betweenness", {}, { style: style("Betweenness") });
+            const betweenness = s.runs.start("betweenness", {}, { style: style("Betweenness") });
+            await betweenness;
+            // the reader measures with Betweenness but colors by cluster: the run's own color layer,
+            // which would paint over the clusters' layers and fill the legend, is turned off (the
+            // hideRunLayers way)
+            for (const layer of s.styles.list())
+                if (layer.source?.by === "run" && layer.source.runId === betweenness.id)
+                    await s.styles.update(layer.id, { enabled: false });
             // apply-a-layout: Columns by group, on the year
             await s.layout.set("layers", { options: { groupBy: "year" } });
             await s.layout.settle();

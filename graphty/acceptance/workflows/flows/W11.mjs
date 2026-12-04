@@ -33,12 +33,23 @@ const textOf = (name) => {
     return readFileSync(existsSync(own) ? own : join(here, "../../../../design/ui/studio/tool/files", name), "utf8");
 };
 
-/** The nodes upstream of both P05 and P09. */
+/**
+ * The nodes upstream of both P05 and P09. A "hops" leaf is valid only as a step of a "union" rule
+ * (graphty-element docs/guide/selection-steps.md): one branch over the whole graph (the
+ * 'Single-sourced' card hides P01) keeps what reaches P05 and then what reaches P09.
+ */
 const SHARED_UPSTREAM = {
-    kind: "all",
-    of: [
-        { kind: "hops", direction: "in", of: { nodes: ["P05"] } },
-        { kind: "hops", direction: "in", of: { nodes: ["P09"] } },
+    kind: "union",
+    side: "nodes",
+    within: "graph",
+    branches: [
+        {
+            start: "all",
+            steps: [
+                { op: "keep", rule: { kind: "hops", direction: "in", of: { nodes: ["P05"] } } },
+                { op: "keep", rule: { kind: "hops", direction: "in", of: { nodes: ["P09"] } } },
+            ],
+        },
     ],
 };
 

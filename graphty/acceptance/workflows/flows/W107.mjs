@@ -61,6 +61,7 @@ export default {
             });
             // merge-matching-nodes: ad7 is ad1 (w107-aliases.csv)
             await s.data.mergeNodes(["ad1", "ad7"], { into: "ad1" });
+            const runs = {};
             for (const [key, name] of [
                 ["components", "Connected components"],
                 ["louvain", "Louvain"],
@@ -68,10 +69,10 @@ export default {
                 ["betweenness", "Betweenness"],
                 ["degree", "Degree"],
             ])
-                await s.runs.start(key, {}, { style: style(name) });
+                runs[key] = await s.runs.start(key, {}, { style: style(name) });
             await s.visibility.addCondition({
                 effect: "keep",
-                rule: { kind: "threshold", path: s.results.path("betweenness"), top: 3 },
+                rule: { kind: "threshold", path: s.results.path(runs.betweenness), top: 3 },
                 name: "Key accounts",
             });
             const hit = s.find("ad3").records.find((r) => r.kind === "node");
@@ -97,47 +98,58 @@ export default {
     async walk() {},
 
     checks: {
+        // merging ad7 into ad1 later makes a second ad1-@girlA edge, a repeated edge of its own, so
+        // the fix is read as the ad1-555-2001 pair being one edge and that merge's pair the only repeat
         "Merge rows leaves the repeated ad1,555-2001 row as one edge": async (g) => {
-            const facts = await g.session((s) => ({
-                pair: s.data.edges().filter((e) => [e.source, e.target].map(String).sort().join() === "555-2001,ad1")
-                    .length,
-                repeats: s.data.issues().filter((issue) => issue.code === "repeated-edge").length,
-            }));
-            assert.deepEqual(facts, { pair: 1, repeats: 0 });
+            const facts = await g.session(async (s) => {
+                const pairOf = (e) => [e.source, e.target].map(String).sort().join();
+                const repeated = await s.scope.resolve({
+                    define: { kind: "rule", where: { kind: "repeated-edge" }, reading: "listed" },
+                });
+                return {
+                    pair: s.data.edges({ scope: "graph" }).filter((e) => pairOf(e) === "555-2001,ad1").length,
+                    repeated: [...repeated.edges].map((id) => pairOf(s.data.edge(id))),
+                };
+            });
+            assert.equal(facts.pair, 1, JSON.stringify(facts));
+            // the only repeat left is the one the ad7 merge makes
+            assert.deepEqual([...new Set(facts.repeated)], ["@girlA,ad1"], JSON.stringify(facts));
         },
         "ad7 is merged into ad1, which now holds @girlA": async (g) => {
             const facts = await g.session((s) => ({
                 ad7: s.data.node("ad7") !== undefined,
-                girl: s.data.edges().some((e) => [e.source, e.target].map(String).sort().join() === "@girlA,ad1"),
+                girl: s.data
+                    .edges({ scope: "graph" })
+                    .some((e) => [e.source, e.target].map(String).sort().join() === "@girlA,ad1"),
             }));
             assert.deepEqual(facts, { ad7: false, girl: true });
         },
         "Connected components puts ad1 to ad4 together and ad5 with ad6 apart": async (g) => {
-            const c = await g.session(
-                (s, ads) => Object.fromEntries(ads.map((id) => [id, s.results.get("components").node(id)?.group])),
-                ADS,
-            );
+            const c = await g.session((s, ads) => {
+                const r = s.results.get(s.runs.list().find((run) => run.algorithm === "components").id);
+                return Object.fromEntries(ads.map((id) => [id, r.node(id)?.group]));
+            }, ADS);
             assert.ok(c.ad1 === c.ad2 && c.ad2 === c.ad3 && c.ad3 === c.ad4, JSON.stringify(c));
             assert.equal(c.ad5, c.ad6);
             assert.notEqual(c.ad5, c.ad1);
         },
         "among the ads Betweenness ranks ad3 highest": async (g) => {
             const top = await g.session((s, ads) => {
-                const r = s.results.get("betweenness");
+                const r = s.results.get(s.runs.list().find((run) => run.algorithm === "betweenness").id);
                 return ads.map((id) => [id, r.node(id)?.value ?? -1]).sort((a, b) => b[1] - a[1])[0][0];
             }, ADS);
             assert.equal(top, "ad3");
         },
         "'Key accounts' shows exactly the three highest-Betweenness nodes": async (g) => {
             const { shown, top } = await g.session((s) => {
-                const r = s.results.get("betweenness");
+                const r = s.results.get(s.runs.list().find((run) => run.algorithm === "betweenness").id);
                 return {
                     shown: s.data
                         .nodes({ scope: "visible" })
                         .map((n) => String(n.id))
                         .sort(),
                     top: s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .map((n) => [String(n.id), r.node(n.id)?.value ?? -1])
                         .sort((a, b) => b[1] - a[1])
                         .slice(0, 3)

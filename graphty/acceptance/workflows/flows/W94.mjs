@@ -18,6 +18,11 @@ import { readFileSync } from "node:fs";
 
 const FORWARDS = "w94-forwards.csv";
 
+// the repeated-edge issues left right after Merge rows, before the co-share projection adds its edges
+// (a co-share edge between two channels that also forward to each other is a second edge on that
+// pair, which graphty-element rightly counts as a repeat of its own)
+let repeatsAfterFix = null;
+
 export default {
     id: "W94",
     name: "Social Media and Telegram Network Mapping for an Investigation",
@@ -37,7 +42,7 @@ export default {
                 .map((issue) => issue.count),
         );
         assert.deepEqual(repeats, [1], "before the fix, one repeated-edge issue counts the one repeated row");
-        await p.session(
+        repeatsAfterFix = await p.session(
             async (s, forwards) => {
                 const style = (name) => ({
                     name,
@@ -55,6 +60,7 @@ export default {
                 // fix-a-data-issue: the repeated ch1->ch2 row, Merge rows (fix code "merge")
                 for (const issue of s.data.issues())
                     if (issue.code === "repeated-edge") await s.data.fix(issue, "merge");
+                const afterFix = s.data.issues().filter((issue) => issue.code === "repeated-edge").length;
                 // project-shared-value-edges: channels co-sharing a forwarded post (the same Target)
                 const file = new File([forwards], "w94-forwards.csv", { type: "text/csv" });
                 const draft = await s.data.prepare({ config: { file }, name: "w94-forwards.csv" }, { onto: "graph" });
@@ -99,6 +105,7 @@ export default {
                 await s.time.setField({ edges: { start: "data.Timestamp" } }, { asDates: true });
                 await s.time.window({ from: "2026-04-02", to: "2026-04-06" });
                 s.notes.add({ text: "Bridge between the ru and en groups", targets: [{ node: "ch4" }] });
+                return afterFix;
             },
             readFileSync(p.u.file(FORWARDS), "utf8"),
         );
@@ -109,14 +116,15 @@ export default {
 
     checks: {
         "Merge rows leaves the repeated ch1->ch2 forward as one edge": async (g) => {
-            const facts = await g.session((s) => ({
-                pair: s.data
-                    .edges()
-                    .filter((e) => [e.source, e.target].map(String).sort().join() === "ch1,ch2" && e.Type === "forward")
-                    .length,
-                repeats: s.data.issues().filter((issue) => issue.code === "repeated-edge").length,
-            }));
-            assert.deepEqual(facts, { pair: 1, repeats: 0 });
+            const pair = await g.session(
+                (s) =>
+                    s.data
+                        .edges()
+                        .filter(
+                            (e) => [e.source, e.target].map(String).sort().join() === "ch1,ch2" && e.Type === "forward",
+                        ).length,
+            );
+            assert.deepEqual({ pair, repeats: repeatsAfterFix }, { pair: 1, repeats: 0 });
         },
         "'Without hubs' hides #topic and ch9 to ch12, and ch1 to ch8 stay shown": async (g) => {
             const shown = await g.session((s) =>

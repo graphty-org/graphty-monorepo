@@ -56,10 +56,15 @@ export default {
         const facts = await p.session((s) => ({
             // the whole graph: with the Without Pazzi card on, data.nodes() alone gives the 14 shown
             nodes: s.data.nodes({ scope: "graph" }).length,
-            views: [...s.views.keys()],
+            // the app's five starting cameras (Workspace.tsx) are saved views too, beside the test's own
+            views: [...s.views.keys()].sort(),
             cards: s.visibility.conditions.map((c) => c.name),
         }));
-        assert.deepEqual(facts, { nodes: 15, views: ["Overview"], cards: ["Without Pazzi"] });
+        assert.deepEqual(facts, {
+            nodes: 15,
+            views: ["Bottom", "Front", "Isometric", "Overview", "Side", "Top"],
+            cards: ["Without Pazzi"],
+        });
     },
 
     // the save and the reopen are the prepared state; nothing else is walked

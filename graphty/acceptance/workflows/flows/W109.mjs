@@ -25,7 +25,18 @@ export default {
         );
         await p.session(async (s) => {
             const tier0 = await s.sets.createFrom({ where: "data.tier0 == 'yes'" }, { name: "Tier Zero" });
-            const upstream = { kind: "hops", of: { set: tier0 }, direction: "in" };
+            // a "hops" leaf is valid only as a step of a "union" leaf
+            const upstream = {
+                kind: "union",
+                side: "nodes",
+                within: "graph",
+                branches: [
+                    {
+                        start: "none",
+                        steps: [{ op: "add", rule: { kind: "hops", of: { set: tier0 }, direction: "in" } }],
+                    },
+                ],
+            };
             await s.styles.add({
                 name: "Upstream of Tier Zero",
                 target: "node",
@@ -83,7 +94,7 @@ export default {
     checks: {
         "Betweenness ranks svc-sql among the top two of the nodes upstream of Tier Zero": async (g) => {
             const top = await g.session(async (s) => {
-                const r = s.results.get("betweenness");
+                const r = s.results.get(s.runs.list().find((run) => run.algorithm === "betweenness").id);
                 const layer = s.styles.list().find((l) => l.name === "Upstream of Tier Zero");
                 const up = await s.scope.resolve({
                     define: { kind: "rule", where: layer.selector.where, reading: "clipped" },
@@ -101,9 +112,9 @@ export default {
                 const run = s.runs.list().find((r) => r.algorithm === "removal-impact");
                 const r = s.results.get(run.id);
                 return {
-                    cut: s.data.nodes().filter((n) => r.node(n.id)?.in === true).length,
+                    cut: s.data.nodes({ scope: "graph" }).filter((n) => r.node(n.id)?.in === true).length,
                     pieces: r.graph.componentsAfter,
-                    counts: [s.data.nodes().length, s.data.edges().length],
+                    counts: [s.data.nodes({ scope: "graph" }).length, s.data.edges({ scope: "graph" }).length],
                 };
             });
             assert.deepEqual(facts, { cut: 0, pieces: 1, counts: [9, 11] });
@@ -125,7 +136,7 @@ export default {
             const facts = await g.session((s) => ({
                 field: s.time.field?.edges?.start,
                 late: s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => s.time.parse(String(e.time)) >= s.time.parse("2026-11-01"))
                     .map((e) => `${e.source}->${e.target}`),
             }));

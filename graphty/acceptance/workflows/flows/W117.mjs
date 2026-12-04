@@ -10,6 +10,11 @@
  * inspector's actions menu for the selection (graphty/src/workspace/inspector/kindMenus.ts lists
  * "New layer from selection" there too), with the three elements selected from the Find box, so
  * the walk never needs a node's place on the screen.
+ * The Tree is set before the queue filter, which then lays the shown graph out again: the hidden
+ * amqp flows are the Queue's only ones, and graphty-element's Tree refuses a graph with a node its
+ * start does not reach (E_NOT_CONNECTED), so the plan's order (filter, then layout) threw in the
+ * prepare. The relayout's refusal reaches the element's "error" event instead; a check asks for
+ * none, marked with the known bug.
  */
 import assert from "node:assert/strict";
 
@@ -34,12 +39,21 @@ export default {
                 selector: { match: "expression", where: "data.crosses == 'yes'" },
                 set: { "edge.color": "#D62728" },
             });
+            await s.layout.set("hierarchical", { options: { start: "u1", align: "horizontal" } });
+            await s.layout.settle();
+        });
+        await p.element((element) => {
+            globalThis.layoutErrors = [];
+            element.addEventListener("error", (e) => {
+                if (e.detail?.context === "layout") globalThis.layoutErrors.push(String(e.detail.error?.message));
+            });
+        });
+        await p.session(async (s) => {
             await s.visibility.addCondition({
                 effect: "exclude",
                 rule: { kind: "categories", attribute: "data.protocol", values: ["amqp"] },
                 name: "No queue traffic",
             });
-            await s.layout.set("hierarchical", { options: { start: "u1", align: "horizontal" } });
             await s.layout.settle();
             const bind = async (target, channel, column) => {
                 const own = s.styles.list().find((l) => l.name === "Everything" && l.target === target);
@@ -94,6 +108,8 @@ export default {
             assert.equal(shown.length, 4);
             assert.ok(!shown.includes("amqp"), JSON.stringify(shown));
         },
+        "the Tree lays out the shown graph with no layout error (the Queue is left with no flow)": async (g) =>
+            assert.deepEqual(await g.session(() => globalThis.layoutErrors), []),
         "external, process and datastore elements get three shapes": async (g) => {
             const shapes = await g.session((s) =>
                 ["u1", "web", "db"].map((id) => JSON.stringify(s.styles.explain({ node: id }).merged["node.shape"])),
@@ -152,5 +168,10 @@ export default {
             reason: "shared step collapse-a-group is pending (assistant only): Only the AI Assistant reaches group collapse (graphty-element's collapse); no form or menu does. The node menu's Collapse undoes a server Expand, not a grouping. Prepare it from that shared step once it lands.",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "the Tree lays out the shown graph with no layout error (the Queue is left with no flow)",
+            bug: 11482,
+        },
+    ],
 };

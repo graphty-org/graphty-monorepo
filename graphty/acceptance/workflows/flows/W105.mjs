@@ -174,11 +174,27 @@ export default {
                 });
                 await s.visibility.addCondition({
                     effect: "exclude",
+                    // a "hops" leaf is valid only as a step of a "union" leaf: what the services
+                    // reach downstream, except the services themselves
                     rule: {
-                        kind: "all",
-                        of: [
-                            { kind: "hops", of: { where: "data.kind == 'service'" }, direction: "out" },
-                            { kind: "not", of: { kind: "expression", where: "data.kind == 'service'" } },
+                        kind: "union",
+                        side: "nodes",
+                        within: "graph",
+                        branches: [
+                            {
+                                start: "none",
+                                steps: [
+                                    {
+                                        op: "add",
+                                        rule: {
+                                            kind: "hops",
+                                            of: { where: "data.kind == 'service'" },
+                                            direction: "out",
+                                        },
+                                    },
+                                    { op: "except", rule: { kind: "expression", where: "data.kind == 'service'" } },
+                                ],
+                            },
                         ],
                     },
                     name: "Stop at services",

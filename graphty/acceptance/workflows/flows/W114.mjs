@@ -8,6 +8,11 @@
  * The Tree's align names how its layers stand (layout/src/indexed/multipartite.ts): "vertical" layers
  * are columns, laid left to right from the start node, so the plan's left-to-right Tree is
  * align "vertical" (its "horizontal" stacks the layers as rows).
+ * The Tree is set before the write-edge filter, which then lays the shown graph out again: the
+ * hidden CanWrite relation is s3-backups' only one, and graphty-element's Tree refuses a graph with
+ * a node its start does not reach (E_NOT_CONNECTED), so the plan's order (filter, then layout)
+ * threw in the prepare. The relayout's refusal reaches the element's "error" event instead; a
+ * check asks for none, marked with the known bug.
  */
 import assert from "node:assert/strict";
 
@@ -47,7 +52,7 @@ export default {
                 selector: { match: "expression", where: "data.role == 'entry'" },
                 set: { "node.color": "#D62728" },
             });
-            const path = await s.runs.start(
+            await s.runs.start(
                 "shortest-path",
                 { source: "lb-public", target: "rds-prod", direction: "out" },
                 { style: { name: "Shortest path" } },
@@ -60,19 +65,29 @@ export default {
             );
             await s.selection.apply({ nodes: ["role-reader"] }, "replace", { cause: "user" });
             await s.runs.start("removal-impact", { nodes: ["role-reader"] });
+            await s.layout.set("hierarchical", { options: { start: "lb-public", align: "vertical" } });
+            await s.layout.settle();
+        });
+        await p.element((element) => {
+            globalThis.layoutErrors = [];
+            element.addEventListener("error", (e) => {
+                if (e.detail?.context === "layout") globalThis.layoutErrors.push(String(e.detail.error?.message));
+            });
+        });
+        await p.session(async (s) => {
             await s.visibility.addCondition({
                 effect: "exclude",
                 rule: { kind: "categories", attribute: "data.kind", values: ["CanWrite"] },
                 name: "No write edges",
             });
+            await s.layout.settle();
+            const path = s.runs.list().find((r) => r.algorithm === "shortest-path");
             await s.styles.add({
                 name: "Off the path",
                 target: "node",
-                selector: { match: "expression", where: `!(${s.results.path(path.runId, "onPath")} == \`true\`)` },
+                selector: { match: "expression", where: `!(${s.results.path(path.id, "onPath")} == \`true\`)` },
                 set: { "node.opacity": 0.2 },
             });
-            await s.layout.set("hierarchical", { options: { start: "lb-public", align: "vertical" } });
-            await s.layout.settle();
             const own = s.styles.list().find((l) => l.name === "Everything" && l.target === "node");
             const proposal = s.styles.proposeEncoding({
                 column: { kind: "node", name: "role" },
@@ -116,6 +131,8 @@ export default {
             assert.deepEqual(await painted(g, "Entry points"), ["iam-ci", "lb-public"]),
         "'Off the path' paints the two nodes not on it, iam-ci and s3-backups": async (g) =>
             assert.deepEqual(await painted(g, "Off the path"), ["iam-ci", "s3-backups"]),
+        "the Tree lays out the shown graph with no layout error (s3-backups is left with no relation)": async (g) =>
+            assert.deepEqual(await g.session(() => globalThis.layoutErrors), []),
         "the CanAssume relation is the only one from 2026-11-15": async (g) => {
             const facts = await g.session((s) => ({
                 field: s.time.field?.edges?.start,
@@ -141,5 +158,10 @@ export default {
             reason: "missing capability path-grouping: no app or package feature: path grouping",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "the Tree lays out the shown graph with no layout error (s3-backups is left with no relation)",
+            bug: 11482,
+        },
+    ],
 };

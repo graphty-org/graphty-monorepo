@@ -9,6 +9,11 @@
  * per-year count is read from the timeline's own count of what is inside the window
  * (session.time.inside), not from the visible edges.
  *
+ * Also against the plan: the key card lists only paint a reader can see (graphty-element's legend
+ * blocks carry a `painted` count, and the app leaves out a block that paints nothing), and the "Agree
+ * only" card hides every disagreeing statement, so the key lists Agree and the coalitions, not
+ * Disagree.
+ *
  * Fixture: fixtures/dna-debate.graphml, directed: actors A01-A12 and concepts C1-C6 (node column
  * kind), 40 actor-to-concept statements with agreement (+1 on 24, -1 on 16) and a date, 10 a year
  * from 2019 to 2022. A01-A06 back C1-C3 and reject C4-C6; A07-A12 the reverse.
@@ -174,11 +179,12 @@ export default {
                 );
             }
         },
-        "the legend lists Agree, Disagree and the coalition groups": async (g) => {
+        "the legend lists Agree and the coalition groups, and not Disagree, which the card hides": async (g) => {
             const region = g.page.getByRole("region", { name: "Legend" });
             assert.ok(await region.isVisible(), "the Legend region is visible");
             const text = await region.innerText();
-            for (const name of ["Agree", "Disagree", "Group 1", "Group 2"]) assert.match(text, new RegExp(name));
+            for (const name of ["Agree", "Group 1", "Group 2"]) assert.match(text, new RegExp(String.raw`\b${name}\b`));
+            assert.doesNotMatch(text, /Disagree/, "no disagreeing statement is shown, so the key has no row for it");
         },
     },
 

@@ -49,10 +49,12 @@ export default {
             await graphValues(u);
             const overview = u.page.getByRole("group", { name: "Overview" });
             // while a filter is on, the Overview counts what is showing, "7 of 15"
-            // (graphty/src/workspace/inspector/GraphValues.tsx)
+            // (graphty/src/workspace/inspector/GraphValues.tsx). hasText reads the row's text content,
+            // where the name and the value run together ("Nodes showing7 of 15"), so the number is
+            // bounded by "not a digit" rather than a word boundary.
             await overview
                 .getByRole("group", { name: "Nodes showing", exact: true })
-                .filter({ hasText: /\b7 of 15\b/ })
+                .filter({ hasText: /(?<!\d)7 of 15(?!\d)/ })
                 .waitFor();
         });
     },

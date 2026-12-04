@@ -194,10 +194,12 @@ export default {
                 const degree = s.runs.list().find((r) => s.runs.get(r.id).record.algorithm === "degree");
                 const result = s.results.get(degree.id);
                 const shown = s.data.nodes({ scope: "visible" }).map((n) => n.id);
-                // in-degree worked out from the shown retweets: how many times each account was retweeted
-                const inDegree = new Map(shown.map((id) => [id, 0]));
-                for (const e of s.data.edges({ scope: "visible" }))
-                    if (inDegree.has(e.target)) inDegree.set(e.target, inDegree.get(e.target) + 1);
+                // in-degree worked out from the shown retweets: how many accounts retweeted each one. Every
+                // run counts a group of parallel edges once (graphty-element/src/algorithms/DegreeAlgorithm.ts),
+                // so repeated retweets between the same two accounts count once
+                const retweeters = new Map(shown.map((id) => [id, new Set()]));
+                for (const e of s.data.edges({ scope: "visible" })) retweeters.get(e.target)?.add(e.source);
+                const inDegree = new Map([...retweeters].map(([id, from]) => [id, from.size]));
                 return {
                     wrong: shown
                         .filter((id) => result.node(id)?.value !== inDegree.get(id))

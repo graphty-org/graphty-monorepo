@@ -88,6 +88,14 @@ export default {
                 await u.step("Everything, Node color by attribute, role", async () => {
                     await everything(u);
                     await byAttribute(u, "Node color by attribute", "role");
+                    // The pick closes the list and, once the element has applied the binding, hands
+                    // the caret to the line's new pill (useFocusLine.ts). A "/" pressed before that
+                    // lands has its Find box robbed of the caret by the pill (#11519), so wait for the
+                    // reader's cue that the binding is done: the caret on the pill.
+                    await u.page
+                        .getByRole("button", { name: /^Node color: role, / })
+                        .and(u.page.locator(":focus"))
+                        .waitFor();
                 });
                 await u.step("L, then L again", () => hideThenShow(u));
             },

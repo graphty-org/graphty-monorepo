@@ -7,7 +7,7 @@
  * Corrections to the plan, from the source: the link join writes how many values a linked pair
  * shares as the edge's "shared" value (graphty-element/docs/guide/joins.md), so "weight" in the
  * plan's rule and binding is that column; the time window never hides anything, so RAND1's read
- * is checked as outside the window.
+ * is checked as outside the window, its time span read against the window in force.
  * The map layout takes no seed (graphty-element/src/layout/LocationMapLayoutEngine.ts), so it gets
  * the app's other starting values, mapScale 6 and flatNodeScale 2 (graphty/src/workspace/layout/methods.ts).
  * It is applied before the filter card, not last as the plan orders it (see the comment there).
@@ -98,13 +98,20 @@ export default {
         "the TGT1-RAND1 link (one camera) is hidden and RAND1's read is outside the window": async (g) => {
             const all = await companions(g, "graph");
             assert.equal(all.RAND1?.shared, 1, JSON.stringify(all));
-            const outside = await g.session(async (s) => {
-                const r = await s.scope.resolve({
-                    define: { kind: "rule", where: { kind: "state", state: "outsideWindow" }, reading: "clipped" },
-                });
-                return [...r.edges].map((id) => s.data.edge(id)).map((e) => `${e.source}->${e.target}`);
+            // the read is hidden by 'Two or more encounters', and the element's outsideWindow state
+            // holds only what the filters pass, so its time is read against the window itself
+            const read = await g.session((s) => {
+                const e = s.data
+                    .edges({ scope: "graph" })
+                    .find((x) => [x.source, x.target].map(String).sort().join() === "RAND1,camC");
+                const at = (v) => (typeof v === "number" ? v : s.time.parse(v));
+                const w = s.time.current;
+                return { span: e && s.time.spanOf({ edges: [e.id] }), window: w && { from: at(w.from), to: at(w.to) } };
             });
-            assert.ok(outside.includes("RAND1->camC"), JSON.stringify(outside));
+            assert.ok(
+                read.span && read.window && (read.span.from >= read.window.to || read.span.to <= read.window.from),
+                JSON.stringify(read),
+            );
         },
         "the TGT1-COMP1 link is drawn wider than TGT1-COMP2": async (g) => {
             const shown = await companions(g, "visible");

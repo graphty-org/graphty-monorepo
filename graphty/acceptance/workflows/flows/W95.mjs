@@ -118,7 +118,15 @@ export default {
         },
         "ex1 and ex2 are vendor-A exchanges in one color, apart from an unlabeled hop": async (g) => {
             const facts = await g.session((s) => {
-                const look = (id) => JSON.stringify(s.styles.explain({ node: id }).merged["node.color"]);
+                // the color the kind binding on Everything gives: ex1 is on the path, so the Shortest
+                // path layer above it paints ex1 the path's own color, which is not what this reads
+                const own = s.styles.list().find((l) => l.name === "Everything" && l.target === "node");
+                const look = (id) =>
+                    JSON.stringify(
+                        s.styles.explain({ node: id }).contributions.find((c) => c.layerId === own.id)?.values[
+                            "node.color"
+                        ],
+                    );
                 const node = (id) => s.data.node(id);
                 return {
                     labels: ["ex1", "ex2"].map((id) => [node(id)?.kind, node(id)?.source]),
@@ -129,6 +137,12 @@ export default {
                 ["exchange", "vendor-A"],
                 ["exchange", "vendor-A"],
             ]);
+            // h1 has no kind, and a binding paints nothing for a missing value, so only ex1 and ex2 must
+            // have a color from it (graphty-element/src/session/styles/encoding.ts)
+            assert.ok(
+                facts.colors.slice(0, 2).every(Boolean),
+                `Everything paints ex1 and ex2 a color: ${JSON.stringify(facts.colors)}`,
+            );
             assert.equal(facts.colors[0], facts.colors[1]);
             assert.notEqual(facts.colors[0], facts.colors[2]);
         },

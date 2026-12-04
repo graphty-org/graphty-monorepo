@@ -153,5 +153,11 @@ export default {
             reason: "capability playback-video-export is missing in the app: video only of camera tours",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // fixed on master by pull request 11276, which this branch does not hold yet
+            check: "PageRank reran for the window: its values differ from January's on at least one node",
+            bug: 11098,
+        },
+    ],
 };

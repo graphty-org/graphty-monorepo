@@ -5,7 +5,7 @@ import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera.js";
 import { Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { Scalar } from "@babylonjs/core/Maths/math.scalar.js";
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { raySphere } from "babylonjs-map/projection";
@@ -638,6 +638,49 @@ export class OrbitCameraController {
         this.cameraDistance = from.cameraDistance;
         this.pivot.computeWorldMatrix(true);
         this.updateCameraPosition();
+    }
+
+    /**
+     * The way the view faces: the pivot's turn, which the camera inherits.
+     * @returns A new quaternion.
+     */
+    public viewTurn(): Quaternion {
+        return this.pivot.rotationQuaternion?.clone() ?? Quaternion.FromEulerVector(this.pivot.rotation);
+    }
+
+    /** The pivot's own turn while {@link holdTurn} faces it another way, and the turn it last wrote. */
+    #held: { readonly own: Quaternion; readonly written: Quaternion } | null = null;
+
+    /**
+     * Face the view a given way about the pivot, or its own way again. A turn given to the pivot
+     * by anything else since the last call (the reader, a placed camera state) ends the hold
+     * where it stands.
+     * @param turn - The way, or null for the pivot's own turn.
+     * @returns False when the pivot was turned by something else since the last call.
+     */
+    public holdTurn(turn: Quaternion | null): boolean {
+        const held = this.#held;
+        const current = this.pivot.rotationQuaternion;
+        if (held !== null && current?.equals(held.written) !== true) {
+            this.#held = null;
+            return false;
+        }
+
+        if (turn === null) {
+            if (held === null) {
+                return true;
+            }
+
+            this.pivot.rotationQuaternion = held.own;
+            this.#held = null;
+        } else {
+            this.#held = { own: held?.own ?? this.viewTurn(), written: turn.clone() };
+            this.pivot.rotationQuaternion = turn.clone();
+        }
+
+        this.pivot.computeWorldMatrix(true);
+        this.updateCameraPosition();
+        return true;
     }
 
     /**

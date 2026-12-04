@@ -1259,9 +1259,12 @@ const quote = (s) => `'${s.replaceAll("'", ESCAPED_QUOTE)}'`;
  * lane variables can only run as they are.
  * @param root the checkout (to read a package's coverage script)
  * @param shard a SHARDS entry
+ * @param [lane] also take a shard whose lane variables and positional filters choose its files (the batched-webgpu
+ * parts, #11515): keep its variables and drop its filters, for a caller that names files the shard ran. A variable
+ * holding a slice (`n/m`) still refuses: one slice's run is not the shard's.
  * @returns `{ dir, args }` or null
  */
-function plainRun(root, shard) {
+function plainRun(root, shard, lane = false) {
     const cmd = shard["test-command"];
     const dir = shard.package;
     const nx = NX_COVERAGE.exec(cmd);
@@ -1276,15 +1279,16 @@ function plainRun(root, shard) {
     // COVERAGE_DIR only moves a coverage report this run does not write, and GRAPHTY_FEATURES_ON=1 (kept) adds
     // the On projects the shard names (tools/features-on.mjs); any other variable picks a lane
     const env = m?.[2].trim().split(/\s+/u).filter(Boolean) ?? [];
-    const keep = env.filter((e) => e === "GRAPHTY_FEATURES_ON=1");
-    if (!m || m[1] !== dir || env.some((e) => !e.startsWith("COVERAGE_DIR=") && !keep.includes(e))) {
+    const keep = env.filter((e) => !e.startsWith("COVERAGE_DIR=") && (lane || e === "GRAPHTY_FEATURES_ON=1"));
+    const sliced = keep.some((e) => /^[A-Z_]+=\d+\/\d+$/u.test(e));
+    if (!m || m[1] !== dir || sliced || env.some((e) => !e.startsWith("COVERAGE_DIR=") && !keep.includes(e))) {
         return null;
     }
-    const args = m[3]
+    const args = (lane ? m[3].replaceAll(/\$\([^)]*\)/gu, "") : m[3])
         .replace(/--config (\S+)/u, "--config=$1")
         .trim()
         .split(/\s+/u)
-        .filter((a) => a && !DROPPED.test(a));
+        .filter((a) => a && !DROPPED.test(a) && !(lane && !a.startsWith("-")));
     return args.every((a) => /^--project=\S+$|^--config=\S+$/u.test(a)) ? { dir, env: keep, args } : null;
 }
 
@@ -1295,10 +1299,12 @@ function plainRun(root, shard) {
  * @param root the checkout
  * @param shard a SHARDS entry
  * @param files repo-relative test files, all inside the shard's package; null runs every file of the shard
+ * @param [o] options
+ * @param [o.lane] run the files as a lane shard ran them (plainRun); needs files
  * @returns a shell command, or null when the shard's command is not plain (plainRun) or a file is elsewhere
  */
-export function selectedCommand(root, shard, files) {
-    const run = plainRun(root, shard);
+export function selectedCommand(root, shard, files, { lane = false } = {}) {
+    const run = plainRun(root, shard, lane && files !== null);
     if (!run || files?.length === 0 || files?.some((f) => !f.startsWith(`${run.dir}/`))) {
         return null;
     }

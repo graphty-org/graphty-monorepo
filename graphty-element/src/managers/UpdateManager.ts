@@ -10,6 +10,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
 
 import type { CameraManager } from "../cameras/CameraManager";
+import { boxInsideHull, type InnerHull, innerHull } from "../cameras/innerHull";
 import { type FramingSpot, OrbitCameraController } from "../cameras/OrbitCameraController";
 import type { EdgeId, NodeId } from "../catalog/types";
 import type { NodeIdType } from "../config/GraphBehavior";
@@ -286,8 +287,9 @@ function centerOf(node: Node): { min: Vector3; max: Vector3 } {
  * rather than to where its node has just moved (`withoutEyeLine` forces it).
  * @param box - The box to grow.
  * @param labelMesh - The plane, or nothing.
+ * @param inside - The hull of the nodes: a label strictly inside it is left out.
  */
-function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined): void {
+function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, inside: InnerHull | null = null): void {
     if (!labelMesh) {
         return;
     }
@@ -295,7 +297,7 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined): void
     // A center label slides onto its node's line of sight for the camera it is seen from; the framing is
     // about to move that camera, so it measures the plane before the slide (see withoutEyeLine).
     withoutEyeLine(labelMesh, () => {
-        growForMesh(box, labelMesh);
+        growForMesh(box, labelMesh, inside);
     });
 }
 
@@ -303,9 +305,15 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined): void
  * Grow a box to take in a mesh's world bounding box, its corners as spots.
  * @param box - The box to grow.
  * @param mesh - The mesh.
+ * @param inside - The hull of the nodes: a mesh strictly inside it is left out.
  */
-function growForMesh(box: FramingBox, mesh: Mesh): void {
+function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = null): void {
     const { minimumWorld, maximumWorld, vectorsWorld } = mesh.getBoundingInfo().boundingBox;
+    if (framingWalk.skipInside && boxInsideHull(inside, minimumWorld, maximumWorld)) {
+        framingWalk.inside++;
+        return;
+    }
+
     for (const corner of vectorsWorld) {
         box.spots.push({ pos: corner.clone(), half: 0 });
     }
@@ -321,8 +329,25 @@ function growForMesh(box: FramingBox, mesh: Mesh): void {
  * well outside the box of its two nodes (issue #3097).
  * @param box - The box to grow.
  * @param curve - The world points, from {@link drawnCurveInWorld}.
+ * @param inside - The hull of the nodes: a curve whose box lies strictly inside it is left out.
  */
-function growForCurve(box: FramingBox, curve: readonly Vector3[]): void {
+function growForCurve(box: FramingBox, curve: readonly Vector3[], inside: InnerHull | null = null): void {
+    if (framingWalk.skipInside && inside !== null && curve.length > 0) {
+        const min = curve[0].clone();
+        const max = curve[0].clone();
+        for (const point of curve) {
+            min.minimizeInPlace(point);
+            max.maximizeInPlace(point);
+        }
+
+        // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
+        // is kept whole. Testing each point drops more but costs as much as the fit it saves.
+        if (boxInsideHull(inside, min, max)) {
+            framingWalk.inside++;
+            return;
+        }
+    }
+
     for (const point of curve) {
         box.spots.push({ pos: point, half: 0 });
         box.min.minimizeInPlace(point);
@@ -333,9 +358,10 @@ function growForCurve(box: FramingBox, curve: readonly Vector3[]): void {
 /**
  * The framing walk's work, for the tests that count it (issue #9420). No entry point exports it.
  * `edges` counts the edges {@link framingBox} grew the box by; `skipPlain` false walks every visible edge as
- * before the skip, which the tests compare the box against.
+ * before the skip, which the tests compare the box against. `inside` counts the labels and curves left out for lying
+ * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728).
  */
-export const framingWalk = { edges: 0, skipPlain: true };
+export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true };
 
 /**
  * The most rounds a framing takes to size the labels sized on screen for its own camera. Each round
@@ -390,9 +416,13 @@ export function framingBox(
         return box;
     }
 
+    // A label or a curve strictly inside the hull of the nodes moves no fit: every fit is widest at a corner of the
+    // hull of what it frames. A 10,000-node graph of curved edges handed the camera 1,370,000 points, and each fit
+    // of a layout switch walked them nine times, about 450 ms (issue #10728).
+    const inside = innerHull(box.spots);
     for (const node of nodes) {
         if (node.getRenderState() === "visible") {
-            growForLabel(box, node.label?.labelMesh);
+            growForLabel(box, node.label?.labelMesh, inside);
         }
     }
 
@@ -418,11 +448,11 @@ export function framingBox(
         }
 
         framingWalk.edges++;
-        growForLabel(box, edge.label?.labelMesh);
-        growForLabel(box, edge.xlabelLabel?.labelMesh);
-        growForLabel(box, edge.arrowHeadText?.labelMesh);
-        growForLabel(box, edge.arrowTailText?.labelMesh);
-        growForCurve(box, curve ?? []);
+        growForLabel(box, edge.label?.labelMesh, inside);
+        growForLabel(box, edge.xlabelLabel?.labelMesh, inside);
+        growForLabel(box, edge.arrowHeadText?.labelMesh, inside);
+        growForLabel(box, edge.arrowTailText?.labelMesh, inside);
+        growForCurve(box, curve ?? [], inside);
     }
 
     const world = columns?.root?.getWorldMatrix() ?? null;
@@ -433,7 +463,7 @@ export function framingBox(
             curve.push(world === null ? point : Vector3.TransformCoordinates(point, world));
         }
 
-        growForCurve(box, curve);
+        growForCurve(box, curve, inside);
     });
 
     return box;
@@ -1918,6 +1948,7 @@ export class UpdateManager implements Manager {
         // the frame has time; what is left stays pending for the next frame. See
         // STYLE_FRAME_BUDGET_MS.
         const deadline = performance.now() + budgetMs;
+        const waiting = painter.pendingNodeCount + painter.pendingEdgeCount;
 
         // One read of each node's paint for the whole call, edges included: an edge painted while its end is still
         // waiting asks that end's paint (`endShownByPendingPaint`), and showing a layer over 50,000 nodes and 100,000
@@ -1945,11 +1976,37 @@ export class UpdateManager implements Manager {
 
         // Batches left for later frames are a token in the record of pending work, held until a
         // frame applies the last of them (issue #4218): not left to the painter's flags staying up.
+        const left = painter.pendingNodeCount + painter.pendingEdgeCount;
         if (painter.hasPending) {
             this.paintBatches ??= this.pending.begin("style", "a style repaint is still being applied in batches");
+            this.reportPaint(waiting - left, left);
         } else {
             this.paintBatchesDone();
         }
+    }
+
+    /** How far a repaint that spans frames has got, while one does; see {@link UpdateManager.reportPaint}. */
+    private paintProgress: { completed: number; total: number } | null = null;
+
+    /**
+     * Publish how far a repaint drawn over several frames has got, as `progress:changed` with
+     * `task: "paint"` (issue #11309): turning labels on at 10,000 nodes drew for seconds with
+     * nothing to say so. A repaint drawn in one frame publishes nothing.
+     * @param painted - The rows this frame drew.
+     * @param left - The rows still waiting.
+     */
+    private reportPaint(painted: number, left: number): void {
+        const completed = (this.paintProgress?.completed ?? 0) + Math.max(0, painted);
+        // Rows a later change queued while this one was drawing join it: the total grows.
+        const total = completed + left;
+        this.paintProgress = { completed, total };
+        this.dataManager.publishProgress({
+            task: "paint",
+            phase: "progress",
+            completed,
+            total,
+            fraction: total === 0 ? null : completed / total,
+        });
     }
 
     /**
@@ -2054,6 +2111,17 @@ export class UpdateManager implements Manager {
     private paintBatchesDone(): void {
         this.paintBatches?.();
         this.paintBatches = null;
+        const progress = this.paintProgress;
+        if (progress !== null) {
+            this.paintProgress = null;
+            this.dataManager.publishProgress({
+                task: "paint",
+                phase: "end",
+                completed: progress.total,
+                total: progress.total,
+                fraction: 1,
+            });
+        }
     }
 
     /**
@@ -3917,7 +3985,10 @@ export class UpdateManager implements Manager {
         }
 
         for (const mesh of scene.meshes) {
-            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled()) {
+            // A mesh of layer mask 0 is drawn by no camera: a label plane the label atlas or the glyph draw draws, and
+            // an edge pick target's lines. At 10,000 labeled nodes asking those planes cost 22 to 31 ms a walk, twice
+            // a frame after every selection, hover and repaint (issue #10728).
+            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled() || mesh.layerMask === 0) {
                 continue;
             }
 
@@ -4752,8 +4823,11 @@ export class UpdateManager implements Manager {
      */
     redrawArrangement(moved = true): void {
         // Every node, not the rows the lane logged: a redraw puts back meshes that moved without a lane write (a
-        // switch to 2D flattens them in place) or were rebuilt, which no logged row names.
-        this.nodesFollowed = -1;
+        // switch to 2D flattens them in place) or were rebuilt, which no logged row names. Not after a forward write
+        // the engine took row by row (a drop): only those rows moved, and the lane names them (issue #10729).
+        if (!this.layoutManager.tookRowsOnly()) {
+            this.nodesFollowed = -1;
+        }
         this.updateNodes();
         if (moved) {
             this.updateEdges();

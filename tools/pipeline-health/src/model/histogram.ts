@@ -46,7 +46,10 @@ export function mergeInto(into: Histogram, from: Histogram): void {
 }
 
 /**
- * The q-quantile (0..1) as the geometric middle of its bin; undefined for an empty histogram.
+ * The q-quantile (0..1), placed inside its bin by the rank's position among the bin's values (log-linear, as
+ * Prometheus's histogram_quantile places it linearly); undefined for an empty histogram. A bin's lone value reads as
+ * its geometric middle. Reading every rank in a bin as the bin's middle (#11505) held ci.runner_wait's p90 at one
+ * value, 89.51 min, for over an hour and in both the 1 h and 6 h windows while the real p90 moved from 77 to 97 min.
  * @param h - the histogram
  * @param q - the quantile, 0 to 1
  * @returns the quantile's value
@@ -59,10 +62,10 @@ export function quantile(h: Histogram, q: number): number | undefined {
     const rank = Math.max(1, Math.ceil(q * total));
     let seen = 0;
     for (let i = 0; i < BINS; i++) {
-        seen += h[i];
-        if (seen >= rank) {
-            return LO * FACTOR ** (i + 0.5);
+        if (seen + h[i] >= rank) {
+            return LO * FACTOR ** (i + (rank - seen - 0.5) / h[i]);
         }
+        seen += h[i];
     }
     return HI;
 }

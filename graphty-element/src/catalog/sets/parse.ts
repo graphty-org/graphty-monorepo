@@ -846,6 +846,7 @@ const ELEMENT_STATES: ReadonlySet<string> = new Set([
     "filteredOut",
     "outsideWindow",
     "pinned",
+    "peeked",
 ]);
 
 /**

@@ -137,7 +137,7 @@ describe("Style panel v2 follows the input rules where the audit found it did no
         await within(dialog).findAllByRole("slider");
         assert.isAtMost(measureSurface(dialog).rows, MOST_ROWS, "the dialog at rest");
         const before = dialog.getBoundingClientRect();
-        const lines = within(dialog).getByRole("radiogroup", { name: "Operation" }).getBoundingClientRect().top;
+        const lines = within(dialog).getByRole("combobox", { name: "Operation" }).getBoundingClientRect().top;
 
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Change source", exact: true }));
         const beside = await screen.findByRole("dialog", { name: "Change source" });
@@ -147,7 +147,7 @@ describe("Style panel v2 follows the input rules where the audit found it did no
         const box = beside.getBoundingClientRect();
         assert.isTrue(box.right <= before.left + 1 || box.left >= before.right - 1, "it sits beside the dialog");
         assert.strictEqual(
-            within(dialog).getByRole("radiogroup", { name: "Operation" }).getBoundingClientRect().top,
+            within(dialog).getByRole("combobox", { name: "Operation" }).getBoundingClientRect().top,
             lines,
             "the dialog's lines are not pushed down",
         );

@@ -11,9 +11,9 @@ import { assert, describe, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { screen, waitFor } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
-import { openGraph, openStyle, picture, pixelsApart, sectionOf, written } from "./v2Harness";
+import { addIdLabel, openGraph, openStyle, picture, pixelsApart, sectionOf, written } from "./v2Harness";
 
 /**
  * Clicks a section's "+" and one of its items.
@@ -86,9 +86,7 @@ describe("what a new Glow and a new Label start at", () => {
         await showKind("node");
         await session.styles.settled();
         const bare = await picture(element);
-        await add(tab, "node-text", "Label");
-        const list = await screen.findByRole("group", { name: "Node label" });
-        await userEvent.click(await within(list).findByRole("option", { name: /^Node id(,|$)/ }));
+        await addIdLabel(tab);
         await waitFor(() => {
             assert.isNotNull(sectionOf(tab, "node-text").querySelector('[data-thing="label"]'), "the Label row");
         });

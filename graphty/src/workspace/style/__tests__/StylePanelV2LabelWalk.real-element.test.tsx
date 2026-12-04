@@ -525,7 +525,10 @@ describe("every label field is reachable from the Label row and draws (E673)", (
                         (each) => each.field === field || Object.keys(each.also ?? {}).includes(field),
                     );
                     assert.isDefined(unit, field);
-                    await pickSegment(line, unit.name);
+                    // Three icons do not fit the Unit's one column beside its number: a drop-down (layout rule 4).
+                    await (within(line).queryByRole("radio", { name: unit.name }) === null
+                        ? pickOption(line, unit.name)
+                        : pickSegment(line, unit.name));
                     return field === "sizeMode" ? "screen" : undefined;
                 }
                 const line = await lineIn(root, `node.labelStyle.${place.line.field}`);

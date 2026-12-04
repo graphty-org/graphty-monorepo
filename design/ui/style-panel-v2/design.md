@@ -65,8 +65,8 @@ pair's letter (X, Y, W, H) or the line's initial -- never an icon (E674), and dr
 value. Arrow keys step 1 and Shift steps 10; a typed value applies on Enter, Tab or blur. There are no stepper
 buttons, because Figma's number input has none. Clearing a field (empty, Enter) unsets its channel.
 
-A **pair** (X | Y, W | H, near | far) is two number fields in a Mantine `Group grow` in a named line's control
-slot (88 each in a popover unnamed line), with no new CSS. "-" unsets both. A name over 80 px truncates with
+A **pair** (X | Y, near | far) is two number fields in the two 72 px columns of the 152 px control area, 8 px
+apart, on every surface (layout rule 3); W and H are two lines (layout rule 8). "-" unsets both. A name over 80 px truncates with
 an ellipsis; its tooltip is the full name.
 
 ### 2.3 Section
@@ -137,8 +137,9 @@ Row: `[<> name] [main] [...] [-]` (Input rules, "Slot order").
 - **Off**: a thing switched off on this layer (2.6) draws its main control as a read-only field reading "Off",
   which opens the popover. Nothing is dimmed for it.
 - **Bound**: a main value bound to data draws on the row as the field with the column name as its value, with no
-  glyph of its own; no pill, no summary line. Its Stop varying button (the existing detach glyph, `GLYPHS.unlink`,
-  E355) and its link live on Main's first line in the popover (2.6), because the row's trailing slot already holds
+  glyph of its own; no pill, no summary line. Its link, drawn in the brand ink and shown at rest (layout rule 9),
+  lives on Main's first line in the popover (2.6); it opens the link dialog, whose unlink icon returns the value to
+  fixed, because the row's trailing slot already holds
   "..."; a line under a row has its second trailing slot free, so it carries them on the line (2.5). Pressing "="
   in a field opens the value picker (a key, not a button).
 - **Hover**: hovering a row does nothing on the graph (E181), and there is no setting for it.
@@ -178,8 +179,8 @@ refuses nesting).
 - **Main lines**: always shown, under no legend. Its first line is the row's main value
   (Color, Visible, Shading ...), then the row's common lines (Width, Strength, Size, Color ...), then the
   thing's own Main lines. The main value binds from its line's by-data link (`GLYPHS.link`) like any other line;
-  bound, the line shows the column name and draws the existing Stop varying (detach) glyph, `GLYPHS.unlink`, in
-  that slot (E355: the by-data control keeps its look).
+  bound, the line shows the column name and keeps the link in that slot, drawn in the brand ink and shown at rest
+  (layout rule 9); the link dialog's unlink icon returns it to its fixed value.
 - **Groups**: each its own pop-over beside the popover, opened from the "..." menu (at most 6 rows, a "-" in its
   header that unsets every line in it). A look's line (a Text shadow color) switches its look on when set
   (graphty-element's `needs`).
@@ -216,14 +217,14 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
 
 ### 4.1 Node tab
 
-| Section    | "+" menu (dividers between tiers)                                  | Cardinality             |
-| ---------- | ------------------------------------------------------------------ | ----------------------- |
-| Fill       | Fill \| Image \| Stripes, Pie, Chart, Finish                       | one each                |
-| Text       | Fixed text, Calculated, Formatted string \| Record, External label | labels many; others one |
-| Shape      | Size, Shape                                                        | one each                |
-| Border     | Border                                                             | one                     |
-| Visibility | Visible                                                            | one                     |
-| Effects    | Ring, Shader, Glow \| Drop shadow, Raised edge, Plate              | Shader many; others one |
+| Section    | "+" menu (dividers between tiers)                     | Cardinality             |
+| ---------- | ----------------------------------------------------- | ----------------------- |
+| Fill       | Fill \| Image \| Stripes, Pie, Chart, Finish          | one each                |
+| Text       | Label \| Record, External label                       | labels many; others one |
+| Shape      | Size, Shape                                           | one each                |
+| Border     | Border                                                | one                     |
+| Visibility | Visible                                               | one                     |
+| Effects    | Ring, Shader, Glow \| Drop shadow, Raised edge, Plate | Shader many; others one |
 
 - **Fill** (kinds Solid and Gradient). The color box's "%" writes `node.opacity`.
 - **Image** absorbs the old Fill kind Picture as its **Wrap around shape** setting: off (the default) places the
@@ -232,11 +233,11 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
 - **Stripes, Pie, Chart** as today. **Finish** (3D only, hidden in 2D): a Shading row, Smooth (the default), Flat
   or Unlit.
 - **Label** (many; presets Default, Card, Dark, Pill, Callout and Tooltip, and the Glyph kind, 2.3). "+" adds a
-  label as one of three kinds of text (owner, 2026-11-28): **Fixed text** opens on its words' field, focused;
-  **Calculated** opens the value list with the data and calculated values alone (no Fixed text or Formatted string
-  rows), its source showing the link once bound; **Formatted string** writes an empty formatted string and opens
-  its pop-out. The first adds the main label, each later one a further label. The row's source keeps its whole
-  list, so a label can still change between the three. Glyph is a kind of Label, never a separate style and never
+  **Label** of typed words, opening on its words' field, focused (layout rule 9, owner 2026-12-03: making a value
+  calculated is its link, never a menu item). The words' link lists the data and calculated values and Formatted
+  string, which writes an empty formatted string and opens its pop-out; linked, the line names its source and its
+  link, drawn in the brand ink, holds Unlink, which returns it to typed words. The first adds the main label, each
+  later one a further label. Glyph is a kind of Label, never a separate style and never
   a "+" item: a Label row's Switch to reaches it (E275, E276). **Record** (a table of fields inside the node) and
   **External label** as today.
 - **Size**: the shape's size, its own row, so "size by degree" needs no Shape row (E189).
@@ -298,14 +299,14 @@ The owner asked (2026-11-14): are Pie and Chart shapes, are some styles 2D only,
 
 ### 4.2 Edge tab
 
-| Section    | "+" menu                                                                        | Cardinality                           |
-| ---------- | ------------------------------------------------------------------------------- | ------------------------------------- |
-| Line       | Line, Pattern \| Outline                                                        | one each                              |
-| Arrows     | Arrow                                                                           | one per kind (four)                   |
-| Route      | Route \| Force curves                                                           | one each                              |
-| Text       | Fixed text, Calculated, Formatted string \| End caption, Record, External label | labels many; End caption one per kind |
-| Visibility | Visible                                                                         | one                                   |
-| Effects    | Shader, Animation                                                               | Shader many; Animation one            |
+| Section    | "+" menu                                     | Cardinality                           |
+| ---------- | -------------------------------------------- | ------------------------------------- |
+| Line       | Line, Pattern \| Outline                     | one each                              |
+| Arrows     | Arrow                                        | one per kind (four)                   |
+| Route      | Route \| Force curves                        | one each                              |
+| Text       | Label \| End caption, Record, External label | labels many; End caption one per kind |
+| Visibility | Visible                                      | one                                   |
+| Effects    | Shader, Animation                            | Shader many; Animation one            |
 
 - **Line** (kinds Solid and Gradient). Width is its line; the color box's "%" writes `edge.opacity`.
   **Pattern** (dashed, dotted, wavy and the rest) is its own item, so "dashed" is in "+".
@@ -319,7 +320,7 @@ The owner asked (2026-11-14): are Pie and Chart shapes, are some styles 2D only,
   into shared paths, force-directed edge bundling) and the rest -- with Curve as its line; ports and node gaps
   are its Attach sub-group, and lift its 3D sub-group. **Force curves** (the force-bowed curve, edges bent by a
   physics simulation) is a separate item.
-- **Label** (many; added as Fixed text, Calculated or Formatted string, its presets with Tooltip, as on the node
+- **Label** (many; added as typed words, its link making it calculated, its presets with Tooltip, as on the node
   tab); **End caption** (kinds Target and Source); **Record** (the label table, `edge.labelTable`); **External
   label**.
 - **Visibility**: Visible, Shown or Hidden.
@@ -673,7 +674,7 @@ Added 2026-11-28:
   visible name is a compact-mantine caption (FieldRow label above) or group legend (ControlGroup); app code never
   draws its own name text next to an input. A full-width line (a control with its link and minus) takes a
   `ControlGroup` legend over it (the same 9/14 caption), since `FieldRow`'s columns keep the 240 px grid and hold
-  one trailing control, not a link and a minus; a pair takes one name ("W / H"). An input whose
+  one trailing control, not a link and a minus; each half of a pair takes its own caption (layout rule 7). An input whose
   icon or affordance describes it gets no name: a color swatch whose name would only be "Color", the B / I / U / S
   toggles, a checkbox (its own words). A color with a name of its own ("Highlight", "Letter outline") keeps it: a
   swatch says it is a color, not which. An icon-only control has a hover tooltip naming it.
@@ -733,8 +734,8 @@ Added 2026-11-28:
   value, or "None" where none are drawn; left so, nothing is written. A picture (a label's image, a node image's
   Fallback, an arrow's Image) is compact-mantine's `ImagePicker` (R16), reading "None" with no picture. A
   label's Icon is a character drawn beside its words (graphty-element's `icon`), not a file, so it stays text.
-- **Formatted string (owner, 2026-11-24).** A node label's, edge label's or tooltip's source list offers
-  "Formatted string" after "Fixed text", and so does a further label's of one row. It writes graphty-element's
+- **Formatted string (owner, 2026-11-24).** A node label's, edge label's or tooltip's link lists "Formatted string"
+  after its values (layout rule 9: no "Fixed text" row), and so does a further label's of one row. It writes graphty-element's
   `{ template }` binding, starting from what the label draws now (its value, or its typed words), and opens the
   "<label> text" pop-out beside the panel: **Preview** (the words graphty-element draws for one node or edge: the
   selected one, else the first that draws any; "<" and ">" step through them, wrapping, and selecting a node on
@@ -828,8 +829,8 @@ a measured, real-input test that sweeps every surface.
 
 ## 6. Control rubric
 
-Widths from 2.2. Panel main controls sit on panel lines (96 named, 176 unnamed); popover lines are 120 named, 200
-unnamed. An icon segment needs 28 px; a word segment 7 px a letter plus 16, at least 40. Pick the first rule that
+Widths from 2.2. Every control area, in the panel and in a popover, is 152 px: two 72 px columns 8 px apart, then
+the link and minus slots (layout rule 3). An icon segment needs 28 px; a word segment 7 px a letter plus 16, at least 40. Pick the first rule that
 matches. The input rules above win over this table where they differ.
 
 **Pictured.** Grouped buttons are icons (Input rules, "Buttons are icons", owner 2026-11-28): each option draws its own
@@ -839,7 +840,8 @@ strip may be words, when any tab has no glyph of its own.
 **Common lines** (E674). No row or line carries a toggle, an icon or a widget the other lines lack: a boolean
 that modifies another line (italic, keep ratio, separate sides) is its own R7 line. Three glyphs are allowed,
 each on every line of its kind: the Switch to glyph on every family and kind row (E100, E105), `GLYPHS.link`
-on every line that can bind and `GLYPHS.unlink` (Stop varying) in its place once bound, and the scrub letter on every number field (2.2). Nothing else.
+on every line that can bind, drawn in the brand ink and shown at rest once bound (layout rule 9; the link dialog's
+unlink icon returns the value to fixed), and the scrub letter on every number field (2.2). Nothing else.
 The link glyph and a row's settings "..." sit on the same line as their control, right after it, and the minus
 is the right-most icon: `[name] [control] [link or ...] [-]`. The link and "..." are hidden until the line is
 hovered, and shown while focus is within the line, while their pop-out is open, and always under
@@ -856,7 +858,7 @@ hovered, and shown while focus is within the line, while their pop-out is open, 
 | R7   | A boolean                                                                                         | `Checkbox` with its name, checked as graphty-element draws it when unset                                                                                                          |
 | R7t  | Font style: bold, italic, underline, strikethrough                                                | `ToggleIconButton`s on one line, lucide glyphs, each with a hover tooltip; Bold is the weight's one control (#10950)                                                              |
 | R8   | 2 to 5 exclusive options (fewer than six) fitting the line where they sit                         | `SegmentedControl`, icons (each named by its tooltip)                                                                                                                             |
-| R8f  | The same, fitting only a popover full line (200)                                                  | `SegmentedControl` on an unnamed popover line under its sub-group legend; popovers only                                                                                           |
+| R8f  | The same, fitting only the whole 152 px control area (not one 72 px column)                       | `SegmentedControl` on an unnamed popover line under its sub-group legend; popovers only                                                                                           |
 | R9   | 6 to 12 options, without pictures                                                                 | `PanelField kind="select"`                                                                                                                                                        |
 | R10  | 6 or more options with pictures (catalog glyphs, or lucide glyphs named in the option-name table) | Existing `ValueListbox`: today's rows and glyphs, one section at a time (section 8), search placeholder "Search"; fewer than 6 pictured options are R8 icon segments              |
 | R11  | 13 or more options without pictures                                                               | `PanelField` with `{ group, items }` data                                                                                                                                         |

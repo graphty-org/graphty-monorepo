@@ -152,3 +152,23 @@ export function segmentGlyphs(
 export function useInTabStrip(): boolean {
     return React.useContext(InTabStrip);
 }
+
+/** Inside one half of a shared line (a pair's column, layout rule 3): its controls have one 72 px column. */
+export const InHalfLine = React.createContext(false);
+
+/** An icon segment's width (layout rule 10). */
+const SEGMENT = 28;
+
+/** The control area's width, and one column's (layout rule 3). */
+const SHARE = { full: 152, half: 72 } as const;
+
+/**
+ * Layout rule 4: whether a line's icon segments fit their share, a column in half a line, else the control area; ones
+ * that do not are a drop-down.
+ * @param count - how many options.
+ * @returns true when they fit.
+ */
+export function useSegmentsFit(count: number): boolean {
+    const half = React.useContext(InHalfLine);
+    return count * SEGMENT <= (half ? SHARE.half : SHARE.full);
+}

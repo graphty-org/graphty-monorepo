@@ -533,3 +533,35 @@ export async function clickOption(root: HTMLElement, name: string): Promise<void
     const radio = within(root).getByRole("radio", { name });
     await userEvent.click(page.elementLocator(root).getByCss(`label[for="${CSS.escape(radio.id)}"]`));
 }
+
+/**
+ * Adds a label from a Text section's "+" and opens its words' link, as a reader makes a label calculated (layout rule
+ * 9, owner 2026-12-03: "+" adds a Label of typed words, and only its link picks a field, a Graph value or a formatted
+ * string).
+ * @param tab - the Style tab.
+ * @param side - nodes or edges.
+ * @param title - the new label's name ("Node label", "Node label 2").
+ * @returns the source list its link opened.
+ */
+export async function addLinkedLabel(tab: HTMLElement, side: "node" | "edge", title: string): Promise<HTMLElement> {
+    await userEvent.click(
+        within(sectionOf(tab, `${side}-text`)).getByRole("button", { name: new RegExp(`^Add to ${side} text`) }),
+    );
+    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Label" }));
+    await userEvent.click(page.getByRole("button", { name: `${title} by data`, exact: true }));
+    const [list] = await screen.findAllByRole("group", { name: title });
+    if (list === undefined) {
+        throw new Error(`${title}'s source list never opened`);
+    }
+    return list;
+}
+
+/**
+ * Adds a label that reads Node id: "+" > Label, then its link's Node id.
+ * @param tab - the Style tab.
+ * @param title - the new label's name ("Node label", "Node label 2").
+ */
+export async function addIdLabel(tab: HTMLElement, title = "Node label"): Promise<void> {
+    const list = await addLinkedLabel(tab, "node", title);
+    await userEvent.click(await within(list).findByRole("option", { name: /^Node id(,|$)/ }));
+}

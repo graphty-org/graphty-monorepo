@@ -37,7 +37,6 @@ import {
     Bold,
     Box,
     Boxes,
-    Braces,
     BringToFront,
     Brush,
     Calendar,
@@ -708,10 +707,8 @@ export const THING_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
     bundling: Magnet,
     endCaption: GLYPHS.captionAtTarget,
     animation: GLYPHS.motion,
-    // A label is added as one of three kinds of text: typed words, a data or calculated value, a formatted string.
+    // A label is added as typed words; its link makes it calculated (layout rule 9).
     "label+fixed": GLYPHS.text,
-    "label+calculated": GLYPHS.computed,
-    "label+formatted": Braces,
 };
 
 /** The icon of each thing the inspector shows; a style tree row draws the same icon. */

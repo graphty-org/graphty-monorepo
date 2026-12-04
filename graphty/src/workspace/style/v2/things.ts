@@ -168,8 +168,8 @@ export const SECTIONS: Readonly<Record<"node" | "edge", readonly SectionThings[]
             part: "text",
             groups: [
                 // Label is Text or Glyph, picked from its row (kindGroups.ts): Glyph is no thing of its own (E275), and
-                // Tooltip is one of its presets, never a "+" item (owner, 2026-11-28). "+" adds it as Fixed text,
-                // Calculated or Formatted string (TEXT_STARTS).
+                // Tooltip is one of its presets, never a "+" item (owner, 2026-11-28). "+" adds it as typed words;
+                // its link makes it calculated (layout rule 9, TEXT_STARTS).
                 [
                     {
                         id: "label",

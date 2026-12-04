@@ -465,7 +465,8 @@ function slotNotAfterControl(lines: readonly HTMLElement[]): string[] {
         if (control === undefined || slot === undefined) {
             return [];
         }
-        const c = control.getBoundingClientRect();
+        // A link inside the control area (a data line's, a label's words') follows its value there.
+        const c = (slot.closest(".ws-linked-control")?.firstElementChild ?? control).getBoundingClientRect();
         const s = slot.getBoundingClientRect();
         const sameLine = s.top < c.bottom && s.bottom > c.top;
         // Right after: nothing but empty space between the control and the slot (no minus in between).

@@ -17,6 +17,7 @@ import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import {
+    addIdLabel,
     groupNames,
     openGraph,
     openGroup,
@@ -224,14 +225,9 @@ describe("Style panel v2: options that would change nothing", () => {
         };
         assert.match((await fitItem()) ?? "", /^Only when .*Label.* is set$/i, "no label, nothing to fit");
 
-        // A label bound to the node id, picked from the Text "+" as a reader does.
+        // A label bound to the node id, added from the Text "+" and linked as a reader does.
         const text = sectionOf(tab, "node-text");
-        const plus = text.querySelector<HTMLElement>("[data-plus]");
-        assert.isNotNull(plus);
-        await userEvent.click(plus);
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
-        const list = await screen.findByRole("group", { name: "Node label" });
-        await userEvent.click(await within(list).findByRole("option", { name: /^Node id(,|$)/ }));
+        await addIdLabel(tab);
         await waitFor(() => {
             assert.isNotNull(text.querySelector('[data-thing="label"]'));
         });

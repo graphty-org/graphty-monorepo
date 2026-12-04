@@ -17,7 +17,17 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { closeSettings, openGraph, openStyle, pickKind, picture, pixelsApart, sectionOf, written } from "./v2Harness";
+import {
+    addIdLabel,
+    closeSettings,
+    openGraph,
+    openStyle,
+    pickKind,
+    picture,
+    pixelsApart,
+    sectionOf,
+    written,
+} from "./v2Harness";
 
 /**
  * The further labels one layer writes.
@@ -36,10 +46,7 @@ function entries(session: GraphSession, id: string): readonly LabelEntry[] {
  * @param list - the source list's name ("Node label", "Node label 2").
  */
 async function addLabel(tab: HTMLElement, list: string): Promise<void> {
-    await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/ }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
-    const options = await screen.findByRole("group", { name: list });
-    await userEvent.click(await within(options).findByRole("option", { name: /^Node id(,|$)/ }));
+    await addIdLabel(tab, list);
 }
 
 /**
@@ -81,10 +88,7 @@ describe("several labels per node", () => {
         await openGraph();
         const tab = await openStyle("Key people");
         await addLabel(tab, "Node label");
-        await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
-        const options = await screen.findByRole("group", { name: /^Node label 2/ });
-        await userEvent.click(await within(options).findByRole("option", { name: /^Node id(,|$)/ }));
+        await addIdLabel(tab, "Node label 2");
         // Card is a preset of the further label, from its Preset line (owner, 2026-11-24).
         await pickKind(sectionOf(tab, "node-text"), "node label 2", "Card");
         await closeSettings();

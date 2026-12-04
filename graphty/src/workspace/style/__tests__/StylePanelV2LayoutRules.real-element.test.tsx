@@ -21,21 +21,29 @@ import {
     captionsNamingTwo,
     controlWidths,
     fixedRows,
+    entryTabs,
     graphSectionsOff,
     groupsNotOneRow,
     hexShown,
+    iconButtonsIn,
+    iconGroupsOffGrid,
     layoutLines,
     loudAtRest,
     notSelected,
     offBeat,
     offGrid,
+    pairsOffGrid,
     quietOnHover,
     resolvedColor,
+    sectionEndsOff,
+    seen,
     slotButtons,
     twoSettingsShared,
+    valueKindItems,
     wordedButtonsIn,
 } from "../../../test/input-rules";
 import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import { tooltipOf } from "../../../test/tooltip";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { TEXT_THINGS } from "../v2/labelRubric";
@@ -49,14 +57,14 @@ type Side = "node" | "edge";
 const RULES: Readonly<Record<number, string>> = {
     1: "quiet at rest: a line's link, ... and minus show only on hover, focus or an open pop-over",
     2: "the row being edited looks selected while its pop-over is open",
-    3: "two-column grid: two controls on a line are two equal columns 8 px apart",
-    4: "button groups are one row of icons; Lighting is a drop-down",
-    5: "one spacing beat: lines at least 32 px, stacked controls 8 px apart",
+    3: "two-column grid: two controls on a line are the two 72 px columns 8 px apart; icon groups start on a column",
+    4: "button groups are one row of icons fitting their share; Lighting, Quality and Motion are drop-downs",
+    5: "one spacing beat: lines 32 px (48 with a caption), stacked controls 8 px apart, 12 px under a section",
     6: "Graph settings: one level of names, checkboxes last, Smallest node and edge a pair",
     7: "captions name things: no caption names two",
-    8: "one inheritance per line: settings held apart never share a line",
-    9: "calculated is the link icon: no Fixed row in a link list; the link dialog unlinks",
-    10: "buttons are icons, named by their tooltip",
+    8: "one inheritance per line: settings held apart never share a line; a color and its opacity are two lines",
+    9: "calculated is the link icon: no Fixed or Calculate choice in a picker, link list, entry or + menu; linked is brand ink",
+    10: "buttons are icons, each with a hover tooltip and a name",
     11: "colors are shown as colors, never as hex codes",
     12: "buttons beside inputs: never over the control, which keeps its width",
 };
@@ -159,10 +167,14 @@ async function measure(where: string, surface: HTMLElement): Promise<void> {
     note(1, where, loudAtRest(lines));
     const widths = controlWidths(lines);
     note(3, where, offGrid(lines));
+    note(3, where, iconGroupsOffGrid(lines));
+    note(3, where, pairsOffGrid(surface));
     note(4, where, groupsNotOneRow(surface));
     note(5, where, offBeat(lines));
+    note(5, where, sectionEndsOff(surface));
     note(7, where, captionsNamingTwo(surface));
     note(8, where, twoSettingsShared(lines));
+    note(9, where, entryTabs(surface));
     note(10, where, wordedButtonsIn(surface));
     note(11, where, hexShown(surface));
     note(12, where, buttonsOverInputs(lines));
@@ -173,6 +185,68 @@ async function measure(where: string, surface: HTMLElement): Promise<void> {
         await hover(line);
         note(1, where, quietOnHover(line));
         note(12, where, buttonsOverInputs([line], widths));
+    }
+    await tooltipsIn(where, surface);
+}
+
+/** The icon buttons whose tooltip was read, by name: one read per name across the sweep. */
+const TIPPED = new Set<string>();
+
+/**
+ * Whether an element is drawn, though perhaps transparent: neither it nor an ancestor in the surface is hidden.
+ * @param element - the element.
+ * @param surface - the surface.
+ * @returns true when it is.
+ */
+function drawnIn(element: HTMLElement, surface: HTMLElement): boolean {
+    for (let at: HTMLElement | null = element; at !== null && at !== surface.parentElement; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        if (style.visibility === "hidden" || style.display === "none") {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Whether a pointer that moves to an element's middle lands on it, so hovering it hovers it and nothing over it.
+ * @param element - the element.
+ * @returns true when it does.
+ */
+function reachable(element: HTMLElement): boolean {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit !== null && (element === hit || element.contains(hit));
+}
+
+/**
+ * Rule 10: rests the pointer on each icon button of a surface, as a reader does, and reads its tooltip.
+ * @param where - the surface's name in findings.
+ * @param surface - the surface.
+ */
+async function tooltipsIn(where: string, surface: HTMLElement): Promise<void> {
+    const { buttons, unnamed } = iconButtonsIn(surface);
+    note(10, where, unnamed);
+    for (const button of buttons) {
+        const name = button.getAttribute("aria-label") ?? "";
+        if (name === "" || TIPPED.has(name) || !button.isConnected) {
+            continue;
+        }
+        // From off the button, so resting on it starts its tooltip's delay; a slot button transparent at rest shows
+        // once the pointer is on it, as its line is then hovered.
+        await userEvent.unhover(button);
+        if (!drawnIn(button, surface) || !reachable(button)) {
+            continue;
+        }
+        TIPPED.add(name);
+        try {
+            const words = await tooltipOf(button);
+            if (words === "") {
+                note(10, where, [`"${name}" has an empty tooltip`]);
+            }
+        } catch {
+            note(10, where, [`"${name}" has no hover tooltip`]);
+        }
     }
 }
 
@@ -259,37 +333,109 @@ async function addThing(
 }
 
 /**
- * Rule 9 on a row: each link its lines carry opens a list with no "Fixed ..." row, and a text thing's words carry one.
- * @param where - the row's name.
- * @param row - the row.
- * @param text - whether it is a text thing (a label, a tooltip, a caption).
+ * Closes what opened since a set of open pop-outs and lists was read, leaving those open: Escape for a list or menu,
+ * the header's close for a pop-out.
+ * @param before - what was open.
  */
-async function linksOf(where: string, row: HTMLElement, text: boolean): Promise<void> {
-    const links = (): HTMLElement[] =>
-        [...row.querySelectorAll<HTMLElement>(".ws-vary button, .ws-linked-control .ws-slot button")].filter((button) =>
-            / by (attribute|data)$/.test(button.getAttribute("aria-label") ?? ""),
+async function closeSince(before: ReadonlySet<Element>): Promise<void> {
+    const fresh = (): HTMLElement[] =>
+        [...document.querySelectorAll<HTMLElement>("[data-popout-id], [role='menu'], [role='listbox']")].filter(
+            (each) => !before.has(each),
         );
-    if (text && links().length === 0) {
-        note(9, where, ["its words have no link icon"]);
-    }
-    for (const link of links()) {
-        if (!link.isConnected) {
+    for (const each of fresh().reverse()) {
+        if (!each.isConnected) {
             continue;
         }
-        const line = link.closest<HTMLElement>(".ws-row, .ws-member") ?? row;
+        const close = each.matches("[data-popout-id]")
+            ? [...each.querySelectorAll<HTMLElement>('[data-testid="popout-header"] button')].at(-1)
+            : undefined;
+        if (close === undefined) {
+            await userEvent.keyboard("{Escape}");
+        } else {
+            await press(close);
+        }
+    }
+    await waitFor(() => {
+        assert.deepEqual(
+            fresh().map((each) => each.getAttribute("aria-label") ?? each.tagName),
+            [],
+            "what opened is closed",
+        );
+    });
+}
+
+/**
+ * Rules 2 and 9 on a surface: each link its lines carry (and, on a row, each picker its row shows) opens a list with
+ * no "Fixed ..." or "Calculate..." choice, its line drawn selected while it is open; a text thing's words carry a link.
+ * @param where - the surface's name.
+ * @param surface - a thing's row, its pop-over or a group pop-over.
+ * @param selected - the selected-row fill.
+ * @param options - what else to check.
+ * @param options.text - whether it is a text thing's row (a label, a tooltip, a caption), whose words carry a link.
+ * @param options.pickers - whether to open the row's own pickers too.
+ */
+async function linksOf(
+    where: string,
+    surface: HTMLElement,
+    selected: string,
+    options: { readonly text?: boolean; readonly pickers?: boolean } = {},
+): Promise<void> {
+    const links = (): HTMLElement[] =>
+        [...surface.querySelectorAll<HTMLElement>(".ws-vary button, .ws-linked-control .ws-slot button")].filter(
+            (button) => / by (attribute|data)$/.test(button.getAttribute("aria-label") ?? ""),
+        );
+    const pickers = (): HTMLElement[] =>
+        options.pickers === true
+            ? [...surface.querySelectorAll<HTMLElement>(".ws-value-listbox")].filter(
+                  (each) => each.getBoundingClientRect().width > 0,
+              )
+            : [];
+    if (options.text === true && links().length === 0) {
+        note(9, where, ["its words have no link icon"]);
+    }
+    for (const opener of [...links(), ...pickers()]) {
+        if (!opener.isConnected) {
+            continue;
+        }
+        const line = opener.closest<HTMLElement>(".ws-row, .ws-member") ?? surface;
         await hover(line);
         const before = new Set(document.querySelectorAll("[data-popout-id], [role='menu'], [role='listbox']"));
-        await press(link);
+        await press(opener);
         // Its list: the pop-out, menu or list the click drew.
         const list = await waitFor(() => {
             const found = [
                 ...document.querySelectorAll<HTMLElement>("[data-popout-id], [role='menu'], [role='listbox']"),
             ].find((each) => !before.has(each));
-            assert.isDefined(found, `${link.getAttribute("aria-label") ?? ""} opens its list`);
+            assert.isDefined(found, `${opener.getAttribute("aria-label") ?? ""} opens its list`);
             return found;
         });
-        note(9, `${where} ${link.getAttribute("aria-label") ?? ""}`, fixedRows(list));
-        await closeAll();
+        const name = `${where} ${opener.getAttribute("aria-label") ?? ""}`;
+        note(9, name, fixedRows(list));
+        if (opener.getAttribute("aria-expanded") === "true") {
+            note(2, name, notSelected(opener, selected));
+        }
+        await closeSince(before);
+    }
+}
+
+/**
+ * Rule 9 on a side's "+" menus: each section's "+" adds things, never a kind of value.
+ * @param tab - the Style tab.
+ * @param side - nodes or edges.
+ */
+async function plusMenus(tab: HTMLElement, side: Side): Promise<void> {
+    for (const section of tab.querySelectorAll<HTMLElement>(`[data-section^="${side}-"]`)) {
+        const plus = section.querySelector<HTMLElement>("[data-plus]");
+        if (plus === null || plus.getAttribute("aria-haspopup") !== "menu") {
+            continue;
+        }
+        await press(plus);
+        const menu = await screen.findByRole("menu");
+        note(9, `${section.dataset.section ?? side} "+"`, valueKindItems(menu));
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(document.querySelector("[role='menu']"), "the menu closed");
+        });
     }
 }
 
@@ -323,7 +469,14 @@ async function walkSide(
         const live = (): HTMLElement =>
             row.isConnected ? row : (tab.querySelector<HTMLElement>(`[data-thing="${thing.id}"]`) ?? row);
         await measure(`${where} row`, live());
-        await linksOf(`${where} row`, live(), TEXT_THINGS[side][thing.id] !== undefined);
+        const section = live().closest<HTMLElement>("[data-testid='control-section']");
+        if (section !== null) {
+            note(5, `${where} section`, sectionEndsOff(section));
+        }
+        await linksOf(`${where} row`, live(), selected, {
+            text: TEXT_THINGS[side][thing.id] !== undefined,
+            pickers: true,
+        });
         const settings = [...live().querySelectorAll<HTMLElement>("button[aria-label]")].find((each) =>
             / settings( has configured values)?$/.test(each.getAttribute("aria-label") ?? ""),
         );
@@ -333,8 +486,9 @@ async function walkSide(
             const pop = await openedBy(settings);
             note(2, `${where} row`, notSelected(settings, selected));
             await measure(`${where} pop-over`, pop);
+            await linksOf(`${where} pop-over`, pop, selected);
             await walkLists(where, pop);
-            await walkGroups(where, pop);
+            await walkGroups(where, pop, selected);
         }
         await closeAll();
         // The next thing starts from the layer as it was.
@@ -374,8 +528,9 @@ async function walkLists(where: string, pop: HTMLElement): Promise<void> {
  * Opens each group of a pop-over's "..." beside it, one at a time, and measures it.
  * @param where - the thing.
  * @param pop - its pop-over.
+ * @param selected - the selected-row fill.
  */
-async function walkGroups(where: string, pop: HTMLElement): Promise<void> {
+async function walkGroups(where: string, pop: HTMLElement, selected: string): Promise<void> {
     const more = moreButton(pop);
     if (more === null) {
         return;
@@ -388,6 +543,7 @@ async function walkGroups(where: string, pop: HTMLElement): Promise<void> {
             return found;
         });
         await measure(`${where} ${group.dataset.groupPop ?? "group"}`, group);
+        await linksOf(`${where} ${group.dataset.groupPop ?? "group"}`, group, selected);
         return;
     }
     await press(more);
@@ -411,6 +567,7 @@ async function walkGroups(where: string, pop: HTMLElement): Promise<void> {
             return found;
         });
         await measure(`${where} ${name}`, group);
+        await linksOf(`${where} ${name}`, group, selected);
     }
 }
 
@@ -424,53 +581,147 @@ function thingsOf(side: Side): { readonly part: string; readonly thing: ThingSpe
     );
 }
 
+/** A bound line whose link dialog the sweep opens: a thing's line linked to a data field. */
+interface LinkCase {
+    /** What the layer sets first, so the thing has a row. */
+    readonly set: Readonly<Partial<Record<Channel, ChannelValue>>>;
+    /** The thing. */
+    readonly thing: string;
+    /** The line's link. */
+    readonly link: string;
+    /** The field it is linked to. */
+    readonly field: RegExp;
+    /** The channel it binds. */
+    readonly channel: Channel;
+    /** Whether its dialog lists the field's groups, each with its own value (a category). */
+    readonly groups?: boolean;
+}
+
+/** The link dialogs swept: a color by a number (a ramp) and by a category (the group table), a size, a shape. */
+const LINK_CASES: readonly LinkCase[] = [
+    { set: {}, thing: "fill", link: "Node color by attribute", field: /^Degree(,|$)/, channel: "node.color" },
+    {
+        set: {},
+        thing: "fill",
+        link: "Node color by attribute",
+        field: /^Node id(,|$)/,
+        channel: "node.color",
+        groups: true,
+    },
+    {
+        set: { "node.size": 2 },
+        thing: "size",
+        link: "Node size by attribute",
+        field: /^Degree(,|$)/,
+        channel: "node.size",
+    },
+    {
+        set: { "node.shape": "box" },
+        thing: "shape",
+        link: "Node shape by attribute",
+        field: /^Node id(,|$)/,
+        channel: "node.shape",
+        groups: true,
+    },
+];
+
 /**
- * The link dialog of a bound line: the node fill's color bound to Degree, its pill clicked.
- * @returns nothing; the dialog is measured.
+ * A link button on a thing's row, or else in its settings pop-over, which it opens.
+ * @param row - the thing's row.
+ * @param name - the link's name.
+ * @returns the line holding the link, and the link.
  */
-async function sweepLinkDialog(): Promise<void> {
+async function findLink(row: HTMLElement, name: string): Promise<{ line: HTMLElement; link: HTMLElement }> {
+    const inside = (root: ParentNode): HTMLElement | undefined =>
+        [...root.querySelectorAll<HTMLElement>("button[aria-label]")].find(
+            (each) => each.getAttribute("aria-label") === name,
+        );
+    let link = inside(row);
+    if (link === undefined) {
+        const settings = [...row.querySelectorAll<HTMLElement>("button[aria-label]")].find((each) =>
+            / settings( has configured values)?$/.test(each.getAttribute("aria-label") ?? ""),
+        );
+        assert.isDefined(settings, `${name}: the row's settings`);
+        await hover(row);
+        await press(settings);
+        const pop = await openedBy(settings);
+        link = inside(pop);
+    }
+    assert.isDefined(link, name);
+    const line = link.closest<HTMLElement>(".ws-row, .ws-member");
+    assert.isNotNull(line, `${name}'s line`);
+    return { line, link };
+}
+
+/**
+ * The link dialog of a bound line: a thing's line linked to a field from its link, its pill clicked. Measures the
+ * dialog, checks that the linked line draws its link in the brand ink at rest (rule 9), and that the dialog unlinks.
+ * @param linked - the bound line to open.
+ */
+async function sweepLinkDialog(linked: LinkCase): Promise<void> {
     const { session, nodes } = await openGraph();
     await session.runs.start("degree");
+    await session.styles.update(nodes, { set: { ...session.styles.get(nodes)?.set, ...linked.set } });
+    await session.styles.settled();
     const tab = await openStyle("Key people");
-    const row = tab.querySelector<HTMLElement>('[data-thing="fill"]');
-    assert.isNotNull(row, "the fill row");
-    const settings = [...row.querySelectorAll<HTMLElement>("button[aria-label]")].find((each) =>
-        /^Node fill settings/.test(each.getAttribute("aria-label") ?? ""),
-    );
-    assert.isDefined(settings, "the fill's settings");
-    await hover(row);
-    await press(settings);
-    const pop = await openedBy(settings);
-    const line = pop.querySelector<HTMLElement>('.ws-row:has([aria-label="Node color by attribute"])');
-    assert.isNotNull(line, "the color line");
-    await hover(line);
-    await userEvent.click(
-        page.elementLocator(line).getByRole("button", { name: "Node color by attribute", exact: true }),
-    );
-    await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/ }));
-    await waitFor(() => {
-        const bound = session.styles.get(nodes)?.encode?.["node.color"];
-        assert.isTrue(bound !== undefined && "by" in bound, "the fill color is bound");
+    const where = `link dialog (${linked.link}: ${linked.field.source})`;
+    const row = await waitFor(() => {
+        const found = tab.querySelector<HTMLElement>(`[data-thing="${linked.thing}"]`);
+        assert.isNotNull(found, `the ${linked.thing} row`);
+        return found;
     });
-    const open = document.querySelector<HTMLElement>("[data-thing-popover]");
-    assert.isNotNull(open, "the fill pop-over stays open");
-    const pill = (open.closest<HTMLElement>('[id^="popout-panel"]') ?? open).querySelector<HTMLElement>(
-        ".ws-varied button",
-    );
-    assert.isNotNull(pill, "the bound line's pill");
+    const { line, link } = await findLink(row, linked.link);
+    await hover(line);
+    await press(link);
+    await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: linked.field }));
+    await waitFor(() => {
+        const bound = session.styles.get(nodes)?.encode?.[linked.channel];
+        assert.isTrue(bound !== undefined && "by" in bound, `${linked.channel} is bound`);
+    });
+    // The bound line, once drawn: its pill.
+    const pill = await waitFor(() => {
+        const found = [...document.querySelectorAll<HTMLElement>(".ws-varied button")].find((each) =>
+            (each.closest(".ws-row") ?? each).querySelector(
+                `[aria-label^="${linked.link.replace(/ by attribute$/, "")}"]`,
+            ),
+        );
+        assert.isDefined(found, "the bound line's pill");
+        return found;
+    });
+    const at = pill.closest<HTMLElement>(".ws-row, .ws-member") ?? pill;
+    // Rule 9: the linked line's link, at rest, is shown and drawn in the brand ink.
+    const brand = resolvedColor(tab, "var(--mantine-primary-color-filled)");
+    await rest();
+    const shown = at.querySelector<HTMLElement>("[data-linked]");
+    if (shown === null) {
+        note(9, where, ["the linked line draws no linked link"]);
+    } else {
+        const ink = getComputedStyle(shown).color;
+        if (!seen(shown, at)) {
+            note(9, where, ["the linked line's link is hidden at rest"]);
+        }
+        if (ink !== brand) {
+            note(9, where, [`the linked line's link is ${ink}, not the brand ink ${brand}`]);
+        }
+    }
     await press(pill);
     const dialog = await waitFor(() => {
         const found = document.querySelector<HTMLElement>('[role="group"][aria-label$=" binding"]');
         assert.isNotNull(found, "the link dialog is open");
         return found.closest<HTMLElement>("[data-popout-id]") ?? found;
     });
-    await measure("link dialog", dialog);
-    note(9, "link dialog", fixedRows(dialog));
+    if (linked.groups === true) {
+        await waitFor(() => {
+            assert.isNotNull(dialog.querySelector("[data-group-row]"), `${where} lists its groups`);
+        });
+    }
+    await measure(where, dialog);
+    note(9, where, fixedRows(dialog));
     const unlink = [...dialog.querySelectorAll<HTMLElement>('[data-testid="popout-header"] button')].find((button) =>
         /^Stop varying /.test(button.getAttribute("aria-label") ?? ""),
     );
     if (unlink === undefined) {
-        note(9, "link dialog", ["its header has no unlink icon"]);
+        note(9, where, ["its header has no unlink icon"]);
     }
     await closeAll();
 }
@@ -488,7 +739,7 @@ async function sweepGalleries(): Promise<void> {
         assert.isNotNull(found, "the shader gallery");
         return found;
     });
-    note(10, "Shader gallery", wordedButtonsIn(shaders));
+    await measure("Shader gallery", shaders);
     await closeAll();
     const shape = await waitFor(() => {
         const found = tab.querySelector<HTMLElement>('[data-value-listbox="node.shape"]');
@@ -502,7 +753,7 @@ async function sweepGalleries(): Promise<void> {
         page.getByRole("group", { name: "Node shape values" }).getByRole("option", { name: "Model..." }),
     );
     const models = await screen.findByRole("dialog", { name: "Models" });
-    note(10, "Models gallery", wordedButtonsIn(models));
+    await measure("Models gallery", models);
     await closeAll();
 }
 
@@ -524,8 +775,14 @@ async function sweepGraphSettings(): Promise<void> {
     });
     await measure("Graph settings", panel);
     note(6, "Graph settings", graphSectionsOff(panel));
-    if (within(panel).queryByRole("radiogroup", { name: "Lighting" }) !== null) {
-        note(4, "Graph settings", ["Lighting is grouped buttons, not a drop-down"]);
+    // Rule 4: choices whose options have no common-knowledge icon are drop-downs.
+    for (const name of ["Lighting", "Quality", "Motion"]) {
+        if (within(panel).queryByRole("radiogroup", { name }) !== null) {
+            note(4, "Graph settings", [`${name} is grouped buttons, not a drop-down`]);
+        }
+        if (within(panel).queryByRole("combobox", { name }) === null) {
+            note(4, "Graph settings", [`${name} is no drop-down`]);
+        }
     }
 }
 
@@ -559,8 +816,19 @@ describe("Style panel v2's layout rules (owner, 2026-12-03)", () => {
         }
     }
 
-    it("sweep the link dialog", async () => {
-        await sweepLinkDialog();
+    for (const linked of LINK_CASES) {
+        it(`sweep the link dialog: ${linked.link} by ${linked.field.source}`, async () => {
+            await sweepLinkDialog(linked);
+        });
+    }
+
+    it("sweep the + menus", async () => {
+        await openGraph();
+        const tab = await openStyle("Key people");
+        for (const side of ["node", "edge"] as const) {
+            await showKind(side);
+            await plusMenus(tab, side);
+        }
     });
 
     it("sweep the Models and Shader galleries", async () => {
@@ -574,6 +842,9 @@ describe("Style panel v2's layout rules (owner, 2026-12-03)", () => {
     for (const [rule, text] of Object.entries(RULES)) {
         it(`rule ${rule}, ${text}`, () => {
             assert.isAbove(MEASURED.lines, 0, "the sweep tests above ran and read lines");
+            if (rule === "10") {
+                assert.isAbove(TIPPED.size, 0, "the sweep read icon buttons' tooltips");
+            }
             const found = FOUND.get(Number(rule)) ?? [];
             assert.deepEqual(found, [], `rule ${rule} broken in ${String(found.length)} places:\n${found.join("\n")}`);
         });

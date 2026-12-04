@@ -1,14 +1,14 @@
 /**
  * Style panel v2's link-a-value dialog on a number, on the REAL graphty-element (owner, 2026-11-23): its first line
- * after the source is the Operation -- Set, Add, Subtract, Multiply, Divide -- Set by default, and a pick writes the
- * binding's `combine`, which graphty-element applies to the value underneath.
+ * after the source is the Operation -- Set, Add, Subtract, Multiply, Divide, a drop-down beside its Scale (layout rule
+ * 4) -- Set by default, and a pick writes the binding's `combine`, which graphty-element applies to the value underneath.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
@@ -41,23 +41,26 @@ describe("Style panel v2's link dialog on a number", () => {
             await userEvent.click(within(line).getByText("Degree"));
         }
         const dialog = await screen.findByRole("group", { name: /binding$/ });
-        const operation = within(dialog).getByRole("radiogroup", { name: "Operation" });
-        const radios = within(operation).getAllByRole<HTMLInputElement>("radio");
-        assert.deepEqual(
-            radios.map((radio) => radio.labels?.[0]?.textContent ?? ""),
-            ["Set", "Add", "Subtract", "Multiply", "Divide"],
-        );
-        assert.isTrue(within(operation).getByRole<HTMLInputElement>("radio", { name: "Set" }).checked, "Set");
-
-        const add = within(operation).getByRole<HTMLInputElement>("radio", { name: "Add" });
-        const label = add.labels?.[0];
-        assert.isDefined(label);
-        await userEvent.click(label ?? add);
+        // Five icons do not fit the one 72 px column the Operation has beside its Scale: a drop-down (layout rule 4).
+        assert.isNull(within(dialog).queryByRole("radiogroup", { name: "Operation" }), "no grouped buttons");
+        const operation = within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Operation" });
+        assert.strictEqual(operation.value, "Set", "Set by default");
+        const pick = async (name: string): Promise<void> => {
+            await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Operation" }));
+            const list = await screen.findByRole("listbox");
+            assert.deepEqual(
+                within(list)
+                    .getAllByRole("option")
+                    .map((option) => option.textContent.trim()),
+                ["Set", "Add", "Subtract", "Multiply", "Divide"],
+            );
+            await userEvent.click(page.getByRole("option", { name, exact: true }));
+        };
+        await pick("Add");
         await waitFor(() => {
             assert.strictEqual(bound()?.combine, "add");
         });
-        const set = within(operation).getByRole<HTMLInputElement>("radio", { name: "Set" });
-        await userEvent.click(set.labels?.[0] ?? set);
+        await pick("Set");
         await waitFor(() => {
             assert.isUndefined(bound()?.combine, "Set writes graphty-element's default");
         });

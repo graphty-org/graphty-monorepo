@@ -17,7 +17,7 @@ import { userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { clickOption, openGraph, openStyle, picture, pixelsApart, sectionOf } from "./v2Harness";
+import { addIdLabel, clickOption, openGraph, openStyle, picture, pixelsApart } from "./v2Harness";
 
 /**
  * Adds a label reading Node id from the Text section's "+", and opens its Formatted string.
@@ -27,10 +27,7 @@ import { clickOption, openGraph, openStyle, picture, pixelsApart, sectionOf } fr
  */
 async function formatted(session: GraphSession, nodes: string): Promise<HTMLElement> {
     const tab = await openStyle("Key people");
-    await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text" }));
-    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Calculated" }));
-    const [first] = await screen.findAllByRole("group", { name: "Node label" });
-    await userEvent.click(await within(first).findByRole("option", { name: /^Node id/ }));
+    await addIdLabel(tab);
     await waitFor(() => {
         assert.isDefined(session.styles.get(nodes)?.encode?.["node.label"], "the label reads Node id");
     });
@@ -250,16 +247,8 @@ describe("Style panel v2's formatted string", () => {
     it("writes a further label's formatted string at its text address", async () => {
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
-        const add = async (list: RegExp): Promise<void> => {
-            await userEvent.click(
-                within(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/ }),
-            );
-            await userEvent.click(await screen.findByRole("menuitem", { name: "Calculated" }));
-            const options = await screen.findByRole("group", { name: list });
-            await userEvent.click(await within(options).findByRole("option", { name: /^Node id(,|$)/ }));
-        };
-        await add(/^Node label$/);
-        await add(/^Node label 2/);
+        await addIdLabel(tab, "Node label");
+        await addIdLabel(tab, "Node label 2");
         const id = await waitFor(() => {
             const list = session.styles.get(nodes)?.set?.["node.labels"] as { id: string }[] | undefined;
             const found = list?.find((each) => each.id !== "main")?.id;

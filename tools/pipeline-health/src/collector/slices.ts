@@ -277,8 +277,8 @@ export function newestGreen(runs: GhRun[]): { sha: string } | undefined {
 
 /**
  * Master's newest build that reached a verdict (success or failure) in a newest-first list of ci.yml push runs.
- * Running, cancelled and skipped builds are not verdicts: a newer push replaces a waiting master build, so a run of
- * cancelled builds can follow the last verdict (eighteen on 2026-12-03).
+ * Running, canceled and skipped builds are not verdicts: a newer push replaces a waiting master build, so a run of
+ * canceled builds can follow the last verdict (eighteen on 2026-12-03).
  * @param runs - ci.yml push runs, newest first
  * @returns the build, or undefined when the list holds no verdict
  */

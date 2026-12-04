@@ -1823,7 +1823,7 @@ async function collectGitHub(c: Cycle, gh: GitHub, elapsed: number, hourly: bool
         collected = xs;
         c.openRuns = xs.filter((x) => x.run.status !== "completed").map((x) => x.run);
         await master(c, masterList, cancels, elapsed);
-        // the newest verdict, however many cancelled builds came after it: the 20 above rarely miss it, else 100
+        // the newest verdict, however many canceled builds came after it: the 20 above rarely miss it, else 100
         c.newestMasterRun =
             newestVerdict(masterList.map((x) => x.run)) ??
             newestVerdict(

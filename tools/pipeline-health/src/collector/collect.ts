@@ -447,7 +447,8 @@ async function collectRuns(c: Cycle, gh: GitHub, repos: string[], extra: Collect
     // The jobs reads get at most half the time left for GitHub: a run whose job pages GitHub answers 502 after 10 s
     // each, read again every cycle, once took the whole run (#11335); the parts after this one keep the other half.
     const outer = gh.deadline;
-    gh.deadline = Math.min(outer, Date.now() + (outer - Date.now()) / 2);
+    // Whole ms: AbortSignal.timeout refuses a fractional delay, which failed every jobs read (#11436).
+    gh.deadline = Math.min(outer, Math.floor(Date.now() + (outer - Date.now()) / 2));
     try {
         await mapPool(keep, 8, async (x) => {
             try {
@@ -1691,7 +1692,8 @@ async function changed(store: Store, items: RawItem[]): Promise<RawItem[]> {
         if (r.kind === "obs") {
             return true;
         }
-        const old = await store.get(homeKey(r));
+        // A stale copy costs one needless write at worst: half the read units of a strongly consistent get (#11436).
+        const old = await store.get(homeKey(r), { eventual: true });
         return !old || Object.entries(r).some(([k, v]) => JSON.stringify(old[k]) !== JSON.stringify(v));
     });
     return items.filter((_, i) => keep[i]);

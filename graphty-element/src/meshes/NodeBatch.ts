@@ -1633,12 +1633,18 @@ export class NodeBatches {
         }
 
         this.sync(row);
+        // a row a style hid, shown again: a new row in a batch, a few writes, as cheap a row as a hide
+        if (had === undefined && measured !== undefined) {
+            this.recolored++;
+        }
+
         return true;
     }
 
     /**
-     * How many paints {@link NodeBatches.paintRow} took as a new color alone. A caller painting many rows reads it
-     * to tell a recolor, which is one write a row, from a repaint that rebuilds looks.
+     * How many paints {@link NodeBatches.paintRow} took as a new color alone, and how many rows a style hid
+     * ({@link NodeBatches.hideRow}) or showed again. A caller painting many rows reads it to tell a repaint that is a
+     * few writes a row from one that rebuilds a look or a `Node` a row.
      * @internal
      */
     recolored = 0;
@@ -1704,6 +1710,8 @@ export class NodeBatches {
         if (row !== undefined) {
             this.hiddenLooks.set(index, row);
         }
+
+        this.recolored++;
     }
 
     /**

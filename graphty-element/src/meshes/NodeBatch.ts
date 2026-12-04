@@ -28,7 +28,7 @@ import { handOverTogether } from "./handOverTogether";
 import { blendsRows, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
 import { NodeMesh, paintedBodyOpacity, watchRingRows } from "./NodeMesh";
-import { attachRowPull, glowRowsInPlace } from "./RowPullPlugin";
+import { attachRowPull, glowRowsInPlace, isUnpickedRowBatch } from "./RowPullPlugin";
 import type { Point2 } from "./shapeOutlines";
 
 /**
@@ -1426,6 +1426,10 @@ export class NodeBatches {
         }
 
         if (batch !== undefined && source !== null && had !== batch) {
+            // no click selects a ring, so the node ID target leaves its batch out (#11214)
+            if (!isUnpickedRowBatch(batch.mesh)) {
+                batch.mesh.metadata = { ...(batch.mesh.metadata as object), rowUnpicked: true };
+            }
             // unturned until the view's next pass turns it; a 2D or flat ring needs no turn
             batch.put(row.index, null);
             this.ringRows.set(row.index, batch);

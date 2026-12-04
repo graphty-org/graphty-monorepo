@@ -135,8 +135,8 @@ interface RowBatchMetadata {
     readonly rowPlaces: { readonly positionTexture: RawTexture };
     /** Whether the batch sends no matrices, its rows all unscaled. */
     readonly rowUnscaled?: boolean;
-    /** Whether the batch draws the halos of rows with no `Node` (`NodeBatches.syncHalo`): no click selects a halo. */
-    readonly rowHalo?: boolean;
+    /** Whether the batch draws marks round rows with no `Node` (their rings, `NodeBatches.syncRing`): no click selects one. */
+    readonly rowUnpicked?: boolean;
 }
 
 /**
@@ -167,12 +167,13 @@ export function isUnscaledRowBatch(mesh: AbstractMesh): boolean {
 }
 
 /**
- * Whether a batch draws halos, which no click selects, so the node ID target leaves it out (#11214).
+ * Whether a batch draws marks round rows (their rings), which no click selects, so the node ID target leaves it out
+ * (#11214).
  * @param mesh - The mesh.
- * @returns True for a halo batch.
+ * @returns True for such a batch.
  */
-export function isHaloRowBatch(mesh: AbstractMesh): boolean {
-    return (mesh.metadata as Partial<RowBatchMetadata> | null | undefined)?.rowHalo === true;
+export function isUnpickedRowBatch(mesh: AbstractMesh): boolean {
+    return (mesh.metadata as Partial<RowBatchMetadata> | null | undefined)?.rowUnpicked === true;
 }
 
 /** The batch shaders already checked. */

@@ -10,14 +10,13 @@
 
 import "../../src/graphty-element";
 
-import type { Vector3 } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import type { Edge } from "../../src/Edge";
 import { drawnCurveInWorld } from "../../src/edgeWorldCurve";
 import { operationQueueOf } from "../../src/Graph";
-import { edgePickWork, hoverEdgeAt, pickEdgeAt } from "../../src/render/PickService";
+import { edgePickWork, hoverEdgeAt, pickEdgeAt, screenProjector } from "../../src/render/PickService";
 import { drag, hover, wheel } from "../helpers/real-input";
 
 const NODES = 40;
@@ -248,13 +247,17 @@ describe("edge picking on the objects path", () => {
             const random = seeded(17);
             let hits = 0;
             const differ: string[] = [];
+            // The camera stands still through the loop, so one projection serves every point, as a pick takes one:
+            // graph.worldToScreen rebuilt it per curve point, about 30 s on CI for the curved graph.
+            const { activeCamera } = graph.scene;
+            assert.isNotNull(activeCamera);
+            const toScreen = screenProjector(graph.scene, activeCamera);
             for (let i = 0; i < 300; i++) {
                 // Most points a few pixels off an edge's middle, the rest anywhere.
                 const edge = edges[Math.floor(random() * edges.length)];
                 const mid = i % 4 === 0 ? { x: random() * WIDTH, y: random() * HEIGHT } : middleOf(element, edge);
                 const x = mid.x + (random() - 0.5) * 12;
                 const y = mid.y + (random() - 0.5) * 12;
-                const toScreen = (p: Vector3): { x: number; y: number } => graph.worldToScreen(p);
                 const walked = pickEdgeAt(graph.scene, edgesOf(element), x, y, toScreen);
                 const hovered = hoverEdgeAt(graph.scene, () => edgesOf(element), x, y, toScreen);
                 assert.notInstanceOf(hovered, Promise, "the objects path answers now");

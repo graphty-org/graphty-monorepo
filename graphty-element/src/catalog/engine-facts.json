@@ -1296,7 +1296,7 @@
                     "plainName": "Alignment",
                     "technicalName": "align",
                     "type": "enum",
-                    "description": "Direction of BFS tree expansion",
+                    "description": "vertical: each layer is a column, the start node's on the left; horizontal: a row, the start node's on top",
                     "default": "vertical",
                     "values": [
                         {
@@ -1349,7 +1349,7 @@
                     "plainName": "Alignment",
                     "technicalName": "align",
                     "type": "enum",
-                    "description": "Direction of bipartite partitions",
+                    "description": "vertical: the two sets are columns, the first on the left; horizontal: rows, the first on top",
                     "default": "vertical",
                     "values": [
                         {
@@ -2206,7 +2206,7 @@
                     "plainName": "Alignment",
                     "technicalName": "align",
                     "type": "enum",
-                    "description": "Direction of multipartite partitions",
+                    "description": "vertical: each group is a column, the first on the left; horizontal: a row, the first on top",
                     "default": "vertical",
                     "values": [
                         {
@@ -2333,6 +2333,17 @@
                     "default": 0.5,
                     "min": 0,
                     "step": 0.1,
+                    "advanced": true
+                },
+                {
+                    "name": "coolingIterations",
+                    "plainName": "Cooling Iterations",
+                    "technicalName": "coolingIterations",
+                    "type": "integer",
+                    "description": "Shorten the time step to a thousandth of Time Step over this many iterations, so a large Time Step still settles. Unset (null), the step never shortens",
+                    "default": null,
+                    "min": 0,
+                    "step": 100,
                     "advanced": true
                 },
                 {
@@ -2715,6 +2726,17 @@
                     "default": 0.5,
                     "min": 0,
                     "step": 0.1,
+                    "advanced": true
+                },
+                {
+                    "name": "coolingIterations",
+                    "plainName": "Cooling Iterations",
+                    "technicalName": "coolingIterations",
+                    "type": "integer",
+                    "description": "Shorten the time step to a thousandth of Time Step over this many iterations, so a large Time Step still settles. Unset (null), the step never shortens",
+                    "default": null,
+                    "min": 0,
+                    "step": 100,
                     "advanced": true
                 },
                 {

@@ -21,13 +21,24 @@ const ATTACHED = Symbol.for("graphty.vitest-file-guard");
  * What to print when a file outlasts its guard. The first test with no result is the one the file had
  * reached: a file's tests run in order, and a page sends a test's result whenever it can. A page
  * blocked within 100 ms of a test ending may not have sent that one, so then this is the test before.
+ *
+ * A file whose every test has a result has still run past its imports: a test marked failed by its
+ * first failed repeat or retry goes on running the rest, and a hook or teardown can run after the
+ * last test. Then the last test that ran is named, with that result (#11245: a repeated test
+ * whose waits each ran the 900 s wait guard was reported as a file that "never finished importing").
  * @param testModule - vitest's TestModule
  * @param limit - the guard, in milliseconds
  * @returns the line
  */
 export function hangMessage(testModule, limit) {
     const [reached] = testModule.children.allTests("pending");
-    const where = reached ? `test: ${reached.fullName}` : "no test: it never finished importing";
+    const last = [...testModule.children.allTests()].findLast((test) => test.result().state !== "skipped");
+    let where = "no test: it never finished importing";
+    if (reached) {
+        where = `test: ${reached.fullName}`;
+    } else if (last) {
+        where = `test: ${last.fullName}, already ${last.result().state} (a repeat or retry of it, or a hook or teardown after it, was still running)`;
+    }
     return `[HANG] ${testModule.relativeModuleId} ran past the ${limit / 1000} s file guard; it had reached ${where}`;
 }
 

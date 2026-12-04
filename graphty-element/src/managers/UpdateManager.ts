@@ -602,6 +602,9 @@ export function styleBudgetFor(frameMs: number, heldBatched = false): number {
 /** How many nodes are painted between two looks at the clock. */
 const NODE_PAINT_BATCH = 128;
 
+/** How many rows a recolor on the `"batched"` path takes at a time once it knows it is one (`paintNodeBatch`). */
+const RECOLOR_CHUNK = 4096;
+
 /**
  * The share of the nodes past which a frame walks every edge rather than finding the moved nodes'
  * edges one node at a time, a lookup that costs several times one step of the walk.
@@ -2538,7 +2541,9 @@ export class UpdateManager implements Manager {
         // Not under "batched": a row built there is painted when `buildRowsTogether` ends, after the loop, so the
         // clock in it sees none of that paint, and stopping early only split a label build into more batches,
         // each walking the scene's textures once (batched-label-restyle-scene-scans.test.ts).
-        const stops = rebuilt.length === 0 && (this.graphContext.getNodeBatches?.() ?? null) === null;
+        const batches = this.graphContext.getNodeBatches?.() ?? null;
+        const stops = rebuilt.length === 0 && batches === null;
+        const recoloredBefore = batches?.recolored ?? 0;
         let taken = 0;
         let resized: ReadonlySet<Node> = new Set();
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
@@ -2549,6 +2554,30 @@ export class UpdateManager implements Manager {
                         : planned.length;
                     const chunk = painter.takeNodes(end - taken);
                     taken = end;
+                    this.notePaintedRows(chunk);
+                    this.paintTakenNodes(painter, rows, chunk, painted);
+                }
+
+                // A recolor of rows drawn with no `Node` is one color write a row (`NodeBatches.recolor`), and the
+                // whole of it is uploaded once: it finishes on this frame rather than spreading over a second of
+                // frames sized for a repaint that rebuilds looks (issue #11236). A row with a `Node`, or any paint
+                // that was more than a color, leaves the rest to the frames after.
+                // ponytail: no clock here; a recolor of millions of rows is one long task, add a deadline if that bites.
+                // Not in the minimum-work mode, whose frames each paint the least on purpose (`minimumWorkPerFrame`).
+                while (
+                    batches !== null &&
+                    !minimumWorkPerFrame() &&
+                    taken > 0 &&
+                    painter.hasPendingNodes &&
+                    batches.recolored - recoloredBefore === taken
+                ) {
+                    const next = painter.peekNodes(RECOLOR_CHUNK);
+                    if (next.some((row) => rows.get(row) !== undefined)) {
+                        break;
+                    }
+
+                    const chunk = painter.takeNodes(next.length);
+                    taken += chunk.length;
                     this.notePaintedRows(chunk);
                     this.paintTakenNodes(painter, rows, chunk, painted);
                 }

@@ -827,7 +827,7 @@ export class ColumnRow implements RowMeasure {
      */
     constructor(
         public index: number,
-        readonly paint: NodePaint,
+        public paint: NodePaint,
         readonly paintedSourceMesh: Mesh,
         readonly sourcePaint: NodePaint = paint,
     ) {}
@@ -1598,6 +1598,10 @@ export class NodeBatches {
      */
     paintRow(index: number, paint: NodePaint): boolean {
         const had = this.columnRows.get(index);
+        if (had !== undefined && this.recolor(had, paint)) {
+            return true;
+        }
+
         const measured = had ?? this.hiddenLooks.get(index);
         this.unpaintRow(index);
         if (!ColumnRow.drawable(paint, this.view)) {
@@ -1640,6 +1644,49 @@ export class NodeBatches {
         }
 
         this.sync(row);
+        return true;
+    }
+
+    /**
+     * How many paints {@link NodeBatches.paintRow} took as a new color alone. A caller painting many rows reads it
+     * to tell a recolor, which is one write a row, from a repaint that rebuilds looks.
+     * @internal
+     */
+    recolored = 0;
+
+    /**
+     * Paint a row whose new paint keeps its style object and mesh key, so only its color can differ: one write into
+     * its batch's color column, uploaded once at the flush. Repainted the long way (left, rejoined, measured, synced),
+     * every row of a 50,000-row recolor freed and took back its slot, and the repaint spread over a second of frames
+     * (issue #11236).
+     * @param had - The row as drawn now.
+     * @param paint - Its new paint.
+     * @returns False when the paint changes more than the color, or the row is not drawn by a batch alone.
+     */
+    private recolor(had: ColumnRow, paint: NodePaint): boolean {
+        if (
+            had.paint.style !== paint.style ||
+            had.paint.meshKey !== paint.meshKey ||
+            had.paintedSourceMesh.isDisposed() ||
+            this.objectRows.has(had)
+        ) {
+            return false;
+        }
+
+        const group = this.groupOf(had);
+        if (group === undefined || group.objects > 0) {
+            return false;
+        }
+
+        had.paint = paint;
+        this.recolored++;
+        if (group.batched) {
+            group.family?.batch?.put(had.index, paint.color, group.scale, group.rank);
+            this.dirty.add(group);
+        } else {
+            this.sync(had);
+        }
+
         return true;
     }
 

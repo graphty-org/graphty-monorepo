@@ -37,6 +37,7 @@ export const SETTINGS: readonly (readonly [name: string, configPath: string])[] 
     ["background", "background"],
     ["selectionStyle", "selectionStyle"],
     ["pinnedStyle", "pinnedStyle"],
+    ["hoveredStyle", "hoveredStyle"],
     ["timelineHiddenLook", "timelineHiddenLook"],
     ["minMarkSize", "minMarkSize"],
 ];

@@ -6,8 +6,8 @@ and task durations. It stores what it is sent and answers; it never starts a wor
 issue.
 
 The pipeline health API on AWS (`tools/pipeline-health`, issue #3607) keeps a copy of these records, from the same
-requests, and answers every route below the same way except `GET /v1/health` and local tokens; see its README, "The
-results service's copy". The Worker stays the store CI reads until `RESULTS_URL` is switched.
+requests, and answers every route below the same way except `GET /v1/health`; a local token writes there to
+`/v1/local/results/invocations` and `/failures` instead; see its README, "The results service's copy". The Worker stays the store CI reads until `RESULTS_URL` is switched.
 
 ## Endpoints
 

@@ -3,7 +3,7 @@
 // the stress run, the host matrix, npm and coverage; daily the costs. Everything is written through the model's
 // raw writers (idempotent), with cursors in the table and each source's health for the Data sources page.
 
-import { readBenches, trend } from "../model/benchmarks.js";
+import { readBenches, slowestInput, trend } from "../model/benchmarks.js";
 import {
     type CostItem,
     DAY,
@@ -1443,7 +1443,10 @@ const etags = new Map<string, { etag: string; time: Record<string, string> }>();
 async function npmTimes(f: Fetch, pkg: string): Promise<Record<string, string> | undefined> {
     const url = `https://registry.npmjs.org/${pkg.replaceAll("/", "%2F")}`;
     const old = etags.get(pkg);
-    const res = await f(url, { headers: old ? { "if-none-match": old.etag } : {} });
+    const res = await f(url, {
+        headers: old ? { "if-none-match": old.etag } : {},
+        signal: AbortSignal.timeout(15_000),
+    });
     if (res.status === 304 && old) {
         return old.time;
     }
@@ -1563,6 +1566,7 @@ async function deploy(c: Cycle, gh: GitHub, builds: DeployBuilds): Promise<void>
 async function coverage(c: Cycle): Promise<void> {
     const res = await c.d.fetch(`https://coveralls.io/github/${c.d.repo}.json?branch=master`, {
         headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
         throw new Error(`coveralls: HTTP ${res.status}`);
@@ -1900,6 +1904,11 @@ export async function collect(d: Deps): Promise<CycleReport> {
     await c.part("benchmarks", undefined, async () => {
         const benches = await readBenches(d.store, d.now);
         c.o("ci.bench_regressions", benches.filter((b) => trend(b.points).regressed).length);
+        // no recorded input latency run: no observation, so the member reads "no data", never green
+        const slowest = slowestInput(benches);
+        if (slowest !== undefined) {
+            c.o("ci.input_latency_ms", slowest);
+        }
     });
     const { gh } = d;
     if (gh) {

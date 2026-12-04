@@ -1,6 +1,7 @@
 import "./data-page.css";
 
 import {
+    DataRow,
     DataTable,
     type DataTableColumn,
     FileSource,
@@ -38,23 +39,28 @@ import {
     NumberInput,
     Select,
     Stack,
+    Tabs,
     Text,
     Title,
     Tooltip,
+    VisuallyHidden,
 } from "@mantine/core";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { meaningGloss, weightName } from "../analyze/words";
-import { missingNodes, NO_NODE_ROW, noNodeRow } from "../data-place/words";
+import { weightName } from "../analyze/words";
+import { NO_NODE_ROW } from "../data-place/words";
 import { fileStylesOn } from "../features";
 import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
 import { valueWord } from "../inspector/words";
+import { LabeledChoice } from "../LabeledChoice";
+import { GroupsMenu, type OptionGroup } from "../options/GroupsMenu";
 import { openProjectFile } from "../project/actions";
 import { replaceWith } from "../replace/commands";
 import { writeFileStylesChoice } from "../settings/preferences";
 import { readPasted } from "../start/open";
 import { useAnnounceChange } from "../state/useAnnounceChange";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { noticeFileStyles } from "../styles/noticeFileStyles";
 import { showNotices } from "../time/timeActions";
@@ -64,7 +70,6 @@ import {
     kindChanged,
     loadChoices,
     offersStyles,
-    type PageChoices,
     type PageRole,
     rowsAreOf,
     setRole,
@@ -74,10 +79,12 @@ import {
     timeMarked,
     weightHolder,
 } from "./choices";
-import { takeDataPageRequest, whileDataPageOpen } from "./request";
+import { type DataPageRequest, dataPageRequested, takeDataPageRequest, whileDataPageOpen } from "./request";
 import {
+    type DataPageWork,
     type LoadDraftState,
     type PageSource,
+    pageSourceOf,
     type RowFilter,
     sourceInput,
     sourceName,
@@ -111,8 +118,48 @@ import {
 /** The From a URL pop-out's width. */
 const ENTRY_WIDTH = 280;
 
-/** The File settings pop-out's width. */
-const SETTINGS_WIDTH = 240;
+/** The File settings and Load options pop-outs' width. */
+const SETTINGS_WIDTH = 300;
+
+/** The one key the open page's work is kept under in `dataPageWork`. */
+const PAGE_WORK = "page";
+
+/**
+ * The request a page a reload opened again was opened on, from its kept work.
+ * @param work - the kept work.
+ * @returns the request, with no files: graphty-element's autosave brings the file back.
+ */
+function keptRequest(work: DataPageWork): DataPageRequest {
+    return {
+        intent: work.intent ?? "add",
+        ...(work.replaces === undefined ? {} : { replaces: work.replaces }),
+        ...(work.carried === undefined ? {} : { choices: work.carried }),
+    };
+}
+
+/**
+ * One part of the open page's kept work, in the workspace store, so a reload puts it back.
+ * @param part - the part.
+ * @returns its value, and what sets it.
+ */
+function usePagePart<K extends keyof DataPageWork>(
+    part: K,
+): readonly [DataPageWork[K], (value: DataPageWork[K]) => void] {
+    const { store } = useWorkspace();
+    const value = useWorkspaceState((state) => (state.dataPageWork[PAGE_WORK] as DataPageWork | undefined)?.[part]);
+    const set = useCallback(
+        (next: DataPageWork[K]) => {
+            store.set((state) => ({
+                dataPageWork: {
+                    ...state.dataPageWork,
+                    [PAGE_WORK]: { ...state.dataPageWork[PAGE_WORK], [part]: next },
+                },
+            }));
+        },
+        [store, part],
+    );
+    return [value, set];
+}
 
 /** An open menu, list or popover keeps its own Esc. */
 const OPEN_OVERLAY = '[role="menu"], [role="dialog"], [role="listbox"]';
@@ -137,8 +184,15 @@ const HIGHER_MEANS = [
     { value: "capacity", label: "Capacity" },
 ] as const;
 
-/** The Direction menu's values and what each writes to `LoadChoices.directed`. */
+/** The Direction choice's values and what each writes to `LoadChoices.directed`. */
 const DIRECTIONS = { auto: "auto", directed: true, undirected: false } as const;
+
+/** The Direction choice's words. */
+const DIRECTION_CHOICES = [
+    { value: "auto", label: "As file" },
+    { value: "directed", label: "Directed" },
+    { value: "undirected", label: "Undirected" },
+] as const;
 
 /** Words for a column's type, read-only beside its role (section 2.10, "Sample grid"). */
 const TYPE_WORDS: Readonly<Record<string, string>> = {
@@ -158,8 +212,34 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
  * itself starts it over on that request.
  * @returns The page
  */
-export function DataPage(): React.JSX.Element {
+export function DataPage(): React.JSX.Element | null {
+    const { store } = useWorkspace();
+    // on reload: fresh: request: a count of restarts, each opening the page on the request just made
     const [opened, setOpened] = useState(0);
+    // A page a reload opened again on the reader's kept work (kept work and no door's request as it
+    // mounts) waits for the work to reopen, so it reads the graph and the file graphty-element's
+    // autosave brings back. Decided once: a door's page writes kept work of its own as it opens.
+    // on reload: fresh: in flight: the open of the kept work this page waits for
+    const [reopening] = useState(() =>
+        PAGE_WORK in store.get().dataPageWork && !dataPageRequested(store) ? store.get().opened : null,
+    );
+    // on reload: fresh: in flight: an open of the kept work under way
+    const [settled, setSettled] = useState<Promise<void> | null>(null);
+    useEffect(() => {
+        let gone = false;
+        const done = (): void => {
+            if (!gone) {
+                setSettled(reopening);
+            }
+        };
+        reopening?.then(done, done);
+        return () => {
+            gone = true;
+        };
+    }, [reopening]);
+    if (reopening !== null && settled !== reopening) {
+        return null;
+    }
     return (
         <DataPageView
             key={opened}
@@ -218,8 +298,29 @@ function documentFileOf(page: LoadDraftState): File | undefined {
 function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.JSX.Element {
     const workspace = useWorkspace();
     const { store, session } = workspace;
-    const [request] = useState(() => takeDataPageRequest(store));
+    // The reader's work on the page, kept in the workspace store: a page a reload opens again with
+    // no door's request reopens on it, and its file comes back from graphty-element's autosave.
+    const kept = useKeptEntry("dataPageWork", PAGE_WORK);
+    const [work, changeWork] = kept;
+    // on reload: fresh: derived: taken from the door, or rebuilt from the kept dataPageWork
+    const [{ request, restoring }] = useState(() =>
+        work !== undefined && !dataPageRequested(store)
+            ? { request: keptRequest(work), restoring: true }
+            : { request: takeDataPageRequest(store), restoring: false },
+    );
+    // A door's request starts the page's kept work over.
+    useEffect(() => {
+        if (!restoring) {
+            const { intent, replaces, choices } = request;
+            changeWork(() => ({
+                intent,
+                ...(replaces === undefined ? {} : { replaces }),
+                ...(choices === undefined ? {} : { carried: choices }),
+            }));
+        }
+    }, [restoring, request, changeWork]);
     const projectName = useWorkspaceState((state) => state.project?.name ?? "Untitled");
+    // on reload: fresh: derived: from the door's request, whose files a reload brings back from graphty-element
     const [initial] = useState<PageSource | null>(() =>
         request.files !== undefined && request.files.length > 0 ? { kind: "files", files: request.files } : null,
     );
@@ -231,7 +332,18 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
         initial,
         request.choices,
         replaces,
+        kept,
+        restoring,
     );
+    // A page a reload opened again reads again the file graphty-element's autosave kept.
+    const { restore } = page;
+    useEffect(() => {
+        const held = restoring ? session?.data.prepared() : null;
+        const source = held === null || held === undefined || held.onto === "graph" ? null : pageSourceOf(held.source);
+        if (source !== null) {
+            restore(source);
+        }
+    }, [restoring, session, restore]);
     // A read the reader starts on the open page (another file, a file setting) is said; the read
     // the page opens on is not, and its rows are said by the grid once they arrive.
     useAnnounceChange(page.reading && page.source !== null ? `Reading ${sourceName(page.source)}` : null);
@@ -246,9 +358,11 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
     }, []);
 
     // What the graph held before a replacing load, for its before-and-after line and status line.
+    // on reload: fresh: read: read again from graphty-element as the page opens
     const [was] = useState(() => graphBefore(session, replaces));
     useCarriedMeaning(page, was?.meaning ?? null);
     // The graph an addition joins, so the summary gives it and the file each their own counts.
+    // on reload: fresh: read: read again from graphty-element as the page opens
     const [joins] = useState(() => {
         if (session === null || request.intent !== "add") {
             return null;
@@ -393,8 +507,10 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
 
     // A file opened while the page is open (Open project or file..., Control+O) lands as a drop.
     const addFilesRef = useRef(addFiles);
+    const draftRef = useRef(page.draft);
     useEffect(() => {
         addFilesRef.current = addFiles;
+        draftRef.current = page.draft;
     });
     // The whole page takes a drop, which joins the table on the page as Tables "+" does.
     const onDrop = useCallback((files: File[]) => {
@@ -405,6 +521,9 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
         () =>
             whileDataPageOpen(store, (next) => {
                 if (next.intent === "replace") {
+                    // The page starts over with the workspace still on it, which keeps a draft for a
+                    // reload: this one is let go here.
+                    draftRef.current?.dispose();
                     onRestart();
                     return;
                 }
@@ -455,11 +574,6 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
                     <Title order={1} size="h4">
                         {title}
                     </Title>
-                    {was === null || page.report === null ? null : (
-                        <Text size="sm" data-testid="replace-report">
-                            {replaceWords(was, page.report.counts)}
-                        </Text>
-                    )}
                 </header>
                 <div className="dp-body">
                     <TablesList
@@ -472,6 +586,7 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
                         <MainView
                             page={page}
                             joins={joins}
+                            was={was}
                             onChooseFiles={() => {
                                 chooseFiles(false);
                             }}
@@ -483,11 +598,12 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
                 </div>
                 <MatchReport page={page} />
                 {repeats > 0 ? (
-                    <Group gap={6} wrap="nowrap" className="dp-repeats">
+                    <Group gap={6} wrap="nowrap" className="dp-repeats" data-testid="repeats">
                         <GLYPHS.warning size={14} color="var(--cm-text-danger)" aria-hidden />
-                        <Text size="sm" id="dp-repeats" data-testid="repeats">
+                        <DataRow stat name={`Already in ${projectName}`} value={repeats.toLocaleString()} />
+                        <VisuallyHidden id="dp-repeats" data-testid="repeats-words">
                             {repeatsWords(repeats, projectName)}
-                        </Text>
+                        </VisuallyHidden>
                     </Group>
                 ) : null}
                 <Footer
@@ -543,8 +659,10 @@ interface PartProps {
  */
 function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => void }): React.JSX.Element {
     const { store } = useWorkspace();
-    const [entry, setEntry] = useState(false);
+    const [urlEntry, setEntry] = usePagePart("urlEntry");
+    const entry = urlEntry === true;
     // An address entered in "From a URL" keeps it open, with its bar, until the read ends.
+    // on reload: fresh: in flight: a read the address started
     const [entryReading, setEntryReading] = useState(false);
     const sawReading = useRef(false);
     useEffect(() => {
@@ -558,13 +676,15 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
             setEntryReading(false);
             setEntry(false);
         }
-    }, [entryReading, page.reading]);
+    }, [entryReading, page.reading, setEntry]);
     const addButton = useRef<HTMLButtonElement>(null);
     const { draft } = page;
+    // The empty page's drop area takes a file or an address; "+" then only pastes.
+    const empty = page.source === null;
     const paste = async (): Promise<void> => {
         const pasted = await readPasted();
-        if (pasted === null) {
-            store.set({ notice: { message: "Clipboard empty" } });
+        if (typeof pasted === "string") {
+            store.set({ notice: { message: pasted } });
         } else {
             page.setSource(pasted);
         }
@@ -577,7 +697,7 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
                 </Text>
                 <Menu position="bottom-start">
                     <Menu.Target>
-                        {/* To the left, over empty space: below, it covers the table's "Each row is" label. */}
+                        {/* To the left, over empty space: below, it covers the top of the table pane. */}
                         <TargetTooltip label="Add a table" position="left">
                             <ActionIcon ref={addButton} variant="subtle" size="sm" aria-label="Add a table">
                                 <GLYPHS.add size={14} aria-hidden />
@@ -585,14 +705,19 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
                         </TargetTooltip>
                     </Menu.Target>
                     <Menu.Dropdown>
-                        <Menu.Item onClick={onChooseFiles}>File...</Menu.Item>
-                        <Menu.Item
-                            onClick={() => {
-                                setEntry(true);
-                            }}
-                        >
-                            From a URL...
-                        </Menu.Item>
+                        {/* While the drop area shows, it is the way to a file and an address. */}
+                        {empty ? null : (
+                            <>
+                                <Menu.Item onClick={onChooseFiles}>File...</Menu.Item>
+                                <Menu.Item
+                                    onClick={() => {
+                                        setEntry(true);
+                                    }}
+                                >
+                                    From a URL...
+                                </Menu.Item>
+                            </>
+                        )}
                         <Menu.Item
                             onClick={() => {
                                 void paste();
@@ -614,25 +739,29 @@ function TablesList({ page, onChooseFiles }: PartProps & { onChooseFiles: () => 
                     >
                         <Popout.Content>
                             {entry ? (
-                                <FileSource
-                                    submitOnBlur
-                                    barUnderField
-                                    variant="row"
-                                    url
-                                    multiple
-                                    placeholder="Address"
-                                    disabled={entryReading}
-                                    progress={entryReading ? page.readProgress : undefined}
-                                    onUrl={(url) => {
-                                        sawReading.current = false;
-                                        setEntryReading(true);
-                                        page.setSource({ kind: "url", url });
-                                    }}
-                                    onFiles={(files) => {
-                                        setEntry(false);
-                                        page.setSource({ kind: "files", files });
-                                    }}
-                                />
+                                <Input.Wrapper label="Address" size="sm" labelElement="div">
+                                    <FileSource
+                                        submitOnBlur
+                                        barUnderField
+                                        variant="row"
+                                        url
+                                        multiple
+                                        placeholder="Address, or drop a file"
+                                        urlLabel="Address"
+                                        dropLabel="Drop to load"
+                                        disabled={entryReading}
+                                        progress={entryReading ? page.readProgress : undefined}
+                                        onUrl={(url) => {
+                                            sawReading.current = false;
+                                            setEntryReading(true);
+                                            page.setSource({ kind: "url", url });
+                                        }}
+                                        onFiles={(files) => {
+                                            setEntry(false);
+                                            page.setSource({ kind: "files", files });
+                                        }}
+                                    />
+                                </Input.Wrapper>
                             ) : null}
                         </Popout.Content>
                     </Popout.Panel>
@@ -766,12 +895,16 @@ function ProblemBlock({
 /** The graph an addition joins, its name and size; null when the load makes a new graph. */
 type Joins = { readonly name: string; readonly nodes: number; readonly edges: number } | null;
 
+/** The graph a replacing load replaces, its size; null when the load does not replace. */
+type Was = { readonly nodes: number; readonly edges: number } | null;
+
 /**
  * The selected table: model strip, header strip, roles and the sample grid; or the empty, reading
  * and refused states.
  * @param props - Component props
  * @param props.page - The page state
  * @param props.joins - The graph an addition joins, or null
+ * @param props.was - The graph a replacing load replaces, or null
  * @param props.onChooseFiles - Opens the file picker
  * @param props.onFiles - Reads files dropped or chosen in the empty view
  * @returns The view
@@ -779,9 +912,15 @@ type Joins = { readonly name: string; readonly nodes: number; readonly edges: nu
 function MainView({
     page,
     joins,
+    was,
     onChooseFiles,
     onFiles,
-}: PartProps & { joins: Joins; onChooseFiles: () => void; onFiles: (files: File[]) => void }): React.JSX.Element {
+}: PartProps & {
+    joins: Joins;
+    was: Was;
+    onChooseFiles: () => void;
+    onFiles: (files: File[]) => void;
+}): React.JSX.Element {
     const { draft, source } = page;
     // A source chosen but not yet read (the render before its read starts) counts as reading.
     const reading = page.reading || (source !== null && draft === null && page.readError === null);
@@ -810,8 +949,10 @@ function MainView({
     if (draft === null) {
         return (
             <Stack p="md" gap="md">
+                <Group justify="flex-end">
+                    <PageMore page={page} />
+                </Group>
                 <ProblemBlock refusal={refusalFor(page.readError, sourceName(source))} onChooseFiles={onChooseFiles} />
-                <FileSettings page={page} />
             </Stack>
         );
     }
@@ -825,10 +966,11 @@ function MainView({
     }
     return (
         <Stack p="md" gap="sm">
-            {/* The file's format sits beside the file's heading, apart from the table's "Each row is". */}
-            <Group justify="space-between" align="center" wrap="nowrap">
-                <ModelStrip page={page} draft={draft} joins={joins} />
-                <FileSettings page={page} />
+            <ModelStrip page={page} draft={draft} joins={joins} was={was} />
+            {/* The table's kind is the pane's tab strip; "..." holds the file's and the load's settings. */}
+            <Group justify="space-between" align="flex-end" wrap="nowrap">
+                {table === undefined ? <span /> : <RowsAreTabs page={page} draft={draft} table={table} />}
+                <PageMore page={page} />
             </Group>
             {problem === null ? null : <ProblemBlock refusal={problem} onChooseFiles={onChooseFiles} />}
             {table === undefined ? null : <TableView page={page} draft={draft} table={table} />}
@@ -836,19 +978,42 @@ function MainView({
     );
 }
 
+/**
+ * A stat row's count: the count alone; the graph's count and what an addition adds to it, so a
+ * total is never read as the new file's; or, for a replacing load that changes it, the graph's
+ * count before and after.
+ * @param now - the count, or the graph's count before an addition.
+ * @param more - what the addition adds, or undefined.
+ * @param before - the graph's count before a replacing load, or undefined.
+ * @returns "12", "20 + 5", or "3 to 4".
+ */
+function reading(now: number, more: number | undefined, before?: number): string {
+    if (before !== undefined && before !== now) {
+        return `${before.toLocaleString()} to ${now.toLocaleString()}`;
+    }
+    return more === undefined ? now.toLocaleString() : [now, more].map((n) => n.toLocaleString()).join(" + ");
+}
+
 /** The model strip's id, for Load's description. */
 const MODEL_STRIP_ID = "dp-model";
 
 /**
- * The model strip (section 2.10, item 2), read-only, from the report's counts. An addition gives
- * the graph it joins and the new file each their own counts, never the total under the file's name.
+ * The model strip (section 2.10, item 2), read-only, from the report's counts: stat rows, never a
+ * sentence. An addition gives the graph it joins and the new file each their own counts ("20 + 5"),
+ * never the total under the file's name.
  * @param props - Component props
  * @param props.page - The page state
  * @param props.draft - The draft
  * @param props.joins - The graph an addition joins, or null
+ * @param props.was - The graph a replacing load replaces, or null: each count reads before and after
  * @returns The line
  */
-function ModelStrip({ page, draft, joins }: PartProps & { draft: LoadDraft; joins: Joins }): React.JSX.Element | null {
+function ModelStrip({
+    page,
+    draft,
+    joins,
+    was,
+}: PartProps & { draft: LoadDraft; joins: Joins; was: Was }): React.JSX.Element | null {
     const { report, source } = page;
     if (report === null || source === null) {
         return null;
@@ -863,27 +1028,64 @@ function ModelStrip({ page, draft, joins }: PartProps & { draft: LoadDraft; join
             ? report.counts.edges
             : null;
     const { nodes } = report.counts;
-    const text =
-        joins === null
+    const added = joins === null ? null : { nodes: nodes - joins.nodes, edges: report.counts.edges - joins.edges };
+    let text =
+        joins === null || added === null
             ? modelWords(names, nodes, edges, page.choices.directed)
-            : addWords(
-                  joins.name,
-                  joins,
-                  names,
-                  { nodes: nodes - joins.nodes, edges: report.counts.edges - joins.edges },
-                  edges !== null,
-                  page.choices.directed,
-              );
+            : addWords(joins.name, joins, names, added, edges !== null, page.choices.directed);
+    if (was !== null) {
+        text = `${replaceWords(was, report.counts)}. ${text}`;
+    }
+    const nodeCount = reading(joins?.nodes ?? nodes, added?.nodes, was?.nodes);
+    const edgeCount = reading(joins?.edges ?? report.counts.edges, added?.edges, was?.edges);
+    const direction = edges === null || edges === 0 || page.choices.directed === "auto" ? null : page.choices.directed;
+    // The sentence is the accessible name only: Load's description and the footer region's name.
     return (
-        // Load's description too, so what the load makes is heard before it is pressed.
-        <Text size="sm" fw={600} data-testid="model-strip" id={MODEL_STRIP_ID}>
-            {text}
-        </Text>
+        <div className="dp-model" data-testid="model-counts">
+            <VisuallyHidden data-testid="model-strip" id={MODEL_STRIP_ID}>
+                {text}
+            </VisuallyHidden>
+            <DataRow stat name="Nodes" value={nodeCount} />
+            {edges === null ? null : <DataRow stat name="Edges" value={edgeCount} />}
+            {direction === null ? null : <DataRow stat name="Direction" value={direction ? "One way" : "Both ways"} />}
+        </div>
     );
 }
 
 /**
- * The table header strip, the roles and the sample grid of one table.
+ * The table's kind, the tab strip at the top of its pane: each row is a node or an edge. A table
+ * the file sets shows its kind, the other tab disabled.
+ * @param props - Component props
+ * @param props.page - The page state
+ * @param props.draft - The draft
+ * @param props.table - The table
+ * @returns The strip
+ */
+function RowsAreTabs({ page, draft, table }: PartProps & { draft: LoadDraft; table: DraftTable }): React.JSX.Element {
+    const kind = rowsAreOf(draft, table, page.choices);
+    return (
+        <Tabs
+            value={kind}
+            onChange={(value) => {
+                if (value !== null && value !== kind) {
+                    page.setChoices(setRowsAre(draft, table, value === "edges" ? "edges" : "nodes", page.choices));
+                }
+            }}
+        >
+            <Tabs.List aria-label="Each row is">
+                <Tabs.Tab value="nodes" disabled={table.fixed && kind !== "nodes"}>
+                    Nodes
+                </Tabs.Tab>
+                <Tabs.Tab value="edges" disabled={table.fixed && kind !== "edges"}>
+                    Edges
+                </Tabs.Tab>
+            </Tabs.List>
+        </Tabs>
+    );
+}
+
+/**
+ * The roles and the sample grid of one table.
  * @param props - Component props
  * @param props.page - The page state
  * @param props.draft - The draft
@@ -892,25 +1094,8 @@ function ModelStrip({ page, draft, joins }: PartProps & { draft: LoadDraft; join
  */
 function TableView({ page, draft, table }: PartProps & { draft: LoadDraft; table: DraftTable }): React.JSX.Element {
     const kind = rowsAreOf(draft, table, page.choices);
-    const change = (next: PageChoices): void => {
-        page.setChoices(next);
-    };
     return (
         <Stack gap="sm">
-            <Input.Wrapper label="Each row is" description={table.fixed ? "Set by the file" : undefined} size="sm">
-                <SegmentedControl
-                    size="sm"
-                    disabled={table.fixed}
-                    value={kind}
-                    data={[
-                        { value: "nodes", label: "a node" },
-                        { value: "edges", label: "an edge" },
-                    ]}
-                    onChange={(value) => {
-                        change(setRowsAre(draft, table, value === "edges" ? "edges" : "nodes", page.choices));
-                    }}
-                />
-            </Input.Wrapper>
             <RoleList page={page} draft={draft} table={table} />
             {/* Below the roles, so choosing Weight for a column moves nothing above the pointer. */}
             {kind === "edges" && !table.fixed ? <WeightLine page={page} draft={draft} table={table} /> : null}
@@ -920,125 +1105,173 @@ function TableView({ page, draft, table }: PartProps & { draft: LoadDraft; table
 }
 
 /**
- * The weight line (section 2.10, "The weight line in tier 1").
+ * The Weight pick list (section 2.10, "The weight line in tier 1"): which column is the weight, or
+ * None (each edge counts 1); what a higher weight means is set in Load options.
  * @param props - Component props
  * @param props.page - The page state
  * @param props.draft - The draft
  * @param props.table - The edge table
- * @returns The line
+ * @returns The pick list
  */
 function WeightLine({ page, draft, table }: PartProps & { draft: LoadDraft; table: DraftTable }): React.JSX.Element {
     const weight = weightHolder(draft, table, page.choices);
-    if (weight === undefined) {
-        // The design offers one number column as the weight ("value is a number: use it as the
-        // weight?"). Which column is a judgment the element makes, and it names none yet (#926).
-        return <Text size="sm">Weight: none (each edge counts 1)</Text>;
-    }
-    const auto = page.choices.tables[table.id]?.roles[weight] === undefined;
     const meaning = page.choices.tables[table.id]?.weightMeaning ?? null;
+    // Any number column can be the weight; the column holding it now is listed whatever its type.
+    const columns = table.columns.filter(
+        (column) => column.name === weight || column.type === "number" || column.type === "integer",
+    );
     return (
-        <Stack gap={2}>
-            <Text size="sm">
-                Weight: {weightName(weight, meaning)}
-                {auto ? <span className="dp-auto">auto</span> : null}
-            </Text>
-            <Input.Wrapper
-                label="Higher means"
-                description={meaningGloss(meaning)}
-                inputWrapperOrder={["label", "input", "description"]}
-                size="sm"
-            >
-                <SegmentedControl
-                    size="sm"
-                    value={meaning ?? ""}
-                    data={[...HIGHER_MEANS]}
-                    onChange={(value) => {
-                        const picked = HIGHER_MEANS.find((each) => each.value === value);
-                        if (picked !== undefined) {
-                            page.setChoices(
-                                setWeightMeaning(table, picked.value === "" ? undefined : picked.value, page.choices),
-                            );
-                        }
-                    }}
-                />
-            </Input.Wrapper>
-        </Stack>
+        <Select
+            className="dp-role"
+            label="Weight"
+            value={weight ?? NO_WEIGHT}
+            data={[
+                { value: NO_WEIGHT, label: "None" },
+                ...columns.map((column) => ({
+                    value: column.name,
+                    label: column.name === weight ? weightName(column.name, meaning) : column.name,
+                })),
+            ]}
+            allowDeselect={false}
+            onChange={(value) => {
+                if (value === null || value === (weight ?? NO_WEIGHT)) {
+                    return;
+                }
+                page.setChoices(
+                    value === NO_WEIGHT
+                        ? setRole(draft, table, weight ?? "", "attribute", page.choices)
+                        : setRole(draft, table, value, "weight", page.choices),
+                );
+            }}
+        />
     );
 }
 
+/** The Weight pick list's value for no weight column (each edge counts 1). */
+const NO_WEIGHT = "(none)";
+
 /**
- * File settings (section 2.10, item 3): the format, and a CSV's separator. Changing one reads
- * the source again.
+ * The edge table whose weight Higher means describes: the table on screen when it is an edge table
+ * the reader can change with a weight column, else the first such table (the node table on screen
+ * leaves its edge table's meaning reachable).
+ * @param page - The page state
+ * @param draft - The draft
+ * @returns The table, or undefined
+ */
+function weightTable(page: LoadDraftState, draft: LoadDraft | null): DraftTable | undefined {
+    if (draft === null) {
+        return undefined;
+    }
+    const weighted = (table: DraftTable): boolean =>
+        !table.fixed &&
+        rowsAreOf(draft, table, page.choices) === "edges" &&
+        weightHolder(draft, table, page.choices) !== undefined;
+    const shown = draft.tables.find((each) => each.id === page.tableId) ?? draft.tables.at(0);
+    return shown !== undefined && weighted(shown) ? shown : draft.tables.find((table) => weighted(table));
+}
+
+/**
+ * The table pane's "..." (section 2.10, item 3): a menu of the page's two groups of less common
+ * settings, File settings (format, a CSV's separator, the error limit; a change reads the source
+ * again) and Load options (direction, what a higher weight means, the file's styles). A group the
+ * reader set is marked. Each opens its own pop-over beside the button.
  * @param props - Component props
  * @param props.page - The page state
- * @returns The popover and its trigger
+ * @returns The button, its menu and the pop-overs
  */
-function FileSettings({ page }: PartProps): React.JSX.Element {
-    const { draft, settings } = page;
+function PageMore({ page }: PartProps): React.JSX.Element {
+    const { session } = useWorkspace();
+    const { draft, settings, choices } = page;
     const type = settings.type ?? draft?.type;
-    // The separator the element detected is not reported (#911), so only a chosen one is named.
-    const separator = SEPARATORS.find((each) => each.value !== "" && each.value === settings.delimiter)?.label;
-    const named = type === "csv" && separator !== undefined ? `, ${separator.toLowerCase()}` : "";
-    const line = type === undefined ? "File settings" : formatName(type) + named;
-    return (
-        <Group gap="xs" wrap="nowrap">
-            {/* Its own visible label, the words the problem block's "Pick its format in File settings" names. */}
-            <Text size="xs" fw={600} aria-hidden className="dp-nowrap">
-                File settings
-            </Text>
-            <Popout>
-                <Popout.Trigger>
-                    <Button variant="default" size="sm" aria-label={`File settings: ${line}`}>
-                        {line}
-                        {settings.type === undefined && draft !== null ? <span className="dp-auto">auto</span> : null}
-                    </Button>
-                </Popout.Trigger>
-                <Popout.Panel
-                    width={SETTINGS_WIDTH}
-                    header={{ variant: "title", title: "File settings" }}
-                    closeLabel="Close File settings"
-                    placement="bottom"
-                >
-                    <Popout.Content>
-                        <Stack gap="xs">
-                            <Select
-                                label="Format"
-                                // Its list opens inside the popover, so a pick is not a click outside it.
-                                comboboxProps={{ withinPortal: false }}
-                                size="sm"
-                                data={[{ value: "", label: "Auto" }, ...READABLE_FORMATS]}
-                                value={settings.type ?? ""}
-                                allowDeselect={false}
-                                onChange={(value) => {
-                                    page.setSettings({
-                                        ...settings,
-                                        type: value === null || value === "" ? undefined : value,
-                                    });
-                                }}
-                            />
-                            {type === "csv" ? (
-                                <Select
-                                    label="Separator"
-                                    comboboxProps={{ withinPortal: false }}
-                                    size="sm"
-                                    data={SEPARATORS.map(({ value, label }) => ({ value, label }))}
-                                    value={settings.delimiter ?? ""}
-                                    allowDeselect={false}
-                                    onChange={(value) => {
-                                        page.setSettings({
-                                            ...settings,
-                                            delimiter: value === null || value === "" ? undefined : value,
-                                        });
-                                    }}
-                                />
-                            ) : null}
-                            <ErrorLimit page={page} />
-                        </Stack>
-                    </Popout.Content>
-                </Popout.Panel>
-            </Popout>
-        </Group>
-    );
+    const weighted = weightTable(page, draft);
+    const meaning = weighted === undefined ? null : (choices.tables[weighted.id]?.weightMeaning ?? null);
+    const direction =
+        (Object.keys(DIRECTIONS) as (keyof typeof DIRECTIONS)[]).find((key) => DIRECTIONS[key] === choices.directed) ??
+        "auto";
+    const styles = draft !== null && fileStylesOn(session) && offersStyles(draft);
+    const file: OptionGroup = {
+        id: "file",
+        title: "File settings",
+        set: settings.type !== undefined || settings.delimiter !== undefined || settings.errorLimit !== undefined,
+        body: (
+            <>
+                <Select
+                    label="Format"
+                    // Its list opens inside the popover, so a pick is not a click outside it.
+                    comboboxProps={{ withinPortal: false }}
+                    size="sm"
+                    data={[{ value: "", label: "Auto" }, ...READABLE_FORMATS]}
+                    value={settings.type ?? ""}
+                    allowDeselect={false}
+                    onChange={(value) => {
+                        page.setSettings({ ...settings, type: value === null || value === "" ? undefined : value });
+                    }}
+                />
+                {type === "csv" ? (
+                    <LabeledChoice
+                        fullWidth
+                        label="Separator"
+                        value={settings.delimiter ?? ""}
+                        data={SEPARATORS}
+                        onChange={(value) => {
+                            page.setSettings({ ...settings, delimiter: value === "" ? undefined : value });
+                        }}
+                    />
+                ) : null}
+                <ErrorLimit page={page} />
+            </>
+        ),
+    };
+    const load: OptionGroup = {
+        id: "load",
+        title: "Load options",
+        set: direction !== "auto" || meaning !== null,
+        body: (
+            <>
+                <LabeledChoice
+                    fullWidth
+                    label="Direction"
+                    value={direction}
+                    data={DIRECTION_CHOICES}
+                    onChange={(value) => {
+                        page.setChoices({
+                            ...choices,
+                            directed: DIRECTIONS[(value in DIRECTIONS ? value : "auto") as keyof typeof DIRECTIONS],
+                        });
+                    }}
+                />
+                {weighted === undefined ? null : (
+                    <LabeledChoice
+                        fullWidth
+                        label="Higher means"
+                        value={meaning ?? ""}
+                        data={HIGHER_MEANS}
+                        onChange={(value) => {
+                            const picked = HIGHER_MEANS.find((each) => each.value === value);
+                            if (picked !== undefined) {
+                                page.setChoices(
+                                    setWeightMeaning(weighted, picked.value === "" ? undefined : picked.value, choices),
+                                );
+                            }
+                        }}
+                    />
+                )}
+                {styles ? (
+                    <Checkbox
+                        label="Import styles from the file"
+                        size="xs"
+                        checked={choices.styles === "file"}
+                        onChange={(event) => {
+                            const on = event.currentTarget.checked;
+                            writeFileStylesChoice(on);
+                            page.setChoices({ ...choices, styles: on ? "file" : "none" });
+                        }}
+                    />
+                ) : null}
+            </>
+        ),
+    };
+    return <GroupsMenu groups={[file, load]} width={SETTINGS_WIDTH} />;
 }
 
 /**
@@ -1051,9 +1284,11 @@ function FileSettings({ page }: PartProps): React.JSX.Element {
  */
 function ErrorLimit({ page }: PartProps): React.JSX.Element {
     const { settings } = page;
-    const [typed, setTyped] = useState<string | number>(settings.errorLimit ?? "");
+    const [kept, setTyped] = usePagePart("errorLimitTyped");
+    const typed = kept ?? settings.errorLimit ?? "";
     const commit = (): void => {
         const errorLimit = typeof typed === "number" ? typed : undefined;
+        setTyped(undefined);
         if (errorLimit !== settings.errorLimit) {
             page.setSettings({ ...settings, errorLimit });
         }
@@ -1061,7 +1296,6 @@ function ErrorLimit({ page }: PartProps): React.JSX.Element {
     return (
         <NumberInput
             label="Error limit"
-            description="Bad rows read past before the file is refused"
             size="sm"
             min={0}
             allowDecimal={false}
@@ -1137,6 +1371,7 @@ function RoleList({ page, draft, table }: PartProps & { draft: LoadDraft; table:
                 // A role the file sets is a fact, not a choice: plain words, never a box to open.
                 // Only a column that looks like time stays open, as no file says which is its time.
                 const fileSet = table.fixed && column.looksLike !== "time";
+                const timeUnit = (chosen ?? own) === "time" && (column.type === "number" || column.type === "integer");
                 if (fileSet) {
                     return (
                         <div key={column.name} className="dp-role" data-testid="fixed-role">
@@ -1151,7 +1386,12 @@ function RoleList({ page, draft, table }: PartProps & { draft: LoadDraft; table:
                     );
                 }
                 return (
-                    <div key={column.name} className="dp-role">
+                    <div
+                        key={column.name}
+                        className="dp-role"
+                        // A time column's unit sits beside its role, so its box grows to hold both.
+                        style={timeUnit ? { width: "auto" } : undefined}
+                    >
                         <Group gap={8} wrap="nowrap" align="flex-end">
                             <Select
                                 label={column.name}
@@ -1159,11 +1399,23 @@ function RoleList({ page, draft, table }: PartProps & { draft: LoadDraft; table:
                                 value={current}
                                 data={roleChoices(options, table.fixed, marked)}
                                 allowDeselect={false}
-                                style={{ flex: 1 }}
+                                style={timeUnit ? { width: 160, flex: "none" } : { flex: 1 }}
                                 onChange={(value) => {
                                     choose(column.name, value ?? undefined);
                                 }}
                             />
+                            {/* A number column holding times says how its numbers read, beside its role. */}
+                            {timeUnit ? (
+                                <SegmentedControl
+                                    size="sm"
+                                    label={`Unit of ${column.name}`}
+                                    value={page.choices.tables[table.id]?.timeUnit ?? "ms"}
+                                    data={UNIT_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
+                                    onChange={(value) => {
+                                        page.setChoices(setTimeUnit(table, value as TimeUnit, page.choices));
+                                    }}
+                                />
+                            ) : null}
                             {chosen !== undefined && (
                                 <ResetButton
                                     label={column.name}
@@ -1177,29 +1429,12 @@ function RoleList({ page, draft, table }: PartProps & { draft: LoadDraft; table:
                             {TYPE_WORDS[column.type] ?? column.type}
                             {marked ? `, ${TIMELINE_CANDIDATE}` : ""}
                         </Text>
-                        {/* A number column holding times says how its numbers read: epoch or years. */}
-                        {(chosen ?? own) === "time" && (column.type === "number" || column.type === "integer") ? (
-                            <Select
-                                size="xs"
-                                label="Unit"
-                                aria-label={`Unit of ${column.name}`}
-                                value={page.choices.tables[table.id]?.timeUnit ?? "ms"}
-                                data={UNIT_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
-                                allowDeselect={false}
-                                disabled={fileSet}
-                                onChange={(value) => {
-                                    if (value !== null) {
-                                        page.setChoices(setTimeUnit(table, value as TimeUnit, page.choices));
-                                    }
-                                }}
-                            />
-                        ) : null}
                     </div>
                 );
             })}
         </fieldset>
     );
-    // Roles that cannot change say why where they stand, as "Each row is" does above them.
+    // Roles that cannot change say why where they stand.
     return table.fixed ? (
         <Input.Wrapper labelElement="div" label="Column roles" description="Set by the file" size="sm">
             {list}
@@ -1292,6 +1527,7 @@ function SampleGrid({ page, table }: PartProps & { table: DraftTable }): React.J
             row.missingEnds?.some((end) => endColumns?.[end]?.column === name) === true,
         [endColumns],
     );
+    // on reload: fresh: read: read again from the browser's fonts
     const fitWidth = useSyncExternalStore(subscribeFonts, () => fitWidthNow);
     const columns = useMemo<DataTableColumn<DraftRow>[]>(() => {
         // A yes-or-no reads Yes or No, as it does everywhere else once loaded.
@@ -1339,23 +1575,14 @@ function SampleGrid({ page, table }: PartProps & { table: DraftTable }): React.J
             }),
         ];
     }, [table, rows, missingIn, fitWidth]);
-    const what = page.filter === "unmatched" ? "unmatched row" : "row that could not be read";
-    const missingNames = rows.flatMap((row) =>
-        (row.missingEnds ?? []).flatMap((end) => {
-            const column = endColumns?.[end]?.column;
-            const value = column === undefined ? undefined : row.values[column];
-            return typeof value === "string" || typeof value === "number" ? [String(value)] : [];
-        }),
-    );
-    const missing = missingNames.length === 0 ? "" : `: ${noNodeRow(missingNames)}`;
+    // A count, never a sentence: which ends name no node is marked in their cells.
+    const what = page.filter === "unmatched" ? "unmatched row" : "unread row";
     const caption =
-        page.filter === "all"
-            ? previewCaption(rows.length, table.rowCount)
-            : plural(page.rows?.total ?? 0, what) + missing;
+        page.filter === "all" ? previewCaption(rows.length, table.rowCount) : plural(page.rows?.total ?? 0, what);
     return (
         <Stack gap={4}>
             <Group gap="xs">
-                {/* "All 17 rows" is a caption; "1 unmatched row: z has no node row" is a sentence. */}
+                {/* "All 17 rows" and "1 unmatched row" are captions. */}
                 <Text size={page.filter === "all" ? "xs" : "sm"} c="dimmed">
                     {caption}
                 </Text>
@@ -1403,49 +1630,35 @@ function MatchReport({ page }: PartProps): React.JSX.Element | null {
     if (report === null || draft === null) {
         return null;
     }
-    const tableOf = (kind: "nodes" | "edges"): DraftTable | undefined =>
-        draft.tables.find((table) => rowsAreOf(draft, table, page.choices) === kind);
     const show = (kind: "nodes" | "edges", filter: RowFilter): void => {
-        const table = tableOf(kind);
+        const table = tableOfKind(page, draft, kind);
         if (table !== undefined) {
             page.setTableId(table.id);
         }
         page.setFilter(filter);
     };
-    /**
-     * A count that shows its table's rows in the grid, or plain text when no table holds them.
-     * @param kind - Which table
-     * @param words - The count's words
-     * @returns The link or text
-     */
-    const rowsLink = (kind: "nodes" | "edges", words: string): React.ReactNode =>
-        tableOf(kind) === undefined ? (
-            words
-        ) : (
-            <Anchor
-                component="button"
-                size="sm"
-                onClick={() => {
-                    show(kind, "all");
-                }}
-            >
-                {words}
-            </Anchor>
-        );
     return (
         <section className="dp-report" aria-label="Match report">
-            {/* The nodes and edges made are plain text: the element cannot list them yet (#927). */}
-            <Text size="sm">
-                {/* A kind the load read none of is left out: "41 edge rows read", not "0 node rows and 41". */}
-                {report.counts.nodeRecords > 0 || report.counts.edgeRecords === 0
-                    ? rowsLink("nodes", plural(report.counts.nodeRecords, "node row"))
-                    : null}
-                {report.counts.nodeRecords > 0 && report.counts.edgeRecords > 0 ? " and " : null}
-                {report.counts.edgeRecords > 0
-                    ? rowsLink("edges", plural(report.counts.edgeRecords, "edge row"))
-                    : null}
-                {` read; the load makes ${plural(report.counts.nodes, "node")} and ${plural(report.counts.edges, "edge")}.`}
-            </Text>
+            {/* The rows read, as stat rows that show their table's rows; what the load makes is the
+                model strip's. A kind the load read none of is left out: 41 edge rows, not 0 node rows and 41. */}
+            <div className="dp-model">
+                {report.counts.nodeRecords > 0 || report.counts.edgeRecords === 0 ? (
+                    <RowsRead page={page} kind="nodes" count={report.counts.nodeRecords} onShow={show} />
+                ) : null}
+                {report.counts.edgeRecords > 0 ? (
+                    <RowsRead page={page} kind="edges" count={report.counts.edgeRecords} onShow={show} />
+                ) : null}
+                {report.counts.rejected > 0 ? (
+                    <DataRow
+                        stat
+                        name="Unread rows"
+                        value={report.counts.rejected}
+                        onClick={() => {
+                            show("edges", "rejected");
+                        }}
+                    />
+                ) : null}
+            </div>
             <UnmatchedLine
                 page={page}
                 report={report}
@@ -1453,21 +1666,54 @@ function MatchReport({ page }: PartProps): React.JSX.Element | null {
                     show("edges", "unmatched");
                 }}
             />
-            {report.counts.rejected > 0 ? (
-                <Text size="sm">
-                    {plural(report.counts.rejected, "row")} could not be read as an edge.{" "}
-                    <Anchor
-                        component="button"
-                        size="sm"
-                        onClick={() => {
-                            show("edges", "rejected");
-                        }}
-                    >
-                        Show them
-                    </Anchor>
-                </Text>
-            ) : null}
         </section>
+    );
+}
+
+/**
+ * The table whose rows are of one kind, if any.
+ * @param page - The page state
+ * @param draft - The draft
+ * @param kind - Which kind
+ * @returns The table, or undefined
+ */
+function tableOfKind(page: LoadDraftState, draft: LoadDraft, kind: "nodes" | "edges"): DraftTable | undefined {
+    return draft.tables.find((table) => rowsAreOf(draft, table, page.choices) === kind);
+}
+
+/**
+ * One count of rows read, a stat row that shows its table's rows in the grid when a table holds them.
+ * @param props - Component props
+ * @param props.page - The page state
+ * @param props.kind - Which rows
+ * @param props.count - How many were read
+ * @param props.onShow - Shows a kind's rows in the grid
+ * @returns The row
+ */
+function RowsRead({
+    page,
+    kind,
+    count,
+    onShow,
+}: PartProps & {
+    kind: "nodes" | "edges";
+    count: number;
+    onShow: (kind: "nodes" | "edges", filter: RowFilter) => void;
+}): React.JSX.Element {
+    const held = page.draft !== null && tableOfKind(page, page.draft, kind) !== undefined;
+    return (
+        <DataRow
+            stat
+            name={kind === "nodes" ? "Node rows" : "Edge rows"}
+            value={count}
+            onClick={
+                held
+                    ? () => {
+                          onShow(kind, "all");
+                      }
+                    : undefined
+            }
+        />
     );
 }
 
@@ -1488,44 +1734,43 @@ function UnmatchedLine({
         return null;
     }
     return (
-        <Group gap="xs">
-            <Text size="sm">
-                {plural(report.unmatched.rows, "edge row")} {report.unmatched.rows === 1 ? "names" : "name"}{" "}
-                {missingNodes(report.unmatched.values)}.
-            </Text>
-            <SegmentedControl
-                size="sm"
-                aria-label="Unmatched ends"
-                value={page.choices.unmatched}
-                data={[
-                    {
-                        value: "add",
-                        label: (
-                            <Tooltip label={UNMATCHED_HINTS.add}>
-                                <span>Add</span>
-                            </Tooltip>
-                        ),
-                    },
-                    {
-                        value: "leave-out",
-                        label: (
-                            <Tooltip label={UNMATCHED_HINTS["leave-out"]}>
-                                <span>Leave out</span>
-                            </Tooltip>
-                        ),
-                    },
-                ]}
-                onChange={(value) => {
-                    page.setChoices({ ...page.choices, unmatched: value === "add" ? "add" : "leave-out" });
-                }}
+        <Group gap="xs" align="flex-end">
+            <Input.Wrapper label="Unmatched ends" size="sm" labelElement="div">
+                <SegmentedControl
+                    size="sm"
+                    value={page.choices.unmatched}
+                    data={[
+                        {
+                            value: "add",
+                            label: (
+                                <Tooltip label={UNMATCHED_HINTS.add}>
+                                    <span>Add</span>
+                                </Tooltip>
+                            ),
+                        },
+                        {
+                            value: "leave-out",
+                            label: (
+                                <Tooltip label={UNMATCHED_HINTS["leave-out"]}>
+                                    <span>Leave out</span>
+                                </Tooltip>
+                            ),
+                        },
+                    ]}
+                    onChange={(value) => {
+                        page.setChoices({ ...page.choices, unmatched: value === "add" ? "add" : "leave-out" });
+                    }}
+                />
+            </Input.Wrapper>
+            {/* Stat rows, never a sentence, after the control so Add | Leave out stays put. The
+                rows' count shows them; while they show, only the way back ("Show all rows") does. */}
+            <DataRow
+                stat
+                name="Unmatched rows"
+                value={report.unmatched.rows}
+                onClick={page.filter === "unmatched" ? undefined : onShow}
             />
-            {/* After the control, so Add | Leave out stays put when the link goes. While the
-                unmatched rows show, only the way back ("Show all rows") is offered. */}
-            {page.filter === "unmatched" ? null : (
-                <Anchor component="button" size="sm" onClick={onShow}>
-                    Show the {plural(report.unmatched.rows, "unmatched row")}
-                </Anchor>
-            )}
+            <DataRow stat name="Missing nodes" value={report.unmatched.values} />
         </Group>
     );
 }
@@ -1561,8 +1806,8 @@ function loadBlocked(page: LoadDraftState): string | null {
 }
 
 /**
- * The footer (section 2.10, item 6): Direction, Import styles (for a file that can carry them),
- * Cancel and Load.
+ * The footer (section 2.10, item 6): Cancel, Replace (when offered) and Load. Direction and
+ * Import styles are in the pane's "..." (Load options).
  * @param props - Component props
  * @param props.page - The page state
  * @param props.action - The load button's word: "Replace" on a replace, matching the title
@@ -1588,7 +1833,6 @@ function Footer({
     onCancel: () => void;
     onLoad: () => void;
 }): React.JSX.Element {
-    const { session } = useWorkspace();
     const blocked = loadBlocked(page);
     const loadButton = useRef<HTMLButtonElement>(null);
     const replaceButton = useRef<HTMLButtonElement>(null);
@@ -1618,10 +1862,6 @@ function Footer({
             (replacePrimary ? replaceButton : loadButton).current?.focus();
         }
     }, [ready, draft, counted, replacePrimary]);
-    const direction =
-        (Object.keys(DIRECTIONS) as (keyof typeof DIRECTIONS)[]).find(
-            (key) => DIRECTIONS[key] === page.choices.directed,
-        ) ?? "auto";
     const strip = page.report !== null && page.source !== null;
     return (
         // A named region, named by the line that says what the load makes ("24 nodes, 63 edges"),
@@ -1632,36 +1872,6 @@ function Footer({
             aria-labelledby={strip ? MODEL_STRIP_ID : undefined}
             aria-label={strip ? undefined : action}
         >
-            <Select
-                label="Direction"
-                size="sm"
-                w={180}
-                data={[
-                    { value: "auto", label: "As the file says" },
-                    { value: "directed", label: "Directed" },
-                    { value: "undirected", label: "Undirected" },
-                ]}
-                value={direction}
-                allowDeselect={false}
-                onChange={(value) => {
-                    page.setChoices({
-                        ...page.choices,
-                        directed: DIRECTIONS[(value ?? "auto") as keyof typeof DIRECTIONS],
-                    });
-                }}
-            />
-            {draft !== null && fileStylesOn(session) && offersStyles(draft) ? (
-                <Checkbox
-                    label="Import styles from the file"
-                    size="xs"
-                    checked={page.choices.styles === "file"}
-                    onChange={(event) => {
-                        const on = event.currentTarget.checked;
-                        writeFileStylesChoice(on);
-                        page.setChoices({ ...page.choices, styles: on ? "file" : "none" });
-                    }}
-                />
-            ) : null}
             <Group gap="xs" ml="auto" align="center">
                 {blocked === null ? null : (
                     <Text size="xs" c="dimmed" id="dp-load-reason">

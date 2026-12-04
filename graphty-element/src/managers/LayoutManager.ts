@@ -519,6 +519,23 @@ function sameArrangement(a: LayoutChoice, b: LayoutChoice): boolean {
 }
 
 /**
+ * Whether a build moves the nodes under the graph's `layoutTransition`. A 2D/3D switch of a static
+ * layout (Circle, Spiral) does too: it computes its own drawing for the new dimension, which
+ * `liftIntoDepth` leaves alone, so with no transition the drawing was replaced in one frame (#11000).
+ * A simulation rises instead, and a fixed layout keeps its nodes (`continueFixed`).
+ * @param engine - The engine just built.
+ * @param how - The build.
+ * @returns True when the build glides.
+ */
+function glides(engine: LayoutEngine, how: BuildOptions): boolean {
+    const dimensionSwitch = how.lift === true || how.flatten === true;
+    return (
+        how.transition === true ||
+        (dimensionSwitch && engine instanceof StaticLayoutEngine && !(engine instanceof FixedLayout))
+    );
+}
+
+/**
  * The error a build that was canceled or overtaken stops with. Nothing reports it: whoever
  * canceled the build already knows.
  * @returns The error.
@@ -704,7 +721,7 @@ function unscopedLayout(type: string): GraphtyError {
         message:
             `the layout "${type}" cannot lay out a scope: it computes every position from scratch, so it has ` +
             'no way to hold the nodes outside the scope still. Use a live simulation such as "ngraph", ' +
-            '"d3" or "forceatlas2", whose catalogue entry reads `scoped: true`',
+            '"d3" or "forceatlas2", whose catalog entry reads `scoped: true`',
         source: "layout",
         details: { layout: type, field: "scope" },
     });
@@ -889,7 +906,8 @@ export class LayoutManager implements Manager {
     /**
      * Whether another command that writes the graph is dispatched and not started. While one is,
      * data arriving does not start a seeded layout over: the last write of the run does, once, so
-     * `addEdge` in a loop rebuilds the layout once rather than once per add.
+     * `addEdge` in a loop rebuilds the layout once rather than once per add. Nor are owed pre-steps
+     * paid, so a layout's first steps run over the whole run of writes (issue #10483).
      * @returns True while one is.
      */
     graphWritesWaiting: () => boolean = () => false;
@@ -1629,7 +1647,7 @@ export class LayoutManager implements Manager {
         const previousDriver = this.runningDriver;
         const previousDriverOptions = this.driverOptions;
         // Where the nodes are drawn now, taken before the new engine can place any of them.
-        const transitions = how.transition === true ? transitionsOf(this) : undefined;
+        const transitions = glides(engine, how) ? transitionsOf(this) : undefined;
         transitions?.begin(transitions.snapshot());
 
         // THE CONSUMER'S OPTIONS, not the merged ones: a driver rebuild builds the layout
@@ -2740,7 +2758,8 @@ export class LayoutManager implements Manager {
                 // Seeded too: the reader sees the drawing they just had, flattened (#9279), not the
                 // seed's own 2D picture.
                 flatten: sameLayout && !restoring && dimension === 2,
-                // A first layout, a restore and a 2D/3D switch place the nodes in one frame.
+                // A first layout, a restore and a 2D/3D switch place the nodes in one frame; a static
+                // layout's 2D/3D switch still glides (see `_setLayoutInternal`, #11000).
                 transition:
                     !restoring && built !== null && this.layoutEngine !== undefined && !sameArrangement(built, choice),
                 fromSeed: !restoring,
@@ -3323,7 +3342,14 @@ export class LayoutManager implements Manager {
         // The DataManager adds every node to the engine as it creates it, so this is the same
         // question as "does the engine have anything to move" without walking an iterable on
         // every frame of an empty graph.
-        if (this.dataManager.nodes.size === 0 || this.sizesToCome(engine)) {
+        //
+        // NOR WHILE ANOTHER GRAPH WRITE IS QUEUED. `nodeData` and `edgeData` are two commands, and
+        // a frame that fell between them (a busy machine, issue #10483) paid the pre-steps and
+        // stepped over the nodes alone; the edges then reheated an unseeded layout from wherever
+        // those steps had got to, so the same data drew another picture. The frame loop does not
+        // step either while the payment is owed, so the first step runs over the whole run of
+        // writes, however the frames fall between them.
+        if (this.dataManager.nodes.size === 0 || this.graphWritesWaiting() || this.sizesToCome(engine)) {
             return;
         }
 
@@ -3869,7 +3895,8 @@ export class LayoutManager implements Manager {
 
         this.runPreStepsOnceThereIsSomethingToStep();
         if (this.preStepsInFlight || (this.preStepsOwed && this.dataManager.nodes.size > 0)) {
-            // The payment just started has its first chunk on the device, or it waits for sizes.
+            // The payment just started has its first chunk on the device, or it waits for sizes or
+            // for the graph writes queued behind this one.
             return;
         }
         this.syncFollowers();

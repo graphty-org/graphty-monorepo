@@ -19,7 +19,7 @@
  * columnar rule meeting its structural-hash rule: the 23-key object is materialized once per
  * DISTINCT style instead of once per element.
  *
- * COLOUR AND OPACITY ARE NOT PART OF A MESH'S IDENTITY. They are per-instance GPU state -- one
+ * COLOR AND OPACITY ARE NOT PART OF A MESH'S IDENTITY. They are per-instance GPU state -- one
  * buffer write against an instance that already exists -- so a graph whose nodes are all spheres
  * of one size needs ONE source mesh however many colors it is painted in. Folding color into
  * the key is what turns a viridis ramp into fifty thousand meshes, and it is what the element
@@ -165,6 +165,7 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.stripeSize": "mesh",
     "node.stripeFrame": "mesh",
     "node.chartKind": "mesh",
+    "node.chartPlace": "mesh",
     "node.chartValues": "mesh",
     "node.chartColors": "mesh",
     "node.chartMin": "mesh",
@@ -246,7 +247,7 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.modelFit": "mesh",
     "node.modelCenter": "mesh",
     "node.texture": "mesh",
-    // An effect's COLOUR is geometry here, and the renderer is why. Babylon draws an instanced
+    // An effect's COLOR is geometry here, and the renderer is why. Babylon draws an instanced
     // node through its SOURCE mesh: a glow layer's `customEmissiveColorSelector` is handed the
     // source. So two nodes that share a source mesh cannot be given two glow colors --
     // whichever was applied last is what both are drawn in. A source mesh per distinct effect

@@ -29,6 +29,14 @@ describe("the Filters words", () => {
             "within 1 hop of 2 nodes",
         );
         assert.equal(ruleWords({ kind: "neighborhood", seeds: ["Ava"], depth: 2 }, NAMES), "within 2 hops of Ava");
+        assert.equal(
+            ruleWords({ kind: "neighborhood", seeds: ["Ava"], depth: 1, direction: "out" }, NAMES),
+            "within 1 hop out from Ava",
+        );
+        assert.equal(
+            ruleWords({ kind: "neighborhood", seeds: ["Ava"], depth: 1, direction: "in" }, NAMES),
+            "within 1 hop into Ava",
+        );
     });
 
     it("reads every rule a condition card makes as a sentence", () => {

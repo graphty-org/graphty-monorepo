@@ -515,6 +515,13 @@ ciMembers.push(
         sla: { target: cmp("<=", 0), red: cmp(">=", 3) },
         link: "/ci/benchmarks",
     }),
+    member({
+        id: "ci.input_latency",
+        state: "warn",
+        value: num(240, "ms"),
+        sla: { target: cmp("<=", 150, "ms"), red: cmp(">", 300, "ms") },
+        link: "/ci/benchmarks",
+    }),
     // Rolling screenshot capture (design/visual-testing/early-capture.md, plan step 6).
     member({
         id: "ci.screenshot_set_age",

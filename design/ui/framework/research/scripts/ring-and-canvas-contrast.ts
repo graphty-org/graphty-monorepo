@@ -28,9 +28,9 @@ for (const p of PALETTE_DESCRIPTORS) {
         owners.set(k, [...(owners.get(k) ?? []), p.id]);
     }
 }
-owners.set(OTHER_GROUP_COLOR.toUpperCase(), [...(owners.get(OTHER_GROUP_COLOR.toUpperCase()) ?? []), "overflow grey"]);
+owners.set(OTHER_GROUP_COLOR.toUpperCase(), [...(owners.get(OTHER_GROUP_COLOR.toUpperCase()) ?? []), "overflow gray"]);
 const ALL = [...owners.keys()];
-console.log(`palettes: ${PALETTE_DESCRIPTORS.length}; distinct colours (with overflow grey): ${ALL.length}`);
+console.log(`palettes: ${PALETTE_DESCRIPTORS.length}; distinct colors (with overflow gray): ${ALL.length}`);
 
 // ---- 1. Rings. outer band borders the canvas, inner band borders the node fill. ----
 // "any-band" = the better band against the color (the color may sit behind either band when nodes overlap).
@@ -78,8 +78,8 @@ for (const p of PALETTE_DESCRIPTORS) {
     console.log(`${p.id.padEnd(16)} ${row.join(" | ")}`);
 }
 const both = ALL.filter((c) => cr(c, CANVAS.light) >= 3 && cr(c, CANVAS.dark) >= 3);
-console.log(`slots under 3:1: light ${total.light}, dark ${total.dark}; distinct colours at 3:1 on BOTH canvases: ${both.length}/${ALL.length}: ${both.join(" ")}`);
-console.log(`overflow grey ${OTHER_GROUP_COLOR}: light ${f2(cr(OTHER_GROUP_COLOR, CANVAS.light))} dark ${f2(cr(OTHER_GROUP_COLOR, CANVAS.dark))}`);
+console.log(`slots under 3:1: light ${total.light}, dark ${total.dark}; distinct colors at 3:1 on BOTH canvases: ${both.length}/${ALL.length}: ${both.join(" ")}`);
+console.log(`overflow gray ${OTHER_GROUP_COLOR}: light ${f2(cr(OTHER_GROUP_COLOR, CANVAS.light))} dark ${f2(cr(OTHER_GROUP_COLOR, CANVAS.dark))}`);
 
 // ---- 3. menu at elevation 400 over the dark canvas (hairline composite) ----
 const mix = (fg: number, bg: number, a: number): number => Math.round(fg * a + bg * (1 - a));
@@ -165,13 +165,13 @@ for (const c of COMBOS) {
 console.log("\n-- edges --");
 for (const t of ["light", "dark"] as const) {
     const thin = ALL.filter((c) => cr(c, CANVAS[t]) < 3);
-    console.log(`edge.width-only highlight, ${t}: ${thin.length}/${ALL.length} edge colours under 3:1 against the canvas, so the added width is not seen`);
+    console.log(`edge.width-only highlight, ${t}: ${thin.length}/${ALL.length} edge colors under 3:1 against the canvas, so the added width is not seen`);
 }
 const near = ALL.filter((c) => c !== HL && dE(c, HL) < 15).map((c) => `${c} ${f2(dE(c, HL))}`);
-console.log(`edge.color ${HL} highlight: ${near.length}/${ALL.length - 1} set colours within 15 of it: ${near.join(", ")}`);
+console.log(`edge.color ${HL} highlight: ${near.length}/${ALL.length - 1} set colors within 15 of it: ${near.join(", ")}`);
 console.log(`${HL} vs canvas: light ${f2(cr(HL, CANVAS.light))} dark ${f2(cr(HL, CANVAS.dark))}`);
 for (const t of ["light", "dark"] as const) {
     const casing = ALL.filter((c) => twoMarks(c, [PAIR(t)], CANVAS[t]) !== "ok").length;
     const both = ALL.filter((c) => twoMarks(c, [PAIR(t), PAIR(t)], CANVAS[t]) !== "ok").length;
-    console.log(`two-tone casing around a coloured edge, ${t}: fails ${casing}; selection casing plus highlight casing: fails ${both}`);
+    console.log(`two-tone casing around a colored edge, ${t}: fails ${casing}; selection casing plus highlight casing: fails ${both}`);
 }

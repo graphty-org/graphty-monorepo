@@ -26,7 +26,6 @@ import {
     type AlgorithmDescriptor,
     type AlgorithmKey,
     type LayerId,
-    type NodeId,
     type OptionDescriptor,
     type PaletteId,
     type RunId,
@@ -55,7 +54,7 @@ import {
 import type { Draft } from "../project/draft";
 import type { RunEntry } from "../project/state";
 import { compareResults, type ResultComparison } from "../results/compare";
-import { elementIdsOf } from "../results/RunResult";
+import { elementIdsOf, resultFieldOf } from "../results/RunResult";
 import { RESULT_ROOT, type RunResult } from "../results/types";
 import type { HeldCaptures } from "../sets/captures";
 import type { CodedFact } from "../shared";
@@ -70,9 +69,10 @@ import {
 import type { StyleSuggestion } from "../styles/derive";
 import type { Layer } from "../styles/Layer";
 import { findRow, rowsOf } from "../styles/tree";
-import { type GroupMatch, matchGroups, realignPatch } from "../styles/values";
+import { type GroupMatch, realignPatch } from "../styles/values";
 import type { HistoryCode } from "../types";
 import { isLabelledValue, valueLabelKey, valueLabelOf } from "../valueLabels";
+import { groupMatchOf } from "./groupNumbers";
 import {
     isAbortLike,
     ManagedRun,
@@ -2376,17 +2376,7 @@ class Runs implements SessionRunsApi {
                 if (known !== undefined) {
                     return known;
                 }
-                const field = path.slice(root.length);
-                const read =
-                    (result: RunResult) =>
-                    (id: NodeId): unknown =>
-                        (half === "edge" ? result.edge(String(id)) : result.node(id))?.[field];
-                const match = matchGroups<NodeId>(
-                    new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
-                    read(before),
-                    read(after),
-                    byOverlap,
-                );
+                const match = groupMatchOf(before, after, half, path.slice(root.length), byOverlap);
                 matches.set(key, match);
                 return match;
             };
@@ -2428,16 +2418,7 @@ class Runs implements SessionRunsApi {
         for (const path of fields) {
             const field = path.slice(root.length);
             const half = after.fields.find((candidate) => candidate.name === field)?.kind === "edge" ? "edge" : "node";
-            const read =
-                (result: RunResult) =>
-                (id: NodeId): unknown =>
-                    (half === "edge" ? result.edge(String(id)) : result.node(id))?.[field];
-            const match = matchGroups<NodeId>(
-                new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
-                read(before),
-                read(after),
-                byOverlap,
-            );
+            const match = groupMatchOf(before, after, half, field, byOverlap);
             for (const { key, label, value } of named.filter((entry) => entry.path === path)) {
                 draft.valueLabels.delete(key);
                 const to = match.to.get(String(value));
@@ -2529,7 +2510,7 @@ class Runs implements SessionRunsApi {
 
         this.groupStyles.set(result.runId, style);
         const field = binding.by.slice(`${RESULT_ROOT}.${result.runId}.`.length);
-        const column = elementIdsOf(result, "node").map((id) => result.node(id)?.[field]);
+        const column = elementIdsOf(result, "node").map((id) => resultFieldOf(result, "node", id, field));
         // Every group has a layer of its own, so none is folded into an "other" gray: the groups
         // past the palette's colors take colors of their own.
         const preview = groupsPreview(

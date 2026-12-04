@@ -436,10 +436,14 @@ export const NodeStyle = z.strictObject({
             modelTurn: z.number().min(-360).max(360).optional(),
             /**
              * true multiplies the model's base color by the node color; "replace" paints it flat;
-             * "untextured" paints flat only the parts with no picture and no vertex colors. A part
-             * the file gives no material takes the node color whatever this says.
+             * "untextured" paints flat only the parts with no picture and no vertex colors; false keeps
+             * the model's own colors, even a model of plain grays; "auto" (as unset) keeps them except
+             * that a model with no look of its own (only plain grays, or every picture gone) draws in
+             * the node color. A part the file gives no material takes the node color whatever this says.
              */
-            modelTint: z.union([z.boolean(), z.literal("replace"), z.literal("untextured")]).optional(),
+            modelTint: z
+                .union([z.boolean(), z.literal("replace"), z.literal("untextured"), z.literal("auto")])
+                .optional(),
             /** The clip the model plays, by its name in the file; "" (or unset) draws it still. */
             modelAnimation: z.string().optional(),
             /** How fast the clip plays: 1 is the file's speed, 0 holds the frame at modelAnimationOffset. */
@@ -814,6 +818,12 @@ export const NodeStyle = z.strictObject({
         .strictObject({
             /** The chart drawn: "bar" (the default), "stacked-bar", "line", "box" or "cells". */
             kind: z.enum(["bar", "stacked-bar", "line", "box", "cells"]).optional(),
+            /**
+             * "over" (the default) draws the chart over the node's shape; "replace" draws it in place of the shape:
+             * the node's body becomes a rectangle the chart's box in size, at the node's center, which its border,
+             * halo and edge ends follow, filled in the node's color under the chart.
+             */
+            place: z.enum(["over", "replace"]).optional(),
             /** The values, as numbers separated by spaces; a box chart's are its five whisker and quartile values. */
             values: z.string().optional(),
             /** CSS colors separated by spaces: item i in color i, and the last color for the rest. */

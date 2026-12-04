@@ -27,6 +27,29 @@ async function click(parameters: Record<string, unknown>, control: Element): Pro
 }
 
 /**
+ * Picks a choice from the use-case question's drop-down (six choices are a drop-down, the input rules).
+ * @param parameters - the story's parameters, which carry real input when the story runs as a test.
+ * @param card - the survey card.
+ * @param label - the choice to pick.
+ */
+async function pick(parameters: Record<string, unknown>, card: HTMLElement, label: string): Promise<void> {
+    const box = card.querySelector('[role="combobox"]');
+    if (box === null) {
+        throw new Error("no drop-down");
+    }
+    await click(parameters, box);
+    let option: Element | undefined;
+    await waitFor(() => {
+        // The choices open over the page (a portal), outside the card.
+        option = [...card.ownerDocument.querySelectorAll('[role="option"]')].find(
+            (element) => element.textContent === label,
+        );
+        expect(option).toBeDefined();
+    });
+    await click(parameters, option as Element);
+}
+
+/**
  * Fires a moment until the survey card shows, and returns the card. Storybook can start the play
  * function before React has run the card's effects, so a single event may fire before the card has
  * subscribed; it is fired again until the card answers it (once shown, the card ignores the rest).
@@ -86,11 +109,7 @@ export const UseCase: Story = {
 export const OtherChoice: Story = {
     play: async ({ canvasElement, parameters }) => {
         const card = await surveyCard(canvasElement, measured);
-        const other = [...card.querySelectorAll("label")].find((label) => label.textContent === "Other");
-        if (other === undefined) {
-            throw new Error("no Other choice");
-        }
-        await click(parameters, other);
+        await pick(parameters, card, "Other");
         await waitFor(() => {
             expect(card.textContent).toContain("Do not paste data from your graph. What you type here is sent.");
         });
@@ -101,13 +120,7 @@ export const OtherChoice: Story = {
 export const Answered: Story = {
     play: async ({ canvasElement, parameters }) => {
         const card = await surveyCard(canvasElement, measured);
-        const choice = [...card.querySelectorAll("label")].find(
-            (label) => label.textContent === "Teach or learn about graphs",
-        );
-        if (choice === undefined) {
-            throw new Error("no such choice");
-        }
-        await click(parameters, choice);
+        await pick(parameters, card, "Teach or learn about graphs");
         const send = [...card.querySelectorAll("button")].find((button) => button.textContent === "Send");
         if (send === undefined) {
             throw new Error("no Send button");

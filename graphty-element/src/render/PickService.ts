@@ -31,7 +31,7 @@ import type { Edge } from "../Edge";
 import { drawnCurveInWorld } from "../edgeWorldCurve";
 import { convexRayHit } from "../meshes/convexHit";
 import { isCloseLabel } from "../meshes/labelClose";
-import { ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
+import { labelPlanesOf, ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
 import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
 import { type EdgeCandidates, edgeDrawChanges, type EdgeIdTarget } from "./EdgeIdTarget";
@@ -48,8 +48,9 @@ export const pickWork = { meshPicks: 0, rowScans: 0, pointerPicks: 0 };
  * How many edges the exact edge test measured: `measured` on screen, each with a `worldToScreen`
  * per point, and `fromRows` with both ends read from the rows on the `"batched"` path. `indexed` counts
  * the edges put on screen to build the objects path's index of edges on screen ({@link EdgeScreenIndex}).
+ * `projections` counts the camera's matrices read for a projection to screen ({@link screenProjector}).
  */
-export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0 };
+export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0, projections: 0 };
 
 /**
  * How many times a node's mesh was put somewhere it was not (`Node.setMeshPosition`) or handed another mesh: the
@@ -78,6 +79,32 @@ export interface RowLinePicks {
 const EDGE_PICK_TOLERANCE_PX = 6;
 
 /**
+ * The smallest radius, in CSS pixels, a node is hit within: a node drawn smaller than this is hit as a disc of this
+ * radius around its center. A large graph framed whole draws nodes a fraction of a pixel across, which no pointer
+ * lands on exactly, so a reader resting the pointer on one never hovered or clicked it (issue #10553).
+ */
+export const NODE_PICK_MIN_RADIUS_PX = 1.5;
+
+/**
+ * How far past its shape, in CSS pixels, the canvas draws a node: a pixel the shape touches is drawn in the node's
+ * color, so its drawn pixels reach up to about a pixel past its geometry. On a large node that is a sliver of its edge;
+ * on a node a few pixels across it is half of what a reader sees, and the exact pick, which tests the geometry at the
+ * pointer, missed solidly drawn pixels of pointed shapes (issue #11215). A node whose bounding circle on screen is
+ * within this of {@link NODE_PICK_MIN_RADIUS_PX} is hit, after an exact miss, anywhere in that circle.
+ */
+const NODE_PICK_RASTER_SLACK_PX = 1;
+
+/**
+ * How far from its center, in CSS pixels, a node drawn small is hit after an exact pick missed it.
+ * @param drawn - The radius of its bounding circle on screen, in CSS pixels.
+ * @param radius - The small-node disc's radius, in CSS pixels.
+ * @returns The reach, or 0 when the node is drawn large enough that its own shape answers.
+ */
+function smallNodeReach(drawn: number, radius: number): number {
+    return drawn < radius + NODE_PICK_RASTER_SLACK_PX ? Math.max(radius, drawn) : 0;
+}
+
+/**
  * The mesh a click at a canvas point lands on, as the reader sees the picture.
  *
  * Babylon's pick returns the hit nearest the camera, whatever group it is drawn in. A label drawn
@@ -94,8 +121,83 @@ export function pickAsDrawn(scene: Scene, x: number, y: number): TransformNode |
     // moving picture: what is selected is where the node is going.
     return pickAtLayout(scene, () => {
         const scan = rowScans.get(scene) ?? frozenRowScanOf(scene);
-        return scan === undefined ? pickMeshes(scene, x, y, drawnPickable).info.pickedMesh : scan.pickPoint(x, y);
+        const hit = scan === undefined ? pickMeshes(scene, x, y, drawnPickable).info.pickedMesh : scan.pickPoint(x, y);
+        return hit ?? scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y);
     });
+}
+
+/**
+ * The id of the node {@link pickAsDrawn} falls back to near a point that hit nothing, with no exact pick first.
+ * @param scene - The scene.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The id, or undefined.
+ */
+function smallNodeIdNear(scene: Scene, x: number, y: number): NodeIdType | undefined {
+    const near = pickAtLayout(
+        scene,
+        () =>
+            (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
+            smallNodeNear(scene, x, y),
+    );
+    return (near?.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId;
+}
+
+/**
+ * The node mesh drawn small whose center is nearest a point and within its reach of it ({@link smallNodeReach}), for a
+ * point that hit nothing exactly. A node drawn larger is hit by its own shape only.
+ *
+ * ponytail: a linear walk over `scene.meshes` on every miss, a few multiplies per mesh (the exact pick walks them
+ * too); rows are walked by {@link RowScan.smallRowNear}. A spatial index over node centers if misses on huge graphs
+ * cost too much.
+ * @param scene - The scene.
+ * @param x - X in CSS pixels from the canvas's left edge.
+ * @param y - Y in CSS pixels from the canvas's top edge.
+ * @returns The mesh, or null.
+ */
+function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null {
+    const camera = scene.activeCamera;
+    if (!camera || scene.getFrameId() === 0) {
+        return null;
+    }
+
+    const engine = scene.getEngine();
+    const projection = camera.getProjectionMatrix();
+    const { m } = camera.getViewMatrix().multiply(projection);
+    // A world length at the center's depth, in clip units per w: the projection's vertical scale.
+    const scale = Math.abs(projection.m[5]);
+    const css = engine.getHardwareScalingLevel();
+    const halfW = 0.5 * engine.getRenderWidth() * css;
+    const halfH = 0.5 * engine.getRenderHeight() * css;
+    let best = Infinity;
+    let found: AbstractMesh | null = null;
+    for (const mesh of scene.meshes) {
+        if (
+            (mesh.metadata as { nodeId?: unknown } | null)?.nodeId === undefined ||
+            !drawnPickable(mesh) ||
+            !drawsFaces(mesh)
+        ) {
+            continue;
+        }
+
+        const { centerWorld: c, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+        const w = c.x * m[3] + c.y * m[7] + c.z * m[11] + m[15];
+        if (w <= 0) {
+            continue;
+        }
+
+        const dx = ((c.x * m[0] + c.y * m[4] + c.z * m[8] + m[12]) / w + 1) * halfW - x;
+        const dy = (1 - (c.x * m[1] + c.y * m[5] + c.z * m[9] + m[13]) / w) * halfH - y;
+        const d2 = dx * dx + dy * dy;
+        // Drawn larger: its own shape answers, and the exact pick missed it.
+        const reach = smallNodeReach((radiusWorld * scale * halfH) / w, NODE_PICK_MIN_RADIUS_PX);
+        if (d2 < best && d2 < reach * reach) {
+            best = d2;
+            found = mesh;
+        }
+    }
+
+    return found;
 }
 
 /**
@@ -127,8 +229,7 @@ function alongRay(
     // pointer's camera, so the sphere read here could be the other camera's: filter nothing then.
     const cameraDependent =
         (scene.activeCameras?.length ?? 0) > 1 && scene.cameraToUseForPointers !== scene.activeCamera;
-    const { origin, direction } = ray;
-    const usable = !cameraDependent && direction.lengthSquared() > 0;
+    const usable = !cameraDependent && ray.direction.lengthSquared() > 0;
     return (mesh, thinInstanceIndex = -1) => {
         if (thinInstanceIndex >= 0) {
             return admit(mesh, thinInstanceIndex);
@@ -143,19 +244,31 @@ function alongRay(
         }
 
         mesh.computeWorldMatrix();
-        const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
-        const dx = centerWorld.x - origin.x;
-        const dy = centerWorld.y - origin.y;
-        const dz = centerWorld.z - origin.z;
-        const along = dx * direction.x + dy * direction.y + dz * direction.z;
+        const { radiusWorld, offRay } = sphereByRay(mesh, ray);
         // Babylon widens the test by a line mesh's own threshold; no other mesh has one.
         const threshold =
             "intersectionThreshold" in mesh && typeof mesh.intersectionThreshold === "number"
                 ? mesh.intersectionThreshold
                 : 0;
         const radius = radiusWorld * (1 + 1e-5) + threshold;
-        return dx * dx + dy * dy + dz * dz - along * along <= radius * radius;
+        return offRay <= radius * radius;
     };
+}
+
+/**
+ * Where a mesh's bounding sphere, as last computed, lies from a world ray.
+ * @param mesh - The mesh.
+ * @param ray - The ray, its direction of unit length.
+ * @returns The sphere's world radius, how far along the ray its center is, and the square of its distance off it.
+ */
+function sphereByRay(mesh: AbstractMesh, ray: Ray): { radiusWorld: number; along: number; offRay: number } {
+    const { origin, direction } = ray;
+    const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+    const dx = centerWorld.x - origin.x;
+    const dy = centerWorld.y - origin.y;
+    const dz = centerWorld.z - origin.z;
+    const along = dx * direction.x + dy * direction.y + dz * direction.z;
+    return { radiusWorld, along, offRay: dx * dx + dy * dy + dz * dz - along * along };
 }
 
 /** Babylon's own pointer picks, each made with the predicate the scene holds under this name. */
@@ -289,6 +402,194 @@ export function pickNodeId(scene: Scene, x: number, y: number): NodeIdType | und
     return metadata?.nodeId;
 }
 
+/** In how many checks {@link nearRayScan} measures every node's radius once, a slice each check. */
+const RADIUS_SLICES = 128;
+
+/** What {@link nearRayScan} keeps between checks of one scene. */
+interface NearRayState {
+    /** The pass over the nodes measuring their radius, a slice a check; null between passes. */
+    pass: Iterator<FrozenNode> | null;
+    /** The largest radius of the last whole pass over the nodes. */
+    widest: number;
+    /** The largest radius of this pass so far. */
+    widestSoFar: number;
+    readonly ray: Ray;
+    readonly inverse: Matrix;
+}
+
+const nearRayStates = new WeakMap<Scene, NearRayState>();
+
+/**
+ * A scan of only the nodes whose place, as the layout has it, is within the widest node's radius of the ray through a
+ * canvas point: the moving `"objects"` path's answer for {@link rowUnderPoint}. The walk over every row reads the
+ * layout's positions, a typed array, so it costs a few multiplies a row; only the nodes it keeps are read as objects,
+ * and their drawn shapes are tested as a frozen scan tests them. The widest radius is measured a slice of the nodes
+ * per call ({@link RADIUS_SLICES}), so no call reads every node.
+ *
+ * ponytail: one radius for every row, measured over the last pass; a node that grows past it is found once the pass
+ * that measures it ends, or by the next pointer move. A radius per row if sizes vary widely.
+ * @param scene - The scene.
+ * @param rows - Its nodes.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The scan.
+ */
+function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowScan {
+    let state = nearRayStates.get(scene);
+    if (state === undefined) {
+        state = { pass: null, widest: 0, widestSoFar: 0, ray: Ray.Zero(), inverse: Matrix.Identity() };
+        nearRayStates.set(scene, state);
+    }
+
+    const positions = rows.positions();
+    state.pass ??= rows.nodes()[Symbol.iterator]();
+    for (let left = Math.ceil(positions.length / 3 / RADIUS_SLICES); left > 0; left--) {
+        const next = state.pass.next();
+        if (next.done === true) {
+            state.widest = state.widestSoFar;
+            state.widestSoFar = 0;
+            state.pass = null;
+            break;
+        }
+
+        state.widestSoFar = Math.max(state.widestSoFar, next.value.drawnBoundingRadius);
+    }
+
+    const reach = Math.max(state.widest, state.widestSoFar) * BOUND_PAD;
+    const root = rows.root();
+    scene.createPickingRayToRef(x, y, null, state.ray, null, false);
+    (root?.computeWorldMatrix() ?? Matrix.IdentityReadOnly).invertToRef(state.inverse);
+    const { origin, direction } = state.ray;
+    const o = Vector3.TransformCoordinates(origin, state.inverse);
+    const d = Vector3.TransformNormal(direction, state.inverse).normalize();
+    const near: FrozenNode[] = [];
+    for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
+        const cx = (positions[at] ?? 0) - o.x;
+        const cy = (positions[at + 1] ?? 0) - o.y;
+        const cz = (positions[at + 2] ?? 0) - o.z;
+        const along = cx * d.x + cy * d.y + cz * d.z;
+        // NaN (a row no layout placed) fails the test.
+        if (cx * cx + cy * cy + cz * cz - along * along <= reach * reach && along + reach >= 0) {
+            const node = rows.nodeAt(row);
+            if (node !== undefined) {
+                near.push(nearNode(node, near.length));
+            }
+        }
+    }
+
+    const table = new FrozenRowTable(near);
+    return new RowScan(scene, table, (at) => table.byRow[at], root);
+}
+
+/**
+ * A node as {@link nearRayScan}'s table holds it: renumbered from 0, so the table is as long as the nodes kept, not
+ * as the graph.
+ * @param node - The node.
+ * @param index - Its place among the nodes kept.
+ * @returns What the table reads of it.
+ */
+function nearNode(node: FrozenNode, index: number): FrozenNode {
+    return {
+        index,
+        id: node.id,
+        drawnPickMesh: node.drawnPickMesh,
+        drawnAnchor: node.drawnAnchor,
+        drawnSourceMesh: node.drawnSourceMesh,
+        drawnScaling: node.drawnScaling,
+        drawnByRowScan: node.drawnByRowScan,
+        drawnBoundingRadius: node.drawnBoundingRadius,
+    };
+}
+
+/** What {@link rowUnderPoint} found. */
+export interface RowUnderPoint {
+    /** The id of the node a click there lands on, or undefined for none. */
+    readonly id?: NodeIdType;
+}
+
+/** The world ray {@link labelUnderPoint} and {@link rowUnderPoint} test, and a label's own copy of it. */
+const pointRays = { world: Ray.Zero(), local: Ray.Zero(), inverse: Matrix.Identity() };
+
+/**
+ * The label plane a click at a canvas point lands on, of the labels that take the pointer (every label but a node's own
+ * pass-through text): one drawn on top first, as {@link pickAsDrawn} ranks it, then the nearest. Reads the scene's
+ * label planes ({@link labelPlanesOf}), never `scene.meshes`.
+ *
+ * ponytail: a label hit wins over a node shape hit, as it does wherever a label is drawn over its node (2D, or a label
+ * in front); a node shape nearer the camera than a label covers it for a click but not here. Pass the row hit's
+ * distance in if 3D scenes with labels behind nodes need it.
+ * @param scene - The scene.
+ * @param ray - The point's world ray.
+ * @returns The plane, or null.
+ */
+function labelUnderPoint(scene: Scene, ray: Ray): AbstractMesh | null {
+    let best: AbstractMesh | null = null;
+    let bestOnTop = false;
+    let bestAlong = Infinity;
+    for (const mesh of labelPlanesOf(scene) ?? []) {
+        const onTop = mesh.renderingGroupId >= ON_TOP_RENDERING_GROUP;
+        if ((bestOnTop && !onTop) || !drawnPickable(mesh)) {
+            continue;
+        }
+
+        const world = mesh.computeWorldMatrix();
+        const { radiusWorld, along, offRay } = sphereByRay(mesh, ray);
+        const radius = radiusWorld * BOUND_PAD;
+        if (offRay > radius * radius || (onTop === bestOnTop && along >= bestAlong)) {
+            continue;
+        }
+
+        world.invertToRef(pointRays.inverse);
+        Ray.TransformToRef(ray, pointRays.inverse, pointRays.local);
+        if (mesh.intersects(pointRays.local, false).hit) {
+            best = mesh;
+            bestOnTop = onTop;
+            bestAlong = along;
+        }
+    }
+
+    return best;
+}
+
+/**
+ * What a click at a canvas point lands on, found from the rows' bounds and the label planes alone: no Babylon pick over
+ * `scene.meshes`, no frame and no GPU. A label that takes the pointer answers first ({@link labelUnderPoint}); then, on
+ * the `"batched"` path, the row table, and then the few rows drawn as objects of their own, which the batches leave
+ * out of it; on the `"objects"` path, a table of the built nodes near the point (or the frozen scene's, while nothing
+ * moves).
+ * @param scene - The scene.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns What it found, or undefined when the scene keeps no nodes to walk.
+ */
+export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint | undefined {
+    const rows = rowScans.get(scene);
+    const held = frozenRows.get(scene);
+    if (rows === undefined && held === undefined) {
+        return undefined;
+    }
+
+    scene.createPickingRayToRef(x, y, null, pointRays.world, null, false);
+    const label = labelUnderPoint(scene, pointRays.world);
+    if (label !== null) {
+        return { id: (label.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId };
+    }
+
+    const batched = rows?.shapeRayHit(x, y);
+    if (batched !== undefined && batched !== null) {
+        // The row's node, as the node ID target names a batched row on a move: hover is delivered to a built `Node`.
+        return { id: held?.rows.idAt(batched.row) };
+    }
+
+    if (held === undefined) {
+        return {};
+    }
+
+    const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
+    const hit = scan.shapeRayHit(x, y)?.row;
+    return { id: hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id };
+}
+
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */
 const BOUND_PAD = 1.001;
 /** How far past the best hit, as a fraction of it, the nearest-first walk still tests a row. */
@@ -331,6 +632,12 @@ export interface DrawnHit {
 
 const drawnPickable = (mesh: AbstractMesh): boolean => mesh.isPickable && mesh.isVisible && mesh.isEnabled();
 const rayPickable = (mesh: AbstractMesh): boolean => mesh.isPickable && mesh.isEnabled();
+/**
+ * Whether a mesh draws a face: a node of shape "none" keeps a slab with no faces, and nothing of it is drawn to pick.
+ * @param mesh - The mesh.
+ * @returns True when it has faces.
+ */
+const drawsFaces = (mesh: AbstractMesh): boolean => mesh.getTotalIndices() > 0;
 
 /** What a node mesh's metadata says of its file's draw order, for {@link drawnLaterOver}. */
 interface DrawnOrder {
@@ -723,6 +1030,50 @@ export class RowScan {
     }
 
     /**
+     * The row drawn small whose center is nearest a point and within its reach of it ({@link smallNodeReach}), in one
+     * typed walk: {@link smallNodeNear} for the rows. Only the row found builds its node.
+     * @param x - X in CSS pixels.
+     * @param y - Y in CSS pixels.
+     * @param radius - The radius, in CSS pixels.
+     * @returns The row's anchor, or null.
+     */
+    smallRowNear(x: number, y: number, radius: number): TransformNode | null {
+        const camera = this.scene.activeCamera;
+        if (!camera) {
+            return null;
+        }
+
+        const { clip, halfHeight, halfWidth } = this.toScreen(camera);
+        const r = this.rootMatrix().m;
+        const scale = Math.hypot(r[0], r[1], r[2]) * Math.abs(camera.getProjectionMatrix().m[5]) * halfHeight;
+        const { rowBounds: bounds, rows } = this.table;
+        let best = Infinity;
+        let found = -1;
+        for (let row = 0, at = 0; row < rows; row++, at += 4) {
+            const size = bounds[at + 3] ?? 0;
+            const cx = bounds[at] ?? 0;
+            const cy = bounds[at + 1] ?? 0;
+            const cz = bounds[at + 2] ?? 0;
+            const w = cx * clip[3] + cy * clip[7] + cz * clip[11] + clip[15];
+            const reach = size <= 0 || w <= 0 ? 0 : smallNodeReach((size * scale) / w, radius);
+            if (reach === 0) {
+                continue;
+            }
+
+            const dx = ((cx * clip[0] + cy * clip[4] + cz * clip[8] + clip[12]) / w + 1) * halfWidth - x;
+            const dy = (1 - (cx * clip[1] + cy * clip[5] + cz * clip[9] + clip[13]) / w) * halfHeight - y;
+            const d2 = dx * dx + dy * dy;
+            const shape = d2 < best && d2 < reach * reach ? this.shapeAt(row) : undefined;
+            if (shape?.drawnByRowScan === true && drawsFaces(shape.drawnSourceMesh)) {
+                best = d2;
+                found = row;
+            }
+        }
+
+        return found < 0 ? null : (this.nodeAt(found)?.drawnAnchor ?? null);
+    }
+
+    /**
      * The world point at a canvas point, as {@link pickWorldPoint} answers it: Babylon's pick
      * among the meshes the scan does not cover, and the nearer of that and the rows.
      * @param x - X in CSS pixels.
@@ -1045,19 +1396,28 @@ export interface FrozenRows {
      */
     epoch(): number | null;
     /** The built nodes. */
-    nodes(): Iterable<ScannedRow & { readonly drawnBoundingRadius: number }>;
+    nodes(): Iterable<FrozenNode>;
     /** What node meshes are placed inside. */
     root(): TransformNode | null;
+    /** Where the layout has each row, three floats a row in the space of {@link FrozenRows.root}. */
+    positions(): Readonly<Float32Array>;
+    /** A row's built node. */
+    nodeAt(row: number): FrozenNode | undefined;
+    /** The id of the node on a row, building its `Node` as the node ID target's hover of the row does. */
+    idAt(row: number): NodeIdType | undefined;
 }
+
+/** A built node as the table of a frozen graph's nodes reads it. */
+type FrozenNode = ScannedRow & { readonly drawnBoundingRadius: number; readonly id: NodeIdType };
 
 /** The table of a frozen graph's nodes: each row's place in graph-root's space and its radius, 0 when not drawn. */
 class FrozenRowTable implements ScannedTable {
     readonly rowBounds: Float32Array;
     readonly rows: number;
-    readonly byRow: (ScannedRow | undefined)[] = [];
+    readonly byRow: (FrozenNode | undefined)[] = [];
 
-    constructor(nodes: Iterable<ScannedRow & { readonly drawnBoundingRadius: number }>) {
-        const listed: (ScannedRow & { readonly drawnBoundingRadius: number })[] = [];
+    constructor(nodes: Iterable<FrozenNode>) {
+        const listed: FrozenNode[] = [];
         let rows = 0;
         for (const node of nodes) {
             if (node.index !== INVALID_INDEX) {
@@ -1362,7 +1722,8 @@ export function hoverNodeId(scene: Scene, x: number, y: number): HoverPick | Pro
             return { id: pickNodeId(scene, x, y) };
         }
 
-        const id = texel === ID_NONE ? undefined : ids.nodeIdAt(texel);
+        // Nothing drawn under the point: a node drawn smaller than the pick radius may still be near it.
+        const id = texel === ID_NONE ? smallNodeIdNear(scene, x, y) : ids.nodeIdAt(texel);
         return id === undefined || drawn === undefined ? { id } : { id, drawn };
     };
     return read instanceof Promise ? read.then(answer) : answer(read);
@@ -1453,6 +1814,7 @@ export function screenProjector(
     scene: Scene,
     camera: Camera,
 ): (point: { x: number; y: number; z: number }) => { x: number; y: number } {
+    edgePickWork.projections++;
     const engine = scene.getEngine();
     const viewProjection = camera.getViewMatrix().multiply(camera.getProjectionMatrix());
     // The canvas may be drawn at a higher pixel ratio (`pixelRatio`), which the hardware scaling level undoes.

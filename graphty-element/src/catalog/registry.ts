@@ -130,7 +130,7 @@ export function publishAlgorithmDescriptor(entry: RegisteredAlgorithm, options?:
         throw new GraphtyError({
             code: "E_BAD_COMMAND",
             message:
-                `the algorithm registered as "${entry.namespace}:${entry.type}" publishes the catalogue key ` +
+                `the algorithm registered as "${entry.namespace}:${entry.type}" publishes the catalog key ` +
                 `"${entry.descriptor.key}". An algorithm has one name: make "descriptor.key" equal "static type".`,
             source: "registry",
             details: {

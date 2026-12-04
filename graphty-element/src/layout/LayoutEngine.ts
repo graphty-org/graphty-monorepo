@@ -396,8 +396,13 @@ export const layoutEngineInternals = {} as {
      * engine never held -- straight between its ends' {@link positionOf}. That covers the frames
      * between a filter or window change, which shows the edge at once, and the re-layout that
      * hands it to the engine. Undefined when an end has no position.
+     *
+     * `drawn` is where the edge's two nodes are drawn this frame, when the caller has read it. An engine whose
+     * answer for an edge is its ends' rows, each just as it answers for the node ({@link edgeEndsAreNodeRows}),
+     * answers it back rather than reading both rows again: two reads at random rows per edge per frame were a
+     * tenth of a running layout's frame at 50,000 nodes on the "objects" path (issue #10557).
      */
-    edgePositionOf(engine: LayoutEngine, e: Edge): EdgePosition | undefined;
+    edgePositionOf(engine: LayoutEngine, e: Edge, drawn?: EdgePosition): EdgePosition | undefined;
     /**
      * Tell the engine whether the element has stopped stepping it (settled, paused or stopped). A
      * resting engine lets go of its publish scratch and allocates it again on its next publish.
@@ -479,13 +484,14 @@ function classLaysEdgeRoutes(engine: LayoutEngine): boolean {
 const edgesFollowingNodes = new WeakSet();
 
 /**
- * The prototype that defines the `getEdgePosition` an engine uses.
+ * The prototype that defines the `getEdgePosition` (or another method) an engine uses.
  * @param engine - The engine.
- * @returns The nearest prototype on its chain with its own `getEdgePosition`.
+ * @param method - The method; `getEdgePosition` when not given.
+ * @returns The nearest prototype on its chain with its own `method`.
  */
-function edgePositionOwner(engine: LayoutEngine): object | null {
+function edgePositionOwner(engine: LayoutEngine, method = "getEdgePosition"): object | null {
     let proto = Object.getPrototypeOf(engine) as object | null;
-    while (proto !== null && !Object.hasOwn(proto, "getEdgePosition")) {
+    while (proto !== null && !Object.hasOwn(proto, method)) {
         proto = Object.getPrototypeOf(proto) as object | null;
     }
 
@@ -501,6 +507,48 @@ function edgePositionOwner(engine: LayoutEngine): object | null {
 export function edgeEndsFollowNodes(...classes: { prototype: object }[]): void {
     for (const cls of classes) {
         edgesFollowingNodes.add(cls.prototype);
+    }
+}
+
+/**
+ * The engine classes whose own `getEdgePosition` answers each end's row exactly as their `getNodePosition` answers
+ * the node, which is where a taken node is drawn (`Node.followLayout`).
+ */
+const endsAtNodeRows = new WeakSet();
+
+/** {@link endsAreNodeRows}'s answer per engine. */
+const endsAtNodeRowsOf = new WeakMap<LayoutEngine, boolean>();
+
+/**
+ * Whether an engine's answer for an edge is where its two nodes are drawn ({@link edgeEndsAreNodeRows}).
+ * @param engine - The engine.
+ * @returns True when the `getEdgePosition` it uses is one of those classes' own, and so is its `getNodePosition`.
+ */
+function endsAreNodeRows(engine: LayoutEngine): boolean {
+    let known = endsAtNodeRowsOf.get(engine);
+    if (known === undefined) {
+        // A subclass with a `getNodePosition` of its own draws its nodes elsewhere than its edge answer's rows.
+        const owner = edgePositionOwner(engine);
+        known = owner !== null && endsAtNodeRows.has(owner) && edgePositionOwner(engine, "getNodePosition") === owner;
+        endsAtNodeRowsOf.set(engine, known);
+    }
+
+    return known;
+}
+
+/**
+ * Marks engine classes whose own `getEdgePosition` reads each end's row as their `getNodePosition` reads the node
+ * (the origin for a row nothing placed), so an edge between two nodes drawn from their rows is laid where they are
+ * drawn, with no second read of the rows. A subclass with a `getEdgePosition` of its own is not marked by its parent.
+ * Such edges never call `getEdgePosition`, so any per-frame refresh it would run (`StaticLayoutEngine.refresh`,
+ * `SnapshotLayoutEngine.refreshForFrame`) must also run from `getNodePosition`, which every node's update calls before
+ * the edge pass.
+ * @internal
+ * @param classes - The element's own engine classes.
+ */
+export function edgeEndsAreNodeRows(...classes: { prototype: object }[]): void {
+    for (const cls of classes) {
+        endsAtNodeRows.add(cls.prototype);
     }
 }
 
@@ -595,9 +643,9 @@ export abstract class LayoutEngine {
             const out = { x: 0, y: 0, z: 0 };
             return engine.readNodePosition(n, out) ? out : undefined;
         };
-        layoutEngineInternals.edgePositionOf = (engine, e) => {
+        layoutEngineInternals.edgePositionOf = (engine, e, drawn) => {
             if (engine.takesEdge(e)) {
-                return engine.getEdgePosition(e);
+                return drawn !== undefined && endsAreNodeRows(engine) ? drawn : engine.getEdgePosition(e);
             }
 
             const src = layoutEngineInternals.positionOf(engine, e.srcNode);
@@ -1680,7 +1728,7 @@ export abstract class LayoutEngine {
                     code: "E_BAD_COMMAND",
                     message:
                         `the layout "${type}" declares no \`static descriptor\`, so nothing could offer it: a ` +
-                        "picker reads the catalogue, and an engine the catalogue does not carry is reachable " +
+                        "picker reads the catalog, and an engine the catalog does not carry is reachable " +
                         "only by a consumer who already knows its name",
                     source: "registry",
                     details: { kind: "layout", name: type, field: "descriptor" },
@@ -1704,7 +1752,7 @@ export abstract class LayoutEngine {
                 code: "E_BAD_COMMAND",
                 message:
                     `the layout "${type}" describes itself as "${descriptor.id}". A layout has ONE key: the name ` +
-                    "`setLayout` takes and the name the catalogue publishes are the same string, so nothing has " +
+                    "`setLayout` takes and the name the catalog publishes are the same string, so nothing has " +
                     "to be named twice and a saved document means one thing",
                 source: "registry",
                 details: { kind: "layout", name: type, field: "descriptor.id", id: descriptor.id },
@@ -2372,6 +2420,11 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         simpleLayoutInternals.empty = (engine) => engine._nodes.length === 0 && engine.#rowSource() === null;
         simpleLayoutInternals.byRow = (engine) => engine.#rowSource() !== null;
         simpleLayoutInternals.adoptEdge = (engine, e) => {
+            // An edge the working graph hides is drawn but never held, as `layoutEngineInternals.addEdge` keeps it.
+            if (!layoutEngineInternals.takesEdge(engine, e)) {
+                return;
+            }
+
             if (engine.#goneEdges.has(e)) {
                 compact(engine.#edges, engine.#goneEdges);
             }
@@ -2739,14 +2792,15 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
 
     /**
      * One end of an edge as {@link LayoutEngine.publishedOr} reads it, but by its row for an end drawn
-     * with no `Node` (`Edge.columnEnd`), whose row the element's array holds.
+     * with no `Node` (`Edge.rowEnd`, also for one its style hides), whose row the element's array
+     * holds.
      * @param e - The edge.
      * @param end - Which end.
      * @returns The coordinates; the origin for a row nothing has placed.
      */
     private endPublished(e: Edge, end: "source" | "target"): Coords {
         const out = { x: 0, y: 0, z: 0 };
-        const row = e.columnEnd(end);
+        const row = e.rowEnd(end);
         if (row === undefined) {
             return this.publishedOr(end === "source" ? e.srcNode : e.dstNode);
         }
@@ -3371,6 +3425,7 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
 export abstract class SimpleLayoutEngine extends StaticLayoutEngine {}
 
 edgeEndsFollowNodes(StaticLayoutEngine);
+edgeEndsAreNodeRows(StaticLayoutEngine);
 
 /**
  * A dimension option as the index-based layouts take it.

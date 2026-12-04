@@ -697,9 +697,23 @@ export function nodeActionManagerOf(scene: Scene): ActionManager {
 
 /**
  * A single click on a node: expand it from its source when no fetchers are set.
- * @param node - The node.
+ *
+ * THE NODE THE PRESS PICKED, NOT THE ONE BABYLON PICKS AT THE RELEASE. Selection takes the press's
+ * pick (`pickAsDrawn`, see {@link deliverPress}); Babylon's tap picks again where the button came up.
+ * A click that drifted a few pixels onto a neighbor, or pressed an on-top label drawn over another
+ * node, selected one node and expanded the other (issue #11292). A press on no node selected
+ * nothing, so it expands nothing. In XR, or with no press heard, the tapped node stands.
+ * @param tapped - The node Babylon's tap found.
  */
-function clickNode(node: GraphNode): void {
+function clickNode(tapped: GraphNode): void {
+    const scene = tapped.parentGraph.getScene();
+    const { pressed, byId } = nodePointerRosterOf(scene);
+    const pressedNode = pressed?.id === undefined ? undefined : byId.get(pressed.id);
+    const node = pressed === null || inXR(scene) ? tapped : pressedNode;
+    if (node === undefined || node.isDisposed()) {
+        return;
+    }
+
     const graph = node.parentGraph as Graph & { fetchNodes?: unknown; fetchEdges?: unknown };
     if (!graph.fetchNodes || !graph.fetchEdges) {
         expandFromSource(node, "click");

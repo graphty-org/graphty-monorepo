@@ -3,6 +3,7 @@ import type { AccelerationStatus } from "@graphty/graphty-element/session";
 import {
     Anchor,
     Button,
+    Group,
     Input,
     type MantineColorScheme,
     Modal,
@@ -25,6 +26,7 @@ import { ANONYMOUS_COUNTS, answerUsageData, useAnalyticsSends, useUsageAnswer } 
 import { UsageDataText } from "../privacy/UsageDataText";
 import { useAssistantSendsTo } from "../privacy/useAssistantSendsTo";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
+import { keepProjectStyle, readDefaultStyle, writeDefaultStyle } from "./defaultStyle";
 import { setNumberFormat, useNumberFormats } from "./numberFormat";
 import {
     ACCELERATION,
@@ -85,8 +87,80 @@ function YourName(): React.JSX.Element {
 }
 
 /**
- * General: Your name, Theme (the app's chrome only), Number format, Default timeline style, Import
- * styles from files and the map layout's node size rule.
+ * Default style: the open project's style kept in this browser and added to every new project
+ * before its data, or none.
+ * @returns The field
+ */
+function DefaultStyleField(): React.JSX.Element {
+    const { session } = useWorkspace();
+    const projectName = useWorkspaceState((state) => state.project?.name ?? null);
+    // on reload: fresh: read: the kept style's name is read again from the browser's storage
+    const [kept, setKept] = useState(() => readDefaultStyle()?.name ?? null);
+    // on reload: fresh: read: the choice is read again from the browser's storage
+    const [onSaved, setOnSaved] = useState(() => readDefaultStyle()?.saved === true);
+    // on reload: fresh: notice: the browser's refusal to keep it is said again on the next try
+    const [refused, setRefused] = useState(false);
+    const keepThis = async (): Promise<void> => {
+        if (session === null || projectName === null) {
+            return;
+        }
+        const ok = await keepProjectStyle(session, projectName);
+        setRefused(!ok);
+        setKept(ok ? projectName : (readDefaultStyle()?.name ?? null));
+    };
+    let description = "Added to every new graph you open.";
+    if (refused) {
+        description = "This browser would not keep it.";
+    } else if (kept !== null) {
+        description = `From ${kept}. Added to every new graph you open.`;
+    }
+    return (
+        <Input.Wrapper label="Default style" description={description}>
+            <Group gap="xs" mt={4}>
+                <Button
+                    size="compact-xs"
+                    variant="default"
+                    disabled={session === null || projectName === null}
+                    onClick={() => {
+                        void keepThis();
+                    }}
+                >
+                    Use this project's style
+                </Button>
+                <Button
+                    size="compact-xs"
+                    variant="default"
+                    disabled={kept === null}
+                    onClick={() => {
+                        writeDefaultStyle(null);
+                        setKept(null);
+                        setOnSaved(false);
+                        setRefused(false);
+                    }}
+                >
+                    Clear
+                </Button>
+            </Group>
+            <Switch
+                mt="xs"
+                label="Also on saved projects"
+                checked={onSaved}
+                disabled={kept === null}
+                onChange={(event) => {
+                    const next = event.currentTarget.checked;
+                    const style = readDefaultStyle();
+                    if (style !== null && writeDefaultStyle({ ...style, saved: next })) {
+                        setOnSaved(next);
+                    }
+                }}
+            />
+        </Input.Wrapper>
+    );
+}
+
+/**
+ * General: Your name, Theme (the app's chrome only), Number format, Default timeline style, Default
+ * style, Import styles from files and the map layout's node size rule.
  * @returns The section
  */
 function General(): React.JSX.Element {
@@ -155,6 +229,7 @@ function General(): React.JSX.Element {
                     ]}
                 />
             </Input.Wrapper>
+            <DefaultStyleField />
             {styled ? (
                 <Switch
                     label="Import styles from files"

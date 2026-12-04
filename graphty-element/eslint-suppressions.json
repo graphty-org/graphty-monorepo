@@ -160,11 +160,6 @@
       "count": 1
     }
   },
-  "src/ai/tools/families/style.ts": {
-    "unicorn/prefer-set-has": {
-      "count": 1
-    }
-  },
   "src/ai/tools/families/undo.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 2

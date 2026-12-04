@@ -8,6 +8,7 @@
 
 import { type DispatchPlan, plan1d, planGridStride } from "../kernel/dispatch.js";
 import { type BoundKernel, type Kernel } from "../kernel/kernel.js";
+import { type WgslModuleSpec } from "../kernel/wgsl.js";
 import { DRAWN_PARAMS, ENVELOPE_PARAMS, kernelSpec } from "../kernels.js";
 import { type DrawnTransform } from "../types/layout.js";
 import { type Binding } from "../types/memory.js";
@@ -133,6 +134,14 @@ export class DrawnStage {
     }
 
     /**
+     * The stage's two specs, to-drawn then envelope (for warm()).
+     * @returns the specs
+     */
+    static specs(): readonly [WgslModuleSpec, WgslModuleSpec] {
+        return [kernelSpec("to-drawn"), kernelSpec("envelope")];
+    }
+
+    /**
      * Compiles the kernel and leases the ring.
      * @param resources - the simulation's resources (n > 0)
      * @param count - how many slots
@@ -141,8 +150,9 @@ export class DrawnStage {
     static async create(resources: ModelResources, count: number): Promise<DrawnStage> {
         const box: LeaseBox = { lease: resources.pool.lease() };
         try {
-            const kernel = await resources.pipelines.kernel(kernelSpec("to-drawn"));
-            const envelope = await resources.pipelines.kernel(kernelSpec("envelope"));
+            const [drawnSpec, envelopeSpec] = DrawnStage.specs();
+            const kernel = await resources.pipelines.kernel(drawnSpec);
+            const envelope = await resources.pipelines.kernel(envelopeSpec);
             return new DrawnStage(resources, box, kernel, envelope, count);
         } catch (error) {
             leaseOf(box).release();
@@ -185,15 +195,18 @@ export class DrawnStage {
     }
 
     /**
-     * Writes stride-4 rows into every slot, starting at `row`.
+     * Writes stride-4 rows into every slot, starting at `row`: one queue write a slot, however many rows.
      * @param row - the first row
      * @param values - x, y, z and w per row
+     * @param owner - true for rows the owner wrote, which each slot writes again before its next batch; false for
+     * the seed of a ring no batch has run in
      */
-    write(row: number, values: Float32Array<ArrayBuffer>): void {
+    write(row: number, values: Float32Array<ArrayBuffer>, owner = true): void {
+        const count = values.length / 4;
         for (const slot of this.slots) {
             this.device.queue.writeBuffer(slot.binding.buffer, 16 * row, values);
-            if (values.length === 4) {
-                slot.pending.add(row);
+            for (let i = 0; owner && i < count; i++) {
+                slot.pending.add(row + i);
             }
         }
     }
@@ -210,11 +223,19 @@ export class DrawnStage {
         const { queue } = this.device;
         queue.writeBuffer(slot.params.buffer, 0, this.paramsBytes);
         queue.writeBuffer(slot.skip.buffer, 0, this.skipWords);
-        // a row the owner wrote while an earlier batch in this slot was still to run, which drew over it
-        for (const row of slot.pending) {
-            queue.writeBuffer(slot.binding.buffer, 16 * row, rows, 4 * row, 4);
-        }
+        // a row the owner wrote while an earlier batch in this slot was still to run, which drew over it: one queue
+        // write a run of consecutive rows (a layer shown at 10,000 rows was 10,000 writes a slot, issue #10323)
+        const pending = Array.from(slot.pending).sort((a, b) => a - b);
         slot.pending.clear();
+        for (let i = 0; i < pending.length;) {
+            const first = pending[i];
+            let end = i + 1;
+            while (end < pending.length && pending[end] === first + (end - i)) {
+                end++;
+            }
+            queue.writeBuffer(slot.binding.buffer, 16 * first, rows, 4 * first, 4 * (end - i));
+            i = end;
+        }
         // measured first, so a fitted batch draws about its own rows
         for (const step of this.envelopeSteps) {
             this.envelopeKernel.dispatch(encoder, step.bound, step.plan, [0]);

@@ -24,12 +24,15 @@ export interface NodeMoves {
  * or every row. "Every row" costs nothing, so a GPU landing, which writes no row on the CPU, never lists one.
  */
 export class NodeMoveLog {
+    /** How many writes the log was told of, ever: unchanged, it holds nothing new (`drawnPositionWrites`). */
+    writes = 0;
     /** True from the start: nothing has been walked yet. */
     private moved = true;
     private rows: number[] | null | false = null;
 
     /** A `Node` placed its own row somewhere new, or a `Node` was built: the walk of the built `Node`s finds it. */
     nodeMoved(): void {
+        this.writes++;
         this.moved = true;
     }
 
@@ -56,6 +59,7 @@ export class NodeMoveLog {
      * @returns The list.
      */
     private listing(adding: number): number[] | null {
+        this.writes++;
         this.moved = true;
         if (this.rows === null) {
             return null;
@@ -68,6 +72,7 @@ export class NodeMoveLog {
 
     /** Every row may have moved: a GPU landing, a freeze that moved rows the lane cannot name, a clear. */
     everyRowMoved(): void {
+        this.writes++;
         this.moved = true;
         this.rows = null;
     }

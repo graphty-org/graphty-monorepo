@@ -35,7 +35,7 @@ import { labelPlanesOf, ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
 import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
 import { type EdgeCandidates, edgeDrawChanges, type EdgeIdTarget } from "./EdgeIdTarget";
-import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, type NodeIdTarget } from "./NodeIdTarget";
+import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, MIN_RADIUS_PX, type NodeIdTarget } from "./NodeIdTarget";
 
 /**
  * Picks that walk every mesh or every row, counted so a test can show a pointer move makes none:
@@ -1724,9 +1724,39 @@ export function hoverNodeId(scene: Scene, x: number, y: number): HoverPick | Pro
 
         // Nothing drawn under the point: a node drawn smaller than the pick radius may still be near it.
         const id = texel === ID_NONE ? smallNodeIdNear(scene, x, y) : ids.nodeIdAt(texel);
-        return id === undefined || drawn === undefined ? { id } : { id, drawn };
+        if (id === undefined || drawn === undefined) {
+            return { id };
+        }
+
+        const onDrawn = drawnAtPointer(drawn, x, y, scene.getEngine().getHardwareScalingLevel());
+        return onDrawn === undefined ? { id: pickNodeId(scene, x, y) } : { id, drawn: onDrawn };
     };
     return read instanceof Promise ? read.then(answer) : answer(read);
+}
+
+/**
+ * Where a read from the node ID target found its row, as a disc the pointer lies in, or undefined when the pointer is
+ * off the row as drawn.
+ *
+ * The target answers for a whole pixel: the row is drawn there because the pixel's center lies on its disc, and the
+ * pointer can be up to half a pixel's diagonal from that center. So a pointer just past a row's rim read the row, and
+ * the hover reported a disc the pointer was outside (#11392). A row drawn smaller than {@link MIN_RADIUS_PX} is drawn
+ * that large in the target, so a pointer within that grown disc is on it and reports that radius, as a read in the
+ * grown disc does; farther, the pointer is off the row and the read is a miss.
+ * @param drawn - Where the read says the row was drawn, in CSS pixels.
+ * @param x - The pointer's x, in CSS pixels.
+ * @param y - The pointer's y, in CSS pixels.
+ * @param scaling - CSS pixels per device pixel.
+ * @returns The disc, or undefined.
+ */
+function drawnAtPointer(drawn: IdDrawn, x: number, y: number, scaling: number): IdDrawn | undefined {
+    const off = Math.hypot(x - drawn.x, y - drawn.y);
+    if (off <= drawn.radius) {
+        return drawn;
+    }
+
+    const grown = MIN_RADIUS_PX * scaling;
+    return drawn.radius < grown && off <= grown ? { ...drawn, radius: grown } : undefined;
 }
 
 /**

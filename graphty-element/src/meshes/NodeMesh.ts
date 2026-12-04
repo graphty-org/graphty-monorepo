@@ -1608,15 +1608,7 @@ export class NodeMesh {
             const [back, front] = [box.maximum.z * unit[2], box.minimum.z * unit[2]];
             placePlate(mesh, kind === "underlay" ? back + gap + depth / 2 : front - gap - depth / 2, unit);
             if (!ownOutline && !flat && !options.is2D) {
-                this.followView(
-                    mesh,
-                    fill,
-                    depth,
-                    (round) => piecesOf(growOutline(round, reach)),
-                    unit,
-                    kind,
-                    true,
-                );
+                this.followView(mesh, fill, depth, (round) => piecesOf(growOutline(round, reach)), unit, kind, true);
             }
             mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
             // drawn in the fill's pass: an onTop fill's later pass, with depth cleared, painted over its own overlay
@@ -2135,7 +2127,9 @@ export class NodeMesh {
             // kept at the depth it was placed at (behind the node, by z-index), or a halo moved off the solid
             const [ux, uy, uz] = unit ?? [1, 1, 1];
             const shift =
-                halo === undefined ? box.minimum.z + depth / uz / 2 : haloDepth(source, seenBy, ahead, depth / uz, halo);
+                halo === undefined
+                    ? box.minimum.z + depth / uz / 2
+                    : haloDepth(source, seenBy, ahead, depth / uz, halo);
             let back = 1;
             if (perspective) {
                 at.set(0, 0, (ahead * at.length()) / scale.x);

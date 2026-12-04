@@ -6265,7 +6265,8 @@ export class Graph implements GraphContext {
         return {
             nodeFor: (id) => {
                 const row = rowOf(id);
-                return drawnText(this.getStylePainter().rowPaint(row)?.style.tooltip) === undefined
+                // A tooltip is no part of a row's paint (issue #11206): asked of the painter, as `Node.tooltipText` asks.
+                return drawnText(this.getStylePainter().nodeTooltip(row)) === undefined
                     ? undefined
                     : this.dataManager.nodeAtRow(row);
             },

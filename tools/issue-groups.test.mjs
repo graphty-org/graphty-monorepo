@@ -1131,7 +1131,15 @@ describe("jobs", () => {
         assert.deepEqual(result.rescan, [10]);
         assert.equal(result.stale, null);
         const lines = jobLines(result);
-        assert.match(lines[1], /^job #6 #5 high g5 tests 6:T3 5:lead -- T3 same block; files a\.ts$/);
+        // g5 and g8 share a.ts with g1: separate jobs, each waiting on the first (#11475)
+        assert.match(
+            lines[1],
+            /^job #6 #5 high g5 tests 6:T3 5:lead -- T3 same block; files a\.ts; waits on #1 \(shares a\.ts\)$/,
+        );
+        assert.deepEqual(
+            result.jobs.map((j) => j.after ?? null),
+            [null, 1, 1, null],
+        );
         assert.match(lines.at(-1), /^rescan: #10/);
     });
 

@@ -56,6 +56,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import {
+    afterNote,
     blockHolds,
     claimsCommand,
     describe,
@@ -64,6 +65,7 @@ import {
     ghAllowed,
     guardPaths,
     mainRoot,
+    markOverlaps,
     queue,
     roundDir,
     runCli,
@@ -1167,6 +1169,8 @@ export function ledgerJobs(ledger, q, now, options = {}) {
     const stale =
         Number.isNaN(age) || age > SCAN_STALE_MS ? `the last scan is older than 2 hours (${ledger.scannedAt})` : null;
     out.sort((a, b) => pos.get(a.lead) - pos.get(b.lead));
+    // two proposed groups sharing a file stay two jobs, the later waiting on the earlier (#11475)
+    markOverlaps(out);
     const pipe = pipeJobs(ledger, q, now, options, live);
     return {
         jobs: withPipeJobs(
@@ -1473,7 +1477,7 @@ const jobLine = (j) => {
     const tests = j.issues.length > 1 ? ` tests ${pairs}` : "";
     const why = j.why || "no reason given";
     return ascii(
-        `job ${hashes(j.issues)} ${j.priority} ${j.group}${tests} -- ${why}; files ${j.files.join(" ") || "none named"}`,
+        `job ${hashes(j.issues)} ${j.priority} ${j.group}${tests} -- ${why}; files ${j.files.join(" ") || "none named"}${afterNote(j)}`,
     );
 };
 

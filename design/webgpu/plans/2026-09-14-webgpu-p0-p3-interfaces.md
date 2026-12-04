@@ -171,7 +171,7 @@ packages/webgpu-graph-algorithms/
 +-- test/helpers/noise-floor.ts        P1-T5  noise fixture writer / reader, recordNoiseRow, noiseFloorFor (5.2; Node only)
 +-- test/helpers/noise-floor-browser.ts  P1-T7  the browser twin of the two writers over the commands bridge (5.2)
 +-- test/helpers/frame-loop.ts         P3-T6  runFrameLoop, the element bridge logic (5.2)
-+-- test/helpers/metrics.ts            P3-T5  stress, edge-length quantiles, nearest-neighbour histogram, component separation (5.2)
++-- test/helpers/metrics.ts            P3-T5  stress, edge-length quantiles, nearest-neighbor histogram, component separation (5.2)
 +-- test/oracle/degree.ts              P1-T5  outDegreeOracle (5.3)
 +-- test/oracle/reduce.ts              P1-T5  reduceOracle in f64 (5.3)
 +-- test/oracle/segmented-reduce.ts    P2-T2  segmentedReduceOracle in f64 (5.3)
@@ -1346,7 +1346,7 @@ export const MAX_1D_ITEMS = MAX_WORKGROUPS_PER_DIM * WORKGROUP_SIZE;
 export const U32_MAX = 0xffffffff;
 /** Arc-window boundaries are multiples of 64 arcs = 256 bytes (design 10.6). */
 export const ARC_WINDOW_ALIGN = 64;
-/** Storage-binding offset alignment the package always honours (spec 2.6): the graph-format arena is 256-aligned. */
+/** Storage-binding offset alignment the package always honors (spec 2.6): the graph-format arena is 256-aligned. */
 export const STORAGE_ALIGN = 256;
 /** Stride of one UniformRing slot: minUniformBufferOffsetAlignment is 256 on every runtime the package targets (spec 5.3). */
 export const UNIFORM_SLOT_BYTES = 256;
@@ -1932,7 +1932,7 @@ export function formatCompilationInfo(info: GPUCompilationInfo, preludeLines: nu
 /** Creates buffers, wrapping sizes >= OOM_SCOPE_THRESHOLD_BYTES in an "out-of-memory" scope whose pop is collected; `check()` surfaces the first OOM (spec 4.4, 5.7). Owned by the context, shared by the residency and the pool. */
 export class AllocationTracker {
     constructor(device: GPUDevice, thresholdBytes?: number | undefined);
-    /** createBuffer with the scope rule; every buffer is labelled. */
+    /** createBuffer with the scope rule; every buffer is labeled. */
     createBuffer(descriptor: GPUBufferDescriptor): GPUBuffer;
     /** Destroys a buffer created here and decrements `resident`. */
     destroy(buffer: GPUBuffer): void;
@@ -2210,7 +2210,7 @@ export class GraphResidency {
         allocator: AllocationTracker,
         options: { readonly warnUnreleasedSnapshots: number; readonly warn?: ((message: string) => void) | undefined },
     );
-    /** Uploads (or finds) the core; `need` defaults to ["rowPtr", "colIdx", "weights"]; cold segments on demand (spec 4.2). Never materialises an identity permutation. */
+    /** Uploads (or finds) the core; `need` defaults to ["rowPtr", "colIdx", "weights"]; cold segments on demand (spec 4.2). Never materializes an identity permutation. */
     core(s: GraphSnapshot, need?: readonly CoreArrayName[] | undefined): CoreBinding;
     /** Uploads (or finds) a view; P1-P3 support outDegree / inDegree / degreeOrder / reverseDegreeOrder; the others -> E_UNSUPPORTED until P7. packViews is accepted and ignored until P7. */
     view(
@@ -2553,7 +2553,7 @@ export class Kernel {
     readonly layouts: readonly GPUBindGroupLayout[];
     readonly workgroupSize: number;
     readonly entryPoint: string;
-    /** Creates (or reuses, keyed by every buffer identity + offset + size) the bind groups, each labelled `<spec.id>/<group>`; a missing or extra name is E_INVALID_ARGUMENT; two bindings of one call whose ranges intersect on one buffer while either slot is `storage` (read_write) is E_INVALID_ARGUMENT { argument: "aliasing" } (the host-side mirror of WebGPU's writable buffer-binding-aliasing rule, 3.10.1, so the failure is synchronous and labelled). CONTRACT DECISION: bind() is synchronous, so a createBindGroup validation error (a wrong-size uniform binding, a usage mismatch) is NOT thrown here -- it reaches the pending-error slot as E_VALIDATION { label: "<spec.id>/<group>" } and is thrown by the batch's readback (Dawn-node) or the next assertReady() (browser), spec 5.7. An empty bind group is created for every empty layout index so setBindGroup is called for 0..maxGroup. */
+    /** Creates (or reuses, keyed by every buffer identity + offset + size) the bind groups, each labeled `<spec.id>/<group>`; a missing or extra name is E_INVALID_ARGUMENT; two bindings of one call whose ranges intersect on one buffer while either slot is `storage` (read_write) is E_INVALID_ARGUMENT { argument: "aliasing" } (the host-side mirror of WebGPU's writable buffer-binding-aliasing rule, 3.10.1, so the failure is synchronous and labeled). CONTRACT DECISION: bind() is synchronous, so a createBindGroup validation error (a wrong-size uniform binding, a usage mismatch) is NOT thrown here -- it reaches the pending-error slot as E_VALIDATION { label: "<spec.id>/<group>" } and is thrown by the batch's readback (Dawn-node) or the next assertReady() (browser), spec 5.7. An empty bind group is created for every empty layout index so setBindGroup is called for 0..maxGroup. */
     bind(resources: KernelBindings): BoundKernel;
     /** setPipeline + setBindGroup for every group (dynamic offsets in dynamicGroups order) + dispatchWorkgroups(plan.x, plan.y, 1); a plan with x === 0 records nothing (spec 5.6). */
     dispatch(
@@ -2696,7 +2696,7 @@ export class Profiler {
     constructor(device: GPUDevice, enabled: boolean, quantised: boolean, slots?: number | undefined);
     /** True when the feature was granted and a query set exists. */
     readonly enabled: boolean;
-    /** True in browsers (100 us quantisation), false under Dawn-node (spec 2.6). */
+    /** True in browsers (100 us quantization), false under Dawn-node (spec 2.6). */
     readonly quantised: boolean;
     /** The timestampWrites descriptor for a new pass, or undefined when disabled / out of slots. */
     beginPass(label: string): GPUComputePassTimestampWrites | undefined;
@@ -3130,7 +3130,7 @@ export interface ModelInputs {
     readonly mass: F32;
     readonly weights: ResolvedWeights;
 }
-/** Spec 7.19 ForceModel (kind, buffers, overrides, paramsFor, recordIteration, onLoad, onReheat, onSetParams, readStats) with SEVEN additions (CONTRACT DECISION, each with its reason): `stages` (the kernel stage names for debugRunStages / inspect, spec 11.9 item 2); `params` (the model's uniform block, which must declare the shared field names n, dim, flags, iterationIndex, seed, scale, center, settleThreshold, so the simulation can write them); `state` and `trace` (the model's generated Fa2State / Fa2Trace blocks, so the simulation allocates, initialises and decodes the state buffer through the model's own layouts, D20); `specs` (the module specs of an override set, for warm() and the compile matrix); `bind` (the model compiles and binds after load(), when the buffers exist); `inputs` (mass and weight resolution need the model's option names -- nodeMass / weight are ForceAtlas2Options, not CommonLayoutOptions -- so the simulation calls it at load() and derives USE_PERM / HAS_WEIGHTS from ModelResources, 3.10); and the optional `upTo` argument of `recordIteration` (truncates the sequence after a stage, for debugRunStages / inspect). */
+/** Spec 7.19 ForceModel (kind, buffers, overrides, paramsFor, recordIteration, onLoad, onReheat, onSetParams, readStats) with SEVEN additions (CONTRACT DECISION, each with its reason): `stages` (the kernel stage names for debugRunStages / inspect, spec 11.9 item 2); `params` (the model's uniform block, which must declare the shared field names n, dim, flags, iterationIndex, seed, scale, center, settleThreshold, so the simulation can write them); `state` and `trace` (the model's generated Fa2State / Fa2Trace blocks, so the simulation allocates, initializes and decodes the state buffer through the model's own layouts, D20); `specs` (the module specs of an override set, for warm() and the compile matrix); `bind` (the model compiles and binds after load(), when the buffers exist); `inputs` (mass and weight resolution need the model's option names -- nodeMass / weight are ForceAtlas2Options, not CommonLayoutOptions -- so the simulation calls it at load() and derives USE_PERM / HAS_WEIGHTS from ModelResources, 3.10); and the optional `upTo` argument of `recordIteration` (truncates the sequence after a stage, for debugRunStages / inspect). */
 export interface ForceModel<Options, Stats extends LayoutStatsBase> {
     readonly kind: "forceatlas2" | "fruchtermanReingold" | "springElectrical";
     readonly stages: readonly string[];
@@ -3807,7 +3807,7 @@ fn segmented_reduce(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invoca
     let a1 = min(rowPtr[i + 1u], P.arcEnd);
     var acc = identity();
     for (var arc = a0; arc < a1; arc = arc + 1u) {
-        let nbr = colIdx[arc - P.arcBase];               // the neighbour index (`target` is a WGSL reserved word)
+        let nbr = colIdx[arc - P.arcBase];               // the neighbor index (`target` is a WGSL reserved word)
         var weight = 1.0;
         if (HAS_WEIGHTS) { weight = weights[arc - P.arcBase]; }
         var v = 0.0;
@@ -4779,7 +4779,7 @@ P3:
 | `test/oracle/forceatlas2-networkx.test.ts` | P3-T4 | the oracle in compat "networkx" (gravityCenter 1, f64) reproduces every committed fixture: 1e-9 at 1 and 5 iterations, 1e-6 at 50, raw positions; the iteration-0 FORCES of compat "paper" equal the networkx run's (same laws) on every fixture; the fixtures' preconditions (no pair under 0.01, no node under 0.01 of the origin along the trajectory) hold in the oracle's run |
 | `test/oracle/swing-mode.test.ts` | P3-T4 | on a three-node path with hand-computed forces: paper-mode per-node swing / traction (force form, fixed node excluded), networkx-mode (position-mixed, accumulated from 1, every node), the local factor in both modes (m | F - Fold | vs m | F | ), and estimateFactor's outputs for two iterations, all against hand-written numbers in the test |
 | `test/layouts/fa2-force-parity.test.ts` | P3-T5 | one iteration K2 + K3: `force` via inspect() vs the f64 oracle's `force` stage with the floored denominator at 1e-4 (DEPARTURE-6) on karate, grid10, star200, random1k x { weights, linlog, distributed, strong, gravity 0, nodeMass F32, 2D / 3D, compat paper / networkx, one pinned node }; tolerance traced to noise-floor.json |
-| `test/layouts/fa2-trace-parity.test.ts` | P3-T5 | 50 x step(1) on 10-1,000-node graphs in both modes, twice bitwise; CONTRACT DECISION (P3-T5 PLAN DECISION 17; G3.md G3-F3): in BOTH modes the RE-SYNCHRONISED legs -- a fresh f32 and a fresh f64 oracle seeded with the GPU's iteration-start state before every iteration (`ForceAtlas2Oracle.resync()`), K4's controller fields and K1's fold of the same iteration within `fa2-trace-parity.resync.f32` / `.resync.f64` (cap 1e-4 each) -- and the free-running legs of spec 11.4 (the trace vs the f32 oracle within 1e-4 for the first 10 iterations, vs the f64 oracle within 5e-2 through 50) asserted in `compat: "networkx"` and printed in `compat: "paper"`, whose free-running trajectory is chaotic beyond any derivable tolerance (the f64 oracle misses both caps against itself under a one-ulp start perturbation); tolerances traced |
+| `test/layouts/fa2-trace-parity.test.ts` | P3-T5 | 50 x step(1) on 10-1,000-node graphs in both modes, twice bitwise; CONTRACT DECISION (P3-T5 PLAN DECISION 17; G3.md G3-F3): in BOTH modes the RE-SYNCHRONIZED legs -- a fresh f32 and a fresh f64 oracle seeded with the GPU's iteration-start state before every iteration (`ForceAtlas2Oracle.resync()`), K4's controller fields and K1's fold of the same iteration within `fa2-trace-parity.resync.f32` / `.resync.f64` (cap 1e-4 each) -- and the free-running legs of spec 11.4 (the trace vs the f32 oracle within 1e-4 for the first 10 iterations, vs the f64 oracle within 5e-2 through 50) asserted in `compat: "networkx"` and printed in `compat: "paper"`, whose free-running trajectory is chaotic beyond any derivable tolerance (the f64 oracle misses both caps against itself under a one-ulp start perturbation); tolerances traced |
 | `test/layouts/fa2-distributional.test.ts` | P3-T5 | same seed, 100 iterations: layoutMetrics of GPU vs the f64 oracle within 10% (coordinates never compared) on the cases whose metrics the f64 oracle reproduces within a third of the cap under one-ulp start perturbations (CONTRACT DECISION, P3-T5 PLAN DECISION 18; G3.md G3-F4: the 10 x 10 grid and the paper-mode isolated fixture land in different basins run to run and are not cases) |
 | `test/layouts/fa2-behaviour.test.ts` | P3-T5 | the behavior pins of 11.4: empty graph (load + step resolve, no GPU work), single node, disconnected components separated by > 0.03 after 100 iterations, maxIter respected, completeGraph(6) spread > 0.3, same seed -> bitwise same layout on the same device, different seeds differ; z === center.z in 2D whatever z was uploaded |
 | `test/layouts/fa2-properties.test.ts` | P3-T5 | fast-check (numRuns 200): fixed nodes never move (random setFixed between steps incl. the all-fixed mask, which settles within settleWindow steps); setPosition visible in the next readback and never clobbered by an older batch; settled within maxIter; reheat on unpin / setPosition / load, not on pin; speed NOT reset by setPosition (D8: untouched at the call, and the next iteration continues from it -- proved through the re-synchronized oracle, P3-T5 PLAN DECISIONS 13 / 17); pin A, remove B < A, load(next) with the remapped array and a re-issued mask -> A still fixed; results ArrayBuffer-typed of exact length; per-node displacement <= speed | F | / (1 + sqrt(speed swing_i)) |

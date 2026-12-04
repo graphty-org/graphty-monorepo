@@ -565,6 +565,8 @@ export interface IngestHost<K extends KnownEdge> {
     rowsRemoved(nodes: readonly NodeIdType[], edges: readonly EdgeId[]): void;
     /** The graph has been emptied. */
     cleared(): void;
+    /** A batch is about to bring the graph to this many nodes: said before the ceiling is checked or any is stored. */
+    nodesComing?(total: number): void;
     /** A non-empty batch of node records has been ingested. */
     nodesArrived(count: number): void;
     /** A non-empty batch of edge records has been ingested. */
@@ -1065,8 +1067,12 @@ export class Ingest<K extends KnownEdge> {
         const earlier = command.mode === "merge" ? listed : [];
         const earlierProvenance =
             command.mode === "merge" ? (writer.graphValue(PROVENANCE_VALUE) as Provenance | undefined) : undefined;
-        // Read before a replacing load empties the list, so a key is never reused.
-        this.sourceSerial = Math.max(this.sourceSerial, ...listed.map((each) => serialOf(each.key)));
+        // Read before a replacing load empties the list, so a key is never reused. An entry saved
+        // before loads had keys has its place in the list as its key, as `sources()` reads it (#11099).
+        this.sourceSerial = Math.max(
+            this.sourceSerial,
+            ...listed.map((each, at) => serialOf(each.key ?? `s${String(at + 1)}`)),
+        );
         if (loads && command.mode !== "merge") {
             this.apply({ kind: "clear" }, writer);
         }
@@ -1517,7 +1523,7 @@ export class Ingest<K extends KnownEdge> {
                     : loadedKey(searchRecord(node, query))) as NodeIdType,
         );
         const fresh = new Set(ids.filter((id) => !this.hasNode(id) && !(isStorableId(id) && reads.hasNode(id))));
-        this.refuseAboveCeiling("nodes", this.heldCounts().nodes, fresh.size, this.ceilings().renderCeiling);
+        this.refuseNodesAboveCeiling(this.heldCounts().nodes, fresh.size);
         this.host.nodesArriving?.(fresh.size);
 
         for (const [i, node] of nodes.entries()) {
@@ -1691,12 +1697,7 @@ export class Ingest<K extends KnownEdge> {
             this.edgesAdded(edges, endpoints, policy, writer),
             this.ceilings().edgesDrawn,
         );
-        this.refuseAboveCeiling(
-            "nodes",
-            this.heldCounts().nodes,
-            this.endpointNodesAdded(edges, endpoints),
-            this.ceilings().renderCeiling,
-        );
+        this.refuseNodesAboveCeiling(this.heldCounts().nodes, this.endpointNodesAdded(edges, endpoints));
 
         const batch: EdgeBatch = {
             endpoints,
@@ -2037,7 +2038,7 @@ export class Ingest<K extends KnownEdge> {
     refuseNodeReplacement(nodes: readonly Record<string | number, unknown>[], idPath?: string): void {
         const query = idPath ?? this.host.dataConfig().knownFields.nodeIdPath;
         const ids = new Set(nodes.map((node) => searchRecord(node, query)));
-        this.refuseAboveCeiling("nodes", 0, ids.size, this.ceilings().renderCeiling);
+        this.refuseNodesAboveCeiling(0, ids.size);
     }
 
     /**
@@ -2986,6 +2987,18 @@ export class Ingest<K extends KnownEdge> {
      */
     private ceilings(): Readonly<Ceilings> {
         return this.host.ceilings?.() ?? DEFAULT_LIMITS;
+    }
+
+    /**
+     * {@link Ingest.refuseAboveCeiling} for nodes, once the host has heard how many are coming:
+     * it may change render path, and with it the ceiling in force.
+     * @param held - how many the graph holds already
+     * @param adding - how many this call would add
+     * @throws A `GraphtyError` with `E_TOO_LARGE` when `held + adding` is past the ceiling
+     */
+    private refuseNodesAboveCeiling(held: number, adding: number): void {
+        this.host.nodesComing?.(held + adding);
+        this.refuseAboveCeiling("nodes", held, adding, this.ceilings().renderCeiling);
     }
 
     /**

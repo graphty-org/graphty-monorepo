@@ -642,7 +642,7 @@ keeps a node with no incoming arcs from scoring zero.
 import { katzCentrality } from "@graphty/webgpu-graph-algorithms";
 
 const r = await katzCentrality(ctx, s, { alpha: 0.1, beta: 1 });
-console.log(r.scores); // f32, index-aligned, L2-normalised
+console.log(r.scores); // f32, index-aligned, L2-normalized
 ```
 
 | Option          | Default | Meaning                                                                                                                                  |
@@ -925,7 +925,7 @@ commit work to a device, call it yourself:
 ```ts
 import { verifyDevice } from "@graphty/webgpu-graph-algorithms";
 
-const check = await verifyDevice(ctx); // memoised: the algorithms below reuse this result
+const check = await verifyDevice(ctx); // memoized: the algorithms below reuse this result
 if (!check.ok) {
     // check.mismatch names the first wrong word; check.description is the adapter string that identifies the driver
     runOnTheCpuInstead();

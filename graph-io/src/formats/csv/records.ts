@@ -373,7 +373,9 @@ export function stripLeadingComments(text: string, comments: readonly string[]):
  * Sniff the delimiter of a text: every candidate is tried over the first rows and the one whose
  * field count is most consistent across rows wins (a tie goes to the earlier candidate, so a
  * space inside comma-separated cells never beats the comma); a
- * candidate that yields fewer than two fields per row on average is never chosen. `null` when no
+ * candidate that yields fewer than two fields per row on average is never chosen, and neither is
+ * one that leaves the first row (a header, or the first record) one cell while it splits a later
+ * row: a one-column list of names with spaces in them is not space-separated. `null` when no
  * candidate qualifies (a single-column file).
  * @param text - the preview text
  * @param newline - the sniffed line terminator (unused by the splitter, which reads every kind;
@@ -381,8 +383,8 @@ export function stripLeadingComments(text: string, comments: readonly string[]):
  * @param candidates - the delimiters to try, in priority order
  * @param quote - the quote character
  * @param skipQuoteErrors - also never choose a candidate under which a closing quote is followed
- * by other text. Only for inputs whose field counts say nothing (an adjacency table's rows vary in
- * width): elsewhere a stray character after a quote would make a worse candidate win silently
+ * by other text, and allow a one-cell first row. Only for inputs whose field counts say nothing
+ * (an adjacency table's rows vary in width): elsewhere a stray character after a quote would make a worse candidate win silently
  * instead of aborting the read
  * @param collapse - read a space candidate in the whitespace dialect (RecordSyntax.collapseSpaces)
  * @returns the delimiter, or null
@@ -413,7 +415,8 @@ export function sniffDelimiter(
             // the preview is a prefix of the file: its last row may be cut short
             rows = rows.slice(0, -1);
         }
-        if (rows.length === 0) {
+        // the first row is as wide as the rest; only a table whose widths say nothing differs
+        if (rows.length === 0 || (!skipQuoteErrors && narrowHead(rows))) {
             continue;
         }
         const { average, delta } = rowWidths(rows);
@@ -423,6 +426,15 @@ export function sniffDelimiter(
         }
     }
     return best;
+}
+
+/**
+ * Whether the first row is one cell while a later row is split.
+ * @param rows - the rows (at least one)
+ * @returns true when the first row is narrower than a split row after it
+ */
+function narrowHead(rows: readonly (readonly string[])[]): boolean {
+    return rows[0].length === 1 && rows.some((row) => row.length > 1);
 }
 
 /**

@@ -254,6 +254,12 @@ export interface ScreenshotLegendSection {
         label: string;
         /** The chip's color, in any CSS color syntax; absent, the row has no chip. */
         color?: string;
+        /**
+         * A chip per color, side by side, in place of `color`: a value painted with a list of
+         * colors (a node's stripes), in any CSS color syntax.
+         * @since 3.63.0
+         */
+        colors?: readonly string[];
         /** Text at the right of the row, such as a count. */
         value?: string;
     }[];

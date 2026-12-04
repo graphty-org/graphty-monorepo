@@ -10,10 +10,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { waitFor, within } from "../../../test/test-utils";
 import { openGraph, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 /**
@@ -56,7 +56,7 @@ async function typeNumber(input: HTMLInputElement, text: string): Promise<void> 
  * @returns the pop-over.
  */
 async function popoverOf(row: HTMLElement, name: RegExp): Promise<HTMLElement> {
-    await userEvent.click(within(row).getByRole("button", { name }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name, exact: true }));
     return waitFor(() => {
         const found = document.querySelector<HTMLElement>("[data-thing-popover]");
         assert.isNotNull(found);
@@ -93,7 +93,7 @@ describe("Style panel v2 splits a padding into its sides from a line of its own"
 
         assert.isNull(within(margin).queryByRole("button", { name: "Sides" }), "no toggle beside the number");
         const separate = await lineOf(pop, "node.labelStyle.marginTop:sides");
-        await userEvent.click(within(separate).getByRole("checkbox", { name: "Separate sides" }));
+        await userEvent.click(page.elementLocator(separate).getByRole("checkbox", { name: "Separate sides", exact: true }));
         await waitFor(() => {
             assert.lengthOf(inputsOf(margin), 4, "top, right, bottom and left once split");
         });
@@ -107,7 +107,7 @@ describe("Style panel v2 splits a padding into its sides from a line of its own"
         });
 
         // Joined again, every side takes the top's value.
-        await userEvent.click(within(separate).getByRole("checkbox", { name: "Separate sides" }));
+        await userEvent.click(page.elementLocator(separate).getByRole("checkbox", { name: "Separate sides", exact: true }));
         await waitFor(() => {
             const style = written(session, id, "node.labelStyle") as Record<string, unknown>;
             assert.strictEqual(style.marginRight, 6);
@@ -119,9 +119,9 @@ describe("Style panel v2 splits a padding into its sides from a line of its own"
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
         const shape = sectionOf(tab, "node-shape");
-        await userEvent.click(within(shape).getByRole("button", { name: "Add to node shape" }));
+        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
         // Shape's "+" lists Size and Shape; Fit to label sizes the node, so it is Size's (ia-design 2).
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Size" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
         const row = await waitFor(() => {
             const found = shape.querySelector<HTMLElement>('[data-thing="size"]');
             assert.isNotNull(found);
@@ -145,7 +145,7 @@ describe("Style panel v2 splits a padding into its sides from a line of its own"
 
         assert.isNull(within(padding).queryByRole("button", { name: "Sides" }), "no toggle beside the number");
         const separate = await lineOf(pop, "node.labelPaddingX:sides");
-        await userEvent.click(within(separate).getByRole("checkbox", { name: "Separate sides" }));
+        await userEvent.click(page.elementLocator(separate).getByRole("checkbox", { name: "Separate sides", exact: true }));
         await waitFor(() => {
             assert.lengthOf(inputsOf(padding), 2, "X and Y once split");
         });

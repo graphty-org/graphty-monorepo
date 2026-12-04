@@ -50,6 +50,11 @@
       "count": 1
     }
   },
+  "src/Edge.ts": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
   "src/Graph.ts": {
     "sonarjs/no-async-constructor": {
       "count": 1
@@ -154,11 +159,6 @@
       "count": 1
     },
     "unicorn/no-array-method-this-argument": {
-      "count": 1
-    }
-  },
-  "src/ai/tools/families/style.ts": {
-    "unicorn/prefer-set-has": {
       "count": 1
     }
   },
@@ -837,6 +837,11 @@
     "sonarjs/cognitive-complexity": {
       "count": 1
     },
+    "unicorn/no-array-callback-reference": {
+      "count": 1
+    }
+  },
+  "src/session/styles/fileStyles/apply.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 1
     }

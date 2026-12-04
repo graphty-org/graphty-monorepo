@@ -234,7 +234,9 @@ const CameraBehaviorOpts = z
          * framing or `zoomToFit()` left it, so the picture is the same whenever the resize lands --
          * for a page whose own panels open beside the canvas and shrink it. A camera the reader
          * zoomed, turned or panned, or that was placed with `setCameraState`, is never moved; the
-         * next load or layout hands framing back. Nothing happens with `autoFrame` off.
+         * next load or layout hands framing back. While a draft drawn with
+         * `display(true, { keepCamera: true })` is shown, the box the camera last framed is framed
+         * again for the new canvas, without the draft's adds. Nothing happens with `autoFrame` off.
          */
         refitOnResize: z.boolean().default(false),
         /**

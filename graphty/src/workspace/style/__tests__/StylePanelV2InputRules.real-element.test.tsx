@@ -1176,10 +1176,10 @@ async function addThing(
     } else if (rowOf()?.querySelector(".ws-row[data-set]") === null || rowOf() === null) {
         const plus = section.querySelector<HTMLElement>("[data-plus]");
         assert.isNotNull(plus, `${part}'s "+"`);
-        await userEvent.click(plus);
+        await userEvent.click(page.elementLocator(section).getByCss("[data-plus]").first());
         const item = screen.queryByRole("menuitem", { name: thing.name });
         if (item !== null) {
-            await userEvent.click(item);
+            await userEvent.click(page.getByRole("menuitem", { name: thing.name, exact: true }));
         }
     }
     return waitFor(() => {
@@ -1459,7 +1459,9 @@ async function deepLevels(
         }
         const line = trigger.closest<HTMLElement>(".ws-row, .ws-member");
         if (line !== null) {
-            await userEvent.hover(line);
+            await userEvent.hover(
+                page.getByCss(".ws-row, .ws-member").filter({ has: page.elementLocator(trigger) }).last(),
+            );
         }
         const title = titleOf(surface);
         await userEvent.click(trigger);
@@ -1680,7 +1682,7 @@ async function walkGroups(
         }
         found.plus = [...(found.plus ?? []), ...plusReveals(panel).map((each) => `${entry.name} > ${each}`)];
         // At rest: the pointer on the Style tab's own tab, outside the group pop-over.
-        await userEvent.hover(screen.getByRole("tab", { name: "Style" }));
+        await userEvent.hover(page.getByRole("tab", { name: "Style", exact: true }));
         const lines = linesIn(panel);
         const at = (list: string[]): string[] => list.map((each) => `${entry.name} > ${each}`);
         found.names.push(...at(namesNotBuiltIn(lines)));
@@ -1799,8 +1801,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             const tall = pop === null ? 0 : linesTall(pop);
 
             // At rest: the pointer on the Style tab's own tab, outside the row and the pop-over.
-            const away = screen.getByRole("tab", { name: "Style" });
-            await userEvent.hover(away);
+            await userEvent.hover(page.getByRole("tab", { name: "Style", exact: true }));
             // A shared line's slots go away after a delay (style.css, `.ws-line-pair`): read them once they have.
             await Promise.all(
                 document
@@ -1898,9 +1899,9 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             const row = tab.querySelector<HTMLElement>('[data-thing="fill"]');
             assert.isNotNull(row, "the fill row");
             // Its settings button shows on hover, as a reader meets it.
-            await userEvent.hover(row);
+            await userEvent.hover(page.elementLocator(tab).getByCss('[data-thing="fill"]').first());
             const button = within(row).getByRole("button", { name: /^Node fill settings/ });
-            await userEvent.click(button);
+            await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node fill settings/, exact: true }));
             return openedBy(button);
         };
         const pop = await openSettings();
@@ -1908,9 +1909,9 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         // (A hidden button has no accessible name, so it is found by its label.)
         const line = pop.querySelector<HTMLElement>('.ws-row:has([aria-label="Node color by attribute"])');
         assert.isNotNull(line, "the color line");
-        await userEvent.hover(line);
-        await userEvent.click(within(line).getByRole("button", { name: "Node color by attribute" }));
-        await userEvent.click(within(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/ }));
+        await userEvent.hover(page.elementLocator(pop).getByCss('.ws-row:has([aria-label="Node color by attribute"])').first());
+        await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Node color by attribute", exact: true }));
+        await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/, exact: true }));
         await waitFor(() => {
             const bound = session.styles.get(nodes)?.encode?.["node.color"];
             assert.isTrue(bound !== undefined && "by" in bound, "the fill color is bound");
@@ -1920,7 +1921,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         // The bound line's link dialog: its pill opens it, beside the pop-over.
         const pill = panel.querySelector<HTMLElement>(".ws-varied button");
         assert.isNotNull(pill, "the bound line's pill");
-        await userEvent.click(pill);
+        await userEvent.click(page.elementLocator(panel).getByCss(".ws-varied button").first());
         const dialog = await waitFor(() => {
             const found = document.querySelector<HTMLElement>('[role="group"][aria-label$=" binding"]');
             assert.isNotNull(found, "the link dialog is open");
@@ -2018,8 +2019,8 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             return found;
         });
         await userEvent.hover(line);
-        await userEvent.click(within(line).getByRole("button", { name: "Node border width by attribute" }));
-        await userEvent.click(within(await findValuePicker()).getByRole("option", { name: /^weight(,|$)/i }));
+        await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Node border width by attribute", exact: true }));
+        await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^weight(,|$)/i, exact: true }));
         // The bound line's pill opens its link dialog.
         const pill = await waitFor(() => {
             const found = tab.querySelector<HTMLElement>('[data-line="node.borderWidth"] .ws-varied button');
@@ -2045,22 +2046,21 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
         };
         measure("plain");
         // Clamp outliers on: its percentiles.
-        await userEvent.click(within(dialog).getByRole("checkbox", { name: "Clamp outliers" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("checkbox", { name: "Clamp outliers", exact: true }));
         await within(dialog).findByRole("spinbutton", { name: "Lowest percentile" });
         measure("Clamp outliers");
         // One value: its value.
         const one = within(dialog).getByRole("radio", { name: "One value" });
         const oneLabel = document.querySelector<HTMLElement>(`label[for="${one.id}"]`);
         assert.isNotNull(oneLabel, "One value's label");
-        await userEvent.click(oneLabel);
+        await userEvent.click(page.getByCss(`label[for="${one.id}"]`).first());
         await waitFor(() => {
             assert.isTrue(one.matches(":checked"), "One value is picked");
             assert.isNotNull(dialog.querySelector('[data-pair] [aria-label="Value"], [data-pair] input'), "its value");
         });
         measure("One value");
         // An extent typed on the ramp: Fit to the data (a hand-set extent takes the clamp off).
-        const from = within(dialog).getByRole("textbox", { name: /^Values from/ });
-        await userEvent.click(from);
+        await userEvent.click(page.elementLocator(dialog).getByRole("textbox", { name: /^Values from/, exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}2{Enter}");
         await within(dialog).findByRole("button", { name: "Fit to the data" });
         measure("Fit to the data");
@@ -2088,7 +2088,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             return found;
         });
         await element?.session.data.addNodes([{ id: "a" }, { id: "b" }]);
-        await userEvent.click(await screen.findByRole("tab", { name: "Style" }));
+        await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
         const panel = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-graph-settings-v2]");
             assert.isNotNull(found);
@@ -2127,7 +2127,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
     it("Graph settings: a grouped button shows its name as a tooltip on hover (figma-spec 5.2)", async () => {
         const store = createWorkspaceStore({ project: { name: "Pair", id: 1 }, inspected: { kind: "graph" } });
         render(<Workspace store={store} />);
-        await userEvent.click(await screen.findByRole("tab", { name: "Style" }));
+        await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
         // Lighting is a drop-down (layout rule 4); the framing extent is grouped icons.
         const lighting = await screen.findByRole("radiogroup", { name: "Framing extent" });
         const first = within(lighting).getAllByRole("radio")[0];
@@ -2350,7 +2350,7 @@ describe("Style panel v2's group pop-over on an iPad held upright (owner, 2026-1
         });
         await userEvent.hover(row);
         const settings = within(row).getByRole("button", { name: /^Node label settings/ });
-        await userEvent.click(settings);
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
         const pop = await openedBy(settings);
         const panel = pop.closest<HTMLElement>("[data-popout-id]") ?? pop;
         // A short group and the tallest, each beside the pop-over, above or below it here.
@@ -2467,7 +2467,7 @@ describe("Style panel v2's tab strips, as a reader uses them (owner, 2026-11-24)
         const steps = session.history.position;
         const label = document.querySelector<HTMLElement>(`label[for="${linear.id}"]`);
         assert.isNotNull(label);
-        await userEvent.click(label);
+        await userEvent.click(page.getByCss(`label[for="${linear.id}"]`).first());
         await waitFor(() => {
             assert.strictEqual(session.styles.get(layer)?.set?.["node.gradientKind"], "linear", "a linear gradient");
         });
@@ -2512,9 +2512,9 @@ describe("Style panel v2's tab strips, as a reader uses them (owner, 2026-11-24)
             // Its list holds every way: the shapes, then Models and Shaders.
             const list = live.querySelector<HTMLElement>('[data-value-listbox="node.shape"]');
             assert.isNotNull(list);
-            await userEvent.click(list);
-            const sections = await screen.findByRole("combobox", { name: "Node shape section" });
-            await userEvent.click(sections);
+            await userEvent.click(page.elementLocator(live).getByCss('[data-value-listbox="node.shape"]').first());
+            await screen.findByRole("combobox", { name: "Node shape section" });
+            await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
             const names = (await screen.findAllByRole("option")).map((each) => each.textContent.trim());
             assert.includeMembers(names, ["Basic", "Models", "Shaders"], `${state}: every section`);
             await userEvent.keyboard("{Escape}");
@@ -2536,10 +2536,10 @@ describe("Style panel v2's tab strips, as a reader uses them (owner, 2026-11-24)
                 return found;
             });
             await userEvent.click(list);
-            await userEvent.click(await screen.findByRole("combobox", { name: "Node shape section" }));
-            await userEvent.click(await screen.findByRole("option", { name: section }));
+            await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
+            await userEvent.click(page.getByRole("option", { name: section, exact: true }));
             const values = await screen.findByRole("group", { name: "Node shape values" });
-            await userEvent.click(within(values).getByRole("option", { name: option }));
+            await userEvent.click(page.elementLocator(values).getByRole("option", { name: option, exact: true }));
         };
         const set = (channel: Channel): unknown => session.styles.get(layer)?.set?.[channel];
         await pickFrom("Shaders", "Sticker");
@@ -2549,7 +2549,7 @@ describe("Style panel v2's tab strips, as a reader uses them (owner, 2026-11-24)
         // Model... opens the Models gallery beside the list, and its pick switches the Shape to the model.
         await pickFrom("Models", "Model...");
         const models = await screen.findByRole("dialog", { name: "Models" });
-        await userEvent.click(within(models).getByRole("button", { name: "Person" }));
+        await userEvent.click(page.elementLocator(models).getByRole("button", { name: "Person", exact: true }));
         await waitFor(() => {
             assert.isString(set("node.model"), "the model draws");
             const uses = set("node.shaders");
@@ -2697,7 +2697,7 @@ async function twoOpeners(lines: readonly HTMLElement[]): Promise<string[]> {
  * @returns what breaks a rule.
  */
 async function checkedLines(what: string, pop: HTMLElement): Promise<string[]> {
-    await userEvent.hover(screen.getByRole("tab", { name: "Style" }));
+    await userEvent.hover(page.getByRole("tab", { name: "Style", exact: true }));
     const lines = linesIn(pop);
     const tall = linesTall(pop);
     return [
@@ -2773,7 +2773,7 @@ async function plainInColors(
     if (category === null) {
         return [];
     }
-    await userEvent.click(category);
+    await userEvent.click(page.elementLocator(colors).getByRole("combobox", { name: "Category", exact: true }));
     const listed = (await screen.findAllByRole("option")).map((each) => each.textContent.trim());
     await userEvent.keyboard("{Escape}");
     return names.filter((name) => listed.includes(name)).map((name) => `${name} is listed`);
@@ -2882,10 +2882,10 @@ describe("Style panel v2's input rules on data pop-overs (spec 2.5)", () => {
             const formatOpener = within(entry).getByRole("button", { name: / format(, .*| settings)?$/ });
             // Shown on hover of its line, as a reader meets it.
             await userEvent.hover(formatOpener.closest<HTMLElement>(".ws-row") ?? formatOpener);
-            await userEvent.click(formatOpener);
+            await userEvent.click(page.elementLocator(entry).getByRole("button", { name: / format(, .*| settings)?$/, exact: true }));
             const format = await besideNamed("Format");
             found.push(...(await checkedLines("format", format)));
-            await userEvent.click(within(format).getByRole("button", { name: "Close Format" }));
+            await userEvent.click(page.elementLocator(format).getByRole("button", { name: "Close Format", exact: true }));
             await waitFor(() => {
                 assert.isNull(document.querySelector('[data-beside-pop="Format"]'), "Format closed");
             });
@@ -2893,7 +2893,7 @@ describe("Style panel v2's input rules on data pop-overs (spec 2.5)", () => {
             // Calculate opens from the Graph value on the entry's line, its one source control.
             const graphLine = row.querySelector<HTMLElement>('[data-entry="1"]');
             assert.isNotNull(graphLine, "the Graph value's line");
-            await userEvent.click(within(graphLine).getByRole("button", { name: /^Graph value/ }));
+            await userEvent.click(page.elementLocator(graphLine).getByRole("button", { name: /^Graph value/, exact: true }));
             const calculate = await besideNamed("Calculate");
             found.push(...(await checkedLines("calculate", calculate)));
             // Its drop-downs and pickers are the third level: none opens a fourth.

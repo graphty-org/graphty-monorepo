@@ -111,7 +111,7 @@ async function addCondition(name: string): Promise<void> {
         return found ?? document.body;
     });
     const add = await waitFor(() => {
-        const [found] = within(editor).queryAllByRole("button", { name: /^(?:Value|And\.\.\.|Keep)$/ });
+        const [found] = within(editor).queryAllByRole("button", { name: /^(?:Value|And\.\.\.|Condition)$/ });
         assert.isDefined(found, "the editor offers a new condition");
         return found;
     });

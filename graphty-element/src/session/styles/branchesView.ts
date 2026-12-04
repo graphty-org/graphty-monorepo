@@ -36,6 +36,26 @@ function heldLayers(state: "ghosted" | "outsideWindow", show: boolean): LayerSpe
 }
 
 /**
+ * The stack's layers that decide how what the filters leave out looks (they select the state
+ * `"filteredOut"`): the view suspends the stack's layers, so they are put back, or what the
+ * filters leave out would be drawn as any other element there.
+ * @param stack - The stack.
+ * @returns The layers, as they paint; none while no shown layer selects the state.
+ */
+function filteredOutInView(stack: readonly CompiledLayer[]): LayerSpec[] {
+    return stack
+        .filter(
+            ({ layer }) => layer.enabled && layer.selector.match === "state" && layer.selector.state === "filteredOut",
+        )
+        .map(({ layer }) => ({
+            name: "Held",
+            target: layer.target,
+            selector: layer.selector,
+            ...(layer.set === undefined ? {} : { set: layer.set }),
+        }));
+}
+
+/**
  * The layers a branches view draws what lies outside the time window with: the view suspends the
  * stack's layers, so what draws it faint, or hides it, is put back in their place.
  * @param stack - The stack.
@@ -168,7 +188,7 @@ export function branchLayers(
     const restLayers = view.rest === "faint" ? 2 : 0;
     const ghostAt = view.base === "full" ? restLayers : specs.length;
     const outside = outsideInView(stack);
-    specs.splice(ghostAt, 0, ...heldLayers("ghosted", false), ...outside);
+    specs.splice(ghostAt, 0, ...filteredOutInView(stack), ...heldLayers("ghosted", false), ...outside);
 
     const layers = compiled(specs, "branches", check);
     // What each layer draws, by which it is the same layer as the one a view drew before.
@@ -487,6 +507,7 @@ export function draftLayers(
                   },
               ]
             : []),
+        ...filteredOutInView(stack),
         ...heldLayers("ghosted", false),
         ...outsideInView(stack),
         ...(view.untouched === undefined

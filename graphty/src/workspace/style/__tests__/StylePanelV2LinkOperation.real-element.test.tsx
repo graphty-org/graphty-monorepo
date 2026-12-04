@@ -23,8 +23,8 @@ describe("Style panel v2's link dialog on a number", () => {
         await session.styles.update(nodes, { set: { "node.borderColor": "#111111", "node.borderWidth": 0.1 } });
         await session.styles.settled();
         const tab = await openStyle("Key people");
-        await userEvent.click(await within(tab).findByRole("button", { name: "Node border width by attribute" }));
-        await userEvent.click(within(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/ }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Node border width by attribute", exact: true }));
+        await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/, exact: true }));
         const bound = (): Record<string, unknown> | undefined =>
             session.styles.get(nodes)?.encode?.["node.borderWidth"];
         await waitFor(() => {
@@ -38,7 +38,7 @@ describe("Style panel v2's link dialog on a number", () => {
             return found;
         });
         if (screen.queryByRole("group", { name: /binding$/ }) === null) {
-            await userEvent.click(within(line).getByText("Degree"));
+            await userEvent.click(page.elementLocator(line).getByText("Degree", { exact: true }));
         }
         const dialog = await screen.findByRole("group", { name: /binding$/ });
         // Five icons do not fit the one 72 px column the Operation has beside its Scale: a drop-down (layout rule 4).

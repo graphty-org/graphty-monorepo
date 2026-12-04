@@ -157,7 +157,7 @@ export function PaletteLine({ args }: Readonly<{ args: GroupArgs }>): React.JSX.
                 captioned={false}
                 session={ctx.session}
                 channel={PALETTE_OF[channel]}
-                value={typeof spec.palette === "string" ? spec.palette : undefined}
+                binding={{ palette: typeof spec.palette === "string" ? spec.palette : undefined }}
                 shown={facts?.palette}
                 inForceShown
                 patch={({ palette }) => {

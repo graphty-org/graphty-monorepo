@@ -735,14 +735,19 @@ describe("session.time: what a window move does to finished runs", () => {
      * @param results - The window's policy.
      * @returns The session and the run id.
      */
-    async function withRun(
-        results?: "keep" | "stale" | "rerun",
-    ): Promise<{ session: GraphSession; id: string; executions: () => number }> {
+    async function withRun(results?: "keep" | "stale" | "rerun"): Promise<{
+        session: GraphSession;
+        id: string;
+        executions: () => number;
+        scopes: { nodes: number; edges: number }[];
+    }> {
         let count = 0;
+        const scopes: { nodes: number; edges: number }[] = [];
         const session = createGraphSession({
             runs: {
                 execute: (context) => {
                     count++;
+                    scopes.push({ nodes: context.scope.nodeCount, edges: context.scope.edgeCount });
                     return execute(context);
                 },
             },
@@ -757,7 +762,7 @@ describe("session.time: what a window move does to finished runs", () => {
         const run = session.runs.start("degree", undefined, { style: false });
         await run;
 
-        return { session, id: run.id, executions: () => count };
+        return { session, id: run.id, executions: () => count, scopes };
     }
 
     it("marks them out of date by default, as a window set by hand does", async () => {
@@ -788,6 +793,20 @@ describe("session.time: what a window move does to finished runs", () => {
         assert.strictEqual(executions(), 1);
         await session.time.stepBy(1);
         assert.strictEqual(executions(), 2);
+        assert.isNull(session.runs.get(id)?.stale);
+        session.dispose();
+    });
+
+    it("re-runs them over the elements inside the new window, not the whole graph (#11098)", async () => {
+        const { session, id, scopes } = await withRun("rerun");
+        // A-B happens on the first day: two nodes and one edge, not the whole four-node line.
+        assert.deepStrictEqual(scopes, [{ nodes: 2, edges: 1 }]);
+        await session.time.stepBy(1);
+        // B-C on the second day.
+        assert.deepStrictEqual(scopes, [
+            { nodes: 2, edges: 1 },
+            { nodes: 2, edges: 1 },
+        ]);
         assert.isNull(session.runs.get(id)?.stale);
         session.dispose();
     });

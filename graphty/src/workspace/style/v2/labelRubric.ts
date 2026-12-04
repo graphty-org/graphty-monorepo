@@ -339,6 +339,7 @@ export const LABEL_RUBRIC: LabelRubric = {
                 { field: "maxNumber", name: "Max number" },
                 { field: "overflowSuffix", name: "Suffix", rule: "R14" },
                 { field: "smartOverflow", name: "Shorten large numbers" },
+                { field: "overflowMode", name: "Shorten as", rule: "R8" },
             ],
         },
         {

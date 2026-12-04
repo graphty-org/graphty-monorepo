@@ -42,14 +42,14 @@ async function withGenes(): Promise<{ session: GraphSession; layer: string }> {
  * @param fields - the fields, in pick order.
  */
 async function recordOf(tab: HTMLElement, fields: readonly string[]): Promise<void> {
-    await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/ }));
+    await userEvent.click(page.elementLocator(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/, exact: true }));
     // "+" opens the entries picker at once (design 5.1).
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Record" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Record", exact: true }));
     const list = await screen.findByRole("listbox", { name: "Node record data" });
     for (const field of fields) {
-        await userEvent.click(within(list).getByRole("option", { name: new RegExp(`^${field}\\b`) }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: new RegExp(`^${field}\\b`), exact: true }));
     }
-    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
 }
 
 /**
@@ -102,11 +102,11 @@ describe("Style panel v2's record from data", () => {
         await recordOf(tab, ["logFC"]);
         const more = await screen.findByRole("button", { name: "logFC settings" });
         await userEvent.hover(more.closest<HTMLElement>(".ws-row") ?? more);
-        await userEvent.click(more);
+        await userEvent.click(page.getByRole("button", { name: "logFC settings", exact: true }));
         const pop = await openFrom("logFC settings");
         // The Format line's button is the one way to the Format pop-over (one path to any control).
         assert.isNull(within(pop).queryByRole("combobox", { name: "Format" }), "no preset drop-down beside it");
-        await userEvent.click(within(pop).getByRole("button", { name: /^logFC format, -2\.31$/ }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^logFC format, -2\.31$/, exact: true }));
         const format = await openFrom("logFC format");
         await clickOption(format, "Always");
         await waitFor(() => {
@@ -174,7 +174,7 @@ describe("Style panel v2's record from data", () => {
         // Each value: Once draws each word once.
         const more = await screen.findByRole("button", { name: "animals settings" });
         await userEvent.hover(more.closest<HTMLElement>(".ws-row") ?? more);
-        await userEvent.click(more);
+        await userEvent.click(page.getByRole("button", { name: "animals settings", exact: true }));
         const entry = await openFrom("animals settings");
         await clickOption(entry, "Once");
         await waitFor(() => {
@@ -204,8 +204,8 @@ describe("Style panel v2's record from data", () => {
         const before = await picture(element);
         const size = text.querySelector<HTMLInputElement>('[data-line="node.labelLetterSize"] input');
         assert.isNotNull(size);
-        await userEvent.clear(size);
-        await userEvent.type(size, "2{Enter}");
+        await userEvent.clear(page.elementLocator(text).getByCss('[data-line="node.labelLetterSize"] input').first());
+        await userEvent.type(page.elementLocator(text).getByCss('[data-line="node.labelLetterSize"] input').first(), "2{Enter}");
         await waitFor(() => {
             assert.strictEqual(written(session, layer, "node.labelLetterSize"), 2);
         });
@@ -220,7 +220,7 @@ describe("Style panel v2's record from data", () => {
         await userEvent.keyboard("{Escape}");
         const again = await screen.findByRole("button", { name: "animals settings" });
         await userEvent.hover(again.closest<HTMLElement>(".ws-row") ?? again);
-        await userEvent.click(again);
+        await userEvent.click(page.getByRole("button", { name: "animals settings", exact: true }));
         const point = await openFrom("animals settings");
         const x = await waitFor(() => {
             const found = point.querySelector<HTMLInputElement>(

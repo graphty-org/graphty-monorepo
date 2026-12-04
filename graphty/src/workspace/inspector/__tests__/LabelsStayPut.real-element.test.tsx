@@ -161,12 +161,12 @@ describe("labels stay where they are put, by default", () => {
 
         // Graph settings shows the choice unchecked; checking it moves the label off the neighbor.
         await session.styles.update(neighbor, { set: { "node.visible": true } });
-        await userEvent.click(await screen.findByRole("tab", { name: "Style" }));
+        await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
         const avoid = await screen.findByRole("checkbox", { name: "Avoid nodes and edges" });
         const hide = screen.getByRole("checkbox", { name: "Hide overlaps" });
         assert.isFalse((avoid as HTMLInputElement).checked, "Avoid nodes and edges is unchecked");
         assert.isFalse((hide as HTMLInputElement).checked, "Hide overlaps is unchecked");
-        await userEvent.click(avoid);
+        await userEvent.click(page.getByRole("checkbox", { name: "Avoid nodes and edges", exact: true }));
         await waitFor(() => {
             assert.isTrue(element.layoutBehavior?.labels?.avoidNodesAndEdges);
         });

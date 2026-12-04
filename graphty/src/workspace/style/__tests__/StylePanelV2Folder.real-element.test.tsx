@@ -10,7 +10,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -88,7 +88,7 @@ describe("Style panel v2 on several layers", () => {
         });
         const row = shape.querySelector<HTMLElement>('[data-thing="shape"]');
         assert.isNotNull(row);
-        await userEvent.click(within(row).getByRole("button", { name: /^Remove node shape/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Remove node shape/, exact: true }));
         await waitFor(() => {
             assert.deepEqual(
                 ids.map((id) => [valueOf(session, id, "node.shape"), valueOf(session, id, "node.size")]),
@@ -99,7 +99,7 @@ describe("Style panel v2 on several layers", () => {
                 ],
             );
         });
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await waitFor(() => {
             assert.deepEqual(
                 ids.map((id) => [valueOf(session, id, "node.shape"), valueOf(session, id, "node.size")]),
@@ -124,14 +124,14 @@ describe("Style panel v2 on several layers", () => {
         await openStyle("Key people");
         const tree = await screen.findByRole("tree", { name: "Style layers" });
         await userEvent.keyboard("{Control>}");
-        await userEvent.click(within(tree).getByRole("treeitem", { name: /^Others, / }));
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Others, /, exact: true }));
         await userEvent.keyboard("{/Control}");
         await showKind("node");
         const tab = await screen.findByTestId("style-tab");
         const shape = await waitFor(() => sectionOf(tab, "node-shape"));
-        await userEvent.click(within(shape).getByRole("button", { name: "Add to node shape" }));
+        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
         // Shape's "+" lists Size and Shape (ia-design 2).
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Shape" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         await waitFor(() => {
             const shapes = [id, other].map((each) => valueOf(session, each, "node.shape"));
             assert.isString(shapes[0]);
@@ -142,7 +142,7 @@ describe("Style panel v2 on several layers", () => {
     it("Find a setting draws v2's lines and names no other layer", async () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
-        await userEvent.click(within(tab).getByRole("searchbox", { name: "Find a setting" }));
+        await userEvent.click(page.elementLocator(tab).getByRole("searchbox", { name: "Find a setting", exact: true }));
         await userEvent.keyboard("corners");
         const result = await waitFor(() => {
             const found = tab.querySelector<HTMLElement>("[data-find-results] [data-result]");

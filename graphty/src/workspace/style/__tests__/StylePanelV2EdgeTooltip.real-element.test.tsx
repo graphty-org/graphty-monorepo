@@ -13,7 +13,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { screen, waitFor } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import { closeSettings, openGraph, openStyle, pickKind, picture, pixelsApart, sectionOf, written } from "./v2Harness";
 
@@ -50,7 +50,7 @@ describe("Style panel v2's edge Tooltip", () => {
             const tab = await openStyle(layer);
             await showKind(kind);
             const text = sectionOf(tab, `${kind}-text`);
-            await userEvent.click(within(text).getByRole("button", { name: `Add to ${kind} text` }));
+            await userEvent.click(page.elementLocator(text).getByRole("button", { name: `Add to ${kind} text`, exact: true }));
             const menu = await screen.findByRole("menu");
             assert.deepEqual(menuItems(menu), [...TEXT_ITEMS[kind]], `the ${kind} tab's Text "+"`);
             await userEvent.keyboard("{Escape}");
@@ -65,11 +65,11 @@ describe("Style panel v2's edge Tooltip", () => {
         const tab = await openStyle("Links");
         await showKind("edge");
         const text = sectionOf(tab, "edge-text");
-        await userEvent.click(within(text).getByRole("button", { name: "Add to edge text" }));
+        await userEvent.click(page.elementLocator(text).getByRole("button", { name: "Add to edge text", exact: true }));
         await screen.findByRole("menu");
         await userEvent.click(page.getByRole("menuitem", { name: "Label", exact: true }));
         // Label opens the words' own field.
-        await userEvent.click(await screen.findByRole("textbox", { name: "Edge label text" }));
+        await userEvent.click(page.getByRole("textbox", { name: "Edge label text", exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}busy line{Enter}");
         await waitFor(() => {
             assert.equal(written(session, edges, "edge.label"), "busy line");

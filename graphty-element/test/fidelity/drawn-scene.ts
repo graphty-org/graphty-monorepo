@@ -778,6 +778,12 @@ export interface DrawnNode {
     insetPx: number;
     /** {@link DrawnNode.insetPx} up the screen, when it differs from across (a polygon's fill drawn in from its outline). */
     insetYPx?: number;
+    /**
+     * The border's inset itself, in screen pixels, when it differs from {@link DrawnNode.insetPx}: a polygon's outline
+     * is out from its drawn-in fill's box by more than the inset, and its size less the inset is what the oracle's
+     * outline is judged against, as for every other shape.
+     */
+    drawnInPx?: number;
     /** The border ring drawn outside the fill, or null when the node has none. */
     border: DrawnBorder | null;
     /**
@@ -1361,12 +1367,17 @@ const figureEdges = new WeakMap<AbstractMesh, { a: Xyz; b: Xyz }[] | null>();
 
 /**
  * A node's figure on screen (`DrawnNode.figure`): the edges of its front face's outline, where that face fills under
- * `FIGURE_FILLS` of its convex hull, as the oracle's side tells a figure (`figureOf`).
+ * `FIGURE_FILLS` of its convex hull, as the oracle's side tells a figure (`figureOf`). A fill drawn in from the
+ * shape's outline by a border's inset (`insetOutline`) is not the shape scaled to the fill's box: its thin parts are
+ * thinner, a woman's arm reached 0.97 of her half width where the program's reaches 1.01, and a line cut where it
+ * leaves her was cut at her skirt (pajek-synth-vertices 33 -> 34, issue #10648). The figure is the shape's own outline
+ * (`Node.reachOutline`, where an edge stops) over the fill's box, as it is the program's own path over its box.
  * @param mesh - the node's mesh
  * @param p - the projector
+ * @param own - the shape's own outline in units of its box's half size, or null
  * @returns the edges in render pixels, or undefined for a shape with no dent
  */
-function readFigure(mesh: Placed, p: Projector): [Xy, Xy][] | undefined {
+function readFigure(mesh: Placed, p: Projector, own: readonly Xy[] | null): [Xy, Xy][] | undefined {
     const source = sourceOf(mesh);
     let edges = figureEdges.get(source);
     if (edges === undefined) {
@@ -1374,12 +1385,41 @@ function readFigure(mesh: Placed, p: Projector): [Xy, Xy][] | undefined {
         // a dent as `dented` tells one, by the area the face's triangles cover (its edges come in no order)
         const hull = convexHull(points.map((q) => [q[0], q[1]] as const));
         edges = area > 0 && 2 * area < FIGURE_FILLS * twiceArea(hull) ? boundary : null;
+        if (edges !== null && own !== null && own.length >= 3) {
+            edges = overBox(own, points);
+        }
         figureEdges.set(source, edges);
     }
     return edges?.map((e) => {
         const [a, b] = onScreen(mesh, [e.a, e.b], p);
         return [a, b];
     });
+}
+
+/**
+ * An outline's edges laid over a face's box: its own box stretched to the face's, at the face's front.
+ * @param outline - the outline, in any units
+ * @param face - the face's points
+ * @returns the outline's edges, in the face's units
+ */
+function overBox(outline: readonly Xy[], face: readonly Xyz[]): { a: Xyz; b: Xyz }[] {
+    const span = (q: readonly (readonly number[])[], k: number): [number, number] => {
+        const v = q.map((r) => r[k]);
+        return [Math.min(...v), Math.max(...v)];
+    };
+    const [[ox0, ox1], [oy0, oy1], [fx0, fx1], [fy0, fy1]] = [
+        span(outline, 0),
+        span(outline, 1),
+        span(face, 0),
+        span(face, 1),
+    ];
+    const z = Math.min(...face.map((q) => q[2]));
+    const at = ([x, y]: Xy): Xyz => [
+        fx0 + ((x - ox0) / (ox1 - ox0)) * (fx1 - fx0),
+        fy0 + ((y - oy0) / (oy1 - oy0)) * (fy1 - fy0),
+        z,
+    ];
+    return outline.map((q, i) => ({ a: at(q), b: at(outline[(i + 1) % outline.length]) }));
 }
 
 /**
@@ -1521,9 +1561,9 @@ function meshBox(mesh: AbstractMesh, p: Projector): ScreenBox | null {
  * it, the ring for one inside it, half the ring for one inside it at opacity 0.
  * @param node - the node
  * @param p - the projector
- * @returns the inset on each side, across and up
+ * @returns the inset on each side, across and up, and the border's inset itself
  */
-function readInset(node: Node, p: Projector): { x: number; y: number } {
+function readInset(node: Node, p: Projector): { x: number; y: number; drawnIn: number } {
     const { drawnStyle } = nodeInternals.drawn(node);
     const border = drawnStyle?.border;
     const shape = drawnStyle?.shape;
@@ -1533,7 +1573,7 @@ function readInset(node: Node, p: Projector): { x: number; y: number } {
         NodeMesh.extentsOf(shape ?? {}, Math.max(shape?.size ?? node.size, 1e-3)),
     );
     if (inset <= 0) {
-        return { x: 0, y: 0 };
+        return { x: 0, y: 0, drawnIn: 0 };
     }
     // a polygon's fill is its outline drawn in by the inset on every side, whose box is further in than the inset (a
     // triangle's drawn-in fill is a smaller triangle): its box is out from the fill's by what its outline's box is
@@ -1546,7 +1586,12 @@ function readInset(node: Node, p: Projector): { x: number; y: number } {
     const o = p.point(at);
     const x = p.point(at.add(new Vector3(across.x, 0, 0)));
     const y = p.point(at.add(new Vector3(0, across.y, 0)));
-    return { x: Math.hypot(x.x - o.x, x.y - o.y), y: Math.hypot(y.x - o.x, y.y - o.y) };
+    const own = p.point(at.add(new Vector3(inset, 0, 0)));
+    return {
+        x: Math.hypot(x.x - o.x, x.y - o.y),
+        y: Math.hypot(y.x - o.x, y.y - o.y),
+        drawnIn: Math.hypot(own.x - o.x, own.y - o.y),
+    };
 }
 
 /**
@@ -1695,7 +1740,7 @@ export function readNode(node: Node, p: Projector, rings: readonly Ring[]): Draw
     // a body drawn off its position (a glyph above its baseline, in pieces) is placed by its box, as a program's is
     const offCenter = body.length > 0 || drawnStyle?.shape?.stretchPoints === false;
     const placedBy = picture?.box ?? (offCenter ? drawnBox : null);
-    const figure = faces ? readFigure(mesh, p) : undefined;
+    const figure = faces ? readFigure(mesh, p, node.reachOutline) : undefined;
     const shadow = readShadow(node, p);
     const inset = readInset(node, p);
     return {
@@ -1715,6 +1760,7 @@ export function readNode(node: Node, p: Projector, rings: readonly Ring[]): Draw
         ring: ring ?? null,
         insetPx: inset.x,
         insetYPx: inset.y,
+        ...(inset.drawnIn === inset.x ? {} : { drawnInPx: inset.drawnIn }),
         border,
         tableOutline,
         innerBorder: outer === null ? null : own,

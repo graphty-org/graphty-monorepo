@@ -9,7 +9,7 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -55,8 +55,8 @@ describe("Style panel v2 hides what draws only in the other view", () => {
         assert.notInclude(await plusItems(effects, effectsPlus), "Finish", "not offered in 2D");
 
         // In 2D, "+ Raised edge" adds it, by real clicks.
-        await userEvent.click(within(effects).getByRole("button", { name: effectsPlus }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Raised edge" }));
+        await userEvent.click(page.elementLocator(effects).getByRole("button", { name: effectsPlus, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Raised edge", exact: true }));
         await waitFor(() => {
             assert.isNotNull(effects.querySelector('[data-thing="raised"]'), "its row is drawn");
         });
@@ -95,7 +95,7 @@ describe("Style panel v2 hides what draws only in the other view", () => {
         const line = sectionOf(await screen.findByTestId("style-tab"), "edge-line");
         // Lift is in the Edge line pop-over's Shape group (design "Input rules").
         const openLine = async (): Promise<HTMLElement> => {
-            await userEvent.click(within(line).getByRole("button", { name: "Edge line settings" }));
+            await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Edge line settings", exact: true }));
             return openGroup(
                 await waitFor(() => {
                     const found = document.querySelector<HTMLElement>("[data-thing-popover]");
@@ -205,8 +205,8 @@ vec4 shade(NodeInput n) { return n.color; }
         await waitFor(() => {
             assert.equal(dimmed(button), "Squares draws over it");
         });
-        await userEvent.click(button);
-        await userEvent.click(await screen.findByRole("option", { name: "Cone" }));
+        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Node shape, Box", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Cone", exact: true }));
         await waitFor(() => {
             assert.equal(session.styles.get(nodes)?.set?.["node.shape"], "cone", "a dimmed Shape still writes");
         });
@@ -223,7 +223,7 @@ vec4 shade(NodeInput n) { return n.color; }
         await session.styles.settled();
         const tab = await openStyle("Key people");
         const shape = sectionOf(tab, "node-shape");
-        await userEvent.click(await within(shape).findByRole("button", { name: "Node shape settings" }));
+        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Node shape settings", exact: true }));
         const popover = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);

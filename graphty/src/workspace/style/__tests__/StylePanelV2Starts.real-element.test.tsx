@@ -8,10 +8,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor } from "../../../test/test-utils";
+import { waitFor } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import { addIdLabel, openGraph, openStyle, picture, pixelsApart, sectionOf, written } from "./v2Harness";
 
@@ -24,8 +24,8 @@ import { addIdLabel, openGraph, openStyle, picture, pixelsApart, sectionOf, writ
 async function add(tab: HTMLElement, section: string, item: string): Promise<void> {
     const plus = sectionOf(tab, section).querySelector<HTMLElement>("[data-plus]");
     assert.isNotNull(plus, `${section}'s "+"`);
-    await userEvent.click(plus);
-    await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+    await userEvent.click(page.elementLocator(sectionOf(tab, section)).getByCss("[data-plus]").first());
+    await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
 }
 
 /**

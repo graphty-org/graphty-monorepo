@@ -3,7 +3,7 @@
  * opened on (issue #9659), a note being written (issue #9661) and a name being edited in place
  * (issue #9662). Safari ends a background tab and loads it again, often with its session storage
  * emptied, so each case runs with that storage kept and with it emptied. Real element, real
- * autosave, real input.
+ * autosave, real input. A style layer comes back as it was left, on (issue #10843).
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -73,18 +73,15 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await userEvent.click(page.elementLocator(dock).getByRole("tab", { name: /^Edges/ }));
             await userEvent.keyboard("{Control>}e{/Control}");
             const dialog = await screen.findByRole("dialog", { name: "Export" });
-            assert.strictEqual(
-                within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Table" }).value,
-                "Edges",
-            );
+            // Table's two choices are grouped buttons (design/ui/input-rules.md).
+            const table = within(dialog).getByRole("radiogroup", { name: "Table" });
+            assert.isTrue(within(table).getByRole<HTMLInputElement>("radio", { name: "Edges" }).checked);
 
             const after = await reload(before, { lostSession });
             const back = await screen.findByRole("dialog", { name: "Export" });
             await waitFor(() => {
-                assert.strictEqual(
-                    within(back).getByRole<HTMLInputElement>("combobox", { name: "Table" }).value,
-                    "Edges",
-                );
+                const reopened = within(back).getByRole("radiogroup", { name: "Table" });
+                assert.isTrue(within(reopened).getByRole<HTMLInputElement>("radio", { name: "Edges" }).checked);
             });
             after.view.unmount();
         });
@@ -153,6 +150,30 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             after.view.unmount();
         });
 
+        it("gives back a layer whose size reads nothing still on (issue #10843)", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const session = await sessionNow();
+            // The sample's nodes carry no weight, so the size binding measures nothing.
+            await session.styles.add({
+                name: "Busy",
+                target: "node",
+                selector: { match: "everything" },
+                set: { "node.color": "#d55e00" },
+                encode: { "node.size": { by: "data.weight" } },
+            });
+            await session.styles.settled();
+            assert.isTrue(session.styles.list().find((layer) => layer.name === "Busy")?.enabled);
+
+            const after = await reload(before, { lostSession });
+            const reopened = await sessionNow();
+            await waitFor(() => {
+                const busy = reopened.styles.list().find((layer) => layer.name === "Busy");
+                assert.isDefined(busy, "the layer came back");
+                assert.isTrue(busy.enabled, "nothing the reader did turned it off");
+            });
+            after.view.unmount();
+        });
+
         it("reopens a new filter's name being edited in its workspace (issue #9662)", async () => {
             const before = await openAutosaved("Les Miserables");
             await newDegreeFilter();
@@ -181,7 +202,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
                 assert.lengthOf(session.visibility.conditions, 1, "Done writes the filter");
                 assert.isNull(document.querySelector(".sel-ws"), "the workspace is closed");
             });
-            await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
+            await userEvent.click(page.getByRole("button", { name: /^More for / }));
             await userEvent.click(page.getByRole("menuitem", { name: /^Rename/ }));
             await screen.findByRole("textbox", { name: /^Rename / });
 

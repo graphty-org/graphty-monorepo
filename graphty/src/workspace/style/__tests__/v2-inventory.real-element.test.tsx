@@ -27,7 +27,7 @@ import {
 } from "@graphty/graphty-element/catalog";
 import { fileStyleChannels, type GraphSettingKey } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -500,9 +500,9 @@ vec4 shade(NodeInput n) {
 
         const tab = await openStyle("Key people");
         const shape = sectionOf(tab, "node-shape");
-        await userEvent.click(within(shape).getByRole("button", { name: "Add to node shape" }));
+        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
         // Shape's "+" lists Size and Shape (ia-design 2).
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Shape" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         const picker = await waitFor(() => {
             const found = shape.querySelector<HTMLElement>('[data-value-listbox="node.shape"]');
             assert.isNotNull(found);
@@ -510,11 +510,10 @@ vec4 shade(NodeInput n) {
         });
         await userEvent.click(picker);
         const list = await screen.findByRole("group", { name: /values$/ });
-        const search = within(list).getByRole("combobox", { name: "Search" });
         const missing: string[] = [];
         for (const name of replacing) {
-            await userEvent.clear(search);
-            await userEvent.type(search, name);
+            await userEvent.clear(page.elementLocator(list).getByRole("combobox", { name: "Search", exact: true }));
+            await userEvent.type(page.elementLocator(list).getByRole("combobox", { name: "Search", exact: true }), name);
             // The list settles on the search: either an option says the name or the list says nothing matches.
             const options = await waitFor(() => {
                 const shown = within(list).queryAllByRole("option");
@@ -568,9 +567,9 @@ vec4 shade(NodeInput n) {
         const { id } = session.styles.list().find((each) => each.name === "Key people") ?? { id: "" };
         const tab = await openStyle("Key people");
         await userEvent.click(
-            within(sectionOf(tab, "node-effects")).getByRole("button", { name: "Add to node effects" }),
+            page.elementLocator(sectionOf(tab, "node-effects")).getByRole("button", { name: "Add to node effects", exact: true }),
         );
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Glow" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Glow", exact: true }));
         await waitFor(() => {
             assert.deepEqual(
                 written(session, id, "node.glow"),

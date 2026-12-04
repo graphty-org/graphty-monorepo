@@ -34,7 +34,7 @@ import {
  * @returns the menu.
  */
 async function openPlus(tab: HTMLElement, kind: "node" | "edge"): Promise<HTMLElement> {
-    await userEvent.click(within(sectionOf(tab, `${kind}-text`)).getByRole("button", { name: `Add to ${kind} text` }));
+    await userEvent.click(page.elementLocator(sectionOf(tab, `${kind}-text`)).getByRole("button", { name: `Add to ${kind} text`, exact: true }));
     return screen.findByRole("menu");
 }
 
@@ -45,7 +45,7 @@ async function openPlus(tab: HTMLElement, kind: "node" | "edge"): Promise<HTMLEl
  * @param item - the item.
  */
 async function plus(tab: HTMLElement, kind: "node" | "edge", item: string): Promise<void> {
-    await userEvent.click(within(await openPlus(tab, kind)).getByRole("menuitem", { name: item }));
+    await userEvent.click(page.elementLocator(await openPlus(tab, kind)).getByRole("menuitem", { name: item, exact: true }));
 }
 
 /**
@@ -56,7 +56,7 @@ async function plus(tab: HTMLElement, kind: "node" | "edge", item: string): Prom
  */
 async function calculatedLabel(tab: HTMLElement, session: GraphSession, nodes: string): Promise<void> {
     const list = await addLinkedLabel(tab, "node", "Node label");
-    await userEvent.click(await within(list).findByRole("option", { name: /^Node id/ }));
+    await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^Node id/, exact: true }));
     await waitFor(() => {
         assert.isDefined(session.styles.get(nodes)?.encode?.["node.label"], "the label reads Node id");
     });
@@ -128,7 +128,7 @@ describe("the Text section's '+' Label, its link, and the Tooltip preset", () =>
 
         const id = session.styles.newLabelId(nodes);
         await plus(tab, "node", "Label");
-        await userEvent.click(await screen.findByRole("textbox", { name: "Node label 2 text" }));
+        await userEvent.click(page.getByRole("textbox", { name: "Node label 2 text", exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}There{Enter}");
         await waitFor(() => {
             const entries = written(session, nodes, "node.labels") as readonly LabelEntry[] | undefined;
@@ -143,7 +143,7 @@ describe("the Text section's '+' Label, its link, and the Tooltip preset", () =>
         const list = await addLinkedLabel(tab, "node", "Node label");
         await within(list).findByRole("option", { name: /^Node id/ });
         assert.isNull(within(list).queryByRole("option", { name: "Fixed text" }), "no Fixed text");
-        await userEvent.click(within(list).getByRole("option", { name: /^Node id/ }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^Node id/, exact: true }));
         await waitFor(() => {
             assert.isDefined(session.styles.get(nodes)?.encode?.["node.label"], "the pick binds the words");
         });
@@ -212,7 +212,7 @@ describe("the Text section's '+' Label, its link, and the Tooltip preset", () =>
         await waitFor(() => {
             assert.isNotNull(within(text).queryByRole("button", { name: settingsName("node tooltip") }));
         });
-        await userEvent.click(within(text).getByRole("button", { name: settingsName("node tooltip") }));
+        await userEvent.click(page.elementLocator(text).getByRole("button", { name: settingsName("node tooltip"), exact: true }));
         await waitFor(() => {
             const box = document.querySelector<HTMLInputElement>('[data-look-menu] input[role="combobox"]');
             assert.strictEqual(box?.value, "Tooltip");
@@ -220,7 +220,7 @@ describe("the Text section's '+' Label, its link, and the Tooltip preset", () =>
         await closeSettings();
         // Beside the tooltip, "+" adds the main label, not a further one.
         await plus(tab, "node", "Label");
-        await userEvent.click(await screen.findByRole("textbox", { name: "Node label text" }));
+        await userEvent.click(page.getByRole("textbox", { name: "Node label text", exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}Hi{Enter}");
         await waitFor(() => {
             assert.equal(written(session, nodes, "node.label"), "Hi");
@@ -239,7 +239,7 @@ describe("the Text section's '+' Label, its link, and the Tooltip preset", () =>
         assert.notInclude(edgeNames, "Tooltip", "Tooltip is a preset on the edge tab too");
         await screen.findByRole("menu");
         await userEvent.click(page.getByRole("menuitem", { name: "Label", exact: true }));
-        await userEvent.click(await screen.findByRole("textbox", { name: "Edge label text" }));
+        await userEvent.click(page.getByRole("textbox", { name: "Edge label text", exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}link{Enter}");
         await waitFor(() => {
             assert.equal(written(session, edges, "edge.label"), "link");

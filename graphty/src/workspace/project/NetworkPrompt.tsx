@@ -88,9 +88,9 @@ export function NetworkPrompt(): React.JSX.Element | null {
         >
             {request === undefined ? null : (
                 <Stack gap="xs">
-                    {request.params.by === "supplied" ? (
-                        // A part the reader handed a model by its address (only the Parts
-                        // pop-over supplies parts).
+                    {request.params.by === "supplied" || request.params.by === "part" ? (
+                        // A part of a model: one the reader handed it by its address (the Parts
+                        // pop-over), or one the model names on another site.
                         <Text size="sm">
                             Load a part of this model from {request.params.host}? It is {fileOf(request.params.url)}.
                         </Text>

@@ -15,7 +15,7 @@ import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withoutFeatures } from "../../../test/features";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
@@ -114,12 +114,18 @@ describe("a style line's color box", () => {
         await waitFor(() => {
             assert.include(painted(session), "#FF0000", "the color typed after Enter replaced the value");
         });
+        // The box redraws after the frame that shows it (`afterFrame`), which resets what is typed
+        // in it: click into it once it has.
+        await panelsCaughtUp(session);
 
         await userEvent.click(hexBox());
         await userEvent.keyboard("green{Enter}");
         await waitFor(() => {
             assert.include(painted(session), "#008000", "a click into the focused box selected its value");
         });
+        // Control+Z reaches the app's undo once the box shows what it wrote (`afterFrame`); before,
+        // the box still holds its own edit, and the key undoes that.
+        await panelsCaughtUp(session);
 
         // These writes are one undo step (the element merges consecutive edits of one value), so
         // Control+Z takes the line back to before them all; what matters

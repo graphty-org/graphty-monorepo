@@ -339,6 +339,13 @@
     color: var(--mantine-color-red-7);
 }
 
+/* A step's verb, Add, Keep or Except, as its own grouped-buttons line: each with its glyph. */
+.sel-verb-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
 .sel-ws-gap {
     flex: 0 0 12px;
 }
@@ -346,18 +353,14 @@
 /* A card's start, All or No nodes: a named line at the head of the open card. */
 .sel-card-start-row {
     display: flex;
-    align-items: center;
-    gap: 4px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
     padding: 4px 8px 0;
 }
 
 .sel-card-start {
     flex: 0 0 auto;
-}
-
-/* A key shown on its button ("Cancel Esc"): its word, close to the button's. */
-.sel-key {
-    font-size: inherit;
 }
 
 .sel-ws-head .mantine-Button-section[data-position="right"] {
@@ -376,20 +379,8 @@
     min-width: 0;
 }
 
-/* A card's named rows: their labels in one column, so the boxes start at one x. */
+/* A card's named rows: the name is the small label above its box. */
 .sel-card-ref {
-    min-width: 0;
-}
-
-.sel-card-ref-name {
-    flex: 0 0 72px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.sel-card-ref > .sel-test-box {
-    flex: 1 1 0;
     min-width: 0;
 }
 

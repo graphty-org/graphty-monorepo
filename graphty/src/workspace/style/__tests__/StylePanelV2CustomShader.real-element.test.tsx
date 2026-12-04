@@ -9,10 +9,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { waitFor, within } from "../../../test/test-utils";
+import { waitFor } from "../../../test/test-utils";
 import { openGraph, openStyle, sectionOf } from "./v2Harness";
 
 /** The built-in shader the custom one copies the parameters of. */
@@ -56,7 +56,7 @@ async function openUse(section: HTMLElement, shader: string): Promise<{ pop: HTM
         assert.isNotNull(found, shader);
         return found;
     });
-    await userEvent.click(within(row).getByRole("button", { name: / settings/ }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: / settings/, exact: true }));
     const pop = await waitFor(() => {
         const found = document.querySelector<HTMLElement>("[data-thing-popover]");
         assert.isNotNull(found);
@@ -106,7 +106,7 @@ describe("Style panel v2's custom shader parameters", () => {
         const input = theirs.pop.querySelector<HTMLInputElement>('.ws-field input[aria-valuemin="0.02"]');
         assert.isDefined(input ?? undefined, "Thickness has a field");
         if (input !== null && input !== undefined) {
-            await userEvent.click(input);
+            await userEvent.click(page.elementLocator(theirs.pop).getByCss('.ws-field input[aria-valuemin="0.02"]').first());
             await userEvent.keyboard("{Control>}a{/Control}0.3{Enter}");
         }
         await waitFor(() => {

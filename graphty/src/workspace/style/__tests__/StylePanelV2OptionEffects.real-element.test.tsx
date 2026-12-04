@@ -11,7 +11,7 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -47,7 +47,7 @@ async function openSettings(section: HTMLElement, thing: string, name: string): 
     await waitFor(() => {
         assert.isNull(document.querySelector("[data-thing-popover]"));
     });
-    await userEvent.click(within(row).getByRole("button", { name: new RegExp(`^${name}`) }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: new RegExp(`^${name}`), exact: true }));
     return waitFor(() => {
         const found = document.querySelector<HTMLElement>("[data-thing-popover]");
         assert.isNotNull(found);
@@ -181,7 +181,7 @@ describe("Style panel v2: options that would change nothing", () => {
         await openStyle("Links");
         await showKind("edge");
         const tab = await screen.findByTestId("style-tab");
-        await userEvent.click(await within(tab).findByRole("button", { name: /^Edge force curves settings/ }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Edge force curves settings/, exact: true }));
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);

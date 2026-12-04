@@ -17,6 +17,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Logger } from "@babylonjs/core/Misc/logger.js";
 import { Tools } from "@babylonjs/core/Misc/tools.js";
+import { FxaaPostProcess } from "@babylonjs/core/PostProcesses/fxaaPostProcess.js";
 import { PassPostProcess } from "@babylonjs/core/PostProcesses/passPostProcess.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { WebXRState } from "@babylonjs/core/XR/webXRTypes.js";
@@ -110,6 +111,12 @@ interface RenderManagerConfig {
      * which is what holds the frame. Left out, never.
      */
     antialiasAtRest?: () => boolean;
+    /**
+     * Whether every frame is smoothed after it is drawn, by an FXAA pass on the camera
+     * (`antialias: "shader"`): the canvas has no multisampling and the line shader smooths only
+     * plain straight lines, so this smooths the rest, nodes above all. Left out, never.
+     */
+    smoothsAfterDrawing?: boolean;
     /**
      * Whether the WebGL engine built when no `engine` is passed keeps each drawn frame's buffer
      * (WebGL's `preserveDrawingBuffer`). Left out, true.
@@ -728,9 +735,13 @@ class ShaderScene {
  * Manages Babylon.js scene, engine, and render loop
  */
 export class RenderManager implements Manager {
+    /** The Babylon.js engine that draws the canvas; it draws nothing when the browser gives the page no WebGL. */
     engine: Engine | WebGPUEngine;
+    /** The Babylon.js scene the graph is drawn in. */
     scene: Scene;
+    /** The cameras the graph is viewed through, and which one is active. */
     camera: CameraManager;
+    /** The scene node every node and edge mesh of the graph hangs from. */
     graphRoot: TransformNode;
 
     private renderLoopActive = false;
@@ -802,9 +813,13 @@ export class RenderManager implements Manager {
      * resize (`drawNow`) counts as drawn.
      */
     readonly ticks = {
+        /** Ticks that drew a frame. */
         drawn: 0,
+        /** Ticks that drew nothing because the picture already shown was final. */
         rested: 0,
+        /** Ticks that drew nothing so the GPU could catch up with the frames already sent to it. */
         gpuBehind: 0,
+        /** Frames drawn smoothed (antialiased) because the graph was at rest; counted in `drawn` too. */
         smooth: 0,
         /** Ticks that drew nothing because a running GPU layout had landed no new positions since the last frame. */
         awaitedLanding: 0,
@@ -824,6 +839,9 @@ export class RenderManager implements Manager {
      * has no multisampling, then copied to the canvas. Attached to {@link fastCamera} while frames move.
      */
     private fastPass: PassPostProcess | null = null;
+    /** Under `"shader"`, the FXAA pass every frame goes through, and the camera it is attached to. */
+    private smoothPass: FxaaPostProcess | null = null;
+    private smoothCamera: Camera | null = null;
     /**
      * The pointers held down on the canvas. While any is, the reader is dragging, and a tick with
      * nothing to draw between two moves is not the scene at rest: `"at-rest"` waits for the release.
@@ -1133,6 +1151,9 @@ export class RenderManager implements Manager {
         this.fastPass?.dispose(this.fastCamera ?? undefined);
         this.fastPass = null;
         this.fastCamera = null;
+        this.smoothPass?.dispose(this.smoothCamera ?? undefined);
+        this.smoothPass = null;
+        this.smoothCamera = null;
 
         // Remove resize listener
         window.removeEventListener("resize", this.resizeHandler);
@@ -1402,6 +1423,10 @@ export class RenderManager implements Manager {
         const atRest = this.antialiasAtRest();
         const smooth = atRest && (still || this.smoothHolds > 0);
         this.drawFast(atRest && !smooth);
+        if (this.config.smoothsAfterDrawing === true) {
+            this.smoothAfterDrawing();
+        }
+
         this.scene.render();
         this.ticks.drawn++;
         this.smoothShown = smooth;
@@ -1449,6 +1474,36 @@ export class RenderManager implements Manager {
         this.fastPass ??= new PassPostProcess("antialias-at-rest", 1, null, Texture.NEAREST_SAMPLINGMODE, this.engine);
         camera.attachPostProcess(this.fastPass, 0);
         this.fastCamera = camera;
+    }
+
+    /**
+     * Under `"shader"`, keep the FXAA pass on the active camera, which a view change replaces. A
+     * camera that draws into a target of its own or through rig cameras (a headset's) is left alone.
+     */
+    private smoothAfterDrawing(): void {
+        const camera = this.scene.activeCamera;
+        if (camera === this.smoothCamera) {
+            return;
+        }
+
+        if (this.smoothPass !== null) {
+            this.smoothCamera?.detachPostProcess(this.smoothPass);
+        }
+
+        this.smoothCamera = null;
+        if (camera?.outputRenderTarget !== null || camera.rigCameras.length > 0) {
+            return;
+        }
+
+        this.smoothPass ??= new FxaaPostProcess(
+            "antialias-shader",
+            1,
+            null,
+            Texture.BILINEAR_SAMPLINGMODE,
+            this.engine,
+        );
+        camera.attachPostProcess(this.smoothPass);
+        this.smoothCamera = camera;
     }
 
     /**
@@ -1603,6 +1658,27 @@ export class RenderManager implements Manager {
             this.frameFences.shift();
             oldest = this.frameFences.at(0);
         }
+    }
+
+    /**
+     * Whether, under `"at-rest"`, the loop still owes the multisampled frame a still scene rests on:
+     * the frame that first drew the finished picture was drawn fast, and the multisampled one comes
+     * on a later tick, once the loop may rest (issue #10687). Owed only while the loop can rest on
+     * it: not while the picture is not final to the loop (a camera turning by itself in view, a
+     * headset session), a pointer is held or an animation keeps the loop drawing every frame.
+     * @returns True until the canvas shows the multisampled frame.
+     * @internal
+     */
+    smoothFrameOwed(): boolean {
+        return (
+            this.antialiasAtRest() &&
+            !this.smoothShown &&
+            this.pictureIsFinal?.() === true &&
+            !this.contextLost &&
+            this.pointersHeld.size === 0 &&
+            everyFrameAnimationsOn(this.scene) === 0 &&
+            this.scene.animatables.length === 0
+        );
     }
 
     /**
@@ -2073,14 +2149,15 @@ export class RenderManager implements Manager {
 
     /**
      * Whether the loop can still draw: a tick that cannot says so by the end of the tick.
+     * @param throughHold - Count a draw the data holds (`drawHeld`) as a frame still coming.
      * @returns False when the next ticks draw nothing, or none will come.
      */
-    private frameComing(): boolean {
+    private frameComing(throughHold = false): boolean {
         return (
             this.renderLoopActive &&
             !this.contextLost &&
             this.frameHolds === 0 &&
-            this.drawHeld?.() !== true &&
+            (throughHold || this.drawHeld?.() !== true) &&
             !document.hidden
         );
     }
@@ -2090,11 +2167,14 @@ export class RenderManager implements Manager {
      * draw, a hidden page, a lost context, a stopped loop or a frame that threw. A loop resting on a finished picture
      * draws for it: a new frame observer is a frame someone waits for. It listens
      * only while someone waits.
+     * @param throughHold - Wait out a draw the data holds until its paint is applied (`drawHeld`)
+     *     instead of settling at once: the next tick's update applies that paint and then draws, so
+     *     a frame is coming. For a wait on that very paint.
      * @returns Settles as above; never rejects.
      * @internal
      */
-    frameDrawn(): Promise<void> {
-        if (!this.frameComing()) {
+    frameDrawn(throughHold = false): Promise<void> {
+        if (!this.frameComing(throughHold)) {
             return Promise.resolve();
         }
 
@@ -2110,7 +2190,7 @@ export class RenderManager implements Manager {
             };
             const drawn = scene.onAfterRenderObservable.add(end);
             const ticked = engine.onEndFrameObservable.add(() => {
-                if (!this.frameComing()) {
+                if (!this.frameComing(throughHold)) {
                     end();
                 }
             });
@@ -2380,7 +2460,9 @@ export class RenderManager implements Manager {
      * @returns Current FPS and active mesh count
      */
     getRenderStats(): {
+        /** Frames drawn per second, averaged by Babylon.js over the last frames. */
         fps: number;
+        /** How many meshes the last frame drew. */
         activeMeshes: number;
     } {
         return {

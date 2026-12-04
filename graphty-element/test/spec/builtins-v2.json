@@ -862,5 +862,631 @@
             "name": "styleOptions",
             "definition": "`*`"
         }
+    ],
+    "nodeSizeSpaces": [
+        {
+            "name": "scene",
+            "definition": "Plain perspective: a nearer node looks bigger and zooming in grows it (drawn when unset; informative)."
+        },
+        {
+            "name": "pivot",
+            "definition": "Drawn as if it stood at the depth of the point the camera turns about, so near and far nodes compare as their sizes; zooming still scales it. Only a 3D perspective view with the orbit camera; elsewhere as `scene`."
+        },
+        {
+            "name": "screen",
+            "definition": "A node of size `s` covers `s / L` of the view's height at any depth and zoom, `L` being the running layout's node screen reference (50 when it gives none)."
+        }
+    ],
+    "nodeImageFits": [
+        {
+            "name": "contain",
+            "definition": "The whole picture, keeping its proportions, as large as fits in the node's box (drawn when unset; informative)."
+        },
+        {
+            "name": "cover",
+            "definition": "The picture, keeping its proportions, as small as covers the node's box; what reaches past is cropped."
+        },
+        {
+            "name": "fill",
+            "definition": "The picture stretched to the node's box."
+        },
+        {
+            "name": "none",
+            "definition": "The picture at the image's `width` and `height`, sized by `autoSize` where one is unset."
+        }
+    ],
+    "nodeImageAutoSizes": [
+        {
+            "name": "proportional",
+            "definition": "With fit `none`, a side left unset follows the other in the picture's proportions (drawn when unset; informative)."
+        },
+        {
+            "name": "natural",
+            "definition": "With fit `none`, a side left unset is the picture's own pixels times the image's `pixelSize`."
+        }
+    ],
+    "nodeImageRepeats": [
+        {
+            "name": "no-repeat",
+            "definition": "The picture is drawn once (drawn when unset; informative)."
+        },
+        {
+            "name": "repeat",
+            "definition": "The picture is tiled across and down."
+        },
+        {
+            "name": "repeat-x",
+            "definition": "The picture is tiled across only."
+        },
+        {
+            "name": "repeat-y",
+            "definition": "The picture is tiled down only."
+        }
+    ],
+    "nodeImageClips": [
+        {
+            "name": "node",
+            "definition": "The picture is kept inside the node's outline (drawn when unset; informative)."
+        },
+        {
+            "name": "none",
+            "definition": "The picture may reach past the node's outline."
+        }
+    ],
+    "nodeStripeDirections": [
+        {
+            "name": "down",
+            "definition": "The bands follow one another top to bottom (drawn when unset; informative)."
+        },
+        {
+            "name": "right",
+            "definition": "The bands follow one another left to right."
+        }
+    ],
+    "nodeChartKinds": [
+        {
+            "name": "bar",
+            "definition": "One bar per value, side by side, each from 0 (or the nearer end of the range) to its value (drawn when unset; informative)."
+        },
+        {
+            "name": "stacked-bar",
+            "definition": "One bar of the values piled up."
+        },
+        {
+            "name": "line",
+            "definition": "A line through the values, in order."
+        },
+        {
+            "name": "box",
+            "definition": "A box and whiskers: the values are the low whisker, the lower quartile, the median, the upper quartile and the high whisker."
+        },
+        {
+            "name": "cells",
+            "definition": "A row of colored cells, one per value."
+        }
+    ],
+    "nodeChartPlaces": [
+        {
+            "name": "over",
+            "definition": "The chart is drawn over the node's shape (drawn when unset; informative)."
+        },
+        {
+            "name": "replace",
+            "definition": "The chart is drawn in place of the shape: the node's body becomes a rectangle the chart's box in size, at the node's center, which its border, halo and edge ends follow, filled in the node's color under the chart."
+        }
+    ],
+    "nodeGroupPaddingSides": [
+        {
+            "name": "width",
+            "definition": "The group's padding ratio multiplies its members' box's width (drawn when unset; informative)."
+        },
+        {
+            "name": "height",
+            "definition": "It multiplies the box's height."
+        },
+        {
+            "name": "average",
+            "definition": "It multiplies the mean of the box's width and height."
+        },
+        {
+            "name": "min",
+            "definition": "It multiplies the smaller of the two."
+        },
+        {
+            "name": "max",
+            "definition": "It multiplies the larger of the two."
+        }
+    ],
+    "nodeGradientKinds": [
+        {
+            "name": "linear",
+            "definition": "The node's colors blend along a straight line (drawn when unset; informative)."
+        },
+        {
+            "name": "radial",
+            "definition": "The node's colors blend outward from a middle point."
+        }
+    ],
+    "nodeModelTints": [
+        {
+            "name": "false",
+            "definition": "The model keeps its own colors (drawn when unset; informative)."
+        },
+        {
+            "name": "true",
+            "definition": "The model's base color is multiplied by the node color."
+        },
+        {
+            "name": "untextured",
+            "definition": "Only the parts with no picture and no vertex colors are painted flat in the node color."
+        },
+        {
+            "name": "replace",
+            "definition": "The whole model is painted flat in the node color."
+        }
+    ],
+    "nodeModelFaces": [
+        {
+            "name": "file",
+            "definition": "Each material draws the faces its file says (drawn when unset; informative)."
+        },
+        {
+            "name": "true",
+            "definition": "Both faces of every triangle are drawn."
+        },
+        {
+            "name": "false",
+            "definition": "Only the front face of every triangle is drawn."
+        }
+    ],
+    "labelWeights": [
+        {
+            "name": "normal",
+            "definition": "CSS font weight 400 (drawn when unset; informative)."
+        },
+        {
+            "name": "bold",
+            "definition": "CSS font weight 700."
+        },
+        {
+            "name": "100",
+            "definition": "CSS font weight 100, thin."
+        },
+        {
+            "name": "200",
+            "definition": "CSS font weight 200."
+        },
+        {
+            "name": "300",
+            "definition": "CSS font weight 300."
+        },
+        {
+            "name": "500",
+            "definition": "CSS font weight 500."
+        },
+        {
+            "name": "600",
+            "definition": "CSS font weight 600."
+        },
+        {
+            "name": "800",
+            "definition": "CSS font weight 800."
+        },
+        {
+            "name": "900",
+            "definition": "CSS font weight 900, black."
+        }
+    ],
+    "labelLocations": [
+        {
+            "name": "top",
+            "definition": "Outside its target, above it (drawn when unset; informative)."
+        },
+        {
+            "name": "top-right",
+            "definition": "Outside its target, past its top right corner."
+        },
+        {
+            "name": "top-left",
+            "definition": "Outside its target, past its top left corner."
+        },
+        {
+            "name": "left",
+            "definition": "Outside its target, to its left."
+        },
+        {
+            "name": "center",
+            "definition": "On its target's center."
+        },
+        {
+            "name": "right",
+            "definition": "Outside its target, to its right."
+        },
+        {
+            "name": "bottom",
+            "definition": "Outside its target, below it."
+        },
+        {
+            "name": "bottom-left",
+            "definition": "Outside its target, past its bottom left corner."
+        },
+        {
+            "name": "bottom-right",
+            "definition": "Outside its target, past its bottom right corner."
+        },
+        {
+            "name": "inside-top",
+            "definition": "Inside its target, against its top side, as a group's header label."
+        },
+        {
+            "name": "inside-bottom",
+            "definition": "Inside its target, against its bottom side."
+        },
+        {
+            "name": "inside-left",
+            "definition": "Inside its target, against its left side."
+        },
+        {
+            "name": "inside-right",
+            "definition": "Inside its target, against its right side."
+        },
+        {
+            "name": "inside-top-left",
+            "definition": "Inside its target, in its top left corner."
+        },
+        {
+            "name": "inside-top-right",
+            "definition": "Inside its target, in its top right corner."
+        },
+        {
+            "name": "inside-bottom-left",
+            "definition": "Inside its target, in its bottom left corner."
+        },
+        {
+            "name": "inside-bottom-right",
+            "definition": "Inside its target, in its bottom right corner."
+        },
+        {
+            "name": "automatic",
+            "definition": "Wherever the drawing program chooses; graphty-element draws a node's above it and an edge's where that piece of text sits by default (informative)."
+        }
+    ],
+    "labelTextAligns": [
+        {
+            "name": "left",
+            "definition": "Lines of different widths share their left ends."
+        },
+        {
+            "name": "center",
+            "definition": "Lines of different widths share their middles (drawn when unset; informative)."
+        },
+        {
+            "name": "right",
+            "definition": "Lines of different widths share their right ends."
+        }
+    ],
+    "labelRunAligns": [
+        {
+            "name": "baseline",
+            "definition": "Runs of different sizes in one line meet at their alphabetic baselines."
+        },
+        {
+            "name": "hanging",
+            "definition": "They meet at their hanging baselines."
+        },
+        {
+            "name": "middle",
+            "definition": "They meet at their middles."
+        }
+    ],
+    "labelLineBoxes": [
+        {
+            "name": "font",
+            "definition": "One line, before the label's line height multiplies it, is as tall as its font's ascent plus descent."
+        },
+        {
+            "name": "size",
+            "definition": "As tall as its font size."
+        },
+        {
+            "name": "glyphs",
+            "definition": "As tall as its letters' ink."
+        }
+    ],
+    "labelBorderAligns": [
+        {
+            "name": "outside",
+            "definition": "The border is drawn wholly past the panel's edge."
+        },
+        {
+            "name": "center",
+            "definition": "The border is centered on the panel's edge."
+        }
+    ],
+    "labelBorderStyles": [
+        {
+            "name": "solid",
+            "definition": "One line."
+        },
+        {
+            "name": "double",
+            "definition": "Two lines, the second one line's width inside the first."
+        }
+    ],
+    "labelBackgroundShapes": [
+        {
+            "name": "rectangle",
+            "definition": "The panel is a rectangle around the words."
+        },
+        {
+            "name": "circle",
+            "definition": "The panel is a disc as wide as the rectangle's shorter side."
+        }
+    ],
+    "labelMeasures": [
+        {
+            "name": "box",
+            "definition": "The label's whole box, margins and all: what its shifts are fractions of, or what a label outside its target is placed against it by."
+        },
+        {
+            "name": "words",
+            "definition": "The words alone (their own font box for a gap)."
+        }
+    ],
+    "labelBoxes": [
+        {
+            "name": "words",
+            "definition": "The box is sized to its words; one larger than its target is centered on it."
+        },
+        {
+            "name": "words-at-side",
+            "definition": "The box is sized to its words and stays against the side its location names even when larger than its target, its far end past it."
+        },
+        {
+            "name": "target-width",
+            "definition": "As `words-at-side`, and the box is at least its target's drawn width; the letters keep their size."
+        }
+    ],
+    "labelDeclutterOrders": [
+        {
+            "name": "degree",
+            "definition": "The label is hidden where it overlaps a label kept first, the label of the node of higher degree kept first."
+        },
+        {
+            "name": "size",
+            "definition": "As `degree`, the label of the larger node kept first."
+        }
+    ],
+    "edgeColorSources": [
+        {
+            "name": "none",
+            "definition": "The line is drawn in its own color (drawn when unset; informative)."
+        },
+        {
+            "name": "source",
+            "definition": "The line is drawn in the color the style layers painted its source node, kept current; a source no layer colored leaves the line its own color."
+        },
+        {
+            "name": "target",
+            "definition": "As `source`, with its target node."
+        }
+    ],
+    "edgeGradientKinds": [
+        {
+            "name": "linear",
+            "definition": "The gradient runs from the source end to the target end (drawn when unset; informative)."
+        },
+        {
+            "name": "radial",
+            "definition": "The gradient runs out from the line's middle to both ends."
+        },
+        {
+            "name": "none",
+            "definition": "No gradient."
+        }
+    ],
+    "edgeBendCurves": [
+        {
+            "name": "corners",
+            "definition": "A curved line runs straight through each bend with its corner rounded (drawn when unset; informative)."
+        },
+        {
+            "name": "midpoints",
+            "definition": "One smooth curve that uses the bends as control points, running from the middle of each segment to the next, pulled toward the bend between them, and leaving each end along its first and last segments."
+        },
+        {
+            "name": "midpoints-headroom",
+            "definition": "As `midpoints`, with each end that carries an arrowhead keeping its control at least the head's length behind the line's end."
+        },
+        {
+            "name": "bezier",
+            "definition": "One Bezier curve whose control points are the bends (one bend a quadratic curve, two a cubic), leaving each end toward the bend next to it."
+        },
+        {
+            "name": "arc",
+            "definition": "An arc of the circle through both ends and the one bend, the bend on the arc between them; with another number of bends, drawn as `corners`."
+        }
+    ],
+    "edgeSupportModels": [
+        {
+            "name": "barnesHut",
+            "definition": "A curved line passes through a support point that every node and every other support point pushes away by `supportRepulsion / d^2`, pulled toward the middle of the nodes by a constant `supportCentralGravity`, and tied to the edge's two nodes by two springs of half `supportSpringLength` and stiffness `supportSpringConstant`."
+        },
+        {
+            "name": "forceAtlas2",
+            "definition": "As `barnesHut`, pushed by `supportRepulsion / d` and pulled by `supportCentralGravity * d`."
+        }
+    ],
+    "edgeSupportScales": [
+        {
+            "name": "unit",
+            "definition": "The support's lengths and forces are in `supportUnit`'s units (drawn when unset; informative)."
+        },
+        {
+            "name": "drawing",
+            "definition": "They are in the drawing's own units, the size at which the forces hold the drawn nodes in balance."
+        }
+    ],
+    "edgeRoutes": [
+        {
+            "name": "straight",
+            "definition": "A straight line between the two ends."
+        },
+        {
+            "name": "arc",
+            "definition": "A raised arc in the vertical plane through both ends, bowed toward the viewer (-z)."
+        },
+        {
+            "name": "great-circle",
+            "definition": "Along the great circle about the scene's origin between the two ends, lifted at its middle."
+        }
+    ],
+    "arrowSides": [
+        {
+            "name": "left",
+            "definition": "Only the half of the cap left of its line, looking along the line toward the cap's tip."
+        },
+        {
+            "name": "right",
+            "definition": "Only the half right of its line."
+        }
+    ],
+    "timeUnits": [
+        {
+            "name": "ms",
+            "definition": "Numbers in the time column are epoch milliseconds (read when unset or null)."
+        },
+        {
+            "name": "s",
+            "definition": "Epoch seconds."
+        },
+        {
+            "name": "year",
+            "definition": "Years."
+        },
+        {
+            "name": "ordinal",
+            "definition": "Plain ordered numbers."
+        }
+    ],
+    "locationRoles": [
+        {
+            "name": "auto",
+            "definition": "Coordinates are read first, then place names (read when unset or null)."
+        },
+        {
+            "name": "coords",
+            "definition": "Only coordinates are read."
+        },
+        {
+            "name": "country",
+            "definition": "The location column is read as country names."
+        },
+        {
+            "name": "region",
+            "definition": "The location column is read as region names."
+        },
+        {
+            "name": "city",
+            "definition": "The location column is read as city names."
+        },
+        {
+            "name": "none",
+            "definition": "No location key is read, and no location is found by name or value."
+        }
+    ],
+    "repeatedEdgePolicies": [
+        {
+            "name": "keep",
+            "definition": "A second edge between the same source and target is kept beside the first (the default)."
+        },
+        {
+            "name": "error",
+            "definition": "It is refused."
+        },
+        {
+            "name": "first",
+            "definition": "Only the first is kept."
+        },
+        {
+            "name": "last",
+            "definition": "Only the last is kept."
+        },
+        {
+            "name": "sum",
+            "definition": "They merge into one edge whose weight is their sum."
+        },
+        {
+            "name": "min",
+            "definition": "They merge into one edge whose weight is the least."
+        },
+        {
+            "name": "max",
+            "definition": "They merge into one edge whose weight is the greatest."
+        }
+    ],
+    "edgeWeightMeanings": [
+        {
+            "name": "distance",
+            "definition": "A larger weight is farther."
+        },
+        {
+            "name": "strength",
+            "definition": "A larger weight is closer."
+        },
+        {
+            "name": "capacity",
+            "definition": "The weight is how much the edge carries."
+        }
+    ],
+    "idCoercions": [
+        {
+            "name": "canonical",
+            "definition": "A numeric id and the same number written as text name one node (the default)."
+        },
+        {
+            "name": "keep",
+            "definition": "They name two nodes."
+        }
+    ],
+    "skyboxProjections": [
+        {
+            "name": "dome",
+            "definition": "The skybox image wraps the graph, turning with the camera (drawn when unset; informative)."
+        },
+        {
+            "name": "flat",
+            "definition": "The image is drawn still behind the graph, covering the canvas and cropped to its shape, never stretched."
+        }
+    ],
+    "timelineHiddenLooks": [
+        {
+            "name": "hidden",
+            "definition": "What lies outside the time window is not drawn (the default)."
+        },
+        {
+            "name": "ghost",
+            "definition": "It is drawn gray at low opacity."
+        }
+    ],
+    "runPlacements": [
+        {
+            "name": "beneath",
+            "definition": "A finished run's layer lands under the lowest layer somebody wrote that drives the same property, and not at all when such a layer covers every element (the default)."
+        },
+        {
+            "name": "top",
+            "definition": "It lands on top of the unpinned rows, never held back by a layer somebody wrote."
+        }
+    ],
+    "framingExtents": [
+        {
+            "name": "drawn",
+            "definition": "Each node counts as the box it is drawn in, with its labels."
+        },
+        {
+            "name": "centers",
+            "definition": "Each node counts as its center alone."
+        }
     ]
 }

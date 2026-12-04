@@ -18,6 +18,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { openDataPage } from "../request";
+import { assertNoLoadSentences, chooseIn, modelCount, openGroup } from "./pageGroups";
 
 // Styles from files on, so the page offers Import styles; source steps off, so an addition loads
 // from the page rather than being staged.
@@ -74,16 +75,6 @@ async function openFromEmptyApp(): Promise<WorkspaceStore> {
 }
 
 /**
- * Picks an option from a select, by its label and the option's words.
- * @param label - the select's label.
- * @param option - the option's words.
- */
-async function pick(label: string, option: string): Promise<void> {
-    await userEvent.click(page.getByRole("combobox", { name: label, exact: true }));
-    await userEvent.click(page.getByRole("option", { name: option, exact: true }));
-}
-
-/**
  * Drops files on the Data page as the browser does. A synthetic DragEvent, the one exception to
  * real input here: a page cannot start a drag of a file from the operating system.
  * @param files - the files.
@@ -135,8 +126,10 @@ describe("the Data page's other paths on the real element", () => {
         });
         await screen.findByRole("heading", { name: "Replace: trails-2.csv" });
         await waitFor(() => {
-            assert.equal(screen.getByTestId("replace-report").textContent, "Was 3 nodes, 2 edges; now 4, 3");
+            assert.equal(modelCount("Nodes"), "3 to 4");
         });
+        assert.equal(modelCount("Edges"), "2 to 3");
+        assertNoLoadSentences();
     });
 
     it("Replace with file... carries the replaced load's weight meaning onto the new file's weight", async () => {
@@ -158,7 +151,7 @@ describe("the Data page's other paths on the real element", () => {
         await userEvent.click(page.getByRole("menuitem", { name: "Replace with file...", exact: true }));
         await screen.findByRole("heading", { name: "Replace: hikes.csv" });
 
-        const higher = await screen.findByRole("radiogroup", { name: "Higher means" });
+        const higher = within(await openGroup("Load options")).getByRole("radiogroup", { name: "Higher means" });
         await waitFor(() => {
             const checked = within(higher)
                 .getAllByRole<HTMLInputElement>("radio")
@@ -166,7 +159,7 @@ describe("the Data page's other paths on the real element", () => {
                 .map((radio) => radio.labels?.[0]?.textContent);
             assert.deepEqual(checked, ["Farther"]);
         });
-        assert.isNotNull(screen.getByText("Weight: km (farther)", { exact: false }));
+        assert.equal(screen.getByRole<HTMLInputElement>("combobox", { name: "Weight" }).value, "km (farther)");
     });
 
     it("offers to replace a source with no name as the data", async () => {
@@ -203,14 +196,19 @@ describe("the Data page's other paths on the real element", () => {
         await waitFor(() => {
             assert.equal(screen.getByTestId("model-strip").textContent, "ties: 3 nodes, 2 edges");
         });
-        await userEvent.click(page.getByRole("button", { name: /^File settings/ }));
-        await pick("Separator", "Tab");
+        await chooseIn("File settings", "Separator", "Tab");
         await screen.findByRole("combobox", { name: "Role of source,target" });
         // Reading again took File settings off the page: it opens again on the separator chosen.
-        await userEvent.click(page.getByRole("button", { name: "File settings: CSV, tab", exact: true }));
-        await pick("Separator", "Auto");
+        const separator = (): string | null | undefined =>
+            within(screen.getByRole("radiogroup", { name: "Separator" }))
+                .getAllByRole<HTMLInputElement>("radio")
+                .find((radio) => radio.checked)?.labels?.[0]?.textContent;
+        await openGroup("File settings");
+        assert.equal(separator(), "Tab");
+        await chooseIn("File settings", "Separator", "Auto");
         await screen.findByRole("combobox", { name: "Role of source" });
-        assert.isNotNull(screen.getByRole("button", { name: "File settings: CSV" }));
+        await openGroup("File settings");
+        assert.equal(separator(), "Auto");
     });
 
     it("marks only the end that names no node, for number ids and for each row on its own", async () => {
@@ -218,16 +216,16 @@ describe("the Data page's other paths on the real element", () => {
         await dropFiles(new File(["id\n1\n2\n"], "ids.csv"), new File(["source,target\n1,2\n2,9\n"], "links.csv"));
         const report = await screen.findByRole("region", { name: "Match report" });
         await userEvent.click(
-            page.elementLocator(report).getByRole("button", { name: "Show the 1 unmatched row", exact: true }),
+            page.elementLocator(within(report).getByRole("group", { name: "Unmatched rows" })).getByRole("button"),
         );
-        await screen.findByText("1 unmatched row: 9 has no node row");
+        await screen.findByText("1 unmatched row");
 
         await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
         await openFromEmptyApp();
         await dropFiles(new File([PEOPLE], "people.csv"), new File([TIES_SEVERAL_UNMATCHED], "ties.csv"));
         const again = await screen.findByRole("region", { name: "Match report" });
         await userEvent.click(
-            page.elementLocator(again).getByRole("button", { name: "Show the 3 unmatched rows", exact: true }),
+            page.elementLocator(within(again).getByRole("group", { name: "Unmatched rows" })).getByRole("button"),
         );
         const grid = await screen.findByRole("grid", { name: "Rows of ties.csv" });
         await waitFor(() => {
@@ -251,6 +249,8 @@ describe("the Data page's other paths on the real element", () => {
     it("Import styles from the file can be switched off and back on", async () => {
         await openFromEmptyApp();
         await dropFiles(new File([GEXF], "two.gexf", { type: "application/xml" }));
+        await screen.findByTestId("model-strip");
+        await openGroup("Load options");
         const box = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Import styles from the file" });
         const before = box.checked;
         await userEvent.click(page.getByRole("checkbox", { name: "Import styles from the file", exact: true }));
@@ -281,7 +281,7 @@ describe("the Data page's other paths on the real element", () => {
             });
         });
         await screen.findByRole("heading", { name: "Replace: ties-2.csv" });
-        const higher = await screen.findByRole("radiogroup", { name: "Higher means" });
+        const higher = within(await openGroup("Load options")).getByRole("radiogroup", { name: "Higher means" });
         await waitFor(() => {
             const checked = within(higher)
                 .getAllByRole<HTMLInputElement>("radio")
@@ -295,7 +295,7 @@ describe("the Data page's other paths on the real element", () => {
         await openFromEmptyApp();
         await dropFiles(new File([PEOPLE], "people.csv"));
         await screen.findByTestId("model-strip", {});
-        await userEvent.click(page.getByRole("button", { name: /^File settings/ }));
+        await openGroup("File settings");
         const limit = await screen.findByRole<HTMLInputElement>("textbox", { name: "Error limit" });
         await userEvent.click(page.getByRole("textbox", { name: "Error limit", exact: true }));
         await userEvent.keyboard("{Enter}");

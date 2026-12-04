@@ -118,6 +118,34 @@ element.layoutBehavior = { labels: { declutter: true, avoidNodesAndEdges: true }
   about 5 ms a pass at 1,000 nodes and 60 to 80 ms at 10,000, on a workstation. A pass runs only on
   a frame where something above changed.
 
+### A label behind a node or an edge
+
+A label is a flat panel in the 3D scene, and by default it is drawn by depth like the nodes and
+edges around it. Where a node, an edge or an arrowhead nearer the camera stands in front of part of
+a label, that part is hidden behind it and the rest shows, so the label looks cut. This is the
+default on purpose: it is how the scene itself sorts what is in front, and it keeps a label behind
+the graph from covering nodes nearer the reader.
+
+In 2D nothing is in front of anything else, so there every label is drawn over the graph by
+default: a node, a thick edge or an arrowhead under a label never cuts it.
+
+Set `onTop` in the label's style (`node.labelOnTop`, `edge.labelOnTop`) and the label is drawn
+after the rest of the graph with depth cleared, whole and over every node, edge and arrowhead,
+wherever it hangs:
+
+```typescript
+await element.session.styles.add({
+    name: "names over the graph",
+    target: "node",
+    selector: { match: "everything" },
+    set: { "node.labelOnTop": true },
+});
+```
+
+- A node set `node.onTop` is drawn in the same pass, so it and an `onTop` label sort by depth
+  between themselves.
+- A tooltip is always drawn on top.
+
 ## A label on every node of a large graph
 
 Building a label costs far more than drawing a node, so a graph with a label on every one of

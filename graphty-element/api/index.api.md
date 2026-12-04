@@ -59,6 +59,7 @@ import { GraphSource } from '@graphty/graph-io';
 import type { ImageAnnotation } from '@graphty/graph-io/styles';
 import { ImportReport as ImportReport_2 } from '@graphty/graph-io';
 import type { InstancedMesh } from '@babylonjs/core';
+import type { InstancedMesh as InstancedMesh_2 } from '@babylonjs/core/Meshes/instancedMesh.js';
 import { JSON_LOSS } from '@graphty/graph-io';
 import { LayoutResult } from '@graphty/layout';
 import { LazySource } from '@graphty/graph-io';
@@ -332,6 +333,15 @@ export const AlgorithmOnLoad: z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
     params: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
     style: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodObject<{
         size: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodReadonly<z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>>]>>;
+        palette: z.ZodOptional<z.ZodString>;
+        overflow: z.ZodOptional<z.ZodEnum<{
+            pattern: "pattern";
+            shape: "shape";
+            other: "other";
+            extend: "extend";
+            wrap: "wrap";
+        }>>;
+        color: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strict>]>>;
     seed: z.ZodOptional<z.ZodNumber>;
     as: z.ZodOptional<z.ZodString>;
@@ -952,6 +962,8 @@ export class DataManager implements Manager {
         objectRows?(): number;
         objectEdges?(): number;
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
+        fullDetailTriangleBudget?(): number;
+        nodesComing?(total: number): void;
     } | null;
     get seededNodeCount(): number;
     setEdges(edges: Record<string | number, unknown>[], options?: AddEdgesOptions): void;
@@ -1030,6 +1042,7 @@ export abstract class DataSource {
 // @public
 export interface DataSourceChunk {
     edges: AdHocData[];
+    moreToRead?: boolean;
     nodes: AdHocData[];
 }
 
@@ -1175,6 +1188,8 @@ export class Edge {
     // @internal
     get drawnGradient(): readonly string[];
     get drawnHeadPosition(): Vector3 | null;
+    // @internal
+    get drawnInBatch(): boolean;
     get drawnLine(): {
         name: string;
         length: number;
@@ -1206,6 +1221,8 @@ export class Edge {
         options: BundleOptions;
     } | undefined;
     getInterceptPoints(): InterceptPoint;
+    // @internal
+    hiddenEnd(end: "source" | "target"): ColumnRow | undefined;
     hideTooltip(): void;
     readonly id: string;
     get index(): number;
@@ -1232,6 +1249,8 @@ export class Edge {
     refreshFonts(families: ReadonlySet<string>): boolean;
     // @internal
     refreshShaderPaint(): void;
+    // @internal
+    rowEnd(end: "source" | "target"): ColumnRow | undefined;
     setRenderVisible(visible: boolean): boolean;
     setSelected(selected: boolean): boolean;
     // @internal
@@ -1277,7 +1296,7 @@ export const EDGE_CONSTANTS: {
     readonly DEFAULT_ARROW_OPACITY: 1;
     readonly DEFAULT_LINE_OPACITY: 1;
     readonly ARROW_DOT_RADIUS_MULTIPLIER: 0.15;
-    readonly ARROW_SPHERE_DOT_DIAMETER_RATIO: 0.25;
+    readonly ARROW_SPHERE_DOT_DIAMETER_RATIO: 1;
     readonly ARROW_DIAMOND_ASPECT_RATIO: 1.5;
     readonly ARROW_BOX_ASPECT_RATIO: 1;
     readonly ARROW_CROW_FORK_ANGLE: 30;
@@ -1662,6 +1681,10 @@ export const EdgeStyle: z.ZodObject<{
             smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+            overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+                cap: "cap";
+                abbreviate: "abbreviate";
+            }>>>;
             closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         }, z.core.$strict>>;
         textDistance: z.ZodOptional<z.ZodNumber>;
@@ -1969,6 +1992,10 @@ export const EdgeStyle: z.ZodObject<{
             smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+            overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+                cap: "cap";
+                abbreviate: "abbreviate";
+            }>>>;
             closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         }, z.core.$strict>>;
         textDistance: z.ZodOptional<z.ZodNumber>;
@@ -2441,6 +2468,10 @@ export const EdgeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     xlabel: z.ZodOptional<z.ZodObject<{
@@ -2693,6 +2724,10 @@ export const EdgeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>;
     tooltip: z.ZodOptional<z.ZodPrefault<z.ZodObject<{
@@ -2945,6 +2980,10 @@ export const EdgeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     visible: z.ZodOptional<z.ZodBoolean>;
@@ -3072,6 +3111,7 @@ export type ExportGraphOptions = Readonly<Record<string, unknown>> & CommonExpor
     readonly columns?: readonly string[];
     readonly groupTable?: ExportGroupTable;
     readonly onProgress?: (fact: PendingWorkProgress) => void;
+    readonly reuse?: boolean;
 };
 
 // @public
@@ -3323,7 +3363,9 @@ export class Graph implements GraphContext {
     // @internal
     applyCaptureCamera(state: CameraState): Promise<void>;
     applySuggestedStyles(algorithmKey: string | string[]): boolean;
+    get atRestAboveEdges(): number | undefined;
     get basemapStatus(): BasemapStatus;
+    get batchedAboveNodes(): number | undefined;
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     // (undocumented)
     camera: CameraManager;
@@ -3575,8 +3617,10 @@ export class Graph implements GraphContext {
     select(target: SelectionTarget, op?: SelectionOp): Promise<SelectionDelta>;
     selectNode(nodeId: string | number): boolean;
     setAntialias(value: Antialias): boolean;
+    setAtRestAboveEdges(value: number | undefined): void;
     setAutoFrame(on: boolean): void;
     setBackground(background: GraphBackgroundConfig): void;
+    setBatchedAboveNodes(value: number | undefined): void;
     setCameraKeysRoot(root: CameraKeysRoot | null): void;
     setCameraMode(mode: CameraKey, options?: QueueableOptions): Promise<void>;
     setCameraPan(pan: {
@@ -3891,6 +3935,8 @@ export class Graphty extends LitElement {
     } & CameraAnimationOptions): Promise<void>;
     applySuggestedStyles(algorithmKey: string | string[]): boolean;
     asyncFirstUpdated(): Promise<void>;
+    get atRestAboveEdges(): number | undefined;
+    set atRestAboveEdges(value: number | undefined);
     attributeChangedCallback(name: string, old: string | null, value: string | null): void;
     get autoFrame(): boolean;
     set autoFrame(value: boolean);
@@ -3906,6 +3952,8 @@ export class Graphty extends LitElement {
     get background(): GraphBackgroundConfig | undefined;
     set background(value: GraphBackgroundConfig | undefined);
     get basemapStatus(): BasemapStatus;
+    get batchedAboveNodes(): number | undefined;
+    set batchedAboveNodes(value: number | undefined);
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     get cameraKeysRoot(): CameraKeysRoot | null;
     set cameraKeysRoot(value: CameraKeysRoot | null);
@@ -5598,7 +5646,8 @@ export type GraphtyWarningCode =
 /**
 * A fetch the page's code did not ask for waits for the reader (`session.network`): a model URL
 * from a project or style file, an AI command or the data, a reopened project's source load, or
-* a part handed to `assets.supply` by its URL on another host (`by: "supplied"`).
+* a part handed to `assets.supply` by its URL on another host (`by: "supplied"`), or a part a
+* model fetched by URL names on another host (`by: "part"`).
 * `params.id`, `params.url` (no query), `params.host`, `params.kind`, `params.by`,
 * `params.layerIds`.
 */
@@ -6442,6 +6491,8 @@ class Node_2 implements ModelUser {
         z: number;
     }>;
     // @internal
+    paintChangesOnlyHalo(paint: NodePaint): boolean;
+    // @internal
     get paintedColor(): Rgba | null;
     // @internal
     get paintedOpacity(): number;
@@ -6506,6 +6557,8 @@ class Node_2 implements ModelUser {
     updateStyle(): void;
     // @internal
     get walksEachFrame(): boolean;
+    // @internal
+    get wholeDepthScale(): number;
     // @internal
     get wholeScale(): number;
     // @internal
@@ -6824,7 +6877,7 @@ export const NodeStyle: z.ZodObject<{
             "-x": "-x";
         }>>;
         modelTurn: z.ZodOptional<z.ZodNumber>;
-        modelTint: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodLiteral<"replace">, z.ZodLiteral<"untextured">]>>;
+        modelTint: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodLiteral<"replace">, z.ZodLiteral<"untextured">, z.ZodLiteral<"auto">]>>;
         modelAnimation: z.ZodOptional<z.ZodString>;
         modelAnimationSpeed: z.ZodOptional<z.ZodNumber>;
         modelAnimationOffset: z.ZodOptional<z.ZodNumber>;
@@ -7409,6 +7462,10 @@ export const NodeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     xlabel: z.ZodOptional<z.ZodObject<{
@@ -7661,6 +7718,10 @@ export const NodeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>;
     tooltip: z.ZodOptional<z.ZodPrefault<z.ZodObject<{
@@ -7913,6 +7974,10 @@ export const NodeStyle: z.ZodObject<{
         smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+        overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+            cap: "cap";
+            abbreviate: "abbreviate";
+        }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
     visible: z.ZodOptional<z.ZodBoolean>;
@@ -8411,6 +8476,7 @@ export interface ProjectOpenOptions {
     readonly limits?: {
         readonly fileBytes?: number;
     };
+    readonly load?: LoadChoices;
     readonly location?: string;
     readonly migrate?: boolean;
     readonly ownWork?: boolean;
@@ -8418,12 +8484,14 @@ export interface ProjectOpenOptions {
     readonly runs?: Readonly<Record<string, boolean>>;
     readonly sections?: readonly DocumentSection[];
     readonly signal?: AbortSignal;
+    readonly styleMode?: "replace" | "add";
 }
 
 // @public
 export interface ProjectOpenReport {
     readonly draft?: LoadDraft;
     readonly extensions: Readonly<Record<string, unknown>>;
+    readonly loaded?: boolean;
     readonly name: string | null;
     readonly opened: "project" | "document" | "graph";
     readonly problems: readonly ProjectProblem[];
@@ -8591,7 +8659,6 @@ export class RenderManager implements Manager {
     set backgroundOverride(color: string | null);
     // @internal
     bindShaderScene(sources: ShaderSceneSources): void;
-    // (undocumented)
     camera: CameraManager;
     // @internal
     get canvasInView(): boolean;
@@ -8601,19 +8668,17 @@ export class RenderManager implements Manager {
     drawHeld: (() => boolean) | null;
     // @internal
     drawNow(): void;
-    // (undocumented)
     engine: Engine | WebGPUEngine;
     // @internal
     fencedFrames(): number;
     // @internal
-    frameDrawn(): Promise<void>;
+    frameDrawn(throughHold?: boolean): Promise<void>;
     getRenderStats(): {
         fps: number;
         activeMeshes: number;
     };
     // @internal
     gpuFinishedFrame(frame: number): boolean;
-    // (undocumented)
     graphRoot: TransformNode;
     holdFrames(): () => void;
     // @internal
@@ -8623,7 +8688,6 @@ export class RenderManager implements Manager {
     requestFrame(): void;
     // @internal
     resize(): boolean;
-    // (undocumented)
     scene: Scene;
     setPixelRatio(ratio: PixelRatio): void;
     readonly shaderGuard: ShaderGuard;
@@ -8631,6 +8695,8 @@ export class RenderManager implements Manager {
     shaderPasses(): ReturnType<ShaderScene["passes"]>;
     // @internal
     shaderPicturePending(): boolean;
+    // @internal
+    smoothFrameOwed(): boolean;
     startRenderLoop(updateCallback: (frameMs: number) => void): void;
     stopRenderLoop(): void;
     readonly ticks: {
@@ -8942,6 +9008,10 @@ export const RichTextStyle: z.ZodObject<{
     smartOverflow: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     maxNumber: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
     overflowSuffix: z.ZodOptional<z.ZodDefault<z.ZodString>>;
+    overflowMode: z.ZodOptional<z.ZodDefault<z.ZodEnum<{
+        cap: "cap";
+        abbreviate: "abbreviate";
+    }>>>;
     closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
 }, z.core.$strict>;
 
@@ -9021,6 +9091,7 @@ export interface ScreenshotLegendSection {
     rows?: readonly {
         label: string;
         color?: string;
+        colors?: readonly string[];
         value?: string;
     }[];
     title: string;
@@ -9701,11 +9772,15 @@ export class UpdateManager implements Manager {
     forceEdgeWalk(): void;
     get frameIsStable(): boolean;
     // @internal
+    framesNextPass(): boolean;
+    // @internal
     framing: GraphFraming | undefined;
+    // @internal
+    framingKept: (() => boolean) | null;
     // @internal
     frozenListEpoch(): number | null;
     getRenderFrameCount(): number;
-    glideToCleared(nodes: readonly Node_2[]): void;
+    glideToCleared(ids: readonly NodeIdType_2[]): void;
     // @internal
     gpuFrames: {
         fenced: () => number;
@@ -9714,7 +9789,7 @@ export class UpdateManager implements Manager {
     get graphIsDrawn(): boolean;
     // @internal
     haloTouched(mesh: AbstractMesh, built: number): void;
-    holdSelectionFollow(following?: readonly Node_2[]): void;
+    holdSelectionFollow(followingIds?: readonly NodeIdType_2[]): void;
     // @internal
     holdsMesh(node: Node_2): void;
     init(): Promise<void>;
@@ -9731,10 +9806,14 @@ export class UpdateManager implements Manager {
     // @internal
     nodeRowsMoved(remap: ArrayLike<number>): void;
     // @internal
+    nodesWithHeldMeshes(): Iterable<Node_2>;
+    // @internal
     noteEndsChanged(row: number): void;
     nothingIsOwed(): boolean;
     onceNothingIsOwed(callback: () => void): () => void;
     operationsPending: (() => boolean) | null;
+    // @internal
+    paintShownAgain(row: number): Node_2 | undefined | false;
     readonly pending: PendingWork;
     picturesLoading: (() => boolean) | null;
     // @internal

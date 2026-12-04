@@ -381,7 +381,7 @@ async function nodeStyleChecks(at: string): Promise<void> {
 
     const text = tab.querySelector<HTMLElement>('[data-section="node-text"] [data-thing="label"]');
     assert.isNotNull(text, `${at}: the text section holds a label after every "+" thing was added`);
-    await userEvent.click(within(text).getByRole("button", { name: "Node label settings" }));
+    await userEvent.click(page.elementLocator(text).getByRole("button", { name: "Node label settings", exact: true }));
     const pop = await waitFor(() => {
         const found = document.querySelector<HTMLElement>("[data-thing-popover]");
         assert.isNotNull(found);
@@ -390,7 +390,7 @@ async function nodeStyleChecks(at: string): Promise<void> {
     await swipeAndCheck(pop, `${at} label pop-over`);
     await userEvent.keyboard("{Escape}");
 
-    await userEvent.click(within(inspector()).getByRole("tab", { name: "Values" }));
+    await userEvent.click(page.elementLocator(inspector()).getByRole("tab", { name: "Values", exact: true }));
     await swipeAndCheck(inspector(), `${at} Values`);
 }
 
@@ -404,7 +404,7 @@ describe("the side panels never scroll sideways", () => {
             await openWorkspace(size);
             const leftPanel = screen.getByRole("complementary", { name: "Left panel" });
             for (const place of ["Graph", "Data", "Notes"]) {
-                await userEvent.click(screen.getByRole("button", { name: place }));
+                await userEvent.click(page.getByRole("button", { name: place, exact: true }));
                 await waitFor(() => {
                     assert.equal(screen.getByRole("button", { name: place }).getAttribute("aria-current"), "page");
                 });
@@ -444,7 +444,7 @@ describe("the side panels never scroll sideways", () => {
 
         it(`${at}: Graph settings`, async () => {
             await openWorkspace(size, { inspected: { kind: "graph" } });
-            await userEvent.click(await within(inspector()).findByRole("tab", { name: "Style" }));
+            await userEvent.click(page.elementLocator(inspector()).getByRole("tab", { name: "Style", exact: true }));
             await swipeAndCheck(inspector(), `${at} Graph settings`);
         });
     }

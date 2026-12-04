@@ -2,13 +2,15 @@ import {
     ControlSection,
     DataRow,
     DataRowHeader,
+    FieldRow,
     PANEL_GRID,
     PanelField,
+    PanelLabelsProvider,
     SegmentedControl,
     UiGlyph,
 } from "@graphty/compact-mantine";
 import type { GraphSession, NodeId, SelectionDirection, SelectionStatistics } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { writeCondition } from "../data-place/filterCards";
@@ -19,7 +21,7 @@ import { orNotice } from "../graph-place/actions";
 import { useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import type { WorkspaceStore } from "../state/store";
 import { useWorkspace } from "../state/WorkspaceContext";
-import { edgeEnds } from "../table/columns";
+import { edgeEnds, type RecordKind, typeValue } from "../table/columns";
 import { timeValue } from "../time/timeActions";
 import { useAsyncValue } from "./hooks";
 import { groupInspected, neighborhoodKey, nodeKey } from "./inspected";
@@ -49,7 +51,7 @@ const ATTRIBUTES_SHOWN = 6;
 let returnToDegree = false;
 
 /**
- * Set by a Hops or Follow change to that control's label id. The change reselects, which closes
+ * Set by a Hops or Follow change to that control's row id. The change reselects, which closes
  * the list and opens it again; the list that opens puts focus back on that control's choice
  * instead of on Hops, as a list opened for a new center does.
  */
@@ -62,6 +64,7 @@ let refocusControl: string | null = null;
  * @returns The rows
  */
 function AttributeRows({ rows }: Readonly<{ rows: readonly (readonly [string, unknown])[] }>): React.JSX.Element {
+    // on reload: fresh: pointer: the rest of the attributes opened for a look
     const [all, setAll] = useState(false);
     const shown = all ? rows : rows.slice(0, ATTRIBUTES_SHOWN);
     return (
@@ -185,6 +188,7 @@ export function NodeValues({ id }: Readonly<{ id: NodeId }>): React.JSX.Element 
                     role="group"
                     aria-label="Summary values"
                 >
+                    <TypeRow session={session} kind="node" id={id} />
                     <AttributeRows rows={fileAttributes(session, "node", session.data.node(id))} />
                     {/* The row changes the selection, so it says so: in a tooltip for the pointer
                         and as its description for a screen reader; the command says the change. */}
@@ -377,11 +381,7 @@ export function NeighborList({
         const label = CSS.escape(refocusControl ?? hopsLabel);
         refocusControl = null;
         if (!region.contains(document.activeElement)) {
-            region
-                .querySelector<HTMLElement>(
-                    `input[aria-labelledby="${label}"], [aria-labelledby="${label}"] input:checked`,
-                )
-                ?.focus();
+            region.querySelector<HTMLElement>(`#${label} input:not([type="radio"]), #${label} input:checked`)?.focus();
         }
     }, [center, session, hopsLabel]);
     if (session === null) {
@@ -444,10 +444,12 @@ export function NeighborList({
             s.rule.seeds.length === 1 &&
             s.rule.seeds[0] === center,
     );
-    const filtered = seeded.find((s) => s.rule.kind === "neighborhood" && s.rule.depth === reach) ?? seeded.at(0);
-    // That step already on at the reach shown: a press would change nothing, so the command is drawn
-    // disabled and its tooltip says why (data-disabled, so the tooltip still shows on hover).
-    const applied = filtered?.on === true && filtered.rule.kind === "neighborhood" && filtered.rule.depth === reach;
+    const shown = (rule: (typeof seeded)[number]["rule"]): boolean =>
+        rule.kind === "neighborhood" && rule.depth === reach && (rule.direction ?? "all") === follow;
+    const filtered = seeded.find((s) => shown(s.rule)) ?? seeded.at(0);
+    // That step already on at the reach and direction shown: a press would change nothing, so the command is
+    // drawn disabled and its tooltip says why (data-disabled, so the tooltip still shows on hover).
+    const applied = filtered?.on === true && shown(filtered.rule);
     const followLabel = `neighbor-follow-${nodeKey(center)}`;
 
     return (
@@ -480,83 +482,79 @@ export function NeighborList({
             {/* The heading is a section title, as Summary is on the node, never smaller than its rows. */}
             <ControlSection label={words} collapsible={false} wrapLabel>
                 <Stack gap={4} px="md" py={6}>
-                    <Group gap={8} wrap="nowrap">
-                        <Text size="sm" id={hopsLabel} w={44}>
-                            Hops
-                        </Text>
-                        {/* A number field, so any reach can be asked for: the walk stops on its own once
-                            it has reached everything connected. Arrow keys step it, as typing does. */}
-                        <PanelField
-                            label="Hops"
-                            aria-labelledby={hopsLabel}
-                            kind="number"
-                            width="fill"
-                            value={reach}
-                            min={1}
-                            step={1}
-                            decimalScale={0}
-                            onChange={(picked) => {
-                                const next = Number(picked);
-                                if (next === reach || !Number.isInteger(next) || next < 1) {
-                                    return;
-                                }
-                                refocusControl = hopsLabel;
-                                void showNeighborhood(session, store, center, next, follow);
-                            }}
-                        />
-                    </Group>
-                    {directed && (
-                        <Group gap={8} wrap="nowrap">
-                            <Text size="sm" id={followLabel} w={44}>
-                                Follow
-                            </Text>
-                            <SegmentedControl
-                                aria-labelledby={followLabel}
-                                fullWidth
-                                style={{ flex: 1 }}
-                                value={follow}
-                                data={[...FOLLOW]}
+                    {/* Each name is the small label above its control (the input rules), drawn once. */}
+                    <PanelLabelsProvider showLabels>
+                        <FieldRow id={hopsLabel}>
+                            {/* A number field, so any reach can be asked for: the walk stops on its own once
+                                it has reached everything connected. Arrow keys step it, as typing does. */}
+                            <PanelField
+                                label="Hops"
+                                kind="number"
+                                width="fill"
+                                value={reach}
+                                min={1}
+                                step={1}
+                                decimalScale={0}
                                 onChange={(picked) => {
-                                    const next = FOLLOW.find((choice) => choice.value === picked)?.value ?? "all";
-                                    refocusControl = followLabel;
-                                    void showNeighborhood(session, store, center, reach, next);
-                                }}
-                            />
-                        </Group>
-                    )}
-                    {follow === "all" && (
-                        // Beside the button (the theme flips it left at the window's edge): below, it would cover
-                        // the first neighbor's name, part of the answer.
-                        <Tooltip
-                            position="right"
-                            label={applied ? NEIGHBOR_FILTER_APPLIED_WORDS : NEIGHBOR_FILTER_WORDS}
-                        >
-                            <Button
-                                variant="default"
-                                size="compact-xs"
-                                style={{ alignSelf: "flex-start" }}
-                                aria-disabled={applied || undefined}
-                                data-disabled={applied || undefined}
-                                onClick={() => {
-                                    if (applied) {
+                                    const next = Number(picked);
+                                    if (next === reach || !Number.isInteger(next) || next < 1) {
                                         return;
                                     }
-                                    // A command, never a toggle: it adds this center's card at the
-                                    // reach shown, or turns that card on; only the card's own checkbox
-                                    // in Filters turns it off.
-                                    const rule = { kind: "neighborhood", seeds: [center], depth: reach } as const;
-                                    const { visibility } = session;
-                                    void writeCondition(store, () =>
-                                        filtered === undefined
-                                            ? visibility.addCondition({ effect: "keep", rule })
-                                            : visibility.updateCondition(filtered.id, { on: true, rule }),
-                                    );
+                                    refocusControl = hopsLabel;
+                                    void showNeighborhood(session, store, center, next, follow);
                                 }}
-                            >
-                                Filter to neighbors
-                            </Button>
-                        </Tooltip>
-                    )}
+                            />
+                        </FieldRow>
+                        {directed && (
+                            <FieldRow id={followLabel}>
+                                <SegmentedControl
+                                    label="Follow"
+                                    fullWidth
+                                    size="xs"
+                                    value={follow}
+                                    data={[...FOLLOW]}
+                                    onChange={(picked) => {
+                                        const next = FOLLOW.find((choice) => choice.value === picked)?.value ?? "all";
+                                        refocusControl = followLabel;
+                                        void showNeighborhood(session, store, center, reach, next);
+                                    }}
+                                />
+                            </FieldRow>
+                        )}
+                    </PanelLabelsProvider>
+                    {/* Beside the button (the theme flips it left at the window's edge): below, it would cover
+                        the first neighbor's name, part of the answer. */}
+                    <Tooltip position="right" label={applied ? NEIGHBOR_FILTER_APPLIED_WORDS : NEIGHBOR_FILTER_WORDS}>
+                        <Button
+                            variant="default"
+                            size="compact-xs"
+                            style={{ alignSelf: "flex-start" }}
+                            aria-disabled={applied || undefined}
+                            data-disabled={applied || undefined}
+                            onClick={() => {
+                                if (applied) {
+                                    return;
+                                }
+                                // A command, never a toggle: it adds this center's card at the
+                                // reach shown, or turns that card on; only the card's own checkbox
+                                // in Filters turns it off.
+                                const rule = {
+                                    kind: "neighborhood",
+                                    seeds: [center],
+                                    depth: reach,
+                                    ...(follow === "all" ? {} : { direction: follow }),
+                                } as const;
+                                const { visibility } = session;
+                                void writeCondition(store, () =>
+                                    filtered === undefined
+                                        ? visibility.addCondition({ effect: "keep", rule })
+                                        : visibility.updateCondition(filtered.id, { on: true, rule }),
+                                );
+                            }}
+                        >
+                            Filter to neighbors
+                        </Button>
+                    </Tooltip>
                 </Stack>
                 {tie !== undefined && <DataRowHeader label="Neighbor" unit={tie} />}
                 {rows}
@@ -608,6 +606,7 @@ export function EdgeValues({ id }: Readonly<{ id: string }>): React.JSX.Element 
                         selectNode(session, edge.target);
                     }}
                 />
+                <TypeRow session={session} kind="edge" id={id} />
                 <AttributeRows rows={fileAttributes(session, "edge", edge)} />
             </ControlSection>
             {results.length > 0 && (
@@ -619,6 +618,27 @@ export function EdgeValues({ id }: Readonly<{ id: string }>): React.JSX.Element 
             )}
         </>
     );
+}
+
+/**
+ * The type a join or an import gave a node or an edge, named as the Table's column of types is.
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @param props.kind - nodes or edges
+ * @param props.id - the node or edge
+ * @returns the row, as the other stat rows are, "No value" for a record with no type; nothing while the graph's
+ * records of its kind have no types
+ */
+function TypeRow({
+    session,
+    kind,
+    id,
+}: Readonly<{ session: GraphSession; kind: RecordKind; id: NodeId }>): React.JSX.Element | null {
+    const value = typeValue(session, kind);
+    if (value === undefined) {
+        return null;
+    }
+    return <DataRow stat name={value.plainName} value={session.data.typeOf(kind, id) ?? NO_VALUE} />;
 }
 
 /** How many selected edges the list names before "N more edges". */

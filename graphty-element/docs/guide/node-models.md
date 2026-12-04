@@ -442,7 +442,7 @@ says. Vertex colors that are all white (a USD exporter's default `displayColor`)
 part drawn without its picture keeps the sides its material draws, so a two-sided strip is still seen
 from behind. A model whose materials are all plain, opaque, non-metallic grays (white and black included)
 with no picture -- such as Blender's default material -- is shaded, not colored, so it too is drawn
-in `node.color` while `node.modelTint` is unset; a layer that sets `node.modelTint: false` keeps
+in `node.color` while `node.modelTint` is unset or `"auto"`; a layer that sets `node.modelTint: false` keeps
 its grays. When a layer colors a model node and some part keeps the file's own color, the color is not
 drawn there and the element reports `W_MODEL_COLOR_IGNORED` with the layers that set it, so the
 color never disappears in silence.
@@ -456,7 +456,7 @@ size. The model's own units do not matter. These channels adjust how it sits:
 | Channel                        | Values                                                      | Default      | What it does                                                                                                                    |
 | ------------------------------ | ----------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `node.model`                   | a model id or a URL                                         | unset        | Draw the node as this model. Unset: draw `node.shape`                                                                           |
-| `node.modelTint`               | `true`, `false`, `"untextured"` or `"replace"`              | `false`      | Multiply the model's colors by `node.color`, or paint it (or its plain parts) in `node.color`                                   |
+| `node.modelTint`               | `"auto"`, `true`, `false`, `"untextured"` or `"replace"`    | `"auto"`     | Multiply the model's colors by `node.color`, or paint it (or its plain parts) in `node.color`                                   |
 | `node.modelSourceUp`           | `"y"`, `"z"`, `"-y"`, `"-z"`, `"x"`, `"-x"` or `"detected"` | `"detected"` | Which direction is up in the file; the element turns that direction up on screen                                                |
 | `node.modelTurn`               | degrees, -360 to 360                                        | `0`          | Turn the model about its up direction; at `0` its front faces the starting camera                                               |
 | `node.modelFit`                | `"contain"` or `"stretch"`                                  | `"contain"`  | Keep its proportions, or stretch it to `node.width`, `node.height` and `node.depth`                                             |

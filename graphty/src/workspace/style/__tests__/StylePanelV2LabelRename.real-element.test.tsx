@@ -13,7 +13,7 @@ import "@graphty/graphty-element";
 import type { LabelEntry } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { touchHold } from "../../../test/real-pointer";
@@ -91,7 +91,7 @@ async function showsName(tab: HTMLElement, id: string, name: string): Promise<vo
  * @returns its items and dividers, and their names ("-" for a divider).
  */
 async function openTextPlus(tab: HTMLElement): Promise<{ rows: HTMLElement[]; names: (string | null)[] }> {
-    await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/ }));
+    await userEvent.click(page.elementLocator(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/, exact: true }));
     const menu = await screen.findByRole("menu");
     const rows = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"], .mantine-Menu-divider')];
     const names = rows.map((each) =>
@@ -110,7 +110,7 @@ describe("renaming a further label", () => {
         await showsName(tab, "l2", "Card 2");
         const name = (await rowOf(tab, "l2")).querySelector<HTMLElement>('[data-testid="control-group-label"]');
         assert.isNotNull(name);
-        await userEvent.dblClick(name);
+        await userEvent.dblClick(page.elementLocator((await rowOf(tab, "l2"))).getByCss('[data-testid="control-group-label"]').first());
         const field = await screen.findByRole("textbox", { name: "Node card 2 name" });
         assert.equal((field as HTMLInputElement).value, "Card 2", "the field opens holding the name");
         await userEvent.keyboard("{Control>}a{/Control}Price{Enter}");
@@ -123,13 +123,13 @@ describe("renaming a further label", () => {
         assert.isNotNull(within(await rowOf(tab, "l2")).queryByRole("textbox", { name: /^Node Price text/ }));
         assert.equal(entry(session, id, "l2")?.text, "two", "its words are kept");
 
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await screen.findByText("Undid renaming node label");
         await waitFor(() => {
             assert.isUndefined(entry(session, id, "l2")?.name);
         });
         await showsName(tab, "l2", "Card 2");
-        await userEvent.click(screen.getByRole("button", { name: /^Redo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Redo( |$)/, exact: true }));
         await showsName(tab, "l2", "Price");
 
         const { text } = await session.project.save({ markSaved: false });
@@ -183,7 +183,7 @@ describe("renaming a further label", () => {
             .getByRole("textbox", { name: /^Node card 2 text/ })
             .focus();
         await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-        await userEvent.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Rename/, exact: true }));
         await screen.findByRole("textbox", { name: "Node card 2 name" });
         await userEvent.keyboard("{Control>}a{/Control}Keys{Enter}");
         await waitFor(() => {
@@ -193,7 +193,7 @@ describe("renaming a further label", () => {
         const name = (await rowOf(tab, "l3")).querySelector('[data-testid="control-group-label"]');
         assert.isNotNull(name);
         await touchHold(name, () => screen.findByRole("menuitem", { name: /^Rename/ }));
-        await userEvent.click(screen.getByRole("menuitem", { name: /^Rename/ }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Rename/, exact: true }));
         await screen.findByRole("textbox", { name: "Node label 3 name" });
         await userEvent.keyboard("{Control>}a{/Control}Touch{Enter}");
         await waitFor(() => {
@@ -245,7 +245,7 @@ describe("renaming the main label", () => {
         );
         assert.equal(renamed?.textContent, "Title");
         assert.isNotNull(renamed);
-        await userEvent.dblClick(renamed);
+        await userEvent.dblClick(page.elementLocator(sectionOf(tab, "node-text")).getByCss('[data-thing="label"]:not([data-label-entry]) [data-testid="control-group-label"]',).first());
         await screen.findByRole("textbox", { name: "Node Title name" });
         await userEvent.keyboard("{Control>}a{/Control}TITLE{Enter}");
         await waitFor(() => {
@@ -255,7 +255,7 @@ describe("renaming the main label", () => {
         const { rows, names } = await openTextPlus(tab);
         assert.deepEqual(names.slice(0, 2), ["Edit TITLE", "Edit Label 2"], "the main label is listed first");
         assert.isNotNull(rows[0]?.querySelector("svg.lucide-pencil"), "with a pencil");
-        await userEvent.click(screen.getByRole("menuitem", { name: "Edit TITLE" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Edit TITLE", exact: true }));
         await waitFor(() => {
             assert.isNotNull(document.querySelector("[data-thing-popover]"), "its pop-over opens");
         });
@@ -305,7 +305,7 @@ describe('the Text "+" menu', () => {
         }
         assert.isNull(rows[2]?.querySelector("svg"), "a new label has none");
 
-        await userEvent.click(screen.getByRole("menuitem", { name: "Edit Price" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Edit Price", exact: true }));
         await rowOf(tab, "l2");
         await waitFor(() => {
             assert.isNotNull(document.querySelector("[data-thing-popover]"), "its pop-over opens");

@@ -41,12 +41,12 @@ async function openStripes(
         assert.isNotNull(found);
         return found;
     });
-    await userEvent.click(within(row).getByRole("button", { name: /^Node stripes settings/ }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node stripes settings/, exact: true }));
     await waitFor(() => {
         assert.isNotNull(document.querySelector("[data-thing-popover]"));
     });
     // The stripes are one line of the pop-over, opening their list beside it (design "Lists in pop-overs").
-    await userEvent.click(await screen.findByRole("button", { name: /^Edit stripes/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Edit stripes/, exact: true }));
     const pop = await waitFor(() => {
         const found = document.querySelector<HTMLElement>('[data-beside-pop="Stripes"]');
         assert.isNotNull(found);
@@ -92,7 +92,7 @@ async function openDataStripes(
 async function openSettings(name: string): Promise<HTMLElement> {
     const button = await screen.findByRole("button", { name: new RegExp(`^${name}( has configured values)?$`) });
     await userEvent.hover(button.closest<HTMLElement>(".ws-row") ?? button);
-    await userEvent.click(button);
+    await userEvent.click(page.getByRole("button", { name: new RegExp(`^${name}( has configured values)?$`), exact: true }));
     return waitFor(() => {
         assert.strictEqual(button.getAttribute("aria-expanded"), "true", `${name} is open`);
         const pop = document.getElementById(button.getAttribute("aria-controls") ?? "");
@@ -122,7 +122,7 @@ async function beside(title: string): Promise<HTMLElement> {
 async function openFormat(entry: string): Promise<HTMLElement> {
     const pop = await openSettings(`${entry} settings`);
     assert.isNull(within(pop).queryByRole("combobox", { name: "Format" }), "no second set of format presets");
-    await userEvent.click(within(pop).getByRole("button", { name: new RegExp(`^${entry} format(, |$)`) }));
+    await userEvent.click(page.elementLocator(pop).getByRole("button", { name: new RegExp(`^${entry} format(, |$)`), exact: true }));
     return beside("Format");
 }
 
@@ -146,7 +146,7 @@ describe("Style panel v2's Stripes", () => {
                 "with nothing after it, the nearest earlier share gives way next, then the one before",
             );
         });
-        await userEvent.click(within(pop).getByRole("button", { name: "Equal shares" }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: "Equal shares", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, layer, "node.stripeSizes"), "every share automatic");
         });
@@ -193,7 +193,12 @@ describe("Style panel v2's Stripes", () => {
         const track = line.closest<HTMLElement>(".mantine-Slider-root");
         assert.isNotNull(track);
         const { width } = track.getBoundingClientRect();
-        await userEvent.dragAndDrop(line, track, { targetPosition: { x: width * 0.8, y: 6 } });
+        await userEvent.dragAndDrop(page.elementLocator(pop).getByRole("slider", { name: "Stripe 1 share", exact: true }),
+            page
+                .elementLocator(pop)
+                .getByCss(".mantine-Slider-root")
+                .filter({ has: page.getByRole("slider", { name: "Stripe 1 share", exact: true }) }),
+            { targetPosition: { x: width * 0.8, y: 6 } });
         await waitFor(() => {
             const sizes = String(written(session, layer, "node.stripeSizes"))
                 .split(" ")
@@ -209,8 +214,8 @@ describe("Style panel v2's Stripes", () => {
     it("adds Stripes from Fill without opening anything, and a stripe from + scrolls into view", async () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
-        await userEvent.click(within(sectionOf(tab, "node-fill")).getByRole("button", { name: /^Add to node fill/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Stripes" }));
+        await userEvent.click(page.elementLocator(sectionOf(tab, "node-fill")).getByRole("button", { name: /^Add to node fill/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Stripes", exact: true }));
         await waitFor(() => {
             assert.isDefined(written(session, id, "node.stripeColors"), "two stripes written");
         });
@@ -218,10 +223,10 @@ describe("Style panel v2's Stripes", () => {
         assert.isNull(document.querySelector("[data-thing-popover]"), "no pop-over opened");
         const row = sectionOf(tab, "node-fill").querySelector<HTMLElement>('[data-thing="stripes"]');
         assert.isNotNull(row);
-        await userEvent.click(within(row).getByRole("button", { name: /^Node stripes settings/ }));
-        await userEvent.click(await screen.findByRole("button", { name: /^Edit stripes/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node stripes settings/, exact: true }));
+        await userEvent.click(page.getByRole("button", { name: /^Edit stripes/, exact: true }));
         for (let added = 0; added < 4; added++) {
-            await userEvent.click(await screen.findByRole("button", { name: "Add stripe" }));
+            await userEvent.click(page.getByRole("button", { name: "Add stripe", exact: true }));
         }
         const last = await waitFor(() => {
             const found = document.querySelector<HTMLElement>('[data-item-line="5"]');
@@ -272,11 +277,11 @@ describe("Style panel v2's Stripes", () => {
 
     it("keeps a color's own alpha as the stripe's opacity when a new color is picked, shown on its Opacity line", async () => {
         const { session, layer, pop } = await openStripes({ "node.stripeColors": "#FFAAAA80 #56B4E9" });
-        const chip = await within(pop).findByRole("button", { name: /^Stripe 1 color,/ });
-        await userEvent.click(chip);
+        await within(pop).findByRole("button", { name: /^Stripe 1 color,/ });
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^Stripe 1 color,/, exact: true }));
         assert.isNull(screen.queryByRole("textbox", { name: "Opacity" }), "the picker carries no opacity");
-        const hex = await screen.findByRole("textbox", { name: "Color value" });
-        await userEvent.click(hex);
+        await screen.findByRole("textbox", { name: "Color value" });
+        await userEvent.click(page.getByRole("textbox", { name: "Color value", exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}00FF00{Enter}");
         await waitFor(() => {
             assert.strictEqual(
@@ -371,8 +376,8 @@ describe("Style panel v2's Stripes", () => {
         await screen.findByRole("combobox", { name: "Node stripes data" });
         await userEvent.click(page.getByRole("combobox", { name: "Node stripes data", exact: true }));
         const list = await screen.findByRole("listbox", { name: "Node stripes data" });
-        await userEvent.click(within(list).getByRole("option", { name: /^x2\b/ }));
-        await userEvent.click(screen.getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^x2\b/, exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.deepEqual(written(session, id, "node.stripeData"), {
                 entries: [{ field: "data.x1" }, { field: "data.x2" }],
@@ -423,8 +428,8 @@ describe("Style panel v2's Stripes", () => {
         }
         const link = within(area).getByRole("button", { name: "Band frame right by attribute" });
         await userEvent.hover(link.closest<HTMLElement>(".ws-row") ?? link);
-        await userEvent.click(link);
-        await userEvent.click(within(await findValuePicker()).getByRole("option", { name: /^depth\b/ }));
+        await userEvent.click(page.elementLocator(area).getByRole("button", { name: "Band frame right by attribute", exact: true }));
+        await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^depth\b/, exact: true }));
         await waitFor(() => {
             const encode = session.styles.get(layer)?.encode ?? {};
             assert.deepEqual(
@@ -471,16 +476,16 @@ describe("Style panel v2's Stripes", () => {
     it("picks a currency from a drop-down and gives Notation its own line, of icons", async () => {
         const { session, layer } = await openDataStripes({ entries: [{ field: "data.x1" }] });
         const format = await openFormat("x1");
-        await userEvent.click(within(format).getByText("Money"));
-        await userEvent.click(await within(format).findByRole("combobox", { name: "Currency" }));
-        await userEvent.click(await screen.findByRole("option", { name: /^EUR\b/ }));
+        await userEvent.click(page.elementLocator(format).getByText("Money", { exact: true }));
+        await userEvent.click(page.elementLocator(format).getByRole("combobox", { name: "Currency", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: /^EUR\b/, exact: true }));
         await waitFor(() => {
             const spec = written(session, layer, "node.stripeData") as {
                 entries: { format?: { currency?: string } }[];
             };
             assert.strictEqual(spec.entries[0].format?.currency, "EUR");
         });
-        await userEvent.click(within(format).getByText("Number"));
+        await userEvent.click(page.elementLocator(format).getByText("Number", { exact: true }));
         const notation = await waitFor(() => {
             const found = format.querySelector<HTMLElement>('[data-line="format.notation"]');
             assert.isNotNull(found, "Notation's own line");

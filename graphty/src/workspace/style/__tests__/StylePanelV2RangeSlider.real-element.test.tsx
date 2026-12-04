@@ -9,7 +9,7 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -24,7 +24,7 @@ describe("Style panel v2 draws a fixed range as a slider", () => {
         await openStyle("Links");
         await showKind("edge");
         const line = sectionOf(await screen.findByTestId("style-tab"), "edge-line");
-        await userEvent.click(within(line).getByRole("button", { name: "Edge line settings" }));
+        await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Edge line settings", exact: true }));
         const shape = await openGroup(
             await waitFor(() => {
                 const found = document.querySelector<HTMLElement>("[data-thing-popover]");
@@ -40,7 +40,7 @@ describe("Style panel v2 draws a fixed range as a slider", () => {
         });
         const thumb = within(taper).getByRole("slider");
         assert.strictEqual(thumb.getAttribute("aria-valuemax"), "4", "the slider ends at Taper's greatest value");
-        await userEvent.click(thumb);
+        await userEvent.click(page.elementLocator(taper).getByRole("slider"));
         await userEvent.keyboard("{End}");
         await waitFor(() => {
             assert.strictEqual(written(session, edges, "edge.taper"), 4, "End writes the greatest taper");

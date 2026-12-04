@@ -795,7 +795,10 @@ export function RampEditor({
                     }}
                 >
                     {/* ponytail: straight between the handles on the bins' axis, whatever the scale's curve. */}
-                    <polygon fill={PANEL_INK.CHROME} points={wedgePoints(sizes, fractionOf(bins, low), fractionOf(bins, high))} />
+                    <polygon
+                        fill={PANEL_INK.CHROME}
+                        points={wedgePoints(sizes, fractionOf(bins, low), fractionOf(bins, high))}
+                    />
                 </svg>
             )}
 

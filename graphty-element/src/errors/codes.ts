@@ -1171,7 +1171,8 @@ export type GraphtyWarningCode =
     /**
      * A fetch the page's code did not ask for waits for the reader (`session.network`): a model URL
      * from a project or style file, an AI command or the data, a reopened project's source load, or
-     * a part handed to `assets.supply` by its URL on another host (`by: "supplied"`).
+     * a part handed to `assets.supply` by its URL on another host (`by: "supplied"`), or a part a
+     * model fetched by URL names on another host (`by: "part"`).
      * `params.id`, `params.url` (no query), `params.host`, `params.kind`, `params.by`,
      * `params.layerIds`.
      */

@@ -54,6 +54,7 @@ const NOTHING: CanvasReading = { blocks: [], nodeCount: 0, edgeCount: 0, totalNo
  */
 function useCanvasReading(session: GraphSession | null, paused: boolean): CanvasReading {
     const { store } = useWorkspace();
+    // on reload: fresh: read: what the graph holds, read again from graphty-element
     const [reading, setReading] = useState<CanvasReading>(NOTHING);
     // Whether the graph was read with nodes and a key in it: the pause below skips only the
     // re-reads after such a reading. A workspace a reload brought back open (issue #9655) opens
@@ -86,8 +87,8 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             readOpen.current ||= nodeCount > 0 && blocks.length > 0;
             // An effect is listed in a key that shows, and never opens it: a style write of an
             // effect is no reason for the key to appear. Nor is a file's own drawing, the layers its
-            // styles made: the reader opens its key with Legend. Read before the same-reading check:
-            // the load's report arrives after the blocks it keys.
+            // styles made, which the load's report names from the moment they are drawn: the reader
+            // opens its key with Legend.
             const fileLayers = new Set(session.data.lastImport()?.styles?.layers ?? []);
             const keyHasEntries = blocks.some((block) => !isEffectBlock(block) && !fileLayers.has(block.layerId));
             if (store.get().keyHasEntries !== keyHasEntries) {
@@ -111,7 +112,7 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
         };
         read();
         const offs = [
-            ...REDRAW_EVENTS.map((event) => session.on(event, read)),
+            ...REDRAW_EVENTS.map((event) => session.on(event, read, { afterFrame: true })),
             session.on("selection:changed", () => {
                 const { nodes, edges } = session.selection;
                 // While a selection editor is open its own count is what is said, never this one.
@@ -124,6 +125,15 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             session.on("progress:changed", (change) => {
                 if (change.task === "load") {
                     load = change.phase === "end" ? null : change;
+                    if (change.phase !== "end" && last !== null) {
+                        // Mid-load only the progress moves; the key is read again when the load ends,
+                        // rather than reading every attribute column once per chunk.
+                        const progress = load;
+                        setReading((was) => ({ ...was, load: progress }));
+                        // What is shown is no longer the last full read, so the read at the end sets it again.
+                        last = "";
+                        return;
+                    }
                     read();
                     // A load from the Data page is announced by the page, once it has named the
                     // graph and the place is showing again.

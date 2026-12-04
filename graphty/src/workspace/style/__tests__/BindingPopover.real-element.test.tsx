@@ -15,7 +15,7 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { paletteWord } from "../words";
@@ -152,14 +152,15 @@ function rowOf(popover: HTMLElement, value: string): HTMLElement {
 }
 
 /**
- * Opens a group row's menu and picks an item.
+ * Opens a group row's menu and picks an item. The row's button is found by its name as the click
+ * lands: a row redraws after the frame that shows an edit, and a locator made from the row as it
+ * was would wait for its old words.
  * @param popover - the popover.
- * @param row - the row.
  * @param name - the row's name.
  * @param item - the item's name.
  */
-async function rowMenu(popover: HTMLElement, row: HTMLElement, name: string, item: string | RegExp): Promise<void> {
-    await userEvent.click(page.elementLocator(row).getByRole("button", { name: new RegExp(` ${name} actions$`) }));
+async function rowMenu(popover: HTMLElement, name: string, item: string | RegExp): Promise<void> {
+    await userEvent.click(page.elementLocator(popover).getByRole("button", { name: new RegExp(` ${name} actions$`) }));
     await userEvent.click(page.elementLocator(popover).getByRole("menuitem", { name: item, exact: true }));
 }
 
@@ -200,6 +201,9 @@ async function editValue(
         assert.isNull(screen.queryByTestId("color-picker-value"), "Escape closes the picker");
     });
     assert.isTrue(popover.isConnected, "and leaves the popover open");
+    // The popover redraws after the frame that shows the entry (`afterFrame`): pick a palette once
+    // it has, so the pick is made on the binding as it now is (the chit's color word may not change).
+    await panelsCaughtUp(session);
 
     // A palette change reaches every value without an entry and leaves the entry alone.
     await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: /^Palette/ }));
@@ -217,7 +221,7 @@ async function editValue(
     assert.equal(colorOfValue(session, layer.id, value), "#00aa00", "and leaves the entry");
 
     // Clear, in the row's menu, returns the value to the palette.
-    await rowMenu(popover, rowOf(popover, value), name, /^Clear color/);
+    await rowMenu(popover, name, /^Clear color/);
     await waitFor(() => {
         const back = session.styles.categories(layer.id, "node.color").find((c) => String(c.value) === value);
         assert.isUndefined(back?.entry);
@@ -226,7 +230,7 @@ async function editValue(
 
     // "New layer for <value>": a layer directly above its source, its rule that value, carrying
     // what the value paints, so the drawing does not change.
-    await rowMenu(popover, rowOf(popover, value), name, `New layer for ${name}`);
+    await rowMenu(popover, name, `New layer for ${name}`);
     const binding = layer.encode?.["node.color"];
     const by = binding !== undefined && "by" in binding ? binding.by : "";
     const added = await waitFor(() => {
@@ -276,9 +280,17 @@ describe("the binding popover on the real element", () => {
             page.elementLocator(popover).getByTestId("ramp-editor-track"),
             { targetPosition: { x: width * 0.5, y: 8 } },
         );
+        // The popover redraws after the frame that shows each drag (`afterFrame`): each next drag
+        // waits for the handle to stand at the ramp's end, not where it was.
+        const handleShowsEnd = async (): Promise<void> => {
+            await waitFor(() => {
+                assert.equal(Number(handle.getAttribute("aria-valuenow")), domainOf()?.[1]);
+            });
+        };
         await waitFor(() => {
             assert.isBelow(domainOf()?.[1] ?? Infinity, 20, "the drag narrows the ramp");
         });
+        await handleShowsEnd();
         assert.equal(handle.getAttribute("aria-valuemax"), "20", "the end can still reach the data's end");
         assert.equal(axisOf(popover)[0]?.split(" to ")[0], "1", "the axis still starts at the data's start");
 
@@ -290,6 +302,7 @@ describe("the binding popover on the real element", () => {
         await waitFor(() => {
             assert.equal(domainOf()?.[1], 20, "dragged back out to the data's end");
         });
+        await handleShowsEnd();
 
         await userEvent.dragAndDrop(
             page.elementLocator(popover).getByRole("slider", { name: "Ramp end", exact: true }),
@@ -299,6 +312,7 @@ describe("the binding popover on the real element", () => {
         await waitFor(() => {
             assert.isBelow(domainOf()?.[1] ?? Infinity, 20);
         });
+        await handleShowsEnd();
         handle.focus();
         await userEvent.keyboard("{End}");
         await waitFor(() => {
@@ -336,8 +350,10 @@ describe("the binding popover on the real element", () => {
         await waitFor(() => {
             assert.equal(colorOfNode(session, "n4"), lowest, "score 5 now paints as the ramp's start");
         });
-        const from = within(popover).getByTestId("ramp-editor-from");
-        assert.notEqual((from as HTMLInputElement).value, "1", "the ramp's start field follows");
+        await waitFor(() => {
+            const from = within(popover).getByTestId("ramp-editor-from");
+            assert.notEqual((from as HTMLInputElement).value, "1", "the ramp's start field follows");
+        });
 
         await userEvent.click(
             page.elementLocator(popover).getByRole("button", { name: "Fit to the data", exact: true }),
@@ -499,7 +515,7 @@ describe("the binding popover on the real element", () => {
         const value = String(session.styles.categories(layer.id, "node.color")[0]?.value);
         const name = keyName(session, layer.id, value);
         const popover = await openBinding(store, layer);
-        await rowMenu(popover, rowOf(popover, value), name, /^Rename/);
+        await rowMenu(popover, name, /^Rename/);
         const field = (): Locator =>
             page.elementLocator(popover).getByRole("textbox", { name: new RegExp(`^Name of .* ${name}$`) });
         await userEvent.clear(field());

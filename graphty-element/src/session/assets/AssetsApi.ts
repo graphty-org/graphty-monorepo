@@ -26,6 +26,7 @@ import type {
     ModelProgress,
     ModelProgressListener,
     ModelSummary,
+    OtherOriginGate,
     RedirectGate,
 } from "babylonjs-models/files";
 
@@ -1656,6 +1657,7 @@ export function createAssetsApi(network?: NetworkApiInternal, styles?: () => Ses
                             }
                         },
                         { signal: fetch.pictures.signal, onWaiting, part: (name) => partStop(fetch, name).signal },
+                        otherOriginGate,
                     )
                     .finally(() => {
                         arrived = true;
@@ -1889,6 +1891,17 @@ export function createAssetsApi(network?: NetworkApiInternal, styles?: () => Ses
                       },
             );
         };
+
+    /**
+     * What a model fetched by URL asks before fetching a part it names on another host (design
+     * 3.3): fetched at once when the page, the reader or the project allowed the host, else a
+     * question in `session.network` (`by: "part"`); with no network, only a host `allowHosts` named.
+     * @param part - The part's URL.
+     * @param kind - The part's kind.
+     * @returns Whether to fetch it.
+     */
+    const otherOriginGate: OtherOriginGate = (part, kind) =>
+        network === undefined ? api.hostAllowed(part.host) : network.ask({ url: part, kind, by: "part", layerIds: [] });
 
     /**
      * Parse what a layer named as a URL.

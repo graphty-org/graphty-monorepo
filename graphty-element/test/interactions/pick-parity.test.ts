@@ -25,6 +25,7 @@ import { server } from "vitest/browser";
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
+import { stillHoverWork } from "../../src/NodeBehavior";
 import { drawnFrames } from "../helpers/drawn-frames";
 import { inkNear } from "../helpers/drawn-invariants";
 import { click, drag, hover, type Modifiers, type Point, reachable, rightClick, wheel } from "../helpers/real-input";
@@ -864,40 +865,88 @@ function chainFixture(): { nodes: NodeIn[]; edges: EdgeIn[] } {
 }
 
 /**
- * Move the real pointer onto a point while a layout moves the nodes, and read what is hovered once the frame is
- * stable, beside the node that was drawn under the point when the browser handed the move over: the contract is
- * that hover names that node.
+ * The node drawn under a point, nearest its center when several cover it, or `none`.
+ * @param element - The element.
+ * @param nodes - The nodes that may be under the point.
+ * @param point - The point.
+ * @returns Its id, or `none`.
+ */
+function nodeUnder(element: Graphty, nodes: readonly NodeIn[], point: Point): string {
+    let under = "none";
+    let best = Infinity;
+    for (const node of nodes) {
+        const at = element.nodeScreenPosition(node.id);
+        const d = at === undefined ? Infinity : Math.hypot(at.x - point.x, at.y - point.y);
+        if (at !== undefined && d <= (at.radius ?? 0) && d < best) {
+            best = d;
+            under = node.id;
+        }
+    }
+
+    return under;
+}
+
+/**
+ * Move the real pointer onto a point while a layout moves the nodes, and hear the hover the move delivers, beside
+ * the node that was drawn under the point when the browser handed the move over: the contract is that the move's
+ * hover names that node. (Afterwards hover follows what the layout moves under the still pointer: see
+ * {@link restsOn}.)
  * @param element - The element.
  * @param nodes - The nodes that may be under the point.
  * @param point - Where the pointer goes.
- * @returns The node under the point when the move arrived (or `none`), what was hovered, and whether the layout
- *     was running then.
+ * @returns The node under the point when the move arrived (or `none`), the hover the move delivered (or `none`),
+ *     and whether the layout was running then.
  */
 async function hoverWhileMoving(
     element: Graphty,
     nodes: readonly NodeIn[],
     point: Point,
-): Promise<{ want: string; hovered: string; running: boolean }> {
-    const canvas = element.graph.engine.getInputElement();
-    assert.isNotNull(canvas);
-    let under: string | null = null;
+): Promise<{ want: string; heard: string; running: boolean }> {
+    let want = "none";
     let running = false;
+    let checks: number | undefined;
+    // Heard first, in the capture phase, before the element picks the move.
     const onMove = (): void => {
         running = element.isRunning();
-        let best = Infinity;
-        for (const node of nodes) {
-            const at = element.nodeScreenPosition(node.id);
-            const d = at === undefined ? Infinity : Math.hypot(at.x - point.x, at.y - point.y);
-            if (at !== undefined && d <= (at.radius ?? 0) && d < best) {
-                best = d;
-                under = node.id;
-            }
-        }
+        want = nodeUnder(element, nodes, point);
+        ({ checks } = stillHoverWork);
     };
-    canvas?.addEventListener("pointermove", onMove, { once: true });
+    const heard: string[] = [];
+    // Only the move's own hover. A move that lands on nothing emits no hover, and once the still pointer is checked
+    // (every few frames while the layout runs) a hover names what the layout moved under it since (issue #10553):
+    // counted as the move's, a node drifting under the pointer read as the move hovering it (issues #11004, #11005).
+    const listen = (event: Event): void => {
+        if (checks !== stillHoverWork.checks) {
+            return;
+        }
+
+        const { nodeId } = (event as CustomEvent<{ nodeId?: string | number }>).detail;
+        heard.push(nodeId === undefined ? "none" : String(nodeId));
+    };
+    window.addEventListener("pointermove", onMove, { once: true, capture: true });
+    element.addEventListener("graphty-node-hover", listen);
     await hover(element, point);
     await element.waitForStableFrame();
-    return { want: under ?? "none", hovered: String(element.session.selection.hovered ?? "none"), running };
+    element.removeEventListener("graphty-node-hover", listen);
+    return { want, heard: heard[0] ?? "none", running };
+}
+
+/**
+ * Once the layout has settled with the pointer held still on a point, what is hovered beside the node a click there
+ * lands on (`elementAt`): the contract is that hover names the node the nodes came to rest with under the pointer
+ * (issue #10553).
+ * @param element - The element.
+ * @param point - Where the pointer rests.
+ * @returns The node under the point (or `none`) and what is hovered.
+ */
+async function restsOn(element: Graphty, point: Point): Promise<{ under: string; hovered: string }> {
+    await untilSettled(element);
+    // The point the pointer really reached (in WebKit, a whole pixel of the top page).
+    const hit = element.elementAt(reachable(element, point));
+    return {
+        under: hit?.kind === "node" ? String(hit.id) : "none",
+        hovered: String(element.session.selection.hovered ?? "none"),
+    };
 }
 
 /**
@@ -935,8 +984,22 @@ describe.each(PATHS.flatMap((path) => VIEWS.map((view) => ({ path, view }))))(
                 }
                 await element.setLayout(layout, { seed: 5 });
                 await drawnFrames(element.graph.scene, 1);
+                // Held still from the aim until the move arrives, then let go in the move's capture phase, before
+                // the element picks it. The real move takes an unknown number of frames to arrive, and with the
+                // layout stepping all the while the node aimed at had often left the point by then: the move landed
+                // on nothing, and too few samples pointed at a moving node (issue #11005).
+                element.setRunning(false);
+                await drawnFrames(element.graph.scene, 1);
                 const point = spot(element, id);
-                const { want, hovered, running } = await hoverWhileMoving(element, nodes, point);
+                window.addEventListener(
+                    "pointermove",
+                    () => {
+                        element.setRunning(true);
+                    },
+                    { once: true, capture: true },
+                );
+                const { want, heard, running } = await hoverWhileMoving(element, nodes, point);
+                const rest = await restsOn(element, point);
                 const now = want === "none" ? point : spot(element, want);
                 const moved = Math.hypot(now.x - point.x, now.y - point.y);
                 if (running && want !== "none" && moved > (element.nodeScreenPosition(want)?.radius ?? 0)) {
@@ -944,9 +1007,9 @@ describe.each(PATHS.flatMap((path) => VIEWS.map((view) => ({ path, view }))))(
                 }
 
                 samples.push(
-                    `${layout} ${fixture} ${id}: under ${want}${running ? " while running" : ""}, then moved ${moved.toFixed(0)} px, hovered ${hovered}`,
+                    `${layout} ${fixture} ${id}: under ${want}${running ? " while running" : ""}, heard ${heard}, then moved ${moved.toFixed(0)} px, at rest under ${rest.under}, hovered ${rest.hovered}`,
                 );
-                if (hovered !== want) {
+                if (heard !== want || rest.hovered !== rest.under) {
                     wrong.push(samples.at(-1) ?? "");
                 }
                 element.remove();
@@ -961,7 +1024,7 @@ describe.each(PATHS.flatMap((path) => VIEWS.map((view) => ({ path, view }))))(
             assert.deepEqual(
                 wrong,
                 [],
-                "hover read something other than the node under the pointer when the move arrived",
+                "the move's hover named something other than the node under the pointer when it arrived, or hover at rest something other than the node under the still pointer",
             );
         });
 
@@ -1041,17 +1104,16 @@ describe.each(PATHS.flatMap((path) => VIEWS.map((view) => ({ path, view }))))(
                     selected: selection(element),
                 };
                 // still running, on the renumbered rows: the node under the pointer when the move arrives is hovered
-                const moving = await hoverWhileMoving(
-                    element,
-                    nodes.filter(({ id }) => id !== "m0"),
-                    spot(element, "m13"),
-                );
+                const kept = nodes.filter(({ id }) => id !== "m0");
+                const pointed = spot(element, "m13");
+                const moving = await hoverWhileMoving(element, kept, pointed);
                 if (how !== "removed") {
                     await drawnFrames(scene, 2);
                     await element.session.undo();
                 }
 
-                await untilSettled(element);
+                // at rest, the pointer still where it was: hover names what the layout left under it
+                const rest = await restsOn(element, pointed);
                 const ids = how === "removed" ? MOVED_ROWS : ["m0", ...MOVED_ROWS];
                 const wrong: string[] = [];
                 const answers: string[] = [];
@@ -1073,13 +1135,14 @@ describe.each(PATHS.flatMap((path) => VIEWS.map((view) => ({ path, view }))))(
                     wrong.push(`me11: elementAt gives ${edge.at} at the middle of the edge`);
                 }
 
-                record(`${view} pointing after m0 ${how} mid-run`, path, { left, moving, answers });
+                record(`${view} pointing after m0 ${how} mid-run`, path, { left, moving, rest, answers });
                 assert.isTrue(runningAtRemoval, "the layout was running when m0 was removed");
                 assert.strictEqual(
-                    moving.hovered,
+                    moving.heard,
                     moving.want,
-                    `hover mid-run names the node under the pointer when the move arrived (running ${String(moving.running)})`,
+                    `the move's hover mid-run names the node under the pointer when it arrived (running ${String(moving.running)})`,
                 );
+                assert.strictEqual(rest.hovered, rest.under, "hover at rest names the node under the still pointer");
                 assert.notStrictEqual(left.hovered, "m0", "hover does not name the removed node");
                 assert.notInclude(left.selected, "node:m0", "the selection does not name the removed node");
                 if (how === "removed") {
@@ -1089,6 +1152,37 @@ describe.each(PATHS.flatMap((path) => VIEWS.map((view) => ({ path, view }))))(
                 assert.deepEqual(wrong, [], answers.join("\n"));
             },
         );
+
+        // An undo stops the layout and puts every node back where it was at the removal, under a pointer held still
+        // since the nodes came to rest: hover follows what the restore left under it, as it follows a layout.
+        it("hover names the node an undo puts back under a still pointer", async () => {
+            const { nodes, edges } = motionFixture();
+            const element = await mount(path, view, nodes, edges);
+            const scene = element.graph.getScene();
+            await element.setLayout("ngraph", { seed: 5 });
+            await drawnFrames(scene, 3);
+            await element.session.data.removeNodes(["m0"]);
+            await untilSettled(element);
+            // Where the undo puts m1 back, read from a first undo: the history restores the same places each time.
+            await element.session.undo();
+            await settle(element);
+            const pointed = reachable(element, spot(element, "m1"));
+            await element.session.redo();
+            await untilSettled(element);
+            await hover(element, pointed);
+            await settle(element);
+            const before = String(element.session.selection.hovered ?? "none");
+            assert.notStrictEqual(before, "m1", "m1 is somewhere else before the undo");
+            await element.session.undo();
+            await settle(element);
+            const hit = element.elementAt(pointed);
+            assert.strictEqual(
+                hit?.kind === "node" ? String(hit.id) : "none",
+                "m1",
+                "the undo put m1 back under the pointer",
+            );
+            assert.strictEqual(String(element.session.selection.hovered ?? "none"), "m1", "hover names it");
+        });
     },
 );
 

@@ -1,6 +1,6 @@
 /**
  * Editing the selection workspace's cards on the REAL graphty-element and Les Miserables, by real
- * clicks and keys: a card's Keep with nothing picked adds no step; a narrowing step's x removes it;
+ * clicks and keys: a card's Condition with nothing picked adds no step; a narrowing step's x removes it;
  * Delete on the only card leaves one empty card; a card's own keys (Shift+Ctrl+H, Ctrl+D, Delete)
  * do what its "..." menu says; its menu's Rename names it; and the Preview's Styled choice is kept
  * for the next opening.
@@ -14,6 +14,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
+import { cardLocator } from "../../../test/cards";
 import { withFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
@@ -165,9 +166,9 @@ async function focusCard(card: HTMLElement): Promise<void> {
 }
 
 describe("editing a card's steps", () => {
-    it("Keep with nothing picked adds no step, and the workspace stays open", async () => {
+    it("Condition with nothing picked adds no step, and the workspace stays open", async () => {
         const { session, layer, heard } = await openCards(TWO_CARDS);
-        await userEvent.click(page.elementLocator(cards()[0]).getByRole("button", { name: /^Keep$/ }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Condition", exact: true }));
         await screen.findByRole("combobox", { name: "Find attributes, results" });
         assert.isNotNull(cards()[0].querySelector("[data-new-step]"), "the new step waits for its value");
         await userEvent.click(page.getByRole("combobox", { name: "Find attributes, results", exact: true }));
@@ -192,8 +193,7 @@ describe("editing a card's steps", () => {
         const removes = within(card).getAllByRole("button", { name: /^Remove / });
         assert.lengthOf(removes, 1);
         await userEvent.click(
-            page
-                .elementLocator(card)
+            cardLocator(card)
                 .getByRole("button", { name: /^Remove / })
                 .first(),
         );
@@ -222,9 +222,9 @@ describe("editing a card's steps", () => {
         const { session, layer, modal } = await openCards(ONE_CARD);
         const card = cards()[0];
         const from = await within(card).findByRole("textbox", { name: /from, number$/ });
-        await userEvent.click(page.elementLocator(card).getByRole("textbox", { name: /from, number$/ }));
-        await userEvent.clear(page.elementLocator(card).getByRole("textbox", { name: /from, number$/ }));
-        await userEvent.type(page.elementLocator(card).getByRole("textbox", { name: /from, number$/ }), "8");
+        await userEvent.click(cardLocator(card).getByRole("textbox", { name: /from, number$/ }));
+        await userEvent.clear(cardLocator(card).getByRole("textbox", { name: /from, number$/ }));
+        await userEvent.type(cardLocator(card).getByRole("textbox", { name: /from, number$/ }), "8");
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.strictEqual(document.activeElement, card, "focus left the box for its card");

@@ -10,10 +10,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import { closeSettings, moreButton, openGraph, openStyle, sectionOf, switchView } from "./v2Harness";
 
@@ -45,8 +45,8 @@ function linesIn(scope: Element): string[] {
 async function addEffect(tab: HTMLElement, side: "node" | "edge", item: string): Promise<HTMLElement> {
     const effects = sectionOf(tab, `${side}-effects`);
     const before = new Set(effects.querySelectorAll("[data-thing]"));
-    await userEvent.click(within(effects).getByRole("button", { name: new RegExp(`^Add to ${side} effects`) }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+    await userEvent.click(page.elementLocator(effects).getByRole("button", { name: new RegExp(`^Add to ${side} effects`), exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
     const row = await waitFor(() => {
         const found = [...effects.querySelectorAll<HTMLElement>("[data-thing]")].find((each) => !before.has(each));
         assert.isDefined(found, `${item}'s row`);
@@ -91,7 +91,7 @@ describe("Style panel v2's '...' only where there is more", () => {
                     if (settings === null) {
                         continue;
                     }
-                    await userEvent.click(settings);
+                    await userEvent.click(page.elementLocator(row).getByRole("button", { name: /settings/i, exact: true }));
                     const pop = await waitFor(() => {
                         const found = document.querySelector<HTMLElement>("[data-thing-popover]");
                         assert.isNotNull(found);

@@ -20,6 +20,7 @@ type ConfigGroup =
     | "background"
     | "selectionStyle"
     | "pinnedStyle"
+    | "hoveredStyle"
     | "startingRows"
     | "startingCamerasWritten"
     | "runPlacement"
@@ -80,6 +81,8 @@ export const CONFIG_KEYS: ReadonlyMap<string, ConfigKey> = new Map<string, Confi
     ["selectionStyle", { group: "selectionStyle", schema: unwrap(GraphStyle.shape.selection).prefault({}) }],
     // Unset by default: set, the starting rows gain the Pinned row, drawing this ring.
     ["pinnedStyle", { group: "pinnedStyle", schema: unwrap(GraphStyle.shape.selection) }],
+    // Unset by default: set, the starting Hovered row draws this halo.
+    ["hoveredStyle", { group: "hoveredStyle", schema: unwrap(GraphStyle.shape.selection) }],
     ["startingRows", { group: "startingRows", schema: z.boolean().default(false) }],
     // The base look's home goes with the starting rows: one round-trip fixture covers both.
     ["editableBase", { group: "startingRows", schema: z.boolean().default(false) }],

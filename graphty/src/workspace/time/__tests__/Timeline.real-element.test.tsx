@@ -149,8 +149,26 @@ async function designateSent(session: GraphSession): Promise<HTMLElement> {
  * @param option - the option.
  */
 async function pickIn(menu: string, option: string | RegExp): Promise<void> {
-    await userEvent.click(await (await timeCard()).findByRole("combobox", { name: menu }));
+    const card = await timeCard();
+    await userEvent.click(await card.findByRole("combobox", { name: menu }));
+    const picked = (await screen.findByRole("option", { name: option })).textContent;
     await userEvent.click(page.getByRole("option", { name: option, exact: true }));
+    // The card redraws after the frame that shows the pick (`afterFrame`): wait for the menu to show it.
+    await waitFor(() => {
+        assert.equal(card.getByRole<HTMLInputElement>("combobox", { name: menu }).value, picked);
+    });
+}
+
+/**
+ * Picks what a window move does to algorithm results, by its grouped button in the time card.
+ * @param word - the button's word (Flag, Keep or Rerun).
+ */
+async function pickResults(word: string): Promise<void> {
+    await userEvent.click(
+        page
+            .elementLocator((await timeCard()).getByRole("radiogroup", { name: "When window moves" }))
+            .getByText(word, { exact: true }),
+    );
 }
 
 /**
@@ -234,11 +252,14 @@ describe("the timeline on the real element", () => {
         // A step with no window only stores the step: every edge still shows.
         assert.isNull(session.time.current);
         assert.equal(session.visibility.summary.visibleEdges, 2102);
-        // Speed cycles 1x, 2x, 4x in the dock; the time card has no Speed row.
+        // Speed is grouped buttons 1x, 2x, 4x in the dock; the time card has no Speed row.
         assert.isNull((await timeCard()).queryByText("Speed"));
-        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Speed 1x", exact: true }));
-        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Speed 2x", exact: true }));
-        assert.equal(store.get().timeSpeed, 4);
+        await userEvent.click(
+            page.elementLocator(dock).getByRole("radiogroup", { name: "Speed" }).getByText("4x", { exact: true }),
+        );
+        await waitFor(() => {
+            assert.equal(store.get().timeSpeed, 4);
+        });
         const { position } = session.history;
 
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Play", exact: true }));
@@ -269,12 +290,16 @@ describe("the timeline on the real element", () => {
         const listening = vi.spyOn(document, "addEventListener");
         const waits = (): number => listening.mock.calls.filter(([type]) => type === "visibilitychange").length;
 
-        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Speed 1x", exact: true }));
+        await userEvent.click(
+            page.elementLocator(dock).getByRole("radiogroup", { name: "Speed" }).getByText("2x", { exact: true }),
+        );
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Play", exact: true }));
         await waitFor(() => {
             assert.isAbove(waits(), 0);
         });
-        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Speed 2x", exact: true }));
+        await userEvent.click(
+            page.elementLocator(dock).getByRole("radiogroup", { name: "Speed" }).getByText("4x", { exact: true }),
+        );
         const before = waits();
         await waitFor(() => {
             assert.isAtLeast(waits(), before + 2);
@@ -327,7 +352,7 @@ describe("the timeline on the real element", () => {
     it("keeps the results rule, Mode and Step through Show all time", async () => {
         const { session } = await open();
         const dock = await designateSent(session);
-        await pickIn("When window moves", "Keep");
+        await pickResults("Keep");
         await userEvent.click(
             page
                 .elementLocator((await timeCard()).getByRole("radiogroup", { name: "Mode" }))
@@ -345,7 +370,8 @@ describe("the timeline on the real element", () => {
         });
         assert.deepInclude(session.time.settings, { results: "keep", mode: "cumulative", step: "week" });
         const card = await timeCard();
-        assert.equal(card.getByRole("combobox", { name: "When window moves" }).getAttribute("value"), "Keep");
+        const results = card.getByRole("radiogroup", { name: "When window moves" });
+        assert.isTrue(within(results).getByRole<HTMLInputElement>("radio", { name: "Keep" }).checked);
         assert.equal(card.getByRole("combobox", { name: "Step" }).getAttribute("value"), "Week");
     });
 
@@ -438,10 +464,10 @@ describe("the timeline on the real element", () => {
         await designateSent(session);
         const place = await timeCard();
         const rights = [
-            place.getByRole("combobox", { name: "Time field" }),
+            place.getByRole("button", { name: "Time field" }),
             place.getByRole("combobox", { name: "Step" }),
             place.getByRole("radiogroup", { name: "Mode" }),
-            place.getByRole("combobox", { name: "When window moves" }),
+            place.getByRole("radiogroup", { name: "When window moves" }),
         ].map((control) => control.getBoundingClientRect().right);
         // One edge, to the subpixel a segmented track's border rounds to.
         assert.isBelow(Math.max(...rights) - Math.min(...rights), 1.5, `right edges ${rights.join(", ")}`);
@@ -579,8 +605,11 @@ describe("the Overview and the import of time", () => {
         });
 
         // The same years as plain numbers: Unit, Number.
-        await userEvent.click(await dataPlace().findByRole("combobox", { name: "Node time unit" }));
-        await userEvent.click(page.getByRole("option", { name: "Number", exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(await dataPlace().findByRole("radiogroup", { name: "Node time unit" }))
+                .getByText("Number", { exact: true }),
+        );
         await waitFor(() => {
             assert.equal(session.time.field?.nodes?.unit, "ordinal");
             assert.equal(readout(dock), "1995 - 2024");
@@ -632,8 +661,11 @@ describe("the Overview and the import of time", () => {
         const data = "source,target,began,ended\na,b,1,5\nb,c,2,3\n";
         await session.data.import({ type: "csv", config: { data }, name: "Steps" });
         await pickField("began");
-        await userEvent.click(await dataPlace().findByRole("combobox", { name: "Edge time unit" }));
-        await userEvent.click(page.getByRole("option", { name: "Number", exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(await dataPlace().findByRole("radiogroup", { name: "Edge time unit" }))
+                .getByText("Number", { exact: true }),
+        );
         const live = session;
         await waitFor(() => {
             assert.equal(live.time.field?.edges?.unit, "ordinal");
@@ -642,6 +674,9 @@ describe("the Overview and the import of time", () => {
         await userEvent.click(page.getByRole("option", { name: "ended", exact: true }));
         await waitFor(() => {
             assert.deepEqual(live.time.field?.edges, { start: "began", unit: "ordinal", end: "ended" });
+            // The entry redraws after the frame that shows the end (`afterFrame`): None is picked once
+            // the box shows ended, or it would pick what the box already shows.
+            assert.equal(dataPlace().getByRole<HTMLInputElement>("combobox", { name: "Edge time end" }).value, "ended");
         });
         await userEvent.click(await dataPlace().findByRole("combobox", { name: "Edge time end" }));
         await userEvent.click(page.getByRole("option", { name: "None", exact: true }));
@@ -650,23 +685,28 @@ describe("the Overview and the import of time", () => {
         });
     });
 
-    it("picks the time field in the time card, and None takes the timeline away", async () => {
+    it("opens Data > Fields on the time entry from the time card's Time field, its one place", async () => {
         const { session, store } = await open();
         await designateSent(session);
-        // A node column with no times is refused, and the field stays as it was.
-        await pickIn("Time field", "team");
+        const card = await timeCard();
+        // The time card names the field and is no second place to pick it.
+        assert.isNull(card.queryByRole("combobox", { name: "Time field" }));
+        const door = card.getByRole("button", { name: "Time field" });
+        assert.include(door.textContent, "sent");
+        await userEvent.click(page.getByRole("button", { name: "Time field", exact: true }));
         await waitFor(() => {
-            assert.equal(store.get().notice?.message, "team has no times");
+            assert.strictEqual(store.get().place, "data");
         });
-        assert.deepEqual(session.time.field, { edges: { start: "sent" } });
-        await pickIn("Time field", "None");
+        // There the field is picked, and its minus takes the timeline away.
+        await dataPlace().findByRole("combobox", { name: "Edge time" });
+        await userEvent.click(page.getByRole("button", { name: "Remove edge time", exact: true }));
         await waitFor(() => {
             assert.isNull(session.time.field);
             assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
         });
     });
 
-    it("sets a number column's unit, the step, Untimed and Mode from the time card, both ways", async () => {
+    it("sets a number column's unit in Fields, and the step, Untimed and Mode from the time card, both ways", async () => {
         const store = createWorkspaceStore({ project: { name: "Numbers", id: 1 }, place: "data" });
         render(<Workspace store={store} registrations={REGISTRATIONS} />);
         const session = await waitFor(() => {
@@ -679,19 +719,37 @@ describe("the Overview and the import of time", () => {
         await session.data.import({ type: "csv", config: { data }, name: "Numbers" });
         await pickField("t");
         await openDock();
+        // The card and Fields redraw after the frame that shows each change (`afterFrame`): each
+        // pick waits for its own button to show as checked, so the next pick is not made on the
+        // card as it was (a click on a button still showing checked writes nothing).
         const radio = async (group: string, label: string): Promise<void> => {
+            const card = await timeCard();
             await userEvent.click(
-                page
-                    .elementLocator((await timeCard()).getByRole("radiogroup", { name: group }))
-                    .getByText(label, { exact: true }),
+                page.elementLocator(card.getByRole("radiogroup", { name: group })).getByText(label, { exact: true }),
             );
+            await waitFor(() => {
+                const buttons = within(card.getByRole("radiogroup", { name: group }));
+                assert.isTrue(buttons.getByRole<HTMLInputElement>("radio", { name: label }).checked);
+            });
         };
 
-        await radio("Unit", "Epoch s");
+        // The unit is set in one place, the time entry in Data > Fields.
+        const unit = async (label: string): Promise<void> => {
+            await userEvent.click(
+                page
+                    .elementLocator(await dataPlace().findByRole("radiogroup", { name: "Edge time unit" }))
+                    .getByText(label, { exact: true }),
+            );
+            await waitFor(() => {
+                const buttons = within(dataPlace().getByRole("radiogroup", { name: "Edge time unit" }));
+                assert.isTrue(buttons.getByRole<HTMLInputElement>("radio", { name: label }).checked);
+            });
+        };
+        await unit("Epoch s");
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "t", unit: "s" } });
         });
-        await radio("Unit", "Number");
+        await unit("Number");
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "t", unit: "ordinal" } });
         });
@@ -885,14 +943,27 @@ describe("the Overview and the import of time", () => {
         });
         const card = await timeCard();
         card.getByRole("radiogroup", { name: "Zone" });
-        // How a play moves the window has a section of its own, and says what each mode does.
-        const animation = card.getByRole("group", { name: "Animation", description: /^Slide moves .* Grow keeps/ });
+        // How a play moves the window, and what a move does to algorithm results, have a section of
+        // their own; each mode and each results choice says what it does in its tooltip (an info
+        // button would be a seventh line, input rules).
+        const animation = card.getByRole("group", { name: "Animation" });
         const settings = card.getByRole("group", { name: "Time" });
-        // So does what a window move does to algorithm results.
-        const results = card.getByRole("group", { name: "Algorithm results", description: /^When window moves: / });
-        within(results).getByRole("combobox", { name: "When window moves" });
+        within(animation).getByRole("radiogroup", { name: "When window moves" });
         assert.isNull(within(settings).queryByRole("radiogroup", { name: "Mode" }), "Mode is not a Time setting");
-        within(animation).getByRole("button", { name: "About Animation" });
+        await userEvent.hover(
+            page
+                .elementLocator(animation)
+                .getByRole("radiogroup", { name: "Mode", exact: true })
+                .getByText("Slide", { exact: true }),
+        );
+        await screen.findByText("Moves the whole window along");
+        await userEvent.hover(
+            page
+                .elementLocator(animation)
+                .getByRole("radiogroup", { name: "Mode", exact: true })
+                .getByText("Grow", { exact: true }),
+        );
+        await screen.findByText("Keeps the window's start, so everything up to now stays");
         await userEvent.click(
             page
                 .elementLocator(animation)
@@ -934,6 +1005,12 @@ describe("the Overview and the import of time", () => {
             live.push(step);
         });
 
+        // The dock redraws the window after the frame that shows it (`afterFrame`): drag the brush
+        // once it stands where the window is, not where it was.
+        await waitFor(() => {
+            const body = within(dock).getByTestId("histogram-brush-body");
+            assert.closeTo(Number(body.getAttribute("aria-valuenow")), from, 1);
+        });
         // The row under the bars, between the two handles: the middle of the brush.
         const row = within(dock).getByTestId("histogram-brush");
         await dragAcross(row, -row.getBoundingClientRect().width / 5);

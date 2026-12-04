@@ -96,6 +96,52 @@ const shown = (label: string): string =>
     within(fieldsGroup()).getByRole<HTMLInputElement>("combobox", { name: label }).value;
 
 /**
+ * The choice a Fields grouped-buttons row shows.
+ * @param label - the group's name.
+ * @returns the chosen value.
+ */
+const chosen = (label: string): string | undefined =>
+    within(fieldsGroup()).getByRole("radiogroup", { name: label }).querySelector<HTMLInputElement>("input:checked")
+        ?.value;
+
+/**
+ * Picks a choice of a grouped-buttons row by clicking its button.
+ * @param label - the group's name.
+ * @param option - the choice's words.
+ * @param within - where the row is, Fields by default.
+ */
+async function choose(label: string, option: string, within: HTMLElement = fieldsGroup()): Promise<void> {
+    await userEvent.click(
+        page
+            .elementLocator(within)
+            .getByRole("radiogroup", { name: label, exact: true })
+            .getByText(option, { exact: true }),
+    );
+}
+
+/**
+ * Opens a source's Read as pop-over from its entry's "...".
+ * @param name - the source's name.
+ * @returns the pop-over.
+ */
+async function openReadAs(name: string): Promise<HTMLElement> {
+    const row = await place().findByRole("listitem", { name });
+    await userEvent.hover(row);
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: `${name} menu`, exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Read as...", exact: true }));
+    return screen.findByRole("dialog", { name: `Read ${name} as` });
+}
+
+/**
+ * The value a Read as drop-down shows.
+ * @param panel - the Read as pop-over.
+ * @param label - the drop-down's label.
+ * @returns its text.
+ */
+const readAs = (panel: HTMLElement, label: string): string =>
+    within(panel).getByRole<HTMLInputElement>("combobox", { name: label }).value;
+
+/**
  * Adds a field from a side's "+" as a reader does: "+", the kind, then a column from the submenu that
  * opens.
  * @param side - node or edge.
@@ -119,13 +165,14 @@ async function addField(side: "node" | "edge", kind: string, column: string): Pr
 async function loadLog(session: GraphSession): Promise<void> {
     drop(new File([AUTH_LOG_CSV], "auth-log.csv"));
     await waitFor(() => {
-        assert.equal(shown("Rows are"), "edges");
+        assert.equal(chosen("Rows are"), "edges");
     });
     await pick("Source", "user");
     await pick("Target", "host");
     await waitFor(() => {
         assert.lengthOf(session.data.edges(), 4);
-        assert.equal(shown("Source"), "user");
+        // Read, the ends leave the entry for its Read as pop-over.
+        assert.isNull(within(fieldsGroup()).queryByRole("combobox", { name: "Source" }));
     });
 }
 
@@ -138,11 +185,20 @@ describe("the Data place's sidebar on the real element", () => {
         const session = await openDataPlace();
         await loadLog(session);
 
-        const row = await place().findByRole("listitem", { name: "auth-log.csv" });
+        // The place hears the load after the frame that draws it (`afterFrame`): read the entry once
+        // it is the loaded source's, not the staged one shown before.
+        const row = await waitFor(() => {
+            const item = place().getByRole("listitem", { name: "auth-log.csv" });
+            assert.isNotNull(item.getAttribute("data-source"), "the entry is the loaded source's");
+            return item;
+        });
         const [source] = session.data.sources();
+        const panel = await openReadAs("auth-log.csv");
+        assert.equal(readAs(panel, "Source"), "user");
+        assert.equal(readAs(panel, "Target"), "host");
+        await userEvent.keyboard("{Escape}");
         await waitFor(() => {
-            assert.equal(shown("Source"), "user");
-            assert.equal(shown("Target"), "host");
+            assert.isNull(screen.queryByRole("dialog", { name: "Read auth-log.csv as" }));
         });
         // The kinds of the ends are not set, so they are not listed: "+" offers them.
         assert.isNull(within(fieldsGroup()).queryByRole("combobox", { name: "Kind of source" }));
@@ -213,18 +269,18 @@ describe("the Data place's sidebar on the real element", () => {
         const session = await openDataPlace();
         drop(new File([AUTH_LOG_CSV], "auth-log.csv"));
         await waitFor(() => {
-            assert.equal(shown("Rows are"), "edges");
+            assert.equal(chosen("Rows are"), "edges");
             assert.lengthOf(session.data.edges(), 0);
         });
         // Back to nodes: the node rows, with no ends to pick.
-        await pick("Rows are", "nodes");
+        await choose("Rows are", "Nodes");
         await waitFor(() => {
-            assert.equal(shown("Rows are"), "nodes");
             within(fieldsGroup()).getByRole("button", { name: "Add to node attributes" });
         });
         assert.isNull(within(fieldsGroup()).queryByRole("combobox", { name: "Source" }));
 
-        await pick("Rows are", "edges");
+        // Edges again, from the Read as pop-over: the ends are asked for in the entry.
+        await choose("Rows are", "Edges", await openReadAs("auth-log.csv"));
         const before = session.history.steps.length;
         await pick("Source", "user");
         // One end is held; nothing is read again yet.
@@ -233,10 +289,18 @@ describe("the Data place's sidebar on the real element", () => {
         await waitFor(() => {
             assert.lengthOf(session.data.edges(), 4);
             assert.equal(session.history.steps.length, before + 1);
-            assert.equal(shown("Rows are"), "edges");
+        });
+        const panel = await openReadAs("auth-log.csv");
+        await waitFor(() => {
+            assert.equal(
+                within(panel)
+                    .getByRole("radiogroup", { name: "Rows are" })
+                    .querySelector<HTMLInputElement>("input:checked")?.value,
+                "edges",
+            );
         });
 
-        await pick("Rows are", "nodes");
+        await choose("Rows are", "Nodes", panel);
         await waitFor(() => {
             assert.lengthOf(session.data.edges(), 0);
         });
@@ -338,10 +402,9 @@ describe("the Data place's sidebar on the real element", () => {
             assert.equal(shown("Edge weight"), "bytes");
         });
 
-        // The words on screen are the box's label: a click on them opens it, and its name holds them.
-        within(fieldsGroup()).getByRole("combobox", { name: "Higher means, edge weight" });
-        await userEvent.click(page.elementLocator(fieldsGroup()).getByText("Higher means", { exact: true }));
-        await userEvent.click(page.getByRole("option", { name: "farther", exact: true }));
+        // Unset, the element's default (not stated) shows as None; its name holds the words on screen.
+        assert.equal(chosen("Higher means, edge weight"), "__none__");
+        await choose("Higher means, edge weight", "farther");
         await waitFor(() => {
             assert.equal(steps(), before + 2);
             assert.equal(session.config.data.knownFields.edgeWeightMeaning, "distance");
@@ -366,9 +429,12 @@ describe("the Data place's sidebar on the real element", () => {
             assert.equal(shown("Kind of source"), "user");
         });
         await addField("edge", "Kind of target", "host");
-        // The shared-ids row appears once the load is read again with both kinds.
-        await within(fieldsGroup()).findByRole("combobox", { name: "Shared ids" });
-        await pick("Shared ids", "Different nodes");
+        // The shared-ids row appears in Read as once the load is read again with both kinds.
+        await waitFor(() => {
+            assert.isAbove(session.data.lastImport()?.kinds?.sharedIds ?? 0, 0);
+        });
+        const panel = await openReadAs("auth-log.csv");
+        await choose("Shared ids", "Different nodes", panel);
         await waitFor(() => {
             assert.isDefined(session.data.node("user:admin"));
             assert.isDefined(session.data.node("host:admin"));
@@ -498,7 +564,10 @@ describe("the Data place's sidebar on the real element", () => {
             group("auth-log.csv");
         });
         assert.isNotNull(within(group("hosts.csv")).queryByRole("button", { name: "Add to node attributes" }));
-        assert.isNull(within(group("auth-log.csv")).queryByRole("combobox", { name: "Source" }), "closed");
+        assert.isNull(
+            within(group("auth-log.csv")).queryByRole("button", { name: "Add to edge attributes" }),
+            "closed",
+        );
 
         const log: HTMLElement = place().getByRole("listitem", { name: "auth-log.csv" });
         const closed = log.querySelector<HTMLElement>("[aria-expanded=false]");
@@ -507,20 +576,14 @@ describe("the Data place's sidebar on the real element", () => {
             await userEvent.click(page.elementLocator(log).getByCss("[aria-expanded=false]").first());
         }
         await waitFor(() => {
-            assert.equal(
-                within(group("auth-log.csv")).getByRole<HTMLInputElement>("combobox", { name: "Source" }).value,
-                "user",
-            );
+            within(group("auth-log.csv")).getByRole("button", { name: "Add to edge attributes" });
         });
 
         await userEvent.click(page.getByRole("button", { name: "Graph", exact: true }));
         await userEvent.click(page.getByRole("button", { name: "Data", exact: true }));
         const again: HTMLElement = await place().findByRole("listitem", { name: "auth-log.csv" });
         assert.isTrue(again.hasAttribute("data-selected"), "auth-log.csv is still the picked source");
-        assert.equal(
-            within(group("auth-log.csv")).getByRole<HTMLInputElement>("combobox", { name: "Source" }).value,
-            "user",
-        );
+        within(group("auth-log.csv")).getByRole("button", { name: "Add to edge attributes" });
     });
 
     it("selects a source's nodes from its row menu, and only picks the row on a press", async () => {
@@ -562,7 +625,7 @@ describe("the Data place's sidebar on the real element", () => {
         const items = await screen.findAllByRole("menuitem");
         assert.deepEqual(
             items.map((item) => item.textContent),
-            ["File...Ctrl+O", "Samples...", "Generator...", "Network data...", "PasteCtrl+V"],
+            ["File...Ctrl+O", "Samples...", "Network data...", "Generator...", "PasteCtrl+V"],
         );
         for (const item of items) {
             assert.isNotNull(item.querySelector("svg"), `${item.textContent ?? ""} has a glyph`);
@@ -646,7 +709,8 @@ describe("the Data place's sidebar on the real element", () => {
             assert.isNull(screen.queryByRole("textbox", { name: "Source name" }));
         });
 
-        const renamed = place().getByRole("listitem", { name: "logins" });
+        // The place redraws after the frame that shows the new name (`afterFrame`).
+        const renamed = await place().findByRole("listitem", { name: "logins" });
         await userEvent.hover(renamed);
         await userEvent.click(page.elementLocator(renamed).getByRole("button", { name: "logins menu", exact: true }));
         const rename = await screen.findByRole("menuitem", { name: "Rename" });

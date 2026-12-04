@@ -13,6 +13,7 @@ import { FieldHint } from "./fieldHint";
 import { ModelsPopover } from "./ModelsPopover";
 import { ValueListbox, type ValueSection } from "./parts/ValueListbox";
 import { ScrubSlots } from "./scrubSlots";
+import { useTypedWords } from "./useTypedWords";
 import { ValueButton } from "./v2/ValueButton";
 import {
     channelWord,
@@ -423,12 +424,13 @@ function ChoiceValueField(props: KindFieldProps): React.JSX.Element {
 const NONE = "None";
 
 /**
- * Typed words, written on Enter or blur.
+ * Typed words, written on Enter or blur. The words typed and not yet written are kept in the
+ * workspace store, by property and field name, so a reload puts them back in the field.
  * @param props - ValueField's props
  * @returns The field
  */
 function TextValueField(props: KindFieldProps): React.JSX.Element {
-    const { label, value, shown, mixed, onChange } = props;
+    const { descriptor, label, value, shown, mixed, onChange } = props;
     const { session } = useWorkspace();
     const words = typeof value === "string" ? value : "";
     let placeholder = typeof shown === "string" ? shown : "";
@@ -439,7 +441,12 @@ function TextValueField(props: KindFieldProps): React.JSX.Element {
     // ("+"), or "None" where none are, as its value; left so, nothing is written.
     const unsetWords =
         session !== null && stylePanelV2On(session) && !mixed && words === "" ? placeholder || NONE : undefined;
-    const start = unsetWords ?? (mixed ? "" : words);
+    const typed = useTypedWords(`field:${descriptor.channel}:${label}`, words, (next) => {
+        if (next !== unsetWords) {
+            onChange(next);
+        }
+    });
+    const start = typed.kept ?? unsetWords ?? (mixed ? "" : words);
     return (
         <PanelField
             // Keyed by the value, so Undo or another edit shows the new words.
@@ -448,9 +455,10 @@ function TextValueField(props: KindFieldProps): React.JSX.Element {
             width="fill"
             title={React.useContext(FieldHint)}
             label={label}
-            // on reload: fresh: derived: the written value; typed words are written when the field is left
+            // on reload: fresh: derived: the kept words typed, else the written value
             defaultValue={start}
             placeholder={unsetWords === undefined ? placeholder : undefined}
+            onChange={typed.onWords}
             onFocus={(event) => {
                 // Typing replaces the words an unset field shows.
                 if (unsetWords !== undefined) {
@@ -458,10 +466,7 @@ function TextValueField(props: KindFieldProps): React.JSX.Element {
                 }
             }}
             onBlur={(event) => {
-                const next = event.currentTarget.value;
-                if (next !== "" && next !== words && next !== unsetWords) {
-                    onChange(next);
-                }
+                typed.commit(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
                 if (event.key === "Enter") {

@@ -57,6 +57,7 @@ import type {
     AttributeDescriptor,
     FormatDescriptor,
     LayoutDescriptor,
+    PaletteDescriptor,
     Path,
     Query,
     QueryValidation,
@@ -332,6 +333,8 @@ export function createSessionCatalog(
         Pick<OptionsForSource, "resolve" | "attributes" | "results" | "nodeValues" | "nodeColumns"> & {
             /** The project's own shaders, listed after the presets and registered ones. */
             readonly projectShaders?: () => readonly ShaderDescriptor[];
+            /** The palettes the project saved, listed after the element's own and the registered ones. */
+            readonly projectPalettes?: () => readonly PaletteDescriptor[];
             /** Whether the file styles experiment is on; absent reads on. */
             readonly fileStyles?: () => boolean;
             /** `session.time.candidates()`, for `timeAttributes`; absent, only declared time columns are listed. */
@@ -394,6 +397,16 @@ export function createSessionCatalog(
                     ? undefined
                     : sessionChannels(target, fileStyles()).find((each) => each.channel === channel),
             );
+        },
+        /**
+         * Every color palette a layer can paint with: the element's own, the registered ones, then
+         * the ones the project saved (`styles.savePalette`).
+         * @returns the palette descriptors, the element's own first
+         */
+        palettes: () => {
+            const saved = source.projectPalettes?.() ?? [];
+            const listed = SESSION_CATALOG_TABLES.palettes();
+            return saved.length === 0 ? listed : Object.freeze([...listed, ...saved]);
         },
         /**
          * Every shader, one entry per id: the element's presets, the registered ones, then the

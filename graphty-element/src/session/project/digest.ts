@@ -20,7 +20,7 @@ import type { GraphSnapshot } from "@graphty/graph-format";
 import { DEFERRED_HASH_COLUMN, EDGE_ID_COLUMN, IDENTITY_COLUMNS, identityColumnsOf } from "../../data/edgeIdentity";
 import { stableDigest } from "../runs/runId";
 import { SOURCE_COPIES_VALUE, SOURCE_STEPS_VALUE, type SourceSteps } from "../sources/steps/project";
-import { ownRows } from "../styles/tree";
+import { ownRows, palettesOf } from "../styles/tree";
 import type { ProjectState } from "./state";
 
 /** Which optional parts a digest includes. */
@@ -132,6 +132,10 @@ export function stateDigest(state: ProjectState, options: DigestOptions = {}): s
         // it says more than the stack, so a stack with no folder, pin, lock or hidden row digests
         // as it always did.
         ...(ownRows(state.styles) === undefined ? [] : [`styleRows=${canonical(ownRows(state.styles), path)}`]),
+        // Likewise the saved palettes, only when there are any.
+        ...(palettesOf(state.styles).length === 0
+            ? []
+            : [`stylePalettes=${canonical(palettesOf(state.styles), path)}`]),
         `visibility=${canonical(state.visibility, path)}`,
         // Each set by its revision, the canonical hash of its definition: a fixed set's edge
         // members are typed columns that a walk would materialize at 72 bytes a member.

@@ -28,8 +28,8 @@ async function openShapeSettings(shape: () => HTMLElement): Promise<HTMLElement>
         return found;
     });
     const more = within(row).getByRole("button", { name: settingsName("Node shape") });
-    await userEvent.hover(more);
-    await userEvent.click(more);
+    await userEvent.hover(page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }));
     return waitFor(() => {
         const pop = document.getElementById(more.getAttribute("aria-controls") ?? "");
         assert.isNotNull(pop, "the Shape's pop-over");
@@ -73,7 +73,7 @@ async function modelByKind(): Promise<{ session: GraphSession; layer: string; sh
     // Which value is a drop-down: its options are words, never word buttons (layout rule 10).
     await userEvent.click(page.getByRole("combobox", { name: "Which value", exact: true }));
     await userEvent.click(page.getByRole("option", { name: "Model", exact: true }));
-    await userEvent.click(await screen.findByText("kind"));
+    await userEvent.click(page.getByText("kind", { exact: true }));
     await waitFor(() => {
         const binding = session.styles.get(id)?.encode?.["node.model"] as Record<string, unknown> | undefined;
         assert.strictEqual(binding?.by, "data.kind");

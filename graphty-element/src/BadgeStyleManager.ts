@@ -116,6 +116,14 @@ const BADGE_STYLES: Record<Exclude<BadgeType, undefined>, Partial<RichTextLabelO
     },
 };
 
+/** The units `overflowMode: "abbreviate"` writes a count in, largest first. */
+const ABBREVIATIONS: readonly (readonly [number, string])[] = [
+    [1e12, "T"],
+    [1e9, "B"],
+    [1e6, "M"],
+    [1e3, "k"],
+];
+
 export const BadgeStyleManager = {
     getBadgeStyle(badgeType: BadgeType): Partial<RichTextLabelOptions> | undefined {
         if (!badgeType) {
@@ -152,21 +160,40 @@ export const BadgeStyleManager = {
 
     applySmartOverflow(options: RichTextLabelOptions, userOptions: RichTextLabelOptions): void {
         if (options.smartOverflow && userOptions.text !== undefined) {
-            options.text = BadgeStyleManager.overflowText(userOptions.text, options.maxNumber, options.overflowSuffix);
+            options.text = BadgeStyleManager.overflowText(
+                userOptions.text,
+                options.maxNumber,
+                options.overflowSuffix,
+                options.overflowMode,
+            );
         }
     },
 
     /**
-     * The text a smart-overflow label draws: a whole number above `maxNumber` becomes `maxNumber`
-     * followed by `overflowSuffix`; any other text is returned unchanged.
+     * The text a smart-overflow label draws: a whole number above `maxNumber` is
+     * written in thousands, millions, billions or trillions rounded down (`1k`, `2M`) when it is 1000 or
+     * more and `overflowMode` is "abbreviate" (the default), otherwise `maxNumber` followed by
+     * `overflowSuffix`; any other text is returned unchanged.
      * @param text - The label's text.
      * @param maxNumber - The largest number drawn in full.
      * @param overflowSuffix - What is drawn after a capped number.
+     * @param overflowMode - "abbreviate" (the default) or "cap".
      * @returns The text to draw.
      */
-    overflowText(text: string, maxNumber = 999, overflowSuffix = "+"): string {
+    overflowText(text: string, maxNumber = 999, overflowSuffix = "+", overflowMode = "abbreviate"): string {
         const num = text.trim() === "" ? Number.NaN : Number(text);
-        return Number.isInteger(num) && num > maxNumber ? `${maxNumber}${overflowSuffix}` : text;
+        if (!Number.isInteger(num) || num <= maxNumber) {
+            return text;
+        }
+
+        if (overflowMode === "abbreviate") {
+            const unit = ABBREVIATIONS.find(([size]) => Math.abs(num) >= size);
+            if (unit) {
+                return `${Math.trunc(num / unit[0])}${unit[1]}`;
+            }
+        }
+
+        return `${maxNumber}${overflowSuffix}`;
     },
 
     applyIconBehavior(options: RichTextLabelOptions, userOptions: RichTextLabelOptions): void {

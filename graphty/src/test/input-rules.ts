@@ -5,6 +5,10 @@
  */
 
 import { compactThemeOverride } from "@graphty/compact-mantine";
+import { vi } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import { act } from "./test-utils";
 
 /** What a control is, for the rules: anything a reader types in, picks or presses. */
 const CONTROL_SELECTOR = [
@@ -28,9 +32,9 @@ const GROUP_SELECTOR = '[role="radiogroup"], [role="tablist"], .mantine-Segmente
 
 /**
  * Header parts that are no line (the rules: the "..." sits in the header and is no line; the close
- * button is chrome). A Popout header's tab strip is a line, so it is not here.
+ * button, a Popout's or a Modal's, is chrome). A Popout header's tab strip is a line, so it is not here.
  */
-const DEFAULT_IGNORE = ".cm-popout-close, .cm-popout-actions";
+const DEFAULT_IGNORE = ".cm-popout-close, .cm-popout-actions, .mantine-Modal-close";
 
 /**
  * Open pickers that are not a pop-over level (the owner, 2026-11-24: dedicated components may open
@@ -993,4 +997,70 @@ export function controlWidths(lines: readonly HTMLElement[]): Map<HTMLElement, n
             return control === undefined ? [] : [[line, control.getBoundingClientRect().width] as const];
         }),
     );
+}
+
+/** compact-mantine's cold tooltip delay (design/figma-spec.md 8), stepped on a fake clock. */
+const TOOLTIP_DELAY = 1000;
+
+/**
+ * The input rule that every button shows a hover tooltip (owner, 2026-11-27: "none of the button
+ * groups have tool tips"): rests the pointer on every icon button (no words on its face) and every
+ * option of a button group in the open surface, and lists those that open no tooltip. A button
+ * whose face is its words is named by them and is not checked.
+ *
+ * The whole sweep runs on a fake setTimeout, so every open and close delay is stepped, never waited
+ * out.
+ * @param surface - the open pop-over, dialog or panel.
+ * @param options - what to leave out (default: the Popout and Modal close and header actions).
+ * @returns each button or option that opened no tooltip, by its name.
+ */
+export async function untippedButtons(surface: HTMLElement, options: MeasureOptions = {}): Promise<string[]> {
+    const ignore = options.ignore ?? DEFAULT_IGNORE;
+    const icons = [...surface.querySelectorAll<HTMLElement>('button, [role="button"]')].filter(
+        (button) =>
+            button.closest(ignore) === null &&
+            button.closest(GROUP_SELECTOR) === null &&
+            isShown(button) &&
+            button.textContent.trim() === "" &&
+            // A native title is the browser's own hover tooltip (compact-mantine's AdvancedButton).
+            (button.getAttribute("title") ?? "").trim() === "" &&
+            // The x on a value it removes (a pill's) is chrome, as a close button is.
+            !button.matches(".mantine-Pill-remove"),
+    );
+    const segments = [...surface.querySelectorAll<HTMLElement>(".mantine-SegmentedControl-label")].filter(
+        (option) => option.closest(ignore) === null && isShown(option),
+    );
+    const untipped: string[] = [];
+    const step = async (): Promise<void> => {
+        // Inside act, so the render a delay starts is committed, effects and all, when it returns.
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(TOOLTIP_DELAY);
+        });
+    };
+    // The surface's corner, where the pointer rests between controls.
+    const rest = async (): Promise<void> => {
+        // Forced: a tooltip still open may cover the corner until the step closes it.
+        await userEvent.hover(surface, { position: { x: 1, y: 1 }, force: true });
+        await step();
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+        for (const control of [...icons, ...segments]) {
+            // From the corner, each time: the last tooltip closes, so it never covers this control
+            // (the pointer would wait on it), and a tooltip mounted next is this control's. The pointer
+            // enters the control even if an unhover left it inside (on the page's middle).
+            await rest();
+            // An option's label holds its words or icon: the pointer rests on them, where its tooltip sits.
+            const target = control.querySelector(".cm-sc-tip, .mantine-SegmentedControl-innerLabel > *") ?? control;
+            await userEvent.hover(target);
+            await step();
+            if (document.querySelector('[role="tooltip"]') === null) {
+                untipped.push(control.getAttribute("aria-label") ?? control.textContent.trim());
+            }
+        }
+        await rest();
+    } finally {
+        vi.useRealTimers();
+    }
+    return untipped;
 }

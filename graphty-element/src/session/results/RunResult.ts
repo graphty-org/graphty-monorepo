@@ -19,11 +19,14 @@
  * published from the Node-safe `./session` entry point.
  */
 
+import type { GraphSnapshot } from "@graphty/graph-format";
+
 import type { EdgeId, FieldBand, FieldDescriptor, NodeId, ResultShape, RunId } from "../../catalog/types";
 import { otherIdSpelling } from "../../data/nodeIdSpelling";
 import { GraphtyError } from "../../errors/GraphtyError";
 import { retainedChanged } from "../project/retained";
 import type { Caveats } from "../runs/types";
+import { edgeSpaceOf } from "../scope/spaces";
 import type { CodedFact } from "../shared";
 import { englishReading, readingFactOf } from "./reading";
 import { nearestNames } from "./ResultsApi";
@@ -1521,6 +1524,20 @@ class Result implements RunResult {
     }
 
     /**
+     * One element's value for one field, read straight from its column: what `node(id)?.[field]`
+     * answers, without building the element's whole record.
+     * @param half - Nodes or edges.
+     * @param id - The element's id.
+     * @param field - The field.
+     * @returns The value, or undefined when the element carries none.
+     */
+    fieldValue(half: "node" | "edge", id: NodeId, field: string): unknown {
+        const table = half === "node" ? this.#nodes : this.#edges;
+        const position = heldPositionOf(table, id);
+        return position === undefined ? undefined : valueAt(table, field, position);
+    }
+
+    /**
      * The id indexes this result reads through, for whoever charges for them.
      * @returns One per half that holds elements.
      */
@@ -1703,6 +1720,44 @@ export function retentionOf(result: RunResult): { readonly bytes: number; readon
  */
 export function elementIdsOf(result: RunResult, half: "node" | "edge"): readonly NodeId[] {
     return result instanceof Result ? result.elementIds(half) : [];
+}
+
+/**
+ * One element's value for one field of a result, without building the element's record (a style
+ * layer reads one field per element, and a record per read cost about 300 ms over 10,000 nodes).
+ * @param result - The result.
+ * @param half - Nodes or edges.
+ * @param id - The element's id.
+ * @param field - The field.
+ * @returns The value, or undefined when the element carries none.
+ */
+export function resultFieldOf(result: RunResult, half: "node" | "edge", id: NodeId, field: string): unknown {
+    if (result instanceof Result) {
+        return result.fieldValue(half, id, field);
+    }
+
+    return (half === "node" ? result.node(id) : result.edge(String(id)))?.[field];
+}
+
+/**
+ * A result's values by dense index over one graph, as a predicate's reader reads them.
+ * @param result - The result.
+ * @param graph - The graph whose dense indexes the reader is given.
+ * @returns One reader for nodes and one for edges.
+ */
+export function indexedValuesOf(
+    result: RunResult,
+    graph: GraphSnapshot,
+): {
+    nodeValue: (index: number, field: string) => unknown;
+    edgeValue: (index: number, field: string) => unknown;
+} {
+    const space = edgeSpaceOf(graph);
+
+    return {
+        nodeValue: (index, field) => resultFieldOf(result, "node", graph.ids.idOf(index), field),
+        edgeValue: (index, field) => result.edge(space.idOf(index))?.[field],
+    };
 }
 
 /** Caveat facts added to a result. */

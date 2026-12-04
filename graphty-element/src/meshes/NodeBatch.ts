@@ -95,6 +95,36 @@ const RH_RESTORE = Matrix.Scaling(1, 1, -1);
 /** The world rows are drawn under with no root. */
 const NO_ROOT = Matrix.Identity();
 
+/** The last few pairs {@link sameDeep} compared, and its answer for each. */
+const SAME_DEEP: { a: unknown; b: unknown; same: boolean }[] = [];
+/** How many pairs {@link SAME_DEEP} keeps: a row's paint compares its style, color, shape and border. */
+const SAME_DEEP_KEPT = 4;
+
+/**
+ * Deep equality of two parts of a paint, remembered for the last few pairs of objects. A restyle
+ * paints every row of a look from the same paint objects, so 50,000 rows ask the same few
+ * questions, and a deep compare per row was about 35 ms of a 50,000-node resize (issue #10557).
+ * A paint is not changed once made, so an answer for the same two objects stands.
+ * @param a - One part.
+ * @param b - The other.
+ * @returns True when they are deep-equal.
+ */
+function sameDeep(a: unknown, b: unknown): boolean {
+    if (a === b) {
+        return true;
+    }
+
+    const kept = SAME_DEEP.find((pair) => pair.a === a && pair.b === b);
+    if (kept !== undefined) {
+        return kept.same;
+    }
+
+    const same = isEqual(a, b);
+    SAME_DEEP.unshift({ a, b, same });
+    SAME_DEEP.length = Math.min(SAME_DEEP.length, SAME_DEEP_KEPT);
+    return same;
+}
+
 /** The rows a batch reads its places from. */
 interface RowPlaces {
     readonly positionTexture: RawTexture;
@@ -191,8 +221,9 @@ export class NodeBatch {
      * @param rank - Where its source draws among the sources the batch draws, which the objects
      *   path draws one after another: a depth tie between two rows goes to the later draw.
      * @param matrix - Its matrix against its table place, 16 floats, in place of `scale`: a halo's stretch and lift.
+     * @param depth - Its scale along z, when not `scale`: a 2D view leaves the view's scale out of it.
      */
-    put(row: number, color: Rgba | null, scale = 1, rank = 0, matrix?: ArrayLike<number>): void {
+    put(row: number, color: Rgba | null, scale = 1, rank = 0, matrix?: ArrayLike<number>, depth = scale): void {
         let slot = this.slotOfRow(row);
         if (slot === NO_SLOT) {
             slot = this.slots;
@@ -241,10 +272,12 @@ export class NodeBatch {
             return;
         }
 
-        const matrices = this.matrices ?? (Math.fround(scale) === 1 ? undefined : this.scaleRows());
-        if (matrices !== undefined && (this.rows[slot] ?? 0) > OWNED && !isScale(matrices, m, scale)) {
+        const unit = Math.fround(scale) === 1 && Math.fround(depth) === 1;
+        const matrices = this.matrices ?? (unit ? undefined : this.scaleRows());
+        if (matrices !== undefined && (this.rows[slot] ?? 0) > OWNED && !isScale(matrices, m, scale, depth)) {
             matrices.fill(0, m, m + MATRIX_FLOATS);
-            matrices[m] = matrices[m + 5] = matrices[m + 10] = scale;
+            matrices[m] = matrices[m + 5] = scale;
+            matrices[m + 10] = depth;
             matrices[m + 15] = 1;
             this.matricesDirty = true;
         }
@@ -579,17 +612,20 @@ function backToFront(
 }
 
 /**
- * Whether a slot's matrix is a uniform scale alone.
+ * Whether a slot's matrix is a scale alone: `scale` across, `depth` along z.
  * @param matrices - The matrices.
  * @param m - Where the slot's starts.
  * @param scale - The scale.
+ * @param depth - The scale along z.
  * @returns True when it is.
  */
-function isScale(matrices: Float32Array, m: number, scale: number): boolean {
+function isScale(matrices: Float32Array, m: number, scale: number, depth = scale): boolean {
     const s = Math.fround(scale);
+    const d = Math.fround(depth);
     for (let i = 0; i < MATRIX_FLOATS; i++) {
-        // the diagonal is the scale, but for its last entry
-        const wanted = i % 5 === 0 ? s : 0;
+        // the diagonal is the scale, its depth entry the depth's, but for its last entry
+        const diagonal = i === 10 ? d : s;
+        const wanted = i % 5 === 0 ? diagonal : 0;
         if (matrices[m + i] !== (i === MATRIX_FLOATS - 1 ? 1 : wanted)) {
             return false;
         }
@@ -753,6 +789,14 @@ export class ColumnRow implements RowMeasure {
      * @returns 1.
      */
     get wholeScale(): number {
+        return 1;
+    }
+
+    /**
+     * As {@link ColumnRow.wholeScale}.
+     * @returns 1.
+     */
+    get wholeDepthScale(): number {
         return 1;
     }
 
@@ -1089,6 +1133,12 @@ export class NodeBatches {
     private readonly ringKeepers = new Map<string, InstancedMesh | null>();
     /** Counts every row a ring batch took or let go, which turns the rows again ({@link RingRows}). */
     private ringChanges = 0;
+    /**
+     * What each row a style hides was drawn as ({@link NodeBatches.hideRow}), read for its size when it is shown
+     * again: a hidden `Node` keeps its mesh and size, so showing it is no resize, and a row shown at the same size
+     * does not wake a `nodeGap` layout (issue #10730).
+     */
+    private readonly hiddenLooks = new RowMap<ColumnRow>();
 
     /**
      * Whether any row drawn with no `Node` has been painted below z-index 0, which a 2D view draws behind edges.
@@ -1325,7 +1375,14 @@ export class NodeBatches {
         }
 
         if (group.batched && !object) {
-            group.family?.batch?.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+            group.family?.batch?.put(
+                node.index,
+                node.drawnInstanceColor,
+                group.scale * node.wholeScale,
+                group.rank,
+                undefined,
+                group.scale * node.wholeDepthScale,
+            );
             // A row the table does not hold yet keeps its mesh until the flush settles its group, and a held one for good.
             this.draw(node, !held && node.index < this.host.places.rows ? group.source : null, group.restVisibility);
             this.dirty.add(group);
@@ -1505,7 +1562,14 @@ export class NodeBatches {
     rescale(node: BatchRow): void {
         const group = this.groupOf(node);
         if (group?.batched === true && !this.objectRows.has(node)) {
-            group.family?.batch?.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+            group.family?.batch?.put(
+                node.index,
+                node.drawnInstanceColor,
+                group.scale * node.wholeScale,
+                group.rank,
+                undefined,
+                group.scale * node.wholeDepthScale,
+            );
             this.dirty.add(group);
         }
     }
@@ -1593,8 +1657,8 @@ export class NodeBatches {
             !drawn.source.isDisposed() &&
             (drawn.paint.meshKey === paint.meshKey ||
                 (shaderPartOf(drawn.paint.meshKey) === shaderPartOf(paint.meshKey) &&
-                    isEqual(drawn.paint.style, paint.style) &&
-                    isEqual(drawn.paint.color, paint.color)))
+                    sameDeep(drawn.paint.style, paint.style) &&
+                    sameDeep(drawn.paint.color, paint.color)))
         );
     }
 
@@ -1621,6 +1685,7 @@ export class NodeBatches {
      */
     paintRow(index: number, paint: NodePaint): boolean {
         const had = this.columnRows.get(index);
+        const measured = had ?? this.hiddenLooks.get(index);
         this.unpaintRow(index);
         if (!ColumnRow.drawable(paint, this.view)) {
             return false;
@@ -1648,14 +1713,14 @@ export class NodeBatches {
         // as `Node.paintFrom` decides it: a new shape or border is a new outline (a star's, not the sphere's it was
         // painted over), even at the same size (#9872), which a `nodeGap` layout spaces by
         if (
-            had === undefined ||
-            !sameSize(had, row) ||
-            !isEqual(had.paint.style.shape, paint.style.shape) ||
-            !isEqual(had.paint.style.border, paint.style.border)
+            measured === undefined ||
+            !sameSize(measured, row) ||
+            !sameDeep(measured.paint.style.shape, paint.style.shape) ||
+            !sameDeep(measured.paint.style.border, paint.style.border)
         ) {
             // as `Node` tells the layout when it is resized: nothing else re-reads a row's size
             this.host.resized?.(index);
-        } else if (had.paintedSourceMesh !== source) {
+        } else if (had !== undefined && had.paintedSourceMesh !== source) {
             // a translucent source in place of an opaque one keeps the outline: only the edges measure their ends
             // again, and a settled layout is not woken (#10084, as `Node.edgeEndsChanged`, #9875)
             this.host.edgeEndsChanged?.(index);
@@ -1670,11 +1735,25 @@ export class NodeBatches {
      * @param index - The row.
      */
     unpaintRow(index: number): void {
+        this.hiddenLooks.delete(index);
         const row = this.columnRows.get(index);
         if (row !== undefined) {
             this.columnRows.delete(index);
             this.plainRows -= isPlainPaint(row.paint) ? 1 : 0;
             this.leave(row);
+        }
+    }
+
+    /**
+     * Stop drawing a row a style hides, and keep what it was drawn as: shown again at the same size, it is not
+     * resized ({@link NodeBatches.paintRow}).
+     * @param index - The row.
+     */
+    hideRow(index: number): void {
+        const row = this.columnRows.get(index) ?? this.hiddenLooks.get(index);
+        this.unpaintRow(index);
+        if (row !== undefined) {
+            this.hiddenLooks.set(index, row);
         }
     }
 
@@ -1711,6 +1790,24 @@ export class NodeBatches {
      */
     get columnRowCount(): number {
         return this.columnRows.size;
+    }
+
+    /**
+     * What a row its style hides was drawn as before it was hidden ({@link NodeBatches.hideRow}), while it has no
+     * `Node`: an edge at it is measured by it, as by any row drawn with no `Node` (issue #10774).
+     * @param index - The row.
+     * @returns The row as it was drawn, or undefined when it is not hidden so.
+     */
+    hiddenRowOf(index: number): ColumnRow | undefined {
+        return this.hiddenLooks.size === 0 ? undefined : this.hiddenLooks.get(index);
+    }
+
+    /**
+     * How many rows its style hides are measured by what they were drawn as ({@link NodeBatches.hiddenRowOf}).
+     * @returns The count.
+     */
+    get hiddenRowCount(): number {
+        return this.hiddenLooks.size;
     }
 
     /**
@@ -1751,6 +1848,8 @@ export class NodeBatches {
         const rows = remap === null ? [] : [...this.columnRows.values()];
         if (remap !== null) {
             this.columnRows.clear();
+            // ponytail: a moved hidden row is reported resized when shown, as before; remap these if that matters
+            this.hiddenLooks.clear();
             // keyed by the old rows: each stale group's settle draws them again at the new ones
             for (const [index, batch] of this.ringRows) {
                 batch.free(index);
@@ -2168,7 +2267,14 @@ export class NodeBatches {
 
             rows.sort((a, b) => a.group.rank - b.group.rank || a.node.index - b.node.index);
             for (const { node, group } of rows) {
-                family.batch.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+                family.batch.put(
+                    node.index,
+                    node.drawnInstanceColor,
+                    group.scale * node.wholeScale,
+                    group.rank,
+                    undefined,
+                    group.scale * node.wholeDepthScale,
+                );
             }
         }
 

@@ -262,9 +262,9 @@ describe("each part's settings page", () => {
     it("every unset line of the text settings adds with '+' and the panel stays up", async () => {
         await openProject([every("Everything", "node", { "node.color": "#ff0000" })]);
         const tab = await openStyle("Everything");
-        const page = await openPage(tab, "Node text settings");
+        const textPage = await openPage(tab, "Node text settings");
         const unset = (): string[] =>
-            [...page.querySelectorAll<HTMLElement>("[data-unset-line]")].map((line) => line.dataset.unsetLine ?? "");
+            [...textPage.querySelectorAll<HTMLElement>("[data-unset-line]")].map((line) => line.dataset.unsetLine ?? "");
         const names = await waitFor(() => {
             const now = unset();
             assert.isNotEmpty(now);
@@ -273,11 +273,11 @@ describe("each part's settings page", () => {
         // The label lists are Style panel v2's further-label rows: this panel has no line for them.
         assert.notInclude(names, "node.labels");
         for (const name of names) {
-            const add = page.querySelector<HTMLElement>(`[data-unset-line="${name}"] button`);
+            const add = textPage.querySelector<HTMLElement>(`[data-unset-line="${name}"] button`);
             if (add === null) {
                 continue;
             }
-            await userEvent.click(add);
+            await userEvent.click(page.elementLocator(textPage).getByCss(`[data-unset-line="${name}"] button`).first());
             assert.isNull(screen.queryByText("This panel could not be shown"), `"+" on ${name} keeps the panel up`);
         }
     });

@@ -10,10 +10,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { screen, waitFor } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import { openGraph, openGroup, openStyle, switchView, written } from "./v2Harness";
 
@@ -123,13 +123,15 @@ describe("Style panel v2: a pop-over field tabbed past keeps focus in the pop-ov
             await openStyle("Links");
             await showKind("edge");
             const tab = await screen.findByTestId("style-tab");
-            await userEvent.click(await within(tab).findByRole("button", { name: new RegExp(`^${each.settings}`) }));
+            await userEvent.click(page.elementLocator(tab).getByRole("button", { name: new RegExp(`^${each.settings}`) }));
             const pop = await popover();
             let root = pop;
             if (each.advanced === true) {
                 root = await openGroup(pop, each.group);
             }
-            await userEvent.click(await within(root).findByLabelText(each.fields[0], { selector: "input" }));
+            await userEvent.click(
+                page.elementLocator(root).getByLabelText(each.fields[0], { exact: true }).and(page.getByCss("input")),
+            );
             await userEvent.keyboard("{Control>}a{/Control}0.4{Tab}");
             await waitFor(() => {
                 assert.isDefined(written(session, edges, each.writes[0]), `${each.fields[0]} writes`);

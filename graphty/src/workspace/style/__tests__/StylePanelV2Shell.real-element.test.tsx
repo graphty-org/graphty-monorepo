@@ -13,7 +13,7 @@ import "@graphty/graphty-element";
 
 import { LABEL_CAP } from "@graphty/graphty-element/catalog";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { cleanup, screen, waitFor, within } from "../../../test/test-utils";
@@ -113,7 +113,7 @@ describe("Style panel v2 on", () => {
                 assert.isNull(panel.querySelector('[data-section$="-shaders"]'), "no Shaders section");
                 const effects = sectionOf(tab, `${side}-effects`);
                 await userEvent.click(
-                    within(effects).getByRole("button", { name: new RegExp(`^Add to ${side} effects`) }),
+                    page.elementLocator(effects).getByRole("button", { name: new RegExp(`^Add to ${side} effects`), exact: true }),
                 );
                 assert.deepEqual(
                     menuOrder(await screen.findByRole("menu")),
@@ -125,7 +125,7 @@ describe("Style panel v2 on", () => {
                 await userEvent.keyboard("{Escape}");
                 if (side === "edge") {
                     const line = sectionOf(tab, "edge-line");
-                    await userEvent.click(within(line).getByRole("button", { name: /^Add to edge line/ }));
+                    await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Add to edge line/, exact: true }));
                     assert.deepEqual(
                         menuOrder(await screen.findByRole("menu")),
                         [...EDGE_LINE_ITEMS],
@@ -152,7 +152,7 @@ describe("Style panel v2 on", () => {
             const tab = await openStyle("Bare links");
             await showKind("edge");
             const line = sectionOf(tab, "edge-line");
-            await userEvent.click(within(line).getByRole("button", { name: /^Add to edge line/ }));
+            await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Add to edge line/, exact: true }));
             assert.deepEqual(
                 menuOrder(await screen.findByRole("menu")),
                 ["Line", ...EDGE_LINE_ITEMS],
@@ -185,9 +185,9 @@ describe("Style panel v2 on", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const shape = sectionOf(tab, "node-shape");
-        await userEvent.click(within(shape).getByRole("button", { name: "Add to node shape" }));
+        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
         // Shape's "+" lists Size and Shape (ia-design 2).
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Shape" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         await waitFor(() => {
             assert.isString(written(session, id, "node.shape"), "Shape's start is written");
         });
@@ -200,14 +200,14 @@ describe("Style panel v2 on", () => {
         // A basic shape's row is its settings: its drop-down picks the shape (owner, 2026-11-23).
         assert.isNull(within(row).queryByRole("button", { name: "Node shape settings" }));
 
-        await userEvent.click(within(row).getByRole("button", { name: "Remove node shape" }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Remove node shape", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, id, "node.shape"));
             assert.isNull(shape.querySelector('[data-thing="shape"]'), "the row is gone");
         });
         assert.equal(written(session, id, "node.color"), "#E8590C", "the rest of the layer stays");
 
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "node.shape"), added, "one Undo restores it");
             assert.isNotNull(shape.querySelector('[data-thing="shape"]'));
@@ -220,7 +220,7 @@ describe("Style panel v2 on", () => {
         const effects = sectionOf(tab, "node-effects");
         const plus = effects.querySelector<HTMLElement>("[data-plus]");
         assert.isNotNull(plus, 'the section\'s "+"');
-        await userEvent.click(plus);
+        await userEvent.click(page.elementLocator(effects).getByCss("[data-plus]").first());
         const menu = await screen.findByRole("menu");
         // Border and Visibility, then every look around the node (owner, 2026-11-22; ia-design 2, E675); in the 3D
         // view a project opens in, with Finish (owner, 2026-12-01) and without Raised edge and Plate, drawn only in 2D.
@@ -231,7 +231,7 @@ describe("Style panel v2 on", () => {
             ["Border", "Visibility", "Ring", "Shader", "Glow", "Wireframe", "Finish", "Drop shadow"],
         );
         assert.lengthOf(menu.querySelectorAll(".mantine-Menu-divider"), 0, "no divider (owner, 2026-12-01)");
-        await userEvent.click(within(menu).getByRole("menuitem", { name: "Ring" }));
+        await userEvent.click(page.elementLocator(menu).getByRole("menuitem", { name: "Ring", exact: true }));
         await waitFor(() => {
             assert.isDefined(written(session, id, "node.outerBorderColor"), "Ring starts with its color");
             assert.isAbove(Number(written(session, id, "node.outerBorderOffset")), 0, "and stands off the rim");
@@ -246,7 +246,7 @@ describe("Style panel v2 on", () => {
         assert.include(ring.textContent, "Ring", "the row is named, as its section does not name it");
 
         // Set now, the section's "+" no longer lists Ring.
-        await userEvent.click(within(effects).getByRole("button", { name: "Add to node effects" }));
+        await userEvent.click(page.elementLocator(effects).getByRole("button", { name: "Add to node effects", exact: true }));
         const again = await screen.findByRole("menu");
         assert.notInclude(
             within(again)
@@ -267,7 +267,7 @@ describe("Style panel v2 on", () => {
         await session.styles.settled();
         const tab = await openStyle("Key people");
         const add = within(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text" });
-        await userEvent.click(add);
+        await userEvent.click(page.elementLocator(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text", exact: true }));
         const menu = await screen.findByRole("menu");
         const items = within(menu).getAllByRole("menuitem");
         assert.equal(items[0]?.getAttribute("aria-label"), "Edit Label", "the main label, to edit, is the first item");
@@ -287,8 +287,8 @@ describe("Style panel v2 on", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const effects = sectionOf(tab, "node-effects");
-        await userEvent.click(within(effects).getByRole("button", { name: "Add to node effects" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Border" }));
+        await userEvent.click(page.elementLocator(effects).getByRole("button", { name: "Add to node effects", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Border", exact: true }));
         await waitFor(() => {
             assert.isDefined(written(session, id, "node.borderColor"), "a color");
             assert.isAbove(Number(written(session, id, "node.borderWidth")), 0, "and a width (E305)");
@@ -322,13 +322,13 @@ describe("Style panel v2's '+' lists", () => {
         // (owner's input rules), so a group holding a "+" is checked as a "+" list, and every other one too: its
         // title and bar add nothing.
         const chartFill = sectionOf(tab, "node-fill");
-        await userEvent.click(within(chartFill).getByRole("button", { name: "Add to node fill" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Chart" }));
+        await userEvent.click(page.elementLocator(chartFill).getByRole("button", { name: "Add to node fill", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Chart", exact: true }));
         await waitFor(() => {
             assert.isNotNull(chartFill.querySelector('[data-thing="chart"]'));
         });
         await userEvent.keyboard("{Escape}");
-        await userEvent.click(within(chartFill).getByRole("button", { name: /^Node chart settings/ }));
+        await userEvent.click(page.elementLocator(chartFill).getByRole("button", { name: /^Node chart settings/, exact: true }));
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -341,7 +341,7 @@ describe("Style panel v2's '+' lists", () => {
         const groupTitle = (group: Element): string =>
             group.querySelector('[data-testid="control-group-label"]')?.textContent ?? "";
         // Its values are one line, opening their list beside (design "Lists in pop-overs").
-        await userEvent.click(await within(pop).findByRole("button", { name: /^Edit values/ }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^Edit values/, exact: true }));
         const titles = await waitFor(() => {
             const found = [...document.querySelectorAll('[data-thing-popover] [data-plus-list="group"]')].map(
                 groupTitle,
@@ -362,7 +362,7 @@ describe("Style panel v2's '+' lists", () => {
                 const before = layersNow(session);
                 const label = group.querySelector<HTMLElement>('[data-testid="control-group-label"]');
                 assert.isNotNull(label, `Chart's ${title} has a title`);
-                await userEvent.click(label);
+                await userEvent.click(page.elementLocator(group).getByCss('[data-testid="control-group-label"]').first());
                 assert.isNull(screen.queryByRole("menu"), `Chart's ${title}: no menu from its title`);
                 assert.equal(layersNow(session), before, `Chart's ${title}: its title adds nothing`);
             } else {
@@ -381,12 +381,12 @@ describe("Style panel v2's '+' lists", () => {
 
         // A list's group: Pie opens its pop-over on its slices.
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(within(fill).getByRole("button", { name: "Add to node fill" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Pie" }));
+        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: "Add to node fill", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Pie", exact: true }));
         // "+" opens the data picker (design 5.1); Escape keeps the fixed slices, whose list opens beside the pop-over.
         await userEvent.keyboard("{Escape}");
-        await userEvent.click(await within(fill).findByRole("button", { name: /^Node pie settings/ }));
-        await userEvent.click(await screen.findByRole("button", { name: /^Edit slices/ }));
+        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Node pie settings/, exact: true }));
+        await userEvent.click(page.getByRole("button", { name: /^Edit slices/, exact: true }));
         const slices = await waitFor(() => {
             const found = [
                 ...document.querySelectorAll<HTMLElement>('[data-thing-popover] [data-plus-list="group"]'),
@@ -443,11 +443,11 @@ describe("Style panel v2's '+' lists", () => {
             const rows = (): HTMLElement | null =>
                 fill.querySelector<HTMLElement>('[data-testid="control-section-content"]');
             const before = layersNow(session);
-            await userEvent.click(within(toggle).getByText("Fill"));
+            await userEvent.click(page.elementLocator(toggle).getByText("Fill", { exact: true }));
             assert.isFalse(rows()?.hidden, "clicking the title does not collapse");
             const caret = toggle.querySelector<HTMLElement>('[data-testid="control-section-chevron-slot"]');
             assert.isNotNull(caret);
-            await userEvent.click(caret);
+            await userEvent.click(page.elementLocator(toggle).getByCss('[data-testid="control-section-chevron-slot"]').first());
             await waitFor(() => {
                 assert.isTrue(rows()?.hidden, "the caret collapses");
             });
@@ -498,7 +498,7 @@ describe("Style panel v2's '+' lists", () => {
                 return found;
             });
             assert.isTrue(content.hidden, "collapsed as the reader left it");
-            await userEvent.click(within(fill).getByRole("button", { name: "Add to node fill" }));
+            await userEvent.click(page.elementLocator(fill).getByRole("button", { name: "Add to node fill", exact: true }));
             await waitFor(() => {
                 assert.isFalse(content.hidden, "its '+' opens it");
             });

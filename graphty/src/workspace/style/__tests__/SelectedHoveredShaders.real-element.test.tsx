@@ -76,11 +76,11 @@ function idOf(session: GraphSession, name: string): string {
  */
 async function openStyle(name: string): Promise<HTMLElement> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: new RegExp(`^${name}, `) }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${name}, `), exact: true }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     const tab = await screen.findByTestId("style-tab");
     await showKind("node");
@@ -105,7 +105,7 @@ function section(id: string): HTMLElement {
  * @returns the gallery.
  */
 async function openGallery(): Promise<HTMLElement> {
-    await userEvent.click(within(section("shaders")).getByRole("button", { name: "Add to node shaders" }));
+    await userEvent.click(page.elementLocator(section("shaders")).getByRole("button", { name: "Add to node shaders", exact: true }));
     return screen.findByTestId("shader-gallery", {});
 }
 
@@ -115,7 +115,7 @@ async function openGallery(): Promise<HTMLElement> {
  */
 async function addShader(name: string): Promise<void> {
     const gallery = await openGallery();
-    await userEvent.click(await within(gallery).findByRole("button", { name }));
+    await userEvent.click(page.elementLocator(gallery).getByRole("button", { name, exact: true }));
     await waitFor(() => {
         assert.isNull(screen.queryByTestId("shader-gallery"), "the pick closes the gallery");
     });
@@ -228,7 +228,7 @@ describe("shaders on the Selected and Hovered rows", () => {
             );
         });
 
-        await userEvent.hover(screen.getByRole("tree", { name: "Style layers" }));
+        await userEvent.hover(page.getByRole("tree", { name: "Style layers", exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.drawnShaders().nodes.get("orbiting-satellites")?.drawn ?? 0, 0, "gone");
         });

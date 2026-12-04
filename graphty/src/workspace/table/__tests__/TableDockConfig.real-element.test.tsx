@@ -5,9 +5,9 @@
  * Id, From or To beside them. Maximized, the Issues list is beside the table and the left panel is
  * the Data place (Sources, Fields, Filters), each shown once, and the canvas under it is inert.
  * Every issue the element counts is in the list (with a node or edge chip) and in a header (its
- * hover, its description and its menu), each with Ignore; a fix and an Ignore change the element,
- * and a fixed issue is listed under Resolved; Hide others leaves one column and Unhide brings one
- * back, then all; a filter narrows the table to the shown records (Shown / All); Esc minimizes.
+ * tooltip, its description and its menu, with Ignore); a fix and an Ignore change the element,
+ * and a fixed issue is listed under Resolved; the Columns menu hides a column and shows it again;
+ * a filter narrows the table to the shown records (Shown / All); Esc minimizes.
  * The body holds records only. Every assertion reads what the element reports or what the page draws from it.
  */
 
@@ -187,18 +187,14 @@ describe("the table dock's configuration", () => {
             );
             within(list).getByRole("button", { name: `Ignore ${label}` });
         }
-        // The fix the data already shows is pressed: the made nodes are kept.
-        assert.strictEqual(
-            within(list)
-                .getByRole("button", { name: "Add nodes: 18 edges with an unknown target" })
-                .getAttribute("aria-pressed"),
-            "true",
-        );
+        // The fixes are one choice, the fix the data already shows chosen: the made nodes are kept.
+        const fixes = within(list).getByRole("radiogroup", { name: "Fix: 18 edges with an unknown target" });
+        assert.isTrue(within(fixes).getByRole<HTMLInputElement>("radio", { name: "Add nodes" }).checked);
         // Its other fix says what it does: the made nodes and their edges go.
-        within(list).getByRole("button", { name: "Remove nodes and edges: 18 edges with an unknown target" });
+        within(fixes).getByRole("radio", { name: "Remove nodes and edges" });
 
-        // Every issue is in its header: the warning's hover lists it with its buttons, and the
-        // header's menu offers the same fixes and Ignore for the keyboard.
+        // Every issue is in its header: the warning's tooltip names it, and the header's menu
+        // offers its fixes and Ignore.
         for (const tab of ["Nodes", "Edges"] as const) {
             await userEvent.click(page.elementLocator(dock).getByRole("tab", { name: tab, exact: true }));
             for (const issue of ISSUES.filter((each) => each.tab === tab)) {
@@ -210,8 +206,9 @@ describe("the table dock's configuration", () => {
                 await userEvent.hover(
                     page.elementLocator(cell).getByRole("img", { name: `Issues in ${issue.header}`, exact: true }),
                 );
-                const hover = await screen.findByRole("list", { name: `Issues in ${issue.header}` });
-                within(hover).getByRole("button", { name: `Ignore ${issue.label}` });
+                const tip = await screen.findByRole("tooltip");
+                assert.include(tip.textContent, issue.label);
+                assert.lengthOf(within(tip).queryAllByRole("button"), 0, "a mark, with no buttons");
                 await userEvent.unhover(
                     page.elementLocator(cell).getByRole("img", { name: `Issues in ${issue.header}`, exact: true }),
                 );
@@ -235,19 +232,15 @@ describe("the table dock's configuration", () => {
         const { store, session, dock, config, list } = await openMaximized();
         await userEvent.click(page.elementLocator(dock).getByRole("tab", { name: "Edges", exact: true }));
 
-        // A fix from the header's hover: the "N/A" becomes blank, and the issue goes.
+        // A fix from the header's menu: the "N/A" becomes blank, and the issue goes.
         const amount = headerCell("amount");
-        await userEvent.hover(page.elementLocator(amount).getByRole("img", { name: "Issues in amount", exact: true }));
-        const amountHover = await screen.findByRole("list", { name: "Issues in amount" });
         await userEvent.click(
-            page.elementLocator(amountHover).getByRole("button", { name: "Make blank: 1 not a number", exact: true }),
+            page.elementLocator(amount).getByRole("button", { name: "Options for amount", exact: true }),
         );
+        await userEvent.click(page.getByRole("menu").getByText("Make blank", { exact: true }));
         await waitFor(() => {
             assert.isUndefined(session.data.issues().find((issue) => issue.code === "not-a-number"));
         });
-        await userEvent.unhover(
-            page.elementLocator(amount).getByRole("img", { name: "Issues in amount", exact: true }),
-        );
         // The fixed issue is listed under Resolved, with the fix that settled it.
         await userEvent.click(page.elementLocator(config).getByRole("button", { name: "Resolved 1", exact: true }));
         const resolved = within(config).getByRole("list", { name: "Resolved" });
@@ -275,37 +268,30 @@ describe("the table dock's configuration", () => {
             assert.lengthOf(within(row).queryAllByRole("button"), 0);
         }
 
-        // Hide others on holder leaves one column; Unhide brings one back, then all the rest.
+        // The Columns menu is the one way to hide a column and show it again; the header's menu has no Hide.
         await userEvent.click(page.elementLocator(dock).getByRole("tab", { name: "Nodes", exact: true }));
         const before = await waitFor(() => {
             const names = headerNames("Nodes");
-            assert.include(names, "holder");
+            assert.include(names, "opened");
             return names;
         });
         await userEvent.click(
             page.elementLocator(headerCell("holder")).getByRole("button", { name: "Options for holder", exact: true }),
         );
-        await userEvent.click(page.getByRole("menuitem", { name: "Hide others", exact: true }));
+        await screen.findByRole("menu");
+        assert.isNull(screen.queryByRole("menuitem", { name: "Hide" }));
+        await userEvent.keyboard("{Escape}");
+        await userEvent.click(page.elementLocator(dock).getByRole("button", { name: /^Columns: / }));
+        await userEvent.click(page.getByRole("menu").getByText("opened", { exact: true }));
         await waitFor(() => {
-            assert.deepEqual(headerNames("Nodes"), ["holder"]);
+            assert.notInclude(headerNames("Nodes"), "opened");
         });
         assert.isTrue(session.data.attributes().some((a) => a.name === "opened" && a.hidden === true));
-        await userEvent.click(
-            page.elementLocator(headerCell("holder")).getByRole("button", { name: "Options for holder", exact: true }),
-        );
-        await userEvent.hover(page.getByRole("menuitem", { name: "Unhide", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "opened", exact: true }));
-        await waitFor(() => {
-            assert.deepEqual(headerNames("Nodes"), ["holder", "opened"]);
-        });
-        await userEvent.click(
-            page.elementLocator(headerCell("holder")).getByRole("button", { name: "Options for holder", exact: true }),
-        );
-        await userEvent.hover(page.getByRole("menuitem", { name: "Unhide", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Unhide all", exact: true }));
+        await userEvent.click(page.getByRole("menu").getByText("opened", { exact: true }));
         await waitFor(() => {
             assert.deepEqual(headerNames("Nodes"), before);
         });
+        await userEvent.keyboard("{Escape}");
 
         // A filter narrows the table to the shown nodes; All lists every node again.
         const { total } = session.data.nodePage({ limit: 0 });

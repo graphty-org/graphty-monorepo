@@ -9,7 +9,7 @@ import "@graphty/graphty-element";
 
 import { readChannelList } from "@graphty/graphty-element/catalog";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -80,8 +80,8 @@ describe("Style panel v2's list things", () => {
             const tab = await openStyle("Key people");
             await session.layout.setDimension("3d");
             const fill = sectionOf(tab, "node-fill");
-            await userEvent.click(within(fill).getByRole("button", { name: /^Add to node fill/ }));
-            await userEvent.click(await screen.findByRole("menuitem", { name }));
+            await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+            await userEvent.click(page.getByRole("menuitem", { name, exact: true }));
             const colors = await waitFor(() => {
                 const found = readChannelList(channel, written(session, nodes, channel)).map(String);
                 assert.isAtLeast(found.length, 2, `${name} starts with two items`);
@@ -112,8 +112,8 @@ describe("Style panel v2's list things", () => {
         const tab = await openStyle("Key people");
         await session.layout.setDimension("2d");
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(within(fill).getByRole("button", { name: /^Add to node fill/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Stripes" }));
+        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Stripes", exact: true }));
         const colors = await waitFor(() => {
             const found = readChannelList("node.stripeColors", written(session, nodes, "node.stripeColors")).map(
                 String,
@@ -127,13 +127,13 @@ describe("Style panel v2's list things", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(within(row).getByRole("button", { name: /^Node stripes settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node stripes settings/, exact: true }));
         // The stripes are one line of the pop-over, opening their list beside (design "Lists in pop-overs").
-        await userEvent.click(await screen.findByRole("button", { name: /^Edit stripes/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Edit stripes/, exact: true }));
         // A number showing a value is a spin button.
-        const share = await screen.findByRole("spinbutton", { name: "Stripe 1 share" });
+        await screen.findByRole("spinbutton", { name: "Stripe 1 share" });
         // Unset, the share shows the even split drawn (design "Input rules"): typed over.
-        await userEvent.click(share);
+        await userEvent.click(page.getByRole("spinbutton", { name: "Stripe 1 share", exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}75{Tab}");
         await waitFor(() => {
             assert.deepEqual(
@@ -155,8 +155,8 @@ describe("Style panel v2's list things", () => {
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(within(fill).getByRole("button", { name: /^Add to node fill/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Stripes" }));
+        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Stripes", exact: true }));
         await waitFor(() => {
             assert.isDefined(written(session, nodes, "node.stripeColors"));
         });
@@ -166,7 +166,7 @@ describe("Style panel v2's list things", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(within(row).getByRole("button", { name: /^Node stripes settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node stripes settings/, exact: true }));
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -179,8 +179,8 @@ describe("Style panel v2's list things", () => {
         await waitFor(() => {
             assert.strictEqual(written(session, nodes, "node.stripeFrame"), "0.1 0.1 0.1 0.1", "a rim shows at once");
         });
-        const top = await within(area).findByRole("spinbutton", { name: "Band frame top" });
-        await userEvent.click(top);
+        await within(area).findByRole("spinbutton", { name: "Band frame top" });
+        await userEvent.click(page.elementLocator(area).getByRole("spinbutton", { name: "Band frame top", exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}20{Enter}");
         await waitFor(() => {
             assert.strictEqual(written(session, nodes, "node.stripeFrame"), "0.2 0.1 0.1 0.1", "the other sides stay");
@@ -196,8 +196,8 @@ describe("Style panel v2's list things", () => {
         const tab = await openStyle("Key people");
         const before = await picture(element);
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(within(fill).getByRole("button", { name: /^Add to node fill/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Chart" }));
+        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Chart", exact: true }));
         await waitFor(() => {
             assert.isDefined(written(session, nodes, "node.chartValues"), "values");
             assert.isDefined(written(session, nodes, "node.chartColors"), "colors");
@@ -218,8 +218,8 @@ describe("Style panel v2's list things", () => {
         await session.styles.settled();
         const tab = await openStyle("Hubs");
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(within(fill).getByRole("button", { name: /^Add to node fill/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Pie" }));
+        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Pie", exact: true }));
         // "+" opens the data picker (design 5.1): Escape keeps the pie beneath, whose slices open beside its pop-over.
         await userEvent.keyboard("{Escape}");
         const pie = await waitFor(() => {
@@ -227,8 +227,8 @@ describe("Style panel v2's list things", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(within(pie).getByRole("button", { name: /^Node pie settings/ }));
-        await userEvent.click(await screen.findByRole("button", { name: /^Edit slices/ }));
+        await userEvent.click(page.elementLocator(pie).getByRole("button", { name: /^Node pie settings/, exact: true }));
+        await userEvent.click(page.getByRole("button", { name: /^Edit slices/, exact: true }));
         // The pie beneath shows: three slices, nothing written yet.
         const chip = await waitFor(() => {
             const line = document.querySelector<HTMLElement>('[data-line="node.pieColors:1"]');
@@ -240,8 +240,8 @@ describe("Style panel v2's list things", () => {
         assert.isNotNull(document.querySelector('[data-line="node.pieColors:2"]'), "slice 3 too");
         assert.isUndefined(written(session, top, "node.pieColors"), "the pie is not copied");
         await userEvent.click(chip);
-        const hex = await screen.findByRole("textbox", { name: "Color value" });
-        await userEvent.click(hex);
+        await screen.findByRole("textbox", { name: "Color value" });
+        await userEvent.click(page.getByRole("textbox", { name: "Color value", exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}FF0000{Enter}");
         await waitFor(() => {
             const encode = session.styles.get(top)?.encode ?? {};

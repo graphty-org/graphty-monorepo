@@ -13,7 +13,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -62,7 +62,7 @@ async function lineOf(root: ParentNode, line: string): Promise<HTMLElement> {
  * @returns the pop-over.
  */
 async function popoverOf(row: HTMLElement): Promise<HTMLElement> {
-    await userEvent.click(within(row).getByRole("button", { name: /^Node label settings/ }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
     return waitFor(() => {
         const found = document.querySelector<HTMLElement>("[data-thing-popover]");
         assert.isNotNull(found);
@@ -78,7 +78,7 @@ async function popoverOf(row: HTMLElement): Promise<HTMLElement> {
 async function typeInto(line: HTMLElement, text: string): Promise<void> {
     const input = line.querySelector<HTMLInputElement>("input");
     assert.isNotNull(input);
-    await userEvent.click(input);
+    await userEvent.click(page.elementLocator(line).getByCss("input").first());
     await userEvent.keyboard("{Control>}a{/Control}");
     await userEvent.keyboard(`${text}{Enter}`);
 }
@@ -134,7 +134,7 @@ describe("Style panel v2's Text section", () => {
             assert.equal(labelStyle(session, id).size, 2, "Size writes the style's size");
         });
         const color = await lineOf(row, "node.labelStyle.color");
-        await userEvent.click(within(color).getByRole("textbox"));
+        await userEvent.click(page.elementLocator(color).getByRole("textbox"));
         await userEvent.keyboard("{Control>}a{/Control}FF0000{Enter}");
         await waitFor(() => {
             assert.equal(
@@ -157,7 +157,7 @@ describe("Style panel v2's Text section", () => {
 
         // Label stays in "+", enabled, while a label is set: it adds a further label (StylePanelV2SeveralLabels).
         const text = sectionOf(tab, "node-text");
-        await userEvent.click(within(text).getByRole("button", { name: /^Add to / }));
+        await userEvent.click(page.elementLocator(text).getByRole("button", { name: /^Add to /, exact: true }));
         const label = await screen.findByRole("menuitem", { name: "Label" });
         assert.isFalse(
             label.hasAttribute("disabled") || label.getAttribute("aria-disabled") === "true",
@@ -170,7 +170,7 @@ describe("Style panel v2's Text section", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const row = await addLabel(tab);
-        await userEvent.click(await within(row).findByRole("button", { name: /^Node label settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -185,7 +185,7 @@ describe("Style panel v2's Text section", () => {
             assert.equal(labelStyle(session, id).cornerRadius, 4);
         });
 
-        await userEvent.click(await within(corners).findByRole("button", { name: "Remove corners" }));
+        await userEvent.click(page.elementLocator(corners).getByRole("button", { name: "Remove corners", exact: true }));
         await waitFor(() => {
             assert.notProperty(labelStyle(session, id), "cornerRadius", "the minus takes the key off");
         });
@@ -196,7 +196,7 @@ describe("Style panel v2's Text section", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const row = await addLabel(tab);
-        await userEvent.click(await within(row).findByRole("button", { name: /^Node label settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -214,12 +214,12 @@ describe("Style panel v2's Text section", () => {
         assertNamedUncut(shadow);
         // Its Color, Blur and Offset are left out while its switch, beside them, is off; ticking it shows them.
         assert.isNull(shadow.querySelector('[data-line="node.labelStyle.shadowColor"]'), "no color while off");
-        await userEvent.click(within(await lineOf(shadow, "node.labelStyle.shadow")).getByRole("checkbox"));
+        await userEvent.click(page.elementLocator(await lineOf(shadow, "node.labelStyle.shadow")).getByRole("checkbox"));
         await waitFor(() => {
             assert.isTrue(labelStyle(session, id).shadow, "the switch turns the text shadow on");
         });
         const color = await lineOf(shadow, "node.labelStyle.shadowColor");
-        await userEvent.click(within(color).getByRole("textbox"));
+        await userEvent.click(page.elementLocator(color).getByRole("textbox"));
         await userEvent.keyboard("{Control>}a{/Control}FF0000{Enter}");
         await waitFor(() => {
             assert.match(String(labelStyle(session, id).shadowColor), /^#FF0000/i, "the color is written");
@@ -229,7 +229,7 @@ describe("Style panel v2's Text section", () => {
             .closest<HTMLElement>("[data-popout-id]")
             ?.querySelector<HTMLElement>('[data-testid="popout-header"]');
         assert.isDefined(header ?? undefined, "the group pop-over's header");
-        await userEvent.click(within(header ?? shadow).getByRole("button", { name: "Remove text shadow" }));
+        await userEvent.click(page.elementLocator(header ?? shadow).getByRole("button", { name: "Remove text shadow", exact: true }));
         await waitFor(() => {
             assert.notProperty(labelStyle(session, id), "shadow", "the minus unsets the group");
         });
@@ -267,7 +267,7 @@ describe("Style panel v2's Text section", () => {
             return found;
         });
         const color = await lineOf(row, "node.labelStyle.color");
-        await userEvent.click(within(color).getByRole("textbox"));
+        await userEvent.click(page.elementLocator(color).getByRole("textbox"));
         await userEvent.keyboard("{Control>}a{/Control}FF0000{Enter}");
         await waitFor(() => {
             assert.equal(String(labelStyle(session, hubs?.id ?? "").color).toUpperCase(), "#FF0000");

@@ -190,7 +190,7 @@ describe("Style panel v2: buttons are icons, and one inheritance a line (owner, 
         const line = pop.querySelector<HTMLElement>('.ws-row[data-option="thread"]') as HTMLElement;
         assert.isNull(within(line).queryByRole("radiogroup"), "no grouped buttons showing words");
         await userEvent.click(page.elementLocator(line).getByRole("combobox").first());
-        await userEvent.click(await screen.findByRole("option", { name: "Weft" }));
+        await userEvent.click(page.getByRole("option", { name: "Weft", exact: true }));
         await waitFor(() => {
             const uses = session.styles.get(nodes)?.set?.["node.shaders"] as
                 readonly { readonly shader: string; readonly params?: Readonly<Record<string, unknown>> }[] | undefined;

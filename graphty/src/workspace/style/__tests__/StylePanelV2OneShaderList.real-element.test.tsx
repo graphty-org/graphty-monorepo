@@ -12,7 +12,7 @@ import "@graphty/graphty-element";
 import { shaderTemplate } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -72,9 +72,9 @@ async function openShapeList(): Promise<void> {
     const tab = await openStyle("Key people");
     await showKind("node");
     const shape = sectionOf(tab, "node-shape");
-    await userEvent.click(within(shape).getByRole("button", { name: "Add to node shape" }));
+    await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
     // Shape's "+" lists Size and Shape (ia-design 2).
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Shape" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
     const picker = await waitFor(() => {
         const found = shape.querySelector<HTMLElement>('[data-value-listbox="node.shape"]');
         assert.isNotNull(found);
@@ -134,11 +134,10 @@ describe("custom and built-in shaders are one list", () => {
         assert.isDefined(replacing, "the code dialog offers replace for a node");
         await openShapeList();
         const menu = await screen.findByRole("group", { name: /values$/ });
-        const search = within(menu).getByRole("combobox", { name: "Search" });
         // The menu narrowed to a name: what its options say once it settles.
         const found = async (name: string): Promise<string[]> => {
-            await userEvent.clear(search);
-            await userEvent.type(search, name);
+            await userEvent.clear(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }));
+            await userEvent.type(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }), name);
             return waitFor(() => {
                 const shown = within(menu)
                     .queryAllByRole("option")
@@ -154,8 +153,8 @@ describe("custom and built-in shaders are one list", () => {
         await found("Mandala");
         await found("Sticker");
         // A shader drawn around or over the node is the Shaders list's only (E368): searched, it lists nothing.
-        await userEvent.clear(search);
-        await userEvent.type(search, "Test node around");
+        await userEvent.clear(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }));
+        await userEvent.type(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }), "Test node around");
         await waitFor(() => {
             assert.deepEqual(within(menu).queryAllByRole("option"), [], "an around shader is not a shape");
         });
@@ -164,7 +163,7 @@ describe("custom and built-in shaders are one list", () => {
         await session.styles.settled();
         const plain = await picture(element);
         // Picked from the Shape menu, the custom shader draws in the node's place, as a built-in one does.
-        await userEvent.click(within(menu).getByRole("option", { name: /^Test node replace/ }));
+        await userEvent.click(page.elementLocator(menu).getByRole("option", { name: /^Test node replace/, exact: true }));
         await waitFor(() => {
             const layer = session.styles.list().find((each) => each.name === "Key people" && each.target === "node");
             const uses = session.styles.get(layer?.id ?? "")?.set?.["node.shaders"];
@@ -201,7 +200,7 @@ describe("custom and built-in shaders are one list", () => {
         await userEvent.keyboard("{Escape}");
         await openShapeList();
         const menu = await screen.findByRole("group", { name: /values$/ });
-        await userEvent.type(within(menu).getByRole("combobox", { name: "Search" }), "Test node over around");
+        await userEvent.type(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }), "Test node over around");
         await waitFor(() => {
             assert.deepEqual(within(menu).queryAllByRole("option"), [], "no Shape menu option for it");
         });
@@ -210,8 +209,8 @@ describe("custom and built-in shaders are one list", () => {
     it("the Shape menu has a Shaders section, New shader... first, whose New shader... opens the code dialog", async () => {
         await openGraph();
         await openShapeList();
-        await userEvent.click(await screen.findByRole("combobox", { name: "Node shape section" }));
-        await userEvent.click(await screen.findByRole("option", { name: "Shaders" }));
+        await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Shaders", exact: true }));
         const list = await screen.findByRole("group", { name: /values$/ });
         const shown = await waitFor(() => {
             const options = within(list)
@@ -226,7 +225,7 @@ describe("custom and built-in shaders are one list", () => {
         assert.isAtLeast(shown.indexOf("New shader..."), 0);
         assert.notInclude(shown, "Torus", "another section's shapes are not listed");
         assert.notInclude(shown, "Custom shader...", "no Custom shader item (E381)");
-        await userEvent.click(within(list).getByRole("option", { name: "New shader..." }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: "New shader...", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: "New shader" });
         // From the Shape list the new shader starts in the node's place (6.3).
         const place = within(dialog).getByLabelText<HTMLInputElement>(/^Place/);
@@ -242,11 +241,11 @@ describe("custom and built-in shaders are one list", () => {
         // An icon button named by its tooltip (layout rule 10).
         assert.equal(first?.getAttribute("aria-label"), "New shader...", "New shader... is at the top");
         const before = new Set(session.shaders.list().map((each) => each.id));
-        await userEvent.click(within(list).getByRole("button", { name: "New shader..." }));
+        await userEvent.click(page.elementLocator(list).getByRole("button", { name: "New shader...", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: /^(New|Edit) shader$/ });
-        await userEvent.click(within(dialog).getByRole("combobox", { name: /^Place/ }));
-        await userEvent.click(await screen.findByRole("option", { name: /^Around/ }));
-        await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: /^Place/, exact: true }));
+        await userEvent.click(page.getByRole("option", { name: /^Around/, exact: true }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Add", exact: true }));
         const id = await waitFor(() => {
             const found = session.shaders.list().find((each) => !before.has(each.id));
             assert.isDefined(found, "the shader is saved to the project");
@@ -281,12 +280,12 @@ describe("the Shape menu's Models section", () => {
     it("holds Model... alone, its gallery the one way to a custom model, and sits beside the Shaders section", async () => {
         await openGraph();
         await openShapeList();
-        const sections = await screen.findByRole("combobox", { name: "Node shape section" });
-        await userEvent.click(sections);
+        await screen.findByRole("combobox", { name: "Node shape section" });
+        await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
         const offered = (await screen.findAllByRole("option")).map((option) => option.textContent);
         assert.include(offered, "Models");
         assert.include(offered, "Shaders");
-        await userEvent.click(await screen.findByRole("option", { name: "Models" }));
+        await userEvent.click(page.getByRole("option", { name: "Models", exact: true }));
         const list = await screen.findByRole("group", { name: /values$/ });
         await waitFor(() => {
             const shown = within(list)

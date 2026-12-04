@@ -14,7 +14,7 @@ import { afterEach, assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../test/features";
-import { act, render, screen, waitFor } from "../../test/test-utils";
+import { act, panelsCaughtUp, render, screen, waitFor } from "../../test/test-utils";
 import { setRenderCounter } from "../renderCounter";
 import { createWorkspaceStore } from "../state/store";
 import { Workspace } from "../Workspace";
@@ -141,6 +141,9 @@ async function animate(
     }
     await element.waitForSettled();
     await nextFrame();
+    // The panels redraw after the frame that shows each update (`afterFrame`): count once every
+    // after-frame listener has heard the last one and React has committed what it drew.
+    await panelsCaughtUp(session);
     assert.equal(session.styles.get(fade)?.set?.[channel], 0.1);
     offSteps();
     assert.equal(steps, 0, "every later update merged into the first one's step");

@@ -11,11 +11,11 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { dragAcross } from "../../../test/real-pointer";
-import { screen, waitFor } from "../../../test/test-utils";
+import { waitFor } from "../../../test/test-utils";
 import { addLinkedLabel, openGraph, openProject, openStyle, picture, sectionOf, written } from "./v2Harness";
 
 /**
@@ -77,7 +77,7 @@ describe("every v2 number is Figma's number input", () => {
         });
         await session.styles.settled();
         assert.isAbove(redPixels(await picture(element)), redPixels(before), "the label is drawn larger");
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await waitFor(() => {
             assert.closeTo(sizeOf(session, nodes), 1, 1e-6, "the drag is one undo step");
         });
@@ -87,7 +87,7 @@ describe("every v2 number is Figma's number input", () => {
         if (input === null) {
             return;
         }
-        await userEvent.click(input);
+        await userEvent.click(page.elementLocator(line).getByCss("input").first());
         await userEvent.keyboard("{ArrowUp}");
         const step = await waitFor(() => {
             const now = sizeOf(session, nodes);

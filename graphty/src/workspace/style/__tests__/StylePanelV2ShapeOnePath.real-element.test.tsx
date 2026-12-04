@@ -44,8 +44,8 @@ async function withShape(
  */
 async function openModelSettings(row: HTMLElement): Promise<HTMLElement> {
     const more = within(row).getByRole("button", { name: settingsName("Node shape") });
-    await userEvent.hover(more);
-    await userEvent.click(more);
+    await userEvent.hover(page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }));
     return waitFor(() => {
         const found = document.getElementById(more.getAttribute("aria-controls") ?? "");
         assert.isNotNull(found);
@@ -67,8 +67,8 @@ async function openSection(shape: HTMLElement, section: string): Promise<HTMLEle
         return found;
     });
     await userEvent.click(list);
-    await userEvent.click(await screen.findByRole("combobox", { name: "Node shape section" }));
-    await userEvent.click(await screen.findByRole("option", { name: section }));
+    await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
+    await userEvent.click(page.getByRole("option", { name: section, exact: true }));
     return screen.findByRole("group", { name: "Node shape values" });
 }
 
@@ -92,7 +92,7 @@ describe("Style panel v2's Shape, one path to each value", () => {
         const models = optionNames(values);
         assert.include(models, "Model...");
         assert.notInclude(models, "Custom model...", "the list has no second way to the custom model dialog");
-        await userEvent.click(within(values).getByRole("option", { name: "Model..." }));
+        await userEvent.click(page.elementLocator(values).getByRole("option", { name: "Model...", exact: true }));
         const gallery = await screen.findByRole("dialog", { name: "Models" });
         // The list stays open under its own title, beside the gallery, never covered by it.
         const list = screen.getByRole("dialog", { name: "Node shape" });
@@ -116,8 +116,8 @@ describe("Style panel v2's Shape, one path to each value", () => {
         const values = await openSection(shape(), "Models");
         const before = optionNames(values);
         assert.isAbove(before.length, 0);
-        await userEvent.click(await screen.findByRole("combobox", { name: "Node shape section" }));
-        await userEvent.click(await screen.findByRole("option", { name: "Models" }));
+        await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Models", exact: true }));
         await waitFor(() => {
             const now = screen.getByRole("group", { name: "Node shape values" });
             assert.deepEqual(optionNames(now), before, "the same shapes, not an empty list");
@@ -147,8 +147,8 @@ describe("Style panel v2's Shape, one path to each value", () => {
         const fallback = pop.querySelector<HTMLElement>('[data-line="node.shape"]');
         assert.isNotNull(fallback, "the Fallback shape line");
         assert.include(fallback.textContent, "Fallback shape");
-        await userEvent.click(within(fallback).getByRole("button", { name: /^Node shape,/ }));
-        await userEvent.click(await screen.findByRole("option", { name: "Diamond" }));
+        await userEvent.click(page.elementLocator(fallback).getByRole("button", { name: /^Node shape,/, exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Diamond", exact: true }));
         await waitFor(() => {
             const set = session.styles.get(layer)?.set;
             assert.strictEqual(set?.["node.shape"], "diamond", "the shape under the model");
@@ -167,13 +167,12 @@ describe("Style panel v2's Shape, one path to each value", () => {
         // The link is the pop-over's Fallback shape line's: the panel draws no line for it.
         const fallback = (await openModelSettings(fixed)).querySelector<HTMLElement>('[data-line="node.shape"]');
         assert.isNotNull(fallback, "the Fallback shape line");
-        const link = within(fallback).getByRole("button", { name: "Node shape by attribute" });
-        await userEvent.hover(link);
-        await userEvent.click(link);
+        await userEvent.hover(page.elementLocator(fallback).getByRole("button", { name: "Node shape by attribute", exact: true }));
+        await userEvent.click(page.elementLocator(fallback).getByRole("button", { name: "Node shape by attribute", exact: true }));
         // Which value is a drop-down: its options are words, never word buttons (layout rule 10).
         await userEvent.click(page.getByRole("combobox", { name: "Which value", exact: true }));
         await userEvent.click(page.getByRole("option", { name: "Model", exact: true }));
-        await userEvent.click(await screen.findByText("kind"));
+        await userEvent.click(page.getByText("kind", { exact: true }));
         await waitFor(() => {
             const binding = session.styles.get(layer)?.encode?.["node.model"] as Record<string, unknown> | undefined;
             assert.strictEqual(binding?.by, "data.kind", "the model varies by kind");
@@ -196,10 +195,10 @@ describe("Style panel v2's Shape, one path to each value", () => {
         assert.isNull(pop.querySelector('[data-line="node.model"]'), "no Model line in the pop-over");
         await closeSettings();
         // Map one kind to a model from the binding's group list.
-        await userEvent.click(within(row).getByRole("button", { name: /^Node model: kind/ }));
-        await userEvent.click(await screen.findByRole("button", { name: /^kind server model/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node model: kind/, exact: true }));
+        await userEvent.click(page.getByRole("button", { name: /^kind server model/, exact: true }));
         await userEvent.click(
-            within(await screen.findByRole("dialog", { name: "Models" })).getByRole("button", { name: "Server" }),
+            page.elementLocator(await screen.findByRole("dialog", { name: "Models" })).getByRole("button", { name: "Server", exact: true }),
         );
         await waitFor(() => {
             const binding = session.styles.get(layer)?.encode?.["node.model"] as

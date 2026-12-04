@@ -10,12 +10,16 @@ import "@graphty/graphty-element";
 import { DEFAULT_BACKGROUND_COLOR } from "@graphty/graphty-element/schema";
 import type { NodeRecordInput } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page, server, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
+import { dropOnFileRow } from "../../../test/file-row";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+
+/** An image on disk, dropped in as a reader's file. */
+const FAVICON = `${server.config.root}/public/favicon.svg`;
 
 // Style panel v2 (the style-panel-v2 experiment) replaces the Graph settings these tests drive.
 withoutFeatures(["style-panel-v2"]);
@@ -119,6 +123,9 @@ describe("Graph settings", () => {
         await element.session.config.set({
             background: { backgroundType: "skybox", data: picture, projection: "flat", color: "#ffffff" },
         });
+        // The section redraws after the frame that shows the picture (`afterFrame`): type the color
+        // once its Image row is drawn, so the write keeps the picture.
+        await screen.findByRole("button", { name: "Remove background image" });
         const color = page.getByRole("textbox", { name: /^Background color(,|$)/ });
         await userEvent.clear(color);
         await userEvent.type(color, "112233{Enter}");
@@ -177,7 +184,7 @@ describe("Graph settings", () => {
         await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
 
         // The picture field (compact-mantine's ImagePicker) opens its Picture pop-over, whose Choose picture loads a file.
-        await userEvent.click(await screen.findByRole("combobox", { name: /^Sky picture/ }));
+        await userEvent.click(page.getByRole("combobox", { name: /^Sky picture/, exact: true }));
         const picture = await screen.findByRole("dialog", { name: "Picture" });
         // Bytes no browser here decodes, named as an iPad camera roll hands over a HEIC photo.
         await commands.chooseNextFile("IMG_0001.HEIC", "image/heic", "\u0000\u0000\u0000\u0018ftypheic");
@@ -196,6 +203,17 @@ describe("Graph settings", () => {
         const { background } = element.session.config;
         assert.strictEqual(background.backgroundType, "skybox");
         assert.match(background.backgroundType === "skybox" ? background.data : "", /^data:image\/png;base64,/);
+    });
+
+    it("an image dropped on the Image address row is drawn as the background, and the row says it takes a drop", async () => {
+        const element = await openGraphSettings();
+        await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
+        const address = await screen.findByRole<HTMLInputElement>("textbox", { name: "Image address" });
+        assert.strictEqual(await dropOnFileRow(address, FAVICON), "Drop to use as background");
+        await waitFor(() => {
+            assert.strictEqual(element.session.config.background.backgroundType, "skybox");
+        });
     });
 
     it("offers no Outline width: the node outline is gone", async () => {
@@ -335,7 +353,7 @@ describe("Graph settings", () => {
         await userEvent.keyboard("{Escape}");
         assert.strictEqual(document.activeElement, lighting);
         await userEvent.click(page.getByRole("button", { name: /^Mode/ }));
-        await userEvent.click(page.getByRole("menuitemradio", { name: /^2D/ }));
+        await userEvent.click(page.getByRole("dialog", { name: /^Mode/ }).getByText("2D", { exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.session.layout.dimension, "2d");
             assert.strictEqual(

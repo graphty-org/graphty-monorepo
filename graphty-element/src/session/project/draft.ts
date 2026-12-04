@@ -26,7 +26,7 @@ import { retentionOf } from "../results/RunResult";
 import { recordBytes } from "../sets/prepare";
 import type { ElementSet } from "../sets/types";
 import type { CompiledLayer } from "../styles/Layer";
-import { ownRows } from "../styles/tree";
+import { ownRows, palettesOf } from "../styles/tree";
 import type { SavedView } from "../types";
 import { mergeRowPatches, type RowPatch, rowPatchBytes } from "./arrangement";
 import type { TouchedIds } from "./graphOps";
@@ -158,7 +158,8 @@ function wroteNothing(entry: PatchEntry): boolean {
     return (
         prior.length === next.length &&
         prior.every((layer, at) => sameValue(layer.layer, next[at].layer)) &&
-        sameValue(ownRows(prior), ownRows(next))
+        sameValue(ownRows(prior), ownRows(next)) &&
+        sameValue(palettesOf(prior), palettesOf(next))
     );
 }
 

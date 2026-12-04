@@ -12,10 +12,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { waitFor } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import { openGraph, openStyle, pickKind, picture, pixelsApart, sectionOf, switchView, written } from "./v2Harness";
 
@@ -33,8 +33,8 @@ function outlineRows(section: HTMLElement): HTMLElement[] {
  * @param section - the section.
  */
 async function plusOutline(section: HTMLElement): Promise<void> {
-    await userEvent.click(within(section).getByRole("button", { name: /^Add to edge line/ }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: /^Outline/ }));
+    await userEvent.click(page.elementLocator(section).getByRole("button", { name: /^Add to edge line/, exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: /^Outline/, exact: true }));
     await userEvent.keyboard("{Escape}");
 }
 
@@ -45,7 +45,7 @@ async function plusOutline(section: HTMLElement): Promise<void> {
  * @param text - what to type.
  */
 async function typeWidth(row: HTMLElement, channel: string, text: string): Promise<void> {
-    await userEvent.click(within(row).getByRole("button", { name: / settings/ }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: / settings/, exact: true }));
     const input = await waitFor(() => {
         const each = document.querySelector<HTMLInputElement>(
             `[data-thing-popover] .ws-row[data-line="${channel}"] input`,
@@ -225,8 +225,8 @@ describe("Style panel v2's edge Outline", () => {
         const over = await picture(element);
 
         // The line in the Outline's own color, with no band at all: Undo takes back the switch, then the "+".
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await waitFor(() => {
             assert.lengthOf(outlineRows(line), 0);
             assert.isUndefined(written(session, edges, "edge.overlayColor"));
@@ -326,8 +326,8 @@ describe("Style panel v2's edge Outline", () => {
         assert.isAbove(Number(written(session, edges, "edge.overlayPadding")) * 2, 16, "wider than the line");
         const over = await picture(element);
 
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await waitFor(() => {
             assert.lengthOf(outlineRows(line), 0);
         });

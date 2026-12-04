@@ -45,15 +45,15 @@ async function plus(tab: HTMLElement, kind: "node" | "edge", item: string, list:
         await addIdLabel(tab, list);
         return;
     }
-    await userEvent.click(within(sectionOf(tab, `${kind}-text`)).getByRole("button", { name: `Add to ${kind} text` }));
+    await userEvent.click(page.elementLocator(sectionOf(tab, `${kind}-text`)).getByRole("button", { name: `Add to ${kind} text`, exact: true }));
     await screen.findByRole("menu");
     await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
     if (item !== "Label") {
         const [options] = await screen.findAllByRole("group", { name: list });
-        await userEvent.click(await within(options).findByRole("option", { name: /^Node id/ }));
+        await userEvent.click(page.elementLocator(options).getByRole("option", { name: /^Node id/, exact: true }));
         return;
     }
-    await userEvent.click(await screen.findByRole("textbox", { name: `${list} text` }));
+    await userEvent.click(page.getByRole("textbox", { name: `${list} text`, exact: true }));
     await userEvent.keyboard("{Control>}a{/Control}link{Enter}");
 }
 
@@ -220,7 +220,7 @@ describe("a label's look is a kind of its row", () => {
         const tab = await openStyle("Key people");
         const open = async (): Promise<HTMLElement | null> => {
             await userEvent.click(
-                within(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text" }),
+                page.elementLocator(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text", exact: true }),
             );
             const menu = await screen.findByRole("menu");
             // The adding item, after the labels already drawn.
@@ -241,7 +241,7 @@ describe("a label's look is a kind of its row", () => {
             assert.isNotNull(full, "Fixed text is still listed");
             assert.isTrue(disabled(full), "but not pickable");
         });
-        await userEvent.click(within(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text" }));
+        await userEvent.click(page.elementLocator(sectionOf(tab, "node-text")).getByRole("button", { name: "Add to node text", exact: true }));
         const menu = await screen.findByRole("menu");
         assert.isNull(within(menu).queryByRole("menuitem", { name: "Card" }), "a preset is never a '+' item");
         assert.isNull(within(menu).queryByRole("menuitem", { name: "Tooltip" }), "nor is Tooltip, a preset too");
@@ -348,7 +348,7 @@ describe("a label's look is a kind of its row", () => {
         const items = [...list.querySelectorAll('[role="option"]')].map((element) => element.textContent);
         assert.deepEqual(items, ["Default", "Card", "Dark", "Pill", "Callout"]);
         const before = restOf(session, edges, "edge.arrowHeadTextStyle");
-        await userEvent.click(within(list).getByRole("option", { name: "Dark" }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Dark", exact: true }));
         await waitFor(() => {
             assert.deepEqual(styleOf(session, edges, "edge.arrowHeadTextStyle"), { size: 2, look: "dark" });
         });

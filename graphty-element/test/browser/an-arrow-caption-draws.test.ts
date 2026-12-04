@@ -20,13 +20,13 @@
  * distinction the whole channel table now rests on.
  */
 
-import { DynamicTexture, type StandardMaterial, Vector3 } from "@babylonjs/core";
+import { DynamicTexture, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import type { LabelStyle, LayerSpec, StaticStyle } from "../../src/catalog/types";
 import type { Edge } from "../../src/Edge";
 import { Graph, operationQueueOf } from "../../src/Graph";
-import type { RichTextLabel } from "../../src/meshes/RichTextLabel";
+import { labelInternals, type RichTextLabel } from "../../src/meshes/RichTextLabel";
 import type { GraphSession } from "../../src/session";
 
 /** Two nodes and the edge between them: the smallest graph with two ends to caption. */
@@ -173,7 +173,8 @@ describe("a caption at the end of an arrow", () => {
 
         assert.isNotNull(caption, "the edge is drawing a caption at this end");
 
-        const texture = (caption.labelMesh?.material as StandardMaterial | null)?.diffuseTexture;
+        const plane = caption.labelMesh;
+        const texture = plane ? labelInternals.textureOf(plane) : null;
 
         assert.instanceOf(texture, DynamicTexture, "the caption has a canvas of its own to read");
 

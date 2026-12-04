@@ -989,7 +989,7 @@ export type EdgeReading = "induced" | "listed" | "clipped" | "incident";
 export type EdgeRef = EdgeId | EdgeMember;
 
 // @public
-export type ElementState = "selected" | "hovered" | "ghosted" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
 
 // @public
 export interface EnabledFeatures {
@@ -2262,6 +2262,9 @@ export interface LabelLookDescriptor {
 export type LabelLookId = "default" | "card" | "dark" | "pill" | "callout";
 
 // @public
+export type LabelOverflowMode = "cap" | "abbreviate";
+
+// @public
 export type LabelPointerDirection = "top" | "bottom" | "left" | "right" | "auto";
 
 // @public
@@ -2328,6 +2331,7 @@ export interface LabelStyle {
     outline?: string;
     outlineOpacity?: number;
     outlineWidth?: number;
+    overflowMode?: LabelOverflowMode;
     overflowSuffix?: string;
     padding?: number;
     panelShadow?: boolean;
@@ -2501,6 +2505,7 @@ export type LayerSource = {
     runId: RunId;
     algorithm: AlgorithmKey;
     params: Record<string, unknown>;
+    exclusive?: true;
 } | {
     by: "user";
 } | {
@@ -2876,6 +2881,14 @@ export type PaletteId = (typeof KNOWN_PALETTE_IDS)[number] | (string & {});
 export function palettesOfKind(kind: PaletteDescriptor["kind"]): readonly PaletteDescriptor[];
 
 // @public
+export interface PaletteToSave {
+    readonly colors: readonly string[];
+    readonly kind?: PaletteDescriptor["kind"];
+    readonly name: string;
+    readonly positions?: readonly number[];
+}
+
+// @public
 export function parseLabelFieldAddress(name: string): LabelFieldTarget | null;
 
 // @public
@@ -3071,6 +3084,7 @@ export type RuleTree = {
     readonly kind: "neighborhood";
     readonly seeds: readonly NodeId[];
     readonly depth: number;
+    readonly direction?: SelectionDirection;
 }
 /**
 * The nodes with no edge to another node: each is a component of its own, so these are exactly
@@ -3169,6 +3183,14 @@ export interface SameValueLeaf {
     readonly as?: StepReference;
     readonly kind: "same-value";
     readonly path: Path;
+}
+
+// @public
+export interface SavedPalette {
+    readonly colors: readonly string[];
+    readonly id: string;
+    readonly kind: PaletteDescriptor["kind"];
+    readonly name: string;
 }
 
 // @public
@@ -3292,7 +3314,9 @@ export type Selector = {
 /**
 * The elements a reader is pointing at now: selected (`"selected"`, the selection's nodes and
 * edges), under the pointer (`"hovered"`, one node at most), drawn while a held filter
-* condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`:
+* condition would remove it (`"ghosted"`), left out by a filter (`"filteredOut"`: while any
+* layer selects it, what the filters leave out is drawn and that layer decides how it looks),
+* outside the time window (`"outsideWindow"`:
 * a layer selecting it decides how it looks: hidden, faint, or as any other), or pinned in place
 * (`"pinned"`, nodes only, as `session.positions.pinned` holds them). View state: the layer
 * follows each change with no step. The same elements as a rule: a {@link StateLeaf}, which
@@ -3751,7 +3775,7 @@ export interface StructureValue {
 export const STYLE_FAMILIES: readonly StyleFamilyDescriptor[];
 
 // @public
-export const STYLE_PATCH_ACTIONS: readonly ["add", "update", "remove", "move", "removeBySource", "highlight", "mark", "resolveToStatic", "addRow", "writeRow", "addFolder", "renameRow", "moveRow", "pinRow", "lockRow", "hideRow", "deleteRow", "duplicateRow", "addDefaultRows"];
+export const STYLE_PATCH_ACTIONS: readonly ["add", "update", "remove", "move", "removeBySource", "highlight", "mark", "resolveToStatic", "addRow", "writeRow", "addFolder", "renameRow", "moveRow", "pinRow", "lockRow", "hideRow", "deleteRow", "duplicateRow", "addDefaultRows", "savePalette", "removeSavedPalette"];
 
 // @public
 export interface StyleDocument {
@@ -3761,6 +3785,7 @@ export interface StyleDocument {
     layers: readonly LayerSpec[];
     palettes?: readonly PaletteDescriptor[];
     problems?: readonly ShaderProblem[];
+    savedPalettes?: readonly SavedPalette[];
     shaders?: readonly {
         readonly id: string;
         readonly text: ShaderText;

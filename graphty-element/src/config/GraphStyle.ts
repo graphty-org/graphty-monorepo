@@ -111,13 +111,15 @@ const GraphSelectionStyle = z.strictObject({
     /**
      * The ring's color. Any color the element understands; normalized to hex on parse.
      *
-     * The default is the selected edge's blue, so one color marks the selection on nodes and
-     * edges alike. Drawn solid, it stands 4.4:1 off the light default background and 3.9:1 off a
-     * near-black one (#121212), past the 3:1 WCAG 1.4.11 asks of a state indicator
-     * (`test/catalog/default-palette-quality.test.ts`). It replaced a gold halo at 0.4 opacity,
-     * which stood 1.3:1 off the default background.
+     * The default is a dark gold, so a selected node reads as highlighted in yellow. Pure yellow
+     * cannot stand 3:1 off the light default background; this gold, drawn solid, stands 3.5:1
+     * off it and 4.3:1 off the darkest dark canvas the element offers (#202020), past the 3:1
+     * WCAG 1.4.11 asks of a state indicator (`test/catalog/default-palette-quality.test.ts`).
+     * It replaced a pale gold (#FFD700) at 0.4 opacity, which stood 1.3:1 off the default
+     * background. A selected edge keeps its own blue band (`edgeColor`), because gold sits
+     * among the default measurement palette's oranges on a thin line.
      */
-    color: ColorStyle.default("#0077BB"),
+    color: ColorStyle.default("#A67C00"),
     /**
      * How far out the ring reaches, as a multiple of the node's own size: the ring is
      * `(scale - 1) / 2` wide. At 1 or below it draws nothing, so the schema takes any positive

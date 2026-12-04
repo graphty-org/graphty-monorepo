@@ -56,6 +56,7 @@ describe("the Pinned row", () => {
             session.styles.tree().map((each) => [each.name, each.pin]),
             [
                 ["Everything", "bottom"],
+                ["Filtered Out", "top"],
                 ["Selected", "top"],
                 ["Hovered", "top"],
             ],
@@ -70,7 +71,7 @@ describe("the Pinned row", () => {
         const session = await triangle({ pinnedStyle: LOOK });
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Pinned", "Selected", "Hovered"],
+            ["Everything", "Filtered Out", "Pinned", "Selected", "Hovered"],
         );
         assert.deepStrictEqual(session.styles.get(pinnedLayer(session) ?? "")?.set, {
             "node.outerBorderColor": "#868E96",
@@ -159,7 +160,7 @@ describe("the Pinned row", () => {
         await reopened.project.open((await session.project.save()).text, { discard: true });
         assert.deepStrictEqual(
             reopened.styles.tree().map((each) => each.name),
-            ["Everything", "Pinned", "Selected", "Hovered"],
+            ["Everything", "Filtered Out", "Pinned", "Selected", "Hovered"],
         );
         assert.deepStrictEqual(reopened.styles.toDocument(), saved);
         session.dispose();

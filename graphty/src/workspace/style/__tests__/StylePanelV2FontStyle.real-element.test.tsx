@@ -11,7 +11,7 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { waitFor, within } from "../../../test/test-utils";
@@ -35,7 +35,7 @@ describe("Style panel v2's label font style", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(within(row).getByRole("button", { name: /^Node label settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -62,7 +62,7 @@ describe("Style panel v2's label font style", () => {
         // Bold: pressed, the letters are drawn heavier; pressed again, regular.
         const regular = await picture(element);
         const bold = within(toggles).getByRole("button", { name: "Bold" });
-        await userEvent.click(bold);
+        await userEvent.click(page.elementLocator(toggles).getByRole("button", { name: "Bold", exact: true }));
         await waitFor(() => {
             assert.strictEqual(style().weight, "bold", "Bold writes bold");
             assert.strictEqual(bold.getAttribute("aria-pressed"), "true");
@@ -70,7 +70,7 @@ describe("Style panel v2's label font style", () => {
         await waitFor(async () => {
             assert.isAbove(pixelsApart(regular, await picture(element)), 0, "the bold letters are drawn");
         });
-        await userEvent.click(bold);
+        await userEvent.click(page.elementLocator(toggles).getByRole("button", { name: "Bold", exact: true }));
         await waitFor(() => {
             assert.strictEqual(style().weight, "normal", "Bold pressed again writes regular");
             assert.strictEqual(bold.getAttribute("aria-pressed"), "false");
@@ -80,22 +80,22 @@ describe("Style panel v2's label font style", () => {
         });
 
         const before = await picture(element);
-        await userEvent.click(within(toggles).getByRole("button", { name: "Underline" }));
+        await userEvent.click(page.elementLocator(toggles).getByRole("button", { name: "Underline", exact: true }));
         await waitFor(() => {
             assert.isTrue(style().underline, "Underline writes underline");
         });
         assert.isAbove(pixelsApart(before, await picture(element)), 0, "the underline is drawn");
 
-        await userEvent.click(within(toggles).getByRole("button", { name: "Italic" }));
+        await userEvent.click(page.elementLocator(toggles).getByRole("button", { name: "Italic", exact: true }));
         // The toggles end before the line's link slot, with room for a finger's target (32 px over a 24 px
         // button, 4 px past each side), so the link, shown on hover, never sits on Strikethrough.
         const line = toggles.closest<HTMLElement>(".ws-row");
         assert.isNotNull(line);
-        await userEvent.hover(line);
+        await userEvent.hover(page.getByCss(".ws-row").filter({ has: page.elementLocator(toggles) }));
         const strike = within(toggles).getByRole("button", { name: "Strikethrough" });
         const link = within(line).getByRole("button", { name: "Node label weight by attribute" });
         assert.isAtMost(strike.getBoundingClientRect().right + 4, link.getBoundingClientRect().left - 4);
-        await userEvent.click(strike);
+        await userEvent.click(page.elementLocator(toggles).getByRole("button", { name: "Strikethrough", exact: true }));
         await waitFor(() => {
             assert.isTrue(style().italic);
             assert.isTrue(style().strikethrough);

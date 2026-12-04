@@ -13,10 +13,10 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { screen, waitFor } from "../../../test/test-utils";
 import { openProject, openStyle, pickKind, sectionOf, written } from "./v2Harness";
 
 /**
@@ -41,7 +41,7 @@ async function rowOf(section: HTMLElement, thing: string): Promise<HTMLElement> 
  */
 async function openSettings(row: HTMLElement, name: string): Promise<HTMLElement> {
     // Its name ends in "has configured values" while the pop-over holds a set line.
-    await userEvent.click(within(row).getByRole("button", { name: new RegExp(`^${name}`) }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: new RegExp(`^${name}`), exact: true }));
     return waitFor(() => {
         const found = document.querySelector<HTMLElement>("[data-thing-popover]");
         assert.isNotNull(found);
@@ -63,10 +63,10 @@ async function pickShape(row: HTMLElement, section: string, option: string): Pro
         return found;
     });
     await userEvent.click(list);
-    await userEvent.click(await screen.findByRole("combobox", { name: "Node shape section" }));
-    await userEvent.click(await screen.findByRole("option", { name: section }));
+    await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
+    await userEvent.click(page.getByRole("option", { name: section, exact: true }));
     const values = await screen.findByRole("group", { name: "Node shape values" });
-    await userEvent.click(within(values).getByRole("option", { name: option }));
+    await userEvent.click(page.elementLocator(values).getByRole("option", { name: option, exact: true }));
 }
 
 /**
@@ -153,7 +153,7 @@ describe("Style panel v2's Switch to", () => {
         });
 
         await openStyle("Others");
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "node.shape"), "star", "one Undo reverses the switch");
             assert.equal(written(session, id, "node.cornerRadius"), 0.2);
@@ -173,7 +173,7 @@ describe("Style panel v2's Switch to", () => {
             assert.isUndefined(written(session, id, "node.color"), "the solid color is taken off");
         });
         assert.lengthOf(fill.querySelectorAll("[data-thing]"), 1, "still one row");
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "node.color"), "#E8590C");
             assert.isUndefined(written(session, id, "node.gradientColors"));
@@ -188,7 +188,7 @@ describe("Style panel v2's Switch to", () => {
             assert.match(String(written(session, id, "node.color")), /^#E8590C$/i, "Solid brings the color back");
             assert.isUndefined(written(session, id, "node.gradientColors"));
         });
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await waitFor(() => {
             assert.isString(written(session, id, "node.gradientColors"), "one Undo reverses the switch back");
             assert.isUndefined(written(session, id, "node.color"));

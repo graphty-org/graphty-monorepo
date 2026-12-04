@@ -8,7 +8,7 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { waitFor, within } from "../../../test/test-utils";
@@ -31,7 +31,7 @@ describe("Style panel v2's Select line", () => {
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
         await showKind("node");
-        await userEvent.click(await within(tab).findByRole("button", { name: "Select nodes... all 3 nodes" }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Select nodes... all 3 nodes", exact: true }));
         const workspace = await waitFor(() => {
             const found = document.querySelector<HTMLElement>(".sel-ws");
             assert.isNotNull(found, "the workspace is open");
@@ -41,7 +41,7 @@ describe("Style panel v2's Select line", () => {
             assert.strictEqual(workspace.querySelector(".sel-count")?.textContent, "3 of 3");
             assert.strictEqual(workspace.querySelector(".sel-card-start")?.textContent, "All nodes");
         });
-        await userEvent.click(within(workspace).getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(workspace).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"), "the workspace closed");
         });
@@ -53,7 +53,7 @@ describe("Style panel v2's Select line", () => {
         const tab = await openStyle("Links");
         await showKind("node");
         assert.isNull(within(tab).queryByRole("checkbox", { name: /^Style (nodes|edges)/ }));
-        await userEvent.click(await within(tab).findByRole("button", { name: "Select nodes... none" }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Select nodes... none", exact: true }));
         await waitFor(() => {
             const parts = session.styles.parts(edges);
             assert.isDefined(parts?.node, "the layer now styles nodes");

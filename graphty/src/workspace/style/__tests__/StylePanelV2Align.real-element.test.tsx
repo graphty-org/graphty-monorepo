@@ -11,7 +11,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { waitFor, within } from "../../../test/test-utils";
@@ -126,7 +126,7 @@ describe("Style panel v2's Align line", () => {
 
             const pictures: ImageData[] = [];
             for (const option of ["Left", "Center", "Right"] as const) {
-                await userEvent.click(within(row).getByRole("button", { name: / settings/ }));
+                await userEvent.click(page.elementLocator(row).getByRole("button", { name: / settings/, exact: true }));
                 const pop = await waitFor(() => {
                     const found = document.querySelector<HTMLElement>("[data-thing-popover]");
                     assert.isNotNull(found);
@@ -138,7 +138,7 @@ describe("Style panel v2's Align line", () => {
                 const radio = within(line).getByRole("radio", { name: option });
                 const segment = line.querySelector<HTMLElement>(`label[for="${radio.id}"]`);
                 assert.isNotNull(segment);
-                await userEvent.click(segment);
+                await userEvent.click(page.elementLocator(line).getByCss(`label[for="${radio.id}"]`).first());
                 await waitFor(() => {
                     const style = styleOf(session, layer, kind.style);
                     assert.equal(style.textAlign, option.toLowerCase(), `${option} is written`);

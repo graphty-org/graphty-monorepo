@@ -107,6 +107,7 @@ export type {
     FindOptions,
     FindResult,
     FindValueRow,
+    GraphDistances,
     GraphFraming,
     GraphKinds,
     GraphSession,
@@ -213,6 +214,7 @@ export type {
     SessionHidden,
     SessionHistory,
     SessionLayout,
+    SessionListenOptions,
     SessionPositions,
     SessionRunsOptions,
     SessionStatus,
@@ -471,6 +473,7 @@ export {
     FILE_STYLE_TRANSLATION_ISSUE,
     fileStyleChannels,
 } from "./src/session";
+export { TYPE_PATH } from "./src/session/sources/steps/paths";
 
 // ---------------------------------------------------------------------------------------------
 // Runs: starting a computation, watching it, stopping it, and finding it again
@@ -880,6 +883,7 @@ export type {
     MeasurementDeclaration,
     MeasurementSource,
     NodeId,
+    PaletteToSave,
     Path,
     PathKind,
     Query,
@@ -892,6 +896,7 @@ export type {
     ResultShape,
     RuleTestKind,
     RunId,
+    SavedPalette,
     Scope,
     ScopeId,
     ScopeInput,

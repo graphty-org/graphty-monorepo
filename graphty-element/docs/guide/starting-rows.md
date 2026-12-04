@@ -1,7 +1,7 @@
-# Everything, Selected and Hovered
+# Everything, Filtered Out, Selected and Hovered
 
-A layers panel usually starts with three rows: one at the bottom for the whole graph, and two at
-the top for what the reader has selected and what the pointer is over. Turn on the project setting
+A layers panel usually starts with four rows: one at the bottom for the whole graph, and three at
+the top for what the filters leave out, what the reader has selected and what the pointer is over. Turn on the project setting
 `startingRows` and the element writes them once, in that step, as ordinary rows you can edit,
 hide, delete or rename like any other.
 
@@ -13,7 +13,7 @@ await session.data.addNodes([{ id: "a" }, { id: "b" }]);
 
 await session.config.set({ startingRows: true });
 for (const row of session.styles.tree()) console.log(row.name, row.pin);
-// Everything bottom, Selected top, Hovered top
+// Everything bottom, Filtered Out top, Selected top, Hovered top
 
 // Hovered is an ordinary row: give it a glow, and it follows the pointer.
 const hovered = session.styles.tree().find((row) => row.name === "Hovered")!;
@@ -23,19 +23,20 @@ session.selection.hover("a");
 console.log(session.styles.counts(hovered.id).matched); // 1
 ```
 
-## The three rows
+## The four rows
 
-| Row        | Paints                       | Pinned | Starts out writing                              |
-| ---------- | ---------------------------- | ------ | ----------------------------------------------- |
-| Everything | every node and edge          | bottom | nothing                                         |
-| Selected   | the selected nodes and edges | top    | a ring on nodes and an outline on edges (below) |
-| Hovered    | the node under the pointer   | top    | nothing                                         |
+| Row          | Paints                       | Pinned | Starts out writing                              |
+| ------------ | ---------------------------- | ------ | ----------------------------------------------- |
+| Everything   | every node and edge          | bottom | nothing                                         |
+| Filtered Out | what the filters leave out   | top    | `visible: false` on nodes and edges (below)     |
+| Selected     | the selected nodes and edges | top    | a ring on nodes and an outline on edges (below) |
+| Hovered      | the node under the pointer   | top    | nothing                                         |
 
 The Selected ring is a solid ring outside the node's border (`node.outerBorderColor`,
 `node.outerBorderWidth`, `node.outerBorderOpacity`) and the band a solid band, both in the
-`selectionStyle` colors and sizes (blue, `#0077BB`, by default); the ring is `(scale - 1) / 2`
-wide for the `selectionStyle` scale, the same ring `selectionStyle` draws by itself while the
-starting rows are off. That blue stands at least 3:1 off the light default
+`selectionStyle` colors and sizes (by default a dark gold ring, `#A67C00`, and a blue band,
+`#0077BB`); the ring is `(scale - 1) / 2` wide for the `selectionStyle` scale, the same ring
+`selectionStyle` draws by itself while the starting rows are off. Both stand at least 3:1 off the light default
 background and off dark ones such as `#202020`, the contrast WCAG 1.4.11 asks of a state
 indicator. On a mid-gray background, or for a ring that also stands off the node it surrounds, set
 `selectionStyle` (or edit the Selected row) to a color of your own, or add a glow or a border
@@ -68,6 +69,25 @@ a write to that row (`"node.outerBorderColor"`, `"edge.outlineColor"`), and the 
 draws nothing itself. With it off (the default), nothing changes: there are no starting rows and
 `selectionStyle` draws the selection as before.
 
+## Filtered Out: hiding through a layer
+
+A filter (`session.visibility.set`, or a condition from `session.visibility.addCondition`) decides
+which nodes and edges are in the graph a reader works with: counts, algorithms and the working
+graph read only what it keeps. How the rest looks is a style. While any layer selects
+`{ match: "state", state: "filteredOut" }`, what the filters leave out stays drawn in that state and
+the layer decides: the Filtered Out row hides it. To ghost it instead, give the row a faint look:
+
+```ts
+const filtered = session.styles.tree().find((row) => row.name === "Filtered Out")!;
+await session.styles.writeRow(filtered.id, {
+    set: { "node.visible": true, "node.opacity": 0.2, "edge.visible": true, "edge.opacity": 0.15 },
+});
+```
+
+Hide the row and what the filters leave out looks like any other node or edge. With no layer
+selecting the state at all (no starting rows, or the row deleted), what the filters leave out is
+not drawn.
+
 A layer you add lands between them: above Everything, below Selected and Hovered.
 
 ## Deleting and changing
@@ -81,7 +101,7 @@ with `styles.addRow` like any other row.
 
 With `startingRows` on, the timeline adds one more row the first time it turns on (a time field is
 set with `session.time.setField`, data that declares one is loaded, or `startingRows` turns on
-while a field is set): Timeline Hidden, pinned to the top below Pinned, Selected and Hovered. It
+while a field is set): Timeline Hidden, pinned to the top below Filtered Out, Pinned, Selected and Hovered. It
 paints the nodes and edges outside the time window, with the selector
 `{ match: "state", state: "outsideWindow" }`: hidden by default, or gray and faint with
 `timelineHiddenLook: "ghost"`. A project without a timeline never gets it.

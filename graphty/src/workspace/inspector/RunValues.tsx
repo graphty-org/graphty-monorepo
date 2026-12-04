@@ -7,11 +7,12 @@ import {
     type RunId,
     type ScopeInput,
 } from "@graphty/graphty-element/session";
-import { Button, Group, Stack, Text } from "@mantine/core";
+import { Button, Group, Progress, Stack, Text } from "@mantine/core";
 import React, { useEffect } from "react";
 
 import { isPathFollow, ranOptionWords, weightRead, wordsFor } from "../analyze/words";
 import { focusInspectorTitle } from "../frame/focus";
+import { GLYPHS } from "../glyphs";
 import { drawnYet } from "../options/notYetDrawn";
 import { OptionsForm } from "../options/OptionsForm";
 import { SettingsPopout } from "../options/SettingsPopout";
@@ -152,12 +153,35 @@ export function RunStateBar({
             <Text size="xs" role="status">
                 {words}
             </Text>
+            <RunProgress run={run} />
             {buttons ? (
                 <Group gap={4} wrap="nowrap">
                     {buttons}
                 </Group>
             ) : null}
         </Group>
+    );
+}
+
+/**
+ * How far a running run has got, as the element reports it.
+ * @param props - Component props
+ * @param props.run - The run
+ * @returns The bar while the run runs: the element's own fraction, or with none a full moving bar,
+ *     never an invented one
+ */
+function RunProgress({ run }: Readonly<{ run: Run }>): React.JSX.Element | null {
+    if (run.status !== "running") {
+        return null;
+    }
+    const { fraction } = run.progress;
+    return (
+        <Progress
+            flex={1}
+            value={fraction === null ? 100 : fraction * 100}
+            animated={fraction === null}
+            aria-label="Progress"
+        />
     );
 }
 
@@ -238,6 +262,7 @@ function MadeWith({
                         // Named for the panel, so it is never taken for a popover's own settings.
                         <SettingsPopout
                             label="Advanced run settings"
+                            icon={<GLYPHS.more size={14} aria-hidden />}
                             changed={advanced.some((o) => settings[o.name] !== undefined)}
                         >
                             <Stack gap={8}>{form(advanced)}</Stack>
@@ -561,6 +586,9 @@ function groupScope(run: RunId, field: string, group: string | number): ScopeInp
     };
 }
 
+/** One group of a grouping run, and a number that changes whenever the element reports a change. */
+type GroupProps = Readonly<{ run: Run; group: string | number; version: number }>;
+
 /**
  * A group row's Values tab (tier1-design.md section 2.7): Summary (its size, a link that selects
  * its members), its first members, each a link that selects that node, called by its name, and the
@@ -572,37 +600,19 @@ function groupScope(run: RunId, field: string, group: string | number): ScopeInp
  * @param props.version - Changes whenever the element reports a change
  * @returns The tab
  */
-export function GroupValues({
-    run,
-    group,
-    version,
-}: Readonly<{
-    run: Run;
-    group: string | number;
-    version: number;
-}>): React.JSX.Element | null {
+export function GroupValues({ run, group, version }: GroupProps): React.JSX.Element | null {
     const { session } = useWorkspace();
     const field = RESULT_SHAPE_CONTRACTS[run.shape].primaryField;
     const scope = field === null ? null : groupScope(run.id, field, group);
     const members = useAsyncValue(
         () => (scope === null ? null : (session?.scope.resolve(scope) ?? null)),
         `${String(version)}:${groupKey(run.id, group)}`,
-    );
-    // Read again whenever the element reports a change, not on every render: it walks every node.
-    const profile = useAsyncValue(
-        () =>
-            session === null || field === null
-                ? null
-                : Promise.resolve(session.data.overRepresented(session.results.path(run.id, field))),
-        `${String(version)}:${run.id}:${String(field)}`,
+        groupKey(run.id, group),
     );
     if (session === null || scope === null) {
         return null;
     }
     const size = run.result?.summary().groups?.find((g) => g.group === group)?.size;
-    const over = (profile?.groups.find((g) => g.group === group)?.values ?? [])
-        .filter((row) => row.adjustedP < SIGNIFICANT)
-        .slice(0, TOP);
 
     return (
         <>
@@ -632,18 +642,49 @@ export function GroupValues({
                     ))}
                 </ControlSection>
             )}
-            {profile !== undefined && over.length > 0 && (
-                <ControlSection label="Over-represented" collapsible={false} headingLevel={3}>
-                    <DataRowHeader label={`Adjusted p (${correctionName(profile.correction)})`} />
-                    {over.map((row) => (
-                        <DataRow
-                            key={`${row.path}:${String(row.value)}`}
-                            name={`${attributeName(session, row.path)}: ${valueName(session, row.path, row.value)}`}
-                            value={formatNumber(row.adjustedP)}
-                        />
-                    ))}
-                </ControlSection>
-            )}
+            <OverRepresented run={run} group={group} version={version} />
         </>
+    );
+}
+
+/**
+ * The values over-represented in one group of a grouping run (adjusted p under 0.05), headed by
+ * the correction graphty-element applied: in the group's own Values tab and in the Values tab of
+ * the layer a run paints the group with.
+ * @param props - Component props
+ * @param props.run - The grouping run
+ * @param props.group - The group
+ * @param props.version - Changes whenever the element reports a change
+ * @returns The section, or null when nothing is over-represented
+ */
+export function OverRepresented({ run, group, version }: GroupProps): React.JSX.Element | null {
+    const { session } = useWorkspace();
+    const field = RESULT_SHAPE_CONTRACTS[run.shape].primaryField;
+    // Read again whenever the element reports a change, not on every render: it walks every node.
+    const profile = useAsyncValue(
+        () =>
+            session === null || field === null
+                ? null
+                : Promise.resolve(session.data.overRepresented(session.results.path(run.id, field))),
+        `${String(version)}:${run.id}:${String(field)}`,
+        `${run.id}:${String(field)}`,
+    );
+    const over = (profile?.groups.find((g) => g.group === group)?.values ?? [])
+        .filter((row) => row.adjustedP < SIGNIFICANT)
+        .slice(0, TOP);
+    if (session === null || profile === undefined || over.length === 0) {
+        return null;
+    }
+    return (
+        <ControlSection label="Over-represented" collapsible={false} headingLevel={3}>
+            <DataRowHeader label={`Adjusted p (${correctionName(profile.correction)})`} />
+            {over.map((row) => (
+                <DataRow
+                    key={`${row.path}:${String(row.value)}`}
+                    name={`${attributeName(session, row.path)}: ${valueName(session, row.path, row.value)}`}
+                    value={formatNumber(row.adjustedP)}
+                />
+            ))}
+        </ControlSection>
     );
 }

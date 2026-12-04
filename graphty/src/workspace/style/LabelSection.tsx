@@ -12,6 +12,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { SettingsPopout } from "../options/SettingsPopout";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { cardLines, cardSummary } from "./cardLines";
 import { CARD_LOOK, isCard } from "./cardLook";
@@ -111,6 +112,15 @@ async function removeEntry(
 }
 
 /**
+ * Where a row's text drafts are kept: its side and layer rows.
+ * @param ctx - the row.
+ * @returns the key.
+ */
+function textScope(ctx: RowContext): string {
+    return `${ctx.side}:${ctx.row.join(",")}`;
+}
+
+/**
  * A text kind's channels, for removing its entry.
  * @param kind - the kind.
  * @returns the channels.
@@ -147,10 +157,18 @@ export function LabelSection({
     loose?: readonly Channel[];
 }>): React.JSX.Element {
     const { store } = useWorkspace();
-    // The kind picked from "+" whose source list is open, and the kind whose fixed words are being typed.
+    // The kind picked from "+" whose source list is open.
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [picking, setPicking] = useState<string | null>(null);
-    const [typing, setTyping] = useState<string | null>(null);
+    // The kind whose fixed words are being typed, and the words so far, kept in the workspace store
+    // so a reload opens the box again on them.
+    const [draft, keepDraft] = useKeptEntry("textDrafts", textScope(ctx));
+    const typing = draft?.typing ?? null;
+    const setTyping = (kind: string | null): void => {
+        keepDraft(kind === null ? undefined : { typing: kind });
+    };
     // Focus goes back to "+" when a kind picked from it is dropped: its own controls go with it.
+    // on reload: fresh: pointer: a focus move
     const [refocus, setRefocus] = useState(false);
     const list = useRef<HTMLDivElement>(null);
     // Whether the open source list ended in a pick (focus then goes to the new entry).
@@ -349,6 +367,10 @@ export function LabelSection({
                                 key={kind.id}
                                 label={`${kindWord} ${kind.name.toLowerCase()} text`}
                                 words=""
+                                draft={draft?.words}
+                                onDraft={(words) => {
+                                    keepDraft((was) => ({ ...was, words }));
+                                }}
                                 autoFocus
                                 onDone={(words) => {
                                     setTyping(null);
@@ -448,6 +470,8 @@ function descriptorOf(
  * @param props - Component props
  * @param props.label - its accessible name
  * @param props.words - the words it starts with
+ * @param props.draft - the words typed and not yet kept, which it starts with instead
+ * @param props.onDraft - told the words as they are typed
  * @param props.autoFocus - takes focus when drawn
  * @param props.onDone - called with the words, or undefined for Escape
  * @returns The field
@@ -455,11 +479,15 @@ function descriptorOf(
 function WordsInput({
     label,
     words,
+    draft,
+    onDraft,
     autoFocus = false,
     onDone,
 }: Readonly<{
     label: string;
     words: string;
+    draft: string | undefined;
+    onDraft: (draft: string) => void;
     autoFocus?: boolean;
     onDone: (words: string | undefined) => void;
 }>): React.JSX.Element {
@@ -472,9 +500,13 @@ function WordsInput({
                 aria-label={label}
                 aria-description={TAGS_HELP}
                 placeholder="Type the words"
-                defaultValue={words}
+                // on reload: fresh: derived: the kept draft, else the words written
+                defaultValue={draft ?? words}
                 autoFocus={autoFocus}
                 style={{ flex: 1, minWidth: 0 }}
+                onChange={(event) => {
+                    onDraft(event.currentTarget.value);
+                }}
                 onBlur={(event) => {
                     onDone(event.currentTarget.value);
                 }}
@@ -706,9 +738,19 @@ function partsOf(ctx: RowContext, kind: TextKindSpec): AddOption[] {
  * @returns The entry
  */
 function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryProps>): React.JSX.Element {
-    const [settingsOpen, setSettingsOpen] = useState(false);
+    // Its settings open, its words box opened from Fixed text, and the words typed there, kept in the
+    // workspace store so a reload puts them back.
+    const [kept, keep] = useKeptEntry("textDrafts", `${textScope(ctx)}:${kind.id}`);
+    const settingsOpen = kept?.settings === true;
+    const setSettingsOpen = (open: boolean): void => {
+        keep((was) => ({ ...was, settings: open ? true : undefined }));
+    };
+    const typing = kept?.typing !== undefined;
+    const setTyping = (on: boolean): void => {
+        keep((was) => ({ ...was, typing: on ? kind.id : undefined, words: undefined }));
+    };
+    // on reload: fresh: pointer: a list opened to pick from
     const [sourceOpen, setSourceOpen] = useState(false);
-    const [typing, setTyping] = useState(false);
     const { session, side: target, layers } = ctx;
     const noun = kind.name.toLowerCase();
     const kindWord = target === "node" ? "Node" : "Edge";
@@ -865,6 +907,10 @@ function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryPro
                         <WordsInput
                             label={`${where} text`}
                             words={typed ? source : ""}
+                            draft={kept?.words}
+                            onDraft={(words) => {
+                                keep((was) => ({ ...was, words }));
+                            }}
                             autoFocus={typing}
                             onDone={(next) => {
                                 setTyping(false);

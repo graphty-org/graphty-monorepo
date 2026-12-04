@@ -8,7 +8,7 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -29,7 +29,7 @@ describe("a click on the graph while a Style pop-over is open", () => {
         });
         // The shape's value button opens its list of shapes in a pop-over.
         const more = within(row).getByRole("button", { name: /^Node shape, Box$/ });
-        await userEvent.click(more);
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node shape, Box$/, exact: true }));
         const pop = await waitFor(() => {
             const found = document.getElementById(more.getAttribute("aria-controls") ?? "");
             assert.isNotNull(found, "the pop-over is open");

@@ -13,6 +13,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { URL } from "node:url";
 
+import { logFileSeconds, median } from "../../tools/balanced-shard.mjs";
+
 /** Seconds a real-element file spends loading before its tests: (vitest's Duration - its files' times) / files. */
 export const LOAD_SECONDS = 8;
 
@@ -22,28 +24,13 @@ export const LOAD_SECONDS = 8;
  * @returns each file (its path from graphty/) to whole seconds.
  */
 export function measure(logs) {
-    const runs = {};
-    for (const log of logs) {
-        // the logs color vitest's output: drop each escape sequence's "[<n>;<n>m" after the ESC character
-        const text = log
-            .split("\x1b")
-            .map((piece) => piece.replace(/^\[[0-9;]*m/, ""))
-            .join("");
-        for (const m of text.matchAll(
-            /[\u2713\u00d7]\s+real-element \(chromium\)\s+(\S+) \(\d+ tests?[^)]*\)\s+(\d+)ms/g,
-        )) {
-            (runs[m[1]] ??= []).push(Number(m[2]) / 1000);
-        }
-    }
-    const median = (a) => {
-        const s = [...a].sort((x, y) => x - y);
-        const mid = Math.floor(s.length / 2);
-        return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-    };
+    const prefix = "real-element (chromium) ";
+    const runs = logFileSeconds(logs);
     return Object.fromEntries(
         Object.keys(runs)
+            .filter((key) => key.startsWith(prefix))
             .sort()
-            .map((file) => [file, Math.round(median(runs[file]) + LOAD_SECONDS)]),
+            .map((key) => [key.slice(prefix.length), Math.round(median(runs[key]) + LOAD_SECONDS)]),
     );
 }
 

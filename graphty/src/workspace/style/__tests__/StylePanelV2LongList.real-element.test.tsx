@@ -10,10 +10,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { screen, waitFor } from "../../../test/test-utils";
 import { addIdLabel, openGraph, openStyle, sectionOf } from "./v2Harness";
 
 /**
@@ -23,10 +23,10 @@ import { addIdLabel, openGraph, openStyle, sectionOf } from "./v2Harness";
  * @param list - the source list's name.
  */
 async function plus(text: HTMLElement, item: string, list: string): Promise<void> {
-    await userEvent.click(within(text).getByRole("button", { name: "Add to node text" }));
-    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: item }));
+    await userEvent.click(page.elementLocator(text).getByRole("button", { name: "Add to node text", exact: true }));
+    await userEvent.click(page.elementLocator(await screen.findByRole("menu")).getByRole("menuitem", { name: item, exact: true }));
     const [options] = await screen.findAllByRole("group", { name: list });
-    await userEvent.click(await within(options).findByRole("option", { name: /^Node id/ }));
+    await userEvent.click(page.elementLocator(options).getByRole("option", { name: /^Node id/, exact: true }));
 }
 
 /**

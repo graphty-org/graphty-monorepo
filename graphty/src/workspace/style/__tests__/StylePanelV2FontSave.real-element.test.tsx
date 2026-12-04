@@ -9,10 +9,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { waitFor } from "../../../test/test-utils";
 import fontUrl from "../../start/brand/Outfit-VariableFont_wght.ttf?url";
 import { choose } from "./modelHarness";
 import { openGraph, openStyle, sectionOf } from "./v2Harness";
@@ -30,8 +30,8 @@ describe("an uploaded font is saved inside the project file", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(within(row).getByRole("button", { name: /^Node label settings/ }));
-        await userEvent.click(await screen.findByRole("combobox", { name: "Node label font" }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
+        await userEvent.click(page.getByRole("combobox", { name: "Node label font", exact: true }));
 
         const bytes = await (await fetch(fontUrl)).arrayBuffer();
         await choose(document.body, "Upload font", [new File([bytes], "Outfit.ttf", { type: "font/ttf" })]);

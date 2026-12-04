@@ -106,6 +106,7 @@ describe("the starting rows", () => {
             session.styles.tree().map((each) => [each.name, each.pin]),
             [
                 ["Everything", "bottom"],
+                ["Filtered Out", "top"],
                 ["Selected", "top"],
                 ["Hovered", "top"],
             ],
@@ -126,7 +127,7 @@ describe("the starting rows", () => {
         });
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Mine", "Selected", "Hovered"],
+            ["Everything", "Mine", "Filtered Out", "Selected", "Hovered"],
         );
 
         await session.undo();
@@ -149,7 +150,7 @@ describe("the starting rows", () => {
         assert.strictEqual(session.styles.counts(node).matched, 1);
         assert.strictEqual(session.styles.counts(node).painted["node.outerBorderColor"], 1);
         assert.deepStrictEqual(session.styles.get(node)?.set, {
-            "node.outerBorderColor": "#0077BB",
+            "node.outerBorderColor": "#A67C00",
             "node.outerBorderWidth": 0.225,
             "node.outerBorderOpacity": 1,
         });
@@ -239,6 +240,7 @@ describe("the starting rows", () => {
             session.styles.tree().map((each) => [each.name, each.pin]),
             [
                 ["Everything", "bottom"],
+                ["Filtered Out", "top"],
                 ["Pointer", "top"],
             ],
         );
@@ -250,7 +252,7 @@ describe("the starting rows", () => {
         await session.undo();
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Selected", "Hovered"],
+            ["Everything", "Filtered Out", "Selected", "Hovered"],
         );
     });
 });

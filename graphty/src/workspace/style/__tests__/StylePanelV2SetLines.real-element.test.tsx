@@ -9,10 +9,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { waitFor } from "../../../test/test-utils";
 import { openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 describe("Style panel v2's set lines under a row", () => {
@@ -22,8 +22,8 @@ describe("Style panel v2's set lines under a row", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const effects = sectionOf(tab, "node-effects");
-        await userEvent.click(within(effects).getByRole("button", { name: /^Add to node effects/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Drop shadow" }));
+        await userEvent.click(page.elementLocator(effects).getByRole("button", { name: /^Add to node effects/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Drop shadow", exact: true }));
         const row = await waitFor(() => {
             const found = effects.querySelector<HTMLElement>('[data-thing="shadow"]');
             assert.isNotNull(found);
@@ -39,7 +39,7 @@ describe("Style panel v2's set lines under a row", () => {
             assert.isTrue(name !== "" || checkbox !== null, `${line.getAttribute("data-line") ?? ""} is named`);
         }
 
-        await userEvent.click(within(row).getByRole("button", { name: /^Node drop shadow settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node drop shadow settings/, exact: true }));
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -65,12 +65,12 @@ describe("Style panel v2's set lines under a row", () => {
         await userEvent.keyboard("{Escape}");
         const line = sidebarLine("node.shadowBlur");
         assert.isNotNull(line);
-        await userEvent.click(within(line).getByRole("button", { name: "Remove blur" }));
+        await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Remove blur", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, id, "node.shadowBlur"), "the minus takes it off");
             assert.isNull(sidebarLine("node.shadowBlur"), "and out of the sidebar");
         });
-        await userEvent.click(within(row).getByRole("button", { name: /^Node drop shadow settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node drop shadow settings/, exact: true }));
         await waitFor(() => {
             const again = document.querySelector('[data-thing-popover] .ws-row[data-line="node.shadowBlur"]');
             assert.isNotNull(again, "the pop-over still offers Blur");

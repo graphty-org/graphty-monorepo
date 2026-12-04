@@ -11,10 +11,10 @@ import "@graphty/graphty-element";
 
 import { channelDescriptor } from "@graphty/graphty-element/catalog";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { screen, waitFor } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import { openGraph, openStyle, picture, pixelsApart, sectionOf, written } from "./v2Harness";
 
@@ -45,10 +45,10 @@ async function now(element: HTMLElementTagNameMap["graphty-element"]): Promise<I
 async function addFrom(section: HTMLElement, name: string): Promise<string> {
     const plus = section.querySelector<HTMLElement>("[data-plus]");
     assert.isNotNull(plus);
-    await userEvent.click(plus);
+    await userEvent.click(page.elementLocator(section).getByCss("[data-plus]").first());
     const item = await screen.findByRole("menuitem", { name });
     const title = item.getAttribute("title") ?? "";
-    await userEvent.click(item);
+    await userEvent.click(page.getByRole("menuitem", { name, exact: true }));
     return title;
 }
 
@@ -132,7 +132,7 @@ describe("Style panel v2's Animation, Force curves and Glow strength", () => {
             return found;
         });
         await userEvent.keyboard("{Escape}");
-        await userEvent.click(within(row).getByRole("button", { name: /^Node glow settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node glow settings/, exact: true }));
         const strength = await waitFor(() => {
             const found = document.querySelector<HTMLInputElement>(
                 '[data-thing-popover] .ws-row[data-line="node.glowStrength"] input',

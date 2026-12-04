@@ -619,6 +619,28 @@ export class NodeShaderDrawing {
     }
 
     /**
+     * A node was drawn at a new scale: draw its slots at its new radius.
+     * @param node - The node.
+     * @param radius - Its radius in graph-root units.
+     */
+    resized(node: ShadedNode, radius: number): void {
+        const entry = this.entries.get(node);
+        if (entry === undefined || entry.look === null || entry.look.radius === radius) {
+            return;
+        }
+
+        entry.look = { ...entry.look, radius };
+        if (!entry.look.drawn) {
+            return;
+        }
+
+        entry.surface?.batch.resize(entry.surface.index, radius);
+        for (const slot of entry.effects.values()) {
+            slot.batch.resize(slot.index, radius);
+        }
+    }
+
+    /**
      * A node's state changed before it had a shader drawing, and the paint that brings one
      * follows: the shader it starts carrying enters as if the change happened with the drawing.
      * @param node - The node.

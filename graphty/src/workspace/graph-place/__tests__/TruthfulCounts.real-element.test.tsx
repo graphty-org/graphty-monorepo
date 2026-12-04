@@ -87,8 +87,10 @@ describe("counts that say only what a layer paints", () => {
         await screen.findByText("Matched nodes");
         assert.isNull(screen.queryByText("Matched edges"));
 
-        // Select what it paints: its four nodes, no edge, and focus on the inspector's title.
-        await userEvent.click(page.getByRole("button", { name: "Select what it paints", exact: true }));
+        // Select what it paints, from the inspector header's row menu: its four nodes, no edge, and
+        // focus on the inspector's title.
+        await userEvent.click(page.getByRole("button", { name: "Layer actions", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Select what it paints", exact: true }));
         await waitFor(() => {
             assert.lengthOf(session.selection.nodes, 4);
             assert.lengthOf(session.selection.edges, 0);
@@ -97,7 +99,8 @@ describe("counts that say only what a layer paints", () => {
 
         // A row that matches nothing selects nothing, says so, and keeps the selection.
         await userEvent.click(page.elementLocator(tree()).getByRole("treeitem", { name: /^Nobody, / }));
-        await userEvent.click(page.getByRole("button", { name: "Select what it paints", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Layer actions", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Select what it paints", exact: true }));
         // The notice is short (graph-place/commands.ts).
         await screen.findAllByText("Nobody: nothing painted");
         assert.lengthOf(session.selection.nodes, 4);

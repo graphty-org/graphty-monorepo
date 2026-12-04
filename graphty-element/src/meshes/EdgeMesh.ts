@@ -719,8 +719,9 @@ export class EdgeMesh {
 
     /**
      * Whether a plain 3D line's batch lets a slot draw a whole curve (`curveRun`, `EdgeLineBatch.placeCurve`, #10046).
-     * Once one slot of a batch draws a curve, the batch draws every slot from the curve's template of `MAX_PIECES`
-     * copies, so a slot laid as a run of a slot a piece costs 64 times its piece. Not for a style whose curves are
+     * Once one slot of a batch draws a curve, the batch draws every slot from the curve template, `CURVE_RUN_COPIES`
+     * (8) copies of the join template (#10423), so a slot laid as a run of a slot a piece costs 8 times its piece.
+     * Not for a style whose curves are
      * routed (`routed`): a center arc (`line.arcRadius`) or a line through bends is laid a slot a piece, and a batch of
      * them that took the template for its few lone curves drew some fifty times the vertices it needs.
      * @param style - The resolved style.
@@ -1174,7 +1175,7 @@ export class EdgeMesh {
         // calculateArrowPosition() uses actualSize = length * scaleFactor
         // So the sphere's diameter must be length * scaleFactor
         const sphereDotScaleFactor = EdgeMesh.getArrowGeometry("sphere-dot").scaleFactor ?? 1;
-        const sphereDiameter = length * sphereDotScaleFactor; // e.g., 0.5 * 0.25 = 0.125
+        const sphereDiameter = length * sphereDotScaleFactor; // as wide as a dot cap: the whole arrow length
 
         return FilledArrowRenderer.capOf(
             scene,
@@ -1581,21 +1582,14 @@ export class EdgeMesh {
         cap?: { lineWidth?: number; size?: number; breadth?: number },
     ): ArrowGeometry {
         switch (arrowType) {
-            // Center-based arrows (all use same positioning, no scaling)
+            // Center-based arrows (all use same positioning, no scaling): a sphere dot is as wide as a dot
             case "dot":
             case "open-dot":
-                return {
-                    positioningMode: "center", // Symmetric, positioned by center
-                    needsRotation: false,
-                    positionOffset: 0,
-                };
-
             case "sphere-dot":
                 return {
                     positioningMode: "center", // Symmetric, positioned by center
                     needsRotation: false,
                     positionOffset: 0,
-                    scaleFactor: 0.25, // Small dot-sized sphere (1/4 size)
                 };
 
             // A crossed delta's line runs on through its bar to the back of its delta

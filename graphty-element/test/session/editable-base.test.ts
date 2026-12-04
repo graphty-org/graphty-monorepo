@@ -200,4 +200,33 @@ describe("editableBase", () => {
         );
         session.dispose();
     });
+
+    it("reads the base look from the bottom everything row, whoever made it, never from its template id", async () => {
+        const session = await triangle();
+        await session.config.set({ startingRows: true, editableBase: true });
+        await session.styles.deleteRow(everything(session));
+        const legendOf = (id: string): unknown[] =>
+            session.styles.legend().filter((block) => (session.styles.get(block.layerId)?.row ?? block.layerId) === id);
+        const spec = {
+            target: "both",
+            selector: { match: "everything" },
+            set: { "node.color": "#123456", "edge.color": "#123456" },
+        } as const;
+
+        // A reader's everything row above the bottom one is a decision: it reaches the legend.
+        const floor = await session.styles.addRow({ name: "Mine", ...spec });
+        await session.styles.pinRow(floor.id, "bottom");
+        const above = await session.styles.addRow({ name: "Above", ...spec });
+        await session.styles.settled();
+        assert.isAbove(legendOf(above.id).length, 0, "an everything row above the floor is in the legend");
+        // The reader's row at the bottom holds the base look, as Everything did: no legend.
+        assert.deepEqual(legendOf(floor.id), [], "the bottom everything row is the floor");
+
+        // Renamed, the starting row is still the floor: neither its name nor its id decides.
+        await session.styles.deleteRow(floor.id);
+        await session.styles.renameRow(above.id, "Everything else");
+        await session.styles.settled();
+        assert.deepEqual(legendOf(above.id), [], "the row now at the bottom is the floor");
+        session.dispose();
+    });
 });

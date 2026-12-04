@@ -453,6 +453,51 @@ describe("the node ID target", () => {
         assert.strictEqual(target.counts.draws - draws, 1, "and draws nothing");
     });
 
+    it("names no row in a batched row's outer ring, which no click selects (#11214)", async () => {
+        const element = document.createElement("graphty-element");
+        element.style.display = "block";
+        element.style.width = `${String(WIDTH)}px`;
+        element.style.height = `${String(HEIGHT)}px`;
+        document.body.appendChild(element);
+        cleanups.push(() => {
+            element.remove();
+        });
+        await element.updateComplete;
+        await element.setViewMode("2d");
+        await operationQueueOf(element.graph).waitForCompletion();
+        element.graph.setRenderPath("batched");
+        await element.session.styles.add({
+            name: "ring",
+            target: "node",
+            selector: { match: "everything" },
+            set: {
+                "node.shape": "box",
+                "node.outerBorderColor": "#FFBE00",
+                "node.outerBorderOpacity": 1,
+                "node.outerBorderWidth": 0.4,
+            },
+        });
+        await element.session.data.addNodes([{ id: "a", position: { x: 0, y: 0, z: 0 } }]);
+        await element.graph.setLayout("fixed");
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+        const { graph } = element;
+        assert.strictEqual(graph.rowCounts.batchedNodes, 1, "the row is batched");
+        const target = await readyTarget(element);
+        const node = graph.getNode("a");
+        assert.isDefined(node);
+        const scaling = graph.scene.getEngine().getHardwareScalingLevel();
+        // Points on the x axis at a fraction of the box's half width: 0.5 is inside the body,
+        // 1.2 outside it and inside the ring.
+        const at = async (fraction: number): Promise<number | null> => {
+            const local = new Vector3(0.5 * fraction, 0, 0);
+            const screen = graph.worldToScreen(Vector3.TransformCoordinates(local, node.drawnWorldMatrix(true)));
+            return await target.read((Math.floor(screen.x) + 0.5) * scaling, (Math.floor(screen.y) + 0.5) * scaling);
+        };
+        assert.isAtLeast((await at(0.5)) ?? ID_NONE, 0, "the body names its row");
+        assert.strictEqual(await at(1.2), ID_NONE, "the ring names no row");
+    });
+
     it("does not draw hundreds of labels into the target on each pointer move (#9466)", async () => {
         // Each canvas label is a mesh of its own. Redrawing every one of them into the target on
         // each pointer move made hover several times slower on "batched" than on "objects". A

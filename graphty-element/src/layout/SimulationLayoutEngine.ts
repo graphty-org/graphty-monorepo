@@ -75,7 +75,13 @@ import type { DrawnTarget } from "../render/RowTable";
 import { wholeGraph } from "../session/working/graphs";
 import { readCommunities, readRowCommunities, sameCommunities } from "./clusterForce";
 import { forceAtlas2MaxIterFor } from "./forceAtlas2Iterations";
-import { edgeEndsFollowNodes, type EdgePosition, LayoutEngine, type Position } from "./LayoutEngine";
+import {
+    edgeEndsAreNodeRows,
+    edgeEndsFollowNodes,
+    type EdgePosition,
+    LayoutEngine,
+    type Position,
+} from "./LayoutEngine";
 
 /**
  * Above this many nodes the automatic `iterationsPerStep` is raised, because a frame that
@@ -599,6 +605,8 @@ interface DrawnSimulation {
     setDrawnTransform(transform: DrawnTransform): void;
     setDrawnSkip(mask: Uint32Array): void;
     writeDrawn(index: number, x: number, y: number, z: number, w: number): void;
+    /** Many rows in one write a slot; a simulation from before it has only `writeDrawn`. */
+    writeDrawnRows?(first: number, rows: Float32Array): void;
 }
 
 /**
@@ -631,7 +639,7 @@ interface DrawnRun {
      */
     readonly told: Map<number, number>;
     /** The mirror this run gave the table, which only this run takes back. */
-    readonly mirror: (row: number, x: number, y: number, z: number, w: number) => void;
+    readonly mirror: (first: number, rows: Float32Array) => void;
     /** Whether a landing of this run has been published, so the transforms sent since were measured over one. */
     stepped: boolean;
     /**
@@ -1372,6 +1380,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
 
         const iterations = this.#batchIterations();
         const arrangement = this.#arrangement;
+        this.#drawn?.target.table.tellMirror();
         const batch = simulation.step(iterations);
         // A saturated simulation hands back a batch already in flight and computes nothing more.
         if (batch === undefined || !this.#caught.has(batch)) {
@@ -1467,6 +1476,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
             // submitted before a load land as nothing, so a chunk taken by one of them was never computed and a slow
             // device ran fewer pre-steps than a fast one. Wait for that batch to land and submit the chunk again.
             for (;;) {
+                this.#drawn?.target.table.tellMirror();
                 const batch = simulation.step(iterations);
                 const saturated = batch !== undefined && this.#caught.has(batch);
                 await batch;
@@ -2029,10 +2039,24 @@ export class SimulationLayoutEngine extends LayoutEngine {
             unstepped: [],
             skipSeen: -1,
             skipSnapshot: null,
-            mirror: (row, x, y, z, w): void => {
-                if (this.#drawn === run && row < nodeCount) {
-                    drawn.writeDrawn(row, x, y, z, w);
-                    run.told.set(row, this.#landed + this.#inFlight);
+            mirror: (first, rows): void => {
+                const count = Math.min(rows.length / 4, nodeCount - first);
+                if (this.#drawn !== run || count <= 0) {
+                    return;
+                }
+
+                const own = rows.subarray(0, 4 * count);
+                if (drawn.writeDrawnRows === undefined) {
+                    for (let i = 0; i < count; i++) {
+                        drawn.writeDrawn(first + i, own[4 * i], own[4 * i + 1], own[4 * i + 2], own[4 * i + 3]);
+                    }
+                } else {
+                    drawn.writeDrawnRows(first, own);
+                }
+
+                const submitted = this.#landed + this.#inFlight;
+                for (let row = first; row < first + count; row++) {
+                    run.told.set(row, submitted);
                 }
             },
         };
@@ -2114,6 +2138,8 @@ export class SimulationLayoutEngine extends LayoutEngine {
         const simulation = this.#simulation;
         let copied = false;
         try {
+            // the rows the table wrote since, into the ring before its landing is copied over them
+            run.target.table.tellMirror();
             this.#sendDrawnSkip(run);
             if (landed === null) {
                 this.#copiedLanded = -1;
@@ -3173,3 +3199,4 @@ export class SimulationLayoutEngine extends LayoutEngine {
 }
 
 edgeEndsFollowNodes(SimulationLayoutEngine);
+edgeEndsAreNodeRows(SimulationLayoutEngine);

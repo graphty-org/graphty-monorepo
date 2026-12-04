@@ -13,6 +13,7 @@ import { LAYOUT_SEED, MAP_LAYOUT } from "../layout/methods";
 import { ACCELERATION, readPreference } from "../settings/preferences";
 import { bindShaderSettings } from "../settings/shaderPreferences";
 import { useWorkspaceState } from "../state/WorkspaceContext";
+import { attachXrMenu } from "../xr/xrMenu";
 import { useLayoutId } from "./useLayoutId";
 import { useSizeBound } from "./useSizeBound";
 
@@ -48,6 +49,13 @@ const COSMOGRAPH_LIMITS = {
  */
 export const AT_REST_ABOVE_EDGES = 100_000;
 
+/**
+ * Above this many nodes the element draws on renderPath "batched", one draw per look, instead of a
+ * mesh per node: on "objects" a 50,000-node graph costs 200-300 ms a frame while its layout runs
+ * (issue #10557). The element makes the switch, one way.
+ */
+export const BATCHED_ABOVE_NODES = 10_000;
+
 /** How fast Camera > Auto-rotate turns the 3D view, in radians per second: the start page's turn. */
 const AUTO_ROTATE_SPEED = 0.15;
 
@@ -64,6 +72,8 @@ interface ElementHostProps {
     loadElement?: () => Promise<void>;
     /** See {@link AT_REST_ABOVE_EDGES}; a test hands in a smaller one. */
     atRestAboveEdges?: number;
+    /** See {@link BATCHED_ABOVE_NODES}; a test hands in a smaller one. */
+    batchedAboveNodes?: number;
 }
 
 /**
@@ -74,6 +84,7 @@ interface ElementHostProps {
  * @param props.autosave - Whether the element autosaves
  * @param props.loadElement - Loads graphty-element's code (the app's loader by default)
  * @param props.atRestAboveEdges - The edge count above which the element smooths only at rest
+ * @param props.batchedAboveNodes - The node count above which the element draws batched
  * @returns The element, filling its region
  */
 export function ElementHost({
@@ -81,6 +92,7 @@ export function ElementHost({
     autosave = false,
     loadElement,
     atRestAboveEdges = AT_REST_ABOVE_EDGES,
+    batchedAboveNodes = BATCHED_ABOVE_NODES,
 }: Readonly<ElementHostProps>): React.JSX.Element {
     const ref = useRef<GraphtyElement>(null);
     // Every label a style asks for is drawn, overlapping or not, unless the reader turns on Graph
@@ -160,21 +172,6 @@ export function ElementHost({
         return undefined;
     }, [hosted]);
 
-    // A large graph is smoothed only once the view is still: the app reads the element's edge count
-    // and chooses the threshold, the element does the switching. A view setting: it records no step.
-    useEffect(() => {
-        const element = ref.current;
-        if (element === null || hosted === null) {
-            return undefined;
-        }
-
-        const apply = (): void => {
-            element.antialias = hosted.status.counts.edges > atRestAboveEdges ? "at-rest" : true;
-        };
-        apply();
-        return hosted.on("data:changed", apply);
-    }, [hosted, atRestAboveEdges]);
-
     // React 19 writes a prop onto a custom element as a property only when the tag is defined at
     // commit time; before that it writes `String(value)` as an attribute, or drops a `false`, and
     // never tries again (issue #3375). The frame's code can arrive before the element's, so the tag
@@ -194,6 +191,8 @@ export function ElementHost({
             }
             // The reader's shader preferences and remembered approvals (Graph settings).
             const unbindShaders = bindShaderSettings(element);
+            // The app's XR layer: Analyze from inside the headset, on the element's in-headset menu.
+            const detachXrMenu = attachXrMenu(element, session);
             setHosted(session);
             onReady(element, session);
             // The element disposes its session when it leaves the page, which React does not always
@@ -204,6 +203,7 @@ export function ElementHost({
             });
             return () => {
                 unbindShaders();
+                detachXrMenu();
                 off();
                 // Already handed down when the element left the page first.
                 if (session.status.ready) {
@@ -278,6 +278,10 @@ export function ElementHost({
             // The camera keys work wherever focus is in the page, not only on the drawing, except
             // in a field, menu or other control that takes those keys (issue #10377).
             cameraKeysRoot={document}
+            // A large graph is drawn batched and smoothed only once the view is still: the app
+            // chooses the thresholds, the element watches the counts and switches.
+            batchedAboveNodes={batchedAboveNodes}
+            atRestAboveEdges={atRestAboveEdges}
             xr={XR_CONFIG}
             {...(autosave ? { autosave: WORKSPACE_AUTOSAVE_KEY, autosaveOptions: WORKSPACE_AUTOSAVE_OPTIONS } : {})}
             // On the tag, so the reader's policy is in force before the element's first GPU probe.

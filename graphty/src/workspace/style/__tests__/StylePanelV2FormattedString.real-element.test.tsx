@@ -13,7 +13,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -31,9 +31,9 @@ async function formatted(session: GraphSession, nodes: string): Promise<HTMLElem
     await waitFor(() => {
         assert.isDefined(session.styles.get(nodes)?.encode?.["node.label"], "the label reads Node id");
     });
-    await userEvent.click(await screen.findByRole("button", { name: /^Node label source/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Node label source/, exact: true }));
     const [list] = await screen.findAllByRole("group", { name: "Node label" });
-    await userEvent.click(await within(list).findByRole("option", { name: "Formatted string" }));
+    await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Formatted string", exact: true }));
     return waitFor(() => {
         const found = document.querySelector<HTMLElement>("[data-formatted-text]");
         assert.isNotNull(found, "the Formatted string pop-out is open");
@@ -68,9 +68,9 @@ function lineField(pop: HTMLElement, n: number): Promise<HTMLInputElement> {
  * @param name - the value's name.
  */
 async function insert(pop: HTMLElement, name: RegExp): Promise<void> {
-    await userEvent.click(within(pop).getByRole("button", { name: /^Node label insert value/ }));
+    await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^Node label insert value/, exact: true }));
     const [values] = await screen.findAllByRole("group", { name: "Insert value" });
-    await userEvent.click(await within(values).findByRole("option", { name }));
+    await userEvent.click(page.elementLocator(values).getByRole("option", { name, exact: true }));
 }
 
 /**
@@ -128,14 +128,14 @@ describe("Style panel v2's formatted string", () => {
         });
 
         // A new line, then a value from Insert value on it.
-        await userEvent.click(within(pop).getByRole("button", { name: "New line" }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: "New line", exact: true }));
         await userEvent.click(await lineField(pop, 2));
         await insert(pop, /^Node id/);
         await waitFor(() => {
             assert.deepEqual(bound(session, nodes)?.template, [`Hi {${path}}{${path}} is a person`, `{${path}}`]);
         });
         // The second line bold, from its Bold line.
-        await userEvent.click(within(pop).getByRole("button", { name: "Bold line 2" }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: "Bold line 2", exact: true }));
         await waitFor(() => {
             assert.deepEqual(bound(session, nodes)?.template, [
                 `Hi {${path}}{${path}} is a person`,
@@ -159,22 +159,22 @@ describe("Style panel v2's formatted string", () => {
         await waitFor(() => {
             assert.match((bound(session, nodes)?.template as string[])[0], /\{data\.score\}$/);
         });
-        await userEvent.click(await within(pop).findByRole("button", { name: /^score format/ }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^score format/, exact: true }));
         const format = await waitFor(() => {
             const found = document.querySelector<HTMLElement>('[data-beside-pop="Format"]');
             assert.isNotNull(found, "Format is open");
             return found;
         });
-        await userEvent.click(within(format).getByText("Percent"));
+        await userEvent.click(page.elementLocator(format).getByText("Percent", { exact: true }));
         await waitFor(() => {
             const values = bound(session, nodes)?.values as Record<string, { format?: { style?: string } }> | undefined;
             assert.strictEqual(Object.values(values ?? {})[0]?.format?.style, "percent", "its own format");
         });
         // A missing value writes words instead of leaving the line out.
         await clickOption(format, "Text");
-        const missing = await within(format).findByRole("textbox", { name: "Missing text" });
-        await userEvent.clear(missing);
-        await userEvent.type(missing, "none yet{Enter}");
+        await within(format).findByRole("textbox", { name: "Missing text" });
+        await userEvent.clear(page.elementLocator(format).getByRole("textbox", { name: "Missing text", exact: true }));
+        await userEvent.type(page.elementLocator(format).getByRole("textbox", { name: "Missing text", exact: true }), "none yet{Enter}");
         await waitFor(() => {
             const merged = session.styles.explain({ node: "c" }).merged as Record<string, unknown>;
             assert.match(String(merged["node.label"]), /none yet$/, "c has no score");
@@ -195,12 +195,12 @@ describe("Style panel v2's formatted string", () => {
             assert.include(shown(), "node a", "the first node");
             assert.strictEqual(previewOf(pop), "a");
         });
-        await userEvent.click(within(pop).getByRole("button", { name: "Next node" }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: "Next node", exact: true }));
         await waitFor(() => {
             assert.strictEqual(previewOf(pop), "b");
         });
-        await userEvent.click(within(pop).getByRole("button", { name: "Previous node" }));
-        await userEvent.click(within(pop).getByRole("button", { name: "Previous node" }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: "Previous node", exact: true }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: "Previous node", exact: true }));
         await waitFor(() => {
             assert.strictEqual(previewOf(pop), "c", "it wraps at the ends");
         });
@@ -231,9 +231,9 @@ describe("Style panel v2's formatted string", () => {
         });
         // The inspector shows the node clicked; back to the row's Style tab, the selection kept.
         await openStyle("Key people");
-        await userEvent.click(await screen.findByRole("button", { name: /^Node label source/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Node label source/, exact: true }));
         const [list] = await screen.findAllByRole("group", { name: "Node label" });
-        await userEvent.click(await within(list).findByRole("option", { name: "Formatted string" }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Formatted string", exact: true }));
         const again = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-formatted-text]");
             assert.isNotNull(found, "the editor is open again");
@@ -255,9 +255,9 @@ describe("Style panel v2's formatted string", () => {
             assert.isDefined(found, "a further label");
             return found ?? "";
         });
-        await userEvent.click(await screen.findByRole("button", { name: /^Node label 2 source/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Node label 2 source/, exact: true }));
         const [list] = await screen.findAllByRole("group", { name: /^Node label 2/ });
-        await userEvent.click(await within(list).findByRole("option", { name: "Formatted string" }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Formatted string", exact: true }));
         await waitFor(() => {
             const template = bound(session, nodes, `node.labels.${id}.text`)?.template;
             assert.isTrue(Array.isArray(template), "the further label holds a formatted string");
@@ -283,12 +283,12 @@ describe("Style panel v2's formatted string", () => {
         await session.styles.settled();
         await openStyle("Key people");
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Others, / }), {
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Others, /, exact: true }), {
             modifiers: ["Control"],
         });
-        await userEvent.click(await screen.findByRole("button", { name: /^Node label source/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Node label source/, exact: true }));
         const [list] = await screen.findAllByRole("group", { name: "Node label" });
-        await userEvent.click(await within(list).findByRole("option", { name: "Formatted string" }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Formatted string", exact: true }));
         await waitFor(() => {
             assert.deepEqual(bound(session, nodes)?.template, ["{id}"]);
             assert.deepEqual(bound(session, others)?.template, ["{id}"], "both rows hold it");

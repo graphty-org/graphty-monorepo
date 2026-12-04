@@ -9,10 +9,10 @@ import "@graphty/graphty-element";
 
 import { readChannelItems } from "@graphty/graphty-element/catalog";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { waitFor } from "../../../test/test-utils";
 import { openGraph, openStyle, picture, sectionOf, written } from "./v2Harness";
 
 /**
@@ -58,8 +58,8 @@ describe("Style panel v2's Record", () => {
         element.zoomToFit();
         const tab = await openStyle("Key people");
         const text = sectionOf(tab, "node-text");
-        await userEvent.click(within(text).getByRole("button", { name: /^Add to node text/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Record" }));
+        await userEvent.click(page.elementLocator(text).getByRole("button", { name: /^Add to node text/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Record", exact: true }));
         // "+" opens the record's data picker (design 5.1); Escape keeps its fixed fields, one line of its pop-over that
         // opens the list beside (design "Lists in pop-overs").
         await userEvent.keyboard("{Escape}");
@@ -68,13 +68,13 @@ describe("Style panel v2's Record", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(within(record).getByRole("button", { name: /^Node record settings/ }));
-        await userEvent.click(await screen.findByRole("button", { name: /^Edit fields/ }));
+        await userEvent.click(page.elementLocator(record).getByRole("button", { name: /^Node record settings/, exact: true }));
+        await userEvent.click(page.getByRole("button", { name: /^Edit fields/, exact: true }));
         for (const [at, words] of ["AAAA", "BBBB", "CCCC"].entries()) {
             if (at > 0) {
-                await userEvent.click(await screen.findByRole("button", { name: "Add field" }));
+                await userEvent.click(page.getByRole("button", { name: "Add field", exact: true }));
             }
-            await userEvent.click(await screen.findByRole("textbox", { name: `Field ${String(at + 1)} text` }));
+            await userEvent.click(page.getByRole("textbox", { name: `Field ${String(at + 1)} text`, exact: true }));
             // A new field starts with words (design "Input rules"), typed over.
             await userEvent.keyboard(`{Control>}a{/Control}${words}{Enter}`);
             await waitFor(() => {

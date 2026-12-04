@@ -10,7 +10,7 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { waitFor } from "../../../test/test-utils";
@@ -129,7 +129,7 @@ async function lineOf(root: ParentNode, line: string): Promise<HTMLElement> {
 async function typeInto(line: HTMLElement, text: string): Promise<void> {
     const input = line.querySelector<HTMLInputElement>("input");
     assert.isNotNull(input);
-    await userEvent.click(input);
+    await userEvent.click(page.elementLocator(line).getByCss("input").first());
     await userEvent.keyboard("{Control>}a{/Control}");
     await userEvent.keyboard(`${text}{Enter}`);
 }

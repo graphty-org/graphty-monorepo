@@ -43,7 +43,7 @@ async function nodeStyleTab(): Promise<HTMLElement> {
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     const tab = await screen.findByTestId("style-tab");
     await showKind("node");
@@ -53,10 +53,10 @@ async function nodeStyleTab(): Promise<HTMLElement> {
 /** Adds a layer and names it "test", which picks it. */
 async function addTestLayer(): Promise<void> {
     await userEvent.click(page.getByRole("button", { name: "Add a layer or a folder" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Layer" }));
-    const name = await screen.findByRole("textbox", { name: "Layer name" });
-    await userEvent.clear(name);
-    await userEvent.type(name, "test{Enter}");
+    await userEvent.click(page.getByRole("menuitem", { name: "Layer", exact: true }));
+    await screen.findByRole("textbox", { name: "Layer name" });
+    await userEvent.clear(page.getByRole("textbox", { name: "Layer name", exact: true }));
+    await userEvent.type(page.getByRole("textbox", { name: "Layer name", exact: true }), "test{Enter}");
     await picked("test");
 }
 
@@ -83,7 +83,7 @@ describe.each<ReloadOptions>([{ lostSession: false }, { lostSession: true }, { r
             const before = await openAutosaved("Les Miserables");
             await addTestLayer();
             const tab = await nodeStyleTab();
-            await userEvent.click(await within(tab).findByRole("button", { name: /^Select nodes\.\.\./ }));
+            await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Select nodes\.\.\./, exact: true }));
             await workspaceOnTest();
 
             const after = await reload(before, how);
@@ -96,7 +96,7 @@ describe.each<ReloadOptions>([{ lostSession: false }, { lostSession: true }, { r
             const before = await openAutosaved("Les Miserables");
             await addTestLayer();
             const tab = await nodeStyleTab();
-            await userEvent.type(within(tab).getByRole("searchbox", { name: "Find a setting" }), "color");
+            await userEvent.type(page.elementLocator(tab).getByRole("searchbox", { name: "Find a setting", exact: true }), "color");
 
             const after = await reload(before, how);
             await picked("test");

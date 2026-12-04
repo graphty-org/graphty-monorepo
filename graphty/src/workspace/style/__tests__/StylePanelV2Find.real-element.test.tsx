@@ -8,7 +8,7 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -23,8 +23,8 @@ import { openProject, openStyle, switchView } from "./v2Harness";
  */
 async function find(tab: HTMLElement, words: string): Promise<string[]> {
     const box = within(tab).getByRole("searchbox", { name: "Find a setting" });
-    await userEvent.clear(box);
-    await userEvent.type(box, words);
+    await userEvent.clear(page.elementLocator(tab).getByRole("searchbox", { name: "Find a setting", exact: true }));
+    await userEvent.type(page.elementLocator(tab).getByRole("searchbox", { name: "Find a setting", exact: true }), words);
     return waitFor(() => {
         // The box is controlled: once it shows the words, the results drawn with it are theirs.
         assert.strictEqual((box as HTMLInputElement).value, words);

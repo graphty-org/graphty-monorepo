@@ -53,11 +53,11 @@ async function openEdges(): Promise<{ session: GraphSession; id: string; tab: HT
     });
     await session.styles.settled();
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Links, / }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Links, /, exact: true }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     const tab = await screen.findByTestId("style-tab");
     await showKind("edge");
@@ -105,14 +105,14 @@ async function addFromTitle(tab: HTMLElement, section: string, item: string, thi
     const where = sectionOf(tab, section);
     const plus = where.querySelector<HTMLElement>("[data-plus]");
     assert.isNotNull(plus, 'the section\'s "+"');
-    await userEvent.click(plus);
-    await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+    await userEvent.click(page.elementLocator(where).getByCss("[data-plus]").first());
+    await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
     return found(where, `[data-thing="${thing}"]`);
 }
 
 /** Clicks the Undo button once. */
 async function undo(): Promise<void> {
-    await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
 }
 
 /**
@@ -134,7 +134,7 @@ function rowNames(list: HTMLElement): string[] {
  * @returns the line.
  */
 async function settingsLine(row: HTMLElement, title: string, selector: string): Promise<HTMLElement> {
-    await userEvent.click(within(row).getByRole("button", { name: new RegExp(`^${title} settings`) }));
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: new RegExp(`^${title} settings`), exact: true }));
     const pop = await found(document, "[data-thing-popover]");
     return popoverLine(pop, selector);
 }
@@ -193,7 +193,7 @@ describe("Style panel v2's edge things", () => {
         const { session, id, tab } = await openEdges();
         // Arrows holds one item, Arrow (C6): its "+" adds it at once, the first free end being the target.
         const arrows = sectionOf(tab, "edge-arrows");
-        await userEvent.click(within(arrows).getByRole("button", { name: /^Add to edge arrows/ }));
+        await userEvent.click(page.elementLocator(arrows).getByRole("button", { name: /^Add to edge arrows/, exact: true }));
         const row = await found(arrows, '[data-thing="arrow"]');
         await waitFor(() => {
             assert.isDefined(written(session, id, "edge.arrowHead"), "the end starts with its arrow");
@@ -203,7 +203,7 @@ describe("Style panel v2's edge things", () => {
         const list = await screen.findByRole("group", { name: /values$/ });
         assert.isAtMost(rowNames(list).length, 12, "one section's rows");
         assert.isNotNull(screen.getByRole("combobox", { name: / section$/ }), "a section select");
-        await userEvent.click(within(list).getByRole("combobox", { name: "Search" }));
+        await userEvent.click(page.elementLocator(list).getByRole("combobox", { name: "Search", exact: true }));
         await userEvent.keyboard("crow");
         await waitFor(() => {
             assert.isTrue(
@@ -211,7 +211,7 @@ describe("Style panel v2's edge things", () => {
                 "search reaches another section",
             );
         });
-        await userEvent.click(within(list).getByRole("option", { name: /^Crow/ }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^Crow/, exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "edge.arrowHead"), "crow");
         });
@@ -253,20 +253,20 @@ describe("Style panel v2's edge things", () => {
         });
 
         // Pattern is the Line section's own item (ia-design 2): its "+" starts a dashed line.
-        await userEvent.click(within(line).getByRole("button", { name: /^Add to edge line/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Pattern" }));
+        await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Add to edge line/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Pattern", exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "edge.style"), "dash", "'+' Pattern starts a pattern that shows");
         });
         const patternRow = await found(line, '[data-thing="pattern"]');
         await userEvent.click(await found(patternRow, '[data-value-listbox="edge.style"]'));
         const list = await screen.findByRole("group", { name: /values$/ });
-        await userEvent.click(within(list).getByRole("option", { name: /^Dot/ }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^Dot/, exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "edge.style"), "dot", "the row's list picks the pattern");
         });
 
-        await userEvent.click(within(patternRow).getByRole("button", { name: /^Edge pattern settings/ }));
+        await userEvent.click(page.elementLocator(patternRow).getByRole("button", { name: /^Edge pattern settings/, exact: true }));
         const pop = await found(document, "[data-thing-popover]");
         // A dot pattern draws its dash and gap, so the line is the pop-over's own (design "Input rules").
         const dash = await found(pop, '.ws-row[data-line="edge.dashLength"]');
@@ -295,7 +295,7 @@ describe("Style panel v2's edge things", () => {
         await waitFor(() => {
             assert.deepEqual(written(session, id, "edge.arrowHeadTextStyle"), { size: 12 });
         });
-        await userEvent.click(within(row).getByRole("button", { name: /^Edge target settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Edge target settings/, exact: true }));
         const pop = await found(document, "[data-thing-popover]");
         // A caption's label groups are its "..." menu's, as a label's are (design "Input rules"): no "+".
         assert.isNull(within(pop).queryByRole("button", { name: "Add to edge target settings" }));
@@ -306,7 +306,7 @@ describe("Style panel v2's edge things", () => {
             assert.equal(written(session, id, "edge.arrowHeadTextDistance"), 0.5);
         });
 
-        await userEvent.click(within(position).getByRole("button", { name: "Remove position" }));
+        await userEvent.click(page.elementLocator(position).getByRole("button", { name: "Remove position", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, id, "edge.arrowHeadTextDistance"), "the distance goes");
         });
@@ -438,7 +438,7 @@ describe("Style panel v2's edge things", () => {
         });
         assert.isAbove(pixelsApart(strands, await settledPicture(session, element)), 0, "the strands spread apart");
         // The strands' list opens beside the pop-over from its line, as a pie's slices do: each strand a line.
-        await userEvent.click(within(pop).getByRole("button", { name: /^Edit strands/ }));
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^Edit strands/, exact: true }));
         await found(document, '[data-line="edge.strandColors:1"]');
     });
 
@@ -446,14 +446,14 @@ describe("Style panel v2's edge things", () => {
         const { session, id, tab } = await openEdges();
         const element = await stillEdge(session);
         const line = sectionOf(tab, "edge-line");
-        await userEvent.click(within(line).getByRole("button", { name: /^Add to edge line/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Pattern" }));
+        await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Add to edge line/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Pattern", exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "edge.style"), "dash");
         });
         const before = await settledPicture(session, element);
         const patternRow = await found(line, '[data-thing="pattern"]');
-        await userEvent.click(within(patternRow).getByRole("button", { name: /^Edge pattern settings/ }));
+        await userEvent.click(page.elementLocator(patternRow).getByRole("button", { name: /^Edge pattern settings/, exact: true }));
         const pop = await found(document, "[data-thing-popover]");
         await typeInto(await found(pop, '.ws-row[data-line="edge.dashArray"]'), "8 1 2 1");
         await waitFor(() => {

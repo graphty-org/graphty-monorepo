@@ -381,6 +381,9 @@ async function openLeidenFolder(): Promise<HTMLElement> {
     const settings = page().queryByRole("button", { name: /^Settings for Leiden/ });
     if (settings !== null) {
         await userEvent.click(settings);
+        // Seed is an advanced option: it sits in the group the settings pop-over's "..." opens beside it.
+        const panel = await page().findByRole("dialog", { name: /^Leiden/ });
+        await userEvent.click(within(panel).getByRole("button", { name: "More settings" }));
     }
     const seed = await page().findByRole("textbox", { name: /^(Random seed|Seed)(,|$)/ });
     if (settings !== null) {
@@ -390,14 +393,11 @@ async function openLeidenFolder(): Promise<HTMLElement> {
             expect(seed.closest("[data-popout-id]")?.contains(document.activeElement)).toBe(true);
         });
     }
-    // A number box applies what is typed only on Enter, Tab or blur, and Escape takes typing back:
-    // Enter commits 42 first, or the Escape below would discard it and Leiden would run unseeded.
+    // A number box applies what is typed only on Enter, Tab or blur: Enter commits 42 before Run,
+    // or Leiden would run unseeded.
     await userEvent.type(seed, "42{Enter}");
     expect(seed).toHaveValue("42");
-    if (settings !== null) {
-        // Escape closes only the settings popover; Analyze stays open on Leiden.
-        await userEvent.keyboard("{Escape}");
-    }
+    // Run is on Analyze, beside the settings pop-overs, which close with it.
     await userEvent.click(await page().findByRole("button", { name: /^Run\b/ }));
     // The run must carry the seed, or every capture draws its own groups.
     const element = document.querySelector("graphty-element");

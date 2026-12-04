@@ -12,7 +12,7 @@ import "@graphty/graphty-element";
 
 import { type Channel, channelDescriptor, channelDrawn, type ChannelNeed } from "@graphty/graphty-element/catalog";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -53,7 +53,7 @@ const ADDS = (["node", "edge"] as const).flatMap((side) =>
 
 /** Clicks the Undo button once. */
 async function undo(): Promise<void> {
-    await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
 }
 
 describe('Style panel v2\'s "+" writes what a style needs to draw', () => {
@@ -85,10 +85,10 @@ describe('Style panel v2\'s "+" writes what a style needs to draw', () => {
             const section = sectionOf(await screen.findByTestId("style-tab"), `${side}-${part}`);
             const plus = section.querySelector<HTMLElement>("[data-plus]");
             assert.isNotNull(plus, `${part}'s "+"`);
-            await userEvent.click(plus);
+            await userEvent.click(page.elementLocator(section).getByCss("[data-plus]").first());
             const item = screen.queryByRole("menuitem", { name: thing.name });
             if (item !== null) {
-                await userEvent.click(item);
+                await userEvent.click(page.getByRole("menuitem", { name: thing.name, exact: true }));
             }
             await waitFor(() => {
                 assert.isDefined(read(main), `${thing.name} writes ${main}`);
@@ -151,8 +151,8 @@ describe('Style panel v2\'s "+" writes what a style needs to draw', () => {
         const tab = await openStyle("Key people");
         const effects = sectionOf(tab, "node-effects");
         const steps = session.history.position;
-        await userEvent.click(within(effects).getByRole("button", { name: /^Add to node effects/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Wireframe" }));
+        await userEvent.click(page.elementLocator(effects).getByRole("button", { name: /^Add to node effects/, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Wireframe", exact: true }));
         await waitFor(() => {
             assert.strictEqual(written(session, nodes, "node.wireframe"), true);
             assert.strictEqual(written(session, nodes, "node.meshDetail"), "low");

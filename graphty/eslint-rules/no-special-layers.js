@@ -11,6 +11,8 @@
  *   `switch`, through an `.includes()`, or through a `const` holding the word;
  * - `template-id`: a read of `templateId`, or a literal starting row id ("graphty:starting-...");
  * - `kind-base`: `kind === "base"`, a `case "base"` on a kind, or an object saying `kind: "base"`;
+ * - `kind-layer`: any other comparison of a layer's `kind` (`layer.kind`, `entry.layer.kind`) with
+ *   a word, such as "highlight" or "encoding";
  * - `source-by`: a comparison of a layer source's `by` with "element" or "template";
  * - `named`: any use of a name for a base, starting or protected layer (`isBaseRow`,
  *   `startingEverything`, `editableBase`, a `base` prop).
@@ -99,6 +101,16 @@ function lastName(node) {
 }
 
 /**
+ * Whether an expression reads a layer's kind: `layer.kind`, `entry.layer.kind`, `layer?.kind`.
+ * @param {any} node - the expression.
+ * @returns {boolean} true for such a read.
+ */
+function isLayerKind(node) {
+    const inner = node?.type === "ChainExpression" ? node.expression : node;
+    return inner?.type === "MemberExpression" && lastName(inner) === "kind" && lastName(inner.object) === "layer";
+}
+
+/**
  * Builds the rule.
  * @param {ReadBaseline} readBaseline - the listed exceptions, read on first use.
  * @returns {import("eslint").Rule.RuleModule} the rule.
@@ -155,6 +167,8 @@ export function createRule(readBaseline) {
                         note("layer-name", text, node);
                     } else if (text === "base" && lastName(other) === "kind") {
                         note("kind-base", "kind", node);
+                    } else if (text !== undefined && isLayerKind(other)) {
+                        note("kind-layer", text, node);
                     } else if (text !== undefined && SOURCE_BY.has(text) && lastName(other) === "by") {
                         note("source-by", text, node);
                     }
@@ -226,7 +240,7 @@ export function createRule(readBaseline) {
                     }
                 },
                 "Program:exit"() {
-                    const file = relative(ROOT, context.filename).split("\\").join("/");
+                    const file = relative(ROOT, context.filename).replaceAll('\\', '/');
                     /** @type {Map<string, number>} */
                     const seen = new Map();
                     for (const { rule, detail, node } of found) {

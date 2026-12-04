@@ -607,6 +607,31 @@ describe("StylePainter row paints, one look per mesh key", () => {
         assert.isFalse(held.painter.rowPaint(1)?.style === first?.style, "a label is per row, so its style is too");
     });
 
+    it("hands rows that differ only in their tooltip one style, and answers each tooltip on demand (#11206)", async () => {
+        const held = harness();
+        await held.styles.add({
+            name: "tooltips",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.tooltip": { by: "data.kind", scale: "passthrough" } },
+            set: { "node.tooltipStyle": { color: "#00ff00" } },
+        });
+        await held.paintAll();
+
+        // A tooltip is drawn only on hover, so it is no part of the row's look: a tooltip on every
+        // row built a style per row and compared each one deep in its Node (3.1 s at 50,000 rows).
+        const styles = new Set(NODES.map((_, index) => held.painter.rowPaint(index)?.style));
+        assert.strictEqual(styles.size, 1, "a tooltip restyle built one style per row");
+        assert.isUndefined(held.painter.rowPaint(0)?.style.tooltip?.text, "a row's paint carries no tooltip");
+
+        const host = held.painter.nodeTooltip(0);
+        const switchRow = held.painter.nodeTooltip(2);
+        assert.strictEqual(host?.text, "host");
+        assert.strictEqual(switchRow?.text, "switch");
+        assert.strictEqual(host?.textColor, "#00ff00");
+        assert.isDefined(host?.fontSize, "the tooltip is filled from the element's defaults");
+        assert.isUndefined(harness().painter.nodeTooltip(0), "no layer wrote a tooltip");
+    });
     it("gives nodes of one look one style through nodePaint too, so a Node compares it by reference (#7966)", async () => {
         const held = harness();
         await held.paintAll();
@@ -920,7 +945,13 @@ describe("batchableOf", () => {
         ["an icon", { texture: { icon: "star" } }, false],
         ["a glow", { effect: { glow: { color: "#ff0000", strength: 1 } } }, false],
         ["a z order, baked into the source's vertices", { shape: { zIndex: -3, drawOrder: 20 } }, true],
-        ["a shape option no batch draws", { shape: { width: 2 } }, false],
+        [
+            "extents, a rotation and corners, built into the source's geometry",
+            { shape: { width: 2, height: 1, rotation: 30, points: "0,1 1,-1 -1,-1" } },
+            true,
+        ],
+        ["a shape option no batch draws", { shape: { onTop: true } }, false],
+        ["a polygon drawn against its box", { shape: { type: "polygon", points: "-1,0 -1+1,0 -1+1,0+1" } }, false],
         ["a label, which hangs from the row's anchor", { label: { enabled: true } }, true],
         ["a tooltip", { tooltip: { enabled: true } }, true],
         ["a style option added later", { laterOption: true }, false],

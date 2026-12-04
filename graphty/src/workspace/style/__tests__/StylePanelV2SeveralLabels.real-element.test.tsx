@@ -13,7 +13,7 @@ import "@graphty/graphty-element";
 import type { LabelEntry } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -184,7 +184,7 @@ describe("several labels per node", () => {
         assert.isNotNull(within(row).queryByRole("button", { name: "Node label 2 settings" }), "nothing set yet");
 
         // Below the node, from its own settings.
-        await userEvent.click(within(row).getByRole("button", { name: /^Node label 2 settings/ }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label 2 settings/, exact: true }));
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -199,8 +199,8 @@ describe("several labels per node", () => {
         const outside = within(location).getByRole("radio", { name: "Outside" });
         const segment = location.querySelector<HTMLElement>(`label[for="${outside.id}"]`);
         assert.isNotNull(segment);
-        await userEvent.click(segment);
-        await userEvent.click(await within(location).findByRole("radio", { name: /^Below$/ }));
+        await userEvent.click(page.elementLocator(location).getByCss(`label[for="${outside.id}"]`).first());
+        await userEvent.click(page.elementLocator(location).getByRole("radio", { name: /^Below$/, exact: true }));
         await waitFor(() => {
             assert.equal(entries(session, nodes)[0]?.style?.location, "bottom", "the second label sits below");
             assert.isUndefined(
@@ -232,14 +232,14 @@ describe("several labels per node", () => {
         const hubTab = await openStyle("Hubs");
         assert.isNull(sectionOf(hubTab, "node-text").querySelector(`[data-label-entry="${expected}"]`));
         await userEvent.click(
-            within(sectionOf(hubTab, "node-text")).getByRole("button", { name: /^Add to node text/ }),
+            page.elementLocator(sectionOf(hubTab, "node-text")).getByRole("button", { name: /^Add to node text/, exact: true }),
         );
         // Named by number, after a pencil, as picking it edits a label already drawn; what it draws, as its row
         // reads it, is the item's tooltip, never words in the bar.
         const offered = await screen.findByRole("menuitem", { name: "Edit Label 2" });
         assert.equal(offered.textContent, "Label 2", "no words at the item's end");
         assert.include(offered.getAttribute("title"), "Node id", "its tooltip says what the label draws");
-        await userEvent.click(offered);
+        await userEvent.click(page.getByRole("menuitem", { name: "Edit Label 2", exact: true }));
         const hubRow = await entryRow(hubTab, expected);
         // It reads the words Key people gives it, so no source list opens.
         await waitFor(() => {
@@ -253,7 +253,7 @@ describe("several labels per node", () => {
         });
         await session.styles.settled();
         const before = await picture(element);
-        await userEvent.click(within(color).getByRole("textbox"));
+        await userEvent.click(page.elementLocator(color).getByRole("textbox"));
         await userEvent.keyboard("{Control>}a{/Control}FF0000{Enter}");
         await waitFor(() => {
             const hub = entries(session, hubs.id);

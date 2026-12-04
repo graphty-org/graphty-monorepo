@@ -15,7 +15,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
+import { findValuePicker, waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import {
     closeSettings,
@@ -158,8 +158,8 @@ function shownIn(row: HTMLElement): string {
  * @param item - the menu item.
  */
 async function plus(section: HTMLElement, add: RegExp, item: string): Promise<void> {
-    await userEvent.click(within(section).getByRole("button", { name: add }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: new RegExp(`^${item}`) }));
+    await userEvent.click(page.elementLocator(section).getByRole("button", { name: add, exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: new RegExp(`^${item}`), exact: true }));
 }
 
 describe("Style panel v2's collapsed kinds", () => {
@@ -202,7 +202,7 @@ describe("Style panel v2's collapsed kinds", () => {
                 assert.equal(written(session, layer, collapse.free.head), before, "and moves to the new kind");
                 assert.equal(written(session, layer, collapse.carries.to), collapse.carries.value, "with its settings");
             });
-            await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+            await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
             await waitFor(() => {
                 assert.equal(written(session, layer, collapse.head), before, "Undo brings it back");
                 assert.isUndefined(written(session, layer, collapse.free.head));
@@ -275,7 +275,7 @@ describe("Style panel v2's collapsed kinds", () => {
         await session.styles.update(nodes, { set: rest });
         await session.styles.settled();
         assert.isAbove(pixelsApart(card, await picture(element)), 0, "a card, not the node's own shape");
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/, exact: true }));
         await waitFor(() => {
             assert.equal(written(session, nodes, "node.underlayShape"), "round-rectangle");
         });
@@ -343,7 +343,7 @@ describe("Style panel v2's collapsed kinds", () => {
         const tab = await openStyle("Links");
         await showKind("edge");
         const section = sectionOf(tab, "edge-arrows");
-        await userEvent.click(within(section).getByRole("button", { name: /^Add to edge arrows/ }));
+        await userEvent.click(page.elementLocator(section).getByRole("button", { name: /^Add to edge arrows/, exact: true }));
         await waitFor(() => {
             assert.isDefined(written(session, edges, "edge.arrowHead"), "the first '+' adds the target arrow");
             assert.equal(
@@ -355,7 +355,7 @@ describe("Style panel v2's collapsed kinds", () => {
             assert.isNotNull(row.querySelector('[data-line="edge.arrowHeadSize"]'), "a Size line under the row");
             assert.lengthOf(rowsOf(section, "arrow"), 1);
         });
-        await userEvent.click(within(section).getByRole("button", { name: /^Add to edge arrows/ }));
+        await userEvent.click(page.elementLocator(section).getByRole("button", { name: /^Add to edge arrows/, exact: true }));
         await waitFor(() => {
             assert.isDefined(written(session, edges, "edge.arrowTail"), "the second adds the source arrow");
             assert.lengthOf(rowsOf(section, "arrow"), 2);

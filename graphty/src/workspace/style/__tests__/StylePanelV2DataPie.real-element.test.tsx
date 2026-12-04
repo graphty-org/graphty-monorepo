@@ -39,8 +39,8 @@ async function withAnimals(): Promise<{ session: GraphSession; layer: string }> 
  * @param thing - the menu item.
  */
 async function plus(section: HTMLElement, kind: "fill" | "text", thing: string): Promise<void> {
-    await userEvent.click(within(section).getByRole("button", { name: new RegExp(`^Add to node ${kind}`) }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: thing }));
+    await userEvent.click(page.elementLocator(section).getByRole("button", { name: new RegExp(`^Add to node ${kind}`), exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: thing, exact: true }));
     // "+" opens the entries picker at once (design 5.1); Escape keeps the fixed values, for the steps that follow.
     await screen.findByRole("listbox", { name: `Node ${thing.toLowerCase()} data` });
     await userEvent.keyboard("{Escape}");
@@ -68,9 +68,9 @@ async function pick(name: string, fields: readonly string[]): Promise<void> {
     await userEvent.click(page.getByRole("combobox", { name, exact: true }));
     const list = await screen.findByRole("listbox", { name });
     for (const field of rest) {
-        await userEvent.click(within(list).getByRole("option", { name: new RegExp(`^${field}\\b`) }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: new RegExp(`^${field}\\b`), exact: true }));
     }
-    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
 }
 
 /**
@@ -159,7 +159,7 @@ describe("Style panel v2's data entries", () => {
             assert.isDefined(written(session, layer, "node.pieColors"));
         });
         const before = session.history.position;
-        await userEvent.click(within(list).getByRole("option", { name: /^animals\b/ }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^animals\b/, exact: true }));
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isNull(screen.queryByRole("listbox", { name: "Node pie data" }));
@@ -234,14 +234,14 @@ describe("Style panel v2's data entries", () => {
         // Calculate opened from the picker is a draft: nothing is written and no undo step is added until Done.
         const steps = session.history.position;
         const calculate = await beside("Calculate");
-        await userEvent.click(within(calculate).getByText("Neighbors"));
-        await userEvent.click(within(await beside("Calculate")).getByRole("combobox", { name: "Group by" }));
+        await userEvent.click(page.elementLocator(calculate).getByText("Neighbors", { exact: true }));
+        await userEvent.click(page.elementLocator(await beside("Calculate")).getByRole("combobox", { name: "Group by", exact: true }));
         const fields = await screen.findByRole("listbox", { name: "Group by" });
-        await userEvent.click(within(fields).getByRole("option", { name: /^community\b/ }));
+        await userEvent.click(page.elementLocator(fields).getByRole("option", { name: /^community\b/, exact: true }));
         await session.styles.settled();
         assert.isUndefined(written(session, layer, "node.pieData"), "nothing is written before Done");
         assert.strictEqual(session.history.position, steps, "no undo step before Done");
-        await userEvent.click(within(await beside("Calculate")).getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(await beside("Calculate")).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.deepEqual(written(session, layer, "node.pieData"), {
                 entries: [
@@ -266,7 +266,7 @@ describe("Style panel v2's data entries", () => {
         await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
         const steps = session.history.position;
         await linkTo("Node pie by data", "Graph value");
-        await userEvent.click(within(await beside("Calculate")).getByText("Neighbors"));
+        await userEvent.click(page.elementLocator(await beside("Calculate")).getByText("Neighbors", { exact: true }));
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isNull(document.querySelector('[data-beside-pop="Calculate"]'), "Calculate closed");
@@ -285,7 +285,7 @@ describe("Style panel v2's data entries", () => {
         await openStyle("Key people");
         const more = await screen.findByRole("button", { name: "animals settings" });
         await userEvent.hover(more.closest<HTMLElement>(".ws-row") ?? more);
-        await userEvent.click(more);
+        await userEvent.click(page.getByRole("button", { name: "animals settings", exact: true }));
         const entry = await openFrom("animals settings");
         await clickOption(entry, "Equal share");
         await waitFor(() => {
@@ -304,12 +304,12 @@ describe("Style panel v2's data entries", () => {
         await userEvent.click(settings);
         const pop = await openFrom("Node pie settings");
         const colors = await openGroup(pop, "Colors");
-        await userEvent.click(within(colors).getByRole("combobox", { name: "Category" }));
-        await userEvent.click(await screen.findByRole("option", { name: "dog" }));
+        await userEvent.click(page.elementLocator(colors).getByRole("combobox", { name: "Category", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "dog", exact: true }));
         const name = within(colors).getByRole("textbox", { name: "Name" });
         assert.strictEqual((name as HTMLInputElement).value, "dog", "unset, the name shows the category's name");
-        await userEvent.clear(name);
-        await userEvent.type(name, "Dogs{Enter}");
+        await userEvent.clear(page.elementLocator(colors).getByRole("textbox", { name: "Name", exact: true }));
+        await userEvent.type(page.elementLocator(colors).getByRole("textbox", { name: "Name", exact: true }), "Dogs{Enter}");
         await waitFor(() => {
             const spec = written(session, layer, "node.pieData") as { categories?: unknown };
             assert.deepEqual(spec.categories, { dog: { label: "Dogs" } });

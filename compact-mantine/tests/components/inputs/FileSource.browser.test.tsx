@@ -3,6 +3,7 @@
  * `onFiles`, a URL typed and entered reaches `onUrl` only when it is one, and `variant="auto"`
  * follows the width of its container.
  */
+import { Modal } from "@mantine/core";
 import { screen } from "@testing-library/react";
 import React, { useState } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
@@ -297,6 +298,24 @@ describe("FileSource", () => {
         assert.equal(onDiscard.mock.calls.length, 1);
         await userEvent.keyboard("{Escape}");
         assert.equal(onDiscard.mock.calls.length, 1, "an empty field leaves Escape to the page");
+    });
+
+    it("in a Modal, Escape takes the typing back and leaves the modal open; the next Escape closes it", async () => {
+        const onDiscard = vi.fn();
+        const onClose = vi.fn();
+        await renderThemed(
+            <Modal opened onClose={onClose} title="Load" transitionProps={{ duration: 0 }}>
+                <FileSource variant="row" onDiscard={onDiscard} onFiles={() => undefined} onUrl={() => undefined} />
+            </Modal>,
+        );
+        const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "URL" });
+        await userEvent.click(field);
+        await userEvent.keyboard("https://graphty.app/x.glb{Escape}");
+        assert.equal(field.value, "");
+        assert.equal(onDiscard.mock.calls.length, 1);
+        assert.equal(onClose.mock.calls.length, 0, "the typing goes back, the modal stays");
+        await userEvent.keyboard("{Escape}");
+        assert.equal(onClose.mock.calls.length, 1, "an empty field leaves Escape to the modal");
     });
 
     it("draws a drop target in a wide space and a row once the space narrows (auto)", async () => {

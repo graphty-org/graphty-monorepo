@@ -10,6 +10,8 @@ import type { LabelDeclutterOrder } from "../catalog/label-style";
 import type { Edge } from "../Edge";
 import type { RichTextLabel } from "../meshes/RichTextLabel";
 import type { Node } from "../Node";
+import { DRAWN_POSITION_WRITES, drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
+import { sceneWrites } from "../render/sceneWrites";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { animatesEveryFrame } from "./everyFrameAnimations";
 import type { GraphContext } from "./GraphContext";
@@ -1092,6 +1094,40 @@ export class LabelDeclutter {
     }
 
     private labelsChanged(): boolean {
+        // At rest, no walk: a label's node moved, its plane was shown, hidden, rebuilt or disposed, or its node was
+        // selected, only by a write that is counted (`drawnPositionWrites`, `sceneWrites`, issue #10582).
+        const writes = drawnPositionWrites(
+            this.context.getDataManager(),
+            this.context.getRowTable?.(),
+            this.context.getUpdateManager?.().nodesWithHeldMeshes() ?? [],
+            this.writesNow,
+            1,
+        );
+        writes[DRAWN_POSITION_WRITES] = sceneWrites.count;
+        if (sameWrites(writes, this.writesSeen)) {
+            return false;
+        }
+
+        if (this.walkLabels()) {
+            this.writesSeen.fill(Number.NaN);
+            return true;
+        }
+
+        this.writesSeen = writes.slice();
+        return false;
+    }
+
+    /** {@link labelsChanged}'s counts now, reused each frame: the drawn position writes with `sceneWrites` after them. */
+    private readonly writesNow: number[] = [];
+
+    /** Those counts when a walk last found no label changed, or NaN to walk again. */
+    private writesSeen: number[] = [Number.NaN];
+
+    /**
+     * Whether any label's node moved, its plane changed or was shown or hidden, or its node's selection changed.
+     * @returns True when one did.
+     */
+    private walkLabels(): boolean {
         for (const entry of this.entries.values()) {
             const mesh = entry.node.label?.labelMesh ?? null;
             if (mesh !== entry.mesh || !mesh || mesh.isDisposed()) {

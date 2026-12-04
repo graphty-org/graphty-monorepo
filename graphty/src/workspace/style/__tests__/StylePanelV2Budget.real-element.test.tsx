@@ -10,10 +10,10 @@
 import "@graphty/graphty-element";
 
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { screen, waitFor } from "../../../test/test-utils";
 import { openProject, openStyle } from "./v2Harness";
 
 /**
@@ -131,7 +131,7 @@ describe("Style panel v2's budget", () => {
             return found;
         });
         await userEvent.hover(row);
-        await userEvent.hover(within(row).getAllByRole("button")[0]);
+        await userEvent.hover(page.elementLocator(row).getByRole("button").nth(0));
         await userEvent.unhover(row);
         await session.styles.settled();
         assert.equal(JSON.stringify(session.styles.list()), before);

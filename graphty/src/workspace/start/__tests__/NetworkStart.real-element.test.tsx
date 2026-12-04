@@ -21,6 +21,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { clearRecent, rememberRecent } from "../../project/recent";
 // What www.ndexbio.org answered for WikiPathways WP5483 (graph-io's scripts/record-ndex.ts).
 import ndexRecordings from "../../server/__tests__/ndex-wp5483.json";
+import { openGroup } from "../../server/__tests__/openGroup";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -288,8 +289,12 @@ describe("network data from the start page", () => {
     it("keeps the sign-in typed into the form for the project", async () => {
         recordedNdex();
         const { store, session, form } = await openForm();
-        await userEvent.type(page.elementLocator(form).getByRole("textbox", { name: "User", exact: true }), "reader");
-        await userEvent.type(page.elementLocator(form).getByLabelText("Password", { exact: true }), "hunter2");
+        const connection = await openGroup(form, "Connection");
+        await userEvent.type(
+            page.elementLocator(connection).getByRole("textbox", { name: "User", exact: true }),
+            "reader",
+        );
+        await userEvent.type(page.elementLocator(connection).getByLabelText("Password", { exact: true }), "hunter2");
         await typeWp5483(form);
         await pressLoad(form);
         await waitFor(() => {
@@ -365,13 +370,14 @@ describe("network data from the start page", () => {
         });
     });
 
-    it("puts Database with the sign-in, above Limit", async () => {
+    it("puts Database with the sign-in, in the Connection group", async () => {
         const { form } = await openForm();
         await userEvent.click(page.elementLocator(form).getByRole("combobox", { name: "Kind", exact: true }));
         await userEvent.click(page.getByRole("option", { name: /^Neo4j/ }));
-        const database = await within(form).findByRole("textbox", { name: "Database" });
-        const limit = within(form).getByLabelText("Limit");
-        assert.isTrue(Boolean(database.compareDocumentPosition(limit) & Node.DOCUMENT_POSITION_FOLLOWING));
+        const connection = await openGroup(form, "Connection");
+        const database = within(connection).getByRole("textbox", { name: "Database" });
+        const password = within(connection).getByLabelText("Password");
+        assert.isTrue(Boolean(password.compareDocumentPosition(database) & Node.DOCUMENT_POSITION_FOLLOWING));
     });
 
     it("offers Open network data to a returning reader", async () => {
@@ -413,7 +419,13 @@ describe("network data from the start page", () => {
             /samples\/network-rest\.webp$/,
             "a real picture of the graph",
         );
-        assert.isNotNull(screen.getByRole("button", { name: "Network" }), "its field filter");
+        await userEvent.click(
+            page
+                .getByRole("region", { name: "Sample library", exact: true })
+                .getByLabelText("Field", { exact: true })
+                .first(),
+        );
+        assert.isNotNull(await screen.findByRole("option", { name: "Network" }), "its field filter");
     });
 
     it("opens a tile on the graph with the Style panel", async () => {

@@ -12,7 +12,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -149,9 +149,9 @@ async function closeAll(): Promise<void> {
  */
 async function switchView(to: "2D" | "3D"): Promise<void> {
     const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
-    await userEvent.click(within(toolbar).getByRole("button", { name: /^Mode, / }));
+    await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: /^Mode, /, exact: true }));
     const menu = await screen.findByRole("menu", { name: /^Mode/ });
-    await userEvent.click(within(menu).getByRole("menuitemradio", { name: new RegExp(`^${to}`) }));
+    await userEvent.click(page.elementLocator(menu).getByRole("menuitemradio", { name: new RegExp(`^${to}`), exact: true }));
     await waitFor(() => {
         assert.isNotNull(within(toolbar).queryByRole("button", { name: `Mode, ${to}` }));
     });
@@ -231,7 +231,7 @@ async function walkPopovers(seen: Seen): Promise<void> {
         if (button === null) {
             continue;
         }
-        await userEvent.click(button);
+        await userEvent.click(page.elementLocator(panel()).getByCss(`button[aria-label="${CSS.escape(name)}"]`).first());
         // A row's kinds are recorded as its section's and its thing's ("node-effects[border]").
         const thing = button.closest("[data-thing]")?.getAttribute("data-thing") ?? "";
         const where = button.closest("[data-section]")?.getAttribute("data-section") ?? "";
@@ -410,9 +410,9 @@ describe("nothing the owner ordered out of the Style panel comes back", () => {
         const tab = await openStyle("Key people");
         await showKind("node");
         await openShaderList(tab, "node");
-        await userEvent.click(await screen.findByRole("button", { name: "New shader..." }));
+        await userEvent.click(page.getByRole("button", { name: "New shader...", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: /^(New|Edit) shader$/ });
-        await userEvent.click(within(dialog).getByRole("combobox", { name: /^Place/ }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: /^Place/, exact: true }));
         const options = (await screen.findAllByRole("option")).map((option) => option.textContent.trim());
         assert.isNotEmpty(options);
         assert.deepEqual(
@@ -496,10 +496,9 @@ describe("nothing the owner ordered out of the Style panel comes back", () => {
         for (const kind of ["node", "edge"] as const) {
             await openStyle(kind === "node" ? "Key people" : "Links");
             await showKind(kind);
-            const search = screen.getByRole("searchbox", { name: /Find a setting/ });
             for (const word of words) {
-                await userEvent.clear(search);
-                await userEvent.type(search, word);
+                await userEvent.clear(page.getByRole("searchbox", { name: /Find a setting/, exact: true }));
+                await userEvent.type(page.getByRole("searchbox", { name: /Find a setting/, exact: true }), word);
                 const results = await waitFor(() => {
                     const found = panel().querySelector<HTMLElement>("[data-find-results]");
                     assert.isNotNull(found, "the results replace the sections");
@@ -541,13 +540,13 @@ describe("nothing the owner ordered out of the Style panel comes back", () => {
                     }
                 }
             }
-            await userEvent.clear(search);
+            await userEvent.clear(page.getByRole("searchbox", { name: /Find a setting/, exact: true }));
         }
     });
 
     it("Settings shows none of the forbidden switches", async () => {
         await openGraph();
-        await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+        await userEvent.click(page.getByRole("button", { name: "Settings", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
         const words = dialog.innerText;
         assert.include(words, "Theme", "Settings > General is shown");

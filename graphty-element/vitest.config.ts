@@ -1266,7 +1266,7 @@ const config = defineConfig({
                     fileParallelism: false,
                     browser: {
                         enabled: true,
-                        commands: mapTileCommands,
+                        commands: { ...mapTileCommands, ...samplePictureCommands },
                         headless: true,
                         screenshotDirectory: FAILURE_SCREENSHOT_DIR,
                         // GRAPHTY_PARITY_BROWSER=webkit draws in WebKit's WebGL2 instead (the iPad path); the

@@ -38,6 +38,7 @@ import { SettingsPopout } from "../options/SettingsPopout";
 import { TIME_EVENTS, useSessionEvents } from "../sessionEvents";
 import { formatCount } from "../settings/numberFormat";
 import type { WorkspaceStore } from "../state/store";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { useBoxSize } from "../useBoxSize";
 import {
@@ -139,10 +140,26 @@ function RangeForm({
     range: readonly [number, number];
     onSet: () => void;
 }>): React.JSX.Element {
-    const [from, setFrom] = useState(() => instantWords(range[0], unit, undefined, zone));
-    // The last included instant, as the readout writes it.
-    const [to, setTo] = useState(() => instantWords(range[1] - 1, unit, undefined, zone));
+    // The words the form opens on: the range shown then, its last included instant as the readout
+    // writes it. What the reader types over them comes back on reload while the same range is shown.
+    // on reload: fresh: derived: rebuilt from the window graphty-element restores
+    const [start] = useState(() => ({
+        range: range.join(),
+        from: instantWords(range[0], unit, undefined, zone),
+        to: instantWords(range[1] - 1, unit, undefined, zone),
+    }));
+    const [typedFrom, keepFrom] = useKeptEntry("textDrafts", "time:window:from");
+    const [typedTo, keepTo] = useKeptEntry("textDrafts", "time:window:to");
+    const from = (typedFrom?.typing === start.range ? typedFrom.words : undefined) ?? start.from;
+    const to = (typedTo?.typing === start.range ? typedTo.words : undefined) ?? start.to;
+    const setFrom = (words: string): void => {
+        keepFrom({ typing: start.range, words });
+    };
+    const setTo = (words: string): void => {
+        keepTo({ typing: start.range, words });
+    };
     // A refusal shows in the form, which may cover the notice slot.
+    // on reload: fresh: notice: Set says it again
     const [refused, setRefused] = useState(false);
     const ordinal = unit === "ordinal";
     // An inclusive last value back to the half-open end the element takes: the next number, or the
@@ -218,7 +235,12 @@ function ReadoutEntry({
     readout: string;
     form: Omit<React.ComponentProps<typeof RangeForm>, "onSet">;
 }>): React.JSX.Element {
-    const [opened, setOpened] = useState(false);
+    // Open comes back on reload, with what was typed in it; it goes when the dock does.
+    const [kept, keep] = useKeptEntry("textDrafts", "time:window");
+    const opened = kept?.settings === true;
+    const setOpened = (next: boolean): void => {
+        keep(next ? { settings: true } : undefined);
+    };
     return (
         <PopoutManager>
             <Popout opened={opened} onOpenChange={setOpened}>
@@ -673,6 +695,7 @@ function ChartTooltip({
     max: number;
     children: React.ReactNode;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: the bar under the pointer
     const [at, setAt] = useState<number | null>(null);
     const bin = at === null ? undefined : binAt(at);
     return (
@@ -701,6 +724,7 @@ export function TimeDock(): React.JSX.Element | null {
     const speed = useWorkspaceState((state) => state.timeSpeed);
     const open = useWorkspaceState((state) => state.timelineOpen);
     // The brush while it is dragged; written to the element once, on release.
+    // on reload: fresh: pointer: a drag under way; the window it was moving is graphty-element's
     const [drag, setDrag] = useState<[number, number] | null>(null);
     // A brush gesture under way; a whole-window drag's release commits it as its own step.
     const hold = useRef<BrushHold | null>(null);

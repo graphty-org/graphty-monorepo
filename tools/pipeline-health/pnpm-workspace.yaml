@@ -6,7 +6,9 @@ minimumReleaseAge: 1440
 
 # Security floors for transitive packages: @modelcontextprotocol/sdk locked hono 4.13.13 and
 # @hono/node-server 2.1.5 (GHSA-4h7h-rv7c-7m2v, GHSA-3gg2-335m-rxc6 and the other fixes of hono
-# 4.13.16 and @hono/node-server 2.1.6). Delete them once the SDK's lock moves past the floor.
+# 4.13.16 and @hono/node-server 2.1.6), and cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m, fixed in 7.1.0).
+# Delete them once the dependents' locks move past the floor.
 overrides:
     "hono@<4.13.16": ^4.13.16
     "@hono/node-server@>=2.0.0 <2.1.6": ^2.1.6
+    "cross-spawn@<7.1.0": ^7.1.2

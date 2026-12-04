@@ -3,7 +3,7 @@
  * interviews, each with its quote, kept claim by claim (the repeated Rent -> Stress claim stays three
  * claims), drawn with a pattern per sign, and the variable Anxiety merged into Stress, which means the
  * same. The checks read the merged map and that every claim kept its quote. With the source-steps
- * experiment on, a second modeller's map is staged and its merge drafted, and the walk compares it
+ * experiment on, a second modeler's map is staged and its merge drafted, and the walk compares it
  * with the merged map through the join workspace's Before / After switch. Combining repeated claims
  * with a source count, the quote list per edge, loop finding and pattern search are missing in the
  * app.

@@ -8,7 +8,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { GraphtyError } from "../errors/GraphtyError";
 import { DirtyRuns } from "./DirtyRuns";
 import { LEAN_TEMPLATE_INDICES, LEAN_TEMPLATE_OF } from "./edgeJoinShader";
-import { type EdgeLineMeta, markEdgeLineBatchMesh, patternSpacing } from "./EdgeLineBatch";
+import { type EdgeLineMeta, markEdgeLineBatchMesh, patternSpacing, takeLowest } from "./EdgeLineBatch";
 import { batchUploadFrames } from "./FrameRoster";
 import { takePoolReserve } from "./poolReserve";
 import { CURVE_STRIDE, curveShape, type CurveSpan, STRAIGHT_SPAN } from "./pulledCurve";
@@ -195,22 +195,6 @@ export function holdStraightPieces(scene: Scene, holder: StraightPieceHolder): v
     }
 
     holders.add(holder);
-}
-
-/**
- * Take the lowest number out of a free list.
- * @param free - The list.
- * @returns The number, or undefined when the list is empty.
- */
-function takeLowest(free: number[]): number | undefined {
-    let at = -1;
-    for (let i = 0; i < free.length; i++) {
-        if (at < 0 || free[i] < free[at]) {
-            at = i;
-        }
-    }
-
-    return at < 0 ? undefined : free.splice(at, 1)[0];
 }
 
 /** The scenes whose lines smooth their own edges (`antialias` "shader"); see {@link smoothsLines}. */

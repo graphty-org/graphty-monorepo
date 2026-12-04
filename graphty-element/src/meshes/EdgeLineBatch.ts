@@ -200,6 +200,24 @@ export function segmentMatrixToRef(srcPoint: Vector3, dstPoint: Vector3, out: Ma
 }
 
 /**
+ * Take the lowest number out of a free list.
+ *
+ * ponytail: a scan of the free list per number taken; keep it sorted if a profile shows the scan.
+ * @param free - The list.
+ * @returns The number, or undefined when the list is empty.
+ */
+export function takeLowest(free: number[]): number | undefined {
+    let at = -1;
+    for (let i = 0; i < free.length; i++) {
+        if (at < 0 || free[i] < free[at]) {
+            at = i;
+        }
+    }
+
+    return at < 0 ? undefined : free.splice(at, 1)[0];
+}
+
+/**
  * Every edge line drawn with one appearance, as instances of a single mesh: one draw call however
  * many edges are in it.
  *
@@ -515,7 +533,7 @@ export class EdgeLineBatch {
     acquire(owner?: SlotOwner, lowest = false): number {
         this.live++;
 
-        let index = lowest ? this.takeLowestFree() : this.free.pop();
+        let index = lowest ? takeLowest(this.free) : this.free.pop();
         if (index === undefined) {
             if (this.highWater === this.slots.length / this.stride) {
                 this.grow();
@@ -683,24 +701,6 @@ export class EdgeLineBatch {
 
         const at = index * FLOATS_PER_COLOR;
         return [c[at], c[at + 1], c[at + 2], c[at + 3]];
-    }
-
-    /**
-     * Take the lowest free slot off the free list.
-     *
-     * ponytail: a scan of the free list per slot taken; keep it sorted if a profile shows the scan.
-     * @returns The slot, or undefined when none is free.
-     */
-    private takeLowestFree(): number | undefined {
-        const { free } = this;
-        let at = -1;
-        for (let i = 0; i < free.length; i++) {
-            if (at < 0 || free[i] < free[at]) {
-                at = i;
-            }
-        }
-
-        return at < 0 ? undefined : free.splice(at, 1)[0];
     }
 
     /**

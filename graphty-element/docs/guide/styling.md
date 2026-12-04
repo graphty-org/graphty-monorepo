@@ -939,7 +939,7 @@ for a selection-like "show me this one" view; an algorithm's own picture never g
 pins, a reader's lock and hidden rows. The tree is the paint order. See
 [Folders, Pins and Locks](./style-tree.md), and for the rest of what a layers panel needs:
 [One Row for Nodes and Edges](./style-rows-both-kinds.md),
-[Everything, Selected and Hovered](./starting-rows.md), [Rules and Text Matching](./style-rules.md),
+[Everything, Filtered Out, Selected and Hovered](./starting-rows.md), [Rules and Text Matching](./style-rules.md),
 [Previewing a Binding](./binding-preview.md), [One Color for One Value](./value-entries.md) and
 [Colors Across Rows](./colors-across-rows.md).
 

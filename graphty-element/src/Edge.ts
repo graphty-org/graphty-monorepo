@@ -73,7 +73,16 @@ import { batchUploadFrames } from "./meshes/FrameRoster";
 import type { ColumnRow } from "./meshes/NodeBatch";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { movingTexel } from "./meshes/pulledAnimatedLine";
-import { CURVE_STRIDE, curvePath, type CurveSpan, curveSpan, loopShape, routed, viaShare } from "./meshes/pulledCurve";
+import {
+    CURVE_RUN_COPIES,
+    CURVE_STRIDE,
+    curvePath,
+    type CurveSpan,
+    curveSpan,
+    loopShape,
+    routed,
+    viaShare,
+} from "./meshes/pulledCurve";
 import { type PulledHead, pulledHeadBatch, pulledHeadOf, roundRow } from "./meshes/pulledHead";
 import { holdStraightPieces, pulledEdgesDefault, type PulledLineBatch } from "./meshes/PulledLineBatch";
 import { readColor } from "./meshes/readColor";
@@ -532,7 +541,7 @@ function widensLine(style: EdgeStyleConfig | null): boolean {
  * @returns A shallow copy without those six values.
  */
 function withoutColours(style: EdgeStyleConfig): Record<string, unknown> {
-    const out: Record<string, unknown> = { ...style };
+    const out: Record<string, unknown> = withoutVisible(style);
     for (const part of ["line", "arrowHead", "arrowTail"] as const) {
         const value = style[part];
         if (value !== undefined) {
@@ -583,13 +592,26 @@ function rememberedPair(
 }
 
 /**
- * Whether two looks are deep-equal.
+ * A style with `visible` left out. Hiding only disables what is drawn (`Edge.paintMarked`), so an
+ * edge a style hides and shows again keeps its line and caps; comparing it rebuilt every edge of a
+ * layer shown again (issue #10748).
+ * @param style - The resolved style.
+ * @returns A shallow copy without `visible`.
+ */
+function withoutVisible(style: EdgeStyleConfig): Record<string, unknown> {
+    return { ...style, visible: undefined };
+}
+
+/**
+ * Whether two looks are deep-equal but for `visible` (see {@link withoutVisible}).
  * @param a - One look.
  * @param b - The other, or null for none.
- * @returns True when they say the same thing.
+ * @returns True when they draw the same thing.
  */
 function sameStyle(a: EdgeStyleConfig, b: EdgeStyleConfig | null): boolean {
-    return a === b || (b !== null && rememberedPair(equalPairs, a, b, () => isEqual(a, b)));
+    return (
+        a === b || (b !== null && rememberedPair(equalPairs, a, b, () => isEqual(withoutVisible(a), withoutVisible(b))))
+    );
 }
 
 /**
@@ -1022,7 +1044,7 @@ export class Edge {
      * @returns The position.
      */
     private endPosition(end: "source" | "target"): Readonly<Vector3> {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         if (row !== undefined && table !== null) {
             return table.centerOf(row.index);
@@ -1083,7 +1105,30 @@ export class Edge {
      * @returns The row or the node.
      */
     private endMeasure(end: "source" | "target"): RowMeasure {
-        return this.columnEnd(end) ?? (end === "source" ? this.srcNode : this.dstNode);
+        return this.rowEnd(end) ?? (end === "source" ? this.srcNode : this.dstNode);
+    }
+
+    /**
+     * The row one end is measured by when it has no `Node`: the row drawing it, or the row it was drawn as before its
+     * style hid it.
+     * @param end - Which end.
+     * @returns The row, or undefined while a `Node` draws the end.
+     * @internal
+     */
+    rowEnd(end: "source" | "target"): ColumnRow | undefined {
+        return this.columnEnd(end) ?? this.hiddenEnd(end);
+    }
+
+    /**
+     * The row one end was drawn as before its style hid it, while it has no `Node`: a hidden end is measured by it, so
+     * an edge ending at its outline builds no `Node` for it (issue #10774).
+     * @param end - Which end.
+     * @returns The row, or undefined when the end is not a row hidden so.
+     * @internal
+     */
+    hiddenEnd(end: "source" | "target"): ColumnRow | undefined {
+        const index = this.unbuiltEnd(end);
+        return index === INVALID_INDEX ? undefined : this.context.getNodeBatches?.()?.hiddenRowOf(index);
     }
 
     /**
@@ -1223,6 +1268,16 @@ export class Edge {
 
     /** The cap part-way along this edge's line pointing toward its target (`arrowMiddleHead`), the same way. */
     arrowMiddleHeadCap: ArrowCap | null = null;
+
+    /**
+     * Where the head cap meets its node (its tip, past any gap), the one point of the cap every arrow type shares, so
+     * its caption hangs at the same place whatever the cap's shape; the cap's own position is its mesh origin, which
+     * sits half or a whole cap back for some types (#10945).
+     */
+    private readonly headTip = new Vector3();
+
+    /** The same point for the tail cap. */
+    private readonly tailTip = new Vector3();
 
     /** The caps drawn in a row behind the head (`arrowHead.stack`), each with the part it draws, nearest first. */
     private headStack: { cap: ArrowCap; part: ArrowStackPart }[] = [];
@@ -2102,7 +2157,7 @@ export class Edge {
         // engine's answer is only read further down, for an edge that IS moving.
         // With no row drawn without a Node (always, on "objects"), both ends are their Nodes': asked once, not per end.
         const batches = this.context.getNodeBatches?.() ?? null;
-        const rows = batches !== null && batches.columnRowCount > 0;
+        const rows = batches !== null && (batches.columnRowCount > 0 || batches.hiddenRowCount > 0);
         const srcPos = rows ? this.endPosition("source") : this.srcNode.drawnPosition;
         const dstPos = rows ? this.endPosition("target") : this.dstNode.drawnPosition;
 
@@ -2210,7 +2265,7 @@ export class Edge {
     ): Vector3 {
         const group =
             gliding &&
-            this.columnEnd(end) === undefined &&
+            this.rowEnd(end) === undefined &&
             this.context.getLayoutManager().groupBox((end === "source" ? this.srcNode : this.dstNode).id) !== undefined;
         const out = end === "source" ? this.laidSrc : this.laidDst;
         return gliding && !group ? out.copyFrom(drawn) : out.set(laid.x, laid.y, laid.z ?? 0);
@@ -2458,7 +2513,7 @@ export class Edge {
                 this.captionOnLine(style.arrowHead, this.endMeasure("target"), dst, src) ??
                 this.captionLaid(style.arrowHead, src, dst, laid.headLabelAt);
             this.arrowHeadText.attachTo(
-                along?.at ?? this.arrowCap?.position ?? this.leaveNode(this.endMeasure("target"), dst, src),
+                along?.at ?? (this.arrowCap ? this.headTip : this.leaveNode(this.endMeasure("target"), dst, src)),
                 along?.attachPosition ?? this._arrowHeadTextAttachPosition,
                 along?.offset ?? this._arrowHeadTextOffset,
             );
@@ -2469,7 +2524,7 @@ export class Edge {
                 this.captionOnLine(style.arrowTail, this.endMeasure("source"), src, dst) ??
                 this.captionLaid(style.arrowTail, src, dst, laid.tailLabelAt);
             this.arrowTailText.attachTo(
-                along?.at ?? this.arrowTailCap?.position ?? this.leaveNode(this.endMeasure("source"), src, dst),
+                along?.at ?? (this.arrowTailCap ? this.tailTip : this.leaveNode(this.endMeasure("source"), src, dst)),
                 along?.attachPosition ?? this._arrowTailTextAttachPosition,
                 along?.offset ?? this._arrowTailTextOffset,
             );
@@ -5305,7 +5360,7 @@ export class Edge {
      * @returns The distance.
      */
     private boxReachAt(end: "source" | "target", direction: Vector3): number {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         if (row !== undefined && table !== null) {
             return surfaceReach(direction, table.exactExtentOf(row).half, null);
@@ -5427,7 +5482,8 @@ export class Edge {
     }
 
     /**
-     * Draw this edge's curve from one slot of its line batch (`EdgeLineBatch.placeCurve`, issue #10046), cut where it
+     * Draw this edge's curve from a slot of its line batch for each `CURVE_RUN_COPIES` pieces (`EdgeLineBatch.placeCurve`,
+     * issues #10046 and #10423), cut where it
      * leaves each node as {@link Edge.placeRoute} cuts it, rather than as a run of a slot a piece: any path a pulled
      * curve batch draws from its span alone (a lone or fanned curve, a raised or great-circle arc, a support point's
      * quadratic, a self-loop's teardrop), with no cap and no bends, in a batch whose slots draw curves. Its selection
@@ -5463,8 +5519,17 @@ export class Edge {
         // a self-loop is cut between its node's center and itself
         const to = this.isLoop ? src : dst;
         this.laidCurve = null;
-        Edge.releaseRun(batch, this.lineSlots);
-        batch.placeCurve(slot ?? this.takeLineSlot(batch), src, to, span);
+        if (slot === undefined) {
+            this.takeLineSlot(batch);
+        }
+
+        // a slot for each CURVE_RUN_COPIES pieces, so the batch's other slots run that many copies, not 64 (#10423)
+        Edge.sizeRun(this, batch, this.lineSlots, Math.ceil(span.pieces / CURVE_RUN_COPIES), (fresh) => {
+            this.prepareLineSlot(fresh);
+        });
+        this.lineSlots.forEach((part, k) => {
+            batch.placeCurve(part, src, to, span, k);
+        });
         this.curveRun = { src: src.clone(), dst: to.clone(), span };
         if (this.haloBatch !== null || this.hasBands()) {
             const flat = curvePath(src, to, span);
@@ -6360,8 +6425,25 @@ export class Edge {
         flat: readonly number[],
         fresh?: (slot: number) => void,
     ): void {
-        const segments = flat.length / 3 - 1;
+        Edge.sizeRun(owner, batch, slots, flat.length / 3 - 1, fresh);
+        batch.placeRun(slots, flat);
+    }
 
+    /**
+     * Grow or shrink a run of slots to a count, never below one.
+     * @param owner - The edge the slots draw.
+     * @param batch - The batch the run is in.
+     * @param slots - The run's slots, grown or shrunk in place.
+     * @param segments - How many slots it takes.
+     * @param fresh - Called with each slot the run takes.
+     */
+    private static sizeRun(
+        owner: Edge,
+        batch: EdgeLineBatch,
+        slots: number[],
+        segments: number,
+        fresh?: (slot: number) => void,
+    ): void {
         // Grow before shrinking, and never below one slot: the batch disposes itself when its last
         // slot goes, which must not happen in the middle of re-sizing a run.
         while (slots.length < segments) {
@@ -6380,8 +6462,6 @@ export class Edge {
                 batch.release(slot);
             }
         }
-
-        batch.placeRun(slots, flat);
     }
 
     /**
@@ -6580,6 +6660,7 @@ export class Edge {
         const arrowPosition = EdgeMesh.arrowPositionToRef(dstPoint, direction, arrowLength, geometry, scratchArrowAt);
 
         arrowCap.place(arrowPosition, direction);
+        this.headTip.copyFrom(dstPoint);
         Edge.placeStack(this.headStack, arrowStyle.arrowHead, dstPoint, direction);
     }
 
@@ -6659,6 +6740,7 @@ export class Edge {
             });
 
         arrowCap.place(arrowPosition, direction);
+        this.headTip.copyFrom(dstSurfacePoint);
         Edge.placeStack(this.headStack, style.arrowHead, dstSurfacePoint, direction);
 
         return {
@@ -6716,6 +6798,7 @@ export class Edge {
             const toward = new Vector3(along.toward.x, along.toward.y, along.toward.z);
             const tip = new Vector3(along.tip.x, along.tip.y, along.tip.z);
             arrowTailCap.place(EdgeMesh.calculateArrowPosition(tip, toward, tailLength, tailGeometry), toward);
+            this.tailTip.copyFrom(tip);
             Edge.placeStack(this.tailStack, tailStyle.arrowTail, tip, toward);
             return srcPoint;
         }
@@ -6736,6 +6819,7 @@ export class Edge {
         const reversedDirection = direction.scale(-1);
 
         arrowTailCap.place(tailPosition, reversedDirection);
+        this.tailTip.copyFrom(srcPoint);
         Edge.placeStack(this.tailStack, tailStyle.arrowTail, srcPoint, tailDirection.scale(-1));
 
         // Adjust line start point to create gap for tail arrow
@@ -6895,7 +6979,7 @@ export class Edge {
         // An end drawn with no `Node` is read from its row, and the other end from its row or its `Node`: asking the
         // edge for a `Node` here would build one, whose own edges would then build their far ends', and so on
         // through the whole connected component (issue #9166).
-        if (this.columnEnd("source") !== undefined || this.columnEnd("target") !== undefined) {
+        if (this.rowEnd("source") !== undefined || this.rowEnd("target") !== undefined) {
             return this.interceptPointsFromRows();
         }
 
@@ -7069,7 +7153,7 @@ export class Edge {
         const scan = rowScanOf(this.context.getScene());
         // where an end is in the world, and where a ray meets it: from its row when no `Node` draws it
         const drawer = (end: "source" | "target"): Node | ColumnRow => {
-            const column = this.columnEnd(end);
+            const column = this.rowEnd(end);
             return column ?? (end === "source" ? this.srcNode : this.dstNode);
         };
         const inBatch = (at: Node | ColumnRow): boolean => !(at instanceof Node) || at.drawnInBatch;
@@ -7142,7 +7226,7 @@ export class Edge {
         };
         const table = this.context.getRowTable?.() ?? null;
         const column = (end: "source" | "target"): ColumnRow | undefined =>
-            table === null ? undefined : this.columnEnd(end);
+            table === null ? undefined : this.rowEnd(end);
         const nodeOf = (end: "source" | "target"): Node => (end === "source" ? this.srcNode : this.dstNode);
         const radiusOf = (end: "source" | "target"): number | null => {
             const row = column(end);
@@ -7310,7 +7394,7 @@ export class Edge {
      * @returns The node's scale; 1 when it has none.
      */
     private capScaleAt(end: "source" | "target"): number {
-        const row = this.columnEnd(end);
+        const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         const scale = this.rowOrNodeScale(end, row === undefined || table === null ? null : table.extentOf(row.index));
         const own = Number.isFinite(scale) && scale > 0 ? scale : 1;

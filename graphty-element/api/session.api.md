@@ -393,7 +393,7 @@ export interface BindingNumberFormat {
 }
 
 // @public
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 // @public
 export interface BindingPreview {
@@ -1264,7 +1264,7 @@ export interface ElementSet {
 }
 
 // @public
-export type ElementState = "selected" | "hovered" | "ghosted" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
 
 // @public
 export interface EnabledFeatures {
@@ -1805,6 +1805,15 @@ export interface GraphAccelerator {
     };
     readonly precision?: AccelerationPrecision;
     verify?(): Promise<void>;
+}
+
+// @public
+export interface GraphDistances {
+    readonly averagePathLength: number;
+    readonly diameter: number;
+    readonly exact: boolean;
+    readonly radius: number;
+    readonly sourcesSearched: number;
 }
 
 // @public
@@ -3852,6 +3861,7 @@ export type LayerSource = {
     runId: RunId;
     algorithm: AlgorithmKey;
     params: Record<string, unknown>;
+    exclusive?: true;
 } | {
     by: "user";
 } | {
@@ -5912,6 +5922,7 @@ export type RuleTree = {
     readonly kind: "neighborhood";
     readonly seeds: readonly NodeId[];
     readonly depth: number;
+    readonly direction?: SelectionDirection;
 }
 /**
 * The nodes with no edge to another node: each is a component of its own, so these are exactly
@@ -6301,6 +6312,9 @@ export type RunStyle = boolean | {
     readonly groups?: "layers";
     readonly groupName?: (group: RunGroup) => string;
     readonly groupPalettes?: readonly PaletteId[];
+    readonly palette?: PaletteId;
+    readonly overflow?: BindingOverflow;
+    readonly color?: boolean;
 };
 
 // @beta
@@ -6768,7 +6782,9 @@ export type Selector = {
 /**
 * The elements a reader is pointing at now: selected (`"selected"`, the selection's nodes and
 * edges), under the pointer (`"hovered"`, one node at most), drawn while a held filter
-* condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`:
+* condition would remove it (`"ghosted"`), left out by a filter (`"filteredOut"`: while any
+* layer selects it, what the filters leave out is drawn and that layer decides how it looks),
+* outside the time window (`"outsideWindow"`:
 * a layer selecting it decides how it looks: hidden, faint, or as any other), or pinned in place
 * (`"pinned"`, nodes only, as `session.positions.pinned` holds them). View state: the layer
 * follows each change with no step. The same elements as a rule: a {@link StateLeaf}, which
@@ -6888,6 +6904,10 @@ export interface SessionDataApi {
     derive(name: string, expression: Query, options?: DeriveOptions): Promise<void>;
     derivedColumns(): readonly DerivedColumn[];
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;
+    distances(options?: {
+        readonly sources?: number;
+        readonly scope?: "all" | "visible";
+    }): GraphDistances;
     draft(options?: SourceDraftOptions): SourceDraft;
     edge(id: EdgeId): EdgeRecord | undefined;
     edgeName(edge: {
@@ -7143,6 +7163,9 @@ export interface SessionEventMap {
         readonly shown: boolean;
     };
     "style:changed": StyleChange;
+    "style:list-changed": {
+        readonly cause: HistoryCause;
+    };
     "style:problem": StyleProblem;
     "style:refused": StyleRefusal;
     "style:repaint-failed": StyleRepaintFailure;
@@ -9593,11 +9616,17 @@ export interface SweepRow {
 
 // @public
 export interface TableMapping {
+    readonly city?: string | null;
+    readonly coordinates?: string | null;
+    readonly country?: string | null;
     readonly edgeId?: string | null;
     readonly key?: string | null;
     readonly kind?: string | null;
     readonly kindName?: string | null;
     readonly label?: string | null;
+    readonly latitude?: string | null;
+    readonly longitude?: string | null;
+    readonly region?: string | null;
     readonly rowsAre?: "nodes" | "edges";
     readonly source?: string | Endpoint;
     readonly sourceKind?: string | Endpoint | null;
@@ -9608,6 +9637,9 @@ export interface TableMapping {
     readonly timeUnit?: TimeUnit | null;
     readonly weight?: string | null;
     readonly weightMeaning?: WeightMeaning["meaning"] | null;
+    readonly x?: string | null;
+    readonly y?: string | null;
+    readonly z?: string | null;
 }
 
 // @public
@@ -9623,6 +9655,7 @@ export interface TableMappingRead extends TableMapping {
 // @public
 export interface TemplateOptions extends RunOptions {
     readonly at?: TemplatePosition;
+    readonly keepEnabled?: boolean;
     readonly shaders?: "run" | "hold" | "refuse";
     readonly templateId?: string;
 }

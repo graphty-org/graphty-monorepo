@@ -74,7 +74,7 @@ import {
     ROW_EXTENT_SEEN_THROUGH,
     rowTexelGlsl,
 } from "./edgeTrim";
-import { CURVE_STRIDE, curvePointGlsl, PULLED_CURVE_GLSL } from "./pulledCurve";
+import { CURVE_RUN_COPIES, CURVE_STRIDE, curvePointGlsl, PULLED_CURVE_GLSL } from "./pulledCurve";
 
 /** The longest miter drawn, as a multiple of half the line's width (SVG's and Canvas's limit). */
 export const EDGE_MITER_LIMIT = 4;
@@ -111,12 +111,14 @@ export const CURVE_RUN_SLOT_NAMES = ["slotPrev", "slotA", "slotB", "slotNext", "
 
 /**
  * A CURVE RUN (`EDGE_CURVE_RUN`, issue #10046): a curve drawn from ONE slot of a plain line batch, not a slot per
- * piece. The batch's template is then `MAX_PIECES` (64) copies of the join template, each vertex carrying its copy's
- * number (`curvePiece`), and the vertex shader draws piece `curvePiece` of the slot's curve: its six points are points
+ * piece. The batch's template is then `CURVE_RUN_COPIES` (8) copies of the join template, each vertex carrying its
+ * copy's number (`curvePiece`); a curve takes a slot for each 8 of its pieces, the part number at float 15
+ * (`slotPrev2.y`), and the vertex shader draws piece part * 8 + `curvePiece` of the slot's curve (#10423): its six
+ * points are points
  * of the curve's cut path, from the slot's two centers and its span, by the very `pulledCurvePoint` a pulled curve
  * batch runs (`meshes/pulledCurve.ts`), so both render paths draw the same float32 points. A curve slot is marked by
  * a run spacing of -1 (a solid line's is 0): (source center, target center, (samples, first, pieces), (startAt,
- * endAt, shape 0), (shape 1, -1), (shape 2, 0, 0)), `curveShape`'s numbers. A straight slot draws as it always did
+ * endAt, shape 0), (shape 1, -1), (shape 2, part, 0)), `curveShape`'s numbers. A straight slot draws as it always did
  * from copy 0, and its other copies draw nothing; a batch with no curve keeps the one-piece template.
  */
 const CURVE_RUN_GLSL = `
@@ -145,6 +147,8 @@ bool readSlot() {
         run = slotRun;
         return j == 0;
     }
+    // the slot draws its curve's part slotPrev2.y: CURVE_RUN_COPIES pieces from part * CURVE_RUN_COPIES (#10423)
+    j += int(slotPrev2.y + 0.5) * ${String(CURVE_RUN_COPIES)};
     vec4 counts = vec4(slotB, slotPrev2.x);
     vec4 cut = vec4(slotNext, slotRun.x);
     int pieces = int(counts.z + 0.5);
@@ -152,16 +156,7 @@ bool readSlot() {
         return false;
     }
     // the neighbors EdgeLineBatch.writeFlat picks for a run's piece j, as a pulled curve's piece picks them
-    int prev = j == 0 ? 0 : j - 1;
-    int prev2 = j < 2 ? prev : j - 2;
-    int next = j == pieces - 1 ? j + 1 : j + 2;
-    int next2 = j >= pieces - 2 ? next : j + 3;
-    pA = pulledCurvePoint(slotPrev, slotA, counts, cut, j);
-    pB = pulledCurvePoint(slotPrev, slotA, counts, cut, j + 1);
-    pPrev = pulledCurvePoint(slotPrev, slotA, counts, cut, prev);
-    pPrev2 = pulledCurvePoint(slotPrev, slotA, counts, cut, prev2);
-    pNext = pulledCurvePoint(slotPrev, slotA, counts, cut, next);
-    pNext2 = pulledCurvePoint(slotPrev, slotA, counts, cut, next2);
+    pulledCurvePoints(slotPrev, slotA, counts, cut, j, pPrev2, pPrev, pA, pB, pNext, pNext2);
     // a solid line that does not taper never reads its run (as a pulled curve's)
     run = vec2(0.0);
     return true;
@@ -544,16 +539,7 @@ void pullEdge() {
         if (rowEnds(a, int(rows.x + 0.5)) && rowEnds(b, int(rows.y + 0.5))) {
             vec4 counts = vec4(span.xyz, end.w);
             vec4 cut = vec4(span.w, end.xyz);
-            int prev = j == 0 ? 0 : j - 1;
-            int prev2 = j < 2 ? prev : j - 2;
-            int next = j == pieces - 1 ? j + 1 : j + 2;
-            int next2 = j >= pieces - 2 ? next : j + 3;
-            pA = pulledCurvePoint(a.xyz, b.xyz, counts, cut, j);
-            pB = pulledCurvePoint(a.xyz, b.xyz, counts, cut, j + 1);
-            pPrev = pulledCurvePoint(a.xyz, b.xyz, counts, cut, prev);
-            pPrev2 = pulledCurvePoint(a.xyz, b.xyz, counts, cut, prev2);
-            pNext = pulledCurvePoint(a.xyz, b.xyz, counts, cut, next);
-            pNext2 = pulledCurvePoint(a.xyz, b.xyz, counts, cut, next2);
+            pulledCurvePoints(a.xyz, b.xyz, counts, cut, j, pPrev2, pPrev, pA, pB, pNext, pNext2);
         } else {
             pPrev = pA;
             pPrev2 = pA;

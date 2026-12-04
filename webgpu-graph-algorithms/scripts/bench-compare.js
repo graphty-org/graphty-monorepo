@@ -240,7 +240,7 @@ function notQuiet(smi) {
         return null;
     }
     if (smi.maxUtilization > 10) {
-        return `utilisation ${String(smi.maxUtilization)}% > 10% during the sample`;
+        return `utilization ${String(smi.maxUtilization)}% > 10% during the sample`;
     }
     const minMemory = Math.min(...smi.samples.map((s) => s.memoryUsedMiB));
     const others = smi.maxMemoryUsedMiB - minMemory;

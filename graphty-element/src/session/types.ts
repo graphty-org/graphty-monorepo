@@ -2512,7 +2512,9 @@ export interface SessionDataApi {
      * @returns settles once the step is recorded
      * @throws A `GraphtyError` with `E_UNKNOWN_ATTRIBUTE` (`details.paths`) for a path nothing
      *     answers, and `E_BAD_COMMAND` (`details.reason` `"empty-name"`, `"name-taken"`,
-     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take.
+     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take,
+     *     and with `details.reason` `"not-numeric"` (`details.path`) for a term with no number
+     *     in any element, such as a text or yes-or-no field.
      * @since 3.57.0
      */
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;

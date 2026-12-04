@@ -30,7 +30,7 @@ import { armPoolReserve, clearPoolReserve } from "../meshes/poolReserve";
 import { pulledEdgesDefault } from "../meshes/PulledLineBatch";
 import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
-import { collectResizedNodes, type Node, type NodeRenderState } from "../Node";
+import { collectResizedNodes, type Node, nodeKeepsMeshFor, type NodeRenderState } from "../Node";
 import { hoverUnderStillPointer } from "../NodeBehavior";
 import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
@@ -2782,6 +2782,12 @@ export class UpdateManager implements Manager {
      * the rows got its label 16 frames (seconds) after the click. The nodes in view go first, nearest the camera
      * first, so the labels a reader can read are drawn on the first frame; the rest follow in row order. A repaint that fits in one frame keeps its
      * row order (see {@link paintNodeBatch} on why that order matters for looks drawn at one depth).
+     *
+     * Only a node whose paint keeps its mesh goes first (a label turned on, a color): one that makes a look's source
+     * or moves its instance to another source keeps its row's turn. Which of two nodes at one depth draws over the
+     * other follows the order their sources were made and their instances joined them, and the view is read from
+     * wherever the nodes stand when the repaint starts, which on a load is before the layout has placed them or after,
+     * by the frame. Promoting those drew one file two ways on two loads (issue #11384).
      * ponytail: the view is read once, when the repaint starts; a camera moved mid-repaint does not reorder it again.
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
@@ -2800,7 +2806,12 @@ export class UpdateManager implements Manager {
         const eye = camera.globalPosition;
         painter.promoteNodes((row) => {
             const node = rows.get(row);
-            return node?.isDrawnInFrustum(planes) === true
+            if (node?.isDrawnInFrustum(planes) !== true) {
+                return Number.POSITIVE_INFINITY;
+            }
+
+            const paint = painter.nodePaint(row);
+            return paint !== null && nodeKeepsMeshFor(node, paint)
                 ? Vector3.DistanceSquared(eye, node.drawnWorldPosition)
                 : Number.POSITIVE_INFINITY;
         });
@@ -3451,7 +3462,7 @@ export class UpdateManager implements Manager {
     operationsPending: (() => boolean) | null = null;
 
     /**
-     * The renderer's count of fenced WebGL frames and whether the GPU has finished one, so a wait
+     * The renderer's count of fenced frames and whether the GPU has finished one, so a wait
      * for the final picture ends only once the GPU has finished the frame that drew it; see
      * `RenderManager.gpuFinishedFrame`. Null when nothing fences frames.
      * @internal
@@ -4303,6 +4314,9 @@ export class UpdateManager implements Manager {
             this.camera.resumeAutoTurn();
         }
 
+        // Before autoRotate, which waits for a 2D/3D switch's turn to end rather than breaking it.
+        this.stepDimensionTurn();
+
         // Reduced motion keeps the camera still.
         const turnSpeed = this.reducedMotion || this.cameraHeld ? 0 : camera.autoRotate;
         this.autoTurning = this.camera.autoTurn(
@@ -4821,6 +4835,24 @@ export class UpdateManager implements Manager {
         }
 
         this.graphContext.getRowTable?.()?.flush();
+    }
+
+    /**
+     * Turn the camera a 2D/3D switch activated from the old view toward its own, on the clock of
+     * the move that carries the nodes there: the layout transition's. Waits facing the old way
+     * while the switch's layout is built with a transition set, and ends at once with none, as the
+     * nodes then arrive in one frame (issue #11228). Before the framing, so it frames this turn.
+     */
+    private stepDimensionTurn(): void {
+        const transitions = transitionsOf(this.layoutManager);
+        let progress = 1;
+        if (transitions?.active === true) {
+            progress = transitions.easedProgress();
+        } else if (this.layoutManager.building && transitions?.enabled() === true) {
+            progress = 0;
+        }
+
+        this.camera.stepTurn(progress);
     }
 
     /** Set while a layout transition runs with a framing owed: the camera follows the move. */

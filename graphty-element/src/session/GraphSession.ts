@@ -975,11 +975,7 @@ class Session implements ElementSession {
             projectChanged: () => {
                 this.network.projectChanged();
             },
-            scratch: () =>
-                createGraphSession({
-                    features: [...this.features.enabled],
-                    config: { acceleration: { policy: "off" } },
-                }),
+            scratch: () => scratchSessionOf(this.features),
             sources: {
                 restore: (read, autosave) => {
                     this.sessionData.restoreSourceMember(read, autosave);
@@ -991,11 +987,7 @@ class Session implements ElementSession {
             // Only a version 2 open holds a source.
             const { refreshHeldSource } = await import("./document2/onDemand");
             return refreshHeldSource(this, load, {
-                scratch: () =>
-                    createGraphSession({
-                        features: [...this.features.enabled],
-                        config: { acceleration: { policy: "off" } },
-                    }),
+                scratch: () => scratchSessionOf(this.features),
                 ...(options.signal === undefined ? {} : { signal: options.signal }),
             });
         });
@@ -3743,6 +3735,30 @@ function windowBoundsOf(
     return { attribute: window.attribute, from: numericBound(window.from, zone), to: numericBound(window.to, zone) };
 }
 
+/**
+ * A throwaway session for work whose result is read and dropped, with the parent's experiments and
+ * no acceleration. Limits only where a caller passes them: a measured report must refuse what the
+ * load would (#10365), but the other scratch work never refused a large graph.
+ * @param features - The parent's settled experiments.
+ * @param options - The data configuration and the ceilings, when the caller needs them.
+ * @param options.data - The data configuration.
+ * @param options.limits - The ceilings in force.
+ * @returns The session; the caller disposes it.
+ */
+function scratchSessionOf(
+    features: EnabledFeatures,
+    options: {
+        readonly data?: NonNullable<NonNullable<CreateGraphSessionOptions["config"]>["data"]>;
+        readonly limits?: CreateGraphSessionOptions["limits"];
+    } = {},
+): GraphSession {
+    return createGraphSession({
+        features: [...features.enabled],
+        config: { ...(options.data === undefined ? {} : { data: options.data }), acceleration: { policy: "off" } },
+        ...(options.limits === undefined ? {} : { limits: options.limits }),
+    });
+}
+
 function buildSession(options: ElementSessionOptions, internals: SessionInternals = {}): Session {
     let settledFeatures: EnabledFeatures | undefined;
     const requested = options.features ?? ((): undefined => undefined);
@@ -3936,8 +3952,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             slice,
             measure: async (command, config) => {
                 // Held to the ceilings in force, so the report's tooLarge agrees with the load (#10365).
-                const scratch = createGraphSession({
-                    config: { data: config, acceleration: { policy: "off" } },
+                // Read without settling, like the other experiment checks here: measuring a draft must
+                // not fix the session's experiments before its first load does.
+                const scratch = scratchSessionOf(settledFeatures ?? resolveFeatures(requested()), {
+                    data: config,
                     limits: ceilings.effective,
                 });
                 try {

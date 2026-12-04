@@ -354,7 +354,9 @@ export class CameraManager {
      */
     public autoTurn(radians: number, frameMs = 0, resumeAfter: number | "never" = 0): boolean {
         const controller = this.activeCameraController;
-        if (radians <= 0 || controller?.autoTurn === undefined) {
+        // A 2D/3D switch's turn holds the view until it ends: a turn of its own would end it short
+        // of the camera's own way.
+        if (radians <= 0 || controller?.autoTurn === undefined || this.#turn !== null) {
             return false;
         }
 

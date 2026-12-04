@@ -4303,6 +4303,9 @@ export class UpdateManager implements Manager {
             this.camera.resumeAutoTurn();
         }
 
+        // Before autoRotate, which waits for a 2D/3D switch's turn to end rather than breaking it.
+        this.stepDimensionTurn();
+
         // Reduced motion keeps the camera still.
         const turnSpeed = this.reducedMotion || this.cameraHeld ? 0 : camera.autoRotate;
         this.autoTurning = this.camera.autoTurn(
@@ -4311,7 +4314,6 @@ export class UpdateManager implements Manager {
             camera.autoRotateResume,
         );
         this.pending.cameraTurnsByItself = this.autoTurning;
-        this.stepDimensionTurn();
 
         // Always update camera
         this.camera.update(frameMs);

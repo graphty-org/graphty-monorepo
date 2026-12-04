@@ -229,4 +229,14 @@ describe("the camera across a switch of a Circle drawing between 2D and 3D", () 
         await drawnFrames(element.graph.getScene(), 1);
         assert.isBelow(angle(facing(element), turned), 0.01, "the camera faces the 3D way");
     });
+
+    it("faces the 3D way on the first frame with no transition set while autoRotate turns the view", async () => {
+        const { element, turned } = await drawTurnedCircle();
+        element.autoRotate = 1;
+        await element.setViewMode("3d");
+
+        await drawnFrames(element.graph.getScene(), 1);
+        // One frame of autoRotate turns the view a little from where the reader left it, never back to the plane.
+        assert.isBelow(angle(facing(element), turned), 0.2, "the camera faces the 3D way the reader left");
+    });
 });

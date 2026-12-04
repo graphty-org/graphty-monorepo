@@ -984,7 +984,20 @@ describe.each(PATHS.flatMap((path) => VIEWS.map((view) => ({ path, view }))))(
                 }
                 await element.setLayout(layout, { seed: 5 });
                 await drawnFrames(element.graph.scene, 1);
+                // Held still from the aim until the move arrives, then let go in the move's capture phase, before
+                // the element picks it. The real move takes an unknown number of frames to arrive, and with the
+                // layout stepping all the while the node aimed at had often left the point by then: the move landed
+                // on nothing, and too few samples pointed at a moving node (issue #11005).
+                element.setRunning(false);
+                await drawnFrames(element.graph.scene, 1);
                 const point = spot(element, id);
+                window.addEventListener(
+                    "pointermove",
+                    () => {
+                        element.setRunning(true);
+                    },
+                    { once: true, capture: true },
+                );
                 const { want, heard, running } = await hoverWhileMoving(element, nodes, point);
                 const rest = await restsOn(element, point);
                 const now = want === "none" ? point : spot(element, want);

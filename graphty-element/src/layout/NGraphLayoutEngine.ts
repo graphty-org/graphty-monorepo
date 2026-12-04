@@ -177,6 +177,13 @@ const START_SPREAD_3D = 1;
 const START_SPREAD_2D = 0.75;
 
 /**
+ * The steps after which the force layout is called at rest whatever is still moving: a body nothing pulls on (a node
+ * with no edges) is pushed outward for ever and never lets the movement fall under the settle threshold. Its
+ * accelerated driver stops at the same step (`LayoutManager`).
+ */
+export const NGRAPH_MAX_STEPS = 1000;
+
+/**
  * NGraph force-directed layout engine using ngraph.forcelayout
  */
 export class NGraphEngine extends LayoutEngine {
@@ -383,7 +390,6 @@ export class NGraphEngine extends LayoutEngine {
 
         // Use a more forgiving threshold or force settling after many steps
         const customThreshold = 0.05; // More forgiving than ngraph's 0.01
-        const maxSteps = 1000; // Force settling after 1000 steps
 
         // With `nodeGap` set the simulation is not at rest while two nodes still overlap; the last
         // step before a forced stop pushes them apart until none do.
@@ -395,7 +401,9 @@ export class NGraphEngine extends LayoutEngine {
         const overlaps = this.separate(!resting);
         this.countOverlapStandoff(resting && overlaps > 0, avgMovement);
         this._settled =
-            (resting && overlaps === 0) || this.overlapStandoffSteps >= STALL_STEPS || this._stepCount >= maxSteps;
+            (resting && overlaps === 0) ||
+            this.overlapStandoffSteps >= STALL_STEPS ||
+            this._stepCount >= NGRAPH_MAX_STEPS;
         if (this._settled && overlaps > 0) {
             for (let sweep = 0; sweep < MAX_FINAL_SWEEPS && this.separate() > 0; sweep++) {
                 // Each sweep resolves what the one before it pushed into a neighbor.

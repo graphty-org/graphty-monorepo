@@ -135,11 +135,6 @@ const OPEN: Readonly<Record<string, string>> = {
         ["replaceSource"],
         "#10896: replaceSource with a file of another shape leaves an empty graph under source-steps",
     ),
-    ...pairs(
-        ["missing endpoints, leave out", "repeated edges, last"],
-        ["reload"],
-        "#10897: reloadSource forgets the load's choices with source-steps off",
-    ),
     "merge onto held nodes, keep / reload": "#11507: reloadSource of a keep merge overwrites another load's values",
     ...pairs(
         ["repeated edges, sum", "repeated edges, max"],
@@ -371,4 +366,24 @@ describe("load parity: a merge onto held nodes reads existing keep and update on
             });
         }
     }
+});
+
+describe("load parity: a reload counts what it does as its load did (#10897)", () => {
+    it("a left-out edge and its missing end are not counted as added, source-steps off", async () => {
+        const session = createGraphSession();
+        try {
+            const fixture = FIXTURES["missing endpoints, leave out"];
+            for (const [source, held] of fixture.held ?? []) {
+                await session.data.import(source, held);
+            }
+            await session.data.import(fixture.source, fixture.choices);
+            const report = await session.data.reloadSource(session.data.sources().at(-1)?.key ?? "", {});
+            assert.deepStrictEqual(
+                { nodes: report.nodes, edges: report.edges },
+                { nodes: { added: 0, removed: 0, changed: 0 }, edges: { added: 0, removed: 0, changed: 0 } },
+            );
+        } finally {
+            session.dispose();
+        }
+    });
 });

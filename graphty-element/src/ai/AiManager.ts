@@ -836,7 +836,7 @@ export class AiManager {
                             .map((value) => value.plainName),
                     onPointed: (listener) => {
                         const id = graph.eventManager.addListener("node-hover", (event) => {
-                            listener((event as NodeHoverEvent).node.id);
+                            listener((event as NodeHoverEvent).nodeId);
                         });
                         this.xrPointed.add(listener);
                         return () => {

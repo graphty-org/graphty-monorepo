@@ -129,6 +129,15 @@ describe("Costs and Data sources sections", () => {
         expect(s.groups[1].items.every((i) => i.tone === "value")).toBe(true);
     });
 
+    it("by workflow: on the 31st the month so far still counts the 1st", async () => {
+        const now = Date.UTC(2026, 9, 31, 12);
+        const store = new MemoryStore();
+        await putRaw(store, [cost("c1", "t4", "gpu.yml", 5, Date.UTC(2026, 9, 1, 12))], now);
+        await recompute(store, now);
+        const s = (await byWorkflow(new Reads(store, now, await evaluate(store, now), SLAS))) as BarsSection;
+        expect(s.groups[0].items.map((i) => [(i.label as { v: string }).v, i.n])).toEqual([["gpu.yml", 5]]);
+    });
+
     it("by workflow: the AWS line by service, largest first, once Cost Explorer has split it", async () => {
         const aws = (id: string, services: Record<string, number>): CostItem => ({
             ...cost(

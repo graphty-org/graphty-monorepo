@@ -2603,8 +2603,6 @@ export class RenderManager implements Manager {
             panDamping: 0.85,
             zoomFactorPerFrame: 0.02,
             zoomDamping: 0.85,
-            zoomMin: 0.1,
-            zoomMax: 500,
             rotateSpeedPerFrame: 0.02,
             rotateDamping: 0.85,
             rotateMin: null,
@@ -2612,32 +2610,11 @@ export class RenderManager implements Manager {
             mousePanScale: 1,
             mouseWheelZoomSpeed: 1.1,
             touchPanScale: 1,
-            touchPinchMin: 0.1,
-            touchPinchMax: 100,
             initialOrthoSize: FLAT_HALF_WIDTH_AT_ZOOM_ONE,
             rotationEnabled: true,
             inertiaEnabled: true,
         });
-        const twoDInput = new InputController(twoDCamera, this.canvas, {
-            panAcceleration: 0.004,
-            panDamping: 0.85,
-            zoomFactorPerFrame: 0.02,
-            zoomDamping: 0.85,
-            zoomMin: 0.1,
-            zoomMax: 100,
-            rotateSpeedPerFrame: 0.02,
-            rotateDamping: 0.85,
-            rotateMin: null,
-            rotateMax: null,
-            mousePanScale: 1,
-            mouseWheelZoomSpeed: 1.1,
-            touchPanScale: 1,
-            touchPinchMin: 0.1,
-            touchPinchMax: 100,
-            initialOrthoSize: FLAT_HALF_WIDTH_AT_ZOOM_ONE,
-            rotationEnabled: true,
-            inertiaEnabled: true,
-        });
+        const twoDInput = new InputController(twoDCamera, this.canvas);
         this.camera.registerCamera("2d", twoDCamera, twoDInput);
         this.camera.activateCamera("orbit");
     }

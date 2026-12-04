@@ -27,7 +27,7 @@ import {
     utcDay,
 } from "./items.js";
 import { FOLDED } from "./metrics.js";
-import type { BatchOp, Condition, Item, Key, Store } from "./store.js";
+import type { BatchOp, Condition, Item, Key, ReadOptions, Store } from "./store.js";
 
 /**
  * A test's rows, written in one transaction on the condition that its home row is still what `old` was (its write id
@@ -356,10 +356,11 @@ export function readMeter(limit = DAILY_READ_LIMIT, flushUnits = 5_000): ReadMet
  * Reads a named cursor.
  * @param store - the table
  * @param name - cursor name
+ * @param opts - `eventual` for a snapshot read long after its write (readSnapshot)
  * @returns the cursor's value, or undefined when unset
  */
-export async function getCursor(store: Store, name: string): Promise<string | undefined> {
-    return ((await store.get(cursorKey(name))) as CursorItem | undefined)?.value;
+export async function getCursor(store: Store, name: string, opts?: ReadOptions): Promise<string | undefined> {
+    return ((await store.get(cursorKey(name), opts)) as CursorItem | undefined)?.value;
 }
 
 /**

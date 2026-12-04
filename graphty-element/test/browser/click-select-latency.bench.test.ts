@@ -82,7 +82,6 @@ const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
     ["on a grid of 1000 nodes, objects path", "#11212: one pointer move walks the meshes twice"],
     ["on a grid of 10000 nodes, objects path", "#11212: one pointer move walks the meshes twice"],
     ["on a grid of 99000 nodes, objects path", "#11212: one pointer move walks the meshes twice"],
-    ["on a grid of 1000 nodes, batched path", "#11213: a hover on the batched path builds a Node"],
 ]);
 
 /**

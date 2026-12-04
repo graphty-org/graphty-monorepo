@@ -3151,7 +3151,7 @@ export class Node implements ModelUser {
      * for the whole list again. Pinning a node only gives it a halo, and that walk of every mesh cost about 150 ms
      * at 100,000 nodes on the frame after a drop.
      * @param paint - The paint about to be drawn.
-     * @returns True only for a halo-only change of an unlabeled node drawn by its own mesh.
+     * @returns True only for a halo-only change of a node drawn by its own mesh.
      * @internal
      */
     paintChangesOnlyHalo(paint: NodePaint): boolean {
@@ -3160,8 +3160,7 @@ export class Node implements ModelUser {
             this.disposed ||
             drawn === null ||
             this.drawnAsGroup ||
-            // A halo also rings the label and is drawn by a shader drawing or a batch: only a plain node's halo
-            // shows nothing but itself, as for a selection.
+            // A halo drawn by a shader drawing, a model or a batch shows more than itself, as for a selection.
             !this.selectionShowsOnlyHalo ||
             drawn.meshKey !== paint.meshKey ||
             drawn.labelled !== paint.labelled ||
@@ -4452,14 +4451,14 @@ export class Node implements ModelUser {
 
     /**
      * Whether selecting or deselecting this node only shows, hides or builds its halo instance, which reports itself
-     * (`UpdateManager.haloTouched`): it has no label to ring, no shader drawing, no model and no batch.
+     * (`UpdateManager.haloTouched`): it has no shader drawing, no model and no batch. A label the halo rings moves
+     * itself on a frozen list (`RichTextLabel.setRing`): counting it here thawed the list on every click on a labeled
+     * graph, 60 to 90 ms of a deselect at 10,000 nodes (issue #10728).
      * @returns True when it does.
      * @internal
      */
     get selectionShowsOnlyHalo(): boolean {
-        return (
-            this.label === undefined && this.shaderDrawing === null && this.drawnModel === null && !this.drawnByBatch()
-        );
+        return this.shaderDrawing === null && this.drawnModel === null && !this.drawnByBatch();
     }
 
     /**
@@ -4477,7 +4476,7 @@ export class Node implements ModelUser {
         this.applyRenderState();
         this.shaderStateChanged("selected", selected);
         if (!this.selectionShowsOnlyHalo) {
-            // Its label rings the halo, or a shader or a model draws the selection: more than the halo it reports.
+            // A shader, a model or a batch draws the selection: more than the halo it reports.
             this.context.getUpdateManager?.().meshesShownOrHidden();
         }
 

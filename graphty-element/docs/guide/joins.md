@@ -104,7 +104,8 @@ edge from each gene to its terms.
 `aggregate` names, per column, how a key's rows (for edges, a pair's rows) become one value:
 `"count"`, `"sum"`, `"min"`, `"max"`, `"mean"`, `"first"`, `"last"` or `"list"`. One reduction is
 written under the column's name; several are written as `<column> (<reduction>)`. A key column
-may be named, to count the rows.
+may be named, to count the rows; it is always written as `<column> (<reduction>)`, since the key
+keeps its own name (`from: "count"` writes `"from (count)"`).
 
 ```ts
 await draft.load({ join: { keys, aggregate: { amount: "sum" } } }); // amount = the sum of the rows

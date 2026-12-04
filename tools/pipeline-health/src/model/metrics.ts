@@ -433,3 +433,9 @@ export const METRICS: MetricDef[] = [
 ];
 
 export const METRIC_IDS = new Set(METRICS.map((m) => m.id));
+
+/**
+ * Every `kind#field` time bucket a rollup folds (each metric's sources, and every observation at its time): a write
+ * to any other bucket changes no rollup, so it marks nothing dirty (raw.ts, #11357).
+ */
+export const FOLDED = new Set([...METRICS.flatMap((m) => m.from.map((s) => `${s.kind}#${s.field}`)), "obs#at"]);

@@ -628,6 +628,22 @@ const workingIn = (c, f) => {
     return null;
 };
 
+// The newest of the claim's marker, its branch's head commit and a change in its worktree, in ms.
+const activityAt = (c, f) =>
+    Math.max(c.at || 0, c.branch ? f.branchCommitAt(c.branch) : 0, c.worktree ? f.worktreeChangedAt(c.worktree) : 0);
+
+// The claim's own work going on now: activity in the last 60 minutes, a test-slot ticket or uncommitted edits in its
+// worktree, or its subagent's transcript written in the last 30 minutes; null when none.
+const ownWork = (c, f, now) => {
+    const at = activityAt(c, f);
+    if (now - at < CLAIM_ACTIVE_MS) return { live: true, why: `active ${Math.round((now - at) / MIN)} min ago`, at };
+    const working = c.worktree && workingIn(c, f);
+    if (working) return { live: true, why: working, at };
+    if (c.session && c.branch && now - f.transcriptAt(c.session, c.branch) < TRANSCRIPT_MS)
+        return { live: true, why: "its subagent is writing", at };
+    return null;
+};
+
 /**
  * Whether a claim is live. Live when ANY holds: an open pull request on its branch (claimsCommand leaves out one red or
  * conflicting with no head commit for 6 hours, stalledPr: with no other evidence that claim is stranded, kept and
@@ -645,24 +661,20 @@ const workingIn = (c, f) => {
  */
 export function judgeClaim(c, f, now) {
     const held = heldNow(c, f, now);
+    // Work naming the issue holds only the issue; the claim's own work going on now holds its branch too (#11413:
+    // fix-red jobs were offered on pull requests their sessions had pushed to minutes before, or were editing).
+    if (held?.byWork && c.kind !== "released") return ownWork(c, f, now) ?? held;
     if (held) return held;
     // Named only by a pull request red or conflicting with no head commit for 6 hours (#9136): not live work, but never
     // released either, or a second job would start on an issue an open pull request still names: it is stranded.
     const stale = f.stalledBy?.(c.n);
     if (c.kind === "released" && !stale)
         return { live: false, why: "released, label left on", at: c.at, labelOnly: true };
-    const at = Math.max(
-        c.at || 0,
-        c.branch ? f.branchCommitAt(c.branch) : 0,
-        c.worktree ? f.worktreeChangedAt(c.worktree) : 0,
-    );
+    const own = ownWork(c, f, now);
+    if (own) return own;
+    const at = activityAt(c, f);
     const ago = `${Math.round((now - at) / MIN)} min`;
-    if (now - at < CLAIM_ACTIVE_MS) return { live: true, why: `active ${ago} ago`, at };
     if (c.branch && f.openPrBranches.has(c.branch)) return { live: true, why: "open pull request", at, byWork: true };
-    const working = c.worktree && workingIn(c, f);
-    if (working) return { live: true, why: working, at };
-    if (c.session && c.branch && now - f.transcriptAt(c.session, c.branch) < TRANSCRIPT_MS)
-        return { live: true, why: "its subagent is writing", at };
     if (c.session && c.session !== f.roundSession && now - at < OTHER_SESSION_MS && f.sessionAlive(c.session))
         return { live: true, why: "its session is alive", at };
     const commits = c.branch || c.worktree ? f.commitsAhead(c.branch, c.worktree) : 0;

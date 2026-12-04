@@ -2461,6 +2461,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             notePainted: RENDER,
             notePaintDrawn: RENDER,
             notePaintQueued: RENDER,
+            // Publishes how far a repaint drawn over frames has got: an event, no state.
+            publishProgress: RENDER,
             drawHeld: READ,
             addNode: calls([{ id: "door-c" }], [addNodes({ id: "door-c" })]),
             addNodes: calls([[{ id: "door-d" }]], [addNodes({ id: "door-d" })]),
@@ -2542,6 +2544,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             building: READ,
             preStepsInFlight: READ,
             loadArrangement: DERIVED,
+            // Asked by the redraw after a load: whether the engine took only the rows a forward write changed.
+            tookRowsOnly: TRANSPORT,
             dimension: READ,
             step: TRANSPORT,
             stepBatch: TRANSPORT,

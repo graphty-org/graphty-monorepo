@@ -942,6 +942,8 @@ export class DataManager implements Manager {
     // @internal
     notePaintQueued(): void;
     get positions(): ReadonlyElementPositions;
+    // @internal
+    publishProgress(change: ProgressChange): void;
     get rankSets(): readonly RankSet[];
     reconcile(slice: GraphSlice, dirty: ReadonlySet<string>, cause: HistoryCause): {
         added: number;
@@ -6124,6 +6126,8 @@ export class LayoutManager implements Manager {
     steppedPublishes: number;
     // @internal
     takeFrameHold(): boolean;
+    // @internal
+    tookRowsOnly(): boolean;
     updatePositions(nodes: Node_2[]): Promise<void>;
     updateStyles(styles: Styles): void;
     // @internal
@@ -6607,7 +6611,8 @@ export interface NodeGenericEvent {
 // @public
 export interface NodeHoverEvent {
     data: Record<string, unknown>;
-    node: Node_2;
+    node?: Node_2;
+    nodeId: NodeIdType_2;
     type: "node-hover";
 }
 
@@ -8334,7 +8339,7 @@ export interface ProgressChange {
         readonly name?: string;
         readonly url?: string;
     };
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "paint";
     readonly total: number | null;
     readonly unit?: "bytes";
 }
@@ -8576,7 +8581,7 @@ export { Recording }
 export { recordingFrom }
 
 // @public
-export const RED_BLUE_COLORS: readonly ["#67001f", "#b2182b", "#d6604d", "#f4a582", "#fddbc7", "#f7f7f7", "#d1e5f0", "#92c5de", "#4393c3", "#2166ac"];
+export const RED_BLUE_COLORS: readonly ["#67001f", "#b2182b", "#d6604d", "#f4a582", "#fddbc7", "#f7f7f7", "#d1e5f0", "#92c5de", "#4393c3", "#2166ac", "#053061"];
 
 // @public
 export interface ReducedMotionChangedEvent {

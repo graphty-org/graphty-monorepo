@@ -42,7 +42,7 @@ import {
     simpleLayoutInternals,
     StaticLayoutEngine,
 } from "../layout/LayoutEngine";
-import { NGraphEngine } from "../layout/NGraphLayoutEngine";
+import { NGRAPH_MAX_STEPS, NGraphEngine } from "../layout/NGraphLayoutEngine";
 import {
     SIMULATION_CAPABILITY,
     type SimulationEngineInit,
@@ -197,6 +197,7 @@ interface ParsedSimulationOptions {
     springCoefficient?: number;
     dragCoefficient?: number;
     timeStep?: number;
+    coolingIterations?: number | null;
     scale?: number;
     dim?: 2 | 3;
     seed?: number | null;
@@ -210,7 +211,27 @@ interface ParsedSimulationOptions {
  * The iteration cap of a spring-electrical layout with `nodeGap` and no `maxIter` of its own: a spring pulling against a
  * collision never stops moving, so without one that run would never end. The ngraph engine's cap for the same reason.
  */
-const NODE_GAP_MAX_ITERATIONS = 1000;
+const NODE_GAP_MAX_ITERATIONS = NGRAPH_MAX_STEPS;
+
+/**
+ * The options the accelerated driver draws ngraph's arrangement with when it stands in for ngraph
+ * ({@link FORCE_ACCELERATED_ENGINE}): ngraph's own, and ngraph's step cap when they set no `maxIter`. ngraph calls
+ * itself at rest after {@link NGRAPH_MAX_STEPS} steps; uncapped, its stand-in ran for good on a graph with a node no
+ * edge holds, pushed outward every step, and the camera framing it backed away with it until every node was smaller
+ * than a pixel and nothing on screen held still (issue #11311). `spring-electrical` asked for by name keeps its own
+ * meaning of no `maxIter`: no cap.
+ * @param type - The layout the consumer asked for.
+ * @param driver - The engine that draws it.
+ * @param options - The consumer's options.
+ * @returns The options the driver is built with.
+ */
+function standInOptions(type: string, driver: string, options: Record<string, unknown>): Record<string, unknown> {
+    if (type !== FORCE_CPU_ENGINE || driver !== FORCE_ACCELERATED_ENGINE || (options.maxIter ?? null) !== null) {
+        return options;
+    }
+
+    return { ...options, maxIter: NGRAPH_MAX_STEPS };
+}
 
 /**
  * Turn the options a reader set into the options the chosen simulation takes.
@@ -274,6 +295,7 @@ function simulationModel(
                 gravity: options.gravity,
                 dragCoefficient: options.dragCoefficient,
                 timeStep: options.timeStep,
+                coolingIterations: options.coolingIterations,
             };
         default: {
             const never: never = type;
@@ -1925,7 +1947,11 @@ export class LayoutManager implements Manager {
                 const init: SimulationEngineInit = {
                     type: simulationType,
                     layoutType: type,
-                    options: resolveSimulationOptions(simulationType, layoutOpts, this.styles.config.behavior.layout),
+                    options: resolveSimulationOptions(
+                        simulationType,
+                        standInOptions(type, driver, layoutOpts),
+                        this.styles.config.behavior.layout,
+                    ),
                     controller: this.acceleration,
                     report: (error) => {
                         this.reportLayoutFailure(type, error, "stepped");
@@ -2790,6 +2816,7 @@ export class LayoutManager implements Manager {
     loadArrangement(restoring: boolean, wrote = false, byReader = restoring): boolean {
         // Coordinates written over a drawing rising into 3D end the rise where they put it.
         this.#rise = null;
+        this.#tookRows = false;
         if (restoring) {
             this.#generation++;
             this.#restoredByReader = byReader;
@@ -2822,10 +2849,68 @@ export class LayoutManager implements Manager {
             return false;
         }
 
-        engine.loadArrangement();
-        this.putOnPlane(engine);
+        if (!restoring && wrote && engine instanceof StaticLayoutEngine && this.takeRows(engine)) {
+            this.#tookRows = true;
+        } else {
+            engine.loadArrangement();
+            this.putOnPlane(engine);
+        }
+
         this.#agreed = { engine, changes: lane.changes, rows: this.#rowSets };
         return true;
+    }
+
+    /**
+     * A forward write of a few rows (a dropped node, a script's `positions.set` of some nodes) over a static engine
+     * that held the lane before it: the engine takes only the rows changed since it last held it, each through its
+     * `Node`, rather than every node. Taking every one was a walk of the whole graph for one drop (issue #10729).
+     * @param engine - The current engine.
+     * @returns False, taking nothing, when every row has to be taken: the engine has not held the lane since its
+     *     graph last changed, the lane cannot name the rows changed since, a row has no `Node` (a removed row, or
+     *     one drawn with none under renderPath "batched"), or the layout has a scope.
+     */
+    private takeRows(engine: StaticLayoutEngine): boolean {
+        const lane = this.dataManager[WRITABLE_LANE];
+        if (
+            engine.stale ||
+            engine.heldAt < 0 ||
+            layoutEngineInternals.positions(engine) !== lane ||
+            this.carriedScope !== undefined
+        ) {
+            return false;
+        }
+
+        const rows = lane.rowsChangedSince(engine.heldAt);
+        const nodes = rows?.map((row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row));
+        if (nodes === undefined || nodes.includes(undefined)) {
+            return false;
+        }
+
+        engine.keepArrangement();
+        const at = { x: 0, y: 0, z: 0 };
+        for (const node of nodes as Node[]) {
+            if (engine.readNodePosition(node, at)) {
+                layoutEngineInternals.setNodePosition(engine, node, this.onEnginePlane(at));
+            }
+        }
+
+        engine.holdArray();
+        return true;
+    }
+
+    /** Whether the last {@link loadArrangement} took only the rows a forward write changed; see {@link takeRows}. */
+    #tookRows = false;
+
+    /**
+     * Whether the last {@link loadArrangement} took only the rows a forward write changed, so a redraw need place only
+     * their nodes; read once, by the redraw that follows it.
+     * @returns True once after such a load.
+     * @internal
+     */
+    tookRowsOnly(): boolean {
+        const took = this.#tookRows;
+        this.#tookRows = false;
+        return took;
     }
 
     /** The engine, the lane's `changes` and the row set when the engine last took the lane; see {@link loadArrangement}. */

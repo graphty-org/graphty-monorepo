@@ -2074,7 +2074,8 @@ function readPaths(entry: CompiledLayer): Set<Path> {
  * is reported as detached, whatever the directory says.
  * @param sources - The stack and the path directory. With no directory only detached layers are
  *     reported.
- * @returns One entry per layer that reads only paths nothing answers or is detached, bottom first.
+ * @returns One entry per layer that reads only paths nothing answers (unless it sets values on every
+ *     element, which it still paints) or is detached, bottom first.
  */
 export function unboundLayers(sources: ExplainSources): readonly UnboundLayer[] {
     const directory = sources.paths;
@@ -2109,8 +2110,11 @@ export function unboundLayers(sources: ExplainSources): readonly UnboundLayer[] 
         }
 
         const needs = [...wanted].filter((path) => !directory.answers(path, layer.target));
+        // A selector that reads nothing matches every element, so the values the layer sets
+        // paint whatever its encodings wait for.
+        const paintsSet = selector.paths.length === 0 && Object.keys(layer.set ?? {}).length > 0;
 
-        if (needs.length === wanted.size) {
+        if (needs.length === wanted.size && !paintsSet) {
             unbound.push({
                 layerId: layer.id,
                 fact: { code: "layer.unanswered", params: { layerId: layer.id, name: layer.name, paths: needs } },

@@ -623,17 +623,32 @@ describe("what a legend leaves out, and why", () => {
         const block = onlyBlock([
             {
                 name: "Selected",
-                kind: "highlight",
                 selector: { match: "ids", nodes: ["n0"] },
                 set: { "node.color": "#ff9900" },
             },
         ]);
 
-        assert.strictEqual(block.kind, "highlight");
+        assert.strictEqual(block.kind, "literal");
         assert.isUndefined(block.field);
         assert.isUndefined(block.scale);
         assert.isUndefined(block.domain);
         assert.deepEqual(block.swatches, [{ value: "#ff9900", color: "#ff9900" }]);
+    });
+
+    it("calls a fixed value on the elements a run chose a highlight, whatever the layer's kind", () => {
+        for (const kind of [undefined, "custom", "encoding", "highlight"] as const) {
+            const block = onlyBlock([
+                {
+                    name: "Route",
+                    ...(kind === undefined ? {} : { kind }),
+                    selector: { match: "expression", where: 'results."shortest-path".onPath == `true`' },
+                    set: { "node.color": "#ff9900" },
+                    source: { by: "run", runId: "shortest-path", algorithm: "shortest-path", params: {} },
+                },
+            ]);
+
+            assert.strictEqual(block.kind, "highlight", `kind ${String(kind)}`);
+        }
     });
 
     it("gives one block per channel a layer paints, fixed values first and rules second", () => {

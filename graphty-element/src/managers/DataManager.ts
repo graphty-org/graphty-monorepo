@@ -27,7 +27,7 @@ import { type EdgeRow, type LayoutEngine, layoutEngineInternals } from "../layou
 import { NGraphEngine } from "../layout/NGraphLayoutEngine";
 import { isEdgeLineBatchMesh } from "../meshes/EdgeLineBatch";
 import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
-import { disposeSwappedTogether } from "../meshes/handOverTogether";
+import { disposeSwappedTogether, whileListsSetAside } from "../meshes/handOverTogether";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { MeshCache } from "../meshes/MeshCache";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
@@ -227,7 +227,7 @@ function setAsideAndDispose<T>(
     const blocked = scene.blockfreeActiveMeshesAndRenderingGroups;
     scene.blockfreeActiveMeshesAndRenderingGroups = true;
     try {
-        return teardown();
+        return whileListsSetAside(teardown);
     } finally {
         scene.blockfreeActiveMeshesAndRenderingGroups = blocked;
         restore(scene.meshes, meshes, (mesh) => !mesh.isDisposed());

@@ -220,7 +220,7 @@ Obligations:
 | Told 2D or 3D; options kept across a switch                                           | `static getOptionsForDimension` (section 3 step 1) | "is told whether the element is drawing in two dimensions or three", "keeps the consumer's options..." |
 | Batch placement in one pass, scaled                                                   | `SimpleLayoutEngine`, `scalingFactor`              | "a static engine built on SimpleLayoutEngine" block                                                    |
 | Listed in the catalog, found by name, answers which arrangement it is                 | `session.catalog.layouts()`, `layoutIdForEngine`   | "being offerable, and not only reachable" block                                                        |
-| Says whether it reads weights                                                         | `static honoursWeights`                            | "has the catalogue answer whether it reads weights..."                                                 |
+| Says whether it reads weights                                                         | `static honoursWeights`                            | "has the catalog answer whether it reads weights..."                                                   |
 | Lays out a scope, holding everything else still                                       | `static scoped`, `setLayout(id, opts, { scope })`  | "a scope" block                                                                                        |
 | Coded failures from construction and `init`; previous layout kept                     | `setLayout` rejection                              | "how a failure reaches the consumer" block                                                             |
 

@@ -1,17 +1,20 @@
 import { Popout } from "@graphty/compact-mantine";
 import type { ChannelDescriptor } from "@graphty/graphty-element/catalog";
-import type { ChannelValue, LayerId } from "@graphty/graphty-element/schema";
+import type { LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React, { useEffect, useRef, useState } from "react";
 
 import { BindingPopover } from "./BindingPopover";
 import {
+    bulkHeld,
     type DataBinding,
     type DataChoice,
+    type Held,
+    type KeptBulk,
     type LayerBinding,
-    layersBinding,
     type LayerValues,
     layerValues,
+    type Prefill,
     propose,
     sourceName,
 } from "./row";
@@ -25,21 +28,20 @@ export type LayerSequence = (count: number) => readonly LayerValues[];
 /** The width of the popover, as every field's pop-out. */
 const POPOUT_WIDTH = 240;
 
-/** The binding the popover holds while it is open: by Layer, or by a value of the data. */
-type Held =
-    | { readonly kind: "layers"; readonly binding: LayerBinding }
-    | { readonly kind: "data"; readonly binding: DataBinding };
-
 /** Props for BulkBinding. */
 interface BulkBindingProps {
     readonly session: GraphSession;
     readonly descriptor: ChannelDescriptor;
     /** The layers a write reaches, in list order (top first), with their row names. */
     readonly layers: readonly { readonly id: LayerId; readonly name: string }[];
-    /** What it reads first: Layer, or a value of the data. */
-    readonly start: DataChoice | "layer";
-    /** By Layer: each layer's value now, so each row starts on it and is edited from there. */
-    readonly prefill?: readonly { readonly id: LayerId; readonly value: ChannelValue }[];
+    /** The popover as the reader left it (bulkOpened makes it as it opens). */
+    readonly kept: KeptBulk;
+    /** Keeps a change to it. */
+    readonly onKeep: (next: KeptBulk) => void;
+    /** Told the field the reader picked with Change source, so another property opens on it. */
+    readonly onPicked?: (choice: DataChoice) => void;
+    /** The field last picked for these layers: from each layer's own values, one click reads it. */
+    readonly remembered?: DataChoice;
     /** What the popover sits beside: the property's row. */
     readonly anchor: React.RefObject<HTMLElement | null>;
     /**
@@ -65,7 +67,7 @@ interface BulkBindingProps {
  * @param prefill - each layer's value when the popover opened
  * @returns the binding to hold
  */
-function repaletted(before: LayerBinding, after: LayerBinding, prefill: BulkBindingProps["prefill"]): LayerBinding {
+function repaletted(before: LayerBinding, after: LayerBinding, prefill: Prefill | undefined): LayerBinding {
     if (after.palette === before.palette || after.map === undefined || prefill === undefined) {
         return after;
     }
@@ -95,8 +97,10 @@ function sameValue(a: unknown, b: unknown): boolean {
  * @param props.session - the element's session
  * @param props.descriptor - the property
  * @param props.layers - the layers, top first
- * @param props.start - what it reads first
- * @param props.prefill - each layer's value now
+ * @param props.kept - the popover as the reader left it
+ * @param props.onKeep - keeps a change to it
+ * @param props.onPicked - told the field picked with Change source
+ * @param props.remembered - the field last picked for these layers
  * @param props.anchor - the property's row
  * @param props.onApplyEach - writes each layer its value
  * @param props.onApplyBinding - copies a binding into each layer
@@ -108,8 +112,10 @@ export function BulkBinding({
     session,
     descriptor,
     layers,
-    start,
-    prefill,
+    kept,
+    onKeep,
+    onPicked,
+    remembered,
     anchor,
     onApplyEach,
     onApplyBinding,
@@ -117,18 +123,9 @@ export function BulkBinding({
     onEscaped,
 }: BulkBindingProps): React.JSX.Element | null {
     const { channel } = descriptor;
-    const heldFor = (pick: DataChoice | "layer"): Held | null => {
-        if (pick === "layer") {
-            return { kind: "layers", binding: layersBinding(session, descriptor, prefill, layers.length) };
-        }
-        const proposal = propose(session, pick, channel);
-        return proposal.ok ? { kind: "data", binding: proposal.binding } : null;
-    };
-    const [held, setHeldState] = useState<Held | null>(() => heldFor(start));
-    // Opened on the layers' own values and closed unchanged: nothing to write.
-    const [first] = useState(held);
     // The values when it opened: each change is written at once, so the layers' values move on.
-    const [opened] = useState(prefill);
+    const { held, opened, changed } = kept;
+    // on reload: fresh: derived: mounted only while the kept popover is open, and closing it unmounts it
     const [open, setOpen] = useState(true);
     // Whether the key that closes it is Escape: the pop-out's manager closes it on that key,
     // after this listener heard it on the way down.
@@ -154,16 +151,44 @@ export function BulkBinding({
         }
     };
     const setHeld = (next: Held): void => {
-        setHeldState(next);
+        onKeep({ ...kept, held: next, changed: true });
         apply(next, false);
     };
-    if (held === null || ids.length === 0) {
+    if (ids.length === 0) {
         return null;
     }
     const source = held.kind === "layers" ? undefined : (sourceName(session, held.binding) ?? held.binding.by);
     const change = (choice: DataChoice): void => {
-        setHeld(heldFor(choice) ?? held);
+        const next = bulkHeld(session, descriptor, ids.length, choice, opened);
+        if (next !== null) {
+            onPicked?.(choice);
+            setHeld(next);
+        }
     };
+    // From each layer's own values, the field last picked for these layers is one click away.
+    const proposal = remembered === undefined ? undefined : propose(session, remembered, channel);
+    const rememberedField =
+        remembered === undefined || proposal?.ok !== true || !("by" in proposal.binding)
+            ? undefined
+            : {
+                  name: sourceName(session, proposal.binding) ?? proposal.binding.by,
+                  onPick: () => {
+                      change(remembered);
+                  },
+              };
+    // Back to each layer's own value, when the popover kept them.
+    const byLayer =
+        opened === undefined
+            ? undefined
+            : {
+                  count: ids.length,
+                  onPick: () => {
+                      const next = bulkHeld(session, descriptor, ids.length, "layer", opened);
+                      if (next !== null) {
+                          setHeld(next);
+                      }
+                  },
+              };
     return (
         <Popout
             opened={open}
@@ -172,7 +197,8 @@ export function BulkBinding({
                 if (next) {
                     return;
                 }
-                if (opened !== undefined && held === first) {
+                // Opened on the layers' own values and closed unchanged: nothing to write.
+                if (opened !== undefined && changed !== true) {
                     onCancel();
                     return;
                 }
@@ -198,6 +224,7 @@ export function BulkBinding({
                                 setHeld({ kind: "layers", binding: repaletted(held.binding, binding, opened) });
                             }}
                             onSource={change}
+                            remembered={rememberedField}
                         />
                     ) : (
                         <BindingPopover
@@ -210,6 +237,7 @@ export function BulkBinding({
                                 setHeld({ kind: "data", binding });
                             }}
                             onSource={change}
+                            byLayer={byLayer}
                         />
                     )}
                 </Popout.Content>

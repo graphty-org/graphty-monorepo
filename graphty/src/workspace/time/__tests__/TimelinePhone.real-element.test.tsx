@@ -237,7 +237,7 @@ describe("the timeline dock on a phone", () => {
         await waitFor(() => {
             assert.isTrue(session.time.playing);
         });
-        // The row hears `time:play` after the frame, so Pause replaces Play a round after the play starts.
+        // The row redraws after the frame that shows the play (`afterFrame`): tap Pause once it shows.
         await tap(await within(dock).findByRole("button", { name: "Pause" }));
         await waitFor(() => {
             assert.isFalse(session.time.playing);

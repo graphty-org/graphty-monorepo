@@ -123,6 +123,31 @@ describe("config", () => {
         writeFileSync(join(root, ".env"), "OTHER=1\nGRAPHTY_RESULTS_TOKEN=abc\n");
         assert.deepEqual(config({ RESULTS_URL: "http://x/" }, root), { url: "http://x", token: "abc", oidc: null });
     });
+    it("takes the health token and the local paths when RESULTS_URL is the health API, outside Actions (#3607)", () => {
+        const root = join(TMP, "envroot-health");
+        mkdirSync(root);
+        writeFileSync(
+            join(root, ".env"),
+            "GRAPHTY_RESULTS_TOKEN=w\nHEALTH_API_URL=http://aws/\nHEALTH_LOCAL_TOKEN=h\n",
+        );
+        assert.deepEqual(config({ RESULTS_URL: "http://aws" }, root), {
+            url: "http://aws",
+            token: "h",
+            oidc: null,
+            localPaths: true,
+        });
+        // the Worker keeps its own token and paths
+        assert.deepEqual(config({ RESULTS_URL: "http://worker" }, root), {
+            url: "http://worker",
+            token: "w",
+            oidc: null,
+        });
+        // CI keeps its OIDC token and CI's paths
+        const ci = { ACTIONS_ID_TOKEN_REQUEST_URL: "http://gh", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "r" };
+        const cfg = config({ RESULTS_URL: "http://aws", HEALTH_API_URL: "http://aws", ...ci }, root);
+        assert.equal(cfg.localPaths, undefined);
+        assert.equal(cfg.token, undefined);
+    });
 });
 
 describe("client", () => {
@@ -282,6 +307,70 @@ describe("client", () => {
         assert.equal(bodySummary(""), "");
         assert.equal(bodySummary("bad\n\ttoken: Bearer abc.def.ghi"), "bad token: Bearer ***");
         assert.equal(bodySummary("x".repeat(500)).length, 200);
+    });
+    it("writes a local token's records to the health API's local paths and reads its public paths (#3607)", async () => {
+        const s = await serve();
+        const cfg = config({ RESULTS_URL: s.url, HEALTH_API_URL: s.url, HEALTH_LOCAL_TOKEN: "h" }, TMP);
+        await postInvocation(cfg, { id: "local.1" });
+        await postFailures(cfg, "local.1", [{ file: "a", name: "n", message: "m" }]);
+        await readPlan(cfg, { sha: "abc" });
+        assert.deepEqual(
+            s.seen.map((r) => `${r.method} ${r.url} ${r.headers.authorization}`),
+            [
+                "POST /v1/local/results/invocations Bearer h",
+                "POST /v1/local/results/failures Bearer h",
+                "GET /v1/plan?sha=abc Bearer h",
+            ],
+        );
+    });
+    it("fails open on every answer the AWS health API gives when it cannot serve (#3607)", async () => {
+        // API Gateway's own answers, the Lambdas' (the Budget action's deny-all makes every DynamoDB call fail, so a
+        // Lambda answers 500 or throws), the daily budgets, a paused project, and no answer at all
+        const DOWN = [
+            [500, '{"message":"Internal Server Error"}'],
+            [500, '{"code":"internal"}'],
+            [503, '{"message":"Service Unavailable"}'],
+            [429, '{"message":"Too Many Requests"}'],
+            [429, '{"error":"read_budget"}'],
+            [429, '{"code":"write_budget"}'],
+            [403, '{"message":"Forbidden"}'],
+            [401, '{"message":"Unauthorized"}'],
+            [200, "<html>project paused</html>"],
+            [0, "connect ECONNREFUSED"],
+        ];
+        // the retries' waits pass at once
+        mock.method(globalThis, "setTimeout", (fn) => queueMicrotask(fn));
+        try {
+            for (const [status, text] of DOWN) {
+                const what = `${status} ${text}`;
+                mock.method(globalThis, "fetch", () =>
+                    status
+                        ? Promise.resolve(new Response(text, { status }))
+                        : Promise.reject(new TypeError("fetch failed", { cause: new Error(text) })),
+                );
+                const cfg = config({ RESULTS_URL: "http://aws", GRAPHTY_RESULTS_TOKEN: "t" }, TMP);
+                const r = await fetchPlan(cfg, { sha: "a" });
+                assert.equal(r.ok, false, what);
+                assert.equal(r.down, status === 0 || status >= 500 ? true : undefined, what);
+                assert.equal(await readPlan(cfg, { sha: "a" }), null, what);
+                assert.equal((await postInvocation(cfg, { id: "1.1.x" })).ok, false, what);
+                assert.equal((await postFailures(cfg, "1.1.x", [{ file: "a", name: "n" }])).ok, false, what);
+                const out = join(TMP, `aws-down-${status}-${what.length}`);
+                const env = { RESULTS_URL: "http://aws", GRAPHTY_RESULTS_TOKEN: "t" };
+                mock.method(console, "log", () => {});
+                const { plan } = await planRead({ root: process.cwd(), affected: ["layout"], out, env });
+                assert.equal(plan, null, what);
+                assert.equal(
+                    typeof JSON.parse(readFileSync(join(out, "results-plan.json"), "utf8")).unavailable,
+                    "string",
+                );
+                assert.deepEqual(JSON.parse(readFileSync(join(out, "durations.json"), "utf8")), {}, what);
+                globalThis.fetch.mock.restore();
+                console.log.mock.restore();
+            }
+        } finally {
+            mock.restoreAll();
+        }
     });
     it("fails open with no store configured", async () => {
         assert.deepEqual(await call(null, "GET", "/v1/plan"), { ok: false, why: "results store not configured" });

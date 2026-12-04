@@ -10,8 +10,12 @@ import "@graphty/graphty-element";
 import { DEFAULT_BACKGROUND_COLOR } from "@graphty/graphty-element/schema";
 import type { NodeRecordInput } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page, server, userEvent } from "vitest/browser";
 
+/** An image on disk, dropped in as a reader's file. */
+const FAVICON = `${server.config.root}/public/favicon.svg`;
+
+import { dropOnFileRow } from "../../../test/file-row";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -187,6 +191,17 @@ describe("Graph settings", () => {
         const { background } = element.session.config;
         assert.strictEqual(background.backgroundType, "skybox");
         assert.match(background.backgroundType === "skybox" ? background.data : "", /^data:image\/png;base64,/);
+    });
+
+    it("an image dropped on the Image address row is drawn as the background, and the row says it takes a drop", async () => {
+        const element = await openGraphSettings();
+        await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
+        const address = await screen.findByRole<HTMLInputElement>("textbox", { name: "Image address" });
+        assert.strictEqual(await dropOnFileRow(address, FAVICON), "Drop to use as background");
+        await waitFor(() => {
+            assert.strictEqual(element.session.config.background.backgroundType, "skybox");
+        });
     });
 
     it("offers no Outline width: each style layer sets its own", async () => {

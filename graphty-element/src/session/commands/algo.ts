@@ -185,7 +185,7 @@ const algoLegacy: UndoableDefinition<AlgoLegacyCommand> = {
         if (ctx.services.legacy === undefined) {
             throw new GraphtyError({
                 code: "E_UNSUPPORTED",
-                message: `"${command.namespace}:${command.type}" declares no catalogue descriptor, so it runs only on a renderer, which constructs it with a Graph.`,
+                message: `"${command.namespace}:${command.type}" declares no catalog descriptor, so it runs only on a renderer, which constructs it with a Graph.`,
                 source: "run",
             });
         }

@@ -507,19 +507,23 @@ function MaximizeButton({
     }, [store, maximized]);
     // One name, pressed or not: a toggle's name never changes with its state.
     return (
-        <ActionIcon
-            variant="subtle"
-            aria-label="Maximize table"
-            aria-pressed={maximized}
-            onClick={() => {
-                // Maximized, the configuration (Sources, Fields, Filters) is the Data place's.
-                store.set(
-                    maximized ? { dockMaximized: false } : { dockMaximized: true, place: "data", ...panelsInView() },
-                );
-            }}
-        >
-            {maximized ? <GLYPHS.minimize size={16} aria-hidden /> : <GLYPHS.maximize size={16} aria-hidden />}
-        </ActionIcon>
+        <Tooltip label="Maximize table">
+            <ActionIcon
+                variant="subtle"
+                aria-label="Maximize table"
+                aria-pressed={maximized}
+                onClick={() => {
+                    // Maximized, the configuration (Sources, Fields, Filters) is the Data place's.
+                    store.set(
+                        maximized
+                            ? { dockMaximized: false }
+                            : { dockMaximized: true, place: "data", ...panelsInView() },
+                    );
+                }}
+            >
+                {maximized ? <GLYPHS.minimize size={16} aria-hidden /> : <GLYPHS.maximize size={16} aria-hidden />}
+            </ActionIcon>
+        </Tooltip>
     );
 }
 
@@ -636,21 +640,19 @@ function StripFilters({
                 />
             ) : null}
             {filtered && groupRun === undefined && shownRows === null && (kind === "edge" || shownMembers === null) ? (
-                // The strip is one line: its name is the tooltip, not a label above.
-                <Tooltip label="Records">
-                    <SegmentedControl
-                        size="xs"
-                        aria-label="Records"
-                        value={all ? "all" : "shown"}
-                        data={[
-                            { value: "shown", label: "Shown" },
-                            { value: "all", label: "All" },
-                        ]}
-                        onChange={(value) => {
-                            arrange({ all: value === "all" });
-                        }}
-                    />
-                </Tooltip>
+                // The strip is one line: each option's tooltip names it, not a label above.
+                <SegmentedControl
+                    size="xs"
+                    aria-label="Records"
+                    value={all ? "all" : "shown"}
+                    data={[
+                        { value: "shown", label: "Shown", tooltip: "Shown records" },
+                        { value: "all", label: "All", tooltip: "All records" },
+                    ]}
+                    onChange={(value) => {
+                        arrange({ all: value === "all" });
+                    }}
+                />
             ) : null}
             {groupRun === undefined && (withIssues > 0 || issue !== null) ? (
                 <Chip
@@ -898,15 +900,17 @@ export function TableDock(): React.JSX.Element {
     useAskedRows(store, session, setArrangement);
 
     const close = (
-        <ActionIcon
-            variant="subtle"
-            aria-label="Close table"
-            onClick={() => {
-                store.set({ dockOpen: false, dockMaximized: false });
-            }}
-        >
-            <UiGlyph name="close" />
-        </ActionIcon>
+        <Tooltip label="Close table">
+            <ActionIcon
+                variant="subtle"
+                aria-label="Close table"
+                onClick={() => {
+                    store.set({ dockOpen: false, dockMaximized: false });
+                }}
+            >
+                <UiGlyph name="close" />
+            </ActionIcon>
+        </Tooltip>
     );
     if (session === null) {
         // Before the element has come up there is nothing to list; the dock can still be closed.

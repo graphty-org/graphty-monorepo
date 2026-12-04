@@ -289,6 +289,29 @@ describe("tier 1 tasks in the inspector, on the real element", () => {
         });
     });
 
+    it("T12 on a directed graph: Filter to neighbors with Follow Out keeps the outgoing neighbors only", async () => {
+        const { session } = await openRings();
+        await session.config.set({ data: { directed: true } });
+        await pick(session, "n0");
+        await userEvent.click(inspector().getByRole("button", { name: /Degree/ }));
+        const follow = await inspector().findByRole("radiogroup", { name: "Follow" });
+        await userEvent.click(page.elementLocator(follow).getByText("Out", { exact: true }));
+        await waitFor(() => {
+            const now = inspector().getByRole("radiogroup", { name: "Follow" });
+            assert.equal(within(now).getByRole("radio", { checked: true }).getAttribute("value"), "out");
+        });
+
+        await userEvent.click(inspector().getByRole("button", { name: "Filter to neighbors" }));
+        // n0 points at n1 and n6; n5 points at n0, so it is left out.
+        await waitFor(() => {
+            const shown = session.data
+                .nodes()
+                .filter((node) => session.visibility.isVisible(node.id))
+                .map((node) => String(node.id));
+            assert.sameMembers(shown, ["n0", "n1", "n6"]);
+        });
+    });
+
     it("T12 from the find box: a pick moves focus to the inspector's title, not a value row", async () => {
         const { session } = await openRings();
         await userEvent.type(page.getByRole("combobox", { name: "Find", exact: true }), "Node 0");

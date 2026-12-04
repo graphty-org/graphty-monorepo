@@ -839,7 +839,14 @@ function checkStepEnums(step: Loose): void {
 }
 
 /** The states a `state` leaf reads. */
-const ELEMENT_STATES: ReadonlySet<string> = new Set(["selected", "hovered", "ghosted", "outsideWindow", "pinned"]);
+const ELEMENT_STATES: ReadonlySet<string> = new Set([
+    "selected",
+    "hovered",
+    "ghosted",
+    "filteredOut",
+    "outsideWindow",
+    "pinned",
+]);
 
 /**
  * Check one rule tree node, all the way down.
@@ -907,11 +914,17 @@ function checkTree(value: unknown, walker: Walker): void {
 
             return;
         case "neighborhood":
-            known(["seeds", "depth"]);
+            known(["seeds", "depth", "direction"]);
             checkIds(value.seeds, 'A "neighborhood" leaf\'s seeds');
 
             if (!Number.isInteger(value.depth) || (value.depth as number) < 0) {
                 throw bad('A "neighborhood" leaf\'s depth is a whole number of hops, from 0.', { depth: value.depth });
+            }
+
+            if (value.direction !== undefined && !DIRECTIONS.has(value.direction as string)) {
+                throw bad('A "neighborhood" leaf\'s direction is "in", "out" or "all".', {
+                    direction: value.direction,
+                });
             }
 
             return;

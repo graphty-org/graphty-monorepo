@@ -3,6 +3,7 @@ import "../../src/algorithms";
 
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 
+import { paletteDescriptor } from "../../src/catalog/palettes";
 import type { LayerSpec } from "../../src/catalog/types";
 import {
     assertAlgorithmPainted,
@@ -10,6 +11,7 @@ import {
     assertDrawnVariety,
     assertEdgeVariety,
     assertGraphLoaded,
+    assertGroupsDrawnDifferently,
     type Drawn,
     drawn,
     holds,
@@ -102,6 +104,25 @@ interface AlgorithmStoryExpectations {
      * a consumer does: `{ algorithm, style: { size: [min, max] } }` in the load-time list.
      */
     readonly size?: readonly [min: number, max: number];
+    /**
+     * The ramp the run's color suggestion paints from, as 1.x drew each centrality in its own
+     * palette: `{ algorithm, style: { palette } }` in the load-time list. The node the run ranks
+     * first must be drawn in the palette's last color.
+     */
+    readonly palette?: string;
+    /** `false` asks the run for no color, so only its size is drawn: `style: { color: false }`. */
+    readonly color?: false;
+    /**
+     * `"wrap"` asks a partition run to key each group's color on its own number, as 1.x did:
+     * `style: { palette, overflow: "wrap" }`. Every node must be drawn in color (group mod N) of
+     * the palette, so groups N apart share a color.
+     */
+    readonly overflow?: "wrap";
+    /**
+     * The exact grouping a community story must draw: every node in one group shares one color
+     * and no two groups share one. Name every node, so a group that splits or merges fails.
+     */
+    readonly groups?: Readonly<Record<string, readonly string[]>>;
     /** The algorithm's options, such as the seed a randomized method needs to draw the same picture every time. */
     readonly params?: Readonly<Record<string, unknown>>;
 }
@@ -113,17 +134,24 @@ export const createAlgorithmStory = (
     const asked: AlgorithmStoryExpectations = Array.isArray(expectations)
         ? { readerLayers: expectations as readonly LayerSpec[] }
         : (expectations as AlgorithmStoryExpectations);
-    const { readerLayers, size, params } = asked;
+    const { readerLayers, size, params, palette, color, overflow } = asked;
+    const style = {
+        ...(size === undefined ? {} : { size }),
+        ...(palette === undefined ? {} : { palette }),
+        ...(color === undefined ? {} : { color }),
+        ...(overflow === undefined ? {} : { overflow }),
+    };
+    const styled = Object.keys(style).length > 0;
 
     return {
         args: {
             setup: storySetup({
                 algorithms: [
-                    size === undefined && params === undefined
+                    !styled && params === undefined
                         ? algorithmId
                         : {
                               algorithm: algorithmId,
-                              ...(size === undefined ? {} : { style: { size } }),
+                              ...(styled ? { style } : {}),
                               ...(params === undefined ? {} : { params }),
                           },
                 ],
@@ -177,6 +205,32 @@ export const createAlgorithmStory = (
 
             if (size !== undefined) {
                 await assertSizedBy(scene, algorithmKey(algorithmId), size);
+            }
+
+            if (palette !== undefined && overflow === "wrap") {
+                await assertWrappedFrom(scene, palette);
+            } else if (palette !== undefined) {
+                await assertPaintedFrom(scene, algorithmKey(algorithmId), palette);
+            }
+
+            if (color === false) {
+                const hexes = new Set(scene.nodes.map((node) => node.hex));
+
+                await holds(
+                    hexes.size === 1,
+                    `${algorithmId}: asked for no color, so every node keeps one color, and they are drawn in ` +
+                        `${String(hexes.size)} -- [${[...hexes].join(", ")}]`,
+                );
+            }
+
+            if (asked.groups !== undefined) {
+                const named = Object.values(asked.groups).flat().length;
+
+                await holds(
+                    named === scene.nodes.length,
+                    `${algorithmId}: the story names ${String(named)} grouped nodes and drew ${String(scene.nodes.length)}`,
+                );
+                await assertGroupsDrawnDifferently(scene, "hex", asked.groups);
             }
 
             if (asked.edgeVariety !== undefined) {
@@ -236,6 +290,58 @@ export async function assertSizedBy(
         largest / smallest >= 0.9 * (range[1] / range[0]),
         `${scene.story}: asked for sizes ${String(range[0])} to ${String(range[1])} and the largest node is ` +
             `only ${(largest / smallest).toFixed(2)} times the smallest`,
+    );
+}
+
+/**
+ * The run's color follows the palette the story asked for, read off the meshes the renderer draws:
+ * the node the run ranks first is drawn in the palette's last color, as a linear ramp over the
+ * measured extent puts the highest value there. The default ramp, or any other palette, fails.
+ * @param scene - What the story drew.
+ * @param algorithm - The catalog key of the run, such as "degree".
+ * @param palette - The palette id the story asked for.
+ */
+async function assertPaintedFrom(scene: Drawn, algorithm: string, palette: string): Promise<void> {
+    const colors = paletteDescriptor(palette)?.colors ?? [];
+    const run = scene.session.runs
+        .list()
+        .find((entry) => entry.algorithm === algorithm && entry.status === "succeeded");
+    const top = run?.result?.ranking("value", 1)[0];
+    const topNode = scene.nodes.find((node) => node.id === String(top?.id));
+    const expected = colors.at(-1)?.toLowerCase();
+
+    await holds(
+        expected !== undefined && topNode?.hex?.toLowerCase() === expected,
+        `${scene.story}: asked for the ${palette} palette, so ${String(top?.id)}, which ${algorithm} ranks ` +
+            `first, should be drawn ${String(expected)}, and it is drawn ${String(topNode?.hex)}`,
+    );
+}
+
+/**
+ * Every node is drawn in the palette color its group's own number picks, read off the meshes the
+ * renderer draws: group v in color v mod N. Coloring by size order, folding groups into a gray or
+ * continuing past the palette all fail here.
+ * @param scene - What the story drew.
+ * @param palette - The palette id the story asked for.
+ */
+async function assertWrappedFrom(scene: Drawn, palette: string): Promise<void> {
+    const colors = (paletteDescriptor(palette)?.colors ?? []).map((color) => color.toLowerCase());
+    // A 1.x key such as "scc" starts the catalog algorithm it now names ("components"), so the run
+    // is found by the group it published rather than by its key.
+    const run = scene.session.runs
+        .list()
+        .find((entry) => entry.status === "succeeded" && entry.result?.fields.some((each) => each.name === "group"));
+    const wrong = scene.nodes.flatMap((node) => {
+        const group = Number(run?.result?.node(node.id)?.group);
+        const expected = colors[group % colors.length];
+
+        return node.hex?.toLowerCase() === expected ? [] : [`${node.id} (group ${String(group)}): ${String(node.hex)}`];
+    });
+
+    await holds(
+        colors.length > 0 && wrong.length === 0,
+        `${scene.story}: asked for ${palette} keyed on each group's number, and these nodes are drawn in ` +
+            `another color: ${wrong.join("; ")}`,
     );
 }
 

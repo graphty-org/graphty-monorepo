@@ -144,6 +144,33 @@ interface TripleFilter {
     readonly language: string;
     /** Keep edges whose predicate starts with one of these IRIs; empty keeps every edge. */
     readonly predicates: readonly string[];
+    /** Keep only edges whose predicate is one of these IRIs or local names; absent keeps every edge. */
+    readonly types?: readonly string[] | undefined;
+}
+
+/** What a local name (ntriples.ts `localName`) never holds: IRI-illegal characters and its cuts. */
+const NOT_LOCAL_NAME = /[\s<>"{}|^`\\#/:]/;
+
+/**
+ * The FILTER of an expansion's relationship types, so the endpoint's LIMIT counts only those
+ * edges. A type matches a predicate IRI or its local name; one that can be neither matches nothing.
+ * @param types - the types, or undefined for every edge
+ * @returns the FILTER clause, or ""
+ */
+function typeFilter(types: readonly string[] | undefined): string {
+    if (types === undefined) {
+        return "";
+    }
+    const iris = types.flatMap((t) => iriTerm(t) ?? []);
+    const names = types.filter((t) => t !== "" && !NOT_LOCAL_NAME.test(t)).map((t) => `"${t}"`);
+    const tests = ["isLiteral(?o)"];
+    if (iris.length > 0) {
+        tests.push(`?p IN (${iris.join(", ")})`);
+    }
+    if (names.length > 0) {
+        tests.push(`REPLACE(STR(?p), "^.*[#/:]", "") IN (${names.join(", ")})`);
+    }
+    return ` FILTER(${tests.join(" || ")})`;
 }
 
 /**
@@ -156,7 +183,8 @@ function filters(filter: TripleFilter): string {
     const lang =
         language === "" ? "" : ` FILTER(!isLiteral(?o) || lang(?o) = "" || langMatches(lang(?o), "${language}"))`;
     const along = predicates.map((p) => `STRSTARTS(STR(?p), "${p}")`).join(" || ");
-    return predicates.length === 0 ? lang : `${lang} FILTER(isLiteral(?o) || ${along})`;
+    const prefixes = predicates.length === 0 ? "" : ` FILTER(isLiteral(?o) || ${along})`;
+    return `${lang}${prefixes}${typeFilter(filter.types)}`;
 }
 
 /**

@@ -104,14 +104,14 @@ function selectedPart(session: GraphSession, target: "node" | "edge"): ReturnTyp
 }
 
 describe("the Selected starting row's ring", () => {
-    it("is the selection settings' blue alone, with no glow, standing off the light and the dark backgrounds", async () => {
+    it("is the selection settings' gold alone, with no glow, standing off the light and the dark backgrounds", async () => {
         const session = await lesMis();
         await session.config.set({ startingRows: true });
         const set = selectedPart(session, "node")?.set ?? {};
         const ring = set["node.haloColor"] as string;
 
         assert.strictEqual(ring, session.config.selectionStyle.color);
-        assert.strictEqual(ring, "#0077BB", "the selected edge's blue: one color marks nodes and edges");
+        assert.strictEqual(ring, "#A67C00", "a dark gold, so the selected node reads as highlighted in yellow");
         assert.notProperty(set, "node.glow", "the owner's choice (#7448): no dark glow under the ring");
         assert.strictEqual(set["node.haloOpacity"], 1, "solid, so the ring is the color measured");
         const band = selectedPart(session, "edge")?.set?.["edge.bandColor"] as string;

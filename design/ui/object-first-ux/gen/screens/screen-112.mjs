@@ -30,7 +30,7 @@ export default {
           step("3  Set: Degree > 8"),
           step("4  Connections (Degree)"),
           step("5  Communities (Louvain), resolution 1.0"),
-          step("6  Style: Communities colour, Group 2 override"),
+          step("6  Style: Communities color, Group 2 override"),
           step("7  Style: Degree > 8 outline"),
           step("8  Layout: Spread out, seed 42", false),
           { type: "switch", label: "Include views", on: true, wide: true, second: { label: "Include data edits", on: true } },

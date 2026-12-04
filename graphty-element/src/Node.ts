@@ -384,6 +384,9 @@ export function adoptNodeRecord(node: Node, record: AdHocData<string | number>):
 /** Reads whether a paint rebuilds a node's mesh; see {@link nodeRebuildsFor}. */
 let rebuildsFor: (node: Node, paint: NodePaint) => boolean;
 
+/** Reads whether a paint keeps a node's mesh; see {@link nodeKeepsMeshFor}. */
+let keepsMesh: (node: Node, paint: NodePaint) => boolean;
+
 /** Reads a node's own mesh in this module, where the consumer's {@link Node.mesh} is not read. */
 let ownAnchor: (node: Node) => TransformNode;
 
@@ -476,6 +479,37 @@ function compareStyles(drawn: NodeStyleConfig | null, o: NodeStyleConfig): Style
     return answer;
 }
 
+/** {@link sameOutline}'s answers, per pair of shared style objects. */
+const OUTLINE_COMPARISONS = new WeakMap<NodeStyleConfig, WeakMap<NodeStyleConfig, boolean>>();
+
+/**
+ * Whether two styles draw the same outline: deep-equal shape, border and label. The painter shares one style per
+ * look, so hiding a layer over 10,000 nodes asks about a handful of pairs, and the answer is kept per pair: three deep
+ * compares per node took about 60 ms of a 10k hide (issue #10323).
+ * @param drawn - The style the mesh was drawn from.
+ * @param o - The resolved style.
+ * @returns True when the outline is the same.
+ */
+function sameOutline(drawn: NodeStyleConfig, o: NodeStyleConfig): boolean {
+    if (drawn === o) {
+        return true;
+    }
+
+    let byStyle = OUTLINE_COMPARISONS.get(drawn);
+    let answer = byStyle?.get(o);
+    if (answer === undefined) {
+        answer = isEqual(o.shape, drawn.shape) && isEqual(o.border, drawn.border) && isEqual(o.label, drawn.label);
+        if (byStyle === undefined) {
+            byStyle = new WeakMap();
+            OUTLINE_COMPARISONS.set(drawn, byStyle);
+        }
+
+        byStyle.set(o, answer);
+    }
+
+    return answer;
+}
+
 /**
  * Whether {@link Node.applySessionPaint} with this paint would dispose the node's mesh and build
  * a new one, rather than only write to the mesh it has. A repaint of many nodes asks first, so it
@@ -486,6 +520,18 @@ function compareStyles(drawn: NodeStyleConfig | null, o: NodeStyleConfig): Style
  */
 export function nodeRebuildsFor(node: Node, paint: NodePaint): boolean {
     return rebuildsFor(node, paint);
+}
+
+/**
+ * Whether {@link Node.applySessionPaint} with this paint would keep the node's mesh and its source, so painting it
+ * makes no source mesh and moves no instance: nothing that decides which of two nodes at one depth draws over the
+ * other (see `UpdateManager.paintInViewFirst`).
+ * @param node - The node.
+ * @param paint - The paint it is about to be handed.
+ * @returns Whether the mesh is kept.
+ */
+export function nodeKeepsMeshFor(node: Node, paint: NodePaint): boolean {
+    return keepsMesh(node, paint);
 }
 
 /** Tells a node its geometry changed; see {@link nodeResizedFrom}. */
@@ -692,6 +738,14 @@ export class Node implements ModelUser {
             halo: node.halo,
             decorations: node.decorations,
         });
+        keepsMesh = (node, paint) => {
+            if (node.disposed) {
+                return false;
+            }
+
+            const shaded = node.shadedPaint(paint.meshKey, paint.style);
+            return node.keepsMeshFor(shaded.meshKey, shaded.style, paint.color);
+        };
         rebuildsFor = (node, paint) => {
             if (node.disposed || node.hidesOverDrawn(paint.style)) {
                 return false;
@@ -871,14 +925,13 @@ export class Node implements ModelUser {
     tooltip?: RichTextLabel;
 
     /**
-     * The tooltip block the style stack resolved for this node, or undefined when it has none.
+     * The tooltip block the tooltip on screen was drawn from, and undefined when none is shown.
      *
-     * Kept rather than looked up on hover, because the pointer arriving is not a moment at which
-     * a style pass can be run. The whole block is held -- not only the words -- so that a
-     * tooltip drawn while the pointer is already resting on the node can be rebuilt when a layer
-     * changes what it should say.
+     * Only the shown tooltip's block is held. What a node's tooltip should say is asked of the
+     * painter when the pointer arrives ({@link Node.wantedTooltip}): holding a block per node made a
+     * tooltip on every node build and compare a style per node on every restyle (issue #11206).
      */
-    private wantedTooltip?: NodeStyleConfig["tooltip"];
+    private shownTooltip?: NodeStyleConfig["tooltip"];
 
     /**
      * The words the label on screen is drawing, and undefined when this node draws no label.
@@ -1254,7 +1307,7 @@ export class Node implements ModelUser {
 
         // create label
         this.syncLabel(o, true);
-        this.syncTooltip(o);
+        this.syncTooltip();
 
         // Everything that lives on the instance rather than in its source: the color, the
         // outline and the glow. See applyInstancePaint.
@@ -3851,7 +3904,7 @@ export class Node implements ModelUser {
         this.syncDecorations(fit.meshKey, fit.style);
         this.applyInstancePaint(o, color);
         this.syncLabel(o, false);
-        this.syncTooltip(o);
+        this.syncTooltip();
         this.syncHalo();
     }
 
@@ -3995,10 +4048,6 @@ export class Node implements ModelUser {
         return (
             o.visible === false &&
             this.drawnStyle !== null &&
-            // the hidden node's edges still stop at the outline it is painted with (`Edge.bareEnd`)
-            isEqual(o.shape, this.drawnStyle.shape) &&
-            isEqual(o.border, this.drawnStyle.border) &&
-            isEqual(o.label, this.drawnStyle.label) &&
             this.drawnStyle.visible !== false &&
             this.renderState === "visible" &&
             !this.drawnAsGroup &&
@@ -4006,7 +4055,9 @@ export class Node implements ModelUser {
             this.drawnModel === null &&
             this.#kept === null &&
             this.#mesh !== null &&
-            !this.#anchor.isDisposed()
+            !this.#anchor.isDisposed() &&
+            // the hidden node's edges still stop at the outline it is painted with (`Edge.bareEnd`)
+            sameOutline(this.drawnStyle, o)
         );
     }
 
@@ -4095,7 +4146,7 @@ export class Node implements ModelUser {
             }
             this.applyInstancePaint(o, color);
             this.syncLabel(o, false);
-            this.syncTooltip(o);
+            this.syncTooltip();
             this.syncHalo();
             return;
         }
@@ -4227,7 +4278,7 @@ export class Node implements ModelUser {
         // hover layer), so without this the tooltip vanished the moment it was drawn.
         const tooltipShown = this.tooltip !== undefined;
         this.hideTooltip();
-        this.syncTooltip(o);
+        this.syncTooltip();
         if (tooltipShown) {
             this.showTooltip();
         }
@@ -4313,7 +4364,6 @@ export class Node implements ModelUser {
         // else would take it down and a hovered node that is then removed would leave its words
         // floating over the graph.
         this.hideTooltip();
-        this.wantedTooltip = undefined;
 
         // Cleared with it, so the cache never says a label is drawn that is not.
         this.drawnLabelText = undefined;
@@ -5755,49 +5805,50 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Remember what this node's tooltip should say, and redraw it if one is on screen.
+     * Redraw the tooltip on screen, if there is one and a layer has changed what it should say.
      *
      * A tooltip is not drawn by a paint. It is drawn when the pointer arrives, which is a moment
-     * the style stack knows nothing about, so what a paint can do is record the answer for when
-     * that happens. If the reader is already resting on this node, the tooltip in front of them
+     * the style stack knows nothing about, so a paint has nothing to record for it: the painter is
+     * asked on hover. If the reader is already resting on this node, the tooltip in front of them
      * is rebuilt so it does not keep saying what a layer has just stopped saying.
-     *
-     * NOT A STYLE DECISION, on exactly the same terms as {@link Node.syncLabel}: what a tooltip
-     * says and how it is drawn is resolved into `o.tooltip` by `StylePainter` from the
-     * `node.tooltip` channel.
-     * @param o - The resolved style.
      */
-    private syncTooltip(o: NodeStyleConfig): void {
-        const wanted = drawnText(o.tooltip);
-
-        if (isEqual(wanted, this.wantedTooltip)) {
+    private syncTooltip(): void {
+        if (this.tooltip === undefined || isEqual(this.wantedTooltip(), this.shownTooltip)) {
             return;
         }
 
-        // CLONED for the reason `drawnLabelStyle` is cloned: the block belongs to a paint the
-        // painter rebuilds on every call, and holding the reference makes the comparison above
-        // start passing whenever somebody else writes through it.
-        this.wantedTooltip = wanted === undefined ? undefined : cloneDeep(wanted);
+        this.hideTooltip();
+        this.showTooltip();
+    }
 
-        if (this.tooltip) {
-            this.hideTooltip();
-            this.showTooltip();
-        }
+    /**
+     * The tooltip block the style stack resolves for this node, asked of the painter when it is
+     * needed: what a tooltip says and how it is drawn is resolved by `StylePainter.nodeTooltip`
+     * from the `node.tooltip` channels, never decided here.
+     * @returns The block, or undefined when no layer gave this node a tooltip, or one switched it off.
+     */
+    private wantedTooltip(): NodeStyleConfig["tooltip"] {
+        const painter = this.context.getStylePainter?.();
+        return painter?.owns === true ? drawnText(painter.nodeTooltip(this.index)) : undefined;
     }
 
     /**
      * Draw this node's tooltip, if a layer gave it one.
      *
      * Called when the pointer arrives over the node. Does nothing at all when no layer has
-     * written `node.tooltip`, which is the ordinary case, so hovering an unannotated graph costs
-     * one comparison per node entered.
+     * written `node.tooltip`, which is the ordinary case.
      */
     showTooltip(): void {
-        if (this.disposed || this.tooltip || this.wantedTooltip === undefined || this.#anchor.isDisposed()) {
+        if (this.disposed || this.tooltip || this.#anchor.isDisposed()) {
             return;
         }
 
-        const text = this.extractLabelText(this.wantedTooltip);
+        const wanted = this.wantedTooltip();
+        if (wanted === undefined) {
+            return;
+        }
+
+        const text = this.extractLabelText(wanted);
         // Empty words draw nothing, as an edge's tooltip and an external label already rule: a file that writes an
         // empty tooltip on every node (Cytoscape's NODE_TOOLTIP="") would otherwise get a blank box on each hover.
         // Only white space is as empty: it draws the same box around no visible words.
@@ -5805,9 +5856,10 @@ export class Node implements ModelUser {
             return;
         }
 
+        this.shownTooltip = wanted;
         this.tooltip = Node.passThrough(
             new RichTextLabel(this.#anchor.getScene(), {
-                ...this.createLabelOptions(text, this.wantedTooltip),
+                ...this.createLabelOptions(text, wanted),
                 onTop: true,
             }),
         );
@@ -5828,6 +5880,7 @@ export class Node implements ModelUser {
 
         this.tooltip.dispose();
         this.tooltip = undefined;
+        this.shownTooltip = undefined;
         this.context.getNodeBatches?.()?.rewalk(this);
     }
 
@@ -5867,7 +5920,8 @@ export class Node implements ModelUser {
      * @returns The tooltip text.
      */
     get tooltipText(): string | undefined {
-        return this.wantedTooltip === undefined ? undefined : this.extractLabelText(this.wantedTooltip);
+        const wanted = this.wantedTooltip();
+        return wanted === undefined ? undefined : this.extractLabelText(wanted);
     }
 
     /**

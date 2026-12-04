@@ -1,4 +1,4 @@
-import { detCos, detSin, INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
+import { detCos, detPow, detSin, INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
 import ngraphCreateLayout, { Body, Layout as NGraphLayout } from "ngraph.forcelayout";
 import createGraph, { Graph as NGraph, Link as NGraphLink, Node as NGraphNode } from "ngraph.graph";
 import random from "ngraph.random";
@@ -18,6 +18,7 @@ import {
     readBodyCommunities,
     sameCommunities,
 } from "./clusterForce";
+import { COOLING_FLOOR, coolingIterationsOption } from "./coolingOption";
 import type { D3RowSource, RowExtent } from "./D3GraphLayoutEngine";
 import {
     edgeEndsFollowNodes,
@@ -98,6 +99,7 @@ const ngraphLayoutOptionsSchema = defineOptions({
             advanced: true,
         },
     },
+    coolingIterations: coolingIterationsOption,
     nodeGap: nodeGapOption,
     nodeGapFront: nodeGapFrontOption,
     seed: {
@@ -178,6 +180,13 @@ const START_SPREAD_3D = 1;
 const START_SPREAD_2D = 0.75;
 
 /**
+ * The steps after which the force layout is called at rest whatever is still moving: a body nothing pulls on (a node
+ * with no edges) is pushed outward for ever and never lets the movement fall under the settle threshold. Its
+ * accelerated driver stops at the same step (`LayoutManager`).
+ */
+export const NGRAPH_MAX_STEPS = 1000;
+
+/**
  * NGraph force-directed layout engine using ngraph.forcelayout
  */
 export class NGraphEngine extends LayoutEngine implements RowBodies {
@@ -226,6 +235,10 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
     _lastMoves: number[] = [];
     /** The configured time step, which {@link NGraphEngine.coolWhenStalled} shortens and a restart restores. */
     private readonly timeStep: number;
+    /** The time step as {@link NGraphEngine.coolWhenStalled} left it, before `coolingIterations` scales it. */
+    private stalledStep: number;
+    /** `coolingIterations`, or null for none. */
+    private readonly coolingIterations: number | null;
     /** The least mean movement since the stall window began, the most ever, and the steps since it fell. */
     private leastMovement = Infinity;
     private mostMovement = 0;
@@ -337,6 +350,9 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
         this.nodeGapFront = typedConfig.nodeGapFront === true;
 
         this.timeStep = typedConfig.timeStep as number;
+        this.stalledStep = this.timeStep;
+        this.coolingIterations =
+            typeof typedConfig.coolingIterations === "number" ? typedConfig.coolingIterations : null;
         this.ngraphLayout = ngraphCreateLayout(this.ngraph, ngraphConfig);
         if (typeof typedConfig.clusterBy === "string") {
             this.clusterBy = typedConfig.clusterBy;
@@ -365,6 +381,12 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
             this.readClusters();
         }
 
+        if (this.coolingIterations !== null) {
+            // A restart cools again from the start: see unsettle().
+            const cooled = Math.min(this._stepCount, this.coolingIterations) / this.coolingIterations;
+            this.ngraphLayout.simulator.settings.timeStep = this.stalledStep * detPow(COOLING_FLOOR, cooled);
+        }
+
         const ngraphSettled = this.ngraphLayout.step();
         const { lastMove } = this.ngraphLayout;
         const nodeCount = this.nodeMapping.size + this.rowNodes.size;
@@ -384,7 +406,6 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
 
         // Use a more forgiving threshold or force settling after many steps
         const customThreshold = 0.05; // More forgiving than ngraph's 0.01
-        const maxSteps = 1000; // Force settling after 1000 steps
 
         // With `nodeGap` set the simulation is not at rest while two nodes still overlap; the last
         // step before a forced stop pushes them apart until none do.
@@ -396,7 +417,9 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
         const overlaps = this.separate(!resting);
         this.countOverlapStandoff(resting && overlaps > 0, avgMovement);
         this._settled =
-            (resting && overlaps === 0) || this.overlapStandoffSteps >= STALL_STEPS || this._stepCount >= maxSteps;
+            (resting && overlaps === 0) ||
+            this.overlapStandoffSteps >= STALL_STEPS ||
+            this._stepCount >= NGRAPH_MAX_STEPS;
         if (this._settled && overlaps > 0) {
             for (let sweep = 0; sweep < MAX_FINAL_SWEEPS && this.separate() > 0; sweep++) {
                 // Each sweep resolves what the one before it pushed into a neighbor.
@@ -1070,6 +1093,7 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
         this._settled = false;
         this._stepCount = 0;
         this._lastMoves = [];
+        this.stalledStep = this.timeStep;
         this.ngraphLayout.simulator.settings.timeStep = this.timeStep;
         this.leastMovement = Infinity;
         this.mostMovement = 0;
@@ -1131,7 +1155,8 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
         }
 
         if (this.traveledInShape() < this.stallPath * STALL_WANDER) {
-            settings.timeStep *= STALL_COOLING;
+            this.stalledStep *= STALL_COOLING;
+            settings.timeStep = this.stalledStep;
         }
 
         this.restartStallWindow(avgMovement);

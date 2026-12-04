@@ -2321,6 +2321,11 @@ async function edgesOf(project, file, ctx) {
     try {
         const env = project.vite.environments.ssr;
         transformed = env.moduleGraph.getModuleById(file)?.transformResult || (await env.transformRequest(file));
+        // only the edges are needed, and walkFile() asks for each file once per project: drop the transformed code
+        // and source map Vite keeps on the module, which across graphty-element's projects outgrew a runner's
+        // default heap and the walk died out of memory, running graphty-element whole on every pull request (#11437)
+        const mod = env.moduleGraph.getModuleById(file);
+        if (mod) mod.transformResult = null;
     } catch (e) {
         if (ctx.viaAlias.has(file)) {
             // another package's source this project cannot transform: what it imports is unknown, so it is
@@ -3035,6 +3040,9 @@ async function graphChild(root, dir, config, on = false, base = null) {
         const walk = execFileAsync(
             process.execPath,
             [
+                // graphty-element's walk peaked at 4.6 GB on 2026-12-04, past the default heap of a runner, and died
+                // out of memory on every pull request (#11437); a runner has 16 GB
+                "--max-old-space-size=8192",
                 fileURLToPath(import.meta.url),
                 "--root",
                 root,

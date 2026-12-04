@@ -2074,10 +2074,13 @@ function readPaths(entry: CompiledLayer): Set<Path> {
  * is reported as detached, whatever the directory says.
  * @param sources - The stack and the path directory. With no directory only detached layers are
  *     reported.
+ * @param exemptPaintsSet - Leave out a layer that sets values on every element, which it still
+ *     paints (the default, for an import that turns unbound layers off). False reports it too, for
+ *     an open that keeps every layer as it was left and only tells the reader what reads nothing.
  * @returns One entry per layer that reads only paths nothing answers (unless it sets values on every
- *     element, which it still paints) or is detached, bottom first.
+ *     element and `exemptPaintsSet` holds) or is detached, bottom first.
  */
-export function unboundLayers(sources: ExplainSources): readonly UnboundLayer[] {
+export function unboundLayers(sources: ExplainSources, exemptPaintsSet = true): readonly UnboundLayer[] {
     const directory = sources.paths;
     const unbound: UnboundLayer[] = [];
 
@@ -2112,7 +2115,7 @@ export function unboundLayers(sources: ExplainSources): readonly UnboundLayer[] 
         const needs = [...wanted].filter((path) => !directory.answers(path, layer.target));
         // A selector that reads nothing matches every element, so the values the layer sets
         // paint whatever its encodings wait for.
-        const paintsSet = selector.paths.length === 0 && Object.keys(layer.set ?? {}).length > 0;
+        const paintsSet = exemptPaintsSet && selector.paths.length === 0 && Object.keys(layer.set ?? {}).length > 0;
 
         if (needs.length === wanted.size && !paintsSet) {
             unbound.push({

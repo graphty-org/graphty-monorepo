@@ -21,6 +21,7 @@ import { AccelerationController } from "../../src/acceleration/AccelerationContr
 import { AcceleratorRegistry } from "../../src/acceleration/registry";
 import type { GraphtyError } from "../../src/errors";
 import { layoutEngineInternals } from "../../src/layout/LayoutEngine";
+import { NGRAPH_MAX_STEPS } from "../../src/layout/NGraphLayoutEngine";
 import { SimulationLayoutEngine } from "../../src/layout/SimulationLayoutEngine";
 import { DataManager } from "../../src/managers/DataManager";
 import { EventManager } from "../../src/managers/EventManager";
@@ -287,6 +288,15 @@ describe("a seeded force layout set through the layout slice", () => {
     });
 });
 
+/**
+ * The iteration cap the newest simulation was built with.
+ * @param fake - The accelerator.
+ * @returns Its `maxIter`, if any.
+ */
+function maxIterOf(fake: FakeAccelerator): number | null | undefined {
+    return (fake.simulations.at(-1)?.options as { maxIter?: number | null } | undefined)?.maxIter;
+}
+
 describe("a force layout on an accelerator", () => {
     /**
      * A harness with the fake accelerator attached.
@@ -320,6 +330,31 @@ describe("a force layout on an accelerator", () => {
 
         await engine.stepAsync(3);
         assert.isAtLeast(fake.calls.step, 2, "an awaited batch is a batch too");
+    });
+
+    it("stops the accelerated stand-in for ngraph at ngraph's step cap, with a node no edge holds", async () => {
+        const h = harness("required");
+        const fake = createFakeAccelerator();
+        h.controller.setAccelerator(fake);
+        // A node with no edges is pushed outward every step, so the movement never falls under the settle threshold.
+        h.dataManager.addNodes([{ id: "lonely" }]);
+        await layoutManagerInternals.setLayout(h.manager, "ngraph", { seed: 4 });
+        const engine = h.engine();
+        assert.isTrue(engine.isAccelerated, "ngraph is drawn by its accelerated driver");
+        assert.strictEqual(maxIterOf(fake), NGRAPH_MAX_STEPS, "with ngraph's step cap");
+
+        for (let i = 0; i <= NGRAPH_MAX_STEPS && !engine.isSettled; i++) {
+            frames(h, 1);
+            await fake.flush();
+        }
+        assert.isTrue(engine.isSettled, "the layout comes to rest");
+        assert.isAtMost(engine.iterationsDone, NGRAPH_MAX_STEPS, "at the cap, not past it");
+    });
+
+    it("leaves Spring Electrical asked for by name uncapped", async () => {
+        const { h, fake } = accelerated();
+        await layoutManagerInternals.setLayout(h.manager, "spring-electrical", { seed: 4 });
+        assert.isNull(maxIterOf(fake) ?? null, "no maxIter is no cap");
     });
 
     it("hands the simulation each node's community and spacing", async () => {

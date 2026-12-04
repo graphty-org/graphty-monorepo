@@ -18,6 +18,7 @@ import {
     cutOff,
     declareLocation,
     fixEveryIssue,
+    hideRunLayers,
     layerMembers,
     legendNames,
     mapLayout,
@@ -44,32 +45,38 @@ export default {
         });
         const fixed = await fixEveryIssue(p);
         assert.equal(fixed.length, 1, `the repeated pipe: ${fixed.join("; ")}`);
-        await runFor(p, "components", "Connected components");
+        const components = await runFor(p, "components", "Connected components");
         await relativeLayer(p, "Downstream of J12", [{ kind: "hops", of: { nodes: ["J12"] }, direction: "out" }]);
         await relativeLayer(p, "Valves feeding J12", [
             { kind: "hops", of: { nodes: ["J12"] }, direction: "in" },
             { kind: "categories", attribute: "data.kind", values: ["valve"] },
         ]);
-        await p.session(async (s) => {
+        const path = await p.session(async (s) => {
             const run = s.runs.start(
                 "shortest-path",
                 { source: "S", target: "J12", direction: "out" },
                 { style: { name: "Shortest path" } },
             );
             await run;
+            return run.id;
         });
-        await removalImpact(p, { nodes: ["V3", "V7"] });
-        await runFor(p, "articulation-points", "Articulation points");
+        const removal = await removalImpact(p, { nodes: ["V3", "V7"] });
+        const points = await runFor(p, "articulation-points", "Articulation points");
         await runFor(p, "bridges", "Bridges");
         await applyLayout(p, "hierarchical", { options: { start: "S" } });
         await declareLocation(p);
         await mapLayout(p);
+        // the app's Run adds a node color layer above the Everything layer for each of these runs
+        // (one component's Group 1 alone paints every junction), so the valve-state colors would
+        // show on no node and the legend lists a category only where it shows: the engineer
+        // switches those layers off. Bridges paints edges only and stays.
+        await hideRunLayers(p, [components, path, removal, points]);
         await bindStyle(p, "node.color", "valve_state");
         await bindStyle(p, "edge.width", "diameter_mm");
     },
 
     async walk(u) {
-        await u.step("3. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("3. Read the legend card the styling drew", () => showLegend(u, ["open", "closed"]));
     },
 
     checks: {

@@ -81,9 +81,9 @@ export default {
             const words = (await receipt.innerText()).replaceAll(/\s+/g, " ").trim();
             assert.equal(words.replace(RECEIPT, "").trim(), "+2 -3", words);
             const { nodes, edges, loops } = await g.session((s) => ({
-                nodes: s.data.nodes().length,
-                edges: s.data.edges().length,
-                loops: s.data.edges().filter((e) => e.source === e.target).length,
+                nodes: s.data.nodes({ scope: "graph" }).length,
+                edges: s.data.edges({ scope: "graph" }).length,
+                loops: s.data.edges({ scope: "graph" }).filter((e) => e.source === e.target).length,
             }));
             assert.deepEqual({ nodes, edges, loops }, { nodes: 8, edges: 29, loops: 2 });
         },
@@ -95,7 +95,7 @@ export default {
         "the layout is circular: every group the same distance from the center": async (g) => {
             const { id, at } = await g.session((s) => ({
                 id: s.layout.id,
-                at: s.data.nodes().map((n) => s.positions.get(n.id)),
+                at: s.data.nodes({ scope: "graph" }).map((n) => s.positions.get(n.id)),
             }));
             assert.equal(id, "circular");
             const cx = at.reduce((a, p) => a + p.x, 0) / at.length;
@@ -105,9 +105,18 @@ export default {
         },
         "edge width follows weight on one scale over shown and hidden pathways alike, and node size follows cell count":
             async (g) => {
-                const [edges, widths] = [await g.session((s) => s.data.edges()), await look(g, "edge", "edge.width")];
-                const byW = [...edges].sort((a, b) => a.weight - b.weight);
-                for (let i = 1; i < byW.length; i++) assert.ok(widths[byW[i].id] >= widths[byW[i - 1].id]);
+                // every edge, hidden pathways too: the scale is the column's, not the shown edges'
+                const byW = await g.session((s) =>
+                    s.data
+                        .edges({ scope: "graph" })
+                        .map((e) => ({
+                            weight: e.weight,
+                            width: s.styles.explain({ edge: e.id }).merged["edge.width"],
+                        }))
+                        .sort((a, b) => a.weight - b.weight),
+                );
+                assert.equal(byW.length, 29);
+                for (let i = 1; i < byW.length; i++) assert.ok(byW[i].width >= byW[i - 1].width, JSON.stringify(byW));
                 const [nodes, sizes] = [await g.session((s) => s.data.nodes()), await look(g, "node", "node.size")];
                 const byN = [...nodes].sort((a, b) => a.n_cells - b.n_cells);
                 for (let i = 1; i < byN.length; i++) assert.ok(sizes[byN[i].id] >= sizes[byN[i - 1].id]);

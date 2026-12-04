@@ -7,13 +7,16 @@
  * switches the card on again and shows the legend. The time-window co-action rule, TF-IDF
  * weighting, membership change by cutoff and the shared items behind an edge are missing in the app.
  *
- * Differences from the plan, found in the source: the account table is opened with "Open a file" and
- * the shares are joined onto the accounts as a link join (shape "link", linked by item), without
+ * Differences from the plan, found in the source: "Open a file" on the one-column account table reads
+ * it as edges with no ends and draws no graph (issue #11090), so another file is the base open and
+ * the account table is loaded over it with its role set (each row a node, keyed by id); the shares
+ * are joined onto the accounts as a link join (shape "link", linked by item), without
  * staging them: staging needs the source-steps experiment and adds nothing to the projection.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W209.
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { cardHistogram, fileText, legendMatches } from "../prepare-data.mjs";
 import { cardShows, edgeCondition, newLayer, toggleLegend } from "../steps.mjs";
 
@@ -38,56 +41,71 @@ export default {
     data: "fixtures/accounts.csv (7 accounts) with fixtures/shares.csv linked onto them by shared item",
 
     async prepare(p) {
-        await p.openFile("accounts.csv");
-        await p.session(async (s, shares) => {
-            const palettes = s.catalog
-                .palettes()
-                .filter((palette) => palette.kind === "categorical" && palette.colors.length > 2)
-                .map((palette) => palette.id);
-            const style = (name) => ({
-                name,
-                groups: "layers",
-                groupName: ({ rank, taken }) => {
-                    let n = rank;
-                    while (taken.includes(`Group ${n}`)) n += 1;
-                    return `Group ${n}`;
-                },
-                groupPalettes: palettes,
-            });
-            const bind = async (target, channel, spec) => {
-                const own = s.styles.list().find((l) => l.name === "Everything" && l.target === target);
-                const proposal = s.styles.proposeEncoding({ ...spec, channel });
-                if (!proposal.ok) throw new Error(`no ${channel} binding: ${JSON.stringify(proposal)}`);
-                const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== channel));
-                await s.styles.update(own.id, { set, encode: { ...own.encode, [channel]: proposal.binding } });
-            };
-            await s.config.set({ data: { directed: false } });
-            // project-shared-value-edges: accounts linked by the items they shared
-            const file = new File([shares], "shares.csv", { type: "text/csv" });
-            const link = await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" });
-            await link.load({
-                join: {
-                    keys: [{ file: "account", graph: "id" }],
-                    shape: "link",
-                    link: { columns: ["item"], as: "edges", minShared: 1 },
-                },
-            });
-            await s.visibility.addCondition({
-                name: "At least 2 shared",
-                effect: "keep",
-                rule: { kind: "range", attribute: "data.weight", min: 2 },
-            });
-            const components = await s.runs.start("components", {}, { style: style("Connected components") });
-            await s.visibility.addCondition({
-                name: "No singletons",
-                effect: "exclude",
-                rule: { kind: "degree", min: 0, max: 0 },
-            });
-            await s.runs.start("louvain", {}, { seed: 1, style: style("Louvain") });
-            await s.runs.start("eigenvector", {}, { style: style("Eigenvector") });
-            await bind("node", "node.color", { run: components.runId, field: "value" });
-            await bind("edge", "edge.width", { column: { kind: "edge", name: "weight" } });
-        }, fileText("shares.csv"));
+        // the base open: "Open a file" on accounts.csv draws no graph (issue #11090)
+        await p.openFile("actor-ties.csv");
+        await p.session(
+            async (s, { accounts, shares }) => {
+                const palettes = s.catalog
+                    .palettes()
+                    .filter((palette) => palette.kind === "categorical" && palette.colors.length > 2)
+                    .map((palette) => palette.id);
+                const style = (name) => ({
+                    name,
+                    groups: "layers",
+                    groupName: ({ rank, taken }) => {
+                        let n = rank;
+                        while (taken.includes(`Group ${n}`)) n += 1;
+                        return `Group ${n}`;
+                    },
+                    groupPalettes: palettes,
+                });
+                const bind = async (target, channel, spec) => {
+                    const own = s.styles.list().find((l) => l.name === "Everything" && l.target === target);
+                    const proposal = s.styles.proposeEncoding({ ...spec, channel });
+                    if (!proposal.ok) throw new Error(`no ${channel} binding: ${JSON.stringify(proposal)}`);
+                    const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== channel));
+                    await s.styles.update(own.id, { set, encode: { ...own.encode, [channel]: proposal.binding } });
+                };
+                // load-tables-with-column-roles: each row of the account table is a node, keyed by id
+                const rows = new File([accounts], "accounts.csv", { type: "text/csv" });
+                const table = await s.data.prepare({ config: { file: rows }, name: rows.name }, { guess: "values" });
+                await table.load({
+                    mapping: { tables: { rows: { rowsAre: "nodes", key: "id" } } },
+                    directed: false,
+                    mode: "replace",
+                });
+                await s.config.set({ data: { directed: false } });
+                // project-shared-value-edges: accounts linked by the items they shared
+                const file = new File([shares], "shares.csv", { type: "text/csv" });
+                const link = await s.data.prepare({ config: { file }, name: file.name }, { onto: "graph" });
+                await link.load({
+                    join: {
+                        keys: [{ file: "account", graph: "id" }],
+                        shape: "link",
+                        link: { columns: ["item"], as: "edges", minShared: 1 },
+                    },
+                });
+                await s.visibility.addCondition({
+                    name: "At least 2 shared",
+                    effect: "keep",
+                    rule: { kind: "range", attribute: "data.weight", min: 2 },
+                });
+                const components = await s.runs.start("components", {}, { style: style("Connected components") });
+                await s.visibility.addCondition({
+                    name: "No singletons",
+                    effect: "exclude",
+                    rule: { kind: "degree", min: 0, max: 0 },
+                });
+                await s.runs.start("louvain", {}, { seed: 1, style: style("Louvain") });
+                await s.runs.start("eigenvector", {}, { style: style("Eigenvector") });
+                await bind("node", "node.color", { run: components.runId, field: "value" });
+                await bind("edge", "edge.width", { column: { kind: "edge", name: "weight" } });
+            },
+            { accounts: fileText("accounts.csv"), shares: fileText("shares.csv") },
+        );
+        // The runs' layers sit above the Everything layer and color every node they group, so the
+        // color by component would be painted over: the reader switches the runs' layers off.
+        await hideRunLayers(p, await p.session((s) => s.runs.list().map((r) => r.id)));
         histogram = await cardHistogram(p, "data.weight", "graph");
     },
 
@@ -117,10 +135,19 @@ export default {
         "the Legend region is shown with node color by component and edge width by shared count": async (g) => {
             await legendMatches(g);
             const blocks = await g.session((s) =>
-                s.styles.legend().map((b) => ({ channel: b.channel, path: JSON.stringify(b.field?.path ?? null) })),
+                s.styles.legend().map((b) => ({
+                    channel: b.channel,
+                    path: JSON.stringify(b.field?.path ?? null),
+                    facts: b.facts.map((f) => f.code),
+                })),
             );
             assert.ok(
-                blocks.some((b) => b.channel === "node.color" && b.path.includes("components")),
+                blocks.some(
+                    (b) =>
+                        b.channel === "node.color" &&
+                        b.path.includes("components") &&
+                        !b.facts.includes("legend.painted-over"),
+                ),
                 JSON.stringify(blocks),
             );
             assert.ok(
@@ -131,12 +158,12 @@ export default {
         "the projection: 7 accounts and 7 edges, four sharing 2 items and a6's three sharing 1": async (g) => {
             const edges = await g.session((s) =>
                 s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .map((e) => `${[e.source, e.target].sort().join("-")}:${Number(e.weight)}`)
                     .sort(),
             );
             assert.deepEqual(edges, ["a1-a2:2", "a1-a3:2", "a1-a6:1", "a2-a3:2", "a2-a6:1", "a3-a6:1", "a4-a5:2"]);
-            assert.equal(await g.session((s) => s.data.nodes().length), 7);
+            assert.equal(await g.session((s) => s.data.nodes({ scope: "graph" }).length), 7);
         },
         "the card's histogram (its bars waited for in the walk, card off) is all 7 ties: 4 sharing 2 items and 3 sharing 1":
             () => {
@@ -160,7 +187,7 @@ export default {
                 const run = s.runs.list().find((r) => r.algorithm === "components");
                 const result = s.results.get(run.id);
                 const by = {};
-                for (const n of s.data.nodes()) {
+                for (const n of s.data.nodes({ scope: "graph" })) {
                     const key = result.node(n.id)?.value;
                     by[key] ??= [];
                     by[key].push(n.id);

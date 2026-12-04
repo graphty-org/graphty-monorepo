@@ -81,7 +81,8 @@ export default {
             pathBetween(u, ...ends, { follow: "All" }),
         );
         await u.step("9. Show only the module, the targets and the connectors", async () => {
-            await newFilter(u, "nodes", "No");
+            // a card of every source: the project has the sample and three joined tables
+            await newFilter(u, "nodes", "No", null);
             await filterStep(u, "is_disease", "Add");
             await yesOrNo(u, "is_disease", "Yes");
             await filterStep(u, "is_target", "Add");
@@ -103,23 +104,39 @@ export default {
             g,
         ) => {
             const { nodes: path } = await latestPath(g);
-            const { shown, inComponent } = await g.session((s) => ({
-                shown: s.data
-                    .nodes({ scope: "visible" })
-                    .map((n) => String(n.id))
-                    .sort(),
-                inComponent: s.data
-                    .nodes()
-                    .filter((n) => n.is_disease === true)
-                    .map((n) => String(n.id)),
-            }));
-            assert.deepEqual(shown, [...new Set([...inComponent, ...TARGETS, ...path])].sort());
+            const { shown, component } = await g.session((s) => {
+                // the largest group of the Connected components run, over the whole graph
+                const run = s.runs.list().findLast((r) => r.algorithm === "components");
+                const at = s.results.path(run.id);
+                const all = s.data.nodes({ scope: "graph" });
+                const size = new Map();
+                for (const n of all) {
+                    const v = s.styles.valueAt({ node: n.id }, at);
+                    size.set(v, (size.get(v) ?? 0) + 1);
+                }
+                const [largest] = [...size.entries()].sort((a, b) => b[1] - a[1])[0];
+                return {
+                    shown: s.data
+                        .nodes({ scope: "visible" })
+                        .map((n) => String(n.id))
+                        .sort(),
+                    component: all
+                        .filter((n) => s.styles.valueAt({ node: n.id }, at) === largest)
+                        .map((n) => String(n.id)),
+                };
+            });
+            const inComponent = new Set(component);
+            const disease = (await g.session((s) => s.data.nodes({ scope: "graph" })))
+                .filter((n) => n.is_disease === true)
+                .map((n) => String(n.id));
+            const want = [...new Set([...disease, ...TARGETS, ...path])].filter((id) => inComponent.has(id));
+            assert.deepEqual(shown, want.sort());
         },
         "the joins matched 12 disease genes, 6 targets and 6 proximity rows": async (g) => {
             const counts = await g.session((s) => ({
-                disease: s.data.nodes().filter((n) => n.is_disease === true).length,
-                targets: s.data.nodes().filter((n) => n.is_target === true).length,
-                z: s.data.nodes().filter((n) => typeof n.z === "number").length,
+                disease: s.data.nodes({ scope: "graph" }).filter((n) => n.is_disease === true).length,
+                targets: s.data.nodes({ scope: "graph" }).filter((n) => n.is_target === true).length,
+                z: s.data.nodes({ scope: "graph" }).filter((n) => typeof n.z === "number").length,
             }));
             assert.deepEqual(counts, { disease: 12, targets: 6, z: 6 });
         },

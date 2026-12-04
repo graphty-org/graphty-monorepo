@@ -13,9 +13,10 @@
  * large graph is design/ui/studio/tool/files/staff-50k.graphml, which git ignores: run
  * `python3 design/ui/studio/tool/files/big-50k.py` first to write it.
  *
- * Differences from the plan, found in the source: the roles are set by loading the file again with
- * session.data.prepare and LoadDraft.load (author as source, reposted as target), which reads a CSV
- * file's endpoint cells as text, so 007 stays 007.
+ * Differences from the plan, found in the source: the base open is fixtures/actor-ties.csv, since
+ * "Open a file" on reposts.csv draws no graph until its ends are picked; the roles are set by loading
+ * reposts.csv with session.data.prepare and LoadDraft.load (author as source, reposted as target),
+ * which reads a CSV file's endpoint cells as text, so 007 stays 007.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W208.
  */
 import assert from "node:assert/strict";
@@ -41,7 +42,10 @@ export default {
 
     async prepare(p) {
         largeGraph();
-        await p.openFile("reposts.csv");
+        // "Open a file" on reposts.csv opens it on the Data place for its ends to be picked (author and
+        // reposted are not names the app reads as From and To), with no graph drawn and so no
+        // Everything layer to wait on: another file is the base open, and the load below replaces it.
+        await p.openFile("actor-ties.csv");
         // load-tables-with-column-roles: each row an edge from author to reposted, ids as text
         await p.session(async (s, posts) => {
             const file = new File([posts], "reposts.csv", { type: "text/csv" });

@@ -6,7 +6,7 @@
  * step in design/user-research/app-coverage/acceptance/common.json, made through `p.session`;
  * prepare-data.mjs beside this file holds the loading, joining and binding helpers these build on.
  */
-import { canvasTool } from "./steps.mjs";
+import { canvasTool, legendLists } from "./steps.mjs";
 
 /**
  * run-an-algorithm: a run started with the style the app's Run passes
@@ -182,13 +182,33 @@ export function renameGroupsByMembers(p, run, by, names) {
 
 /**
  * Read the legend card the styling drew: it shows by default once a binding or a grouping draws a
- * key; L (the Legend button) toggles it, so it is pressed only when the card is not shown.
+ * key; L (the Legend button) toggles it, so it is pressed only when the card is not shown. With
+ * `entries`, the reader also waits until the card lists each of them (the card redraws after the
+ * styles settle, so a check that reads its text once must wait for it here).
  * @param u the user's hands
+ * @param [entries] what the reader looks for in the card ("Color: group")
  */
-export async function showLegend(u) {
+export async function showLegend(u, entries = []) {
     const legend = canvasTool(u, "Legend");
     if ((await legend.getAttribute("aria-pressed")) !== "true") await u.click(legend);
     await u.page.getByRole("region", { name: "Legend" }).waitFor();
+    await legendLists(u, entries);
+}
+
+/**
+ * The reader switches off the layers runs added (the app's Run adds a color layer above the
+ * Everything layer), so a column binding on the Everything layer shows instead of being painted
+ * over, as the Style tree's switch does.
+ * @param p the prepared state's helpers
+ * @param runs the runs' ids
+ * @returns when the layers are off
+ */
+export function hideRunLayers(p, runs) {
+    return p.session(async (s, ids) => {
+        for (const layer of s.styles.list())
+            if (layer.source?.by === "run" && ids.includes(layer.source.runId) && layer.enabled !== false)
+                await s.styles.update(layer.id, { enabled: false });
+    }, runs);
 }
 
 /**
@@ -207,18 +227,22 @@ export async function legendNames(g, words) {
  * For checks: the nodes a layer paints, by the element's own explanation of each node.
  * @param g the readers
  * @param name the layer's name
+ * @param [scope] the nodes to read ("graph" for the hidden ones too); what is shown when absent
  * @returns the node ids, sorted
  */
-export function layerMembers(g, name) {
-    return g.session((s, layerName) => {
-        const layer = s.styles.list().find((l) => l.name === layerName && l.target === "node");
-        if (!layer) throw new Error(`no layer ${layerName}`);
-        return s.data
-            .nodes()
-            .filter((n) => s.styles.explain({ node: n.id }).contributions.some((c) => c.layerId === layer.id))
-            .map((n) => String(n.id))
-            .sort();
-    }, name);
+export function layerMembers(g, name, scope) {
+    return g.session(
+        (s, o) => {
+            const layer = s.styles.list().find((l) => l.name === o.name && l.target === "node");
+            if (!layer) throw new Error(`no layer ${o.name}`);
+            return s.data
+                .nodes(o.scope === undefined ? undefined : { scope: o.scope })
+                .filter((n) => s.styles.explain({ node: n.id }).contributions.some((c) => c.layerId === layer.id))
+                .map((n) => String(n.id))
+                .sort();
+        },
+        { name, scope },
+    );
 }
 
 /**
@@ -406,8 +430,9 @@ export function cutOff(g) {
     return g.session((s) => {
         const run = [...s.runs.list()].reverse().find((r) => r.algorithm === "removal-impact");
         const result = s.results.get(run.id);
+        // the whole graph: a filter added after the run may hide the nodes it cut off
         return s.data
-            .nodes()
+            .nodes({ scope: "graph" })
             .filter((n) => result.node(n.id)?.in === true)
             .map((n) => String(n.id))
             .sort();
@@ -482,11 +507,14 @@ export async function flipBeforeAfter(u) {
         u.page.getByRole("region", { name: "Data place" }).getByRole("button", { name: "Join", exact: true }),
     );
     const side = u.page.getByRole("dialog", { name: "Join" }).getByRole("radiogroup", { name: "Before / After" });
-    await side.getByRole("radio", { name: "After", checked: true }).waitFor();
+    // a segmented control's radio inputs are drawn hidden (its labels are what shows), so wait for
+    // the checked input to exist rather than to be visible
+    const checked = (name) => side.getByRole("radio", { name, checked: true }).waitFor({ state: "attached" });
+    await checked("After");
     await u.key("b");
-    await side.getByRole("radio", { name: "Before", checked: true }).waitFor();
+    await checked("Before");
     await u.key("b");
-    await side.getByRole("radio", { name: "After", checked: true }).waitFor();
+    await checked("After");
 }
 
 /**

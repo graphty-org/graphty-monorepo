@@ -67,8 +67,9 @@ export default {
             await u.key("Escape");
             await place(u, "Data");
             await useFilter(u, "Seeds", false);
-            await newFilter(u, "nodes", "All");
-            await relativeStep(u, "Neighbors of");
+            // a card of every source: the project has the sample and two joined tables
+            await newFilter(u, "nodes", "All", null);
+            await relativeStep(u, "Neighbors of selection");
             await filterDone(u);
         });
         await u.step("12. Combine evidence into a ranking score", () =>
@@ -80,7 +81,7 @@ export default {
         "the shown nodes are the patch seeds and their direct neighbors": async (g) => {
             const { shown, want } = await g.session((s, patch) => {
                 const near = new Set(patch);
-                for (const e of s.data.edges()) {
+                for (const e of s.data.edges({ scope: "graph" })) {
                     if (patch.includes(String(e.source))) near.add(String(e.target));
                     if (patch.includes(String(e.target))) near.add(String(e.source));
                 }
@@ -102,24 +103,24 @@ export default {
             for (const id of shown) assert.equal(shapes[id] === "box", SEEDS.includes(id), id);
         },
         "Target score is on every node and equals Degree plus PageRank, each rescaled": async (g) => {
-            const rows = await g.session((s) =>
-                s.data
-                    .nodes()
-                    .map((n) => [
-                        n["Target score"],
-                        s.results.get("degree").node(n.id).value,
-                        s.results.get("pagerank").node(n.id).value,
-                    ]),
-            );
+            const rows = await g.session((s) => {
+                // results are read by run id: the last run of each algorithm
+                const result = (key) => s.results.get(s.runs.list().findLast((r) => r.algorithm === key).id);
+                const [degree, pagerank] = [result("degree"), result("pagerank")];
+                return s.data
+                    .nodes({ scope: "graph" })
+                    .map((n) => [n["Target score"], degree.node(n.id).value, pagerank.node(n.id).value]);
+            });
             const want = scoreOf([rows.map((r) => r[1]), rows.map((r) => r[2])], [1, 1]);
             rows.forEach(([score], at) => assert.ok(Math.abs(score - want[at]) < 1e-9, `${score} is ${want[at]}`));
             assert.ok(await g.session((s) => s.data.derivedColumns().some((c) => c.name === "Target score")));
         },
         "the Components result on the seeds has a largest component of 10": async (g) => {
             const largest = await g.session((s) => {
-                const path = s.results.path("components");
+                const run = s.runs.list().findLast((r) => r.algorithm === "components");
+                const path = s.results.path(run.id);
                 const size = new Map();
-                for (const n of s.data.nodes()) {
+                for (const n of s.data.nodes({ scope: "graph" })) {
                     const v = s.styles.valueAt({ node: n.id }, path);
                     if (v !== undefined && v !== null) size.set(v, (size.get(v) ?? 0) + 1);
                 }

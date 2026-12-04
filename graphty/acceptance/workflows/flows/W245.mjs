@@ -26,7 +26,7 @@ export default {
         await runAlgorithm(p, "leiden", "Leiden", { resolution: 1 });
         await runAlgorithm(p, "leiden", "Leiden", { resolution: 2 });
         const top = await p.session((s) => {
-            const r = s.results.get("degree");
+            const r = s.results.get(s.runs.list().findLast((each) => each.algorithm === "degree").id);
             return s.data
                 .nodes({ scope: "visible" })
                 .map((n) => [n.id, r.node(n.id)?.value])
@@ -42,6 +42,10 @@ export default {
         });
         await u.step("3. Rerun degree at the stricter cutoff and read the new top hub", async () => {
             await rerunResult(u, "Degree");
+            // the rerun leaves Degree open in the inspector on its Style tab; Top 10 is on Values
+            const inspector = u.page.getByRole("complementary", { name: "Inspector" });
+            await inspector.getByRole("tab", { name: "Values", exact: true }).click();
+            await inspector.getByRole("group", { name: /^Top/ }).first().waitFor();
         });
     },
 
@@ -52,8 +56,8 @@ export default {
         },
         "after the rerun Degree is current and its top hub is Q02 with 6": async (g) => {
             const { stale, top, status } = await g.session((s) => {
-                const run = s.runs.list().find((r) => r.algorithm === "degree");
-                const r = s.results.get("degree");
+                const run = s.runs.list().findLast((each) => each.algorithm === "degree");
+                const r = s.results.get(run.id);
                 return {
                     stale: run?.stale ?? null,
                     status: run?.status,
@@ -85,7 +89,7 @@ export default {
         },
         "the result columns are readable on every node": async (g) => {
             const missing = await g.session((s) => {
-                const r = s.results.get("degree");
+                const r = s.results.get(s.runs.list().findLast((each) => each.algorithm === "degree").id);
                 return s.data
                     .nodes({ scope: "visible" })
                     .filter((n) => typeof r.node(n.id)?.value !== "number")

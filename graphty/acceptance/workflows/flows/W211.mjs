@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 
 import { bindStyle, filterCard, fixturePath, joinOntoNodes, loadTables } from "../prepare-data.mjs";
 import {
+    hideRunLayers,
     layerMembers,
     legendNames,
     renameGroupsByMembers,
@@ -37,7 +38,10 @@ export default {
         const louvain = await runFor(p, "louvain", "Louvain");
         await renameGroupsByMembers(p, louvain, { idPattern: String.raw`^([a-z]+?)\d+$` }, COMMUNITIES);
         const degree = await runFor(p, "degree", "Degree");
-        await runFor(p, "betweenness", "Betweenness");
+        const betweenness = await runFor(p, "betweenness", "Betweenness");
+        // Degree's and Betweenness's color layers sit above Louvain's and color every node, so the
+        // named communities would be painted over: the reader switches those two runs' layers off.
+        await hideRunLayers(p, [degree, betweenness]);
         await bindStyle(p, "node.size", { run: degree, field: "value" });
         await filterCard(p, {
             name: "Video only",

@@ -52,6 +52,32 @@ const routeRuns = (g) =>
     );
 const NEGATIVE = ["PTEN>AKT1", "AKT1>GSK3B", "PTEN>MTOR", "MAPK3>GSK3B"];
 
+/**
+ * For checks: every node's color as the reader's own layers paint it, leaving out the layers runs
+ * added (Degree's color layer and the path and route highlights sit above the Everything layer and
+ * paint over the change colors on the nodes they mark), by graphty-element's explanation of each node.
+ * @param g the readers
+ * @returns id to "#RRGGBB", or null
+ */
+const ownColors = (g) =>
+    g.session((s) => {
+        const byRun = new Set(
+            s.styles
+                .list()
+                .filter((l) => l.source?.by === "run")
+                .map((l) => l.id),
+        );
+        const out = {};
+        for (const n of s.data.nodes()) {
+            const own = s.styles
+                .explain({ node: n.id })
+                .contributions.filter((c) => !byRun.has(c.layerId) && c.values["node.color"] !== undefined);
+            const v = own.at(-1)?.values["node.color"];
+            out[n.id] = v && typeof v === "object" && "hex" in v ? v.hex.toUpperCase() : (v ?? null);
+        }
+        return out;
+    });
+
 export default {
     id: "W244",
     name: "Causal Signed Network from Phosphoproteomics or Expression",
@@ -142,7 +168,7 @@ export default {
             for (const e of tees) assert.equal(colors[e.id], "#1565C0");
         },
         "node color follows change; GSK3B, with no value, keeps the default": async (g) => {
-            const [nodes, colors] = [await g.session((s) => s.data.nodes()), await look(g, "node", "node.color")];
+            const [nodes, colors] = [await g.session((s) => s.data.nodes()), await ownColors(g)];
             const valued = nodes.filter((n) => typeof n.change === "number");
             assert.equal(valued.length, 9);
             assert.ok(!valued.some((n) => colors[n.id] === colors.GSK3B), "GSK3B's color is no value's");
@@ -161,7 +187,14 @@ export default {
         "a Degree result is on every node": async (g) =>
             assert.ok(
                 await g.session((s) =>
-                    s.data.nodes().every((n) => typeof s.results.get("degree")?.node(n.id)?.value === "number"),
+                    s.data
+                        .nodes()
+                        .every(
+                            (n) =>
+                                typeof s.results
+                                    .get(s.runs.list().findLast((r) => r.algorithm === "degree")?.id)
+                                    ?.node(n.id)?.value === "number",
+                        ),
                 ),
             ),
     },

@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { fixturePath, loadTables, look, runAlgorithm } from "../prepare-data.mjs";
 
 export default {
@@ -34,7 +35,11 @@ export default {
             },
             JSON.parse(readFileSync(fixturePath("team.style.json"), "utf8")),
         );
-        await runAlgorithm(p, "markov-clustering", "Markov clustering", { inflation: 2 });
+        const markov = await runAlgorithm(p, "markov-clustering", "Markov clustering", { inflation: 2 });
+        // the run's group layers sit above the By team layer and paint every node its cluster's
+        // color, so the analyst switches them off to keep the figure colored by team (the clusters
+        // stay in the results and the saved project)
+        await hideRunLayers(p, [markov]);
     },
 
     async walk() {},

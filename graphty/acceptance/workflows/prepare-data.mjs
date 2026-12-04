@@ -141,9 +141,12 @@ const AXES = new Set(["x", "y", "z"]);
  * @param [o.roles] { nodes, edges }: TableMapping fields over the guessed ones; `x`, `y` and `z` on
  *   the nodes name position columns, which are set as roles after the load
  * @param o.directed whether the graph is directed
+ * @param [o.open] the file the base open opens, when it is not the edge table: an edge table whose
+ *   ends the app cannot guess (bait and prey that name different proteins) opens on the Data place
+ *   for its ends to be picked, with no Everything layer to wait on, so another file opens first
  */
-export async function loadTables(p, { nodes, edges, roles = {}, directed }) {
-    await p.openFile(edges);
+export async function loadTables(p, { nodes, edges, roles = {}, directed, open = edges }) {
+    await p.openFile(open);
     await p.session(
         async (s, o) => {
             const config = o.nodes
@@ -313,19 +316,21 @@ export function styleLayer(p, layer) {
  * @param g the readers
  * @param kind "node" or "edge"
  * @param channel the style channel
+ * @param [scope] the data scope to read ("graph" for the hidden ones too); what is shown when absent
  * @returns id to drawn value
  */
-export function look(g, kind, channel) {
+export function look(g, kind, channel, scope) {
     return g.session(
         (s, o) => {
             const out = {};
-            for (const rec of o.kind === "node" ? s.data.nodes() : s.data.edges()) {
+            const options = o.scope === undefined ? undefined : { scope: o.scope };
+            for (const rec of o.kind === "node" ? s.data.nodes(options) : s.data.edges(options)) {
                 const v = s.styles.explain({ [o.kind]: rec.id }).merged[o.channel];
                 out[rec.id] = v && typeof v === "object" && "hex" in v ? v.hex.toUpperCase() : (v ?? null);
             }
             return out;
         },
-        { kind, channel },
+        { kind, channel, scope },
     );
 }
 

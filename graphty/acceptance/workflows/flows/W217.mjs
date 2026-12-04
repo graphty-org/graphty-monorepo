@@ -11,7 +11,8 @@
  * GroupX are new nodes). Named for the tiers because bom.csv, lading.csv and ownership.csv may belong
  * to other tests. The plan joins "between existing nodes", but the owners and the second spelling
  * are not in the bill of materials, so the joins add their unknown ends. The Tree layout's root is
- * OEM (the plan names none). The expected lists were worked out from the three files.
+ * F1 (the plan names none, and a layout moves only what the Single source filter shows). The
+ * expected lists were worked out from the three files.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -52,7 +53,9 @@ export default {
         ]);
         await relativeLayer(p, "Downstream of flagged", [{ kind: "hops", of: { nodes: ["F1"] }, direction: "out" }]);
         await relativeLayer(p, "Near watch list", [{ kind: "hops", of: { nodes: ["W1"] }, max: 2 }]);
-        await applyLayout(p, "hierarchical", { options: { start: "OEM" } });
+        // a layout moves only what is shown, so the Tree's root is a shown node: the flagged
+        // single-sourced supplier F1 (OEM, at the top, has many sources and is filtered out)
+        await applyLayout(p, "hierarchical", { options: { start: "F1" } });
         await bindStyle(p, "edge.color", "edge_type");
     },
 
@@ -60,11 +63,12 @@ export default {
     async walk() {},
 
     checks: {
+        // the whole graph where the Single source filter would hide what a check is about
         "three sources, every edge trade or ownership, and no ACME LTD. left": async (g) => {
             const facts = await g.session((s) => ({
                 sources: s.data.sources().map((x) => x.name),
-                types: [...new Set(s.data.edges().map((e) => e.edge_type))].sort(),
-                ids: s.data.nodes().map((n) => String(n.id)),
+                types: [...new Set(s.data.edges({ scope: "graph" }).map((e) => e.edge_type))].sort(),
+                ids: s.data.nodes({ scope: "graph" }).map((n) => String(n.id)),
             }));
             assert.equal(facts.sources.length, 3, JSON.stringify(facts.sources));
             assert.deepEqual(facts.types, ["ownership", "trade"]);
@@ -81,10 +85,10 @@ export default {
                 SINGLE_SOURCE,
             ),
         "the Shared upstream layer holds exactly the suppliers T1A and T1B share": async (g) =>
-            assert.deepEqual(await layerMembers(g, "Shared upstream"), SHARED),
+            assert.deepEqual(await layerMembers(g, "Shared upstream", "graph"), SHARED),
         "trade and ownership edges are drawn in different colors": async (g) => {
             const colors = await g.session((s) => {
-                const one = (type) => s.data.edges().find((e) => e.edge_type === type).id;
+                const one = (type) => s.data.edges({ scope: "graph" }).find((e) => e.edge_type === type).id;
                 return ["trade", "ownership"].map((t) =>
                     JSON.stringify(s.styles.explain({ edge: one(t) }).merged["edge.color"]),
                 );

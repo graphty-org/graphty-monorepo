@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import {
     applyLayout,
     bindStyle,
@@ -38,6 +39,9 @@ export default {
             steps: [{ op: "keep", rule: { kind: "range", attribute: "data.weight", min: 0.2 } }],
         });
         const degree = await runAlgorithm(p, "degree", "Degree");
+        // the Degree run's own color layer sits above the Everything layer and would paint over the
+        // module colors, so the analyst switches it off (the result stays for the hub score)
+        await hideRunLayers(p, [degree]);
         await p.session(async (s, id) => {
             await s.data.deriveScore("Hub score", [{ path: s.results.path(id), weight: 1 }], { kind: "node" });
         }, degree);
@@ -70,7 +74,9 @@ export default {
                     .filter(
                         (n) =>
                             typeof n["Hub score"] !== "number" ||
-                            typeof s.results.get("degree")?.node(n.id)?.value !== "number",
+                            typeof s.results
+                                .get(s.runs.list().findLast((r) => r.algorithm === "degree")?.id)
+                                ?.node(n.id)?.value !== "number",
                     )
                     .map((n) => n.id),
             );

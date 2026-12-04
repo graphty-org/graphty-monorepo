@@ -57,7 +57,9 @@ function isTheDrawing(at) {
 const positions = (g) =>
     g.session((s) =>
         Object.fromEntries(
-            s.data.nodes().map((n) => [n.id, { x: s.positions.get(n.id).x, y: s.positions.get(n.id).y }]),
+            s.data
+                .nodes({ scope: "graph" })
+                .map((n) => [n.id, { x: s.positions.get(n.id).x, y: s.positions.get(n.id).y }]),
         ),
     );
 
@@ -75,7 +77,19 @@ export default {
         await filterCard(p, {
             name: "Currency metabolites",
             side: "nodes",
-            steps: [{ op: "except", rule: { kind: "categories", attribute: "id", values: CURRENCY } }],
+            // a node id is read by a text rule (the card's "Node id" step); a column rule refuses "id"
+            steps: [
+                {
+                    op: "except",
+                    rule: {
+                        kind: "text",
+                        reads: "id",
+                        mode: "regex",
+                        text: `^(${CURRENCY.join("|")})$`,
+                        caseSensitive: true,
+                    },
+                },
+            ],
         });
         before = await positions(p);
     },
@@ -127,12 +141,21 @@ export default {
             assert.ok(sizes[rx.at(-1).id] > sizes[rx[0].id]);
         },
         "metabolite color follows change on a diverging scale": async (g) => {
-            const [nodes, colors] = [await g.session((s) => s.data.nodes()), await look(g, "node", "node.color")];
-            const m = nodes.filter((n) => typeof n.change === "number");
+            // every metabolite, the hidden currency ones too: the scale is over the whole column
+            const m = await g.session((s) =>
+                s.data
+                    .nodes({ scope: "graph" })
+                    .filter((n) => typeof n.change === "number")
+                    .map((n) => ({
+                        change: n.change,
+                        color: s.styles.explain({ node: n.id }).merged["node.color"]?.hex,
+                    })),
+            );
             assert.equal(m.length, 10);
             const lo = m.reduce((a, b) => (a.change < b.change ? a : b));
             const hi = m.reduce((a, b) => (a.change > b.change ? a : b));
-            assert.notEqual(colors[lo.id], colors[hi.id]);
+            assert.ok(lo.color && hi.color, JSON.stringify(m));
+            assert.notEqual(lo.color, hi.color);
         },
     },
 

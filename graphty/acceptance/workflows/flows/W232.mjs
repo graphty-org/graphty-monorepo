@@ -23,7 +23,13 @@ export default {
 
     async prepare(p) {
         // paste-data's prepared form: the same text opened as a file
-        await loadTables(p, { edges: "hand-trace.csv", roles: { edges: { weight: "weight" } }, directed: false });
+        // the weights are distances: a weight whose meaning is not stated is read only by algorithms
+        // that read a strength, so the spanning tree and the shortest path would ignore it
+        await loadTables(p, {
+            edges: "hand-trace.csv",
+            roles: { edges: { weight: "weight", weightMeaning: "distance" } },
+            directed: false,
+        });
         await bindStyle(p, "edge.label", "weight");
         await selectNodes(p, ["A"]);
         await p.session(async (s) => {

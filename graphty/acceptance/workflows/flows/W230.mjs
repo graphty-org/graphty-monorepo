@@ -8,11 +8,12 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-08.json, W230.
  * Fixtures: fixtures/trace-flows.csv (30 rows; 'Xinjiang Textile Co' is also written 'XINJIANG
  * TEXTILE CO.', and one row ends at the unknown UNKNOWN9), fixtures/trace-entities.csv (20
- * entities) and fixtures/trace-ownership.csv (owner, owned; 3 rows). trace-ownership.csv is named
- * for this trace because ownership.csv belongs to another test. Three routes lead from F1 to G1, all
- * through WV1 and GM1; two of their edges, GN2 to S1 and GM1 to G1, carry no doc_id, the two gaps.
- * Every route follows the arrows (direction "out"), the way the goods move. The Tree layout's root
- * is F1. The load is the base open itself, not a project fixture.
+ * entities; the upper-case spelling has no row, so it is an unknown end until it is merged) and
+ * fixtures/trace-ownership.csv (owner, owned; 3 rows). trace-ownership.csv is named for this trace
+ * because ownership.csv belongs to another test. Three routes lead from F1 to G1, all through WV1
+ * and GM1; two of their edges, GN2 to S1 and GM1 to G1, carry no doc_id, the two gaps. Every route
+ * follows the arrows (direction "out"), the way the goods move. The Tree layout's root is F1. The
+ * load is the base open itself, not a project fixture.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -43,6 +44,11 @@ export default {
             roles: { nodes: { key: "id" }, edges: { source: "from", target: "to", kind: "stage" } },
             directed: true,
         });
+        // the upper-case spelling has no entity row either, so it is an unknown end too: merge it
+        // first, so that leaving out the unknown ends drops only UNKNOWN9
+        await p.session((s) =>
+            s.data.mergeNodes(["XINJIANG TEXTILE CO.", "Xinjiang Textile Co"], { into: "Xinjiang Textile Co" }),
+        );
         const unknown = await p.session((s) =>
             s.data
                 .issues()
@@ -52,9 +58,6 @@ export default {
         assert.deepEqual(unknown, [{ code: "unknown-end", count: 1, examples: ["UNKNOWN9"] }], "the one planted end");
         const fixed = await fixEveryIssue(p);
         assert.deepEqual(fixed, ["unknown-end: leave-out"]);
-        await p.session((s) =>
-            s.data.mergeNodes(["XINJIANG TEXTILE CO.", "Xinjiang Textile Co"], { into: "Xinjiang Textile Co" }),
-        );
         await joinSuggested(p, "trace-ownership.csv", readFileSync(fixturePath("trace-ownership.csv"), "utf8"));
         await relativeLayer(p, "Upstream of the garment", [{ kind: "hops", of: { nodes: ["G1"] }, direction: "in" }]);
         await selectNodes(p, ["F1", "G1"]);

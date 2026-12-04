@@ -66,14 +66,37 @@ export default {
     },
 
     checks: {
-        "the selection is K01 and its 12 downstream genes": async (g) =>
+        "the selection is K01 and its 12 downstream genes": async (g) => {
+            // The filter of step 9 drops what it hides from the selection (graphty-element
+            // src/session/visibility/VisibilityApi.ts, "When selected elements leave"), so the
+            // selection step 6 made is read where step 9 kept it: the Downstream step's reference,
+            // the selected nodes written down when the step was made.
+            const { reference, selected } = await g.session((s) => {
+                const found = [];
+                const walk = (x) => {
+                    if (x === null || typeof x !== "object") return;
+                    if (x.kind === "hops" && x.direction === "out" && Array.isArray(x.of?.nodes))
+                        found.push(x.of.nodes);
+                    for (const v of Object.values(x)) walk(v);
+                };
+                for (const c of s.visibility.conditions) walk(c.rule);
+                return {
+                    reference: found.map((ids) => ids.map(String).sort()),
+                    selected: [...s.selection.nodes].map(String).sort(),
+                };
+            });
+            const want = ["K01", ...DOWNSTREAM].sort();
+            assert.deepEqual(reference, [want], "the Downstream step's reference is the selection");
+            const shown = new Set(await shownIds(g));
             assert.deepEqual(
-                await g.session((s) => [...s.selection.nodes].map(String).sort()),
-                ["K01", ...DOWNSTREAM].sort(),
-            ),
+                selected,
+                want.filter((id) => shown.has(id)),
+                "the selection less what the filter hides",
+            );
+        },
         "the shown genes are K01's downstream genes with p at most 0.05": async (g) => {
             const shown = await shownIds(g);
-            const want = (await g.session((s) => s.data.nodes().filter((n) => n.p <= 0.05)))
+            const want = (await g.session((s) => s.data.nodes({ scope: "graph" }).filter((n) => n.p <= 0.05)))
                 .map((n) => String(n.id))
                 .filter((id) => DOWNSTREAM.has(id))
                 .sort();
@@ -88,7 +111,10 @@ export default {
         "the camera K01 mechanism is saved": async (g) =>
             assert.ok(await g.session((s) => s.views.has("K01 mechanism"))),
         "node color follows fc on the 25 joined genes; the other 5 keep the default": async (g) => {
-            const [nodes, colors] = [await g.session((s) => s.data.nodes()), await look(g, "node", "node.color")];
+            const [nodes, colors] = [
+                await g.session((s) => s.data.nodes({ scope: "graph" })),
+                await look(g, "node", "node.color", "graph"),
+            ];
             const joined = nodes.filter((n) => typeof n.fc === "number");
             assert.equal(joined.length, 25);
             const rest = nodes.filter((n) => typeof n.fc !== "number").map((n) => colors[n.id]);
@@ -96,7 +122,10 @@ export default {
             assert.ok(!joined.some((n) => colors[n.id] === rest[0]));
         },
         "the 8 negative edges end in a tee": async (g) => {
-            const [edges, heads] = [await g.session((s) => s.data.edges()), await look(g, "edge", "edge.arrowHead")];
+            const [edges, heads] = [
+                await g.session((s) => s.data.edges({ scope: "graph" })),
+                await look(g, "edge", "edge.arrowHead", "graph"),
+            ];
             const tees = edges.filter((e) => heads[e.id] === "tee");
             assert.equal(tees.length, 8);
             assert.ok(tees.every((e) => e.sign === -1));

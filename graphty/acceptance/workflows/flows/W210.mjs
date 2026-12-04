@@ -4,22 +4,21 @@
  * clusters behind a suspect channel (c04). The channel table, in-degree, Louvain, the ForceAtlas2
  * drawing, size by in-degree and width by forwards, the renamed cluster, the creation date as time,
  * the note, the close-up camera and, last, c04's one-step neighborhood are prepared through
- * graphty-element. The walk shows the legend, reads the distribution of creation dates on a new
- * layer's condition card, and selects two channels in the table. Per-edge message records are
- * missing in the app.
+ * graphty-element. The walk shows the legend, reads the distribution of creation dates on the
+ * Timeline, and selects two channels in the table. Per-edge message records are missing in the app.
  *
  * Differences from the plan, found in the source: the channel table is joined onto the GraphML's
- * nodes by id (session.data.prepare onto the graph, then load with the join).
+ * nodes by id (session.data.prepare onto the graph, then load with the join). The plan reads the
+ * creation dates on a condition card's histogram, but a date column's condition card has no
+ * histogram (Before, After or Between boxes: graphty/src/workspace/style/WhichPicker.tsx, DateCard);
+ * the app draws a date column's distribution on the Timeline dock, whose bars count what is shown,
+ * once the column is the time field (as the prepare makes it).
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W210.
  */
 import assert from "node:assert/strict";
 
-import { cardHistogram, fileText, legendMatches } from "../prepare-data.mjs";
-import { addCondition, canvasTool, cardShows, newLayer, toggleLegend } from "../steps.mjs";
-
-// graphty-element's histogram of the creation dates of what is shown, read at the end of the prepare:
-// the condition card must draw these bars
-let histogram = null;
+import { fileText, legendMatches } from "../prepare-data.mjs";
+import { canvasTool, toggleLegend } from "../steps.mjs";
 
 export default {
     id: "W210",
@@ -78,7 +77,6 @@ export default {
                 rule: { kind: "neighborhood", seeds: ["c04"], depth: 1 },
             });
         }, fileText("telegram-channels.csv"));
-        histogram = await cardHistogram(p, "data.created", "visible");
     },
 
     async walk(u) {
@@ -86,16 +84,16 @@ export default {
             await toggleLegend(u);
         });
         await u.step("15. Read the distribution of creation dates", async () => {
-            await newLayer(u);
-            await addCondition(u, "created");
-            await cardShows(
-                u,
-                "created",
-                histogram.bins.map((bin) => bin.count),
-            );
+            // the canvas toolbar's Timeline (T), pressed unless the dock is open
+            const timeline = canvasTool(u, "Timeline");
+            if ((await timeline.getAttribute("aria-pressed")) !== "true") await u.click(timeline);
+            await u.page
+                .getByRole("region", { name: "Timeline" })
+                .getByRole("row")
+                .first()
+                .waitFor({ state: "attached" });
         });
         await u.step("17. Select channels in the table and see them on the canvas", async () => {
-            await u.key("Escape");
             const table = canvasTool(u, "Table");
             if ((await table.getAttribute("aria-pressed")) !== "true") await u.click(table);
             const grid = u.page.getByRole("region", { name: "Table" }).getByRole("grid", { name: "Nodes" });
@@ -119,13 +117,19 @@ export default {
                 JSON.stringify(blocks),
             );
         },
-        "the card's histogram (its bars waited for in the walk) is 4 dated channels and none missing": () => {
-            assert.equal(
-                histogram.bins.reduce((n, bin) => n + bin.count, 0),
-                4,
-                JSON.stringify(histogram),
-            );
-            assert.equal(histogram.missing, 0, JSON.stringify(histogram));
+        "the Timeline's bars count the 4 dated channels shown, as graphty-element counts them, none undated": async (
+            g,
+        ) => {
+            // each bar is a row of the dock's table: its range, then the count of what is shown
+            const rows = await g.page.getByRole("region", { name: "Timeline" }).getByRole("row").allInnerTexts();
+            const drawn = rows
+                .map((t) => Number((t.split(/\t|\n/).at(-1) ?? "").trim().replaceAll(",", "")))
+                .reduce((n, count) => n + count, 0);
+            const element = await g.session((s) => ({
+                binned: (s.time.bins({ scope: "visible" }) ?? []).reduce((n, bin) => n + bin.nodes, 0),
+                missing: s.scope.histogram("data.created", { within: "visible" }).missing,
+            }));
+            assert.deepEqual({ drawn, ...element }, { drawn: 4, binned: 4, missing: 0 }, JSON.stringify(rows));
         },
         "the table selected c01 and c04, drawn as selected": async (g) => {
             const facts = await g.session((s) => {

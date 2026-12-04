@@ -104,15 +104,20 @@ export default {
         },
         "Girvan-Newman and Betweenness results are on every node": async (g) =>
             assert.ok(
-                await g.session((s) =>
-                    s.data
-                        .nodes()
+                await g.session((s) => {
+                    // results are read by run id: the last run of each algorithm
+                    const result = (key) => {
+                        const run = s.runs.list().findLast((r) => r.algorithm === key);
+                        return run && s.results.get(run.id);
+                    };
+                    const groups = result("girvan-newman");
+                    const between = result("betweenness");
+                    return s.data
+                        .nodes({ scope: "graph" })
                         .every(
-                            (n) =>
-                                s.results.get("girvan-newman")?.node(n.id) !== undefined &&
-                                typeof s.results.get("betweenness")?.node(n.id)?.value === "number",
-                        ),
-                ),
+                            (n) => groups?.node(n.id) !== undefined && typeof between?.node(n.id)?.value === "number",
+                        );
+                }),
             ),
         "the residues sit at their x, y, z": async (g) => {
             const off = await g.session((s) =>

@@ -15,8 +15,9 @@
  */
 import assert from "node:assert/strict";
 
-import { toggleLegend } from "../steps.mjs";
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { fileText, legendMatches } from "../prepare-data.mjs";
+import { toggleLegend } from "../steps.mjs";
 
 export default {
     id: "W206",
@@ -87,6 +88,9 @@ export default {
                 affiliations: fileText("affiliations.csv"),
             },
         );
+        // The runs' layers sit above the Everything layer: Degree colors every node and the path its
+        // three, so the color by status would be painted over. The reader switches them off.
+        await hideRunLayers(p, await p.session((s) => s.runs.list().map((r) => r.id)));
     },
 
     async walk(u) {

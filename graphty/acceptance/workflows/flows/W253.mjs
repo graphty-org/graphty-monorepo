@@ -75,7 +75,7 @@ export default {
     checks: {
         "the card keeps the features with ppm_error at most 5, and only them": async (g) => {
             const shown = await shownIds(g);
-            const want = (await g.session((s) => s.data.nodes().filter((n) => n.ppm_error <= 5)))
+            const want = (await g.session((s) => s.data.nodes({ scope: "graph" }).filter((n) => n.ppm_error <= 5)))
                 .map((n) => String(n.id))
                 .sort();
             assert.deepEqual(shown, want);
@@ -91,15 +91,15 @@ export default {
         },
         "Components finds 9 components (4 families and 5 singletons)": async (g) => {
             const count = await g.session((s) => {
-                const r = s.results.get("components");
-                return new Set(s.data.nodes().map((n) => JSON.stringify(r.node(n.id)))).size;
+                const r = s.results.get(s.runs.list().find((x) => x.algorithm === "components").id);
+                return new Set(s.data.nodes({ scope: "graph" }).map((n) => JSON.stringify(r.node(n.id)))).size;
             });
             assert.equal(count, 9);
         },
         "library_name is on the 10 matched scans and S99 is not a node": async (g) => {
             const { named, s99 } = await g.session((s) => ({
                 named: s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => n.library_name)
                     .map((n) => String(n.id))
                     .sort(),
@@ -108,11 +108,20 @@ export default {
             assert.deepEqual(named, HITS);
             assert.equal(s99, false);
         },
-        "exactly the 6 methylation edges are drawn in the methylation color": async (g) => {
-            const [edges, colors] = [await g.session((s) => s.data.edges()), await look(g, "edge", "edge.color")];
-            const red = edges.filter((e) => colors[e.id] === "#C62828");
-            assert.equal(red.length, 6);
-            assert.ok(red.every((e) => e.mass_diff === 14.016));
+        "exactly the 6 methylation edges are styled in the methylation color": async (g) => {
+            // over the whole graph: the ppm_error card hides some of them
+            const red = await g.session((s) =>
+                s.data
+                    .edges({ scope: "graph" })
+                    .filter(
+                        (e) => s.styles.explain({ edge: e.id }).merged["edge.color"]?.hex?.toUpperCase() === "#C62828",
+                    )
+                    .map((e) => e.mass_diff),
+            );
+            assert.deepEqual(
+                red,
+                Array.from({ length: 6 }, () => 14.016),
+            );
         },
         "node size follows intensity, node color follows class, edge width follows cosine": async (g) => {
             const [nodes, sizes, colors] = [

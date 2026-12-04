@@ -12,8 +12,9 @@
  */
 import assert from "node:assert/strict";
 
-import { toggleLegend } from "../steps.mjs";
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { fileText, legendMatches } from "../prepare-data.mjs";
+import { toggleLegend } from "../steps.mjs";
 
 export default {
     id: "W205",
@@ -70,6 +71,10 @@ export default {
             await bind("node", "node.color", { column: { kind: "node", name: "type" } });
             await bind("edge", "edge.color", { column: { kind: "edge", name: "relation" } });
         }, fileText("actors.csv"));
+        // The runs' layers sit above the Everything layer: Louvain's groups color every node and the
+        // path its nodes and edges, so the colors by type and relation would be painted over. The
+        // reader switches the runs' layers off to read the actor map.
+        await hideRunLayers(p, await p.session((s) => s.runs.list().map((r) => r.id)));
     },
 
     async walk(u) {
@@ -101,8 +106,8 @@ export default {
         "9 actors (Planning office added) and 10 relationships": async (g) =>
             assert.deepEqual(
                 await g.session((s) => [
-                    s.data.nodes().length,
-                    s.data.edges().length,
+                    s.data.nodes({ scope: "graph" }).length,
+                    s.data.edges({ scope: "graph" }).length,
                     !!s.data.node("Planning office"),
                 ]),
                 [9, 10, true],
@@ -148,7 +153,10 @@ export default {
         "every relationship keeps its source URL": async (g) =>
             assert.deepEqual(
                 await g.session(
-                    (s) => s.data.edges().filter((e) => !String(e.source_url ?? "").startsWith("https://")).length,
+                    (s) =>
+                        s.data
+                            .edges({ scope: "graph" })
+                            .filter((e) => !String(e.source_url ?? "").startsWith("https://")).length,
                 ),
                 0,
             ),

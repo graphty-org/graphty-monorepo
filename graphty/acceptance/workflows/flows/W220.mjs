@@ -61,6 +61,9 @@ const drawnSide = (g) =>
         };
     });
 
+/** What the prepare read of the drawing before the flooded draft opened. */
+const read = { ranked: null };
+
 export default {
     id: "W220",
     name: "Street-Network Centrality, Accessibility and Link Criticality",
@@ -95,12 +98,33 @@ export default {
             await path;
         });
         await runFor(p, "max-flow", "Most flow", { source: "A1", sink: "E8" });
-        await removalImpact(p, { edges: ["L-flood"] });
+        // the link column is each street's own id (its edgeId role); graphty-element names edges by
+        // its own session ids, so the flooded street is found by its link
+        const flood = await p.session(
+            (s) => s.data.edges({ scope: "graph" }).find((e) => e.link === "L-flood")?.id ?? null,
+        );
+        assert.notEqual(flood, null, "the streets load keeps each street's link");
+        await removalImpact(p, { edges: [flood] });
         const closeness = await runFor(p, "closeness", "Closeness");
         await score(p, "Accessibility index", [closeness, betweenness]);
         await declareLocation(p);
         await mapLayout(p);
         await bindStyle(p, "edge.width", { run: edgeBetweenness, field: "value" });
+        // read before the flooded draft opens: while its After side is drawn, the graph read is the
+        // draft's, which no longer holds L-flood
+        read.ranked = await p.session((s, run) => {
+            const path = s.results.path(run);
+            const rows = s.data.edges().map((e) => ({
+                link: e.link,
+                value: s.styles.valueAt({ edge: e.id }, path),
+                width: s.styles.explain({ edge: e.id }).merged["edge.width"],
+            }));
+            return {
+                value: [...rows].sort((a, b) => b.value - a.value)[0].link,
+                width: [...rows].sort((a, b) => b.width - a.width)[0].link,
+                missing: rows.filter((r) => typeof r.value !== "number").length,
+            };
+        }, edgeBetweenness);
         await openCompareDraft(p, {
             file: "streets-flooded.csv",
             text: readFileSync(fixturePath("streets-flooded.csv"), "utf8"),
@@ -127,30 +151,18 @@ export default {
             const st = await drawnSide(g);
             assert.equal(st.side, "after");
             assert.equal(st.drawn.length, st.before - 1, JSON.stringify({ drawn: st.drawn.length, before: st.before }));
+            // every drawn street still carries its link, so the flooded one's absence is real
             assert.deepEqual(
-                st.drawn.filter((e) => String(e.id) === "L-flood"),
+                st.drawn.filter((e) => typeof e.link !== "string"),
+                [],
+            );
+            assert.deepEqual(
+                st.drawn.filter((e) => e.link === "L-flood"),
                 [],
             );
         },
-        "L-flood has the highest edge betweenness and is drawn widest": async (g) => {
-            const top = await g.session((s) => {
-                const run = s.runs.list().find((r) => r.algorithm === "edge-betweenness");
-                const path = s.results.path(run.id);
-                const rows = s.data.edges().map((e) => ({
-                    id: String(e.id),
-                    value: s.styles.valueAt({ edge: e.id }, path),
-                    width: s.styles.explain({ edge: e.id }).merged["edge.width"],
-                }));
-                const byValue = [...rows].sort((a, b) => b.value - a.value);
-                const byWidth = [...rows].sort((a, b) => b.width - a.width);
-                return {
-                    value: byValue[0].id,
-                    width: byWidth[0].id,
-                    missing: rows.filter((r) => typeof r.value !== "number").length,
-                };
-            });
-            assert.deepEqual(top, { value: "L-flood", width: "L-flood", missing: 0 });
-        },
+        "L-flood has the highest edge betweenness and is drawn widest": () =>
+            assert.deepEqual(read.ranked, { value: "L-flood", width: "L-flood", missing: 0 }),
         "the shortest route from A1 to E8 is 982 m": async (g) => {
             const cost = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "shortest-path");

@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { applyLayout, bindStyle, fixturePath } from "../prepare-data.mjs";
-import { joinSuggested, resultValues, runFor, showLegend, legendNames } from "../prepare-analysis.mjs";
+import { hideRunLayers, joinSuggested, resultValues, runFor, showLegend, legendNames } from "../prepare-analysis.mjs";
 
 const FOLD = readFileSync(fixturePath("fold-changes.csv"), "utf8");
 const matchedNames = FOLD.trim()
@@ -43,14 +43,17 @@ export default {
             { matched: 326, notInGraph: 5 },
             "the join report counts 326 matched and 5 unmatched fold-change rows",
         );
-        await runFor(p, "components", "Connected components");
+        const components = await runFor(p, "components", "Connected components");
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         await bindStyle(p, "node.color", "log2fc", { midpoint: 0 });
-        await runFor(p, "markov-clustering", "Markov clustering");
+        const markov = await runFor(p, "markov-clustering", "Markov clustering");
+        // both runs' color layers sit above the Everything layer and paint every node, so the log2fc
+        // scale would show nowhere: the biologist switches them off (the clusters stay in the results)
+        await hideRunLayers(p, [components, markov]);
     },
 
     async walk(u) {
-        await u.step("2. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("2. Read the legend card the styling drew", () => showLegend(u, ["Color: log2fc"]));
     },
 
     checks: {

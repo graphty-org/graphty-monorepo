@@ -30,11 +30,12 @@ export default {
         await p.openSample("Zachary's karate club");
         await p.session(async (s) => {
             await s.views.save([{ name: "Projector view" }]);
-            // the club's two leaders: the instructor (node 0) and the administrator (node 33)
+            // the club's two leaders: the instructor (node 1) and the administrator (node 34); karate.gml
+            // numbers its members 1 to 34
             const id = (n) => s.data.nodes().find((x) => String(x.id) === n).id;
             await s.runs.start(
                 "shortest-path",
-                { source: id("0"), target: id("33") },
+                { source: id("1"), target: id("34") },
                 { style: { name: "Shortest path" } },
             );
         });
@@ -49,7 +50,7 @@ export default {
             assert.equal(read.chips.lines.length, 3, JSON.stringify(read.chips.lines));
             assert.equal(read.chips.workspaces, 0, "the chips act on the start page's demo graph only");
         },
-        "the saved project holds 34 nodes, 78 edges, the Projector view and the 0 to 33 path": async (g) => {
+        "the saved project holds 34 nodes, 78 edges, the Projector view and the 1 to 34 path": async (g) => {
             const text = await g.session(async (s) => (await s.project.save({ format: 1 })).text);
             const members = JSON.parse(text).members;
             const data = members.find((m) => m.kind === "graphty-data").graph;
@@ -63,7 +64,7 @@ export default {
             );
             assert.deepEqual(
                 saved.map((r) => [String(r.params?.source), String(r.params?.target)]),
-                [["0", "33"]],
+                [["1", "34"]],
                 JSON.stringify(saved),
             );
             // the record is the live run's: a version 1 file keeps the run's command, not its result

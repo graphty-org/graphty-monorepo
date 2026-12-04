@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { bindStyle, fixturePath, legendShows } from "../prepare-data.mjs";
-import { joinSuggested, resultValues, runFor, showLegend, legendNames } from "../prepare-analysis.mjs";
+import { hideRunLayers, joinSuggested, resultValues, runFor, showLegend, legendNames } from "../prepare-analysis.mjs";
 
 export default {
     id: "W236",
@@ -20,7 +20,10 @@ export default {
 
     async prepare(p) {
         await p.openFile("volunteers.graphml");
-        await runFor(p, "degree", "Degree");
+        const degree = await runFor(p, "degree", "Degree");
+        // the Degree run's own color layer sits above the Everything layer and would paint over the
+        // role colors, so the statistician switches it off
+        await hideRunLayers(p, [degree]);
         const join = await joinSuggested(
             p,
             "tie-probabilities.csv",
@@ -34,7 +37,9 @@ export default {
     },
 
     async walk(u) {
-        await u.step("3. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("3. Read the legend card the styling drew", () =>
+            showLegend(u, ["Color: role", "Edge width: p_tie"]),
+        );
     },
 
     checks: {

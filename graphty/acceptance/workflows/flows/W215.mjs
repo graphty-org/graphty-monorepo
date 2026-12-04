@@ -9,8 +9,8 @@
  * Fixtures: fixtures/supply-flows.csv (45 directed rows: site to part to product, one row to the
  * unknown PX9) and fixtures/supply-nodes.csv (30 rows; S03, S09, P05, P08, P11, G03 and G06 have
  * fewer inventory days than recovery days). S01 feeds the most products, and alone feeds P01 and
- * P02, which alone make G01 and G02. The Tree layout's root is S01 (the plan names none). The load
- * is the base open itself, not a project fixture.
+ * P02, which alone make G01 and G02. The Tree layout's root is S03 (the plan names none, and a
+ * layout moves only what the filter shows). The load is the base open itself, not a project fixture.
  */
 import assert from "node:assert/strict";
 
@@ -46,13 +46,17 @@ export default {
         const degree = await runFor(p, "degree", "Degree");
         const betweenness = await runFor(p, "betweenness", "Betweenness");
         await score(p, "Exposure index", [degree, betweenness]);
+        // S01 is imagined gone before the filter, not after it as the plan lists them: S01 is not
+        // flagged, so once the filter hides it a reader cannot select it, and graphty-element runs
+        // over what is shown and refuses a node outside that ("outside the run's scope")
+        await removalImpact(p, { nodes: ["S01"] });
         await filterCard(p, {
             name: "TTS below TTR",
             side: "nodes",
             steps: [{ op: "keep", rule: { kind: "expression", where: "data.inventory_days < data.ttr_days" } }],
         });
-        await removalImpact(p, { nodes: ["S01"] });
-        await applyLayout(p, "hierarchical", { options: { start: "S01" } });
+        // a layout moves only what is shown, so the Tree's root is a shown site: S03, a flagged one
+        await applyLayout(p, "hierarchical", { options: { start: "S03" } });
         await declareLocation(p);
         await mapLayout(p);
         await bindStyle(p, "node.size", "Exposure index");
@@ -75,7 +79,7 @@ export default {
         "every node carries an Exposure index": async (g) => {
             const missing = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => typeof n["Exposure index"] !== "number")
                     .map((n) => n.id),
             );

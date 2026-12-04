@@ -10,6 +10,7 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers, legendNames } from "../prepare-analysis.mjs";
 import {
     addSource,
     applyLayout,
@@ -49,6 +50,9 @@ export default {
             edges: "apms-hits.csv",
             roles: { edges: { rowsAre: "edges", source: "bait", target: "prey" } },
             directed: true,
+            // the app guesses no ends for bait and prey (no bait is ever a prey), so "Open a file"
+            // of the hits leaves them to be picked on the Data place; the protein table opens drawn
+            open: "apms-proteins.csv",
         });
         // the repeated row merged; the blank prey offers no fix and its row is already left out
         await fixIssues(p, { "repeated-edge": "merge", "blank-id": "ignore" });
@@ -63,7 +67,10 @@ export default {
             set: { "node.color": "#D32F2F" },
         });
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
-        await runAlgorithm(p, "louvain", "Louvain");
+        const louvain = await runAlgorithm(p, "louvain", "Louvain");
+        // the run's group layers sit above the Baits layer and paint every node its group's color,
+        // so the figure keeps the baits standing out with them switched off (the groups stay)
+        await hideRunLayers(p, [louvain]);
         const size = await p.session((s) => [s.data.nodes().length, s.data.edges().length]);
         assert.deepEqual(size, [27, 42], "the prepared graph is 27 proteins and 42 edges");
     },
@@ -73,12 +80,19 @@ export default {
     },
 
     checks: {
-        "the Legend region lists edge color by source, edge width by score and the Baits layer": (g) =>
-            legendShows(g, [
+        "the Legend region lists edge color by source, edge width by score and the Baits layer": async (g) => {
+            await legendShows(g, [
                 ["edge.color", "source"],
                 ["edge.width", "score"],
-                ["node.color", "Baits"],
-            ]),
+            ]);
+            // a fixed color reads no field: its block is the Baits layer's, and the card names the layer
+            const baits = await g.session((s) => {
+                const layer = s.styles.list().find((l) => l.name === "Baits");
+                return s.styles.legend().some((b) => b.channel === "node.color" && b.layerId === layer?.id);
+            });
+            assert.ok(baits, "graphty-element's legend has the Baits layer's node color block");
+            await legendNames(g, ["Baits"]);
+        },
         "the graph is 27 nodes and 42 edges": async (g) =>
             assert.deepEqual(await g.session((s) => [s.data.nodes().length, s.data.edges().length]), [27, 42]),
         "every AP-MS edge shares one color and every STRING edge another": async (g) => {
@@ -108,7 +122,8 @@ export default {
         },
         "every node has a Louvain group and one group holds P01 to P04": async (g) => {
             const groups = await g.session((s) => {
-                const r = s.results.get("louvain");
+                const run = s.runs.list().findLast((each) => each.algorithm === "louvain");
+                const r = run && s.results.get(run.id);
                 return Object.fromEntries(s.data.nodes().map((n) => [n.id, r?.node(n.id)?.group]));
             });
             assert.ok(

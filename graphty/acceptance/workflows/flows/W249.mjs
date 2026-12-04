@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 
-import { filterCard, legendShows, loadTables, look, runAlgorithm, styleLayer } from "../prepare-data.mjs";
+import { filterCard, loadTables, look, runAlgorithm, styleLayer } from "../prepare-data.mjs";
 import { findNode, follow, legend, neighborhood, setHops } from "../steps.mjs";
 
 const TFS = ["TF_A", "TF_B", "TF_C", "TF_D"];
@@ -78,12 +78,29 @@ export default {
             assert.deepEqual(selected, want);
             assert.equal(cards, 1, "only the Strong links card");
         },
-        "the Legend region lists the Activating and Inhibitory colors and the TFs shape": (g) =>
-            legendShows(g, [
-                ["edge.color", "Activating"],
-                ["edge.color", "Inhibitory"],
-                ["node.shape", "TFs"],
-            ]),
+        "the Legend region lists the Activating and Inhibitory colors and the TFs shape": async (g) => {
+            assert.ok(await g.page.getByRole("region", { name: "Legend" }).isVisible(), "the Legend region is shown");
+            // a layer that writes a fixed value has a legend block with no field: find it by its layer
+            const missing = await g.session(
+                (s, want) => {
+                    const blocks = s.styles.legend();
+                    return want
+                        .filter(([channel, name]) => {
+                            const id = s.styles.list().find((l) => l.name === name)?.id;
+                            return !blocks.some(
+                                (b) => b.channel === channel && (b.layerId === id || (b.layers ?? []).includes(id)),
+                            );
+                        })
+                        .map(([channel, name]) => `${channel} of ${name}`);
+                },
+                [
+                    ["edge.color", "Activating"],
+                    ["edge.color", "Inhibitory"],
+                    ["node.shape", "TFs"],
+                ],
+            );
+            assert.deepEqual(missing, []);
+        },
         "35 of 60 links are shown": async (g) =>
             assert.equal(await g.session((s) => s.data.edges({ scope: "visible" }).length), 35),
         "Degree, Betweenness and Eigenvector are on every node, and the top Betweenness node is a factor": async (
@@ -91,12 +108,13 @@ export default {
         ) => {
             const { missing, top } = await g.session((s) => {
                 const keys = ["degree", "betweenness", "eigenvector"];
-                const nodes = s.data.nodes();
-                const b = s.results.get("betweenness");
+                const nodes = s.data.nodes({ scope: "graph" });
+                const resultOf = (k) => s.results.get(s.runs.list().find((r) => r.algorithm === k)?.id);
+                const b = resultOf("betweenness");
                 return {
                     missing: keys.flatMap((k) =>
                         nodes
-                            .filter((n) => typeof s.results.get(k)?.node(n.id)?.value !== "number")
+                            .filter((n) => typeof resultOf(k)?.node(n.id)?.value !== "number")
                             .map((n) => `${k}:${n.id}`),
                     ),
                     top: nodes.map((n) => [String(n.id), b.node(n.id).value]).sort((x, y) => y[1] - x[1])[0][0],
@@ -125,7 +143,7 @@ export default {
         "the positions are the table's x and y": async (g) => {
             const off = await g.session((s) =>
                 s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => {
                         const at = s.positions.get(n.id);
                         return Math.abs(at.x - n.x) > 1e-6 || Math.abs(at.y - n.y) > 1e-6;

@@ -93,8 +93,9 @@ export default {
         "the filter shows exactly the nodes of degree 2 or more": async (g) => {
             const { visible, edges, nodes } = await g.session((s) => ({
                 visible: s.data.nodes({ scope: "visible" }).length,
-                nodes: s.data.nodes().map((n) => n.id),
-                edges: s.data.edges().map((e) => [e.source, e.target]),
+                // the whole graph's degrees: without scope "graph" these read only what the filter shows
+                nodes: s.data.nodes({ scope: "graph" }).map((n) => n.id),
+                edges: s.data.edges({ scope: "graph" }).map((e) => [e.source, e.target]),
             }));
             const degree = Object.fromEntries(nodes.map((id) => [id, 0]));
             for (const [a, b] of edges) {

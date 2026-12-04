@@ -9,7 +9,11 @@
  * prepare opens the app with it on (the app reads experiments from its address, ?features=).
  * Differences from the plan, by the source: the edge width "by the Betweenness of the segment ends"
  * is not prepared, because graphty-element binds an edge channel to an edge column or an edge result
- * and Betweenness is a node result; the deliverable reads only the integration colors.
+ * and Betweenness is a node result; the deliverable reads only the integration colors. The
+ * repeated segment is not folded: graphty-element refuses fixing a data issue while the
+ * source-steps experiment is on (graphty-element/src/session/data.ts send, refuseUnderSteps), and
+ * the comparison needs that experiment, so the prepare only checks that the issue is reported; the
+ * deliverable's measures and comparison do not depend on the fold.
  * Fixtures: fixtures/segments.csv (60 segments of a 6 x 6 grid town plus one repeated row),
  * fixtures/segment-nodes.csv (36 rows: lat, lon, gate_count) and fixtures/segments-scheme-b.csv (the
  * 60 segments and 2 new diagonals). The second scheme is staged and joined by graphty-element's first
@@ -21,7 +25,6 @@ import { readFileSync } from "node:fs";
 import { bindStyle, fixturePath, loadTables } from "../prepare-data.mjs";
 import {
     declareLocation,
-    fixEveryIssue,
     flipBeforeAfter,
     mapLayout,
     openCompareDraft,
@@ -74,8 +77,15 @@ export default {
             roles: { nodes: { key: "id" }, edges: { source: "from", target: "to", weight: "length_m" } },
             directed: false,
         });
-        const fixed = await fixEveryIssue(p);
-        assert.equal(fixed.length, 1, `the repeated segment: ${fixed.join("; ")}`);
+        // the repeated segment is reported, but fixing it is refused under the source-steps
+        // experiment (see the header), so it stays two edges
+        const fixable = await p.session((s) =>
+            s.data
+                .issues()
+                .filter((issue) => issue.fixes.length > 0)
+                .map((issue) => issue.code),
+        );
+        assert.deepEqual(fixable, ["repeated-edge"], "the repeated segment is the one fixable issue");
         await runFor(p, "components", "Connected components");
         const closeness = await runFor(p, "closeness", "Closeness");
         const betweenness = await runFor(p, "betweenness", "Betweenness");

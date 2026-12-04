@@ -20,7 +20,27 @@ export default {
 
     async prepare(p) {
         await p.openFile("cerna-edges.csv");
-        await joinOntoNodes(p, "cerna-nodes.csv", "id", ["rna_class", "symbol", "fold_change", "interactions"]);
+        const report = await joinOntoNodes(p, "cerna-nodes.csv", "id", [
+            "rna_class",
+            "symbol",
+            "fold_change",
+            "interactions",
+        ]);
+        // 23 RNAs have a link; m07 has none, so it is the one row not in the graph
+        assert.deepEqual(
+            { matched: report.matched, notInGraph: report.notInGraph },
+            { matched: 23, notInGraph: 1 },
+            JSON.stringify(report),
+        );
+        assert.deepEqual(
+            await p.session((s) =>
+                ["rna_class", "symbol", "fold_change", "interactions"].filter(
+                    (name) => !s.data.attributes().some((a) => a.kind === "node" && a.name === name),
+                ),
+            ),
+            [],
+            "the join brought all four columns onto the nodes",
+        );
         await bindStyle(p, "node.shape", "rna_class");
         await bindStyle(p, "node.color", "rna_class");
         await bindStyle(p, "node.size", "interactions");
@@ -76,6 +96,7 @@ export default {
             assert.deepEqual(steps, ["keep data.hyper_p 0.01", "keep data.cor_p 0.05"], JSON.stringify(card.rule));
         },
         "shape and color give one value per RNA class": async (g) => {
+            // the nodes the filter shows, as look reads them
             const nodes = await g.session((s) => s.data.nodes());
             for (const channel of ["node.shape", "node.color"]) {
                 const drawn = await look(g, "node", channel);
@@ -97,8 +118,16 @@ export default {
         },
         "every edge keeps hyper_p, cor_p and reg_sim, and Degree is on every node": async (g) => {
             const ok = await g.session((s) => ({
-                edges: s.data.edges().every((e) => [e.hyper_p, e.cor_p, e.reg_sim].every((v) => typeof v === "number")),
-                degree: s.data.nodes().every((n) => typeof s.results.get("degree")?.node(n.id)?.value === "number"),
+                edges: s.data
+                    .edges({ scope: "graph" })
+                    .every((e) => [e.hyper_p, e.cor_p, e.reg_sim].every((v) => typeof v === "number")),
+                degree: s.data
+                    .nodes({ scope: "graph" })
+                    .every(
+                        (n) =>
+                            typeof s.results.get(s.runs.list().find((r) => r.algorithm === "degree")?.id)?.node(n.id)
+                                ?.value === "number",
+                    ),
             }));
             assert.deepEqual(ok, { edges: true, degree: true });
         },

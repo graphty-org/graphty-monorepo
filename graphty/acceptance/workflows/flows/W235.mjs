@@ -42,7 +42,14 @@ export default {
 
     checks: {
         "the file loads as 300 nodes and 900 edges": async (g) =>
-            assert.deepEqual(await g.session((s) => [s.data.nodes().length, s.data.edges().length]), [300, 900]),
+            // the whole graph, not only what the Largest component filter shows
+            assert.deepEqual(
+                await g.session((s) => [
+                    s.data.nodes({ scope: "graph" }).length,
+                    s.data.edges({ scope: "graph" }).length,
+                ]),
+                [300, 900],
+            ),
         "the shown graph is the largest component, with NetworkX's density and transitivity": async (g) => {
             const st = await g.session((s) => {
                 const v = s.data.statistics({ scope: "visible" });

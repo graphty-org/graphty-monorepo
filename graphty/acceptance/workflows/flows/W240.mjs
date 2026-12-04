@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { applyLayout, bindStyle, fixturePath, joinOntoNodes, loadTables } from "../prepare-data.mjs";
 import {
     guidedChips,
+    hideRunLayers,
     legendNames,
     noteOn,
     readMeaning,
@@ -52,9 +53,14 @@ export default {
         await joinOntoNodes(p, "friends-teams.csv", "id", ["team"]);
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         await bindStyle(p, "node.color", "team");
-        await runFor(p, "degree", "Degree");
-        await runFor(p, "betweenness", "Betweenness");
-        await runFor(p, "louvain", "Louvain");
+        const runs = [
+            await runFor(p, "degree", "Degree"),
+            await runFor(p, "betweenness", "Betweenness"),
+            await runFor(p, "louvain", "Louvain"),
+        ];
+        // the three runs' color layers sit above the Everything layer and paint over the team colors,
+        // so the newcomer switches them off to keep the picture colored by team
+        await hideRunLayers(p, runs);
         // replace-a-source-with-a-file: the source's replace, as Replace with file... does it
         await p.session(
             async (s, text) => {
@@ -71,7 +77,7 @@ export default {
     },
 
     async walk(u) {
-        await u.step("2. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("2. Read the legend card the styling drew", () => showLegend(u, ["Red", "Blue", "Green"]));
         await u.step("3. Read what a measure means", async () => {
             await readMeaning(u, "Betweenness", BETWEENNESS_MEANS);
         });

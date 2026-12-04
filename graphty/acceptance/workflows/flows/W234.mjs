@@ -10,7 +10,15 @@
 import assert from "node:assert/strict";
 
 import { bindStyle } from "../prepare-data.mjs";
-import { legendNames, noteOn, resultValues, runFor, showLegend, firstTwoGroupColors } from "../prepare-analysis.mjs";
+import {
+    firstTwoGroupColors,
+    hideRunLayers,
+    legendNames,
+    noteOn,
+    resultValues,
+    runFor,
+    showLegend,
+} from "../prepare-analysis.mjs";
 
 export default {
     id: "W234",
@@ -21,14 +29,17 @@ export default {
         await p.openSample("Les Miserables");
         const degree = await runFor(p, "degree", "Degree");
         await runFor(p, "louvain", "Louvain");
-        await runFor(p, "components", "Connected components");
-        // node color: the Louvain run's own folder of Group layers
+        const components = await runFor(p, "components", "Connected components");
+        // node color: the Louvain run's own folder of Group layers. Connected components ran last, so
+        // its color layer (one component: every node one color) sits above Louvain's and paints over
+        // it; the student switches it off
+        await hideRunLayers(p, [components]);
         await bindStyle(p, "node.size", { run: degree, field: "value" });
         await noteOn(p, "Valjean bridges every group", "Valjean");
     },
 
     async walk(u) {
-        await u.step("1. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("1. Read the legend card the styling drew", () => showLegend(u, ["Size: Degree", "Group 1"]));
     },
 
     checks: {

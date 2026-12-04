@@ -91,10 +91,10 @@ export default {
         },
         "the graph is 300 cells and 2,400 links at the UMAP positions": async (g) => {
             const { n, e, off } = await g.session((s) => ({
-                n: s.data.nodes().length,
-                e: s.data.edges().length,
+                n: s.data.nodes({ scope: "graph" }).length,
+                e: s.data.edges({ scope: "graph" }).length,
                 off: s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter(
                         (x) =>
                             Math.abs(s.positions.get(x.id).x - x.umap_x) > 1e-6 ||
@@ -107,7 +107,7 @@ export default {
             const { res, groups } = await g.session((s, id) => {
                 const r = s.results.get(id);
                 const of = {};
-                for (const n of s.data.nodes()) {
+                for (const n of s.data.nodes({ scope: "graph" })) {
                     const k = JSON.stringify(r.node(n.id));
                     const num = Number(String(n.id).slice(1));
                     const blockOf = [100, 180, 250, 300].findIndex((end) => num <= end);

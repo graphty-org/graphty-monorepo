@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { applyLayout, bindStyle, filterCard, loadTables } from "../prepare-data.mjs";
 import {
     fixEveryIssue,
+    hideRunLayers,
     layerMembers,
     legendNames,
     noteOn,
@@ -65,6 +66,10 @@ export default {
         const inDegree = await runFor(p, "degree", "Degree", { direction: "in" });
         await bindStyle(p, "node.size", { run: inDegree, field: "value" });
         const betweenness = await runFor(p, "betweenness", "Betweenness");
+        // node color: the Leiden run's own (renamed) Group layers. The app's Run adds a color layer
+        // for each Degree and Betweenness run, above Leiden's, and those paint over every cluster
+        // (the legend lists a category only where it shows); the researcher switches them off
+        await hideRunLayers(p, [degree, inDegree, betweenness]);
         await score(p, "Influence", [degree, betweenness]);
         const amplifier = await p.session((s, run) => {
             const path = s.results.path(run);
@@ -77,7 +82,7 @@ export default {
     },
 
     async walk(u) {
-        await u.step("1. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("1. Read the legend card the styling drew", () => showLegend(u, Object.values(CLUSTERS)));
     },
 
     checks: {

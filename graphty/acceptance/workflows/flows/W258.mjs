@@ -25,11 +25,16 @@ import {
     newFilter,
     pathBetween,
     rerunResult,
+    stepExcept,
 } from "../steps.mjs";
 
 // the middle edge's evidence, as fixtures/pharma-kg.graphml holds it
 const EVIDENCE = "GENE-1 up-regulates GENE-2 in fibroblasts (text-mined from an abstract).";
 const CURATED = ["CPD-7", "GENE-3", "GENE-4", "GENE-5", "Fibrosis"];
+// The file's edge key titled "source" (id e_source): an edge's `source` is its first end, so
+// graphty-element keeps the key as the column `<title>#<key id>` (graphty-element
+// src/data/graph-io-import.ts, attributeKey), and the app lists it by that name.
+const ORIGIN = "source#e_source";
 
 export default {
     id: "W258",
@@ -39,7 +44,7 @@ export default {
     async prepare(p) {
         await p.openFile("pharma-kg.graphml");
         await bindStyle(p, "node.color", "type");
-        await bindStyle(p, "edge.color", "source");
+        await bindStyle(p, "edge.color", ORIGIN);
     },
 
     async walk(u) {
@@ -55,9 +60,12 @@ export default {
                 await inspector.getByText(shown, { exact: true }).first().waitFor();
         });
         await u.step("10. Remove text-mined edges and see the connection change", async () => {
-            await newFilter(u, "edges", "All");
-            await filterStep(u, "source", "Except");
-            await filterValues(u, "source", ["text-mined"]);
+            // a card's first step shows no verb while it does the card's own (Keep on a card that
+            // starts with all): the value is ticked first, then Start with all offers Except
+            await newFilter(u, "edges");
+            await filterStep(u, ORIGIN);
+            await filterValues(u, ORIGIN, ["text-mined"]);
+            await stepExcept(u, "edges", ORIGIN);
             await filterDone(u);
             await rerunResult(u, "Shortest path");
         });
@@ -83,7 +91,7 @@ export default {
                     const r = s.results.get(run.id);
                     return JSON.stringify(
                         s.data
-                            .nodes()
+                            .nodes({ scope: "graph" })
                             .filter((n) => r?.node(n.id)?.onPath)
                             .sort((a, b) => r.node(a.id).order - r.node(b.id).order)
                             .map((n) => String(n.id)),
@@ -93,17 +101,19 @@ export default {
             assert.ok(first.includes(JSON.stringify(["CPD-7", "GENE-1", "GENE-2", "Fibrosis"])), JSON.stringify(first));
         },
         "the card hides the 20 text-mined edges": async (g) => {
-            // the record's own `source` is the edge's first end, so the column is read by its path
-            const shown = await g.session((s) =>
-                s.data.edges({ scope: "visible" }).map((e) => s.styles.valueAt({ edge: e.id }, "data.source")),
+            const shown = await g.session(
+                (s, column) => s.data.edges({ scope: "visible" }).map((e) => e[column]),
+                ORIGIN,
             );
-            assert.equal(shown.length, 50);
-            assert.ok(!shown.includes("text-mined"));
+            assert.deepEqual(
+                shown,
+                Array.from({ length: 50 }, () => "curated"),
+            );
         },
         "the Legend region lists the node type and edge source colors": (g) =>
             legendShows(g, [
                 ["node.color", "type"],
-                ["edge.color", "source"],
+                ["edge.color", ORIGIN],
             ]),
         "node color has 3 values and edge color 2": async (g) => {
             assert.equal(new Set(Object.values(await look(g, "node", "node.color"))).size, 3);

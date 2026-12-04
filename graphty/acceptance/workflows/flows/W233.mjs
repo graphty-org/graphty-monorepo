@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 
 import { applyLayout, bindStyle, legendShows, loadTables } from "../prepare-data.mjs";
-import { runFor, showLegend, legendNames } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor, showLegend, legendNames } from "../prepare-analysis.mjs";
 
 export default {
     id: "W233",
@@ -37,13 +37,16 @@ export default {
         assert.match(left, /Visitor/, "the unknown end left after the merge is Visitor");
         assert.doesNotMatch(left, /Smiht/, "the misspelling was merged, not left out");
         const inDegree = await runFor(p, "degree", "Degree", { direction: "in" });
+        // the Degree run's own color layer sits above the Everything layer and would paint over the
+        // group colors, so the teacher switches it off; the size still reads the run's result
+        await hideRunLayers(p, [inDegree]);
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         await bindStyle(p, "node.color", "group");
         await bindStyle(p, "node.size", { run: inDegree, field: "value" });
     },
 
     async walk(u) {
-        await u.step("2. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("2. Read the legend card the styling drew", () => showLegend(u, ["Color: group", "Size: Degree"]));
     },
 
     checks: {

@@ -11,15 +11,8 @@
  */
 import assert from "node:assert/strict";
 
-import {
-    applyLayout,
-    cardCount,
-    filterCard,
-    joinOntoNodes,
-    layoutOf,
-    legendShows,
-    runAlgorithm,
-} from "../prepare-data.mjs";
+import { legendNames } from "../prepare-analysis.mjs";
+import { applyLayout, cardCount, filterCard, joinOntoNodes, layoutOf, runAlgorithm } from "../prepare-data.mjs";
 import { legend } from "../steps.mjs";
 
 // the join's report, as the join screen shows it
@@ -43,7 +36,8 @@ export default {
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         await p.session(async (s) => {
             await s.time.setField({ nodes: { start: "data.first_seen" } });
-            await s.time.window({ from: 1, to: 1 });
+            // a window's end is the first instant past it, so time point 1 alone is 1 to 2
+            await s.time.window({ from: 1, to: 2 });
         });
     },
 
@@ -52,7 +46,14 @@ export default {
     },
 
     checks: {
-        "the Legend region lists the Louvain group colors": (g) => legendShows(g, [["node.color", "louvain"]]),
+        "the Legend region lists the Louvain group colors": async (g) => {
+            await legendNames(g, ["Louvain", "Group 1"]);
+            const louvain = await g.session((s) => {
+                const run = s.runs.list().findLast((each) => each.algorithm === "louvain");
+                return s.styles.legend().filter((b) => b.channel === "node.color" && b.runId === run?.id).length;
+            });
+            assert.ok(louvain > 0, "graphty-element's legend has a node color block of the Louvain run");
+        },
         "the join matched 40 rows and left out NOTAGENE1-3": async (g) => {
             assert.deepEqual(
                 { matched: joinReport.matched, notInGraph: joinReport.notInGraph },
@@ -71,7 +72,8 @@ export default {
         },
         "every shown protein carries its site values and a Louvain group": async (g) => {
             const shown = await g.session((s) => {
-                const r = s.results.get("louvain");
+                const run = s.runs.list().findLast((each) => each.algorithm === "louvain");
+                const r = run && s.results.get(run.id);
                 return s.data.nodes({ scope: "visible" }).map((n) => ({
                     id: n.id,
                     sites: n.site_log_ratios,
@@ -96,7 +98,7 @@ export default {
             });
             assert.deepEqual(
                 { field, window, inside, want },
-                { field: "data.first_seen", window: [1, 1], inside: 10, want: 10 },
+                { field: "data.first_seen", window: [1, 2], inside: 10, want: 10 },
             );
         },
         "the layout is force with seed 1": async (g) =>

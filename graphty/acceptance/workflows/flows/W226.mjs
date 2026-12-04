@@ -185,5 +185,10 @@ export default {
             reason: "input-output-exposure is missing: no Leontief or exposure analysis",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            step: "4. Compare two years (second year joined) before and after",
+            bug: 11458,
+        },
+    ],
 };

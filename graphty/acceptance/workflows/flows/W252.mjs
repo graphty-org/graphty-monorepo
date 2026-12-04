@@ -6,8 +6,8 @@
  *
  * Against the plan: the plan locates Y42 and expects its neighbors in the dna_repair group, but
  * its own fixture puts dna_repair on Y21-Y40 and Y42 in the third, unannotated block; the test
- * locates Y32, a dna_repair gene, instead. The Over-represented section is read inside step 7,
- * since steps 9 and 10 then show the picked nodes in the inspector.
+ * locates Y32, a dna_repair gene, instead. Step 7 is walked last and its profile read by a check,
+ * since steps 9 and 10 show other things in the inspector.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-09.json, W252.
  */
 import assert from "node:assert/strict";
@@ -22,7 +22,7 @@ import {
     oneNoteOn,
     runAlgorithm,
 } from "../prepare-data.mjs";
-import { addNote, filterToNeighbors, findNode, neighborhood, overRepresented, setHops } from "../steps.mjs";
+import { addNote, filterToNeighbors, findNode, neighborhood, openGroupProfile, setHops } from "../steps.mjs";
 
 let y01Group = null;
 
@@ -53,15 +53,6 @@ export default {
     },
 
     async walk(u) {
-        await u.step("7. Profile the domains: read which annotation is over-represented in each group", async () => {
-            await overRepresented(u, "Louvain", y01Group);
-            // read here: steps 9 and 10 pick nodes, and the inspector then shows those instead
-            await u.page
-                .getByRole("group", { name: "Over-represented" })
-                .getByText(/^go_term: ribosome$/i)
-                .first()
-                .waitFor();
-        });
         await u.step("9. Label the ribosome domain with a note", async () => {
             await findNode(u, "Y01");
             await addNote(u, "Ribosome domain", ["domain"]);
@@ -72,13 +63,26 @@ export default {
             await setHops(u, 1);
             await filterToNeighbors(u);
         });
+        // last, though the plan has it first: steps 9 and 10 show other things in the inspector
+        await u.step("7. Profile the domains: open Y01's group under the Louvain result", () =>
+            openGroupProfile(u, "Louvain", y01Group),
+        );
     },
 
     checks: {
+        "7. Y01's group profile lists go_term: ribosome under Over-represented": async (g) => {
+            // counted first: reading a section that is not there would wait for it
+            const section = g.page
+                .getByRole("complementary", { name: "Inspector" })
+                .getByRole("group", { name: "Over-represented", exact: true });
+            assert.ok((await section.count()) > 0, "the profile has an Over-represented section");
+            assert.match(await section.innerText(), /go_term: ribosome/i);
+        },
         "Y01's group is over-represented in go_term ribosome and Y21's in go_term dna_repair": async (g) => {
             const terms = await g.session((s) => {
-                const path = s.results.path("louvain");
-                const r = s.results.get("louvain");
+                const run = s.runs.list().find((x) => x.algorithm === "louvain").id;
+                const path = s.results.path(run, "group");
+                const r = s.results.get(run);
                 const { groups } = s.data.overRepresented(path);
                 const termsOf = (id) =>
                     (groups.find((x) => x.group === r.node(id).group)?.values ?? [])
@@ -97,7 +101,7 @@ export default {
                 selected: [...s.selection.nodes].map(String),
                 shown: s.data.nodes({ scope: "visible" }).map((n) => String(n.id)),
                 neighbors: s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => (e.source === "Y32" || e.target === "Y32") && e.pcc >= 0.2)
                     .map((e) => String(e.source === "Y32" ? e.target : e.source)),
             }));
@@ -110,8 +114,8 @@ export default {
         },
         "the Louvain groups never mix Y01-Y20 with Y21-Y40": async (g) => {
             const groups = await g.session((s) => {
-                const r = s.results.get("louvain");
-                return s.data.nodes().map((n) => [String(n.id), JSON.stringify(r.node(n.id))]);
+                const r = s.results.get(s.runs.list().find((x) => x.algorithm === "louvain").id);
+                return s.data.nodes({ scope: "graph" }).map((n) => [String(n.id), JSON.stringify(r.node(n.id))]);
             });
             const of = new Map();
             for (const [id, gr] of groups) of.set(gr, (of.get(gr) ?? new Set()).add(block(id)));
@@ -138,5 +142,12 @@ export default {
             reason: "partial: a note is saved on the node but no label text is drawn over a region",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // a group that Analyze's Run paints with a layer opens its layer's inspector, which has
+            // no Over-represented section
+            check: "7. Y01's group profile lists go_term: ribosome under Over-represented",
+            bug: 11089,
+        },
+    ],
 };

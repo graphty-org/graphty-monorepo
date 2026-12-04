@@ -97,7 +97,7 @@ export default {
             await u.click(dock.getByRole("button", { name: /^Timeline settings/ }));
             await u.page
                 .getByRole("radiogroup", { name: "When window moves" })
-                .getByRole("radio", { name: "Rerun" })
+                .getByText("Rerun", { exact: true })
                 .click();
             await u.key("Escape");
             await u.click(dock.getByRole("button", { name: "Step forward", exact: true }));
@@ -125,8 +125,7 @@ export default {
             );
             assert.deepEqual(stale, []);
         },
-        "only the firms tied in the window show, each with the measures and its second-window degree": async (g) => {
-            const degree = await resultValues(g, "degree");
+        "only the firms tied in the window show, each with the measures": async (g) => {
             const shown = await g.session((s) =>
                 s.data
                     .nodes({ scope: "visible" })
@@ -135,10 +134,14 @@ export default {
             // a firm with no tie in the window is hidden: exactly the firms tied in 2011-2015 show
             assert.deepEqual(shown.map((firm) => firm.id).sort(), Object.keys(SECOND_WINDOW).sort());
             for (const firm of shown) {
-                assert.equal(degree[firm.id], SECOND_WINDOW[firm.id], `${firm.id} degree`);
                 assert.equal(typeof firm.score, "number", `${firm.id} Centrality score`);
                 assert.equal(typeof firm.exit, "number", `${firm.id} exit_rate`);
             }
+        },
+        "each firm tied in the window carries its second-window degree": async (g) => {
+            const degree = await resultValues(g, "degree");
+            for (const [id, expected] of Object.entries(SECOND_WINDOW))
+                assert.equal(degree[id], expected, `${id} degree`);
         },
     },
 
@@ -149,5 +152,9 @@ export default {
             reason: "role-directed-projection is missing: no directed projection by a lead rule",
         },
     ],
-    knownBugs: [],
+    // graphty-element issue 11098: a rerun reads the whole graph, never the events inside the window
+    knownBugs: [
+        { check: "the top firm's Degree and Eigenvector changed with the window, and no run is stale", bug: 11098 },
+        { check: "each firm tied in the window carries its second-window degree", bug: 11098 },
+    ],
 };

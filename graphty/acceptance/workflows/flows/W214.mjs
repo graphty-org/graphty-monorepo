@@ -85,9 +85,16 @@ export default {
         await score(p, "Partisanship score", [degree, components]);
         await bindStyle(p, "node.color", "partisanship", { midpoint: 0 });
         await p.session((s) => s.time.setField({ edges: { start: "data.period" } }, { asDates: false }));
+        // Known defect (issue #11459): the fixture was saved with
+        // source-steps off, and graphty-element opens such a graph with no sources in its steps, so a
+        // staged file has nothing to be matched or joined onto. The draft is closed again and step 3,
+        // which needs it, is marked below; once the element joins onto such a graph this goes through.
         await openCompareDraft(p, {
             file: "outlet-links-2024.csv",
             text: readFileSync(fixturePath("outlet-links-2024.csv"), "utf8"),
+        }).catch(async (err) => {
+            if (!/no suggested match for outlet-links-2024\.csv/.test(err.message)) throw err;
+            await p.session((s) => s.data.currentDraft()?.dispose());
         });
     },
 
@@ -158,5 +165,10 @@ export default {
             reason: "collapse-a-group reaches only the AI Assistant: no form or menu collapses a group",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            step: "3. Compare the outlet graph for two periods (second period joined) before and after",
+            bug: 11459,
+        },
+    ],
 };

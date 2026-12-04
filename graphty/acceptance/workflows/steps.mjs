@@ -48,16 +48,28 @@ export async function place(u, name) {
  * @param u the user's hands
  * @param side "nodes" or "edges"
  * @param start "No" or "All" (the card's "Start with")
- * @param [source] the source whose filters get the card, by name, when there are several
+ * @param [source] the source whose filters get the card, by name, when there are several; null for
+ *   a card of every source (the Filters section under Data sources, shown when there are several)
  */
 export async function newFilter(u, side = "nodes", start = "No", source) {
     await place(u, "Data");
     await u.page.getByRole("tab", { name: "Sources", exact: true }).click();
     const sources = u.page.getByRole("list", { name: "Data sources" });
-    const host = source ? sources.getByRole("listitem", { name: source, exact: true }) : sources;
-    const expand = host.getByRole("button", { name: /^Expand / }).first();
-    if (source && (await expand.isVisible())) await expand.click();
-    await host.getByRole("button", { name: "Add filter", exact: true }).first().click();
+    if (source === null) {
+        // each source's own Filters section comes first, inside the list; every source's is last
+        await u.page
+            .getByRole("tabpanel", { name: "Sources" })
+            .getByRole("group", { name: "Filters", exact: true })
+            .last()
+            .getByRole("button", { name: "Add filter", exact: true })
+            .last()
+            .click();
+    } else {
+        const host = source ? sources.getByRole("listitem", { name: source, exact: true }) : sources;
+        const expand = host.getByRole("button", { name: /^Expand / }).first();
+        if (source && (await expand.isVisible())) await expand.click();
+        await host.getByRole("button", { name: "Add filter", exact: true }).first().click();
+    }
     const editor = u.page.getByRole("dialog", { name: /^Filters/ });
     if (side === "edges")
         await editor.getByRole("radiogroup", { name: "Filter on" }).getByText("Edges", { exact: true }).click();
@@ -72,19 +84,29 @@ export async function newFilter(u, side = "nodes", start = "No", source) {
  * further step), and what the step does: Add, Keep or Except.
  * @param u the user's hands
  * @param column the column or calculated value, as the attribute list names it
- * @param does "Add", "Keep" or "Except" (a card's first step offers them once it starts with all)
+ * @param does "Add", "Keep" or "Except"; a card's first step can only do the card's own verb (Keep on
+ *   a card that starts with all, Add on one that starts with none), which needs no click
  */
 export async function filterStep(u, column, does) {
     const editor = u.page.getByRole("dialog", { name: /^Filters/ });
     const value = editor.getByRole("button", { name: "Value", exact: true });
-    await (
-        (await value.isVisible()) ? value : editor.getByRole("button", { name: "Condition", exact: true }).last()
-    ).click();
+    const first = await value.isVisible();
+    await (first ? value : editor.getByRole("button", { name: "Condition", exact: true }).last()).click();
     await u.page
         .getByRole("listbox", { name: "Attributes" })
         .getByRole("option", { name: new RegExp(`^${column}(,|$)`) })
         .click();
-    if (does) {
+    // A card's first step takes the card's own verb (Keep when it starts with all, Add when it
+    // starts with none) and shows no verb control (graphty/src/workspace/selection/SelectionEditor.tsx).
+    const startsAll =
+        first &&
+        (await editor
+            .getByRole("radiogroup", { name: "Start with" })
+            .last()
+            .getByRole("radio", { name: /^All / })
+            .isChecked());
+    const own = startsAll ? "Keep" : "Add";
+    if (does && !(first && does === own)) {
         const what = editor.getByRole("radiogroup", { name: `What ${column} does` }).last();
         await what.getByText(does, { exact: true }).click();
     }
@@ -294,7 +316,10 @@ export async function neighborhood(u, name) {
  * @param hops how many hops
  */
 export async function setHops(u, hops) {
-    await u.page.getByRole("spinbutton", { name: "Hops" }).click();
+    const box = u.page.getByRole("spinbutton", { name: "Hops" });
+    // already that far out (the view opens at 1 hop): nothing changes, so the status line says nothing
+    if ((await box.inputValue()) === String(hops)) return;
+    await box.click();
     await u.key("ControlOrMeta+a");
     await u.type(String(hops));
     // a number field applies typing only on Enter, Tab or blur
@@ -569,11 +594,12 @@ export async function everyRoute(u, from, to, longest) {
     await canvasTool(u, "Analyze").click();
     await u.type("every route");
     await u.page.getByRole("option", { name: "Every route", exact: true }).click();
-    const field = u.page.getByRole("spinbutton", { name: /^(Max Length|Longest route)/ });
-    await field.click();
+    // the longest route is in the analysis's own settings dialog, a "Max length" text box
+    await u.click("Settings for Every route");
+    await u.page.getByRole("dialog", { name: "Every route" }).getByRole("textbox", { name: "Max length" }).click();
     await u.key("ControlOrMeta+a");
     await u.type(String(longest));
-    await u.page.getByRole("button", { name: /^Run Every route|^Run$/ }).click();
+    await u.click("Run Every route");
 }
 
 /**
@@ -637,13 +663,13 @@ export async function layeredLayout(u, direction) {
 }
 
 /**
- * Data place > Calculated, a grouping result's row, the group a node is in, and its
- * Over-represented section.
+ * Data place > Calculated, a grouping result's row, its Values tab (a result whose groups have
+ * layers opens on Style), the group's row under Sizes, and that group's Values tab.
  * @param u the user's hands
  * @param result the result's name ("Louvain")
  * @param group the group's row name, as the result lists it
  */
-export async function overRepresented(u, result, group) {
+export async function openGroupProfile(u, result, group) {
     await place(u, "Data");
     await u.page.getByRole("tab", { name: "Calculated", exact: true }).click();
     await u.page
@@ -651,11 +677,23 @@ export async function overRepresented(u, result, group) {
         .getByRole("button", { name: new RegExp(`^${result}`) })
         .first()
         .click();
-    await u.page
-        .getByRole("complementary", { name: "Inspector" })
+    const inspector = u.page.getByRole("complementary", { name: "Inspector" });
+    await inspector.getByRole("tab", { name: "Values", exact: true }).click();
+    await inspector
         .getByRole("button", { name: new RegExp(String.raw`^${group}\b`) })
         .first()
         .click();
+    await inspector.getByRole("tab", { name: "Values", exact: true }).click();
+}
+
+/**
+ * {@link openGroupProfile}, then its Over-represented section.
+ * @param u the user's hands
+ * @param result the result's name ("Louvain")
+ * @param group the group's row name, as the result lists it
+ */
+export async function overRepresented(u, result, group) {
+    await openGroupProfile(u, result, group);
     await u.page.getByRole("group", { name: "Over-represented" }).waitFor();
 }
 

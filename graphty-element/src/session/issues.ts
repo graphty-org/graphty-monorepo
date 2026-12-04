@@ -14,6 +14,7 @@
 import type { AttributeDescriptor, EdgeId, NodeId, SourceKey } from "../catalog/types";
 import type { ImportTally } from "../data/report";
 import { GraphtyError } from "../errors/GraphtyError";
+import { pushAll } from "../utils/pushAll";
 import { serviceOf } from "./commands/data";
 import type { SessionCommand } from "./planning";
 import type { UndoableDefinition } from "./project/Dispatcher";
@@ -538,7 +539,7 @@ function idCaseVariants(
             const kept = commonestIn(spellings, inColumn);
             for (const spelling of spellings.filter((each) => each !== kept)) {
                 into.set(spelling, kept);
-                affected.push(...(inColumn.get(spelling) ?? []));
+                pushAll(affected, inColumn.get(spelling) ?? []);
             }
         }
     }

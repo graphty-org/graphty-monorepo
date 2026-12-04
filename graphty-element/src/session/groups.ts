@@ -14,6 +14,7 @@
 
 import type { EdgeId, NodeId, Path } from "../catalog/types";
 import { GraphtyError } from "../errors/GraphtyError";
+import { pushAll } from "../utils/pushAll";
 import type { SessionCommand } from "./planning";
 import type { RunRef } from "./results/types";
 import type { CodedFact } from "./shared";
@@ -651,7 +652,7 @@ export function expandedGraph(session: GraphSession): ExpandedGraph | null {
             unfold(
                 restore.nodes.map((member) => ({ node: member, at: where.get(member.id), pin: pins.has(member.id) })),
             );
-            kept.push(...restore.edges);
+            pushAll(kept, restore.edges);
         }
     };
 

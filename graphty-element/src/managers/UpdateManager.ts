@@ -41,6 +41,7 @@ import type { EdgeAgeFade } from "../session/time/ageFade";
 import type { GraphFraming } from "../session/types";
 import { transitionsOf } from "../transitions/LayoutTransitionRunner";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
+import { pushAll } from "../utils/pushAll";
 import { inXR } from "../xr/inXR";
 import { mapCorners } from "./BasemapManager";
 import { type DataManager, dataManagerInternals, releaseRebuiltMeshes } from "./DataManager";
@@ -1094,7 +1095,7 @@ export class UpdateManager implements Manager {
                 this.drawnSelectedNodes.clear();
             }
 
-            this.edgesToMask.push(...changed);
+            pushAll(this.edgesToMask, changed);
         }
 
         this.appliedNodeSet = nodeVersion;
@@ -3009,7 +3010,7 @@ export class UpdateManager implements Manager {
             return;
         }
 
-        this.paintedRows.push(...rows);
+        pushAll(this.paintedRows, rows);
     }
 
     /**

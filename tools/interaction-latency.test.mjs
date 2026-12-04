@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { near } from "../benchmarks/compare/look-color.mjs";
+import { interleave, near } from "../benchmarks/compare/look-color.mjs";
 
 import {
     band,
@@ -297,6 +297,22 @@ describe("interaction-latency", () => {
             [["hover-node", "2 hit the time limit"]],
         );
         assert.deepEqual(known, []);
+    });
+});
+
+describe("edge-target merge", () => {
+    it("takes the two lists in turn, then the rest of the longer", () => {
+        assert.deepEqual(interleave([1, 2], ["a", "b", "c", "d"]), [1, "a", 2, "b", "c", "d"]);
+        assert.deepEqual(interleave([1, 2, 3], ["a"]), [1, "a", 2, 3]);
+    });
+
+    // Issue #11315: a 100k-node graph seen from the side leaves over 100k points beside its edges, and spreading them
+    // into one push() overflowed the stack on every later set-up of the page.
+    it("merges more points than one call can take as arguments", () => {
+        const beside = Array.from({ length: 300000 }, (_, i) => i);
+        const merged = interleave([-1], beside);
+        assert.equal(merged.length, 300001);
+        assert.deepEqual(merged.slice(0, 3), [-1, 0, 1]);
     });
 });
 

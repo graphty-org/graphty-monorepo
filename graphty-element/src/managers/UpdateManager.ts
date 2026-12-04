@@ -2597,8 +2597,8 @@ export class UpdateManager implements Manager {
                     batches.recolored - recoloredBefore + nodeRows === taken
                 ) {
                     const next = painter.peekNodes(RECOLOR_CHUNK);
-                    const built = this.builtAmong(painter, rows, next);
-                    if (built === null || nodeRows + built.length > NODE_PAINT_BATCH) {
+                    const built = this.builtAmong(painter, rows, next, NODE_PAINT_BATCH - nodeRows);
+                    if (built === null) {
                         break;
                     }
 
@@ -2616,24 +2616,35 @@ export class UpdateManager implements Manager {
     }
 
     /**
-     * The rows among some waiting to be painted that have a `Node`, each with its paint.
+     * The rows among some waiting to be painted that have a `Node`, each with its paint, when there are few enough.
+     * Counted before any paint is read: a row labelled from its data is a look of its own, built anew each time it
+     * is read (issue #11462), and reading the paint of a chunk full of them only to stop cost more than painting.
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
      * @param waiting - The rows.
-     * @returns Each such row's `Node` and paint, or null when one has no paint.
+     * @param most - The most such rows to take.
+     * @returns Each such row's `Node` and paint, or null when there are more than `most` or one has no paint.
      */
     private builtAmong(
         painter: StylePainter,
         rows: Pick<ReadonlyMap<number, Node>, "get">,
         waiting: readonly number[],
+        most: number,
     ): [Node, NodePaint][] | null {
-        const built: [Node, NodePaint][] = [];
+        const nodes: [number, Node][] = [];
         for (const row of waiting) {
             const node = rows.get(row);
-            if (node === undefined) {
-                continue;
-            }
+            if (node !== undefined) {
+                if (nodes.length >= most) {
+                    return null;
+                }
 
+                nodes.push([row, node]);
+            }
+        }
+
+        const built: [Node, NodePaint][] = [];
+        for (const [row, node] of nodes) {
             const paint = this.paintOf(painter, row);
             if (paint === null) {
                 return null;

@@ -1665,6 +1665,12 @@ export type LayerSource =
           algorithm: AlgorithmKey;
           /** The options the run ran with. */
           params: Record<string, unknown>;
+          /**
+           * True when `styles.highlight()` made the layer: the next highlight of any run replaces
+           * it. A `mark()` or `encode()` layer has none.
+           * @since 3.40.0
+           */
+          exclusive?: true;
       }
     | {
           /** A reader or the application added it. */

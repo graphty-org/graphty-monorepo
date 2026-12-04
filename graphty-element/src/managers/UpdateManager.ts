@@ -210,7 +210,7 @@ function* framedBoxes(
  * @param extent - What each counts as.
  * @yields Each box.
  */
-function* columnBoxes(
+export function* columnBoxes(
     columns: ColumnFraming,
     extent: GraphFraming["extent"],
 ): Iterable<{ min: Vector3; max: Vector3 }> {

@@ -385,7 +385,7 @@ import {
     type RendererStatus,
 } from "./managers/RenderManager";
 import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter";
-import { columnCenter, type ColumnFraming } from "./managers/UpdateManager";
+import { columnBoxes, columnCenter, type ColumnFraming } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
 import { edgeDrawPlace } from "./meshes/EdgeLineBatch";
@@ -11443,14 +11443,12 @@ export class Graph implements GraphContext {
         const boxes: { min: GraphBounds["min"]; max: GraphBounds["max"] }[] =
             extent === "drawn" ? nodes.map((node) => node.framingBounds()) : [];
 
-        // Each visible row drawn with no `Node` is a spot as wide as its widest half, as zoom-to-fit frames them.
-        for (const { pos, half } of columns ? (nodeFramingBox([], extent, columns)?.spots ?? []) : []) {
-            points.push(pos);
+        // Each visible row drawn with no `Node` counts for its own drawn box, as a `Node` does: a cube of its widest
+        // half framed a wide or tall row too loosely (#11222).
+        for (const box of columns ? columnBoxes(columns, extent) : []) {
+            points.push(box.min.add(box.max).scaleInPlace(0.5));
             if (extent === "drawn") {
-                boxes.push({
-                    min: { x: pos.x - half, y: pos.y - half, z: pos.z - half },
-                    max: { x: pos.x + half, y: pos.y + half, z: pos.z + half },
-                });
+                boxes.push(box);
             }
         }
 

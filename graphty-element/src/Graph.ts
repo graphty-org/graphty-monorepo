@@ -414,7 +414,7 @@ import {
 } from "./meshes/NodeThumbnail";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { type Antialias, type LeanLines, pulledEdgesDefault } from "./meshes/PulledLineBatch";
-import { keepLabelDepth, RichTextLabel } from "./meshes/RichTextLabel";
+import { EDGE_TEXT_BAND_LINES, keepLabelDepth, RichTextLabel } from "./meshes/RichTextLabel";
 import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { holdSceneSession } from "./models/assetPicture";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
@@ -6769,15 +6769,16 @@ export class Graph implements GraphContext {
 
         hovered.anchor.copyFrom(point);
         const location = block.location ?? "top-right";
+        const attachPosition = location === "automatic" ? "top" : location;
+        const attachOffset = block.attachOffset ?? 0;
         const label = new RichTextLabel(this.scene, {
-            ...richTextLabelOptions(block, {
-                text: words,
-                attachTo: hovered.anchor,
-                attachPosition: location === "automatic" ? "top" : location,
-                attachOffset: block.attachOffset ?? 0,
-            }),
+            ...richTextLabelOptions(block, { text: words, attachTo: hovered.anchor, attachPosition, attachOffset }),
             onTop: true,
         });
+        // Measured against an edge text's band, as the edge's other texts are (`Edge.spanTexts`), so a
+        // "words-in-target" box lines its words up (textAlign) within it.
+        label.spanAcross(EDGE_TEXT_BAND_LINES);
+        label.attachTo(hovered.anchor, attachPosition, attachOffset);
         // Under the pointer: it must not take the pointer from the edge or a node beneath it.
         if (label.labelMesh) {
             label.labelMesh.isPickable = false;

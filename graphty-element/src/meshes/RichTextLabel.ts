@@ -49,6 +49,14 @@ import { pixelsPerUnit } from "./screenSize";
 
 const logger: Logger = GraphtyLogger.getLogger(["graphty", "meshes", "label"]);
 
+/**
+ * How wide the band an edge text's `"target-width"` or `"words-in-target"` box is measured against is, in the text's
+ * own line heights (`LabelStyle.box`, {@link RichTextLabel.spanAcross}): an edge has no box of its own, and its line's
+ * length would carry an end caption half a line from its end and grow a small text's texture past what a texture can
+ * hold. Edge.ts keeps the same number for the texts it draws.
+ */
+export const EDGE_TEXT_BAND_LINES = 6;
+
 /** The depth-fading labels of each scene, behind one before-render observer; see {@link FrameRoster}. */
 const depthFadeFrames = new FrameRoster();
 /** The labels with a `minScreenSize`, each shown or hidden by its size on screen before every frame. */

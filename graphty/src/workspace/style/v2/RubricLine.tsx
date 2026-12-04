@@ -313,8 +313,17 @@ function RangeSlider({
     // `value` may follow the drag itself (a list's shares preview it).
     // on reload: fresh: pointer: a drag in progress
     const [moving, setMoving] = React.useState<number | null>(null);
+    // The value the last drag or key wrote, shown while `value` is still the one it was written over or one written
+    // on the way to it: a key pressed while a write is on its way steps from what the reader sees, not from the value
+    // before it (Home then a run of arrows wrote only the Home). Any other value -- another writer's -- shows as it is.
+    // on reload: fresh: in flight: writes the session has not drawn yet
+    const [written, setWritten] = React.useState<{ readonly value: number; readonly path: readonly number[] } | null>(
+        null,
+    );
     const began = React.useRef<number | null>(null);
-    const shown = moving ?? given;
+    const pending = written?.path.includes(given) === true ? written : null;
+    const settled = pending?.value ?? given;
+    const shown = moving ?? settled;
     return (
         <Slider
             size="xs"
@@ -327,15 +336,19 @@ function RangeSlider({
             thumbLabel={label}
             thumbProps={{ "aria-valuetext": scale === 100 ? `${String(shown)}%` : String(shown) }}
             onChange={(next) => {
-                began.current ??= given;
+                began.current ??= settled;
                 setMoving(next);
                 onMove?.(next / scale);
             }}
             onChangeEnd={(next) => {
-                const from = began.current ?? given;
+                const from = began.current ?? settled;
                 began.current = null;
                 setMoving(null);
                 if (next !== from) {
+                    setWritten({
+                        value: next,
+                        path: [...(pending?.path ?? [given]), next],
+                    });
                     onWrite(next / scale);
                 } else {
                     onMove?.(null);

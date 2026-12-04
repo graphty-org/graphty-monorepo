@@ -14,6 +14,8 @@ import { drawnCounters } from "../../../src/session/styles/StylesApi";
 const NODES = 3000;
 /** How many progress reports the run makes: a 10,000-node shortest path makes about this many. */
 const REPORTS = 24;
+/** The moments a run moves the stack or the data: its start, its result and its repaint. */
+const MOMENTS = 3;
 
 /**
  * A run that reports progress many times, as a chunked algorithm does, then marks every node.
@@ -129,9 +131,16 @@ describe("styles.legend() keeps its walks", () => {
             stop();
         }
         assert.isAtLeast(events, REPORTS, "every progress report told the reader");
-        // Two layers walked once each per moment the stack or the data moved: the run's start, its
-        // result and its repaint. Read uncached, every one of the reports walked both layers again.
-        assert.isBelow(walks, REPORTS, `${String(walks)} walks for ${String(events)} reads`);
+        // Each layer the legend counts is walked once per moment the stack or the data moved: the
+        // run's start, its result and its repaint. Read uncached, every one of the reports walked
+        // every layer again. The bound follows the layers, so a default row added later does not
+        // read as a lost cache.
+        const layers = new Set(session.styles.legend().map((block) => block.layerId)).size;
+        assert.isAtMost(
+            walks,
+            MOMENTS * layers,
+            `${String(walks)} walks of ${String(layers)} layers for ${String(events)} reads`,
+        );
         session.dispose();
     });
 });

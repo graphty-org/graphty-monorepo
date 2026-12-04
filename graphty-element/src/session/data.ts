@@ -144,6 +144,7 @@ import {
     readSource,
     weightAmong,
 } from "./draft";
+import { emptyLoadError, emptyLoadRefusal } from "./emptyLoad";
 import type { LaneStore } from "./GraphSession";
 import { RESTORE as GROUP_RESTORE } from "./groups";
 import { columnMutations } from "./importColumns";
@@ -4276,6 +4277,8 @@ export class SessionData implements SessionDataApi {
                 },
                 {},
                 this.readConfig().knownFields,
+                // Empty columns load an empty graph, as they do with the experiment off.
+                false,
             );
             return command === null ? Promise.resolve() : send(command);
         }, undefined);
@@ -4336,9 +4339,6 @@ export class SessionData implements SessionDataApi {
                     const compiled = compileImport(withDigest(load, digest), options, this.readConfig().knownFields);
                     if (compiled !== null) {
                         const copies = compiled.copies ?? EMPTY_COPIES;
-                        if (!Object.values(copies).some((tables) => hasRows(tables))) {
-                            throw emptyCopy(load.source.type ?? source.type);
-                        }
                         // Kept, so the source can be read again as a load can.
                         read = { source: { ...compiled.edit.source, input: this.keep(source), read: facts }, copies };
                     }
@@ -5715,8 +5715,9 @@ export class SessionData implements SessionDataApi {
             const table = src.mapping.edges === undefined ? "nodes" : "edges";
             const raw = await readWithProgress(source, undefined, () => undefined);
             const rows = raw.tables.flatMap((held) => held.rows) as readonly Row[];
-            if (rows.length === 0) {
-                throw emptyCopy(source.type);
+            const empty = emptyLoadRefusal(source.type, { nodes: rows.length, edges: 0 });
+            if (empty !== null) {
+                throw empty;
             }
             await this.refuseOtherShape(key, source, table, holdsAnEnd(rows, options));
             const tables: CopyTables = { [table]: rows };
@@ -5737,7 +5738,8 @@ export class SessionData implements SessionDataApi {
             captured === undefined ? null : compileImport(captured, options, this.readConfig().knownFields);
         const tables = compiled?.copies?.[copyKey(compiled.edit.source)];
         if (compiled === null || !hasRows(tables)) {
-            throw emptyCopy(captured?.source.type ?? source.type);
+            // compileImport refuses a load that read no row; null here means it carried no held rows.
+            throw emptyLoadError(captured?.source.type ?? source.type);
         }
         const counts = await this.swapStepsCopy(key, tables, {
             label: compiled.edit.source.label ?? src.label,
@@ -10307,21 +10309,6 @@ const EMPTY_COPIES: Copies = Object.freeze({});
  */
 function hasRows(tables: CopyTables | undefined): tables is CopyTables {
     return (tables?.nodes?.length ?? 0) + (tables?.edges?.length ?? 0) > 0;
-}
-
-/**
- * The refusal of a source that holds no rows, as a load with the source-steps experiment off
- * refuses it.
- * @param format - The format the source was read as.
- * @returns A `GraphtyError` with `E_EMPTY_LOAD`.
- */
-function emptyCopy(format: string | undefined): GraphtyError {
-    return new GraphtyError({
-        code: "E_EMPTY_LOAD",
-        message: `The ${String(format)} source held no nodes and no edges, so there was nothing to load.`,
-        source: "data",
-        details: { format, rowErrors: 0 },
-    });
 }
 
 /**

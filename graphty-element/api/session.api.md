@@ -1779,7 +1779,7 @@ export interface FindValueRow {
 }
 
 // @public
-export type FixCode = "make-blank" | "read-decimal-comma" | "add-nodes" | "leave-out" | "merge" | "keep" | "keep-first" | "merge-rows" | "trim" | "merge-case" | "read-yes-no";
+export type FixCode = "make-blank" | "read-decimal-comma" | "add-nodes" | "leave-out" | "merge" | "remove-exact" | "keep" | "keep-first" | "merge-rows" | "trim" | "merge-case" | "read-yes-no";
 
 // @public
 export interface FixResult {
@@ -4096,6 +4096,7 @@ export interface LoadedSource extends DataSourceDescriptor {
         readonly nodes: number;
         readonly edges: number;
     };
+    readonly capped?: number;
     readonly choices?: LoadedChoices;
     readonly copy?: "reference";
     readonly counts: {
@@ -7296,6 +7297,7 @@ export interface SessionLayout {
 // @public
 export interface SessionListenOptions {
     readonly afterFrame?: boolean;
+    readonly progress?: "every" | "frame";
 }
 
 // @public
@@ -9697,6 +9699,13 @@ export interface TimeApi {
     parse(text: string, options?: {
         readonly timeZone?: string;
     }): number | null;
+    parseSpan(text: string, options?: {
+        readonly timeZone?: string;
+        readonly asDate?: boolean;
+    }): {
+        readonly from: number;
+        readonly to: number;
+    } | null;
     pause(): void;
     play(options?: TimePlayOptions): void;
     readonly playing: boolean;

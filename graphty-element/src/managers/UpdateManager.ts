@@ -10,6 +10,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
 
 import type { CameraManager } from "../cameras/CameraManager";
+import { boxInsideHull, type InnerHull, innerHull } from "../cameras/innerHull";
 import { type FramingSpot, OrbitCameraController } from "../cameras/OrbitCameraController";
 import type { EdgeId, NodeId } from "../catalog/types";
 import type { NodeIdType } from "../config/GraphBehavior";
@@ -286,8 +287,9 @@ function centerOf(node: Node): { min: Vector3; max: Vector3 } {
  * rather than to where its node has just moved (`withoutEyeLine` forces it).
  * @param box - The box to grow.
  * @param labelMesh - The plane, or nothing.
+ * @param inside - The hull of the nodes: a label strictly inside it is left out.
  */
-function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined): void {
+function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, inside: InnerHull | null = null): void {
     if (!labelMesh) {
         return;
     }
@@ -295,7 +297,7 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined): void
     // A center label slides onto its node's line of sight for the camera it is seen from; the framing is
     // about to move that camera, so it measures the plane before the slide (see withoutEyeLine).
     withoutEyeLine(labelMesh, () => {
-        growForMesh(box, labelMesh);
+        growForMesh(box, labelMesh, inside);
     });
 }
 
@@ -303,9 +305,15 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined): void
  * Grow a box to take in a mesh's world bounding box, its corners as spots.
  * @param box - The box to grow.
  * @param mesh - The mesh.
+ * @param inside - The hull of the nodes: a mesh strictly inside it is left out.
  */
-function growForMesh(box: FramingBox, mesh: Mesh): void {
+function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = null): void {
     const { minimumWorld, maximumWorld, vectorsWorld } = mesh.getBoundingInfo().boundingBox;
+    if (framingWalk.skipInside && boxInsideHull(inside, minimumWorld, maximumWorld)) {
+        framingWalk.inside++;
+        return;
+    }
+
     for (const corner of vectorsWorld) {
         box.spots.push({ pos: corner.clone(), half: 0 });
     }
@@ -321,8 +329,25 @@ function growForMesh(box: FramingBox, mesh: Mesh): void {
  * well outside the box of its two nodes (issue #3097).
  * @param box - The box to grow.
  * @param curve - The world points, from {@link drawnCurveInWorld}.
+ * @param inside - The hull of the nodes: a curve whose box lies strictly inside it is left out.
  */
-function growForCurve(box: FramingBox, curve: readonly Vector3[]): void {
+function growForCurve(box: FramingBox, curve: readonly Vector3[], inside: InnerHull | null = null): void {
+    if (framingWalk.skipInside && inside !== null && curve.length > 0) {
+        const min = curve[0].clone();
+        const max = curve[0].clone();
+        for (const point of curve) {
+            min.minimizeInPlace(point);
+            max.maximizeInPlace(point);
+        }
+
+        // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
+        // is kept whole. Testing each point drops more but costs as much as the fit it saves.
+        if (boxInsideHull(inside, min, max)) {
+            framingWalk.inside++;
+            return;
+        }
+    }
+
     for (const point of curve) {
         box.spots.push({ pos: point, half: 0 });
         box.min.minimizeInPlace(point);
@@ -333,9 +358,10 @@ function growForCurve(box: FramingBox, curve: readonly Vector3[]): void {
 /**
  * The framing walk's work, for the tests that count it (issue #9420). No entry point exports it.
  * `edges` counts the edges {@link framingBox} grew the box by; `skipPlain` false walks every visible edge as
- * before the skip, which the tests compare the box against.
+ * before the skip, which the tests compare the box against. `inside` counts the labels and curves left out for lying
+ * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728).
  */
-export const framingWalk = { edges: 0, skipPlain: true };
+export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true };
 
 /**
  * The most rounds a framing takes to size the labels sized on screen for its own camera. Each round
@@ -390,9 +416,13 @@ export function framingBox(
         return box;
     }
 
+    // A label or a curve strictly inside the hull of the nodes moves no fit: every fit is widest at a corner of the
+    // hull of what it frames. A 10,000-node graph of curved edges handed the camera 1,370,000 points, and each fit
+    // of a layout switch walked them nine times, about 450 ms (issue #10728).
+    const inside = innerHull(box.spots);
     for (const node of nodes) {
         if (node.getRenderState() === "visible") {
-            growForLabel(box, node.label?.labelMesh);
+            growForLabel(box, node.label?.labelMesh, inside);
         }
     }
 
@@ -418,11 +448,11 @@ export function framingBox(
         }
 
         framingWalk.edges++;
-        growForLabel(box, edge.label?.labelMesh);
-        growForLabel(box, edge.xlabelLabel?.labelMesh);
-        growForLabel(box, edge.arrowHeadText?.labelMesh);
-        growForLabel(box, edge.arrowTailText?.labelMesh);
-        growForCurve(box, curve ?? []);
+        growForLabel(box, edge.label?.labelMesh, inside);
+        growForLabel(box, edge.xlabelLabel?.labelMesh, inside);
+        growForLabel(box, edge.arrowHeadText?.labelMesh, inside);
+        growForLabel(box, edge.arrowTailText?.labelMesh, inside);
+        growForCurve(box, curve ?? [], inside);
     }
 
     const world = columns?.root?.getWorldMatrix() ?? null;
@@ -433,7 +463,7 @@ export function framingBox(
             curve.push(world === null ? point : Vector3.TransformCoordinates(point, world));
         }
 
-        growForCurve(box, curve);
+        growForCurve(box, curve, inside);
     });
 
     return box;
@@ -1920,16 +1950,24 @@ export class UpdateManager implements Manager {
         const deadline = performance.now() + budgetMs;
         const waiting = painter.pendingNodeCount + painter.pendingEdgeCount;
 
-        if (painter.hasPendingNodes) {
-            this.syncNodeStyles(painter, deadline);
-            this.repaintedSinceFit = this.fitRead !== null;
-            this.objectReach = null;
-        }
+        // One read of each node's paint for the whole call, edges included: an edge painted while its end is still
+        // waiting asks that end's paint (`endShownByPendingPaint`), and showing a layer over 50,000 nodes and 100,000
+        // edges built each waiting end's paint again for every edge on it, about 130 ms of one frame (issue #11470).
+        this.framePaints = new Map();
+        try {
+            if (painter.hasPendingNodes) {
+                this.syncNodeStyles(painter, deadline);
+                this.repaintedSinceFit = this.fitRead !== null;
+                this.objectReach = null;
+            }
 
-        // While a load holds the draw (`DataManager.drawHeld`) no frame shows the nodes and edges
-        // out of step, so the nodes finish first and each edge is placed once, at its nodes' sizes.
-        if (painter.hasPendingEdges && !(painter.hasPendingNodes && this.dataManager.drawHeld)) {
-            this.syncEdgeStyles(painter, deadline);
+            // While a load holds the draw (`DataManager.drawHeld`) no frame shows the nodes and edges
+            // out of step, so the nodes finish first and each edge is placed once, at its nodes' sizes.
+            if (painter.hasPendingEdges && !(painter.hasPendingNodes && this.dataManager.drawHeld)) {
+                this.syncEdgeStyles(painter, deadline);
+            }
+        } finally {
+            this.framePaints = null;
         }
 
         // Every element the pass moved has now left its old source mesh, so a mesh this left
@@ -2115,9 +2153,18 @@ export class UpdateManager implements Manager {
         const walkComing =
             !painter.edgesFromRowsOnly &&
             this.edgesPaintedInRun + painter.pendingEdgeCount > this.dataManager.edges.size * MOST_MOVED_SHARE;
+        // The share a frame paints whatever the clock says counts every row it took, a row line's too: counting only
+        // the rows that came back with an `Edge` never reached it on the "batched" path, so showing a layer painted all
+        // 100,000 row lines of the 50k staff file in its first frame, about 290 ms of it (issue #11470). While a load
+        // holds the draw no frame is shown until the paint is done, so it keeps painting every row line at once.
+        const pendingBefore = painter.pendingEdgeCount;
+        const held = this.dataManager.drawHeld;
         do {
             painted += this.paintEdgeBatch(painter, walkComing);
-        } while (painter.hasPendingEdges && (performance.now() < deadline || painted < least));
+        } while (
+            painter.hasPendingEdges &&
+            (performance.now() < deadline || (held ? painted : pendingBefore - painter.pendingEdgeCount) < least)
+        );
 
         this.edgesPaintedInRun += painted;
 
@@ -2509,7 +2556,7 @@ export class UpdateManager implements Manager {
      */
     private endShownByPendingPaint(row: number): boolean {
         const painter = this.graphContext.getStylePainter?.();
-        return painter?.isNodePending(row) === true && painter.nodePaint(row)?.style.visible !== false;
+        return painter?.isNodePending(row) === true && this.paintOf(painter, row)?.style.visible !== false;
     }
 
     /**
@@ -2906,14 +2953,14 @@ export class UpdateManager implements Manager {
     }
 
     /**
-     * The paints one {@link syncNodeStyles} call read, by row; null outside one. A row's paint is read up to three
+     * The paints one {@link syncStyles} call read, by row; null outside one. A row's paint is read up to three
      * times a frame (ranking the view, the batch's teardown check, painting it), and when a binding reads each node's
      * data (a label of its name) every row is a look of its own, built anew each time (issue #11462).
      */
     private framePaints: Map<number, NodePaint | null> | null = null;
 
     /**
-     * One row's paint, read once per {@link syncNodeStyles} call. No pass paints during the call (`syncStyles`), so
+     * One row's paint, read once per {@link syncStyles} call. No pass paints during the call (`syncStyles`), so
      * the paint cannot move under it.
      * @param painter - Where the paint is read from.
      * @param row - The node row.
@@ -2967,20 +3014,6 @@ export class UpdateManager implements Manager {
      * @param deadline - When this frame's paint budget runs out.
      */
     private syncNodeStyles(painter: StylePainter, deadline: number): void {
-        this.framePaints = new Map();
-        try {
-            this.syncNodeStylesNow(painter, deadline);
-        } finally {
-            this.framePaints = null;
-        }
-    }
-
-    /**
-     * {@link syncNodeStyles}, with each row's paint read once.
-     * @param painter - Where the paint is read from.
-     * @param deadline - When this frame's paint budget runs out.
-     */
-    private syncNodeStylesNow(painter: StylePainter, deadline: number): void {
         // A rebuilt mesh leaves the scene's mesh count as it was, and a frozen scene draws the old one.
         // A time window's slide says for itself: only a rebuilt mesh or a node's own meshes shown or
         // hidden reach the list of what is drawn, as a mask's rows do (`applyNodeRows`).

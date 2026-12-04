@@ -126,11 +126,6 @@ const INTENDED: Readonly<Record<string, string>> = {
         [...ADDS, "reload"],
         "design 9.1: ids meet only when both loads name one type or space; else each keeps its own space",
     ),
-    ...pairs(
-        ["edges then nodes"],
-        ADDS,
-        "design 9.1: an edge file then its node file gives one node per key, and the node row is that node's row",
-    ),
 };
 
 /** Pairs that differ by a defect not fixed yet, each with its issue. A fix deletes its rows. */
@@ -140,20 +135,11 @@ const OPEN: Readonly<Record<string, string>> = {
         ["replaceSource"],
         "#10896: replaceSource with a file of another shape leaves an empty graph under source-steps",
     ),
-    ...pairs(
-        ["missing endpoints, leave out", "repeated edges, last"],
-        ["reload"],
-        "#10897: reloadSource forgets the load's choices with source-steps off",
-    ),
-    ...pairs(
-        ["merge onto held nodes, keep", "merge onto held nodes, update"],
-        [...ADDS, "reload"],
-        "#10898: existing keep and update read differently",
-    ),
+    "merge onto held nodes, keep / reload": "#11507: reloadSource of a keep merge overwrites another load's values",
     ...pairs(
         ["repeated edges, sum", "repeated edges, max"],
-        ENTRIES.filter((entry) => entry !== "replaceSource"),
-        "#10899: a merged repeated edge keeps a different weight column value",
+        ["reload"],
+        "#10899: reloadSource with source-steps off keeps a held pair's first row instead of reducing its repeats",
     ),
     "join link / prepare then load": "#10900: a link join is refused under source-steps",
 };
@@ -362,4 +348,42 @@ describe("load parity: importColumns gives the same graph with the experiment of
             agree(pair, await columnsLoaded(columns, false), await columnsLoaded(columns, true));
         });
     }
+});
+
+describe("load parity: a merge onto held nodes reads existing keep and update one way (#10898)", () => {
+    for (const [existing, p1] of [
+        ["keep", { age: 30, id: "p1", name: "Ann" }],
+        ["update", { age: 30, id: "p1", name: "Anne" }],
+    ] as const) {
+        for (const on of [false, true]) {
+            it(`${existing}, source-steps ${on ? "on" : "off"}`, async () => {
+                const fixture = FIXTURES[`merge onto held nodes, ${existing}`];
+                const { nodes } = await load(fixture, "import", on);
+                const node = nodes
+                    .map((each) => JSON.parse(each) as Record<string, unknown>)
+                    .find((n) => n.id === "p1");
+                assert.deepInclude(node, p1);
+            });
+        }
+    }
+});
+
+describe("load parity: a reload counts what it does as its load did (#10897)", () => {
+    it("a left-out edge and its missing end are not counted as added, source-steps off", async () => {
+        const session = createGraphSession();
+        try {
+            const fixture = FIXTURES["missing endpoints, leave out"];
+            for (const [source, held] of fixture.held ?? []) {
+                await session.data.import(source, held);
+            }
+            await session.data.import(fixture.source, fixture.choices);
+            const report = await session.data.reloadSource(session.data.sources().at(-1)?.key ?? "", {});
+            assert.deepStrictEqual(
+                { nodes: report.nodes, edges: report.edges },
+                { nodes: { added: 0, removed: 0, changed: 0 }, edges: { added: 0, removed: 0, changed: 0 } },
+            );
+        } finally {
+            session.dispose();
+        }
+    });
 });

@@ -8,6 +8,7 @@ import { GLYPHS } from "../glyphs";
 import { isPanelEscape } from "../keys/keys";
 import { usePopoverAnchor } from "../options/MoreOptions";
 import { SettingsPopout } from "../options/SettingsPopout";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { LayoutForm } from "./LayoutForm";
 import { LAYOUT_SECTIONS, type LayoutChoice, layoutChoices, sectionOf, useLayouts } from "./methods";
 import { LayoutSettings } from "./TransitionRow";
@@ -105,13 +106,19 @@ function stepTo(key: string, at: number, count: number): number | undefined {
  * @returns The popover's body
  */
 export function LayoutPopover({ session, onClose, initialPick }: Readonly<LayoutPopoverProps>): React.JSX.Element {
-    const [picked, setPicked] = useState<string | undefined>(initialPick);
+    // The form open beside the list comes back on reload; it goes with the popover's body when it closes.
+    const [kept, keep] = useKeptEntry("layoutWork", "popover");
+    const picked = kept === undefined ? initialPick : (kept.picked ?? undefined);
+    const setPicked = (next: string | undefined): void => {
+        keep({ picked: next ?? null });
+    };
     const choices = layoutChoices(session, useLayouts(session));
     const open = choices.find((choice) => choice.key === picked);
     const listRef = useRef<HTMLDivElement>(null);
     // The form's pop-over opens beside the whole list.
     const bodyRef = useRef<HTMLDivElement>(null);
     const popover = usePopoverAnchor(bodyRef);
+    // on reload: fresh: pointer: the row last focused; focus starts on the checked row
     const [focusKey, setFocusKey] = useState<string | undefined>(undefined);
     // The list's one Tab stop: the row last focused, else the checked row, else the first that can run.
     const stop =

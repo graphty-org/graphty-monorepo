@@ -54,7 +54,7 @@ export function blueOrange(value: number, midpoint = 0.5): string {
  * @example
  * redBlue(0.0) // "#67001f" (deep red - low)
  * redBlue(0.5) // "#f7f7f7" (white - midpoint)
- * redBlue(1.0) // "#2166ac" (deep blue - high)
+ * redBlue(1.0) // "#053061" (deep blue - high)
  */
 export function redBlue(value: number, midpoint = 0.5): string {
     const normalizedValue = normalizeDivergingValue(value, midpoint);

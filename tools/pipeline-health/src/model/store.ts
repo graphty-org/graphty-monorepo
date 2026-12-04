@@ -1,5 +1,6 @@
 // The storage the model needs from DynamoDB, and an in-memory copy of it for tests. The AWS SDK adapter implements
-// the same interface over the single table `graphty-health` (pk, sk, ttl), with strongly consistent reads.
+// the same interface over the single table `graphty-health` (pk, sk, ttl), with strongly consistent reads unless a
+// read asks for `eventual` (half the read units, #11436).
 // Expired items (past `ttl`) are NOT filtered here, as DynamoDB does not filter them before its TTL sweep runs;
 // readers filter with isLive().
 
@@ -29,13 +30,23 @@ export interface Range {
     from?: string;
     to?: string;
     newest?: number;
+    /**
+     * An eventually consistent read: half the read units, and it may miss a write made in the last second. For the
+     * rollups, views and snapshots the collector wrote earlier, never for the raw items and marks recompute folds.
+     */
+    eventual?: boolean;
+}
+
+export interface ReadOptions {
+    /** As Range.eventual. */
+    eventual?: boolean;
 }
 
 export type BatchOp = { put: Item } | { delete: Key };
 export type TransactOp = { put: Item; condition?: Condition } | { delete: Key; condition?: Condition };
 
 export interface Store {
-    get(key: Key): Promise<Item | undefined>;
+    get(key: Key, opts?: ReadOptions): Promise<Item | undefined>;
     /** False when the condition failed; the item is then unchanged. */
     put(item: Item, condition?: Condition): Promise<boolean>;
     /**

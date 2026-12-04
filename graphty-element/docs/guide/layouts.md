@@ -252,8 +252,8 @@ graph.setLayout("radial", {
 
 ### hierarchical
 
-Puts nodes in rows by how many steps they are from a starting node, so the graph reads as a tree
-growing away from it. It runs the `bfs` engine, and `start` is required: without it the layout is
+Puts nodes in layers by how many steps they are from a starting node, so the graph reads as a tree
+growing away from it: columns from the left by default, or rows from the top with `align: "horizontal"`. It runs the `bfs` engine, and `start` is required: without it the layout is
 refused with `E_OPTION_RANGE`.
 
 ```typescript

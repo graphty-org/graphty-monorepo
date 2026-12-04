@@ -113,6 +113,12 @@ export interface SpringElectricalOptions extends CommonLayoutOptions, Simulation
     readonly dragCoefficient?: number | undefined;
     /** Integration step; larger moves faster and less stably. Default 0.5. */
     readonly timeStep?: number | undefined;
+    /**
+     * Cools the step as cosmos.gl's alpha does: the step falls from `timeStep` to a thousandth of it over this many
+     * iterations, so a large `timeStep` spreads a big graph quickly and still comes to rest. A reheat (a drag, an
+     * unpin, setParams) resumes it 70% of the way through. Null or absent: no cooling, the step stays `timeStep`.
+     */
+    readonly coolingIterations?: number | null | undefined;
 }
 
 /** What `LayoutSimulation.setClusters` pulls together. */

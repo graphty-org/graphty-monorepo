@@ -275,7 +275,7 @@ export async function readStored(
     to: number,
     nowMs: number,
 ): Promise<Map<number, Buckets>> {
-    const range = { from: skTime(from), to: skTime(to) };
+    const range = { from: skTime(from), to: skTime(to), eventual: true };
     const metrics = new Set<string>();
     for (const i of await store.query(idxKey(step, 0).pk, range)) {
         if (isLive(i, nowMs)) {
@@ -374,7 +374,7 @@ async function writePeriod(store: Store, step: Step, start: number, buckets: Buc
         return 0;
     }
     const ttl = ttlAt(start + KEEP_MS[step]);
-    const idx = await store.get(idxKey(step, start));
+    const idx = await store.get(idxKey(step, start), { eventual: true });
     const prev = (idx?.metrics as string[] | undefined) ?? [];
     const prevSums = (idx?.sums as Record<string, string> | undefined) ?? {};
     const ops: BatchOp[] = [];
@@ -571,6 +571,7 @@ export async function loadSeries(
     for (const r of (await store.query(rollKey(metric, step, 0).pk, {
         from: skTime(from),
         to: skTime(to),
+        eventual: true,
     })) as RollupItem[]) {
         if (isLive(r, nowMs)) {
             out.set(r.start, storedBucket(r));

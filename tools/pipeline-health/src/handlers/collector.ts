@@ -21,6 +21,8 @@ const awsCosts = costExplorerDaily();
 const awsUsage = cloudWatchUsage(process.env.TABLE_NAME ?? "graphty-health", process.env.API_ID);
 /** The time a scheduled cycle keeps after recompute for the evaluation, alerts and views (#11335). */
 const VIEWS_RESERVE_MS = 60_000;
+/** The time a scheduled cycle keeps after GitHub collection for recompute and VIEWS_RESERVE_MS (#11335). */
+const COLLECT_RESERVE_MS = 120_000;
 const deploy = process.env.DEPLOY_PROJECT ? codeBuildDeploy(process.env.DEPLOY_PROJECT) : undefined;
 
 /**
@@ -55,8 +57,9 @@ export async function handler(
         return runBackfill(event as BackfillEvent, context);
     }
     const now = Date.now();
+    const end = now + (context?.getRemainingTimeInMillis() ?? 240_000);
     // Recompute starts no new day of dirty marks in the last minute: the evaluation, alerts and views still fit.
-    const deadline = now + (context?.getRemainingTimeInMillis() ?? 240_000) - VIEWS_RESERVE_MS;
+    const deadline = end - VIEWS_RESERVE_MS;
     const lastRun = new Date(now).toISOString();
     await doc.send(
         new PutCommand({
@@ -67,6 +70,10 @@ export async function handler(
     const store = dynamoStore(process.env.TABLE_NAME ?? "graphty-health");
     const app = await readAppConfig(getParams);
     const gh = app ? new GitHub(() => installationToken(app, fetch, Date.now())) : undefined;
+    // Collection starts no GitHub request in the last two minutes; what it left out is in the report's skipped.
+    if (gh) {
+        gh.deadline = end - COLLECT_RESERVE_MS;
+    }
     const storeParams = await getParams(Object.values(SLICE_STORE_PARAMS));
     const cf = await getParams(Object.values(CLOUDFLARE_PARAMS));
     const cfToken = cf[CLOUDFLARE_PARAMS.token];

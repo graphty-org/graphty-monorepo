@@ -1,7 +1,8 @@
 /**
  * Reading the N-Triples a CONSTRUCT or DESCRIBE answers, and turning triples into nodes and edges:
  * an IRI or blank-node object is an edge from the subject, a literal is an attribute of the
- * subject named by the predicate's local name.
+ * subject named by the predicate's local name. An `rdf:type` with an IRI object is also the
+ * subject's `type` attribute (the class's local name), so a reader can color by class.
  */
 
 import { itemAt } from "../../common/text.js";
@@ -27,6 +28,9 @@ const TERM = /\s*(?:<([^<>]*)>|_:([\w.-]*[\w-])|"((?:[^"\\]|\\.)*)"(?:@([A-Za-z]
 
 /** The end of a statement: a dot, then an optional comment. */
 const END = /\s*\.\s*(?:#.*)?$/y;
+
+/** The rdf:type predicate. */
+const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
 /** The XSD namespace. */
 const XSD = "http://www.w3.org/2001/XMLSchema#";
@@ -180,7 +184,7 @@ function languageMatches(lang: string, want: string): boolean {
 
 /** The nodes and edges of some triples. */
 export interface Graphed {
-    /** Each subject's literal attributes, by subject id; a predicate's first value wins. */
+    /** Each subject's literal attributes and its first rdf:type class, by subject id; a predicate's first value wins. */
     readonly nodes: Map<string, Record<string, string | number | boolean>>;
     /** One edge per IRI or blank-node object. */
     readonly edges: { source: string; target: string; type: string; predicate: string }[];
@@ -209,6 +213,10 @@ export function graphTriples(triples: readonly Triple[], language: string, into?
             }
         } else {
             out.edges.push({ source: s.value, target: o.value, type: localName(p), predicate: p });
+            // the class as an attribute too, the first one winning as for literals
+            if (p === RDF_TYPE && o.kind === "iri" && !("type" in attrs)) {
+                attrs.type = localName(o.value);
+            }
         }
     }
     return out;

@@ -4566,6 +4566,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             wakeForLift: TRANSPORT,
             // Whether the engine keeps nodes apart by their drawn size (`nodeGap`).
             spacesBySize: READ,
+            // Whether a 2D/3D switch starts the engine from the arrangement it replaces.
+            startsFromArrangement: READ,
             // Reads a `clusterBy` path over the snapshot; the layout manager fills it in when it starts the engine.
             clusterColumn: READ,
             // A row's stored record and a node id's store row, for `clusterBy` over rows with no `Node`; the layout

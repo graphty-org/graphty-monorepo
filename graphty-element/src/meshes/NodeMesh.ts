@@ -1630,7 +1630,12 @@ export class NodeMesh {
         // out past the border's outer edge, wherever the border is drawn (a border at opacity 0 still takes its room)
         const gap = ring + (outerBorder?.offset ?? 0) * perSize;
         const flat = isFlatShape(shape.type);
-        const instance = cache.get(this.ringKey("node-outer-border", options, shape, fill), () => {
+        // One ring per style, never one per node: a batch draws the rings of rows with no `Node` from that one source,
+        // each row turned and grown for its place (faceEachRow), and a `Node`'s ring must be the same one or the two
+        // render paths draw different rings (issue #10617).
+        // ponytail: a stretched solid's outer ring is the nearest node's outline seen from its own line of sight;
+        // a ring per node, as the border gets (ownRingSuffix), if far nodes of one style show the difference.
+        const instance = cache.get(this.ringKey("node-outer-border", options, shape, fill, false), () => {
             const extents = this.fillExtents(sized, inset);
             // a flat shape's ring is offset from its own outline, not from the drawn-in fill's: insetting a star by
             // more than half an arm folds the fill's outline over itself, and the ring offset from it crossed the middle

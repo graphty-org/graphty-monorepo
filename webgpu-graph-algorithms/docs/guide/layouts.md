@@ -69,7 +69,8 @@ ForceAtlas2 adds the options of `@graphty/layout`'s CPU ForceAtlas2, with the sa
 `scalingRatio`, `gravity`, `strongGravity`, `linlog`, `distributedAction`, `nodeMass`, `weight`, ...).
 Fruchterman-Reingold adds `k` (the ideal edge length), `iterations` and `cooling` (`"linear"` or `"adaptive"`).
 Spring-electrical adds `springLength`, `springCoefficient`, `gravity` (negative repels), `dragCoefficient`,
-`timeStep` and `maxIter`. `FA2_DEFAULTS`, `FR_DEFAULTS` and `SE_DEFAULTS` hold the defaults.
+`timeStep`, `coolingIterations` (the step cools to a thousandth of `timeStep` over that many iterations; null, the
+default, never cools) and `maxIter`. `FA2_DEFAULTS`, `FR_DEFAULTS` and `SE_DEFAULTS` hold the defaults.
 
 `sim.setParams(patch)` changes options on a live simulation; `dim` and `maxInFlight` cannot change after creation.
 

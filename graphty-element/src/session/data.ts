@@ -10671,12 +10671,21 @@ function withoutEndpointKeys(record: SessionAttributes, report: ImportReport | n
         return record;
     }
 
-    const dropped = new Set([endpoints.source, endpoints.target].filter((name) => PLAIN_KEY.test(name)));
-    if (dropped.size === 0 || ![...dropped].some((key) => key in record)) {
+    // Read once per edge on every pass over the edges, so it builds no set and no entry list (issue #11204).
+    const source = PLAIN_KEY.test(endpoints.source) && endpoints.source in record ? endpoints.source : null;
+    const target = PLAIN_KEY.test(endpoints.target) && endpoints.target in record ? endpoints.target : null;
+    if (source === null && target === null) {
         return record;
     }
 
-    return Object.fromEntries(Object.entries(record).filter(([key]) => !dropped.has(key)));
+    const kept: Record<string, unknown> = {};
+    for (const key of Object.keys(record)) {
+        if (key !== source && key !== target) {
+            kept[key] = record[key];
+        }
+    }
+
+    return kept;
 }
 
 /**

@@ -36,7 +36,7 @@ import { labelPlanesOf, ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
 import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
 import { type EdgeCandidates, edgeDrawChanges, type EdgeIdTarget } from "./EdgeIdTarget";
-import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, type NodeIdTarget } from "./NodeIdTarget";
+import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, MIN_RADIUS_PX, type NodeIdTarget } from "./NodeIdTarget";
 
 /**
  * Picks that walk every mesh or every row, counted so a test can show a pointer move makes none:
@@ -60,6 +60,14 @@ export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0,
  * ponytail: one count for every graph, as {@link edgeDrawChanges} is; a count per scene if that shows up.
  */
 export const nodeMeshMoves = { count: 0 };
+
+/**
+ * How many times an edge was placed again along its nodes, its route or its support point (`Edge.followLayout`): a
+ * curve whose support point settles changes shape with its nodes still, so the {@link EdgeScreenIndex} that holds
+ * its box on screen is rebuilt when this moved (issue #10728).
+ * ponytail: one count for every graph, as {@link nodeMeshMoves} is; a count per scene if that shows up.
+ */
+export const edgePlacements = { count: 0 };
 
 /**
  * The edges drawn with no `Edge` on the `"batched"` path (`EdgeRowLines`), as an edge pick reads them: each shown
@@ -1776,9 +1784,39 @@ export function hoverNodeId(scene: Scene, x: number, y: number): HoverPick | Pro
 
         // Nothing drawn under the point: a node drawn smaller than the pick radius may still be near it.
         const id = texel === ID_NONE ? smallNodeIdNear(scene, x, y) : ids.nodeIdAt(texel);
-        return id === undefined || drawn === undefined ? { id } : { id, drawn };
+        if (id === undefined || drawn === undefined) {
+            return { id };
+        }
+
+        const onDrawn = drawnAtPointer(drawn, x, y, scene.getEngine().getHardwareScalingLevel());
+        return onDrawn === undefined ? { id: pickNodeId(scene, x, y) } : { id, drawn: onDrawn };
     };
     return read instanceof Promise ? read.then(answer) : answer(read);
+}
+
+/**
+ * Where a read from the node ID target found its row, as a disc the pointer lies in, or undefined when the pointer is
+ * off the row as drawn.
+ *
+ * The target answers for a whole pixel: the row is drawn there because the pixel's center lies on its disc, and the
+ * pointer can be up to half a pixel's diagonal from that center. So a pointer just past a row's rim read the row, and
+ * the hover reported a disc the pointer was outside (#11392). A row drawn smaller than {@link MIN_RADIUS_PX} is drawn
+ * that large in the target, so a pointer within that grown disc is on it and reports that radius, as a read in the
+ * grown disc does; farther, the pointer is off the row and the read is a miss.
+ * @param drawn - Where the read says the row was drawn, in CSS pixels.
+ * @param x - The pointer's x, in CSS pixels.
+ * @param y - The pointer's y, in CSS pixels.
+ * @param scaling - CSS pixels per device pixel.
+ * @returns The disc, or undefined.
+ */
+function drawnAtPointer(drawn: IdDrawn, x: number, y: number, scaling: number): IdDrawn | undefined {
+    const off = Math.hypot(x - drawn.x, y - drawn.y);
+    if (off <= drawn.radius) {
+        return drawn;
+    }
+
+    const grown = MIN_RADIUS_PX * scaling;
+    return drawn.radius < grown && off <= grown ? { ...drawn, radius: grown } : undefined;
 }
 
 /**
@@ -2090,8 +2128,9 @@ function wholeWalk(scene: Scene, edges: () => Iterable<Edge>, x: number, y: numb
  * ({@link nodeMeshMoves}) or any edge added, removed, shown, hidden or changed between straight and bent
  * ({@link edgeDrawChanges}, which the edge ID target keeps its list by too). Each curve's box on screen is cached
  * here too, and the same key keeps it fresh when a curve changes shape without turning straight or bent: a node
- * size change bumps {@link nodeMeshMoves}, and a curvature change or restyle goes through paintMarked, which bumps
- * {@link edgeDrawChanges}.
+ * size change bumps {@link nodeMeshMoves}, a curvature change or restyle goes through paintMarked, which bumps
+ * {@link edgeDrawChanges}, and a curve placed again with its nodes still (its support point settling) bumps
+ * {@link edgePlacements}.
  * ponytail: a typed walk over every edge per move, with no object or projection per edge; a grid of cells if
  * millions of edges on the objects path need it.
  */
@@ -2121,8 +2160,8 @@ const edgeScreenIndexes = new WeakMap<Scene, EdgeScreenIndex>();
 /** {@link nodeMeshMoves} as each scene's last frame ended. */
 const movesAtFrameEnd = new WeakMap<Scene, number>();
 
-/** Floats in an {@link EdgeScreenIndex} key: two matrices, the canvas's width, height and scaling, and two counts. */
-const SCREEN_KEY_FLOATS = 37;
+/** Floats in an {@link EdgeScreenIndex} key: two matrices, the canvas's width, height and scaling, and three counts. */
+const SCREEN_KEY_FLOATS = 38;
 
 /**
  * What the edges on screen are drawn from now, as an {@link EdgeScreenIndex} key.
@@ -2141,6 +2180,7 @@ function screenKey(scene: Scene, viewProjection: Matrix): Float64Array {
     key[34] = engine.getHardwareScalingLevel();
     key[35] = nodeMeshMoves.count;
     key[36] = edgeDrawChanges.count;
+    key[37] = edgePlacements.count;
     return key;
 }
 

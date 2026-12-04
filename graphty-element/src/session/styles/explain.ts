@@ -959,6 +959,82 @@ function tallyOne(
     }
 }
 
+/** The channels whose data, per element, decides what a shader covers on every other channel. */
+const SHADER_DECIDERS: readonly Channel[] = ["node.shaders", "edge.shaders", "node.shape"];
+
+/**
+ * The channels some binding of the stack paints from data.
+ * @param stack - The stack.
+ * @returns The channels.
+ */
+function dataChannels(stack: readonly StackEntry[]): ReadonlySet<Channel> {
+    const channels = new Set<Channel>();
+    for (const { bindings } of stack) {
+        for (const { path, channel } of bindings) {
+            if (path !== null) {
+                channels.add(channel);
+            }
+        }
+    }
+
+    return channels;
+}
+
+/**
+ * The stack cut down to the bindings that paint some of the channels, and the layers that hold them.
+ * @param stack - The stack.
+ * @param channels - The channels.
+ * @returns The smaller stack.
+ */
+function stackOf(stack: readonly StackEntry[], channels: ReadonlySet<Channel>): StackEntry[] {
+    return stack
+        .map(({ entry, bindings }) => ({ entry, bindings: bindings.filter(({ channel }) => channels.has(channel)) }))
+        .filter(({ bindings }) => bindings.length > 0);
+}
+
+/**
+ * Walk a stack over each element and hand each channel's winner to the element's tally.
+ * @param stack - The stack to walk.
+ * @param how - How the elements are read.
+ * @param how.target - Their kind.
+ * @param how.columns - Their columns.
+ * @param how.matches - Selector answers an earlier reading kept.
+ * @param how.only - The one channel asked about, or every channel.
+ * @param indices - The elements.
+ * @param tallyAt - The tally for the element at a place in `indices`.
+ */
+function walkPerElement(
+    stack: readonly StackEntry[],
+    how: {
+        readonly target: SelectorTarget;
+        readonly columns: ElementColumns;
+        readonly matches?: SelectorMatches;
+        readonly only?: Channel;
+    },
+    indices: readonly number[],
+    tallyAt: (at: number) => (channel: Channel, winner: { layerId: LayerId; value: unknown }) => void,
+): void {
+    const winners = new Map<Channel, { layerId: LayerId; value: unknown }>();
+    indices.forEach((index, at) => {
+        winners.clear();
+        paintOne(
+            stack,
+            { target: how.target, index },
+            how.columns,
+            (layer, prepared, result) => {
+                if (how.only === undefined || prepared.channel === how.only) {
+                    winners.set(prepared.channel, { layerId: layer.id, value: result });
+                }
+            },
+            how.matches,
+        );
+        const tally = tallyAt(at);
+        for (const [channel, winner] of winners) {
+            tally(channel, winner);
+        }
+    });
+}
+
 /** Work done by {@link styleAgreement}, for a test that counts it rather than times it. */
 export const agreementCounters = {
     /** Walks of the stack over one element. */
@@ -1000,9 +1076,39 @@ export function styleAgreement(
     // layers apply to look alike, so one walk stands for all of them (issue #7966: a panel's
     // readings walked 50,000 nodes each after every filter change). Groups are tallied in the order
     // their first element came, which keeps the order shares were first met in.
-    const grouped = readsNoData(stack, []);
+    // SPLIT BY CHANNEL when only some channels read data: a label read from each node's name kept
+    // every other channel from being walked once per look, and turning labels on at 10,000 nodes
+    // walked all of them per node (issue #11462). The channels no data-reading binding paints are
+    // walked once per look; the ones it paints are walked per element over only the bindings that
+    // paint them. Not when the data reaches the shader list or the shape, which decide what a shader
+    // covers on every channel.
+    const perElement = dataChannels(stack);
+    const split = perElement.size > 0 && !SHADER_DECIDERS.some((channel) => perElement.has(channel));
+    const grouped = perElement.size === 0 || split;
+    /** What a shader covers on each look's elements, by the look's key, for the per-element walk. */
+    const coverings = new Map<number | string, readonly Channel[]>();
 
-    const one = (target: SelectorTarget, columns: ElementColumns, index: number, weight: number): void => {
+    const tally = (
+        channel: Channel,
+        winner: { layerId: LayerId; value: unknown },
+        covered: boolean,
+        weight: number,
+    ): void => {
+        let held = tallies.get(channel);
+        if (held === undefined) {
+            held = { shares: new Map(), painted: 0, covered: 0, overridden: 0 };
+            tallies.set(channel, held);
+        }
+
+        tallyOne(held, winner, covered, own, weight);
+    };
+
+    const one = (
+        target: SelectorTarget,
+        columns: ElementColumns,
+        index: number,
+        weight: number,
+    ): readonly Channel[] => {
         agreementCounters.walks++;
         totals[target] += weight;
         winners.clear();
@@ -1037,15 +1143,16 @@ export function styleAgreement(
         );
 
         for (const [channel, winner] of winners) {
-            let tally = tallies.get(channel);
-            if (tally === undefined) {
-                tally = { shares: new Map(), painted: 0, covered: 0, overridden: 0 };
-                tallies.set(channel, tally);
+            if (!split || !perElement.has(channel)) {
+                tally(channel, winner, covering?.covers.includes(channel) === true, weight);
             }
-
-            tallyOne(tally, winner, covering?.covers.includes(channel) === true, own, weight);
         }
+
+        return covering?.covers ?? [];
     };
+
+    // The bindings that paint a channel read per element, and the layers that hold them.
+    const dataStack = split ? stackOf(stack, perElement) : [];
 
     const read = (target: SelectorTarget, indices: Iterable<number>): void => {
         const columns = columnsFor(sources.elements, target);
@@ -1056,9 +1163,22 @@ export function styleAgreement(
             return;
         }
 
-        for (const { index, weight } of groupByApplies(stack, target, [...indices], sources.matches, []).values()) {
-            one(target, columns, index, weight);
+        const list = [...indices];
+        const keys: (number | string)[] = [];
+        coverings.clear();
+        for (const [key, { index, weight }] of groupByApplies(stack, target, list, sources.matches, [], keys)) {
+            coverings.set(key, one(target, columns, index, weight));
         }
+        if (!split || (only !== undefined && !perElement.has(only))) {
+            return;
+        }
+
+        walkPerElement(dataStack, { target, columns, matches: sources.matches, only }, list, (at) => {
+            const covers = coverings.get(keys[at] ?? 0) ?? [];
+            return (channel, winner) => {
+                tally(channel, winner, covers.includes(channel), 1);
+            };
+        });
     };
 
     read("node", elements.nodes);
@@ -1525,20 +1645,6 @@ export const countCounters = {
     ownTests: 0,
 };
 
-/**
- * Whether no binding of the stack or of a layer reads the element's data, so a walk over an
- * element is decided by which layers apply to it alone.
- * @param stack - The stack with its bindings.
- * @param own - The counted layer's bindings.
- * @returns True when every binding is a literal.
- */
-function readsNoData(stack: readonly StackEntry[], own: readonly PreparedBinding[]): boolean {
-    return (
-        own.every(({ path }) => path === null) &&
-        stack.every(({ bindings }) => bindings.every(({ path }) => path === null))
-    );
-}
-
 /** Whether {@link styleCounts} groups alike elements; off, it walks every element (a test's oracle). */
 export const countGrouping = { enabled: true };
 
@@ -1625,6 +1731,7 @@ const MOST_KEY_BITS = 30;
  * @param matches - Selector answers an earlier reading kept. Absent, each selector is tested.
  * @param extras - More facts that keep elements apart (an edge's direction, whether a binding that
  *     reads data paints the element), one bit each.
+ * @param keyOf - Given, receives each element's group key, at the element's place in `indices`.
  * @returns The groups.
  */
 function groupByApplies(
@@ -1633,17 +1740,17 @@ function groupByApplies(
     indices: readonly number[],
     matches: SelectorMatches | undefined,
     extras: readonly ((index: number) => boolean)[],
+    keyOf?: (number | string)[],
 ): Map<number | string, { index: number; weight: number }> {
     const groups = new Map<number | string, { index: number; weight: number }>();
     const own = stack.filter(({ entry }) => entry.layer.target === target);
     if (own.length + extras.length > MOST_KEY_BITS) {
         for (const index of indices) {
-            countInGroup(
-                groups,
+            const key =
                 appliesKey(stack, { target, index }, matches) +
-                    extras.map((fact) => (fact(index) ? "1" : "0")).join(""),
-                index,
-            );
+                extras.map((fact) => (fact(index) ? "1" : "0")).join("");
+            keyOf?.push(key);
+            countInGroup(groups, key, index);
         }
         return groups;
     }
@@ -1670,6 +1777,7 @@ function groupByApplies(
         }
     });
     for (let i = 0; i < indices.length; i++) {
+        keyOf?.push(keys[i] ?? 0);
         countInGroup(groups, keys[i] ?? 0, indices[i] ?? 0);
     }
     return groups;
@@ -1885,7 +1993,9 @@ export function valueReach(
         return undefined;
     }
     const { path } = prepared;
-    const stack = prepareStack(sources);
+    // Only the bindings that paint the channel can win it: a label read from each node's name walked
+    // every other binding of the stack on every node (issue #11462).
+    const stack = stackOf(prepareStack(sources), new Set([channel]));
     const columns = columnsFor(sources.elements, layer.target);
     const tallies = new Map<string, { carried: number; shown: number; by: Map<LayerId, number> }>();
     for (const index of layer.target === "node" ? elements.nodes : elements.edges) {

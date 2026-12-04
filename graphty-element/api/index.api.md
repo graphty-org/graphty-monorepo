@@ -942,6 +942,8 @@ export class DataManager implements Manager {
     // @internal
     notePaintQueued(): void;
     get positions(): ReadonlyElementPositions;
+    // @internal
+    publishProgress(change: ProgressChange): void;
     get rankSets(): readonly RankSet[];
     reconcile(slice: GraphSlice, dirty: ReadonlySet<string>, cause: HistoryCause): {
         added: number;
@@ -6734,8 +6736,8 @@ export const NodeStyle: z.ZodObject<{
         size: z.ZodOptional<z.ZodNumber>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             scale: "scale";
-            uniform: "uniform";
             diameter: "diameter";
+            uniform: "uniform";
         }>>;
         sizeSpace: z.ZodOptional<z.ZodEnum<{
             screen: "screen";
@@ -8335,7 +8337,7 @@ export interface ProgressChange {
         readonly name?: string;
         readonly url?: string;
     };
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "paint";
     readonly total: number | null;
     readonly unit?: "bytes";
 }

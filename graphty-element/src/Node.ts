@@ -862,8 +862,10 @@ export class Node implements ModelUser {
         }
 
         const mesh = this.build(this.#fit.meshKey, this.#fit.style);
-        // A row removed while batched had no mesh to dispose: it answers with a disposed one, as an object row does.
+        // A row removed while batched, or before its batch's first flush drew it (#10018), had no mesh to dispose: it
+        // answers with a disposed one, hidden as `dispose` hides a mesh, as an object row does.
         if (this.disposed) {
+            mesh.setEnabled(false);
             mesh.dispose();
         }
 

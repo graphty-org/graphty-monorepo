@@ -1525,6 +1525,7 @@ export class NodeBatches {
         } else {
             this.nodeGroups.delete(node);
             this.held.delete(node);
+            this.meshless.delete(node);
         }
 
         this.draw(node, null);

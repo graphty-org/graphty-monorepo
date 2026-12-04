@@ -127,7 +127,11 @@ describe("the style tree on the real element", () => {
     it("refuses a drop into a pinned band, and Alt+ArrowUp moves the focused row up one", async () => {
         const { session } = await openTree();
         const before = paintOrder(session);
-        assert.sameMembers(before.slice(-2), ["Selected", "Hovered"], "the starting rows pinned to the top");
+        assert.sameMembers(
+            before.slice(-4),
+            ["Selected", "Hovered", "Peeked", "Peeked"],
+            "the starting rows pinned to the top",
+        );
 
         await userEvent.dragAndDrop(await row("Key people"), await row("Hovered"));
         await session.styles.settled();

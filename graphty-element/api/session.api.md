@@ -1301,7 +1301,7 @@ export interface ElementSet {
 }
 
 // @public
-export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
 
 // @public
 export interface EnabledFeatures {
@@ -5108,7 +5108,7 @@ export interface ProgressChange {
         readonly name?: string;
         readonly url?: string;
     };
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "paint";
     readonly total: number | null;
     readonly unit?: "bytes";
 }

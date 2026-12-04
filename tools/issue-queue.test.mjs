@@ -614,7 +614,17 @@ describe("sweepClaims", () => {
         writeFileSync(join(dir, "a.ts"), "1\n");
         run("add", "a.ts");
         run("commit", "-qm", "init");
-        const f = machineFacts(dir, new Set());
+        // machineFacts reads the slot tickets and removes dead ones: its own empty slot directories, never the main
+        // checkout's shared tmp/test-slots, whose dead tickets it deleted and the test guard refused (#11486)
+        const kinds = ["TEST", "GPU", "LINT"].map((k) => `GRAPHTY_${k}_SLOTS_DIR`);
+        const saved = kinds.map((k) => process.env[k]);
+        for (const k of kinds) process.env[k] = mkdtempSync(join(tmpdir(), "claims-slots-"));
+        let f;
+        try {
+            f = machineFacts(dir, new Set());
+        } finally {
+            kinds.forEach((k, i) => (saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i])));
+        }
         assert.equal(f.worktreeDirtyAt("."), 0);
         // one unstaged edit: `git status --porcelain` printed ` M a.ts`, whose leading space trim() removed
         writeFileSync(join(dir, "a.ts"), "2\n");

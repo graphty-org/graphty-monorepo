@@ -106,6 +106,7 @@ import { budgetShares, contention, reviewLags, type ReviewState, setAge, type St
 import {
     decideSlice,
     newestGreen,
+    newestVerdict,
     nextState,
     type RunnerSample,
     type SliceConfig,
@@ -446,7 +447,8 @@ async function collectRuns(c: Cycle, gh: GitHub, repos: string[], extra: Collect
     // The jobs reads get at most half the time left for GitHub: a run whose job pages GitHub answers 502 after 10 s
     // each, read again every cycle, once took the whole run (#11335); the parts after this one keep the other half.
     const outer = gh.deadline;
-    gh.deadline = Math.min(outer, Date.now() + (outer - Date.now()) / 2);
+    // Whole ms: AbortSignal.timeout refuses a fractional delay, which failed every jobs read (#11436).
+    gh.deadline = Math.min(outer, Math.floor(Date.now() + (outer - Date.now()) / 2));
     try {
         await mapPool(keep, 8, async (x) => {
             try {
@@ -811,7 +813,7 @@ async function runners(c: Cycle, xs: Collected[], elapsed: number): Promise<void
     const since = Number((await c.cursor("unassigned-since")) ?? 0);
     const start = unassigned ? since || c.now : 0;
     await setCursor(c.d.store, "unassigned-since", String(start), c.now);
-    // The Runners page's jobs chart (views/sections.ts `jobs`): jobs against the 60-job limit, and jobs waiting.
+    // The Runners page's jobs chart (views/sections.ts `jobs`): jobs against the runner limit (config/slas.json runnerLimits), and jobs waiting.
     c.o("ci.jobs_running", use.running.linux_windows);
     c.o("ci.running_macos", use.running.macos);
     c.o("ci.jobs_queued", use.queued);
@@ -1690,7 +1692,8 @@ async function changed(store: Store, items: RawItem[]): Promise<RawItem[]> {
         if (r.kind === "obs") {
             return true;
         }
-        const old = await store.get(homeKey(r));
+        // A stale copy costs one needless write at worst: half the read units of a strongly consistent get (#11436).
+        const old = await store.get(homeKey(r), { eventual: true });
         return !old || Object.entries(r).some(([k, v]) => JSON.stringify(old[k]) !== JSON.stringify(v));
     });
     return items.filter((_, i) => keep[i]);
@@ -1822,7 +1825,16 @@ async function collectGitHub(c: Cycle, gh: GitHub, elapsed: number, hourly: bool
         collected = xs;
         c.openRuns = xs.filter((x) => x.run.status !== "completed").map((x) => x.run);
         await master(c, masterList, cancels, elapsed);
-        c.newestMasterRun = masterList.find((x) => x.run.status === "completed")?.run;
+        // the newest verdict, however many canceled builds came after it: the 20 above rarely miss it, else 100
+        c.newestMasterRun =
+            newestVerdict(masterList.map((x) => x.run)) ??
+            newestVerdict(
+                (
+                    await gh.rest<RunsPage>(
+                        `repos/${d.repo}/actions/workflows/ci.yml/runs?branch=master&event=push&status=completed&per_page=100`,
+                    )
+                )?.workflow_runs ?? [],
+            );
         const green = newestGreen(masterList.map((x) => x.run));
         if (green) {
             c.newestGreen = green;

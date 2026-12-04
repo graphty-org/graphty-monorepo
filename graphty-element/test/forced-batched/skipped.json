@@ -4,6 +4,10 @@
         "reason": "Measures each Edge object's end caption plane against its Node object's mesh"
     },
     {
+        "file": "test/browser/edge-label-restyle-reads-once.test.ts",
+        "reason": "Sets renderPath itself and runs on both render paths, reading each Edge object's label to check every edge is labelled"
+    },
+    {
         "file": "test/browser/edge-grid-stories-name-alike.test.ts",
         "reason": "Measures each Edge object's caption plane and arrow head, which are the same on either render path"
     },
@@ -146,6 +150,10 @@
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     },
     {
+        "file": "test/browser/models/model-plates-follow-model.test.ts",
+        "reason": "Measures a model node's mesh and its plate meshes, which only the mesh path builds"
+    },
+    {
         "file": "test/browser/label-fit-solid-size.test.ts",
         "reason": "Reads a node object's drawn half extents, its mesh path's size"
     },
@@ -156,6 +164,10 @@
     {
         "file": "test/browser/curved-edge-label-screen-size.test.ts",
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
+    },
+    {
+        "file": "test/browser/selection-keeps-freeze.test.ts",
+        "reason": "Counts the objects path's frozen draw list on a selection and reads a Node object's label plane, so it names renderPath objects by hand"
     },
     {
         "file": "test/browser/show-layer-running-layout-counted.test.ts",

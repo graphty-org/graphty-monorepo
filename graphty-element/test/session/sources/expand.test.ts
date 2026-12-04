@@ -5,12 +5,13 @@
  * brought, and a node loaded from a file is refused.
  */
 
-import { credentials, listSources, registerSource, replayFetch } from "@graphty/graph-io";
+import { credentials, defineSource, listSources, registerSource, replayFetch } from "@graphty/graph-io";
 import { afterEach, assert, describe, it } from "vitest";
 
 import { createGraphSession } from "../../../session";
 import type { GraphtyError } from "../../../src/errors/GraphtyError";
 import { dispatcherOf } from "../../../src/session/GraphSession";
+import { attachCredentials } from "../../../src/session/sources/credentialLookup";
 import { sourceFactsOf } from "../../../src/session/sources/ids";
 import type { GraphSession } from "../../../src/session/types";
 import {
@@ -121,6 +122,40 @@ describe("session.data.expand from a network source", () => {
         await session.data.expand(["valjean"]);
         assert.isAbove(session.data.nodes().length, 1);
         assert.include(facts(session, "valjean").loads as string[], `${key}/x1`);
+    });
+
+    it("expands a node from a source with no recorded endpoint, skipping the stored-credential lookup", async () => {
+        const id = "no-endpoint-people";
+        if (!listSources().some((info) => info.id === id)) {
+            registerSource(
+                defineSource({
+                    id,
+                    descriptor: { plainName: "No endpoint", params: [], features: ["expand"] },
+                    records: () => Promise.resolve({ nodes: [{ id: "a" }] }),
+                    expand(_request, sink, ctx) {
+                        sink.addNodeRecord("b", {});
+                        sink.addEdgeRecord("a", "b", {});
+                        return Promise.resolve(ctx.finish({ next: null }));
+                    },
+                }),
+            );
+        }
+
+        const session = createGraphSession();
+        sessions.push(session);
+        // As the element's credential store does, the resolver parses the origin it is asked about.
+        const asked: string[] = [];
+        attachCredentials(session.data, (_source, origin) => {
+            asked.push(origin);
+            new URL(origin);
+            return Promise.resolve(undefined);
+        });
+        await session.data.import({ source: id, config: {} });
+        assert.isNull(session.data.loads()[0]?.endpoint ?? null);
+
+        await session.data.expand(["a"]);
+        assert.strictEqual(session.data.store.getSnapshot().nodeCount, 2);
+        assert.deepEqual(asked, [], "no origin to look a credential up by");
     });
 
     it("continues a partial node from its cursor, then calls it complete", async () => {

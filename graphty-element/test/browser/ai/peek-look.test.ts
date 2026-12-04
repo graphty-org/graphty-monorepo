@@ -1,6 +1,6 @@
 /**
- * @file A peek on a real element: its ring is drawn on the canvas, the camera and the selection stay
- * where they were, and clearing it restores the picture.
+ * @file A peek on a real element: the default rows' Peeked row draws its ring on the canvas, the
+ * camera and the selection stay where they were, and clearing it restores the picture.
  */
 
 import "../../../src/graphty-element";
@@ -46,6 +46,8 @@ beforeEach(async () => {
     const { session } = element;
     await session.data.addNodes([{ id: "a" }, { id: "b" }, { id: "c" }]);
     await session.data.addEdges([{ source: "a", target: "b" }]);
+    // The Peeked row, an ordinary layer on the state "peeked", comes with the default rows.
+    await session.config.set({ startingRows: true });
     await element.graph.setLayout("circular", { scale: 0.2 });
     await element.waitForSettled();
 });

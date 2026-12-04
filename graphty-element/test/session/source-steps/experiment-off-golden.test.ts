@@ -86,13 +86,13 @@ describe("source-steps off: nothing changes", () => {
             .sort((x, y) => `${x.name}${x.target}`.localeCompare(`${y.name}${y.target}`));
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Filtered Out", "Selected", "Hovered"],
+            ["Everything", "Filtered Out", "Selected", "Hovered", "Peeked"],
         );
         assert.notInclude(JSON.stringify(rows), "graphty:source-draft");
         // Taken with the experiment off: the rows as every consumer gets them today (Selected draws its ring as
-        // node.outerBorder*, in the gold selection color).
+        // node.outerBorder*, in the gold selection color, and Peeked its slate ring and edge outline).
         const digest = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
-        assert.strictEqual(digest, "80a057c636d952a89dff116057a7d515a0cad9561ae9e2d72b41e86c9962437a");
+        assert.strictEqual(digest, "afea44a173fbf627d86042c37c9e16b71acef72a764edf06e271e9a375fedb3a");
         const reads = await session.styles.add({
             name: "Draft",
             target: "node",

@@ -97,6 +97,7 @@ import { LayoutRunner } from "./layoutRunner";
 import { type DefaultableLimits, RenderLimits } from "./limits";
 import { loadLineOf } from "./loadLine";
 import { createNetworkApi, type NetworkApiInternal } from "./network";
+import { whenIdle } from "./nextTask";
 import { createNoteFacts } from "./notes/countIndex";
 import { createNotesApi } from "./notes/NotesApi";
 import { isNotePath, noteFieldOf } from "./notes/paths";
@@ -118,7 +119,7 @@ import { ANNOTATIONS_VALUE, type DrawnAnnotation, type DrawnAnnotations, drawnAn
 import { createFontsApi, type FontsApi, syncFontFaces } from "./fonts";
 import { graphsOf, type SessionGraphs } from "./graphs/GraphsApi";
 import { boundaryOf, projectBoundary } from "./project/boundary";
-import { dataDigest } from "./project/digest";
+import { dataDigest, dataDigestInSlices } from "./project/digest";
 import {
     Dispatcher,
     type DispatchFunction,
@@ -231,7 +232,6 @@ import {
     type RepaintEngine,
     type ResolvedStyle,
 } from "./styles/repaint";
-import { outlineScaleOfBand } from "./styles/rows";
 import { createScaleRegistry } from "./styles/scales";
 import { selectorScope, selectorStates } from "./styles/selector";
 import {
@@ -985,11 +985,7 @@ class Session implements ElementSession {
             projectChanged: () => {
                 this.network.projectChanged();
             },
-            scratch: () =>
-                createGraphSession({
-                    features: [...this.features.enabled],
-                    config: { acceleration: { policy: "off" } },
-                }),
+            scratch: () => scratchSessionOf(this.features),
             sources: {
                 restore: (read, autosave) => {
                     this.sessionData.restoreSourceMember(read, autosave);
@@ -1001,11 +997,7 @@ class Session implements ElementSession {
             // Only a version 2 open holds a source.
             const { refreshHeldSource } = await import("./document2/onDemand");
             return refreshHeldSource(this, load, {
-                scratch: () =>
-                    createGraphSession({
-                        features: [...this.features.enabled],
-                        config: { acceleration: { policy: "off" } },
-                    }),
+                scratch: () => scratchSessionOf(this.features),
                 ...(options.signal === undefined ? {} : { signal: options.signal }),
             });
         });
@@ -3090,6 +3082,7 @@ function baseStyleOf(style: unknown, target: "node" | "edge"): StaticStyle {
 
 /** The states each live repaint follows: one wakes only for a layer reading its own. */
 const HOVER_STATES: readonly ElementState[] = ["hovered"];
+const PEEK_STATES: readonly ElementState[] = ["peeked"];
 const PIN_STATES: readonly ElementState[] = ["pinned"];
 const SELECTION_STATES: readonly ElementState[] = ["selected", "hovered"];
 const WINDOW_STATES: readonly ElementState[] = ["ghosted", "filteredOut", "outsideWindow"];
@@ -3141,64 +3134,16 @@ function elementBaseLayers(): readonly ElementLayerSpec[] {
 /** No element layers. */
 const NO_LAYERS: readonly ElementLayerSpec[] = Object.freeze([]);
 
-/**
- * The layers that draw a peek: a slate ring and band, in no hue the data draws with, dark enough to
- * read on the element's light canvas. Base layers, so a key never lists them.
- * @param peeked - What it shows.
- * @param peeked.nodes - The nodes.
- * @param peeked.edges - The edges.
- * @returns The layers.
- */
-function peekLayersOf(peeked: {
-    readonly nodes: readonly NodeId[];
-    readonly edges: readonly EdgeId[];
-}): ElementLayerSpec[] {
-    const made: ElementLayerSpec[] = [];
-    if (peeked.nodes.length > 0) {
-        made.push({
-            name: "Peeked nodes",
-            kind: "base",
-            source: { by: "element", reason: "hover" },
-            target: "node",
-            selector: { match: "ids", nodes: peeked.nodes },
-            // A ring outside the node's border, as the starting Selected row draws a selection.
-            set: { "node.outerBorderColor": "#334155", "node.outerBorderWidth": 0.3, "node.outerBorderOpacity": 1 },
-        });
-    }
-
-    if (peeked.edges.length > 0) {
-        made.push({
-            name: "Peeked edges",
-            kind: "base",
-            source: { by: "element", reason: "hover" },
-            target: "edge",
-            selector: { match: "ids", edges: peeked.edges },
-            set: {
-                "edge.outlineColor": "#334155",
-                "edge.outlineScale": outlineScaleOfBand(2.5),
-                "edge.outlineOpacity": 1,
-            },
-        });
-    }
-
-    return made;
-}
-
-/** A session's selection ring layer and the transient list it heads, kept while what made them stands. */
+/** A session's selection ring layer, kept while what made it stands. */
 interface SelectionLayers {
     /**
-     * The transient layers: the selection's ring (while the starting rows are off) under the peek's.
+     * The transient layers: the selection's ring while the starting rows are off.
      * @param look - The selection settings, or undefined for the defaults.
      * @param rows - Whether the starting rows are on.
-     * @param peek - The peek's layers.
-     * @returns The same array while the settings' values and the peek stand, so it compiles once and an
-     *     incremental repaint keyed by the stack is kept.
+     * @returns The same array while the settings' values stand, so it compiles once and an incremental
+     *     repaint keyed by the stack is kept.
      */
-    transient(
-        look: Partial<GraphSelectionStyleConfig> | undefined,
-        rows: boolean,
-        peek: readonly ElementLayerSpec[],
-    ): readonly ElementLayerSpec[];
+    transient(look: Partial<GraphSelectionStyleConfig> | undefined, rows: boolean): readonly ElementLayerSpec[];
 }
 
 /**
@@ -3211,11 +3156,6 @@ interface SelectionLayers {
  */
 function selectionLayers(): SelectionLayers {
     let ring: { key: string; layers: readonly ElementLayerSpec[] } | null = null;
-    let joined: {
-        ring: readonly ElementLayerSpec[];
-        peek: readonly ElementLayerSpec[];
-        all: readonly ElementLayerSpec[];
-    } | null = null;
     const ringOf = (
         look: Partial<GraphSelectionStyleConfig> | undefined,
         rows: boolean,
@@ -3247,17 +3187,7 @@ function selectionLayers(): SelectionLayers {
     };
 
     return {
-        transient(look, rows, peek) {
-            const own = ringOf(look, rows);
-            if (own.length === 0) {
-                return peek;
-            }
-            if (joined?.ring !== own || joined.peek !== peek) {
-                joined = { ring: own, peek, all: peek.length === 0 ? own : [...own, ...peek] };
-            }
-
-            return joined.all;
-        },
+        transient: ringOf,
     };
 }
 
@@ -3354,6 +3284,11 @@ function structureCandidate(name: string, data: SessionData): Path | undefined {
  * @returns Whether it is answered.
  */
 function answersReadable(data: SessionData, runs: RunsApi, path: Path, target: "node" | "edge"): boolean {
+    // An edge's endpoints are always answered, from the snapshot, so they describe nothing.
+    if (target === "edge" && (path === "data.source" || path === "data.target")) {
+        return true;
+    }
+
     if (path.startsWith("data.")) {
         return answerablePaths(data, runs, target).includes(path);
     }
@@ -3837,6 +3772,30 @@ function windowBoundsOf(
     return { attribute: window.attribute, from: numericBound(window.from, zone), to: numericBound(window.to, zone) };
 }
 
+/**
+ * A throwaway session for work whose result is read and dropped, with the parent's experiments and
+ * no acceleration. Limits only where a caller passes them: a measured report must refuse what the
+ * load would (#10365), but the other scratch work never refused a large graph.
+ * @param features - The parent's settled experiments.
+ * @param options - The data configuration and the ceilings, when the caller needs them.
+ * @param options.data - The data configuration.
+ * @param options.limits - The ceilings in force.
+ * @returns The session; the caller disposes it.
+ */
+function scratchSessionOf(
+    features: EnabledFeatures,
+    options: {
+        readonly data?: NonNullable<NonNullable<CreateGraphSessionOptions["config"]>["data"]>;
+        readonly limits?: CreateGraphSessionOptions["limits"];
+    } = {},
+): GraphSession {
+    return createGraphSession({
+        features: [...features.enabled],
+        config: { ...(options.data === undefined ? {} : { data: options.data }), acceleration: { policy: "off" } },
+        ...(options.limits === undefined ? {} : { limits: options.limits }),
+    });
+}
+
 function buildSession(options: ElementSessionOptions, internals: SessionInternals = {}): Session {
     let settledFeatures: EnabledFeatures | undefined;
     const requested = options.features ?? ((): undefined => undefined);
@@ -3911,7 +3870,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     let stack: SessionStylesApi | null = null;
     // Set once the stack exists; until then no layer reads the pointer.
     let repaintHover = (): void => undefined;
-    let repaintPeek = (_dirty: ElementIndices): void => undefined;
     // Set once the style stack exists: draws a source draft again after it changed or was shown otherwise.
     let redrawDraft = (): void => undefined;
     // Set once the style stack exists: takes a drawn draft's After off the graph now.
@@ -4032,8 +3990,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             slice,
             measure: async (command, config) => {
                 // Held to the ceilings in force, so the report's tooLarge agrees with the load (#10365).
-                const scratch = createGraphSession({
-                    config: { data: config, acceleration: { policy: "off" } },
+                // Read without settling, like the other experiment checks here: measuring a draft must
+                // not fix the session's experiments before its first load does.
+                const scratch = scratchSessionOf(settledFeatures ?? resolveFeatures(requested()), {
+                    data: config,
                     limits: ceilings.effective,
                 });
                 try {
@@ -4906,7 +4866,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     });
     const engine = query;
 
-    let peekLayers: readonly ElementLayerSpec[] = NO_LAYERS;
+    // What a peek shows, as dense rows: a freeze that renumbers ends the peek, so they stay put.
+    let peekedRows: { readonly node: ReadonlySet<number>; readonly edge: ReadonlySet<number> } | null = null;
     selection = createSelectionApi({
         snapshot,
         scope,
@@ -5003,9 +4964,16 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             repaintStates({ node: ids.flatMap((id) => nodeIndex(id) ?? []), edge: [] }, HOVER_STATES);
         },
         onPeek: (dirty, peeked) => {
-            peekLayers = peeked === null ? NO_LAYERS : peekLayersOf(peeked);
+            peekedRows =
+                peeked === null
+                    ? null
+                    : {
+                          node: new Set(peeked.nodes.flatMap((id) => nodeIndex(id) ?? [])),
+                          edge: new Set(peeked.edges.flatMap((id) => edgeIndex(id) ?? [])),
+                      };
             advanceViewTick();
-            repaintPeek(dirty);
+            // A layer on the state `"peeked"` draws it: the elements whose state moved repaint.
+            repaintStates(dirty, PEEK_STATES);
         },
         // The origin moved with no member: `selection:changed` stays a membership event, so the
         // origin has its own.
@@ -5090,6 +5058,47 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     );
 
     const teardown = new AbortController();
+    // The data digest a run records is one pass over the whole graph per data change (about half a
+    // second at 100k nodes). It is made while idle after the data moves, a slice at a time with the
+    // thread handed back between slices, so neither the run that reads it -- a click on Analyze's
+    // Run -- nor an input that lands while it is made waits on the whole pass (#10801).
+    let digestAsked = false;
+    let digesting: object | null = null;
+    const live = (): boolean =>
+        !teardown.signal.aborted && !(store.store as { readonly isDisposed?: boolean }).isDisposed;
+    const digestInSlices = async (graph: ProjectState["graph"]): Promise<void> => {
+        const work = dataDigestInSlices(graph, snapshot);
+        // Stopped when the data moves again (a newer pass is asked for) or the session ends.
+        for (let step = work.next(); step.done !== true; step = work.next()) {
+            await nextTask();
+            if (!live() || dispatcher.state.graph !== graph) {
+                return;
+            }
+        }
+    };
+    const stopDigesting = inputs.tick.listen(() => {
+        if (digestAsked) {
+            return;
+        }
+        digestAsked = true;
+        whenIdle(() => {
+            digestAsked = false;
+            const { graph } = dispatcher.state;
+            if (!live() || digesting === graph) {
+                return;
+            }
+            digesting = graph;
+            // Made ahead only: a pass that fails leaves the digest to be made when a run reads it.
+            digestInSlices(graph)
+                .catch(() => undefined)
+                .finally(() => {
+                    if (digesting === graph) {
+                        digesting = null;
+                    }
+                });
+        });
+    });
+    teardown.signal.addEventListener("abort", stopDigesting);
     // A repaint the element starts on its own has no caller to reject: its failure is logged and
     // published as a coded `style:repaint-failed`, unless the session ending stopped it.
     const repaintFailed =
@@ -5123,16 +5132,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         painter
             .repaintElements(stack.compiled(), dirty, { signal: teardown.signal, report: () => undefined, rowsOnly })
             .catch(repaintFailed("selection"));
-    };
-    // The peek's layers leave the stack as it ends, so its repaint cannot ask what reads a state.
-    repaintPeek = (dirty: ElementIndices): void => {
-        if (stack === null) {
-            return;
-        }
-
-        painter
-            .repaintElements(stack.compiled(), dirty, { signal: teardown.signal, report: () => undefined })
-            .catch(repaintFailed("peek"));
     };
     // A drawn source draft: every element reads `graphty.draft` afresh.
     // ponytail: repaints every element per draft act while one is drawn; repaint only the marks
@@ -5885,6 +5884,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return target === "node" && store.store.positions.isPinned(index);
         }
 
+        if (state === "peeked") {
+            return peekedRows?.[target].has(index) === true;
+        }
+
         const owner = requireSelection(selection);
         if (state === "hovered") {
             return (
@@ -5923,6 +5926,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return rows;
         }
 
+        if (state === "peeked") {
+            return [...(peekedRows?.[target] ?? [])].sort((a, b) => a - b);
+        }
+
         return null;
     };
     const styles = createStylesApi({
@@ -5949,7 +5956,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             selectionMarks.transient(
                 dispatcher.state.config.get("selectionStyle") as Partial<GraphSelectionStyleConfig> | undefined,
                 dispatcher.state.config.get("startingRows") === true,
-                peekLayers,
             ),
         // Any edge directed: a file can mix directed and undirected edges (graph-format's role
         // "directed" column), and a head no layer chose is drawn on each directed one.
@@ -6734,7 +6740,7 @@ function stylesFilteredOut(stack: readonly CompiledLayer[]): boolean {
     return filteredOutSeen.reads;
 }
 
-const ROW_LOCAL_STATES: ReadonlySet<string> = new Set(["selected", "hovered", "pinned", "outsideWindow"]);
+const ROW_LOCAL_STATES: ReadonlySet<string> = new Set(["selected", "hovered", "pinned", "outsideWindow", "peeked"]);
 
 /**
  * {@link ROW_LOCAL_STATES} while no filter leaves anything out: `"filteredOut"` holds no element

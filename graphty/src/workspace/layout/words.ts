@@ -35,7 +35,7 @@ export const LAYOUT_DESCRIPTIONS: Readonly<Record<string, string>> = {
     planar: "Places nodes so that no two edges cross, for the graphs where that is possible.",
     random: "Puts every node somewhere at random, which is where a live layout starts.",
     hierarchical:
-        "Puts nodes in rows by how many steps they are from a starting node, so the graph reads as a tree growing away from it.",
+        "Puts nodes in layers by how many steps they are from a starting node, so the graph reads as a tree growing away from it.",
     bipartite:
         "Puts one named set of nodes in one column and everything else in a second, for a graph whose edges only ever run between the two.",
     layers: "Puts each group of nodes in its own column, in the order the groups are given.",

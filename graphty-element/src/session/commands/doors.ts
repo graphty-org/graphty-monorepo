@@ -2541,6 +2541,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             notePainted: RENDER,
             notePaintDrawn: RENDER,
             notePaintQueued: RENDER,
+            // Publishes how far a repaint drawn over frames has got: an event, no state.
+            publishProgress: RENDER,
             drawHeld: READ,
             addNode: calls([{ id: "door-c" }], [addNodes({ id: "door-c" })]),
             addNodes: calls([[{ id: "door-d" }]], [addNodes({ id: "door-d" })]),
@@ -2624,6 +2626,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             building: READ,
             preStepsInFlight: READ,
             loadArrangement: DERIVED,
+            // Asked by the redraw after a load: whether the engine took only the rows a forward write changed.
+            tookRowsOnly: TRANSPORT,
             dimension: READ,
             step: TRANSPORT,
             stepBatch: TRANSPORT,
@@ -4650,6 +4654,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             wakeForLift: TRANSPORT,
             // Whether the engine keeps nodes apart by their drawn size (`nodeGap`).
             spacesBySize: READ,
+            // Whether a 2D/3D switch starts the engine from the arrangement it replaces.
+            startsFromArrangement: READ,
             // Reads a `clusterBy` path over the snapshot; the layout manager fills it in when it starts the engine.
             clusterColumn: READ,
             // A row's stored record and a node id's store row, for `clusterBy` over rows with no `Node`; the layout

@@ -1297,6 +1297,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "init",
             "dispose",
             "loadArrangement",
+            "tookRowsOnly",
             "step",
             "stepBatch",
             "takeFrameHold",

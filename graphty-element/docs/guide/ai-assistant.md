@@ -477,9 +477,12 @@ Each call of a message also says how long it ran, in milliseconds, as `call.dura
 
 ### Peek
 
-`selection.peek(target)` points at some elements for a moment: a neutral ring, drawn by a style layer
-the element holds above every other. It adds no undo step and never changes the selection or the
-camera, and nothing about it is saved.
+`selection.peek(target)` points at some elements for a moment: it puts them in the state `peeked`,
+and any layer selecting `{ match: "state", state: "peeked" }` draws them. With `startingRows` on, a
+new project starts with such a row, Peeked, a slate ring outside each node's border and a slate
+outline on each edge ([Starting rows](./starting-rows.md)); without one, add a layer of your own, or
+a peek draws nothing. It adds no undo step and never changes the selection or the camera, and
+nothing about it is saved.
 
 ```typescript
 chip.onpointerenter = () => element.session.selection.peek(effect.target);

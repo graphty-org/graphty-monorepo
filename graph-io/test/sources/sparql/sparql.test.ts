@@ -20,7 +20,7 @@ import {
     validateSource,
 } from "../../../src/index.js";
 import { sparqlSource } from "../../../src/sources/sparql/index.js";
-import { localName, parseNTriples } from "../../../src/sources/sparql/ntriples.js";
+import { graphTriples, localName, parseNTriples } from "../../../src/sources/sparql/ntriples.js";
 import { pagedQuery, readQuery } from "../../../src/sources/sparql/query.js";
 import { runSourceConformance } from "../harness.js";
 import { rejection } from "../helpers.js";
@@ -95,6 +95,24 @@ describe("N-Triples and queries", () => {
         expect(localName("http://www.wikidata.org/prop/direct/P184")).toBe("P184");
         expect(localName("urn:isbn:123")).toBe("123");
         expect(localName("http://a/")).toBe("http://a/");
+    });
+
+    it("gives each resource its first rdf:type class as a type column, beside the edge (#11395)", () => {
+        const rdfType = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+        const { triples } = parseNTriples(
+            [
+                `<http://e/Ada> ${rdfType} <http://e/Person> .`,
+                `<http://e/Ada> ${rdfType} <http://e/Mathematician> .`,
+                `<http://e/Notes> ${rdfType} <http://e/Work> .`,
+                `<http://e/Ada> <http://e/wrote> <http://e/Notes> .`,
+                `_:b0 ${rdfType} _:b1 .`,
+            ].join("\n"),
+        );
+        const { nodes, edges } = graphTriples(triples, "");
+        expect(nodes.get("http://e/Ada")).toEqual({ type: "Person" });
+        expect(nodes.get("http://e/Notes")).toEqual({ type: "Work" });
+        expect(nodes.get("_:b0")).toEqual({});
+        expect(edges.map((e) => e.type)).toEqual(["type", "type", "type", "wrote", "type"]);
     });
 
     it("orders a CONSTRUCT by its template variables and leaves a query with its own LIMIT alone", () => {

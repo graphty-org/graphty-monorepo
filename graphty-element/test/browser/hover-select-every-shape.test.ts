@@ -53,8 +53,6 @@ const SIZES: readonly { name: string; set: Record<string, unknown> }[] = [
  * while the defect stands and fails once it is fixed, which tells the fix to take its entry out.
  */
 const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
-    ["objects 2d overlap", "#11209: in 2D a pick on two overlapping nodes names the one drawn behind"],
-    ["batched 2d overlap", "#11209: in 2D a pick on two overlapping nodes names the one drawn behind"],
     ["objects wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
     ["batched wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
 ]);

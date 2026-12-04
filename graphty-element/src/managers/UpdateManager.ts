@@ -10,6 +10,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
 
 import type { CameraManager } from "../cameras/CameraManager";
+import { boxInsideHull, type InnerHull, innerHull } from "../cameras/innerHull";
 import { type FramingSpot, OrbitCameraController } from "../cameras/OrbitCameraController";
 import type { EdgeId, NodeId } from "../catalog/types";
 import type { NodeIdType } from "../config/GraphBehavior";
@@ -29,7 +30,7 @@ import { armPoolReserve, clearPoolReserve } from "../meshes/poolReserve";
 import { pulledEdgesDefault } from "../meshes/PulledLineBatch";
 import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
-import { collectResizedNodes, type Node, type NodeRenderState } from "../Node";
+import { collectResizedNodes, type Node, nodeKeepsMeshFor, type NodeRenderState } from "../Node";
 import { hoverUnderStillPointer } from "../NodeBehavior";
 import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
@@ -285,8 +286,9 @@ function centerOf(node: Node): { min: Vector3; max: Vector3 } {
  * rather than to where its node has just moved (`withoutEyeLine` forces it).
  * @param box - The box to grow.
  * @param labelMesh - The plane, or nothing.
+ * @param inside - The hull of the nodes: a label strictly inside it is left out.
  */
-function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined): void {
+function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, inside: InnerHull | null = null): void {
     if (!labelMesh) {
         return;
     }
@@ -294,7 +296,7 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined): void
     // A center label slides onto its node's line of sight for the camera it is seen from; the framing is
     // about to move that camera, so it measures the plane before the slide (see withoutEyeLine).
     withoutEyeLine(labelMesh, () => {
-        growForMesh(box, labelMesh);
+        growForMesh(box, labelMesh, inside);
     });
 }
 
@@ -302,9 +304,15 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined): void
  * Grow a box to take in a mesh's world bounding box, its corners as spots.
  * @param box - The box to grow.
  * @param mesh - The mesh.
+ * @param inside - The hull of the nodes: a mesh strictly inside it is left out.
  */
-function growForMesh(box: FramingBox, mesh: Mesh): void {
+function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = null): void {
     const { minimumWorld, maximumWorld, vectorsWorld } = mesh.getBoundingInfo().boundingBox;
+    if (framingWalk.skipInside && boxInsideHull(inside, minimumWorld, maximumWorld)) {
+        framingWalk.inside++;
+        return;
+    }
+
     for (const corner of vectorsWorld) {
         box.spots.push({ pos: corner.clone(), half: 0 });
     }
@@ -320,8 +328,25 @@ function growForMesh(box: FramingBox, mesh: Mesh): void {
  * well outside the box of its two nodes (issue #3097).
  * @param box - The box to grow.
  * @param curve - The world points, from {@link drawnCurveInWorld}.
+ * @param inside - The hull of the nodes: a curve whose box lies strictly inside it is left out.
  */
-function growForCurve(box: FramingBox, curve: readonly Vector3[]): void {
+function growForCurve(box: FramingBox, curve: readonly Vector3[], inside: InnerHull | null = null): void {
+    if (framingWalk.skipInside && inside !== null && curve.length > 0) {
+        const min = curve[0].clone();
+        const max = curve[0].clone();
+        for (const point of curve) {
+            min.minimizeInPlace(point);
+            max.maximizeInPlace(point);
+        }
+
+        // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
+        // is kept whole. Testing each point drops more but costs as much as the fit it saves.
+        if (boxInsideHull(inside, min, max)) {
+            framingWalk.inside++;
+            return;
+        }
+    }
+
     for (const point of curve) {
         box.spots.push({ pos: point, half: 0 });
         box.min.minimizeInPlace(point);
@@ -332,9 +357,10 @@ function growForCurve(box: FramingBox, curve: readonly Vector3[]): void {
 /**
  * The framing walk's work, for the tests that count it (issue #9420). No entry point exports it.
  * `edges` counts the edges {@link framingBox} grew the box by; `skipPlain` false walks every visible edge as
- * before the skip, which the tests compare the box against.
+ * before the skip, which the tests compare the box against. `inside` counts the labels and curves left out for lying
+ * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728).
  */
-export const framingWalk = { edges: 0, skipPlain: true };
+export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true };
 
 /**
  * The most rounds a framing takes to size the labels sized on screen for its own camera. Each round
@@ -389,9 +415,13 @@ export function framingBox(
         return box;
     }
 
+    // A label or a curve strictly inside the hull of the nodes moves no fit: every fit is widest at a corner of the
+    // hull of what it frames. A 10,000-node graph of curved edges handed the camera 1,370,000 points, and each fit
+    // of a layout switch walked them nine times, about 450 ms (issue #10728).
+    const inside = innerHull(box.spots);
     for (const node of nodes) {
         if (node.getRenderState() === "visible") {
-            growForLabel(box, node.label?.labelMesh);
+            growForLabel(box, node.label?.labelMesh, inside);
         }
     }
 
@@ -417,11 +447,11 @@ export function framingBox(
         }
 
         framingWalk.edges++;
-        growForLabel(box, edge.label?.labelMesh);
-        growForLabel(box, edge.xlabelLabel?.labelMesh);
-        growForLabel(box, edge.arrowHeadText?.labelMesh);
-        growForLabel(box, edge.arrowTailText?.labelMesh);
-        growForCurve(box, curve ?? []);
+        growForLabel(box, edge.label?.labelMesh, inside);
+        growForLabel(box, edge.xlabelLabel?.labelMesh, inside);
+        growForLabel(box, edge.arrowHeadText?.labelMesh, inside);
+        growForLabel(box, edge.arrowTailText?.labelMesh, inside);
+        growForCurve(box, curve ?? [], inside);
     }
 
     const world = columns?.root?.getWorldMatrix() ?? null;
@@ -432,7 +462,7 @@ export function framingBox(
             curve.push(world === null ? point : Vector3.TransformCoordinates(point, world));
         }
 
-        growForCurve(box, curve);
+        growForCurve(box, curve, inside);
     });
 
     return box;
@@ -600,6 +630,12 @@ export function styleBudgetFor(frameMs: number, heldBatched = false): number {
 
 /** How many nodes are painted between two looks at the clock. */
 const NODE_PAINT_BATCH = 128;
+
+/** How many nodes the frame that puts the nodes in view first paints whatever the clock says (`syncNodeStyles`). */
+const FIRST_VIEW_PAINT = 32;
+
+/** How many rows a recolor on the `"batched"` path takes at a time once it knows it is one (`paintNodeBatch`). */
+const RECOLOR_CHUNK = 4096;
 
 /**
  * The share of the nodes past which a frame walks every edge rather than finding the moved nodes'
@@ -1911,6 +1947,7 @@ export class UpdateManager implements Manager {
         // the frame has time; what is left stays pending for the next frame. See
         // STYLE_FRAME_BUDGET_MS.
         const deadline = performance.now() + budgetMs;
+        const waiting = painter.pendingNodeCount + painter.pendingEdgeCount;
 
         if (painter.hasPendingNodes) {
             this.syncNodeStyles(painter, deadline);
@@ -1930,11 +1967,37 @@ export class UpdateManager implements Manager {
 
         // Batches left for later frames are a token in the record of pending work, held until a
         // frame applies the last of them (issue #4218): not left to the painter's flags staying up.
+        const left = painter.pendingNodeCount + painter.pendingEdgeCount;
         if (painter.hasPending) {
             this.paintBatches ??= this.pending.begin("style", "a style repaint is still being applied in batches");
+            this.reportPaint(waiting - left, left);
         } else {
             this.paintBatchesDone();
         }
+    }
+
+    /** How far a repaint that spans frames has got, while one does; see {@link UpdateManager.reportPaint}. */
+    private paintProgress: { completed: number; total: number } | null = null;
+
+    /**
+     * Publish how far a repaint drawn over several frames has got, as `progress:changed` with
+     * `task: "paint"` (issue #11309): turning labels on at 10,000 nodes drew for seconds with
+     * nothing to say so. A repaint drawn in one frame publishes nothing.
+     * @param painted - The rows this frame drew.
+     * @param left - The rows still waiting.
+     */
+    private reportPaint(painted: number, left: number): void {
+        const completed = (this.paintProgress?.completed ?? 0) + Math.max(0, painted);
+        // Rows a later change queued while this one was drawing join it: the total grows.
+        const total = completed + left;
+        this.paintProgress = { completed, total };
+        this.dataManager.publishProgress({
+            task: "paint",
+            phase: "progress",
+            completed,
+            total,
+            fraction: total === 0 ? null : completed / total,
+        });
     }
 
     /**
@@ -2039,6 +2102,17 @@ export class UpdateManager implements Manager {
     private paintBatchesDone(): void {
         this.paintBatches?.();
         this.paintBatches = null;
+        const progress = this.paintProgress;
+        if (progress !== null) {
+            this.paintProgress = null;
+            this.dataManager.publishProgress({
+                task: "paint",
+                phase: "end",
+                completed: progress.total,
+                total: progress.total,
+                fraction: 1,
+            });
+        }
     }
 
     /**
@@ -2526,7 +2600,7 @@ export class UpdateManager implements Manager {
         const existing: [Node, NodePaint][] = [];
         for (const index of planned) {
             const node = rows.get(index);
-            const paint = node === undefined ? null : painter.nodePaint(index);
+            const paint = node === undefined ? null : this.paintOf(painter, index);
             if (node !== undefined && paint !== null) {
                 existing.push([node, paint]);
             }
@@ -2537,17 +2611,43 @@ export class UpdateManager implements Manager {
         // Not under "batched": a row built there is painted when `buildRowsTogether` ends, after the loop, so the
         // clock in it sees none of that paint, and stopping early only split a label build into more batches,
         // each walking the scene's textures once (batched-label-restyle-scene-scans.test.ts).
-        const stops = rebuilt.length === 0 && (this.graphContext.getNodeBatches?.() ?? null) === null;
+        const batches = this.graphContext.getNodeBatches?.() ?? null;
+        const stops = rebuilt.length === 0 && batches === null;
+        const recoloredBefore = batches?.recolored ?? 0;
         let taken = 0;
         let resized: ReadonlySet<Node> = new Set();
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
             resized = collectResizedNodes(() => {
                 while (taken < planned.length && !(stops && taken >= least && performance.now() >= deadline)) {
                     const end = stops
-                        ? Math.min(planned.length, Math.max(least, taken + NODE_PAINT_BATCH))
+                        ? Math.min(planned.length, taken === 0 ? Math.max(least, 1) : taken + NODE_PAINT_BATCH)
                         : planned.length;
                     const chunk = painter.takeNodes(end - taken);
                     taken = end;
+                    this.notePaintedRows(chunk);
+                    this.paintTakenNodes(painter, rows, chunk, painted);
+                }
+
+                // A recolor of rows drawn with no `Node` is one color write a row (`NodeBatches.recolor`), and the
+                // whole of it is uploaded once: it finishes on this frame rather than spreading over a second of
+                // frames sized for a repaint that rebuilds looks (issue #11236). A row with a `Node`, or any paint
+                // that was more than a color, leaves the rest to the frames after.
+                // ponytail: no clock here; a recolor of millions of rows is one long task, add a deadline if that bites.
+                // Not in the minimum-work mode, whose frames each paint the least on purpose (`minimumWorkPerFrame`).
+                while (
+                    batches !== null &&
+                    !minimumWorkPerFrame() &&
+                    taken > 0 &&
+                    painter.hasPendingNodes &&
+                    batches.recolored - recoloredBefore === taken
+                ) {
+                    const next = painter.peekNodes(RECOLOR_CHUNK);
+                    if (next.some((row) => rows.get(row) !== undefined)) {
+                        break;
+                    }
+
+                    const chunk = painter.takeNodes(next.length);
+                    taken += chunk.length;
                     this.notePaintedRows(chunk);
                     this.paintTakenNodes(painter, rows, chunk, painted);
                 }
@@ -2573,7 +2673,7 @@ export class UpdateManager implements Manager {
         for (const index of taken) {
             const own = rows.get(index);
             const node = own ?? this.unbuiltPainted(painter, index);
-            const paint = node === undefined ? null : painter.nodePaint(index);
+            const paint = node === undefined ? null : this.paintOf(painter, index);
             if (node === undefined || paint === null) {
                 // A row painted with no paint of a Node's is not known to be a halo's alone.
                 this.paintedBeyondHalos = true;
@@ -2622,7 +2722,7 @@ export class UpdateManager implements Manager {
     private unbuiltPainted(painter: StylePainter, index: number): Node | undefined {
         const id = dataManagerInternals.unbuiltAt(this.dataManager, index);
         // one style per look, not per row (`StylePainter.rowPaint`)
-        const paint = id === undefined ? null : painter.rowPaint(index);
+        const paint = id === undefined ? null : this.paintOf(painter, index);
         const batches = this.graphContext.getNodeBatches?.() ?? null;
         const table = this.graphContext.getRowTable?.() ?? null;
         const filtered = (): boolean => this.viewMasks?.visibility?.nodes()?.has(index) === false;
@@ -2778,9 +2878,15 @@ export class UpdateManager implements Manager {
      *
      * A repaint too large for one frame was painted in row order, so the node a reader zoomed in on waited for every
      * row before it: turning labels on at 10,000 nodes builds about 313 labels a frame, and a node in the middle of
-     * the rows got its label 16 frames (seconds) after the click. The nodes in view go first, nearest the camera
+     * the rows got its label 16 frames (seconds) after the click. The nodes in view go first, nearest the middle of the view
      * first, so the labels a reader can read are drawn on the first frame; the rest follow in row order. A repaint that fits in one frame keeps its
      * row order (see {@link paintNodeBatch} on why that order matters for looks drawn at one depth).
+     *
+     * Only a node whose paint keeps its mesh goes first (a label turned on, a color): one that makes a look's source
+     * or moves its instance to another source keeps its row's turn. Which of two nodes at one depth draws over the
+     * other follows the order their sources were made and their instances joined them, and the view is read from
+     * wherever the nodes stand when the repaint starts, which on a load is before the layout has placed them or after,
+     * by the frame. Promoting those drew one file two ways on two loads (issue #11384).
      * ponytail: the view is read once, when the repaint starts; a camera moved mid-repaint does not reorder it again.
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
@@ -2797,12 +2903,62 @@ export class UpdateManager implements Manager {
         this.inViewFirst = true;
         const planes = Frustum.GetPlanes(camera.getViewMatrix().multiply(camera.getProjectionMatrix()));
         const eye = camera.globalPosition;
-        painter.promoteNodes((row) => {
+        const ahead = camera.getForwardRay(1).direction;
+        // NEAREST THE MIDDLE OF THE VIEW FIRST: the node a reader zoomed in on is drawn where the camera points, and on
+        // a camera looking at a slant nodes on the near side are closer to the eye than it.
+        const offAxis = (at: Vector3): number => {
+            const to = at.subtract(eye);
+            const along = Vector3.Dot(to, ahead);
+            return to.lengthSquared() - along * along;
+        };
+        // ONLY THE NEAREST A BATCH'S WORTH: whether a node keeps its mesh is read from its paint, and building the paint
+        // of every node in view to rank them took 130-270 ms of the first frame when a label read from each node's
+        // name made every node a look of its own (issue #11462). The nearest are checked, nearest first, until a
+        // batch's worth keep their mesh (or twice that many were checked); the rest keep their row's turn.
+        const near: { row: number; node: Node; distance: number }[] = [];
+        for (const row of painter.peekNodes(waiting)) {
             const node = rows.get(row);
-            return node?.isDrawnInFrustum(planes) === true
-                ? Vector3.DistanceSquared(eye, node.drawnWorldPosition)
-                : Number.POSITIVE_INFINITY;
-        });
+            if (node?.isDrawnInFrustum(planes) === true) {
+                near.push({ row, node, distance: offAxis(node.drawnWorldPosition) });
+            }
+        }
+        near.sort((a, b) => a.distance - b.distance);
+        const first = new Map<number, number>();
+        for (let at = 0; at < near.length && first.size < least && at < 2 * least; at++) {
+            const { row, node, distance } = near[at];
+            const paint = this.paintOf(painter, row);
+            if (paint !== null && nodeKeepsMeshFor(node, paint)) {
+                first.set(row, distance);
+            }
+        }
+        painter.promoteNodes((row) => first.get(row) ?? Number.POSITIVE_INFINITY);
+    }
+
+    /**
+     * The paints one {@link syncNodeStyles} call read, by row; null outside one. A row's paint is read up to three
+     * times a frame (ranking the view, the batch's teardown check, painting it), and when a binding reads each node's
+     * data (a label of its name) every row is a look of its own, built anew each time (issue #11462).
+     */
+    private framePaints: Map<number, NodePaint | null> | null = null;
+
+    /**
+     * One row's paint, read once per {@link syncNodeStyles} call. No pass paints during the call (`syncStyles`), so
+     * the paint cannot move under it.
+     * @param painter - Where the paint is read from.
+     * @param row - The node row.
+     * @returns Its paint.
+     */
+    private paintOf(painter: StylePainter, row: number): NodePaint | null {
+        const kept = this.framePaints;
+        if (kept === null) {
+            return painter.nodePaint(row);
+        }
+        let paint = kept.get(row);
+        if (paint === undefined) {
+            paint = painter.nodePaint(row);
+            kept.set(row, paint);
+        }
+        return paint;
     }
 
     /** How long the render loop's last pass spent applying paint, in ms. */
@@ -2840,6 +2996,20 @@ export class UpdateManager implements Manager {
      * @param deadline - When this frame's paint budget runs out.
      */
     private syncNodeStyles(painter: StylePainter, deadline: number): void {
+        this.framePaints = new Map();
+        try {
+            this.syncNodeStylesNow(painter, deadline);
+        } finally {
+            this.framePaints = null;
+        }
+    }
+
+    /**
+     * {@link syncNodeStyles}, with each row's paint read once.
+     * @param painter - Where the paint is read from.
+     * @param deadline - When this frame's paint budget runs out.
+     */
+    private syncNodeStylesNow(painter: StylePainter, deadline: number): void {
         // A rebuilt mesh leaves the scene's mesh count as it was, and a frozen scene draws the old one.
         // A time window's slide says for itself: only a rebuilt mesh or a node's own meshes shown or
         // hidden reach the list of what is drawn, as a mask's rows do (`applyNodeRows`).
@@ -2865,14 +3035,19 @@ export class UpdateManager implements Manager {
         const least = minimumWorkPerFrame()
             ? MINIMUM_PAINT_BATCH
             : Math.max(NODE_PAINT_BATCH, Math.ceil(nodes / REPAINT_FRAMES));
+        const ranked = this.inViewFirst;
         this.paintInViewFirst(painter, rows, least);
+        // The frame that just put the nodes in view first paints only the nearest few whatever the clock says, so the
+        // node a reader looks at is drawn on it: a batch's worth of labels (313 at 10,000 nodes, about 0.4 ms each)
+        // held that frame back by more than 100 ms (issue #11462). The frames after paint their share as before.
+        const floor = !ranked && this.inViewFirst ? Math.min(least, FIRST_VIEW_PAINT) : least;
         const { resized, rebuilt } = disposeLabelsTogether(() => {
             const start = performance.now();
             const {
                 painted: batch,
                 taken,
                 ...painted
-            } = this.paintNodeBatch(painter, rows, this.nodeBatchSize(deadline - start, nodes), least, deadline);
+            } = this.paintNodeBatch(painter, rows, this.nodeBatchSize(deadline - start, nodes), floor, deadline);
             if (painter.nodesFromBuildsOnly) {
                 for (const [node] of batch) {
                     this.builtNodesPainted.add(node);
@@ -3806,7 +3981,10 @@ export class UpdateManager implements Manager {
         }
 
         for (const mesh of scene.meshes) {
-            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled()) {
+            // A mesh of layer mask 0 is drawn by no camera: a label plane the label atlas or the glyph draw draws, and
+            // an edge pick target's lines. At 10,000 labeled nodes asking those planes cost 22 to 31 ms a walk, twice
+            // a frame after every selection, hover and repaint (issue #10728).
+            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled() || mesh.layerMask === 0) {
                 continue;
             }
 
@@ -4639,8 +4817,11 @@ export class UpdateManager implements Manager {
      */
     redrawArrangement(moved = true): void {
         // Every node, not the rows the lane logged: a redraw puts back meshes that moved without a lane write (a
-        // switch to 2D flattens them in place) or were rebuilt, which no logged row names.
-        this.nodesFollowed = -1;
+        // switch to 2D flattens them in place) or were rebuilt, which no logged row names. Not after a forward write
+        // the engine took row by row (a drop): only those rows moved, and the lane names them (issue #10729).
+        if (!this.layoutManager.tookRowsOnly()) {
+            this.nodesFollowed = -1;
+        }
         this.updateNodes();
         if (moved) {
             this.updateEdges();

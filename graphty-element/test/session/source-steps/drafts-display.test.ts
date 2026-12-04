@@ -366,7 +366,7 @@ describe("source-steps drafts: drawing a draft", () => {
         await session.styles.settled();
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Filtered Out", "Selected", "Hovered"],
+            ["Everything", "Filtered Out", "Selected", "Hovered", "Peeked"],
             "no Draft row: the preview is a view, not a layer",
         );
         const layers = session.styles.list();

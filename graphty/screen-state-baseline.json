@@ -110,8 +110,6 @@
         "src/workspace/style/parts/PartPage.tsx": ["page", "waiting"],
         "src/workspace/style/parts/PartsPanel.tsx": ["query"],
         "src/workspace/style/parts/ValueListbox.tsx": ["opened", "query"],
-        "src/workspace/time/TimeDock.tsx": ["at", "drag", "from", "opened", "refused", "to"],
-        "src/workspace/time/useTimeZoom.ts": ["chart", "view"],
         "src/workspace/toolbar/WorkspaceToolbar.tsx": ["?"],
         "src/workspace/toolbar/useViewsChanged.ts": ["?"],
         "src/workspace/views-place/TourStops.tsx": ["ident"],

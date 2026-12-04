@@ -1176,3 +1176,49 @@ describe("the join workspace's cards work as the selection workspace's cards do 
         });
     });
 });
+
+describe("the join workspace over a draft that joins a staged edge table (#11458)", () => {
+    it("opens on the open draft when the graph's nodes were placed by their file, its preview on After", async () => {
+        await page.viewport(1280, 900);
+        const { store, session } = await emptyProject();
+        // x and y place each node: its record carries the position the import gave it, beside its columns.
+        const nodes = "id,sector,x,y\na-US,a,0,0\na-CN,a,0,10\nb-US,b,10,0";
+        const year = (y: number): string =>
+            [
+                "seller,buyer,value,year",
+                ...["a-US,a-CN,5", "a-CN,b-US,7", "b-US,a-US,9"].map((r) => `${r},${String(y)}`),
+            ].join("\n");
+        await session.data.import(
+            {
+                config: {
+                    nodeFile: new File([nodes], "nodes.csv", { type: "text/csv" }),
+                    edgeFile: new File([year(2020)], "2020.csv", { type: "text/csv" }),
+                },
+                name: "2020.csv",
+            },
+            {
+                mode: "replace",
+                mapping: {
+                    nodes: { rowsAre: "nodes", key: "id" },
+                    edges: { rowsAre: "edges", source: "seller", target: "buyer", weight: "value" },
+                },
+            },
+        );
+        store.set({ dockOpen: false, dockMaximized: false });
+        const draft = session.data.draft();
+        const key = await draft.stage(
+            { config: { file: new File([year(2021)], "2021.csv", { type: "text/csv" }) }, name: "2021.csv" },
+            { guess: "values" },
+        );
+        const [first] = draft.suggestMatches(key);
+        assert.isDefined(first, "a suggested match");
+        for (const match of first.matches) {
+            draft.connect(match);
+        }
+        const modal = await openJoins();
+        const side = within(modal).getByRole("radiogroup", { name: "Before / After" });
+        await waitFor(() => {
+            assert.isTrue(within(side).getByRole<HTMLInputElement>("radio", { name: "After" }).checked);
+        });
+    });
+});

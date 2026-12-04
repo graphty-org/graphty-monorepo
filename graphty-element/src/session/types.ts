@@ -1570,7 +1570,7 @@ export interface SessionDataApi {
      * run, in the session's order, whose primary field holds one value per record of that kind.
      * Exactly the runs `nodePage({ columns: [run] })` or `edgePage(...)` accepts, so a table
      * offers its result columns without trying each run. A run still computing is listed; its
-     * column comes back `pending`.
+     * column comes back `pending`. A run that stopped with no result (canceled or failed) is not.
      * @param kind - `"node"` for {@link nodePage}, `"edge"` for {@link edgePage}
      * @returns one entry per run, in the order `session.runs.list()` returns them
      */
@@ -2514,7 +2514,9 @@ export interface SessionDataApi {
      * @returns settles once the step is recorded
      * @throws A `GraphtyError` with `E_UNKNOWN_ATTRIBUTE` (`details.paths`) for a path nothing
      *     answers, and `E_BAD_COMMAND` (`details.reason` `"empty-name"`, `"name-taken"`,
-     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take.
+     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take,
+     *     and with `details.reason` `"not-numeric"` (`details.path`) for a term with no number
+     *     in any element, such as a text or yes-or-no field.
      * @since 3.57.0
      */
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;
@@ -7557,8 +7559,10 @@ export interface ProjectConfig {
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
      * nothing), Selected (pinned to the top, drawing a solid node ring (`node.outerBorder*`, `(scale - 1) / 2`
      * wide for the selection settings' `scale`) and edge band in the selection settings' colors
-     * and sizes, a blue ring and band by default) and Hovered (pinned to the
-     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set). False by default. Turning it on writes the rows once, in the same step,
+     * and sizes, a blue ring and band by default), Hovered (pinned to the
+     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set), and Peeked (pinned to
+     * the top, a slate node ring and edge outline on what `session.selection.peek` shows, the state
+     * `"peeked"`). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
      * (the elements outside the time window, the state `"outsideWindow"`, hidden or ghosted as

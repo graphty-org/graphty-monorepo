@@ -1,7 +1,8 @@
-# Everything, Filtered Out, Selected and Hovered
+# Everything, Filtered Out, Selected, Hovered and Peeked
 
-A layers panel usually starts with four rows: one at the bottom for the whole graph, and three at
-the top for what the filters leave out, what the reader has selected and what the pointer is over. Turn on the project setting
+A layers panel usually starts with five rows: one at the bottom for the whole graph, and four at
+the top for what the filters leave out, what the reader has selected, what the pointer is over and
+what `session.selection.peek` shows. Turn on the project setting
 `startingRows` and the element writes them once, in that step, as ordinary rows you can edit,
 hide, delete or rename like any other.
 
@@ -13,7 +14,7 @@ await session.data.addNodes([{ id: "a" }, { id: "b" }]);
 
 await session.config.set({ startingRows: true });
 for (const row of session.styles.tree()) console.log(row.name, row.pin);
-// Everything bottom, Filtered Out top, Selected top, Hovered top
+// Everything bottom, Filtered Out top, Selected top, Hovered top, Peeked top
 
 // Hovered is an ordinary row: give it a glow, and it follows the pointer.
 const hovered = session.styles.tree().find((row) => row.name === "Hovered")!;
@@ -23,14 +24,15 @@ session.selection.hover("a");
 console.log(session.styles.counts(hovered.id).matched); // 1
 ```
 
-## The four rows
+## The five rows
 
-| Row          | Paints                       | Pinned | Starts out writing                              |
-| ------------ | ---------------------------- | ------ | ----------------------------------------------- |
-| Everything   | every node and edge          | bottom | nothing                                         |
-| Filtered Out | what the filters leave out   | top    | `visible: false` on nodes and edges (below)     |
-| Selected     | the selected nodes and edges | top    | a ring on nodes and an outline on edges (below) |
-| Hovered      | the node under the pointer   | top    | nothing                                         |
+| Row          | Paints                       | Pinned | Starts out writing                                  |
+| ------------ | ---------------------------- | ------ | --------------------------------------------------- |
+| Everything   | every node and edge          | bottom | nothing                                             |
+| Filtered Out | what the filters leave out   | top    | `visible: false` on nodes and edges (below)         |
+| Selected     | the selected nodes and edges | top    | a ring on nodes and an outline on edges (below)     |
+| Hovered      | the node under the pointer   | top    | nothing                                             |
+| Peeked       | what `selection.peek` shows  | top    | a slate ring on nodes and a slate outline on edges  |
 
 The Selected ring is a solid ring outside the node's border (`node.outerBorderColor`,
 `node.outerBorderWidth`, `node.outerBorderOpacity`) and the band a solid band, both in the

@@ -579,7 +579,9 @@ export interface WorkspaceState {
      * so far, and whether its settings are open. Also the words typed and not yet written in a
      * property row's text field (`node:<row ids>:<channel>`, words only) and in a pop-out's text
      * field (`field:<channel>:<field name>`). And the table column being renamed (`dock:rename`,
-     * its id as `typing`) with the name typed so far (`dock:rename:words`).
+     * its id as `typing`) with the name typed so far (`dock:rename:words`). And the timeline's Time
+     * window pop-over, open (`time:window`, as `settings`), with the From and To typed in it
+     * (`time:window:from`, `time:window:to`), each for the range it opened on (as `typing`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>

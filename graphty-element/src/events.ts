@@ -1000,8 +1000,16 @@ export interface NodeClickEvent {
 export interface NodeHoverEvent {
     /** The event's name. */
     type: "node-hover";
-    /** The node under the pointer. */
-    node: Node;
+    /**
+     * The node under the pointer's render object, when it has one. A row the `"batched"` path draws with no `Node` is
+     * hovered without one, so read {@link NodeHoverEvent.nodeId}.
+     */
+    node?: Node;
+    /**
+     * The id of the node under the pointer.
+     * @since 3.65.0
+     */
+    nodeId: NodeIdType;
     /** The node's record data. */
     data: Record<string, unknown>;
 }
@@ -1129,8 +1137,8 @@ export function nodeEventDetail(event: NodeEvent): NodeEventDetail | null {
                 },
             };
         case "node-hover": {
-            const tooltip = event.node.tooltipText;
-            return { nodeId: event.node.id, data: event.data, ...(tooltip === undefined ? {} : { tooltip }) };
+            const tooltip = event.node?.tooltipText;
+            return { nodeId: event.nodeId, data: event.data, ...(tooltip === undefined ? {} : { tooltip }) };
         }
         case "node-drag-start":
         case "node-drag-end":

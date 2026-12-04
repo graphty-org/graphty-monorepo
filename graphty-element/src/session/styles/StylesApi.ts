@@ -1932,7 +1932,7 @@ export interface StylesSources {
     readonly base?: readonly ElementLayerSpec[];
     /**
      * Element layers painted above the whole stack and never part of it: not listed, saved or
-     * undone, so a passing look (a peek) costs the project nothing. Answer the same array until
+     * undone (the selection's ring while the starting rows are off). Answer the same array until
      * they change: each new one is compiled once.
      */
     readonly transient?: () => readonly ElementLayerSpec[];

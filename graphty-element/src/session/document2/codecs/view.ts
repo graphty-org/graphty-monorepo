@@ -318,7 +318,15 @@ function layerSourceJson(w: Writer, source: LayerSpec["source"]): JsonObject {
         return { source };
     }
     const { params } = mapParams(w.session, source.algorithm, source.params, w.mapper, "");
-    return { source: { by: "run", runId: source.runId, algorithm: source.algorithm, params } };
+    return {
+        source: {
+            by: "run",
+            runId: source.runId,
+            algorithm: source.algorithm,
+            params,
+            ...(source.exclusive === true ? { exclusive: true } : {}),
+        },
+    };
 }
 
 /**
@@ -1706,10 +1714,11 @@ async function addParts(r: Reader, parts: readonly ReadLayer[]): Promise<string[
         ids = [(await tx.styles.add(parts[0].spec)).id];
     } else {
         const before = new Set(tx.styles.list().map((layer) => layer.id));
-        await tx.styles.applyTemplate({
-            version: 1,
-            layers: parts.map((part) => ({ ...part.spec, row: part.row })),
-        });
+        // As it was left, on or off, as `styles.add` gives a layer of its own back (#10843).
+        await tx.styles.applyTemplate(
+            { version: 1, layers: parts.map((part) => ({ ...part.spec, row: part.row })) },
+            { keepEnabled: true },
+        );
         ids = tx.styles
             .list()
             .filter((layer) => !before.has(layer.id))

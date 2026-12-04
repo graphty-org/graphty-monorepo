@@ -140,6 +140,11 @@ design/githerd/
 /graphty/docs/decisions/G12.md
 /design/webgpu/plan-drafts-and-reviews/draft-B.md
 
+# Demo video data: written compact by tools/demo-video/data/make-*.mjs
+tools/demo-video/data/round2/*.json
+
 # Clickable design mocks: built HTML pages kept as a record of the design options, not hand-edited source.
 design/data/multiple-data-sources-mocks/
 design/data/node-data/mocks/
+# Bad input fixtures: files cut short or of the wrong type on purpose (BadInputEverySurface.real-element.test.tsx).
+graphty/src/test/fixtures/bad-input/

@@ -97,8 +97,8 @@ export const EDGE_CONSTANTS = {
     DEFAULT_LINE_OPACITY: 1,
     /** A dot arrowhead's radius as a multiple of the arrow length. Not read by the renderer. */
     ARROW_DOT_RADIUS_MULTIPLIER: 0.15,
-    /** A sphere-dot arrowhead's diameter as a fraction of the standard arrow length (a quarter). Not read by the renderer. */
-    ARROW_SPHERE_DOT_DIAMETER_RATIO: 0.25,
+    /** A sphere-dot arrowhead's diameter as a fraction of the standard arrow length (the whole length, as a dot). Not read by the renderer. */
+    ARROW_SPHERE_DOT_DIAMETER_RATIO: 1,
     /** A diamond arrowhead's length over its width. Not read by the renderer. */
     ARROW_DIAMOND_ASPECT_RATIO: 1.5,
     /** A box arrowhead's length over its width. Not read by the renderer. */

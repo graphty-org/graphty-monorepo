@@ -523,23 +523,25 @@ function SpeedButton({
     speed,
 }: Readonly<{ session: GraphSession; store: WorkspaceStore; speed: (typeof SPEEDS)[number] }>): React.JSX.Element {
     return (
-        <Tooltip label="Speed">
-            <SegmentedControl
-                label="Speed"
-                size="xs"
-                className="tl-speed"
-                value={String(speed)}
-                data={SPEEDS.map((each) => ({ value: String(each), label: `${String(each)}x` }))}
-                onChange={(picked) => {
-                    const next = SPEEDS.find((each) => String(each) === picked) ?? speed;
-                    store.set({ timeSpeed: next });
-                    // A play in progress goes on at the new speed.
-                    if (session.time.playing) {
-                        changeSpeed(session, store, next);
-                    }
-                }}
-            />
-        </Tooltip>
+        <SegmentedControl
+            label="Speed"
+            size="xs"
+            className="tl-speed"
+            value={String(speed)}
+            data={SPEEDS.map((each) => ({
+                value: String(each),
+                label: `${String(each)}x`,
+                tooltip: `Speed ${String(each)}x`,
+            }))}
+            onChange={(picked) => {
+                const next = SPEEDS.find((each) => String(each) === picked) ?? speed;
+                store.set({ timeSpeed: next });
+                // A play in progress goes on at the new speed.
+                if (session.time.playing) {
+                    changeSpeed(session, store, next);
+                }
+            }}
+        />
     );
 }
 

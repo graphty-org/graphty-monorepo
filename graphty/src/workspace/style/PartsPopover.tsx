@@ -318,8 +318,8 @@ function PartErrors({
  * @returns The row
  */
 export function PartRow({ part, first, supply, onDiscard, unused = [] }: Readonly<PartRowProps>): React.JSX.Element {
-    // A part the model names by an address graphty-element did not fetch by itself (another site,
-    // or local files) comes with it filled in, so loading it from there is one click.
+    // A part the model names by an address graphty-element did not fetch (another site the reader
+    // declined, or local files) comes with it filled in, so loading it from there is one click.
     const [url, setUrl] = useState(typeof part.params.url === "string" ? part.params.url : "");
     const [busy, setBusy] = useState(false);
     const [errors, setErrors] = useState<readonly CodedFact[]>([]);

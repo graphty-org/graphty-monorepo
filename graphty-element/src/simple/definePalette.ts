@@ -26,7 +26,7 @@ const KINDS: ReadonlySet<string> = new Set(["sequential", "diverging", "categori
 /** How to turn a design token into a color, for the two refusals that need it. */
 const READ_THE_TOKEN =
     'Read the token first with getComputedStyle(document.documentElement).getPropertyValue("--brand-navy").trim(), ' +
-    "after the stylesheet that defines it has loaded, and pass the colour that returns.";
+    "after the stylesheet that defines it has loaded, and pass the color that returns.";
 
 /**
  * Register a palette from a kind and a list of colors.
@@ -55,7 +55,7 @@ export function definePalette(definition: PaletteDefinition, options?: RegisterO
             "definePalette",
             id,
             "colors",
-            `"colors" must be a non-empty list of colours such as ["#0B1D51", "#1B7F79"]; got ${describeValue(colors)}.`,
+            `"colors" must be a non-empty list of colors such as ["#0B1D51", "#1B7F79"]; got ${describeValue(colors)}.`,
         );
     }
 
@@ -101,7 +101,7 @@ function checkColor(id: string, color: unknown): void {
             "definePalette",
             id,
             "colors",
-            `a colour is an empty string, which is what a design token reads as before its stylesheet has loaded. ${READ_THE_TOKEN}`,
+            `a color is an empty string, which is what a design token reads as before its stylesheet has loaded. ${READ_THE_TOKEN}`,
         );
     }
 
@@ -119,8 +119,8 @@ function checkColor(id: string, color: unknown): void {
             "definePalette",
             id,
             "colors",
-            `${typeof color === "string" ? JSON.stringify(color) : describeValue(color)} is not a colour. ` +
-                'Write any CSS colour: "#0B1D51", "rgb(27, 127, 121)", "oklch(0.7 0.15 30)" or a colour name.',
+            `${typeof color === "string" ? JSON.stringify(color) : describeValue(color)} is not a color. ` +
+                'Write any CSS color: "#0B1D51", "rgb(27, 127, 121)", "oklch(0.7 0.15 30)" or a color name.',
         );
     }
 }

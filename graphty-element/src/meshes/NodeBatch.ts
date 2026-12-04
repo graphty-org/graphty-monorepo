@@ -2246,6 +2246,15 @@ export class NodeBatches {
      */
     private splitsDrawOrder(family: RowFamily, source: Mesh): boolean {
         const [low, high] = drawSpan(source, [family.canonical, ...[...family.groups].map((member) => member.source)]);
+        // A border's ring draws between its look's fill and the next look's on the objects path (a `Node` builds its
+        // ring right after its fill, as `NodeBatches.host.sourceOf` does a row's): one batch of both fills would draw
+        // the second under the ring (issue #10928).
+        for (const ring of this.host.cache.meshCacheMap.values()) {
+            if (ring.name === "node-border" && drawsBetween(low, ring, high)) {
+                return true;
+            }
+        }
+
         for (const other of this.families.values()) {
             const [head, ...rest] = [...other.groups]
                 .filter((member) => member.restVisibility >= 1)

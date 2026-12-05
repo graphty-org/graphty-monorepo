@@ -17,6 +17,7 @@ import {
     type Copies,
     copyMap,
     declared,
+    nodesOf,
     type SourceSteps,
     stepSpaces,
     type StepsSource,
@@ -28,6 +29,7 @@ import type {
     ClashRule,
     EdgesStep,
     ElementRef,
+    LinkRead,
     Mapping,
     MergeStep,
     NodeValuesStep,
@@ -143,6 +145,8 @@ interface LinkAct {
     readonly space?: string;
     readonly ignoreCase?: boolean;
     readonly ignoreSpaces?: boolean;
+    /** The `kind` column a join's link writes (`LinkRead.kind`). */
+    readonly kind?: LinkRead["kind"];
 }
 
 /** The hub cap of a link that names none, as `JoinLink` has it. */
@@ -417,7 +421,7 @@ export function nodeOne(value: SourceSteps, into: JoinInto): NodeOne {
  * @returns The first node's type, or null.
  */
 function typeIn(value: SourceSteps, copies: Copies, space: string): string | null {
-    for (const n of buildOf(value, copies).nodes.values()) {
+    for (const n of nodesOf(value, copies).values()) {
         if (n.space === space) {
             return n.type;
         }
@@ -1009,7 +1013,14 @@ function withJoin(before: SourceSteps, after: SourceSteps, join: StepJoin | unde
     if (join === undefined) {
         return after;
     }
-    const kept: StepJoin = { id: join.id, matches: [...join.matches] };
+    // Only the keys a load reads back, so a caller cannot save what the same session refuses to open. A
+    // name is trimmed and a blank one dropped, as renameJoin keeps one.
+    const name = typeof join.name === "string" ? join.name.trim() : "";
+    const kept: StepJoin = {
+        id: join.id,
+        matches: [...join.matches],
+        ...(name === "" ? {} : { name }),
+    };
     return {
         ...after,
         steps: after.steps.map((step, i) =>
@@ -1285,6 +1296,7 @@ function link(prior: SourceSteps, copies: Copies, o: LinkAct): SourceSteps {
             ...(asNodes ? { as: "nodes" as const } : {}),
             maxShared: o.maxShared ?? MAX_SHARED,
             minShared: o.minShared ?? 1,
+            ...defined({ kind: o.kind }),
         },
         ...defined({ ignoreCase: o.ignoreCase, ignoreSpaces: o.ignoreSpaces }),
         ...holder,

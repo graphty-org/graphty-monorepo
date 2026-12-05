@@ -7,7 +7,7 @@
  * build the lazy rows on the batched path and would hide the very defect they look for.
  */
 
-import type { Graphty } from "../../index.js";
+import type { Graphty, NodeScreenPosition } from "../../index.js";
 import { type Frame, readFrame } from "./paint-assertions";
 
 /** How far from the expected point a pixel may be, in CSS pixels. */
@@ -29,7 +29,10 @@ const LOOP_REACH = 10;
 export interface Picture {
     /** The pixel at a CSS point, or undefined off the canvas. */
     at(x: number, y: number): readonly number[] | undefined;
-    /** The background, read from a corner. */
+    /**
+     * The background: the color most of the canvas's border shows. Not one corner, which a node a
+     * camera move pushed past the canvas's edge can cover (#10478).
+     */
     background: readonly number[];
     /** Every pixel, with its CSS point. */
     each(visit: (p: readonly number[], x: number, y: number) => boolean): void;
@@ -64,7 +67,7 @@ export function pictureOf(element: Graphty, frame: Frame): Picture {
     };
     return {
         at: (x, y) => pixel(Math.round(x * scale), frame.height - Math.round(y * scale) - 1),
-        background: pixel(0, 0) ?? [0, 0, 0],
+        background: borderColor(frame.width, frame.height, pixel),
         each: (visit) => {
             for (let py = 0; py < frame.height; py++) {
                 for (let px = 0; px < frame.width; px++) {
@@ -76,6 +79,46 @@ export function pictureOf(element: Graphty, frame: Frame): Picture {
             }
         },
     };
+}
+
+/**
+ * The color most pixels along a frame's border share.
+ * @param width - The frame's width, in pixels.
+ * @param height - Its height.
+ * @param pixel - Reads a pixel.
+ * @returns The color.
+ */
+function borderColor(
+    width: number,
+    height: number,
+    pixel: (px: number, py: number) => readonly number[] | undefined,
+): readonly number[] {
+    const counts = new Map<string, { color: readonly number[]; n: number }>();
+    const count = (px: number, py: number): void => {
+        const color = pixel(px, py) ?? [0, 0, 0];
+        const key = color.join(",");
+        const entry = counts.get(key) ?? { color, n: 0 };
+        entry.n++;
+        counts.set(key, entry);
+    };
+    for (let px = 0; px < width; px++) {
+        count(px, 0);
+        count(px, height - 1);
+    }
+
+    for (let py = 1; py < height - 1; py++) {
+        count(0, py);
+        count(width - 1, py);
+    }
+
+    let best = { color: [0, 0, 0] as readonly number[], n: 0 };
+    for (const entry of counts.values()) {
+        if (entry.n > best.n) {
+            best = entry;
+        }
+    }
+
+    return best.color;
 }
 
 /**
@@ -193,7 +236,7 @@ function toSegment(x: number, y: number, a: { x: number; y: number }, b: { x: nu
  * @param id - The node.
  * @returns Its center in CSS pixels, or undefined when the element places it nowhere.
  */
-function center(element: Graphty, id: string): { x: number; y: number } | undefined {
+function center(element: Graphty, id: string): NodeScreenPosition | undefined {
     return element.nodeScreenPosition(id);
 }
 
@@ -347,6 +390,15 @@ export async function strayInk(
     const radius = drawnRadius(pic, nodes);
     // An arrowhead's wing is about a node's radius from its line; a plain line is narrower.
     const nodeBand = radius + SLACK;
+    // A node whose center is past the canvas's edge cannot be measured on it, and in 3D it can be
+    // near the camera and drawn far larger than any node on it (#11443): its ink may reach as far as
+    // the rectangle it covers.
+    const offCanvas = nodes.filter((c) => pic.at(c.x, c.y) === undefined);
+    const underOffCanvas = (x: number, y: number): boolean =>
+        offCanvas.some(
+            ({ bounds: b }) =>
+                x >= b.left - SLACK && x <= b.right + SLACK && y >= b.top - SLACK && y <= b.bottom + SLACK,
+        );
     const edgeBand = radius + SLACK;
     const segments = pairs.flatMap(([src, dst]) => {
         const a = end(src);
@@ -362,6 +414,7 @@ export async function strayInk(
         if (
             (magentaHue(p) || blueHue(p)) &&
             !nodes.some((c) => Math.hypot(x - c.x, y - c.y) <= nodeBand) &&
+            !underOffCanvas(x, y) &&
             !segments.some(([a, b]) => toSegment(x, y, a, b) <= edgeBand) &&
             !loops.some((c) => Math.hypot(x - c.x, y - c.y) <= radius * LOOP_REACH + SLACK)
         ) {

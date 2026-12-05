@@ -113,7 +113,12 @@ describe("pointer on rows", () => {
                 await hover(element, at(element, 7));
                 await element.waitForStableFrame();
 
-                assert.equal(nodeBehavior.dragHandlersBuilt() - before, 1, "the hovered node has one");
+                // A batched row is hovered as a row, with no `Node` and so no handler (issue #11213).
+                assert.equal(
+                    nodeBehavior.dragHandlersBuilt() - before,
+                    path === "batched" ? 0 : 1,
+                    path === "batched" ? "the hovered row has none" : "the hovered node has one",
+                );
                 assert.equal(element.session.selection.hovered, 7);
             });
 
@@ -153,8 +158,8 @@ describe("pointer on rows", () => {
                 assert.deepEqual([snapshot.nodeCount, snapshot.edgeCount], [5, 4]);
             });
 
-            // Issue #9915: the node ID target draws a node smaller than a pixel larger than it is, so batched hover
-            // named it half a pixel off its shape, where a click and elementAt find nothing.
+            // Issue #9915: hover, a click and elementAt agree about a node smaller than a pixel. Issue #10553: each
+            // finds it within NODE_PICK_MIN_RADIUS_PX of its center, and none finds it past that.
             it("hovers a node smaller than a pixel only where a click finds it", async () => {
                 const element = await mounted(path);
                 await element.session.data.addNodes([
@@ -178,7 +183,13 @@ describe("pointer on rows", () => {
                 await element.waitForStableFrame();
                 assert.equal(element.session.selection.hovered, "tiny", "its center hovers it");
 
-                const beside = { x: tiny.x + 0.6, y: tiny.y };
+                await hover(element, { x: tiny.x + 1, y: tiny.y });
+                await element.waitForStableFrame();
+                assert.equal(element.session.selection.hovered, "tiny", "a point a pixel off hovers it");
+                assert.deepEqual(element.elementAt({ x: tiny.x + 1, y: tiny.y }), { kind: "node", id: "tiny" });
+
+                // NODE_PICK_MIN_RADIUS_PX is 1.5 (src/render/PickService.ts); not imported, as the reference build lacks it.
+                const beside = { x: tiny.x + 3, y: tiny.y };
                 await hover(element, beside);
                 await element.waitForStableFrame();
                 assert.isNull(element.elementAt(beside), "elementAt finds nothing beside it");

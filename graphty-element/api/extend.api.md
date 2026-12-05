@@ -684,6 +684,7 @@ export abstract class DataSource {
 // @public
 export interface DataSourceChunk {
     edges: AdHocData[];
+    moreToRead?: boolean;
     nodes: AdHocData[];
 }
 
@@ -817,6 +818,8 @@ export class Edge {
     // @internal
     get drawnGradient(): readonly string[];
     get drawnHeadPosition(): Vector3 | null;
+    // @internal
+    get drawnInBatch(): boolean;
     get drawnLine(): {
         name: string;
         length: number;
@@ -842,6 +845,8 @@ export class Edge {
     // @internal
     get followsRows(): boolean;
     getInterceptPoints(): InterceptPoint;
+    // @internal
+    hiddenEnd(end: "source" | "target"): ColumnRow | undefined;
     readonly id: string;
     get index(): number;
     invalidatePositionCache(): void;
@@ -867,6 +872,8 @@ export class Edge {
     refreshFonts(families: ReadonlySet<string>): boolean;
     // @internal
     refreshShaderPaint(): void;
+    // @internal
+    rowEnd(end: "source" | "target"): ColumnRow | undefined;
     setRenderVisible(visible: boolean): boolean;
     setSelected(selected: boolean): boolean;
     // @internal
@@ -898,10 +905,9 @@ export { EdgeMask }
 // @public
 export function edgeMetricFields(value: MetricValueName): readonly FieldDescriptor[];
 
-// @public (undocumented)
+// @public
 export interface EdgePosition {
     bends?: readonly number[];
-    // (undocumented)
     dst: Position;
     headLabelAt?: readonly [along: number, across: number];
     labelAt?: readonly [along: number, across: number];
@@ -914,7 +920,6 @@ export interface EdgePosition {
         readonly source: readonly [along: number, across: number];
         readonly target: readonly [along: number, across: number];
     };
-    // (undocumented)
     src: Position;
     tailLabelAt?: readonly [along: number, across: number];
     xlabelAt?: readonly [along: number, across: number];
@@ -990,6 +995,7 @@ export type ExportGraphOptions = Readonly<Record<string, unknown>> & CommonExpor
     readonly columns?: readonly string[];
     readonly groupTable?: ExportGroupTable;
     readonly onProgress?: (fact: PendingWorkProgress) => void;
+    readonly reuse?: boolean;
 };
 
 // @public
@@ -1982,6 +1988,13 @@ export type GraphtyErrorCode =
 */
 | "E_JOIN_SPACE_SAME"
 /**
+* A link join (`shape: "link"`) linked no pair of nodes, so it would add nothing. `details` are
+* `{ shape, pairsLinked, valuesOverCap, pairsBelowMin, maxShared, minShared }`: values held by
+* more than `maxShared` nodes were left unused, and pairs sharing fewer than `minShared` values
+* were not linked. The caller raises `maxShared`, lowers `minShared` or links other columns.
+*/
+| "E_JOIN_NO_LINKS"
+/**
 * A merge or Make an edge reads node rows the source does not hold. `details.source` is the
 * source. Experimental: the source-steps experiment.
 */
@@ -2252,9 +2265,7 @@ export abstract class LayoutEngine {
     protected get followerGroups(): ReadonlyMap<number, readonly number[]>;
     static get(type: string, opts?: object): LayoutEngine | null;
     static getClass(type: string): (LayoutEngineClass & LayoutEngineStatics) | null;
-    // (undocumented)
     abstract getEdgePosition(e: Edge): EdgePosition;
-    // (undocumented)
     abstract getNodePosition(n: Node_2): Position;
     getNodeXlabelOffset(_n: Node_2): readonly [right: number, down: number] | undefined;
     static getOptionsForDimension(dimension: 2 | 3): object | null;
@@ -2269,22 +2280,18 @@ export abstract class LayoutEngine {
     static honorsWeights: boolean;
     // @deprecated
     static readonly honoursWeights?: boolean;
-    // (undocumented)
     abstract init(): Promise<void>;
     protected isFollower(index: number): boolean;
     protected isHeld(index: number): boolean;
     isNodeXlabelLeftOut(_n: Node_2): boolean;
-    // (undocumented)
     abstract get isSettled(): boolean;
     // @internal
     protected keepInPublishedBox(n: Node_2 | ElementPositions | undefined, rows: ReadonlySet<number>): void;
     // @internal
     protected lastPublishedBox(): Readonly<Float64Array> | null;
     loadArrangement(): void;
-    // (undocumented)
     static maxDimensions: number;
     get nodePositions(): ReadonlyElementPositions;
-    // (undocumented)
     abstract get nodes(): Iterable<Node_2>;
     get nodeScreenReference(): number | null;
     // @deprecated
@@ -2322,6 +2329,8 @@ export abstract class LayoutEngine {
     protected removeNode(_n: Node_2): void;
     // @internal
     rowRecord: ((row: number) => unknown) | null;
+    // @internal
+    protected get rowTaker(): RowBodies | null;
     static scoped: boolean;
     protected setFollowers(rows: ReadonlySet<number> | null, members?: ReadonlyMap<number, readonly number[]>): void;
     setHoldMask(mask: NodeMask | null, rows: number): void;
@@ -2330,11 +2339,11 @@ export abstract class LayoutEngine {
     protected get shownView(): WorkingView | null;
     // @internal
     get spacesBySize(): boolean;
-    // (undocumented)
+    // @internal
+    get startsFromArrangement(): boolean;
     abstract step(): void;
     // @internal
     storeRowOf: ((id: NodeIdType) => number) | null;
-    // (undocumented)
     static type: string;
     get type(): string;
     protected abstract unpin(n: Node_2): void;
@@ -2354,9 +2363,7 @@ export abstract class LayoutEngine {
 // @public
 export interface LayoutEngineStatics {
     descriptor?: AuthoredLayoutDescriptor;
-    // (undocumented)
     getZodOptionsSchema(): OptionsSchema_2;
-    // (undocumented)
     hasZodOptions(): boolean;
     honorsWeights?: boolean;
     // @deprecated
@@ -2364,7 +2371,6 @@ export interface LayoutEngineStatics {
     maxDimensions: number;
     scoped?: boolean;
     type: string;
-    // (undocumented)
     zodOptionsSchema?: OptionsSchema_2;
 }
 
@@ -2507,6 +2513,8 @@ class Node_2 implements ModelUser {
         min: Vector3;
         max: Vector3;
     };
+    // @internal
+    framingReach(): number;
     getPosition(): {
         x: number;
         y: number;
@@ -2517,6 +2525,8 @@ class Node_2 implements ModelUser {
     get groupDrawnForAnotherCamera(): boolean;
     // @internal
     get groupSizing(): NodeStyleConfig["group"];
+    // @internal
+    static haloSource(cache: MeshCache, shape: Mesh, look: GraphSelectionStyleConfig, selection: GraphSelectionStyleConfig, is2D: boolean): Mesh;
     // @internal
     get hiddenByStyle(): boolean;
     hideTooltip(): void;
@@ -2557,6 +2567,8 @@ class Node_2 implements ModelUser {
         z: number;
     }>;
     // @internal
+    paintChangesOnlyHalo(paint: NodePaint): boolean;
+    // @internal
     get paintedColor(): Rgba | null;
     // @internal
     get paintedOpacity(): number;
@@ -2579,6 +2591,11 @@ class Node_2 implements ModelUser {
     // @internal
     resampleLabel(): void;
     get roundRadius(): number | null;
+    // @internal
+    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean): {
+        source: Mesh;
+        matrix: ArrayLike<number>;
+    } | null;
     // @internal
     get screenBorder(): boolean;
     // @internal
@@ -2618,6 +2635,8 @@ class Node_2 implements ModelUser {
     updateStyle(): void;
     // @internal
     get walksEachFrame(): boolean;
+    // @internal
+    get wholeDepthScale(): number;
     // @internal
     get wholeScale(): number;
     // @internal
@@ -2890,13 +2909,10 @@ export interface PlainLogRecord {
 // @public
 export type Point = readonly [number, number] | readonly [number, number, number];
 
-// @public (undocumented)
+// @public
 export interface Position {
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
-    // (undocumented)
     z?: number;
 }
 
@@ -3194,19 +3210,19 @@ export type ShorthandValue<S> = S extends number ? number : S extends boolean ? 
     }[];
 } ? V : string;
 
-// @public (undocumented)
+// @public
 export const SimpleLayoutConfig: z.ZodObject<{
     scalingFactor: z.ZodDefault<z.ZodNumber>;
 }, z.core.$loose>;
 
-// @public (undocumented)
+// @public
 export type SimpleLayoutConfigType = z.infer<typeof SimpleLayoutConfig>;
 
 // @public @deprecated
 export abstract class SimpleLayoutEngine extends StaticLayoutEngine {
 }
 
-// @public (undocumented)
+// @public
 export type SimpleLayoutOpts = Partial<SimpleLayoutConfigType>;
 
 // @public

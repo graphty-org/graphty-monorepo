@@ -7,7 +7,14 @@
  * matters. The app holds only a card not yet written.
  */
 
-import { ControlSection, EntityChip, focusWithRing, InlineRename, SegmentedControl } from "@graphty/compact-mantine";
+import {
+    ControlSection,
+    EntityChip,
+    focusWithRing,
+    InlineRename,
+    SegmentedControl,
+    TargetTooltip,
+} from "@graphty/compact-mantine";
 import type {
     FilterCondition,
     FilterConditionCount,
@@ -844,23 +851,21 @@ function FilterCard({
                             // The card's commands, Rename first (Figma's layer row menu).
                             <Menu position="bottom-end" withinPortal>
                                 <Menu.Target>
-                                    <ActionIcon variant="subtle" size="sm" className="dp-filter-more" aria-label="More">
-                                        <GLYPHS.more size={14} aria-hidden />
-                                    </ActionIcon>
+                                    <TargetTooltip label={`More for ${title}`}>
+                                        <ActionIcon
+                                            variant="subtle"
+                                            size="sm"
+                                            className="dp-filter-more"
+                                            aria-label={`More for ${title}`}
+                                        >
+                                            <GLYPHS.more size={14} aria-hidden />
+                                        </ActionIcon>
+                                    </TargetTooltip>
                                 </Menu.Target>
                                 <Menu.Dropdown>
                                     <SelectionMenuItems
+                                        // The row itself opens the card (a click, or Enter on it).
                                         items={[
-                                            {
-                                                id: "edit",
-                                                label: "Edit",
-                                                icon: "filter",
-                                                group: "edit",
-                                                key: "Enter",
-                                                onRun: () => {
-                                                    onOpen(true);
-                                                },
-                                            },
                                             {
                                                 id: "rename",
                                                 label: "Rename",

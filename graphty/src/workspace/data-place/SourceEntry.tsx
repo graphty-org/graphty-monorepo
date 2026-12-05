@@ -1,22 +1,25 @@
-import { ContextMenu, ControlSection, FieldRow, Popout, PopoutManager } from "@graphty/compact-mantine";
+import { ContextMenu, ControlSection, FieldRow, Popout, PopoutManager, TargetTooltip } from "@graphty/compact-mantine";
 import type { LoadedSource } from "@graphty/graphty-element/session";
-import { ActionIcon, Badge, Button, Menu, Text, Tooltip } from "@mantine/core";
-import React, { useState } from "react";
+import { ActionIcon, Button, Menu, Text, Tooltip } from "@mantine/core";
+import React, { useRef, useState } from "react";
 
 import type { SourceRowCommand } from "../commands/registry";
 import { sourceReferencesOn } from "../features";
 import { CommandMenuItem } from "../frame/menus";
 import { RenameInput } from "../frame/RenameInput";
+import { useRenaming } from "../frame/useRenaming";
+import { GlyphMark } from "../GlyphMark";
 import { GLYPHS } from "../glyphs";
 import { formatNumber } from "../inspector/words";
 import { TIME_FIELD_EVENTS, useSessionEvents } from "../sessionEvents";
-import { remap, removeStaged } from "../source-steps/actions";
+import { addStaged, remap, removeStaged } from "../source-steps/actions";
 import { StagedRows } from "../source-steps/StagedFields";
 import { STAGED_WORDS } from "../source-steps/words";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { IssuesList } from "../table/IssuesList";
-import { SourceFields } from "./Fields";
+import { ReadAsRows, SourceFields } from "./Fields";
 import { FiltersSection } from "./Filters";
+import { hasReadAs, useHeldEnds } from "./readAs";
 import { countWords, sourceName, stagedCountWords } from "./words";
 
 const HOVER_ICONS: Readonly<Record<NonNullable<SourceRowCommand["icon"]>, React.ReactNode>> = {
@@ -27,11 +30,15 @@ const HOVER_ICONS: Readonly<Record<NonNullable<SourceRowCommand["icon"]>, React.
 /** The entry's own Rename, listed among the registered commands. */
 const RENAME_ORDER = 80;
 
+/** The entry's own Read as..., listed among the registered commands. */
+const READ_AS_ORDER = 5;
+
 /** The glyph each menu item draws before its label, as the Style "+" items do. */
 const ITEM_GLYPHS: Readonly<Record<string, React.ReactNode>> = {
     "source.edit-join": <GLYPHS.join size={14} aria-hidden />,
     "source.replace": <GLYPHS.upload size={14} aria-hidden />,
     "source.edit-network": <GLYPHS.rename size={14} aria-hidden />,
+    "source.read-as": <GLYPHS.table size={14} aria-hidden />,
     "source.load-more": <GLYPHS.loadMore size={14} aria-hidden />,
     "source.refresh": <GLYPHS.refresh size={14} aria-hidden />,
     "source.select-nodes": <GLYPHS.selection size={14} aria-hidden />,
@@ -111,9 +118,11 @@ export function MoreMenu({ name, children }: Readonly<{ name: string; children: 
     return (
         <Menu position="bottom-end">
             <Menu.Target>
-                <ActionIcon variant="subtle" size="sm" className="dp-source-more" aria-label={`${name} menu`}>
-                    <GLYPHS.more size={14} aria-hidden />
-                </ActionIcon>
+                <TargetTooltip label="More">
+                    <ActionIcon variant="subtle" size="sm" className="dp-source-more" aria-label={`${name} menu`}>
+                        <GLYPHS.more size={14} aria-hidden />
+                    </ActionIcon>
+                </TargetTooltip>
             </Menu.Target>
             <Menu.Dropdown>{children}</Menu.Dropdown>
         </Menu>
@@ -127,19 +136,18 @@ export function MoreMenu({ name, children }: Readonly<{ name: string; children: 
  */
 function useRename(source: LoadedSource): {
     readonly renaming: boolean;
+    readonly on: string;
     readonly start: () => void;
     readonly done: (next: string | null) => void;
 } {
     const { session, store } = useWorkspace();
-    // on reload: fresh: in flight: a rename under way
-    const [renaming, setRenaming] = useState(false);
+    const on = `source:${source.key}`;
+    const [renaming, start] = useRenaming(on, sourceName(source));
     return {
         renaming,
-        start: () => {
-            setRenaming(true);
-        },
+        on,
+        start,
         done: (next) => {
-            setRenaming(false);
             if (next === null || next.trim() === "" || next === sourceName(source) || session === null) {
                 return;
             }
@@ -198,6 +206,7 @@ function EntryFrame({
                     {rename.renaming ? (
                         <RenameInput
                             name={name}
+                            on={rename.on}
                             onDone={rename.done}
                             label="Source name"
                             container=".dp-source-entry"
@@ -260,23 +269,44 @@ export function SourceEntry({
     // The hover action still running (Load more, Refresh), drawn busy until it settles.
     // on reload: fresh: in flight: a Load more or Refresh under way
     const [busy, setBusy] = useState<string | null>(null);
+    // on reload: fresh: pointer: the Read as pop-over opened for a change
+    const [readAs, setReadAs] = useState(false);
+    const anchor = useRef<HTMLDivElement>(null);
+    const pickingEnds = useHeldEnds(source) !== null;
     const name = sourceName(source);
     const commands = registry.sourceRow.filter((command) => command.shown?.(workspace, source) ?? true);
+    // A read-as setting is in the pop-over, and in the entry itself while ends are being picked.
+    const readAsShown = session !== null && hasReadAs(session, source) && !pickingEnds;
     const items = [
-        ...commands.map((command) => ({
-            id: command.id,
-            label: command.label,
-            order: command.order ?? Number.MAX_SAFE_INTEGER,
-            run: () => {
-                void command.run(workspace, source);
-            },
-        })),
+        // A command with a hover icon (Load more, Refresh) is reached by that icon alone.
+        ...commands
+            .filter((command) => command.icon === undefined)
+            .map((command) => ({
+                id: command.id,
+                label: command.label,
+                order: command.order ?? Number.MAX_SAFE_INTEGER,
+                run: () => {
+                    void command.run(workspace, source);
+                },
+            })),
         {
             id: "source.rename",
             label: "Rename",
             order: RENAME_ORDER,
             run: renamed.start,
         },
+        ...(readAsShown
+            ? [
+                  {
+                      id: "source.read-as",
+                      label: "Read as...",
+                      order: READ_AS_ORDER,
+                      run: () => {
+                          setReadAs(true);
+                      },
+                  },
+              ]
+            : []),
     ].sort((a, b) => a.order - b.order);
     const menuItems = items.map((item) => (
         <CommandMenuItem
@@ -292,9 +322,7 @@ export function SourceEntry({
         <span className="dp-source-actions">
             {source.copy === "reference" && sourceReferencesOn(session) ? (
                 // With the source references experiment, a load a save keeps as a reference.
-                <Badge component="span" variant="light" className="dp-source-ref" aria-label="Reference">
-                    Ref
-                </Badge>
+                <GlyphMark name="Reference" glyph={GLYPHS.link} className="dp-source-ref" />
             ) : null}
             <IssuesChip source={source} name={name} />
             {commands.flatMap((command) =>
@@ -336,6 +364,28 @@ export function SourceEntry({
             }}
             menuItems={menuItems}
         >
+            <div className="dp-read-as-anchor" ref={anchor} aria-hidden />
+            {session === null ? null : (
+                // Opened from the entry's "...", so there is no Popout.Trigger: the panel opens
+                // beside the sidebar, level with the entry.
+                <PopoutManager>
+                    <Popout opened={readAs && readAsShown} onOpenChange={setReadAs}>
+                        <Popout.Panel
+                            width={240}
+                            header={{ variant: "title", title: `Read ${name} as` }}
+                            closeLabel={`Close Read ${name} as`}
+                            anchorX={anchor}
+                            anchorY={anchor}
+                            placement="right"
+                            alignment="start"
+                        >
+                            <Popout.Content>
+                                <ReadAsRows session={session} source={source} />
+                            </Popout.Content>
+                        </Popout.Panel>
+                    </Popout>
+                </PopoutManager>
+            )}
             <ControlSection
                 label={name}
                 headingLevel={3}
@@ -356,7 +406,7 @@ export function SourceEntry({
  * it shows its name and the nodes and edges its rows are read as; open, how its rows are read (Rows are,
  * Key, an edge's ends) and its own Filters, which test its rows and count them, and judge what it builds
  * once it is joined; its details are in the inspector. Its "..." (also by right-click) holds Rename (F2)
- * and Remove. Adding and joining it happen in the join workspace (Join +).
+ * Add to graph, which draws it as its own nodes, and Remove. Joining it happens in the join workspace (Join +).
  * @param props - Component props
  * @param props.source - the staged source
  * @param props.selected - whether it is the picked source
@@ -388,6 +438,15 @@ export function StagedEntry({
                 shortcut={ITEM_KEYS["source.rename"]}
                 reason={null}
                 onRun={renamed.start}
+            />
+            <CommandMenuItem
+                icon={<GLYPHS.add size={14} aria-hidden />}
+                label={STAGED_WORDS.addToGraph}
+                shortcut={undefined}
+                reason={null}
+                onRun={() => {
+                    void addStaged(store, session, source.key);
+                }}
             />
             <CommandMenuItem
                 icon={ITEM_GLYPHS["source.remove"]}

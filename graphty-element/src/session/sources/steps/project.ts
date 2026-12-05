@@ -24,6 +24,7 @@ import type {
 import { applyAct, extractOf, movedAfter, type StepsAct, withoutAddsOf, withoutStepAndAdds } from "./acts";
 import {
     build,
+    builtSteps,
     copyKey,
     freeName,
     isStaged,
@@ -31,6 +32,7 @@ import {
     ownSpace,
     resolveNode,
     rowNodeSpace,
+    sameData,
     stepSources,
 } from "./build";
 import { RECORD_PATHS } from "./paths";
@@ -163,12 +165,18 @@ export const EMPTY_STEPS: SourceSteps = Object.freeze({
 export type StepsEdit =
     /**
      * The whole value. A draft's commit names the value it started from as `draftBase`, and is refused
-     * with `E_DRAFT_STALE` when the value it lands on is another.
+     * with `E_DRAFT_STALE` when the value it lands on is another. A draft opened over a graph an
+     * older project file brought in names the steps it adopted as `adopted` (issue #11459): the
+     * graph is read as their build, so what they build already is kept as it is.
      */
     | {
           readonly kind: "set";
           readonly value: SourceSteps;
-          readonly draftBase?: { readonly value: SourceSteps; readonly draft: string };
+          readonly draftBase?: {
+              readonly value: SourceSteps;
+              readonly draft: string;
+              readonly adopted?: SourceSteps;
+          };
       }
     /**
      * A source, staged or added with `join.add`; `replace` first takes out every source, step, type
@@ -315,49 +323,27 @@ export function buildOf(value: SourceSteps, copies: Copies): BuildResult {
 }
 
 /**
+ * A value's nodes as built, for a space, key or type: the steps' nodes before they are settled, which the
+ * build that goes on from them in this task reuses (`builtSteps`), unless the reader's edits change them.
+ * @param value - The sources and steps.
+ * @param copies - The rows as read.
+ * @returns The nodes by id.
+ */
+export function nodesOf(value: SourceSteps, copies: Copies): ReadonlyMap<string, BuiltNode> {
+    const held = builds.get(value);
+    if (value.reader.length > 0 || held?.copies === copies) {
+        return buildOf(value, copies).nodes;
+    }
+    return builtSteps(value, copyMap(copies)).nodes;
+}
+
+/**
  * The values {@link sameAsBefore} handed out lately, held weakly: a draft's history holds the live ones.
  */
 const recent: WeakRef<SourceSteps>[] = [];
 
 /** How many values {@link sameAsBefore} looks back over. */
 const RECENT = 32;
-
-/**
- * Whether two members of a value hold the same data: the same object, or arrays and records holding the
- * same data in the same order, a member left undefined as one left out.
- * @param x - One.
- * @param y - The other.
- * @returns True when they do.
- */
-function sameData(x: unknown, y: unknown): boolean {
-    if (x === y) {
-        return true;
-    }
-    if (Array.isArray(x) || Array.isArray(y)) {
-        return (
-            Array.isArray(x) &&
-            Array.isArray(y) &&
-            x.length === y.length &&
-            x.every((each, at) => sameData(each, y[at]))
-        );
-    }
-    if (!isRecord(x) || !isRecord(y)) {
-        return false;
-    }
-    // In the same order too: a record of sources is in the order they were added.
-    const keys = Object.keys(x).filter((key) => x[key] !== undefined);
-    const theirs = Object.keys(y).filter((key) => y[key] !== undefined);
-    return keys.length === theirs.length && keys.every((key, at) => theirs[at] === key && sameData(x[key], y[key]));
-}
-
-/**
- * Whether a value is a plain record.
- * @param x - The value.
- * @returns True when it is.
- */
-function isRecord(x: unknown): x is Record<string, unknown> {
-    return typeof x === "object" && x !== null && Object.getPrototypeOf(x) === Object.prototype;
-}
 
 /**
  * A value read before, when one holds the same sources, steps and the rest: a value cut back to an
@@ -480,16 +466,18 @@ export function addSource(
         ...base,
         sources: { ...base.sources, [src.id]: added },
         types: withSourceRules(base.types, added),
-        steps: [...base.steps, { op: "join.add", source: src.id }],
+        // One rule with the ingest's merge (#10898): `existing: "update"` makes this source's values win.
+        steps: [
+            ...base.steps,
+            { op: "join.add", source: src.id, ...(src.settings?.existing === "update" ? { clash: "overwrite" } : {}) },
+        ],
     });
     const issues = [met, ownSpaceOverlap(next, src.id, copies)].filter((each) => each !== null);
     if (issues.length === 0) {
         return next;
     }
-    // The issues change nothing the build reads, so the value with them shares the build just made.
-    const reported = { ...next, sources: { ...next.sources, [src.id]: { ...added, issues } } };
-    builds.set(reported, { copies, result: buildOf(next, copies) });
-    return reported;
+    // The issues change nothing the build reads: a build of the value with them goes on from what the steps built.
+    return { ...next, sources: { ...next.sources, [src.id]: { ...added, issues } } };
 }
 
 /** The key-overlap question (5.5) a source asks when it is added: the keys it meets, and whose. */
@@ -583,7 +571,7 @@ function ownSpaceOverlap(next: SourceSteps, id: string, copies: Copies): SpaceOv
     const own = ownSpace(id);
     const mine = new Set<string>();
     const other = new Map<string, string>();
-    for (const n of buildOf(next, copies).nodes.values()) {
+    for (const n of nodesOf(next, copies).values()) {
         if (n.space === own) {
             mine.add(n.key);
         } else if (n.space.startsWith("source:") && n.space !== READER_SPACE) {
@@ -1261,6 +1249,8 @@ export interface SourceFacts {
     readonly added: { readonly nodes: number; readonly edges: number };
     /** How many nodes it only named. */
     readonly named: number;
+    /** How many of `nodes` it supplied only as an edge end, no source's rows holding them. */
+    readonly endNodes: number;
     /** Its rows the build left out, by reason. */
     readonly leftOut: Readonly<Partial<Record<Exclude<RowFateKind, "built">, number>>>;
 }
@@ -1285,12 +1275,13 @@ export function sourceFacts(
             edges: EdgeId[];
             added: { nodes: number; edges: number };
             named: number;
+            endNodes: number;
             leftOut: Record<string, number>;
         }
     >();
     // The reader source is in no list of sources, but supplies what the reader adds (3.1).
     for (const id of [...Object.keys(value.sources), READER_SOURCE]) {
-        out.set(id, { nodes: [], edges: [], added: { nodes: 0, edges: 0 }, named: 0, leftOut: {} });
+        out.set(id, { nodes: [], edges: [], added: { nodes: 0, edges: 0 }, named: 0, endNodes: 0, leftOut: {} });
     }
     for (const n of result.nodes.values()) {
         n.loads.forEach((id) => out.get(id)?.nodes.push(ids.get(n.id) as NodeId));
@@ -1302,6 +1293,12 @@ export function sourceFacts(
             const facts = out.get(id);
             if (facts) {
                 facts.named++;
+            }
+        });
+        n.byEnds?.forEach((id) => {
+            const facts = out.get(id);
+            if (facts) {
+                facts.endNodes++;
             }
         });
     }

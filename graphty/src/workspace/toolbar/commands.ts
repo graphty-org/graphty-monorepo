@@ -147,6 +147,26 @@ export function savedViewReason(ctx: CommandContext, name: string): string | nul
 }
 
 /**
+ * Whether graphty-element refuses a saved camera only because of the drawing mode (a 3D camera in
+ * 2D): its `viewProblem` is `E_UNSUPPORTED` with reason "mode". Such a camera is not listed in this
+ * mode (design/ui/input-rules.md: options for one view only are hidden in the other).
+ * @param element - the element, or null.
+ * @param name - the saved camera.
+ * @returns true when the mode alone refuses it.
+ */
+export function refusedInThisMode(element: CommandContext["element"], name: string): boolean {
+    const problem = element?.viewProblem(name, { saved: true }) ?? null;
+    return problem?.code === "E_UNSUPPORTED" && problem.params.reason === "mode";
+}
+
+/**
+ * How Fit and Fit selection glide: fastest at the start, so the camera is seen moving on the first
+ * frames after the key or the click, and slowing as it arrives. A short framing move at a constant
+ * speed moved too little in its first frames to be seen (issue #10557).
+ */
+const FRAMING_GLIDE = { animate: true, easing: "easeOut" } as const;
+
+/**
  * Flies to a saved camera and remembers it as the last one applied (the Views place marks its card).
  * @param ctx - the command context.
  * @param name - the saved view's name.
@@ -197,7 +217,7 @@ function tourRows(ctx: CommandContext): PaletteRow[] {
 }
 
 /**
- * The Toolbar package's commands (tier1-design.md 2.3): the Camera and Mode menus and what they
+ * The Toolbar package's commands (tier1-design.md 2.3): the Camera menu, the Mode pop-over and what they
  * hold, the legend switch, Quick actions, and Neighborhood for the selection.
  *
  * The camera moves (Fit, Fit selection, zoom) are view state, so they go
@@ -286,7 +306,7 @@ export const registration = defineRegistration({
             keys: ["0"],
             disabled: (ctx) => cameraViewReason(ctx, "fitToGraph"),
             run: async ({ element }) => {
-                await element?.applyCameraView("fitToGraph", { params: { keepAngle: true }, animate: true });
+                await element?.applyCameraView("fitToGraph", { params: { keepAngle: true }, ...FRAMING_GLIDE });
             },
         },
         {
@@ -300,7 +320,7 @@ export const registration = defineRegistration({
                 await element?.applyCameraView("fitToGraph", {
                     scope: "selection",
                     params: { keepAngle: true },
-                    animate: true,
+                    ...FRAMING_GLIDE,
                 });
                 // The camera moving is seen, never heard, so what it framed is said.
                 if (session !== null) {

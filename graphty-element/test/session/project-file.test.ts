@@ -719,6 +719,57 @@ describe("the project file", () => {
         other.session.dispose();
     });
 
+    it("gives back a layer as it was left, on or off, though its binding reads nothing (#10843)", async () => {
+        const source = makeSession();
+        await source.session.data.addNodes([
+            { id: "a", name: "Valjean" },
+            { id: "b", name: "Javert" },
+        ]);
+        await source.session.data.addEdges([{ src: "a", dst: "b" }]);
+        // Only an encoding, so the layer reads nothing at all: one that also sets values on every
+        // element still paints them and is not reported unbound (#11011).
+        const layer = {
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.size": { by: "data.weight" } },
+        } as const;
+        await source.session.styles.add({ name: "Busy", ...layer });
+        await source.session.styles.add({ name: "Quiet", ...layer, enabled: false });
+        const { text } = await source.session.project.save();
+
+        const target = makeSession();
+        const report = await target.session.project.open(text);
+        assert.deepStrictEqual(
+            target.session.styles
+                .list()
+                .filter((each) => each.name === "Busy" || each.name === "Quiet")
+                .map((each) => [each.name, each.enabled]),
+            [
+                ["Busy", true],
+                ["Quiet", false],
+            ],
+            "nothing the reader did turned Busy off",
+        );
+        // That it reads nothing is still reported.
+        assert.isTrue(report.problems.some((problem) => problem.code === "E_UNKNOWN_ATTRIBUTE"));
+
+        // A saved view's layers come back as they were left, too.
+        await target.session.views.save([
+            {
+                name: "Kept",
+                camera: { position: { x: 0, y: 0, z: 10 }, target: { x: 0, y: 0, z: 0 } },
+                include: ["layers"],
+            },
+        ]);
+        await target.session.styles.update(target.session.styles.list().find((each) => each.name === "Busy")!.id, {
+            enabled: false,
+        });
+        await target.session.views.open("Kept");
+        assert.isTrue(target.session.styles.list().find((each) => each.name === "Busy")?.enabled);
+        source.session.dispose();
+        target.session.dispose();
+    });
+
     it("adds a bare style document as one undoable step", async () => {
         const harness = await busySession();
         const { session } = harness;

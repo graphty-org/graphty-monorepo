@@ -611,6 +611,7 @@ function compose(
         ...(tree === undefined ? {} : { tree }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
         ...(kept === undefined ? {} : { assets: kept }),
+        ...savedPalettesMember(session),
     };
 
     if (memory.body?.baseline === JSON.stringify(body)) {
@@ -998,7 +999,7 @@ function readTree(rows: unknown, placeOf: ReadonlyMap<string, number>): StyleDoc
 /**
  * From each run's `as` to the one open run with that `as` (spec 8.2 rule 7): the session's runs,
  * and the runs this open restores (the view's run records and the results' runs) or starts (a
- * recipe applied alongside, as `<namespace>__<as>`). Only runs that carry an `as` take part.
+ * recipe applied alongside, as `<namespace>__<as>`). A hand-started run's name is its id.
  * @param context - The open.
  * @returns The binding: the run id, or undefined when none or several runs have the `as`.
  */
@@ -1009,10 +1010,9 @@ function runIdsOf(context: ReadContext): (run: string) => string | undefined {
             return;
         }
 
-        const name = typeof as === "string" ? as : splitRunId(id)?.as;
-        if (name !== undefined) {
-            byAs.set(name, (byAs.get(name) ?? new Set()).add(id));
-        }
+        // A hand-started run is named by its id (spec 5 rule 5).
+        const name = typeof as === "string" ? as : (splitRunId(id)?.as ?? id);
+        byAs.set(name, (byAs.get(name) ?? new Set()).add(id));
     };
     for (const run of context.session.runs.list()) {
         add(run.id);
@@ -1063,6 +1063,54 @@ function setIdsOf(session: GraphSession): (id: string) => string | undefined {
     };
 }
 
+/** A saved layer comes back as it was left, on or off, even one that reads nothing (#10843). */
+const KEEP_ENABLED = { keepEnabled: true } as const;
+
+/**
+ * The palettes a person saved in the project (`styles.savePalette`), as the section writes them.
+ * @param session - The session.
+ * @returns `{ savedPalettes }`, or nothing when none is saved.
+ */
+function savedPalettesMember(session: GraphSession): JsonObject {
+    const saved = session.styles
+        .savedPalettes()
+        .map(({ id, name, kind, colors }) => ({ id, name, kind, colors: [...colors] }));
+    return saved.length === 0 ? {} : { savedPalettes: saved };
+}
+
+/**
+ * The section's saved palettes, as a style document carries them.
+ * @param body - The section's body.
+ * @returns `{ savedPalettes }`, or nothing when the section has none.
+ */
+function savedPalettesOf(body: Readonly<JsonObject>): Pick<StyleDocument, "savedPalettes"> {
+    const { savedPalettes } = body;
+    return Array.isArray(savedPalettes)
+        ? { savedPalettes: savedPalettes.filter(isObject) as unknown as StyleDocument["savedPalettes"] }
+        : {};
+}
+
+/**
+ * Apply what a document carries beside its layers -- its shaders and saved palettes -- when its
+ * layers are applied one by one. Each layer carries the saved palettes again, so a layer that names
+ * one is renamed to the id it took here.
+ * @param context - The open.
+ * @param document - The document.
+ */
+async function applyCarried(context: ReadContext, document: StyleDocument): Promise<void> {
+    const { shaders, savedPalettes } = document;
+    if (shaders === undefined && savedPalettes === undefined) {
+        return;
+    }
+
+    await context.tx.styles.applyTemplate({
+        version: 1,
+        layers: [],
+        ...(shaders === undefined ? {} : { shaders }),
+        ...(savedPalettes === undefined ? {} : { savedPalettes }),
+    });
+}
+
 /**
  * Add the prepared layers in one call; when the session refuses that, one call per layer, so a
  * refused layer is kept alone (the tree is then not restored).
@@ -1078,7 +1126,7 @@ async function apply(
 ): Promise<Map<number, string>> {
     const refused = new Map<number, string>();
     try {
-        await context.tx.styles.applyTemplate(document);
+        await context.tx.styles.applyTemplate(document, KEEP_ENABLED);
         return refused;
     } catch (error) {
         if (!isGraphtyError(error)) {
@@ -1086,18 +1134,20 @@ async function apply(
         }
     }
 
-    if (document.shaders !== undefined) {
-        await context.tx.styles.applyTemplate({ version: 1, layers: [], shaders: document.shaders });
-    }
+    await applyCarried(context, document);
 
     for (const [at, spec] of document.layers.entries()) {
         try {
-            await context.tx.styles.applyTemplate({
-                version: 1,
-                layers: [spec],
-                ids: [document.ids?.[at]],
-                ...(document.palettes === undefined ? {} : { palettes: document.palettes }),
-            });
+            await context.tx.styles.applyTemplate(
+                {
+                    version: 1,
+                    layers: [spec],
+                    ids: [document.ids?.[at]],
+                    ...(document.palettes === undefined ? {} : { palettes: document.palettes }),
+                    ...(document.savedPalettes === undefined ? {} : { savedPalettes: document.savedPalettes }),
+                },
+                KEEP_ENABLED,
+            );
         } catch (error) {
             if (!isGraphtyError(error)) {
                 throw error;
@@ -1190,6 +1240,7 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         ids: writtenIds.map((id) => (typeof id === "string" ? id : undefined)),
         ...(shaders.length === 0 ? {} : { shaders }),
         ...(body.tree === undefined ? {} : { tree: readTree(body.tree, placeOf) }),
+        ...savedPalettesOf(body),
     };
     for (const [index, code] of await apply(context, document, indexes)) {
         keptAt.set(index, code);
@@ -1286,7 +1337,7 @@ export const styleCodec: SectionCodec = {
     version: 2,
     reads: [2],
     bound: false,
-    members: ["palettes", "shaders", "layers", "tree", "valueLabels", "assets"],
+    members: ["palettes", "shaders", "layers", "tree", "valueLabels", "assets", "savedPalettes"],
     write(context: WriteContext) {
         return Promise.resolve(
             compose(context.session, context.problems, context.sections.has("view"), context.assets),

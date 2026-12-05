@@ -67,6 +67,8 @@ export const EdgeArrowTypes = z.enum([
     // a length of the line itself, as thick as the line whatever the cap's `width`: first in a row (`stack`), it stands
     // the caps behind it back from the line's end with the line running on to the end (yEd's crow's foot bars, circles)
     "stem",
+    // a vee's outline, its inside empty (yEd's standard head on a framed edge with no fill color)
+    "hollow-vee",
 ]);
 
 const ArrowStyle = z.strictObject({
@@ -400,7 +402,9 @@ const LineStyle = z.strictObject({
      * the route keeps its shape wherever the layout puts the nodes. With `bezier` the corners are
      * rounded. A file's route (yEd bends) arrives here through its style layer. A self-loop has no
      * line between two centers, so its pairs are `x,y` around its node, as `sourcePort` is written;
-     * a loop whose points all lie inside its node is drawn as the usual loop.
+     * a loop whose points all lie inside its node is drawn as the usual loop. In 3D the route
+     * bends in the x-y plane: `across` is measured in x and y, and each bend's depth is `along`
+     * of the way from the source node's depth to the target's.
      */
     bends: z.string().optional(),
     /** The width at the target as a multiple of the width at the source; 1 draws no taper. */
@@ -518,7 +522,8 @@ const LineStyle = z.strictObject({
      * its outline: `x,y` from the node's center as fractions of its half width and half height, y up
      * (`"1,0"` is the middle of its right side, `"0,1"` the middle of its top). Relative to the node's
      * size, so the point keeps its place on the node at any size. A file's port (yEd `sx sy`) arrives
-     * here through its style layer.
+     * here through its style layer. In 3D the point is at the node center's depth: a port is a
+     * place on the node's x-y outline.
      */
     sourcePort: z.string().optional(),
     /** Where the line meets its target node: written as `sourcePort` is. */

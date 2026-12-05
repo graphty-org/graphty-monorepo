@@ -22,12 +22,10 @@ import type { ImportReport, LoadReport } from "../data/report";
 import { RowEdges, RowIdRecords } from "../data/RowMap";
 import { adoptEdgeRecord, Edge, edgeBuildSerial, placeEdgeRow, setEdgeBuildSerial } from "../Edge";
 import { GraphtyError } from "../errors/GraphtyError";
-import { D3GraphEngine } from "../layout/D3GraphLayoutEngine";
 import { type EdgeRow, type LayoutEngine, layoutEngineInternals } from "../layout/LayoutEngine";
-import { NGraphEngine } from "../layout/NGraphLayoutEngine";
 import { isEdgeLineBatchMesh } from "../meshes/EdgeLineBatch";
 import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
-import { disposeSwappedTogether } from "../meshes/handOverTogether";
+import { disposeSwappedTogether, whileListsSetAside } from "../meshes/handOverTogether";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { MeshCache } from "../meshes/MeshCache";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
@@ -52,6 +50,7 @@ import {
     replaceNodesCommand,
 } from "../session/commands/data";
 import type { FreezeFollower, LaneStore } from "../session/GraphSession";
+import { fullDetailOverBudget } from "../session/limits";
 import { loadLineOf, supersededError } from "../session/loadLine";
 import type { SessionCommand } from "../session/planning";
 import type { Dispatcher, UndoableContext } from "../session/project/Dispatcher";
@@ -68,12 +67,14 @@ import {
 import { fromColumns } from "../session/project/recordMap";
 import type { GraphSlice } from "../session/project/state";
 import { readonlyMapView } from "../session/sealed";
+import type { ProgressChange } from "../session/shared";
 import type { ImportOutcome } from "../session/styles/fileStyles/apply";
 import type { DirectionProvenance, HistoryCause, ReadonlyElementPositions } from "../session/types";
 import type { Styles } from "../Styles";
 import type { EventManager } from "./EventManager";
 import type { GraphContext } from "./GraphContext";
 import type { Manager } from "./interfaces";
+import { loadSlicer } from "./loadFrames";
 import { RowRenumbering } from "./RowRenumbering";
 import { bootstrapEdgePaint, bootstrapNodePaint, type EdgePaint, type NodePaint } from "./StylePainter";
 
@@ -137,11 +138,18 @@ export interface EdgeBundle {
  * @param nodes - The nodes `teardown` disposes.
  * @param edges - The edges `teardown` disposes.
  * @param teardown - Disposes them.
+ * @param keep - Meshes of those nodes that `teardown` keeps, losing only what hangs from them (a
+ *     2D/3D switch, `keepNodeMeshForDimension`): they stay in the scene lists where they were.
  * @returns What `teardown` returns.
  */
-export function disposeReleased<T>(nodes: Iterable<Node>, edges: Iterable<Edge>, teardown: () => T): T {
+export function disposeReleased<T>(
+    nodes: Iterable<Node>,
+    edges: Iterable<Edge>,
+    teardown: () => T,
+    keep?: ReadonlySet<AbstractMesh>,
+): T {
     // The labels go together too, after the lists below are restored: see LabelBatch (issue #2804).
-    return disposeLabelsTogether(() => setAsideAndDispose(nodes, edges, teardown));
+    return disposeLabelsTogether(() => setAsideAndDispose(nodes, edges, teardown, keep));
 }
 
 /**
@@ -149,11 +157,20 @@ export function disposeReleased<T>(nodes: Iterable<Node>, edges: Iterable<Edge>,
  * @param nodes - The nodes `teardown` disposes.
  * @param edges - The edges `teardown` disposes.
  * @param teardown - Disposes them.
+ * @param keep - The meshes it keeps.
  * @returns What `teardown` returns.
  */
-function setAsideAndDispose<T>(nodes: Iterable<Node>, edges: Iterable<Edge>, teardown: () => T): T {
+function setAsideAndDispose<T>(
+    nodes: Iterable<Node>,
+    edges: Iterable<Edge>,
+    teardown: () => T,
+    keep?: ReadonlySet<AbstractMesh>,
+): T {
     const doomed = new Set<AbstractMesh>();
     collectDoomed(nodes, edges, doomed);
+    for (const mesh of keep ?? []) {
+        doomed.delete(mesh);
+    }
 
     // Only the parents that are not going themselves: a label's node mesh is, and its child list
     // is a handful long anyway.
@@ -208,7 +225,7 @@ function setAsideAndDispose<T>(nodes: Iterable<Node>, edges: Iterable<Edge>, tea
     const blocked = scene.blockfreeActiveMeshesAndRenderingGroups;
     scene.blockfreeActiveMeshesAndRenderingGroups = true;
     try {
-        return teardown();
+        return whileListsSetAside(teardown);
     } finally {
         scene.blockfreeActiveMeshesAndRenderingGroups = blocked;
         restore(scene.meshes, meshes, (mesh) => !mesh.isDisposed());
@@ -1126,6 +1143,11 @@ export class DataManager implements Manager {
     nodeVersion = 0;
     /** See `dataManagerInternals.lateNodeVersions`. */
     private lateNodeVersions = 0;
+    /**
+     * The graph's nodes by id, as render objects. It also answers for nodes stored without one yet,
+     * building a node's object the first time it is read, so `get(id)` always finds a node the graph
+     * holds. Read it; add and remove nodes through the data API, never through this map.
+     */
     nodeCache: Map<NodeIdType, Node> = new LazyView<NodeIdType, Node>().lazy(this.unbuiltRows);
     /** See `dataManagerInternals.setLayoutRows`; no engine yet needs no hand-over. */
     private layoutRows: ((ids: readonly NodeIdType[]) => void) | null = noLayoutRows;
@@ -1224,11 +1246,17 @@ export class DataManager implements Manager {
         scope.graph(this.graph.slice.values)[GRAPH_RESULTS] = value;
     }
 
-    // Mesh cache for performance
+    /**
+     * The meshes shared between nodes and edges that look the same, keyed by their appearance, so
+     * a graph of many alike elements builds each geometry once. Emptied when the graph is cleared.
+     */
     meshCache: MeshCache;
 
     // GraphContext for creating nodes and edges
     private graphContext: GraphContext | null = null;
+
+    /** The pause a load takes between chunks, so its first nodes are drawn before it ends. */
+    private readonly loadPause = loadSlicer();
 
     // State management flags
     private shouldStartLayout = false;
@@ -1265,7 +1293,17 @@ export class DataManager implements Manager {
         objectEdges?(): number;
         /** Rows past a budget are drawn plain: `wanted` rows asked for an object, `cap` were given one. */
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
+        /** The most triangles full-detail nodes draw before nodes are drawn at low detail (`limits.fullDetailTriangleBudget`). */
+        fullDetailTriangleBudget?(): number;
+        /** A write is about to bring the graph to `total` nodes, before its ceiling is checked: the graph may switch path. */
+        nodesComing?(total: number): void;
     } | null = null;
+
+    /**
+     * How many nodes the graph holds once the batch being stored is in, while one is; 0 otherwise. A node of that
+     * batch is built at the detail the pass after it paints the whole graph at, or that pass rebuilds every one.
+     */
+    private nodesOnceArrived = 0;
 
     /**
      * The graph primitives every write goes through. A data manager on its own has nothing to
@@ -1495,6 +1533,16 @@ export class DataManager implements Manager {
      */
     get lastImport(): LoadReport | null {
         return (this.graph.slice.values.get("importReport") as LoadReport | undefined) ?? null;
+    }
+
+    /**
+     * Publish a change of progress as the session's `progress:changed`, once a session is bound;
+     * nothing before.
+     * @param change - The change.
+     * @internal
+     */
+    publishProgress(change: ProgressChange): void {
+        this.dispatcher?.services.progress?.(change);
     }
 
     /**
@@ -1731,7 +1779,16 @@ export class DataManager implements Manager {
      * @param cause - What moved the state, for the events.
      * @returns How many rows were built and torn down.
      */
-    reconcile(slice: GraphSlice, dirty: ReadonlySet<string>, cause: HistoryCause): { added: number; removed: number } {
+    reconcile(
+        slice: GraphSlice,
+        dirty: ReadonlySet<string>,
+        cause: HistoryCause,
+    ): {
+        /** How many nodes and edges were built. */
+        added: number;
+        /** How many nodes and edges were torn down. */
+        removed: number;
+    } {
         const removedNodes: NodeIdType[] = [];
         const removedEdges: EdgeId[] = [];
         let addedNodes = 0;
@@ -2309,9 +2366,16 @@ export class DataManager implements Manager {
                     armPoolReserve(this.graphContext.getScene(), count, ["caps"]);
                 }
             },
+            nodesArriving: (count) => {
+                this.nodesOnceArrived = this.nodes.size + count;
+            },
             ceilings: () => this.renderLimits?.ceilings(),
             batched: () => this.renderLimits?.batched() ?? false,
+            nodesComing: (total) => {
+                this.renderLimits?.nodesComing?.(total);
+            },
             nodesArrived: (count) => {
+                this.nodesOnceArrived = 0;
                 this.layOutArrivedRows();
 
                 // Request layout start and zoom to fit
@@ -2361,7 +2425,18 @@ export class DataManager implements Manager {
                     this.heldLoadEvents = emit;
                 }
             },
-            progress: (change) => this.dispatcher?.services.progress?.(change),
+            progress: (change) => {
+                this.publishProgress(change);
+            },
+            betweenChunks: (chunks) => {
+                const engine = this.graphContext?.getScene().getEngine();
+                const lane = this.dispatcher?.lane;
+                return this.loadPause(chunks, {
+                    rendering: (engine?.activeRenderLoops.length ?? 0) > 0,
+                    ...(lane === undefined ? {} : { painted: () => lane.settled() }),
+                    held: () => this.drawHeld,
+                });
+            },
             loadFailed: (format, error, progress) => {
                 if (this.graphContext) {
                     const { loadId } = this;
@@ -3021,17 +3096,23 @@ export class DataManager implements Manager {
         const n = new Node(
             this.graphContext,
             nodeId,
-            look?.sourcePaint ?? rowPaint ?? bootstrapNodePaint(),
+            look?.sourcePaint ?? rowPaint ?? bootstrapNodePaint(this.arrivesAtLowDetail()),
             node as AdHocData,
             {
                 pinOnDrag: this.graphContext.getConfig().pinOnDrag,
                 ...(arrivedAt === undefined ? {} : { arrivedAt }),
+                // painted below, before any frame, and synced to its batch then: no instance for the batch to drop
+                ...(rowPaint !== null && this.graphContext.getNodeBatches?.()?.drawsBuilt(rowPaint) === true
+                    ? { drawnByBatch: true }
+                    : {}),
             },
         );
         if (look !== null) {
             n.takeDrawnPaint(look.paint);
         }
         this.builtNodes++;
+        // A Node built where its row already is moves no row, and only a walk of every Node finds it (#9739).
+        this.graphContext.getRowTable?.()?.moveLog.nodeMoved();
         placeNodeRow(n, index);
         this.nodeCache.set(nodeId, n);
         this.nodeMap.set(nodeId, n);
@@ -3057,6 +3138,16 @@ export class DataManager implements Manager {
         }
 
         return n;
+    }
+
+    /**
+     * Whether a node built now is drawn at low detail by the pass that first paints it: the graph's nodes, the batch
+     * being stored included, pass `limits.fullDetailTriangleBudget` (`StylePainter`'s `coarsened`).
+     * @returns True to build it from the low-detail bootstrap paint.
+     */
+    private arrivesAtLowDetail(): boolean {
+        const budget = this.renderLimits?.fullDetailTriangleBudget?.();
+        return budget !== undefined && fullDetailOverBudget(Math.max(this.nodes.size, this.nodesOnceArrived), budget);
     }
 
     /**
@@ -3222,10 +3313,10 @@ export class DataManager implements Manager {
         }
 
         this.graphContext?.getNodeBatches?.()?.unpaintRow(index);
-        // A d3 or ngraph engine holds a body for the row; one left behind keeps pushing the rest.
+        // An engine that takes rows as bodies holds one for the row; one left behind keeps pushing the rest.
         const engine = this.layoutEngine;
-        if (row !== undefined && (engine instanceof D3GraphEngine || engine instanceof NGraphEngine)) {
-            engine.removeRows([row.id]);
+        if (row !== undefined) {
+            layoutEngineInternals.rowTaker(engine)?.removeRows([row.id]);
         }
     }
 
@@ -4252,7 +4343,12 @@ export class DataManager implements Manager {
      * counted, and so is an edge still waiting for an endpoint.
      * @returns the node and edge counts the graph holds
      */
-    heldCounts(): { nodes: number; edges: number } {
+    heldCounts(): {
+        /** How many nodes the graph holds. */
+        nodes: number;
+        /** How many edges the graph holds. */
+        edges: number;
+    } {
         return this.ingest.heldCounts();
     }
 
@@ -4492,8 +4588,11 @@ export class DataManager implements Manager {
      *     stats panel give -- and the cached mesh count
      */
     getStats(): {
+        /** How many nodes the graph holds. */
         nodeCount: number;
+        /** How many edges the graph holds. */
         edgeCount: number;
+        /** How many shared meshes the mesh cache holds. */
         cachedMeshes: number;
     } {
         const { nodes, edges } = this.heldCounts();

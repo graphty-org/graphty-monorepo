@@ -7,7 +7,9 @@
  * an empty card's Value opens its picker and a press on the open field keeps it open; and Done
  * after deleting the last card keeps All. In a filter card: switching a new card's side by its arrow keeps
  * focus on the side with the picker shut; the workspace's title keeps a name typed again unchanged and
- * goes back to its cards' name when emptied; and a card whose on box is off says so while edited.
+ * goes back to its cards' name when emptied; a card whose on box is off says so while edited; Escape
+ * on a new card's open value picker, and Cancel on a new card with a value ticked, take the card back;
+ * and the title's menu renames the card. The title's menu also shows and hides the matches table.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -15,7 +17,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession, Layer, RuleTree, UnionLeaf } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withFeatures } from "../../../test/features";
@@ -70,7 +72,7 @@ async function openLayer(where?: UnionLeaf): Promise<{ session: GraphSession; la
     });
     await session.styles.settled();
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Calm, / }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Calm, / }));
     await waitFor(() => {
         assert.isNotNull(document.querySelector(".sel-rest"));
     });
@@ -82,7 +84,7 @@ async function openLayer(where?: UnionLeaf): Promise<{ session: GraphSession; la
  * @returns the workspace.
  */
 async function openModal(): Promise<HTMLElement> {
-    await userEvent.click(await screen.findByRole("button", { name: /^Style Nodes\.\.\./ }));
+    await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
     return modal();
 }
 
@@ -139,7 +141,7 @@ const oneCard = (name?: string): UnionLeaf => ({
  * @param ws - the workspace.
  */
 async function done(ws: HTMLElement): Promise<void> {
-    await userEvent.click(within(ws).getByRole("button", { name: /^Done/ }));
+    await userEvent.click(page.elementLocator(ws).getByRole("button", { name: /^Done/ }));
     await waitFor(() => {
         assert.isNull(document.querySelector(".sel-ws"), "the workspace closed");
     });
@@ -176,7 +178,7 @@ describe("a style layer's workspace", () => {
         });
         await session.styles.settled();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Calm, / }));
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Calm, / }));
         const ws = await openModal();
         await waitFor(() => {
             assert.lengthOf(cards(), most);
@@ -189,7 +191,7 @@ describe("a style layer's workspace", () => {
         within(ws).getByText(`${String(most)} cards at most`);
         assert.strictEqual(add.getAttribute("aria-description"), `At most ${String(most)} cards`);
 
-        await userEvent.click(within(ws).getByRole("button", { name: "More for A" }));
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "More for A", exact: true }));
         const duplicate = await screen.findByRole("menuitem", { name: /^Duplicate/ });
         assert.include(duplicate.textContent, "No more cards");
         assert.strictEqual(duplicate.getAttribute("aria-disabled"), "true", "Duplicate cannot run");
@@ -205,8 +207,19 @@ describe("a style layer's workspace", () => {
             return found;
         });
         assert.notInclude(card.textContent, "Passes none");
-        await userEvent.click(within(card).getByRole("button", { name: "All nodes" }));
-        await within(card).findByRole("button", { name: "No nodes" });
+        // Start with is a grouped-buttons line under its small label.
+        const start = within(card).getByRole("radiogroup", { name: "Start with" });
+        const label = within(card).getByText("Start with", { selector: "label" });
+        assert.isAtMost(
+            label.getBoundingClientRect().bottom,
+            start.getBoundingClientRect().top + 1,
+            "the small label sits above its grouped buttons, not left of them",
+        );
+        assert.isTrue(within(start).getByRole("radio", { name: "All nodes" }).matches(":checked"));
+        await userEvent.click(page.elementLocator(start).getByText("No nodes", { exact: true }));
+        await waitFor(() => {
+            assert.isTrue(within(start).getByRole("radio", { name: "No nodes" }).matches(":checked"));
+        });
         await waitFor(() => {
             assert.include(card.textContent, "Passes none", "Keep from nothing keeps nothing");
         });
@@ -219,8 +232,8 @@ describe("a style layer's workspace", () => {
     it("a card renamed to nothing goes back to its letter", async () => {
         const { session, layer } = await openLayer(oneCard("Busy"));
         const ws = await openModal();
-        await userEvent.click(await within(ws).findByRole("button", { name: "More for Busy" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "More for Busy", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Rename/ }));
         // The card's name turns into a box in its header, its name selected.
         await waitFor(() => {
             const box = ws.querySelector(".cm-card-head input");
@@ -237,13 +250,34 @@ describe("a style layer's workspace", () => {
         });
     });
 
+    it("+ Condition adds a Keep step, and its own grouped buttons make it Add or Except", async () => {
+        const { session, layer } = await openLayer(oneCard());
+        const ws = await openModal();
+        const [card] = await waitFor(() => {
+            assert.lengthOf(cards(), 1);
+            return cards();
+        });
+        // One button opens the field picker; no row of verb buttons does.
+        assert.isNull(within(card).queryByRole("button", { name: "Keep" }));
+        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "Condition", exact: true }));
+        await screen.findByRole("combobox", { name: "Find attributes, results" });
+        await userEvent.keyboard("Largest component{Enter}");
+        const verb = await within(card).findByRole("radiogroup", { name: /^What .* does$/ });
+        assert.isTrue(within(verb).getByRole("radio", { name: /Keep/ }).matches(":checked"), "Keep by default");
+        await userEvent.click(page.elementLocator(verb).getByText("Except", { exact: true }));
+        await done(ws);
+        await waitFor(() => {
+            assert.strictEqual(unionOf(session, layer.id)?.branches[0]?.steps.at(-1)?.op, "except");
+        });
+    });
+
     it("+ Card with a value that takes no test adds the card at once", async () => {
         const { session, layer } = await openLayer(oneCard());
         const ws = await openModal();
         await waitFor(() => {
             assert.lengthOf(cards(), 1);
         });
-        await userEvent.click(within(ws).getByRole("button", { name: /^Card$/ }));
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: /^Card$/ }));
         await screen.findByRole("combobox", { name: "Find attributes, results" });
         await userEvent.keyboard("Largest component{Enter}");
         await waitFor(() => {
@@ -269,7 +303,7 @@ describe("a style layer's workspace", () => {
         await screen.findByRole("combobox", { name: "Find attributes, results" });
         assert.strictEqual(field.getAttribute("aria-expanded"), "true");
 
-        await userEvent.click(field);
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "Value", exact: true }));
         await waitFor(() => {
             assert.strictEqual(field.getAttribute("aria-expanded"), "true", "the list stays open");
             assert.isNotNull(screen.queryByRole("combobox", { name: "Find attributes, results" }));
@@ -277,11 +311,36 @@ describe("a style layer's workspace", () => {
         assert.lengthOf(cards(), 1, "the empty card stays");
     });
 
+    it("the title's menu hides the matches table and shows it again", async () => {
+        await openLayer(oneCard());
+        const ws = await openModal();
+        const search = (): HTMLElement | null => within(ws).queryByLabelText("Search matches");
+        const toggle = async (): Promise<string> => {
+            await userEvent.click(page.getByCss(".sel-ws-head").getByRole("button", { name: /^More for / }));
+            const item = await screen.findByRole("menuitem", { name: /^(Show|Hide) table/ });
+            const label = item.textContent ?? "";
+            await userEvent.click(page.getByRole("menuitem", { name: /^(Show|Hide) table/ }));
+            return label;
+        };
+        // The table is shown under the preview as the workspace opens.
+        await waitFor(() => {
+            assert.isNotNull(search(), "the matches table is shown");
+        });
+        assert.match(await toggle(), /^Hide table/);
+        await waitFor(() => {
+            assert.isNull(search(), "the table is hidden");
+        });
+        assert.match(await toggle(), /^Show table/);
+        await waitFor(() => {
+            assert.isNotNull(search(), "the table is back");
+        });
+    });
+
     it("Done after deleting the only card keeps All", async () => {
         const { session, layer } = await openLayer(oneCard());
         const ws = await openModal();
-        await userEvent.click(await within(ws).findByRole("button", { name: "More for A" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: /^Delete/ }));
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "More for A", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Delete/ }));
         await waitFor(() => {
             const [card] = cards();
             assert.isDefined(card);
@@ -333,18 +392,18 @@ async function openPeople(): Promise<GraphSession> {
  * @returns the workspace.
  */
 async function boardCard(): Promise<HTMLElement> {
-    await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Value" }));
-    await userEvent.click(await screen.findByRole("option", { name: /^role(,|$)/ }));
+    await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Value", exact: true }));
+    await userEvent.click(page.getByRole("option", { name: /^role(,|$)/ }));
     const values = await screen.findByRole("group", { name: "role values" });
-    await userEvent.click(within(values).getByRole("checkbox", { name: /^board/ }));
+    await userEvent.click(page.elementLocator(values).getByRole("checkbox", { name: /^board/ }));
     return modal();
 }
 
 describe("a filter card's workspace", () => {
     it("switching a new card's side by its arrow keeps focus on the side, its value picker shut", async () => {
         await openPeople();
-        await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+        await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
         // The new card arrives with its Value field focused, its picker shut.
         await within(await modal()).findByRole("button", { name: "Value" });
         // A press on the side chosen puts focus on it; the arrow switches the side.
@@ -373,15 +432,17 @@ describe("a filter card's workspace", () => {
         };
         // The card is named after what it holds until it is given a name of its own.
         const original = "role board, rename";
-        const first = await within(head()).findByRole("button", { name: original });
-        await userEvent.click(first);
+        const first = (): Locator => page.getByCss(".sel-ws-head").getByRole("button", { name: original, exact: true });
+        await userEvent.click(first());
         await userEvent.keyboard("{Enter}");
         await within(head()).findByRole("button", { name: original });
 
-        await userEvent.click(within(head()).getByRole("button", { name: original }));
+        await userEvent.click(page.getByCss(".sel-ws-head").getByRole("button", { name: original, exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}Board{Enter}");
         await within(head()).findByRole("button", { name: "Board, rename" });
-        await userEvent.click(within(head()).getByRole("button", { name: "Board, rename" }));
+        await userEvent.click(
+            page.getByCss(".sel-ws-head").getByRole("button", { name: "Board, rename", exact: true }),
+        );
         await userEvent.keyboard("{Control>}a{/Control}{Backspace}{Enter}");
         await within(head()).findByRole("button", { name: original });
 
@@ -397,7 +458,7 @@ describe("a filter card's workspace", () => {
         await openPeople();
         await done(await boardCard());
         const list = await screen.findByRole("list", { name: "Filters" });
-        await userEvent.click(within(list).getByRole("checkbox", { name: /^Use/ }));
+        await userEvent.click(page.elementLocator(list).getByRole("checkbox", { name: /^Use/ }));
         await waitFor(() => {
             assert.isFalse(within(list).getByRole<HTMLInputElement>("checkbox", { name: /^Use/ }).checked);
         });
@@ -406,6 +467,52 @@ describe("a filter card's workspace", () => {
         await waitFor(() => {
             const title = document.querySelector<HTMLElement>('.sel-outline [data-row="title"]');
             assert.match(title?.getAttribute("aria-label") ?? "", /, being edited, off$/);
+        });
+    });
+
+    it("Escape on a new card's open value picker takes the card back", async () => {
+        const session = await openPeople();
+        await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
+        const field = await within(await modal()).findByRole("button", { name: "Value" });
+        await waitFor(() => {
+            assert.strictEqual(document.activeElement, field, "the new card's Value has focus");
+        });
+        await userEvent.keyboard("{Enter}");
+        await screen.findByRole("combobox", { name: "Find attributes, results" });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(document.querySelector(".sel-ws"), "the workspace closed");
+        });
+        assert.lengthOf(session.visibility.conditions, 0, "no filter was added");
+        assert.isNull(document.querySelector(".dp-filter-name"), "the Filters list holds no card");
+    });
+
+    it("Cancel on a new card with a value ticked takes the card back", async () => {
+        const session = await openPeople();
+        const ws = await boardCard();
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: /^Cancel/ }));
+        await waitFor(() => {
+            assert.isNull(document.querySelector(".sel-ws"), "the workspace closed");
+        });
+        assert.lengthOf(session.visibility.conditions, 0, "no filter was added");
+        assert.isNull(document.querySelector(".dp-filter-name"), "the Filters list holds no card");
+    });
+
+    it("the title's menu renames the card", async () => {
+        const session = await openPeople();
+        const ws = await boardCard();
+        await userEvent.click(page.getByCss(".sel-ws-head").getByRole("button", { name: /^More for / }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Rename/ }));
+        await waitFor(() => {
+            const box = ws.querySelector(".sel-ws-head input");
+            assert.isNotNull(box, "the title is a box");
+            assert.strictEqual(document.activeElement, box);
+        });
+        await userEvent.keyboard("{Control>}a{/Control}Board{Enter}");
+        await within(ws).findByRole("button", { name: "Board, rename" });
+        await done(ws);
+        await waitFor(() => {
+            assert.strictEqual(session.visibility.conditions[0]?.name, "Board");
         });
     });
 });

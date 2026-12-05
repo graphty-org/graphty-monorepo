@@ -827,7 +827,7 @@ const PALETTE_DEFAULTS = exempt(
     "Chooses the palette a layer written later takes when it names none; a project file saves the layer's resolved palette, and a reapply rewrites layers through style.patch.",
 );
 const HIGHLIGHT_DEFAULT = exempt(
-    "Chooses the colour a highlight written later takes when it names none; a project file saves the layer's resolved colour.",
+    "Chooses the color a highlight written later takes when it names none; a project file saves the layer's resolved color.",
 );
 const QUEUE = exempt("Schedules work; the doors that queue work have their own rows.");
 const EVENTS = exempt("Publishes and subscribes to events; it changes no state.");
@@ -1042,6 +1042,8 @@ const SESSION: Readonly<Record<string, Door>> = {
     recommendLayout: READ,
     plan: READ,
     on: LISTEN,
+    // Waits for a frame; changes nothing a project file saves.
+    afterFrame: READ,
     dispose: LIFECYCLE,
 };
 
@@ -1279,6 +1281,7 @@ const TIME_API: Readonly<Record<string, Door>> = {
     candidates: READ,
     notices: READ,
     parse: READ,
+    parseSpan: READ,
     inside: READ,
     atStart: READ,
     atEnd: READ,
@@ -1522,6 +1525,21 @@ const STYLES_API: Readonly<Record<string, Door>> = {
     deleteRow: calls(["no-such-row"], [{ op: "style.patch", action: "deleteRow", id: "no-such-row" }]),
     duplicateRow: calls(["no-such-row"], [{ op: "style.patch", action: "duplicateRow", id: "no-such-row" }]),
     toFile: READ,
+    savedPalettes: READ,
+    savePalette: calls(
+        [{ name: "door palette", colors: ["#000000", "#ffffff"] }],
+        [
+            {
+                op: "style.patch",
+                action: "savePalette",
+                palette: { name: "door palette", colors: ["#000000", "#ffffff"] },
+            },
+        ],
+    ),
+    removeSavedPalette: calls(
+        ["no-such-palette"],
+        [{ op: "style.patch", action: "removeSavedPalette", id: "no-such-palette" }],
+    ),
     setDefaultPalettes: PALETTE_DEFAULTS,
     setHighlightColor: HIGHLIGHT_DEFAULT,
 };
@@ -1837,7 +1855,9 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             rendererStatus: READ,
             restartRenderer: RENDER,
             renderPath: MACHINE,
+            batchedAboveNodes: MACHINE,
             antialias: MACHINE,
+            atRestAboveEdges: MACHINE,
             preserveDrawingBuffer: MACHINE,
             limits: MACHINE,
             rowCounts: READ,
@@ -1999,10 +2019,15 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             getNodeBatches: READ,
             getEdgeRowLines: READ,
             drawnNodeSpots: READ,
+            drawnHalos: READ,
             getNodeIdTarget: READ,
             getEdgeIdTarget: READ,
             renderPath: READ,
+            batchedAboveNodes: READ,
+            setBatchedAboveNodes: MACHINE,
             antialias: READ,
+            atRestAboveEdges: READ,
+            setAtRestAboveEdges: MACHINE,
             setAntialias: MACHINE,
             preserveDrawingBuffer: READ,
             setRenderPath: MACHINE,
@@ -2208,6 +2233,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             borderReachAlong: READ,
             screenBorder: READ,
             framingBounds: READ,
+            framingReach: READ,
             drawnHalfExtents: READ,
             surfaceIsBox: READ,
             surfaceIsClosedForm: READ,
@@ -2229,6 +2255,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnSourceMesh: RENDER,
             drawnInstanceColor: READ,
             wholeScale: READ,
+            wholeDepthScale: READ,
             batchableIn: READ,
             batchLook: READ,
             drawnBoundingBox: READ,
@@ -2241,6 +2268,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             paintedSourceMesh: READ,
             drawnByRowScan: READ,
             selectionShowsOnlyHalo: READ,
+            paintChangesOnlyHalo: READ,
             drawnInBatch: READ,
             togglesOwnMeshes: READ,
             walksEachFrame: READ,
@@ -2300,6 +2328,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnCentre: READ,
             drawnCaps: READ,
             drawnHeadPosition: READ,
+            drawnInBatch: READ,
             // Draws a pulled edge again when a style hid or showed one of its ends.
             redrawPulledOffEnds: RENDER,
             arrowHeadStackCaps: READ,
@@ -2327,6 +2356,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             followRenumberedRows: RENDER,
             togglesOwnMeshes: READ,
             columnEnd: READ,
+            rowEnd: READ,
+            hiddenEnd: READ,
             endRow: READ,
             batchEndRow: READ,
             endDrawnAsGroup: READ,
@@ -2431,6 +2462,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             notePainted: RENDER,
             notePaintDrawn: RENDER,
             notePaintQueued: RENDER,
+            // Publishes how far a repaint drawn over frames has got: an event, no state.
+            publishProgress: RENDER,
             drawHeld: READ,
             addNode: calls([{ id: "door-c" }], [addNodes({ id: "door-c" })]),
             addNodes: calls([[{ id: "door-d" }]], [addNodes({ id: "door-d" })]),
@@ -2512,6 +2545,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             building: READ,
             preStepsInFlight: READ,
             loadArrangement: DERIVED,
+            // Asked by the redraw after a load: whether the engine took only the rows a forward write changed.
+            tookRowsOnly: TRANSPORT,
             dimension: READ,
             step: TRANSPORT,
             stepBatch: TRANSPORT,
@@ -2614,6 +2649,12 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
     {
         name: "RowTable",
         file: "src/render/RowTable.ts",
+        half: "renderer",
+        whole: RENDER,
+    },
+    {
+        name: "NodeMoveLog",
+        file: "src/render/NodeMoveLog.ts",
         half: "renderer",
         whole: RENDER,
     },
@@ -2807,6 +2848,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             onPointerDown: GESTURE,
             onPointerMove: GESTURE,
             onPointerUp: GESTURE,
+            cancelPress: GESTURE,
             onHover: INPUT,
             getNode: READ,
             select: SELECTION,
@@ -2918,6 +2960,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             typeOf: READ,
             stage: SOURCE_STEPS_WRITE,
             declareType: SOURCE_STEPS_WRITE,
+            typeByValue: SOURCE_STEPS_WRITE,
             removeEdit: SOURCE_STEPS_WRITE,
             settleEdit: SOURCE_STEPS_WRITE,
             resolveStep: SOURCE_STEPS_WRITE,
@@ -3465,6 +3508,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             valueLabels: READ,
             statistics: READ,
             fingerprint: READ,
+            distances: READ,
             addNodes: calls([[{ id: "door-a" }]], [addNodes({ id: "door-a" })]),
             addEdges: calls([[{ src: "door-a", dst: "door-b" }]], [addEdges({ src: "door-a", dst: "door-b" })]),
             importColumns: calls(
@@ -3713,6 +3757,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             pick: DRAFT_ACT,
             use: DRAFT_ACT,
             editStep: DRAFT_ACT,
+            renameJoin: DRAFT_ACT,
             removeStep: DRAFT_ACT,
             moveStep: DRAFT_ACT,
             replaceStep: DRAFT_ACT,
@@ -4289,6 +4334,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             backgroundColor: READ,
             selectionStyle: READ,
             pinnedStyle: READ,
+            hoveredStyle: READ,
             startingRows: READ,
             editableBase: READ,
             timelineHiddenLook: READ,
@@ -4527,6 +4573,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             wakeForLift: TRANSPORT,
             // Whether the engine keeps nodes apart by their drawn size (`nodeGap`).
             spacesBySize: READ,
+            // Whether a 2D/3D switch starts the engine from the arrangement it replaces.
+            startsFromArrangement: READ,
             // Reads a `clusterBy` path over the snapshot; the layout manager fills it in when it starts the engine.
             clusterColumn: READ,
             // A row's stored record and a node id's store row, for `clusterBy` over rows with no `Node`; the layout
@@ -4719,6 +4767,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             frameDrawn: RENDER,
             fencedFrames: READ,
             gpuFinishedFrame: READ,
+            smoothFrameOwed: READ,
             setPixelRatio: RENDER,
             resize: RENDER,
             drawHeld: RENDER,
@@ -4848,7 +4897,7 @@ export const GESTURE_DOORS: Readonly<Record<string, string>> = {
         "source-steps " +
         "experiment is on; the door rows here run with it off. Checked by test/session/source-steps/*.test.ts.",
     "data.expand":
-        "Double-clicking a node when the layout behaviour supplies fetchNodes and fetchEdges (src/NodeBehavior.ts); " +
+        "Double-clicking a node when the layout behavior supplies fetchNodes and fetchEdges (src/NodeBehavior.ts); " +
         "checked by test/browser/expansion-through-behaviour.test.ts.",
     "data.source-expand":
         "Clicking or double-clicking a node when behavior.expand.trigger is set and no fetchNodes and fetchEdges " +

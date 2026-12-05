@@ -34,7 +34,7 @@ const meta: Meta = {
     render: renderFn,
     decorators: [eventWaitingDecorator],
     argTypes: {
-        nodeColor: { control: "color", table: { category: "Colour" }, name: "node.color" },
+        nodeColor: { control: "color", table: { category: "Color" }, name: "node.color" },
         nodeShape: { control: "select", options: nodeShapes, table: { category: "Shape" }, name: "node.shape" },
         nodeSize: {
             control: { type: "range", min: 0.1, max: 10, step: 0.1 },
@@ -45,7 +45,7 @@ const meta: Meta = {
         nodeLabel: { control: "text", table: { category: "Label" }, name: "node.label" },
         nodeOpacity: {
             control: { type: "range", min: 0.1, max: 1, step: 0.1 },
-            table: { category: "Colour" },
+            table: { category: "Color" },
             name: "node.opacity",
         },
     },
@@ -309,14 +309,17 @@ export const Halo: Story = {
 
         await assertGraphLoaded(scene, { nodes: 4, edges: 0 });
 
-        const halos = scene.graph.scene.meshes.filter(
-            (mesh) => mesh.name.startsWith("graphty-selection-halo") && mesh.isVisible && mesh.isEnabled(),
-        );
+        // The halos drawn, by node: a `Node`'s own or a batch's, so the count holds on both render paths.
+        const halos = scene.graph.drawnHalos();
+        const haloed = [...halos.keys()].map(String).sort();
 
-        await holds(halos.length === 3, "Styles/Node Halo: three of the four nodes are highlighted");
         await holds(
-            halos.some((mesh) => mesh.name.toLowerCase().includes("#00bcd4")),
-            "Styles/Node Halo: one highlight is drawn in the layer's own colour",
+            haloed.join(",") === "box,gold,teal",
+            `Styles/Node Halo: three of the four nodes are highlighted, drawn around [${haloed.join(", ")}]`,
+        );
+        await holds(
+            halos.get("teal")?.name.toLowerCase().includes("#00bcd4") === true,
+            "Styles/Node Halo: one highlight is drawn in the layer's own color",
         );
         await assertDistinctPicture(scene, "Styles/Node");
     },

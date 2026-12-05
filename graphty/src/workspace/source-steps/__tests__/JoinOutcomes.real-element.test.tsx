@@ -15,13 +15,16 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
+import { WORKSPACE_WORDS } from "../words";
 import {
     addMatch,
     advanced,
+    checkedWay,
     choose,
     done,
     draftOf,
     emptyProject,
+    fromHeadMenu,
     joinAs,
     joinLines,
     joinsOf,
@@ -30,6 +33,7 @@ import {
     pickableWays,
     pickFields,
     pickSources,
+    removeOpen,
     selectJoin,
     waysToJoin,
 } from "./sourceSteps";
@@ -415,8 +419,8 @@ const CASES: readonly Case[] = [
                 ["staff", "boss"],
             ],
         ],
-        ways: ["Edge from staff to staff, boss -> sid"],
-        pick: "Edge from staff to staff, boss -> sid",
+        ways: ["Edge from staff to staff, sid -> boss"],
+        pick: "Edge from staff to staff, sid -> boss",
         lines: ["staff, boss"],
         makes: [3, 2],
     },
@@ -483,14 +487,14 @@ const CASES: readonly Case[] = [
 /**
  * The number the key above the graph gives one of its items.
  * @param modal - the workspace.
- * @param label - the item's label, such as "nodes new".
+ * @param label - the item's label for one and for several, such as "new node" and "new nodes".
  * @returns the number.
  */
-function keyCount(modal: HTMLElement, label: string): number {
+function keyCount(modal: HTMLElement, label: readonly [string, string]): number {
     const item = [...modal.querySelectorAll("[aria-label]")].find((each) =>
-        new RegExp(`^${label} \\d+$`).test(each.getAttribute("aria-label") ?? ""),
+        new RegExp(`^(1 ${label[0]}|\\d+ ${label[1]})$`).test(each.getAttribute("aria-label") ?? ""),
     );
-    return Number(item?.getAttribute("aria-label")?.split(" ").at(-1) ?? 0);
+    return Number(item?.getAttribute("aria-label")?.split(" ").at(0) ?? 0);
 }
 
 /**
@@ -500,13 +504,13 @@ function keyCount(modal: HTMLElement, label: string): number {
 async function countsAgree(modal: HTMLElement): Promise<void> {
     await waitFor(() => {
         const counts = modal.querySelector(".jw-counts")?.textContent ?? "";
-        for (const [label, one, many] of [
-            ["nodes new", "new node", "new nodes"],
-            ["edges new", "new edge", "new edges"],
+        for (const [one, many] of [
+            ["new node", "new nodes"],
+            ["new edge", "new edges"],
         ] as const) {
-            const n = keyCount(modal, label);
+            const n = keyCount(modal, [one, many]);
             const said = counts.match(new RegExp(`(\\d+) (${many}|${one})(?![a-z])`))?.[1];
-            assert.strictEqual(Number(said ?? 0), n, `the card's ${many} and the key's ${label}: ${counts}`);
+            assert.strictEqual(Number(said ?? 0), n, `the card's ${many} and the key's: ${counts}`);
         }
     });
 }
@@ -521,7 +525,9 @@ describe("a join card's ways to join (source-steps)", () => {
             await addMatch(modal, at + 2, a, b);
         }
         assert.deepStrictEqual(waysToJoin(modal), ways);
-        assert.lengthOf(joinsOf(session), 0, "nothing is applied before one is picked");
+        // A complete match joins at once by a default type, which the reader's pick then replaces.
+        const first = checkedWay(modal);
+        assert.strictEqual(joinsOf(session).length > 0, first !== null, "a default type is applied as it is picked");
         await joinAs(modal, pick);
         await waitFor(() => {
             assert.lengthOf(joinsOf(session), steps);
@@ -529,15 +535,15 @@ describe("a join card's ways to join (source-steps)", () => {
         assert.deepStrictEqual(after(session), makes);
         await countsAgree(modal);
         assert.deepStrictEqual(joinLines(modal), lines);
-        // One undo takes the whole card's join back and leaves its lines.
-        await userEvent.click(within(modal).getByRole("button", { name: /^Undo/ }));
+        // Undo takes the card's last write back as one step, and Redo makes the picked join again.
+        const made = JSON.stringify(draftOf(session).steps());
+        await fromHeadMenu(modal, "Undo");
         await waitFor(() => {
-            assert.lengthOf(joinsOf(session), 0);
+            assert.notStrictEqual(JSON.stringify(draftOf(session).steps()), made, "the last write is taken back");
         });
-        assert.deepStrictEqual(waysToJoin(modal), ways, "its lines are there, how to join asked again");
-        assert.isNull(within(modal).queryByRole("radio", { checked: true, name: pick }));
-        await joinAs(modal, pick);
+        await fromHeadMenu(modal, "Redo");
         await waitFor(() => {
+            assert.strictEqual(checkedWay(modal), pick);
             assert.lengthOf(joinsOf(session), steps);
         });
         await done(modal);
@@ -572,7 +578,10 @@ describe("a join card's ways to join (source-steps)", () => {
                         .sort();
                 const was = edges();
                 await advanced(again);
-                await userEvent.fill(within(again).getByRole("combobox", { name: "Edge type" }), "linked");
+                await userEvent.fill(
+                    page.elementLocator(again).getByRole("combobox", { name: "Edge type", exact: true }),
+                    "linked",
+                );
                 await userEvent.keyboard("{Enter}");
                 await waitFor(() => {
                     const [row] = joinsOf(session);
@@ -598,7 +607,7 @@ describe("a join card's ways to join (source-steps)", () => {
         });
         assert.include(counts, "nodes matched", "both wait: the entries are new nodes, which the rows matched");
         assert.notInclude(counts, "merged");
-        assert.isNotNull(within(modal).getByLabelText("nodes merged 0"), "none of the graph's nodes is merged");
+        assert.isNull(within(modal).queryByLabelText(/^\d+ nodes merged$/u), "none of the graph's nodes is merged");
     });
 
     it("a set of matches no one join reads lists what each makes by itself, and picking one leaves the others out", async () => {
@@ -614,16 +623,46 @@ describe("a join card's ways to join (source-steps)", () => {
         assert.isNull(within(modal).queryByRole("combobox", { name: "Match 2 field 1" }));
     });
 
+    it("the key names the wider ring a three-source card draws on what its last source reaches (#10211)", async () => {
+        // The identifiers reach every account, the watchlist through them only A1 (phone p1).
+        const { session, modal } = await opened(["accounts"], ["identifiers", "watch"]);
+        await pickSources(modal, "accounts", "identifiers");
+        await pickFields(modal, "account", "account_id");
+        await addMatch(modal, 2, ["identifiers", "phone"], ["watch", "value"]);
+        await joinAs(modal, "Fields of identifiers and watch on accounts");
+        await waitFor(() => {
+            assert.lengthOf(joinsOf(session), 2);
+        });
+        assert.deepStrictEqual(joinLines(modal), ["accounts + identifiers + watch"], "one card");
+        const ring = (id: string): number => session.styles.explain({ node: id }).merged["node.haloScale"] ?? 0;
+        for (const look of ["Card colors", "Styled"]) {
+            await userEvent.click(page.elementLocator(modal).getByText(look, { exact: true }));
+            await waitFor(() => {
+                assert.strictEqual(keyCount(modal, ["merged node", "merged nodes"]), 3, look);
+                const wider = ["A1", "A2", "A3"].filter((id) => ring(id) > ring("A2"));
+                assert.deepStrictEqual(wider, ["A1"], `A1 alone rings wider (${look})`);
+                assert.strictEqual(
+                    keyCount(modal, ["node every step merges", "nodes every step merges"]),
+                    wider.length,
+                    `its key row (${look})`,
+                );
+            });
+        }
+    });
+
     it("a match of no row offers nothing new, while a written card always shows its own way", async () => {
         const { session, modal } = await opened(["accounts"], ["identifiers", "watch"]);
         await pickSources(modal, "accounts", "identifiers");
         await pickFields(modal, "account", "account_id");
         await joinAs(modal, "Fields of identifiers on accounts");
         await userEvent.click(
-            within(within(modal).getByRole("radiogroup", { name: "Rows per node" })).getByText("List all"),
+            page
+                .elementLocator(modal)
+                .getByRole("radiogroup", { name: "Rows per node", exact: true })
+                .getByText("List all", { exact: true }),
         );
         await newest(session, (step) => step.act?.aggregate?.["*"] === "list", "every phone");
-        await userEvent.click(within(modal).getByRole("button", { name: "Join" }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Join", exact: true }));
         await pickSources(modal, "accounts", "watch");
         await pickFields(modal, "account", "value");
         assert.isNotEmpty(waysToJoin(modal), "no account is a watched value: its ways still show");
@@ -633,10 +672,10 @@ describe("a join card's ways to join (source-steps)", () => {
         await newest(session, (step) => step.act?.into.field === "phone", "on the phones the first card brought");
         assert.strictEqual(after(session)[0], 3);
         await selectJoin(modal, "accounts + identifiers");
-        await userEvent.click(within(modal).getByRole("button", { name: /^Remove/ }));
+        await removeOpen(modal);
         await selectJoin(modal, "accounts + watch");
         await within(modal).findByRole("radio", { checked: true, name: "Fields of watch on accounts" });
-        await within(modal).findByRole("radiogroup", { name: "No match" });
+        await within(modal).findByRole("radiogroup", { name: WORKSPACE_WORDS.unmatchedRows });
         await screen.findByRole("dialog", { name: "Join" });
         await choose(modal, "Source 1", "identifiers");
         assert.lengthOf(joinsOf(session), 0, "its source changed, the card asks again");

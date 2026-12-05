@@ -7,6 +7,7 @@
  * tests each get their own.
  */
 
+import type { DataTableSort } from "@graphty/compact-mantine";
 import type { AutosaveEntry, Graphty as GraphtyElement, Lighting } from "@graphty/graphty-element";
 import type { AiPointing } from "@graphty/graphty-element/ai";
 import type { AiResultCode, AiResultParams, GeneratorParams } from "@graphty/graphty-element/catalog";
@@ -29,9 +30,14 @@ import type {
 } from "@graphty/graphty-element/session";
 import { type ReactNode, useSyncExternalStore } from "react";
 
+import type { FeedbackDraft } from "../../components/FeedbackModal";
 import type { StartSample } from "../../data/sampleManifest";
 import type { InspectedKind } from "../commands/registry";
+import type { DataPageWork } from "../data-page/useLoadDraft";
+import type { ExportDraft } from "../export/choices";
 import type { JoinHow } from "../join/commands";
+import type { NoteView } from "../notes/NotesPlace";
+import type { Verb } from "../selection/model";
 import {
     layoutOf,
     MAP_DEPTH_INDEPENDENT_SIZE,
@@ -39,6 +45,12 @@ import {
     readWorkspaceLayout,
     writeWorkspaceLayout,
 } from "../settings/preferences";
+import type { Card } from "../style/cards";
+import type { KeptCustomModel } from "../style/CustomModelDialog";
+import type { KeptGroupList } from "../style/Groups";
+import type { DataBinding, DataChoice, KeptBulk } from "../style/row";
+import type { KeptShaderDrafts } from "../style/ShaderEditorDialog";
+import type { KeptArrangement } from "../table/TableDock";
 
 /**
  * How the open project was opened, when opening it again gives the same project: one of the app's
@@ -155,6 +167,16 @@ export interface WorkspaceState {
     /** The tab last chosen per inspected kind. */
     readonly tabs: Readonly<Record<string, InspectorTab>>;
     /**
+     * The inspector tab the reader last picked and the item it was picked on (its identity), which
+     * wins over the tab that item opens on until a link opens a row on a tab of its own; null: none.
+     */
+    readonly inspectorPick: { readonly identity: string; readonly tab: InspectorTab } | null;
+    /**
+     * A run's settings as the reader changed them in the inspector and has not yet run again, by
+     * the run's id in graphty-element; null: none.
+     */
+    readonly runDraft: { readonly run: string; readonly values: Readonly<Record<string, unknown>> } | null;
+    /**
      * The Style tab's Node or Edge tab, one for the whole panel: kept while the next row styles
      * that kind, else the kind the row styles (combined Style panel, 2026-10-16).
      */
@@ -209,6 +231,12 @@ export interface WorkspaceState {
      */
     readonly dockTab: string;
     /**
+     * The reader's arrangement of the table dock, kept while it is closed: each table's sort,
+     * column order and hidden keys and results, the members chip, Shown / All, and the issue its
+     * rows are narrowed to.
+     */
+    readonly dockArrangement: KeptArrangement;
+    /**
      * A table column to bring into view once the dock shows it (`a:<attribute>`), set by Show in
      * table and cleared by the dock; null when none is asked for.
      */
@@ -255,6 +283,27 @@ export interface WorkspaceState {
         readonly selected?: string | null;
         /** The name being edited in place: a group's id, or `title` for the selection's own; or null. */
         readonly renaming?: string | null;
+        /** The cards folded to their header line, by group id. */
+        readonly folded?: readonly string[];
+        /**
+         * The step being added: its group, its verb, whether its value picker is open, the row
+         * selected before it and the letters typed to open the picker; or null.
+         */
+        readonly adding?: {
+            readonly branch: string;
+            readonly op: Verb;
+            readonly open: boolean;
+            readonly back?: string | null;
+            readonly seed?: string;
+        } | null;
+    } | null;
+    /**
+     * Whether each selection workspace host (a style layer's selector, a filter card) draws its
+     * preview in group colors and shows its matches strip; null: both on for both.
+     */
+    readonly selectionShown: {
+        readonly colors: Readonly<Record<"selector" | "filter", boolean>>;
+        readonly strip: Readonly<Record<"selector" | "filter", boolean>>;
     } | null;
     /**
      * A new filter card to open once the Filters section shows it: on a field
@@ -447,8 +496,143 @@ export interface WorkspaceState {
         readonly form: "full" | "section";
         readonly storage: Readonly<Record<string, SourceStorage>>;
     } | null;
+    /**
+     * What the Export dialog holds: the output shown, each output's choices (the Report's title
+     * and words among them) and the files exported. Null until the reader changes one.
+     */
+    readonly exportDraft: ExportDraft | null;
+    /** The shader editor's unsent drafts, one per target, kept when it closes without adding; null: none yet. */
+    readonly shaderDrafts: KeptShaderDrafts | null;
     /** The terms the Custom score dialog opens with (a result's Combine into a score...), else null. */
-    readonly scoreOn: { readonly kind: "node" | "edge"; readonly terms: readonly ScoreTerm[] } | null;
+    readonly scoreOn: {
+        readonly kind: "node" | "edge";
+        readonly terms: readonly ScoreTerm[];
+        /** The name the reader typed; absent: the first free one. */
+        readonly name?: string;
+    } | null;
+    /** The Notes place's Status, Tag, Author and Sort; null: every note, newest first. */
+    readonly notesView: NoteView | null;
+    /** What the reader typed in Report a problem (its attachments cannot come back); null: nothing yet. */
+    readonly feedbackDraft: FeedbackDraft | null;
+    /**
+     * The name being edited in place and what names its row (`source:<key>`, `chat:<id>`); null: no
+     * rename open.
+     */
+    readonly renameDraft: { readonly on: string; readonly text: string } | null;
+    /** Whether the Assistant shows its chat list in place of the log. */
+    readonly assistantListing: boolean;
+    /** What the reader typed in the Graph place's find box; "": nothing. */
+    readonly findText: string;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, by its side and layer rows
+     * (`node:<row ids>`): true when they show the cards rather than the selection editor.
+     */
+    readonly conditionCardsOpen: Readonly<Record<string, boolean>>;
+    /**
+     * The open condition cards of a Which nodes or Which edges row, in the reader's order, by its
+     * side and layer rows: a card with no value yet is in no layer's selector, so only this keeps it.
+     */
+    readonly conditionCards: Readonly<Record<string, readonly Card[]>>;
+    /**
+     * Text typed in an open condition card and not yet committed (its number or date boxes, its
+     * value search), by the card's place and key and what holds the text.
+     */
+    readonly conditionDrafts: Readonly<Record<string, Readonly<Partial<Record<string, string>>>>>;
+    /**
+     * A selection step's card as typed before it is committed, and its links condition with no
+     * count yet, by the step's place.
+     */
+    readonly stepDrafts: Readonly<Record<string, Card>>;
+    /** Links where... picked in a step's Advanced before its condition is written, by the step's place. */
+    readonly linksWhere: Readonly<Record<string, boolean>>;
+    /**
+     * What the reader made on the open Data page: the door it was opened from, the file settings,
+     * column roles, table and rows shown, under one key while the page is open. The file itself
+     * comes back from graphty-element's autosave (`data.prepared()`).
+     */
+    readonly dataPageWork: Readonly<Record<string, DataPageWork>>;
+    /**
+     * A style row's Text section as the reader left it, by side and layer rows (`node:<row ids>`),
+     * and by entry (`node:<row ids>:<kind>`): the kind whose fixed words are being typed, the words
+     * so far, and whether its settings are open. Also the words typed and not yet written in a
+     * property row's text field (`node:<row ids>:<channel>`, words only) and in a pop-out's text
+     * field (`field:<channel>:<field name>`). And the table column being renamed (`dock:rename`,
+     * its id as `typing`) with the name typed so far (`dock:rename:words`). And the timeline's Time
+     * window pop-over, open (`time:window`, as `settings`), with the From and To typed in it
+     * (`time:window:from`, `time:window:to`), each for the range it opened on (as `typing`).
+     */
+    readonly textDrafts: Readonly<
+        Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
+    >;
+    /**
+     * A bound property's binding pop-out as the reader left it: open, by side, layer rows and
+     * channel (`node:<row ids>:<channel>`), with, for several layers, the binding it holds until it
+     * closes; and a Range with one end typed and the other not yet, by the layers it writes to and
+     * channel (`range:<layer ids>:<channel>`).
+     */
+    readonly bindingDrafts: Readonly<
+        Record<
+            string,
+            {
+                readonly open?: true;
+                readonly draft?: DataBinding;
+                readonly low?: number;
+                readonly high?: number;
+            }
+        >
+    >;
+    /**
+     * A property's binding pop-out for several layers, open, by side, layer rows and channel
+     * (`node:<row ids>:<channel>`): the binding it holds, each layer's value when it opened, and
+     * whether the reader changed anything in it.
+     */
+    readonly bulkBindings: Readonly<Record<string, KeptBulk>>;
+    /**
+     * The field last picked for a property of several layers, by side and layer rows
+     * (`node:<row ids>`): another property of the same layers opens on it.
+     */
+    readonly bulkFields: Readonly<Record<string, DataChoice>>;
+    /**
+     * A binding pop-out's group list as the reader left it, by the layers it lists for and channel
+     * (`groups:<layer ids>:<channel>`): the groups whose detail is open, the whole list shown, its
+     * search, sort and picked rows, and a name being typed; and a group detail's Name being typed
+     * (`name:<layer id>:<path>:<groups>`).
+     */
+    readonly groupLists: Readonly<Record<string, KeptGroupList>>;
+    /**
+     * The selection workspace's matches strip as the reader left it (`strip`): the search typed and
+     * the column it is sorted by.
+     */
+    readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
+    /**
+     * The toolbar's Layout popover as the reader left it (`popover`): the layout row whose form is
+     * open beside the list (null: the list alone).
+     */
+    readonly layoutWork: Readonly<Record<string, { readonly picked: string | null }>>;
+    /**
+     * What the reader edited in each layout form and has not applied, by layout row
+     * (`<layout id>/<engine>`), with the values the form opened on: a form closed without Apply
+     * opens again on the edits while it would still open on the same values.
+     */
+    readonly layoutDrafts: Readonly<
+        Record<
+            string,
+            { readonly basis: Readonly<Record<string, unknown>>; readonly values: Readonly<Record<string, unknown>> }
+        >
+    >;
+    /**
+     * What the reader set in the Load custom model dialog: the address loaded, the layer's own
+     * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
+     */
+    readonly customModelDraft: KeptCustomModel | null;
+    /** The style row whose Shape line opened the Load custom model dialog (its layer ids), else null. */
+    readonly customModelOn: string | null;
+    /**
+     * The shader list the shader editor was opened from (`background`, or a style row's side and
+     * layer ids), and the shader a Duplicate and edit copies; null while it is closed. Its text is
+     * in `shaderDrafts`.
+     */
+    readonly shaderEditorOn: { readonly list: string; readonly duplicateOf?: string } | null;
     /** The source a Sources row's Export... opened Data on (its key), else null. */
     readonly exportSource: string | null;
     /** The source the server form opens on (a catalog id, Open network data's card), else null. */
@@ -534,6 +718,8 @@ export const ON_RELOAD = {
     inspected: "kept: element-id",
     styleRow: "kept: element-id",
     tabs: "kept",
+    inspectorPick: "kept",
+    runDraft: "kept",
     styleSide: "kept",
     leftWidth: "this tab: changes on every drag step, too often to write to autosaved work",
     assistantWidth: "this tab: changes on every drag step, too often to write to autosaved work",
@@ -553,11 +739,13 @@ export const ON_RELOAD = {
     dockOpen: "kept",
     timeSpeed: "kept",
     dockTab: "kept",
+    dockArrangement: "kept",
     dockColumn: "fresh: request: a one-time request the dock clears",
     dockIssue: "fresh: request: a one-time request the dock clears",
     dockRows: "fresh: request: a one-time request the dock clears",
     editingSelection: "fresh: derived: the selection editor that reopens writes it again",
     selectionWorkspace: "kept: element-id",
+    selectionShown: "kept",
     filterDraft: "fresh: request: a one-time request the Filters section clears",
     fieldsEntry: "fresh: request: a one-time request Fields clears",
     dockMaximized: "kept",
@@ -599,7 +787,31 @@ export const ON_RELOAD = {
     analyzeValues: "kept",
     pathDraft: "kept",
     saveAsDraft: "kept",
+    exportDraft: "kept",
+    shaderDrafts: "kept",
     scoreOn: "kept",
+    notesView: "kept",
+    feedbackDraft: "kept",
+    renameDraft: "kept",
+    assistantListing: "kept",
+    findText: "kept",
+    conditionCardsOpen: "kept",
+    conditionCards: "kept",
+    conditionDrafts: "kept",
+    stepDrafts: "kept",
+    linksWhere: "kept",
+    dataPageWork: "kept",
+    textDrafts: "kept",
+    bindingDrafts: "kept",
+    bulkBindings: "kept",
+    bulkFields: "kept",
+    groupLists: "kept",
+    matchesWork: "kept",
+    layoutWork: "kept",
+    layoutDrafts: "kept",
+    customModelDraft: "kept",
+    customModelOn: "kept",
+    shaderEditorOn: "kept",
     serverEdit: "kept",
     singleKeyShortcuts: "fresh: read: read from this browser's settings at start",
     mapDepthIndependentSize: "fresh: read: read from this browser's settings at start",
@@ -694,6 +906,8 @@ const INITIAL: WorkspaceState = {
     inspected: null,
     styleRow: null,
     tabs: {},
+    inspectorPick: null,
+    runDraft: null,
     styleSide: "node",
     leftWidth: PANEL_MIN,
     assistantWidth: null,
@@ -712,11 +926,20 @@ const INITIAL: WorkspaceState = {
     dockOpen: false,
     timeSpeed: 1,
     dockTab: "nodes",
+    dockArrangement: {
+        views: {
+            node: { hidden: [], order: [], sort: null, issue: null },
+            edge: { hidden: [], order: [], sort: null, issue: null },
+        },
+        members: null,
+        all: false,
+    },
     dockColumn: null,
     dockIssue: null,
     dockRows: null,
     editingSelection: null,
     selectionWorkspace: null,
+    selectionShown: null,
     filterDraft: null,
     fieldsEntry: null,
     dockMaximized: false,
@@ -759,7 +982,31 @@ const INITIAL: WorkspaceState = {
     analyzeValues: null,
     pathDraft: null,
     saveAsDraft: null,
+    exportDraft: null,
+    shaderDrafts: null,
     scoreOn: null,
+    notesView: null,
+    feedbackDraft: null,
+    renameDraft: null,
+    assistantListing: false,
+    findText: "",
+    conditionCardsOpen: {},
+    conditionCards: {},
+    conditionDrafts: {},
+    stepDrafts: {},
+    linksWhere: {},
+    dataPageWork: {},
+    textDrafts: {},
+    bindingDrafts: {},
+    bulkBindings: {},
+    bulkFields: {},
+    groupLists: {},
+    matchesWork: {},
+    layoutWork: {},
+    layoutDrafts: {},
+    customModelDraft: null,
+    customModelOn: null,
+    shaderEditorOn: null,
     serverEdit: null,
     singleKeyShortcuts: true,
     notice: null,
@@ -783,6 +1030,8 @@ export interface Opening {
     readonly load: (session: GraphSession, element: GraphtyElement) => Promise<void>;
     /** Where focus goes once it is loaded, when not to the opened graph's heading. */
     readonly focus?: () => void;
+    /** The load brings back kept work, its own style included, so the reader's default style is not added. */
+    readonly restores?: true;
     /** Called by the workspace once the load is read and focus handed on, or it failed. */
     readonly settle: SettleOpen;
 }
@@ -888,6 +1137,8 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
                     : given;
             // Opening a layer row selects that layer: a selection's Style tab goes on editing it.
             const opened = fields.inspected?.kind === "layer-row" ? fields.inspected.id : undefined;
+            // A link that opens a row on a tab of its own (a layer's look opens on Style) wins over the last pick.
+            const linked = fields.inspected?.tab !== undefined && !("inspectorPick" in fields);
             // Another project opening starts with nothing pinned, unless the write puts its kept pins back.
             const otherProject =
                 fields.project !== undefined && fields.project?.id !== state.project?.id && !("reportPins" in fields);
@@ -904,6 +1155,7 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
                 ...(otherProject ? { reportPins: [] } : {}),
                 ...fields,
                 ...(opened === undefined ? {} : { styleRow: opened }),
+                ...(linked ? { inspectorPick: null } : {}),
                 ...("announcement" in fields ? { announced: state.announced + 1 } : {}),
             };
             listeners.forEach((listener) => {

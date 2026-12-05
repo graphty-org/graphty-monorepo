@@ -178,6 +178,15 @@ function antialiasFromAttribute(value: string | null): Antialias {
 }
 
 /**
+ * A size threshold attribute's value: a count, or no attribute (or an empty one) for none.
+ * @param value - The attribute, or null when there is none.
+ * @returns The count, or undefined.
+ */
+function sizeThresholdFromAttribute(value: string | null): number | undefined {
+    return value === null || value.trim() === "" ? undefined : Number(value);
+}
+
+/**
  * The `preserve-drawing-buffer` attribute's value: only `"false"` turns it off, and no attribute
  * leaves it on.
  * @param value - The attribute, or null when there is none.
@@ -246,8 +255,9 @@ export class Graphty extends LitElement {
         }
 
         /* The ring is for keyboard focus. A press focuses the canvas from script (its pointerdown
-           default is prevented), and Chrome then draws the ring whenever a key was the last input
-           anywhere on the page; see the constructor. */
+           default is prevented), and so does a dialog handing focus back as it closes; Chrome then
+           draws the ring by its own reading of the input before. Hidden while the page's last
+           input was a pointer press; see #watchInputKind. */
         [data-pointer-focus] canvas:focus-visible {
             outline: none;
         }
@@ -307,6 +317,8 @@ export class Graphty extends LitElement {
     #unwatchProgress: (() => void) | null = null;
     /** Unsubscribes the three shader mirrors. */
     #unwatchShaders: (() => void) | null = null;
+    /** Removes the page listeners that track whether the last input was a pointer or a key. */
+    #unwatchInputKind: (() => void) | null = null;
     /** See {@link Graphty.accessibleDescription}. */
     #accessibleDescription: ((facts: AccessibleGraphFacts) => string) | undefined;
     /** See {@link Graphty.accessibleAnnouncement}. */
@@ -347,14 +359,30 @@ export class Graphty extends LitElement {
         // the host's box, never from the canvas's intrinsic 2:1 ratio; being positioned also
         // anchors the absolutely positioned XR UI overlay.
         this.#element.setAttribute("style", "position: absolute; inset: 0; display: block;");
-        // A press on the drawing hides the keyboard focus ring until a key is pressed in it or
-        // focus leaves it. On the container, so a replaced canvas is covered too.
-        const pointerFocus = (on: boolean) => (): void => {
-            this.#element.toggleAttribute("data-pointer-focus", on);
+    }
+
+    /**
+     * Hides the canvas's keyboard focus ring while the reader's last input anywhere on the page was
+     * a pointer press, and shows it again after a key. Watched on the whole page, not the drawing:
+     * a menu or dialog opened from the drawing takes focus and hands it back from script when it
+     * closes, and Chrome would draw the ring on that return whenever the dialog's own field had
+     * shown one (#10992). The flag sits on the container, so a replaced canvas is covered too.
+     * @returns Removes the listeners.
+     */
+    #watchInputKind(): () => void {
+        const view = this.ownerDocument.defaultView ?? globalThis;
+        const pointer = (): void => {
+            this.#element.toggleAttribute("data-pointer-focus", true);
         };
-        this.#element.addEventListener("pointerdown", pointerFocus(true), { capture: true });
-        this.#element.addEventListener("keydown", pointerFocus(false), { capture: true });
-        this.#element.addEventListener("focusout", pointerFocus(false));
+        const key = (): void => {
+            this.#element.toggleAttribute("data-pointer-focus", false);
+        };
+        view.addEventListener("pointerdown", pointer, { capture: true });
+        view.addEventListener("keydown", key, { capture: true });
+        return () => {
+            view.removeEventListener("pointerdown", pointer, { capture: true });
+            view.removeEventListener("keydown", key, { capture: true });
+        };
     }
 
     /**
@@ -523,7 +551,12 @@ export class Graphty extends LitElement {
      * (`<project name>.graphty.json`) without marking the project saved: it is a copy, and
      * `project.dirty` is left as it was. To save, use `downloadProject`. The file is assembled from
      * the export's UTF-8 chunks, never as one string.
-     * @param format - The format id, as `session.catalog.formats()` lists it.
+     *
+     * To look at an export's `losses` before deciding to save it, call `exportGraph` and hand its
+     * result here in place of the format: the file is written from that result, so the graph is
+     * exported once, not twice. Only `fileName` is read from the options then.
+     * @param format - The format id, as `session.catalog.formats()` lists it, or a result
+     *     `exportGraph` already returned.
      * @param options - The writer's options, as `exportGraph` takes them, and the file's name.
      * @returns The export, whose `losses` list everything the format could not hold.
      * @throws A `GraphtyError` (as a rejection), as `exportGraph` rejects.
@@ -532,24 +565,27 @@ export class Graphty extends LitElement {
      * ```typescript
      * const { losses } = await element.downloadGraph("graphml");
      * for (const loss of losses) console.warn(loss.code, loss.params);
+     *
+     * const result = await element.exportGraph("csv");
+     * if (result.losses.length === 0 || confirm("Save anyway?")) await element.downloadGraph(result);
      * ```
      */
     async downloadGraph(
-        format: FormatId,
+        format: FormatId | ExportResult,
         options: ExportGraphOptions & { readonly fileName?: string } = {},
     ): Promise<ExportResult> {
         const { fileName, ...exportOptions } = options;
-        const result = await this.exportGraph(format, exportOptions);
+        const result = typeof format === "string" ? await this.exportGraph(format, exportOptions) : format;
+        const { format: id } = result;
         const chunks: BlobPart[] = [];
         for await (const chunk of result.bytes) {
             chunks.push(chunk.slice());
         }
         const { name } = this.session.project;
-        const descriptor = this.session.catalog.formats().find((entry) => entry.id === format);
+        const descriptor = this.session.catalog.formats().find((entry) => entry.id === id);
         downloadBlob(
             new Blob(chunks, { type: descriptor?.mimeTypes[0] ?? "application/octet-stream" }),
-            fileName ??
-                (format === "graphty" ? projectFileName(name) : formatFileName(name, descriptor?.extensions[0])),
+            fileName ?? (id === "graphty" ? projectFileName(name) : formatFileName(name, descriptor?.extensions[0])),
         );
         return result;
     }
@@ -897,6 +933,7 @@ export class Graphty extends LitElement {
         }
 
         this.#wired = true;
+        this.#unwatchInputKind = this.#watchInputKind();
         this.renderRoot.appendChild(this.#element);
         if (this.#minimapOn) {
             this.#minimapView.attach(this.renderRoot);
@@ -1536,6 +1573,8 @@ export class Graphty extends LitElement {
      */
     #shutDown(): void {
         this.#wired = false;
+        this.#unwatchInputKind?.();
+        this.#unwatchInputKind = null;
         this.#carried = new Map(
             [...Graphty.elementProperties.keys()].map((name) => [String(name), Reflect.get(this, name) as unknown]),
         );
@@ -3479,7 +3518,7 @@ export class Graphty extends LitElement {
             try {
                 this.#graph.setLayoutBehavior(value);
             } catch (error: unknown) {
-                elementLogger.error("the layout behaviour was refused. Keeping the one already set.", asError(error));
+                elementLogger.error("the layout behavior was refused. Keeping the one already set.", asError(error));
 
                 return;
             }
@@ -5593,7 +5632,9 @@ export class Graphty extends LitElement {
      * @param options - The writer's options; `{ variant: "neo4j" }` with "csv" writes a Neo4j
      *     admin-import file; `{ notes: true }` adds the `graphty.notes.count` and
      *     `graphty.notes.text` columns (notes are left out by default, and reported as
-     *     `W_GRAPHTY_NOTES`)
+     *     `W_GRAPHTY_NOTES`); `{ reuse: true }` hands back the export the last `reuse: true` call
+     *     made for the same format and options while nothing it writes has changed, so a preview
+     *     and the save after it build the file once
      * @returns What the export loses, and the document as `text()` or as UTF-8 `bytes`
      * @since 3.0.0
      * @example
@@ -7468,6 +7509,8 @@ export class Graphty extends LitElement {
      * `"batched"` needs WebGL2 or WebGPU. On a WebGL1 context every node is drawn as an object, as
      * under `"objects"`: `rowCounts.batchedNodes` stays 0, and `limits` are not in force
      * (`W_LIMITS_IGNORED`).
+     *
+     * To switch to `"batched"` by graph size, set `batchedAboveNodes`.
      * @returns The path asked for.
      * @example
      * ```html
@@ -7495,6 +7538,72 @@ export class Graphty extends LitElement {
     }
 
     /**
+     * The node count above which the element draws on renderPath `"batched"` by itself, or
+     * undefined (the default) for never. Past it, `renderPath` becomes `"batched"` before the nodes
+     * that cross it are stored, whether they arrive in one write or over many; it does not go back
+     * when the graph shrinks, which draws the same picture. Set `renderPath` yourself to leave it.
+     * @returns The threshold.
+     * @example
+     * ```html
+     * <graphty-element batched-above-nodes="10000"></graphty-element>
+     * ```
+     */
+    @property({ attribute: "batched-above-nodes", converter: { fromAttribute: sizeThresholdFromAttribute } })
+    get batchedAboveNodes(): number | undefined {
+        return this.#graph.batchedAboveNodes;
+    }
+    /**
+     * Sets the node threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    set batchedAboveNodes(value: number | undefined) {
+        const oldValue = this.#graph.batchedAboveNodes;
+
+        try {
+            this.#graph.setBatchedAboveNodes(value);
+        } catch (error) {
+            elementLogger.error(
+                `${error instanceof Error ? error.message : String(error)}. Keeping ${String(oldValue)}.`,
+            );
+            return;
+        }
+
+        this.requestUpdate("batchedAboveNodes", oldValue);
+    }
+
+    /**
+     * The edge count above which an `antialias` of `true` draws as `"at-rest"`, or undefined (the
+     * default) for never. Followed every frame, both ways: while the graph holds more edges,
+     * `antialias` reads `"at-rest"`, and `true` again once it holds no more than this. Any other
+     * `antialias` setting is left as it is.
+     * @returns The threshold.
+     * @example
+     * ```html
+     * <graphty-element at-rest-above-edges="100000"></graphty-element>
+     * ```
+     */
+    @property({ attribute: "at-rest-above-edges", converter: { fromAttribute: sizeThresholdFromAttribute } })
+    get atRestAboveEdges(): number | undefined {
+        return this.#graph.atRestAboveEdges;
+    }
+    /**
+     * Sets the edge threshold. A value that is not a number of at least 0 is reported and ignored.
+     */
+    set atRestAboveEdges(value: number | undefined) {
+        const oldValue = this.#graph.atRestAboveEdges;
+
+        try {
+            this.#graph.setAtRestAboveEdges(value);
+        } catch (error) {
+            elementLogger.error(
+                `${error instanceof Error ? error.message : String(error)}. Keeping ${String(oldValue)}.`,
+            );
+            return;
+        }
+
+        this.requestUpdate("atRestAboveEdges", oldValue);
+    }
+
+    /**
      * Whether the canvas is drawn with multisampling (4x), which smooths the edges of lines and
      * nodes. `false` turns it off: harder edges, and faster frames when there are very many edges.
      * Nothing else about the picture changes. Under renderPath "batched" it also draws plain straight
@@ -7510,15 +7619,18 @@ export class Graphty extends LitElement {
      * `"shader"` builds the canvas without multisampling, as `false` does, and under renderPath
      * "batched" draws plain straight edges with the cheaper line program, their edges smoothed by
      * the line shader itself: smooth lines, still or moving, at close to `false`'s cost. Everything
-     * else is drawn as `false` draws it, with hard edges: nodes, curved, looped, bent, arc, animated,
-     * dashed and capped lines, and lines with `blending` off. On renderPath "objects" it draws as
-     * `false` does.
+     * else -- nodes, curved, looped, bent, arc, animated, dashed and capped lines, lines with
+     * `blending` off, and every line on renderPath "objects" -- is smoothed after the frame is drawn,
+     * by one full-canvas FXAA pass, whose cost does not grow with the graph.
      * @remarks
      * Set it as an attribute, in any position in the tag, or as a property before using any other
      * property or method of the element: the engine reads it once, when it is built. After that,
      * an element built with `true` or `"at-rest"` switches between those two at any time; any
      * other change takes effect only on a new element and raises the warning `W_ANTIALIAS_LATE`,
      * as a `graphty-warning` event.
+     *
+     * With `atRestAboveEdges` set, a `true` reads and draws as `"at-rest"` while the graph holds
+     * more edges than that.
      * @experimental cosmograph
      * @example
      * ```html

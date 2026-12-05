@@ -14,14 +14,17 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
+import { WORKSPACE_WORDS } from "../words";
 import {
     addMatch,
     advanced,
+    cardCount,
     choose,
     done,
     draftOf,
-    drop,
     emptyProject,
+    fromHeadMenu,
+    headMenu,
     joinAs,
     joinLines,
     joinsOf,
@@ -29,9 +32,11 @@ import {
     pickField,
     pickFields,
     pickSources,
+    removeOpen,
     rowWith,
     select,
     selectJoin,
+    stageFile,
 } from "./sourceSteps";
 
 withFeatures(["source-steps"]);
@@ -62,7 +67,7 @@ async function opened(
     );
     store.set({ dockOpen: false, dockMaximized: false });
     for (const [name, text] of files) {
-        drop(name, text);
+        await stageFile(name, text);
         await screen.findByRole("listitem", { name });
     }
     return { session, modal: await joinPlus() };
@@ -74,7 +79,7 @@ async function opened(
  */
 async function joinPlus(): Promise<HTMLElement> {
     const place = await screen.findByRole("region", { name: "Data place" });
-    await userEvent.click(within(place).getByRole("button", { name: "Join" }));
+    await userEvent.click(page.elementLocator(place).getByRole("button", { name: "Join", exact: true }));
     return screen.findByRole("dialog", { name: "Join" });
 }
 
@@ -87,10 +92,11 @@ async function joinPlus(): Promise<HTMLElement> {
 async function join(session: GraphSession, modal: HTMLElement, words: string): Promise<void> {
     await pickSources(modal, "people", "entries");
     await pickFields(modal, "badge", "badge");
-    const before = joinsOf(session).length;
+    // The complete match joins at once by a default type; the reader's pick then makes it this one.
     await joinAs(modal, words);
+    await within(modal).findByRole("radio", { name: words, checked: true });
     await waitFor(() => {
-        assert.isAbove(joinsOf(session).length, before);
+        assert.isAbove(joinsOf(session).length, 0);
     });
 }
 
@@ -136,7 +142,7 @@ describe("the join workspace's keys (source-steps)", () => {
     it("work after Undo took the open card's step back, and Esc still cancels", async () => {
         const { session, modal } = await opened(["entries.csv", ENTRIES]);
         await join(session, modal, NODE);
-        await userEvent.click(within(modal).getByText("No match"));
+        await userEvent.click(page.elementLocator(modal).getByText(WORKSPACE_WORDS.unmatchedRows, { exact: true }));
         await userEvent.keyboard("{Control>}z{/Control}");
         await waitFor(() => {
             assert.lengthOf(draftOf(session).steps(), 1, "only people's Add is left");
@@ -147,24 +153,33 @@ describe("the join workspace's keys (source-steps)", () => {
         assert.isNull(session.data.currentDraft());
     });
 
-    it("Redo makes the undone join again, from its button as from its key; with nothing to take back both are off", async () => {
+    it("Redo makes the undone join again, from its menu item as from its key; with nothing to take back both are off", async () => {
         const { session, modal } = await opened(["entries.csv", ENTRIES]);
-        const button = (name: RegExp): HTMLButtonElement =>
-            within(modal).getByRole<HTMLButtonElement>("button", { name });
-        assert.isTrue(button(/^Undo/).disabled, "nothing to undo yet");
+        // Whether the "..." menu's item is off; the menu is closed again after the look.
+        const off = async (name: string): Promise<boolean> => {
+            const menu = await headMenu(modal);
+            const item = within(menu).getByRole("menuitem", { name: new RegExp(`^${name}`, "u") });
+            const disabled = item.getAttribute("aria-disabled") === "true";
+            await userEvent.keyboard("{Escape}");
+            await waitFor(() => {
+                assert.isNull(screen.queryByRole("menu"));
+            });
+            return disabled;
+        };
+        assert.isTrue(await off("Undo"), "nothing to undo yet");
         await join(session, modal, NODE);
         const joins = (): number => joinsOf(session).length;
         const steps = session.history.steps.length;
-        await userEvent.click(button(/^Undo/));
+        await fromHeadMenu(modal, "Undo");
         await waitFor(() => {
             assert.strictEqual(joins(), 0);
-            assert.isFalse(button(/^Redo/).disabled);
         });
-        await userEvent.click(button(/^Redo/));
+        assert.isFalse(await off("Redo"));
+        await fromHeadMenu(modal, "Redo");
         await waitFor(() => {
             assert.strictEqual(joins(), 1);
-            assert.isTrue(button(/^Redo/).disabled);
         });
+        assert.isTrue(await off("Redo"));
         await userEvent.keyboard("{Control>}z{/Control}");
         await waitFor(() => {
             assert.strictEqual(joins(), 0);
@@ -186,7 +201,7 @@ describe("the join workspace's keys (source-steps)", () => {
         await waitFor(() => {
             assert.strictEqual(draftOf(session).side, "before");
         });
-        await userEvent.click(box);
+        await userEvent.click(page.elementLocator(modal).getByRole("combobox", { name: "Field 2", exact: true }));
         await screen.findByRole("option", { name: /^entry / });
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
@@ -204,7 +219,7 @@ describe("the join workspace's keys (source-steps)", () => {
         await join(session, modal, NODE);
         await advanced(modal);
         const type = within(modal).getByRole<HTMLInputElement>("combobox", { name: "Edge type" });
-        await userEvent.click(type);
+        await userEvent.click(page.elementLocator(modal).getByRole("combobox", { name: "Edge type", exact: true }));
         await userEvent.keyboard("entered{Escape}");
         await waitFor(() => {
             assert.strictEqual(type.value, "");
@@ -214,10 +229,10 @@ describe("the join workspace's keys (source-steps)", () => {
         assert.strictEqual(draftOf(session).steps().at(-1)?.act?.edgeType, undefined);
 
         // Typed, then a list pressed: the text is taken, and Escape is the list's.
-        await userEvent.click(type);
+        await userEvent.click(page.elementLocator(modal).getByRole("combobox", { name: "Edge type", exact: true }));
         await userEvent.keyboard("entered");
         const field = within(modal).getByRole("combobox", { name: "Field 1" });
-        await userEvent.click(field);
+        await userEvent.click(page.elementLocator(modal).getByRole("combobox", { name: "Field 1", exact: true }));
         await waitFor(() => {
             assert.strictEqual(draftOf(session).steps().at(-1)?.act?.edgeType, "entered");
         });
@@ -237,27 +252,30 @@ describe("the join workspace's keys (source-steps)", () => {
 
     it("Done selects a join begun and not finished, and says so; finished, it commits", async () => {
         const { session, modal } = await opened(["doors.csv", DOORS], ["entries.csv", ENTRIES]);
+        // Both matches whole join at once by their edge type; a second card with one source picked is begun.
         await matchBoth(modal);
-        await userEvent.click(within(modal).getByRole("button", { name: "Join" }));
-        await userEvent.click(within(modal).getByRole("button", { name: "Done" }));
+        await within(modal).findByRole("radio", { name: EDGE, checked: true });
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Join", exact: true }));
+        await choose(modal, "Source 1", "people");
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Done", exact: true }));
         assert.strictEqual((await within(modal).findByRole("alert")).textContent, "Unfinished");
         assert.strictEqual(
-            within(modal).getByRole<HTMLInputElement>("combobox", { name: "Match 2 field 1" }).value,
-            "door",
-            "the card it is drawn on",
+            within(modal).getByRole<HTMLInputElement>("combobox", { name: "Source 1" }).value,
+            "people",
+            "the card it is drawn on is open",
         );
-        await joinAs(modal, EDGE);
+        await removeOpen(modal);
         await waitFor(() => {
             assert.isNull(within(modal).queryByRole("alert"));
         });
         await done(modal);
-        assert.isAbove(session.data.edges().length, 0, "the blank card is no join begun");
+        assert.isAbove(session.data.edges().length, 0, "the joined card is committed");
     });
 
     it("both pickers list every source, waiting and in the graph, and only the second New nodes", async () => {
         const { modal } = await opened(["doors.csv", DOORS], ["entries.csv", ENTRIES]);
         const read = async (name: string): Promise<string[]> => {
-            await userEvent.click(within(modal).getByRole("combobox", { name }));
+            await userEvent.click(page.elementLocator(modal).getByRole("combobox", { name, exact: true }));
             const names = (await screen.findAllByRole("option")).map((option) => option.textContent ?? "");
             await userEvent.keyboard("{Escape}");
             return names;
@@ -283,22 +301,21 @@ describe("the join workspace's keys (source-steps)", () => {
                 ],
             );
         });
-        assert.strictEqual(within(modal).getByLabelText("Match count 2").textContent, "2 of 3 match");
+        assert.strictEqual(within(modal).getByLabelText("Match count 2").textContent, "2 of 3 rows matched");
     });
 
     it("draw a removed card again: Undo brings its step back, and once more its lines", async () => {
         const { session, modal } = await opened(["entries.csv", ENTRIES]);
         await join(session, modal, NODE);
-        await userEvent.click(within(modal).getByRole("button", { name: /^Remove/ }));
+        await removeOpen(modal);
         await waitFor(() => {
             assert.lengthOf(draftOf(session).steps(), 1);
         });
         assert.lengthOf(joinLines(modal), 0);
-        const undo = within(modal).getByRole("button", { name: /^Undo/ });
-        await userEvent.click(undo);
+        await fromHeadMenu(modal, "Undo");
         await within(modal).findByRole("radio", { checked: true, name: NODE });
         assert.deepStrictEqual(joinLines(modal), ["people + entries"]);
-        await userEvent.click(undo);
+        await fromHeadMenu(modal, "Undo");
         await waitFor(() => {
             assert.isNull(within(modal).queryByRole("radio", { checked: true, name: NODE }));
         });
@@ -346,16 +363,16 @@ describe("a join card's matches and table (source-steps)", () => {
         await matchBoth(modal);
         await joinAs(modal, EDGE);
         await newest(session, (row) => row.act !== null, "joined");
-        assert.strictEqual(within(modal).getByLabelText("Match count 1").textContent, "2 of 3 match, 1 empty");
-        assert.strictEqual(within(modal).getByLabelText("Match count 2").textContent, "2 of 3 match");
+        assert.strictEqual(cardCount(modal), "2 of 3 rows matched, 1 empty");
+        assert.strictEqual(within(modal).getByLabelText("Match count 2").textContent, "2 of 3 rows matched");
         assert.isNotNull(within(modal).getByText("Every match ignores"), "the switches set every match of the card");
-        await userEvent.click(within(modal).getByRole("switch", { name: "Ignore case" }));
-        await userEvent.click(within(modal).getByRole("switch", { name: "Ignore spaces" }));
+        await userEvent.click(page.elementLocator(modal).getByRole("switch", { name: "Ignore case", exact: true }));
+        await userEvent.click(page.elementLocator(modal).getByRole("switch", { name: "Ignore spaces", exact: true }));
         await waitFor(() => {
-            assert.strictEqual(within(modal).getByLabelText("Match count 2").textContent, "3 of 3 match");
+            assert.strictEqual(within(modal).getByLabelText("Match count 2").textContent, "3 of 3 rows matched");
         });
         const lines = within(modal).getByRole("radiogroup", { name: "Match" });
-        await userEvent.click(within(lines).getByText("door"));
+        await userEvent.click(page.elementLocator(lines).getByText("door", { exact: true }));
         rowWith(await within(modal).findByRole("grid", { name: "doors" }), "BLDG-02");
         await done(modal);
         assert.sameDeepMembers(
@@ -366,10 +383,16 @@ describe("a join card's matches and table (source-steps)", () => {
             ],
             "the edges carry their rows' columns",
         );
-        const entry = screen.getByRole("listitem", { name: "entries.csv" });
+        // The Data place hears the commit once the frame drawing it is shown (`afterFrame`), so the workspace
+        // closes before entries.csv's entry turns from staged into the loaded source's.
+        const entry = await waitFor(() => {
+            const item = screen.getByRole("listitem", { name: "entries.csv" });
+            assert.isNotNull(item.getAttribute("data-source"), "the entry is the loaded source's");
+            return item;
+        });
         const header = entry.querySelector<HTMLElement>("[aria-expanded=false]");
         if (header !== null) {
-            await userEvent.click(header);
+            await userEvent.click(page.elementLocator(entry).getByCss("[aria-expanded=false]").first());
         }
         assert.strictEqual(entry.querySelector('[data-kind="edge"]')?.textContent, "Edge 2", "the edges it made");
     });
@@ -384,11 +407,11 @@ describe("a join card's matches and table (source-steps)", () => {
         });
         await advanced(modal);
         const several = within(modal).getByRole("radiogroup", { name: "Several match" });
-        await userEvent.click(within(several).getByText("Skip"));
+        await userEvent.click(page.elementLocator(several).getByText("Skip", { exact: true }));
         await waitFor(() => {
             assert.deepInclude(draftOf(session).steps().at(-1)?.buckets, { merged: 1, fanOut: 1, keptNew: 0 });
         });
-        await userEvent.click(within(several).getByText("Each"));
+        await userEvent.click(page.elementLocator(several).getByText("Each", { exact: true }));
         await done(modal);
         assert.deepStrictEqual(
             ["B1", "B2", "B3", "B4"].map((id) => session.data.node(id)?.risk),
@@ -402,14 +425,25 @@ describe("a join card's matches and table (source-steps)", () => {
         await pickFields(modal, "phone", "value");
         await joinAs(modal, "Fields of watch on people");
         await newest(session, (row) => row.act?.unmatchedFrom === "drop", "Skip to start with");
-        await userEvent.click(within(modal).getByRole("button", { name: "Join" }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Join", exact: true }));
         await pickSources(modal, "people", "watch");
         await pickFields(modal, "name", "value");
         await within(modal).findByRole("radio", { name: "Fields of watch on people" });
         assert.deepStrictEqual(joinLines(modal), ["people + watch, phone", "people + watch, name"]);
         await selectJoin(modal, "people + watch, phone");
-        await userEvent.click(within(within(modal).getByRole("radiogroup", { name: "No match" })).getByText("Add"));
-        await newest(session, (row) => row.act?.unmatchedFrom === "keep", "its leftover row is a node");
+        await userEvent.click(
+            page
+                .elementLocator(modal)
+                .getByRole("radiogroup", { name: WORKSPACE_WORDS.unmatchedRows, exact: true })
+                .getByText(WORKSPACE_WORDS.addNode, { exact: true }),
+        );
+        // The second card joined at once too, so the first card's step is no longer the newest.
+        await waitFor(() => {
+            assert.isTrue(
+                joinsOf(session).some((row) => row.act?.unmatchedFrom === "keep"),
+                "its leftover row is a node",
+            );
+        });
         await selectJoin(modal, "people + watch, name");
         await within(modal).findByRole("radio", { name: "Merge watch nodes into people" });
     });
@@ -417,10 +451,11 @@ describe("a join card's matches and table (source-steps)", () => {
     it("never excludes rows picked in another card's list", async () => {
         const { session, modal } = await opened(["entries.csv", ENTRIES]);
         await join(session, modal, NODE);
-        await userEvent.click(await within(modal).findByRole("button", { name: /new edges$/ }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /new edges$/ }));
         await select(rowWith(await within(modal).findByRole("grid", { name: "Rows" }), "E1"));
         await within(modal).findByRole("button", { name: "Exclude" });
-        await userEvent.click(within(modal).getByRole("button", { name: /matched$/ }));
+        // Another count's list: the rows matched are counted in the card's header, which lists no step's rows.
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^\d+ empty rows?$/ }));
         await waitFor(() => {
             assert.isNull(
                 within(modal).queryByRole("button", { name: "Exclude" }),
@@ -428,16 +463,16 @@ describe("a join card's matches and table (source-steps)", () => {
             );
         });
         assert.isNull(draftOf(session).steps().at(-1)?.except ?? null);
-        await userEvent.click(within(modal).getByRole("button", { name: "Tables" }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Tables", exact: true }));
         await within(modal).findByRole("grid", { name: "entries" });
     });
 
     it("selecting another card shows its own sources' rows, never the list the last one left", async () => {
         const { session, modal } = await opened(["parts.csv", "part,color\nX1,red\nX2,blue"], ["entries.csv", ENTRIES]);
         await join(session, modal, NODE);
-        await userEvent.click(await within(modal).findByRole("button", { name: /new edges$/ }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /new edges$/ }));
         await within(modal).findByRole("grid", { name: "Rows" });
-        await userEvent.click(within(modal).getByRole("button", { name: "Join" }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Join", exact: true }));
         assert.isNull(within(modal).queryByRole("grid", { name: "Rows" }));
         await choose(modal, "Source 1", "parts");
         rowWith(await within(modal).findByRole("grid", { name: "parts" }), "blue");
@@ -455,15 +490,15 @@ describe("a join card's matches and table (source-steps)", () => {
     it("a reopened card says which rows it leaves out, before any list is opened, and takes them back", async () => {
         const { session, modal } = await opened(["entries.csv", ENTRIES]);
         await join(session, modal, NODE);
-        await userEvent.click(await within(modal).findByRole("button", { name: /new edges$/ }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /new edges$/ }));
         await select(rowWith(await within(modal).findByRole("grid", { name: "Rows" }), "E1"));
-        await userEvent.click(await within(modal).findByRole("button", { name: "Exclude" }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Exclude", exact: true }));
         await within(modal).findByRole("button", { name: "Include E1" });
         await done(modal);
         const again = await joinPlus();
         await selectJoin(again, "people + entries");
         assert.include(again.textContent ?? "", "1 excluded");
-        await userEvent.click(await within(again).findByRole("button", { name: "Include E1" }));
+        await userEvent.click(page.elementLocator(again).getByRole("button", { name: "Include E1", exact: true }));
         await waitFor(() => {
             assert.isNull(draftOf(session).steps().at(-1)?.except ?? null);
         });
@@ -490,9 +525,21 @@ describe("a join card's matches and table (source-steps)", () => {
         );
         assert.deepStrictEqual(read, ["entries", "people", "badge", "badge"]);
         await within(again).findByRole("radio", { checked: true, name: NODE });
-        await userEvent.click(within(within(again).getByRole("radiogroup", { name: "No match" })).getByText("Skip"));
+        await userEvent.click(
+            page
+                .elementLocator(again)
+                .getByRole("radiogroup", { name: WORKSPACE_WORDS.unmatchedRows, exact: true })
+                .getByText(WORKSPACE_WORDS.skipRow, { exact: true }),
+        );
         await newest(session, (row) => row.act?.unlinked === "drop", "its options are changed in place");
-        assert.include(again.textContent ?? "", "nodes removed 1", "E3 badges no one");
+        assert.include(again.textContent ?? "", "1 removed node", "E3 badges no one: one, said in the singular");
+        await waitFor(() => {
+            assert.include(
+                again.querySelector(".jw-counts")?.textContent ?? "",
+                "1 removed node",
+                "the card counts the nodes its join takes out, as the key does",
+            );
+        });
         assert.deepStrictEqual(joinLines(again), ["entries + people", "New join"], "still one card");
         await done(again);
         assert.isUndefined(session.data.node("E3"));
@@ -501,17 +548,17 @@ describe("a join card's matches and table (source-steps)", () => {
     it("a source added here is one line in the list, and removing it takes the joins onto it", async () => {
         const { session, modal } = await opened(["doors.csv", DOORS], ["entries.csv", ENTRIES]);
         await choose(modal, "Source 1", "doors");
-        await userEvent.click(await within(modal).findByRole("button", { name: "Add as is" }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Add as is", exact: true }));
         await waitFor(() => {
             assert.deepStrictEqual(joinLines(modal), ["doors, added"], "people, in the graph already, is no line");
         });
-        await userEvent.click(within(modal).getByRole("button", { name: "Join" }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Join", exact: true }));
         await pickSources(modal, "doors", "entries");
         await pickFields(modal, "door", "door");
         await joinAs(modal, "Node per entries row, linked to doors");
         await newest(session, (row) => row.act !== null, "joined");
         await selectJoin(modal, "doors, added");
-        await userEvent.click(within(modal).getByRole("button", { name: /^Remove/ }));
+        await removeOpen(modal);
         await waitFor(() => {
             assert.lengthOf(joinsOf(session), 0, "the join that names its nodes goes too");
         });
@@ -525,12 +572,14 @@ describe("a join card's matches and table (source-steps)", () => {
     it("edges with their ends unpicked are neither added nor done", async () => {
         const { session, modal } = await opened(["entries.csv", ENTRIES]);
         await choose(modal, "Source 1", "entries");
-        await userEvent.click(within(modal).getByRole("button", { name: "Expand entries rows" }));
-        await userEvent.click(await within(modal).findByText("Edges"));
+        await userEvent.click(
+            page.elementLocator(modal).getByRole("button", { name: "Expand entries rows", exact: true }),
+        );
+        await userEvent.click(page.elementLocator(modal).getByText("Edges", { exact: true }));
         await waitFor(() => {
             assert.isTrue(within(modal).getByRole("button", { name: "Add as is" }).hasAttribute("disabled"));
         });
-        await userEvent.click(within(modal).getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Done", exact: true }));
         assert.strictEqual((await within(modal).findByRole("alert")).textContent, "Unfinished");
         assert.lengthOf(session.data.staged(), 1);
     });
@@ -543,7 +592,7 @@ describe("a join card's matches and table (source-steps)", () => {
             const box = within(modal).getByRole("button", { name: "Done" }).getBoundingClientRect();
             const frame = modal.getBoundingClientRect();
             assert.isAtMost(box.right, frame.right);
-            assert.isAbove(within(modal).getByText("Join", { selector: ".sel-ws-title" }).clientWidth, 0);
+            assert.isAbove(modal.querySelector(".sel-ws-title")?.clientWidth ?? 0, 0, "the title keeps its room");
         });
     });
 
@@ -555,7 +604,7 @@ describe("a join card's matches and table (source-steps)", () => {
             { key: "entry", type: "entry" },
         );
         store.set({ dockOpen: false, dockMaximized: false });
-        drop("people.csv", PEOPLE);
+        await stageFile("people.csv", PEOPLE);
         await screen.findByRole("listitem", { name: "people.csv" });
         const modal = await joinPlus();
         await pickSources(modal, "entries", "people");
@@ -580,16 +629,72 @@ describe("a join card's matches and table (source-steps)", () => {
         await page.viewport(1280, 1000);
         const { session } = await emptyProject();
         await session.data.import({ type: "csv", config: { data: PEOPLE }, name: "people.csv" }, { key: "badge" });
-        drop("doors.csv", DOORS);
+        await stageFile("doors.csv", DOORS);
         const entry = await screen.findByRole("listitem", { name: "doors.csv" });
-        await userEvent.click(within(entry).getByRole("button", { name: /^Expand doors.csv/ }));
+        await userEvent.click(page.elementLocator(entry).getByRole("button", { name: /^Expand doors.csv/ }));
         const inspector = within(screen.getByRole("complementary", { name: "Inspector" }));
         await inspector.findByText("Rows");
         await inspector.findByText("Retrieved");
-        await userEvent.click(within(entry).getByRole("button", { name: "doors.csv menu" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
+        await userEvent.click(page.elementLocator(entry).getByRole("button", { name: "doors.csv menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Rename/ }));
         await userEvent.keyboard("gates{Enter}");
         await screen.findByRole("listitem", { name: /gates/ });
         assert.include(session.data.staged()[0]?.name ?? "", "gates");
+    });
+
+    it("are said in tooltips and to a screen reader, never drawn on the workspace (#10394)", async () => {
+        const { session, modal } = await opened(["entries.csv", ENTRIES]);
+        await join(session, modal, NODE);
+        // No key mark in what is drawn while no menu is open.
+        const words = (where: HTMLElement): string[] => (where.textContent ?? "").split(/[^A-Za-z+]+/u);
+        const drawn = words(modal);
+        for (const mark of ["Ctrl", "Cmd", "Esc", "Shift+J", "Del"]) {
+            assert.notInclude(drawn, mark, `${mark} is not drawn`);
+        }
+        const head = modal.querySelector<HTMLElement>(".sel-ws-head");
+        if (head === null) {
+            throw new Error("no header");
+        }
+        assert.notInclude(words(head), "B", "no lone B beside After");
+        for (const [control, key] of [
+            [within(head).getByRole("radiogroup", { name: "Before / After" }), "B"],
+            [within(head).getByRole("button", { name: "Cancel" }), "Escape"],
+            [within(modal).getByRole("button", { name: "Join" }), "Shift+J"],
+        ] as const) {
+            assert.strictEqual(control.getAttribute("aria-keyshortcuts"), key, `${key} is said to a screen reader`);
+        }
+        await userEvent.hover(page.elementLocator(head).getByRole("button", { name: "Cancel", exact: true }));
+        await screen.findByRole("tooltip", { name: /^Cancel\s*Esc$/u });
+        // An open "..." menu draws no key either: an item with a key names it in a tooltip on keyboard focus.
+        for (const more of [/^More for Join/u, /^More for /u]) {
+            await userEvent.click(page.elementLocator(modal).getByRole("button", { name: more }).nth(0));
+            const menu = await screen.findByRole("menu");
+            const inMenu = words(menu);
+            for (const mark of ["Ctrl", "Cmd", "F2", "Del", "R"]) {
+                assert.notInclude(inMenu, mark, `${mark} is not drawn in the menu`);
+            }
+            const items = within(menu).getAllByRole("menuitem");
+            const keyed = items.find(
+                (item) => item.hasAttribute("aria-keyshortcuts") && item.getAttribute("aria-disabled") !== "true",
+            );
+            if (keyed === undefined) {
+                throw new Error("no enabled menu item has a key");
+            }
+            assert.isNull(keyed.getAttribute("title"), "no native title stands in for the tooltip");
+            // Arrow down to it: the item's tooltip then names its label and its key.
+            for (const _ of items) {
+                if (document.activeElement === keyed) {
+                    break;
+                }
+                await userEvent.keyboard("{ArrowDown}");
+            }
+            assert.strictEqual(document.activeElement, keyed, "the keyed item has keyboard focus");
+            const tip = await screen.findByRole("tooltip", { name: new RegExp(`^${keyed.textContent ?? ""}`, "u") });
+            assert.notStrictEqual(tip.textContent, keyed.textContent, "the tooltip adds the key to the label");
+            await userEvent.keyboard("{Escape}");
+            await waitFor(() => {
+                assert.isNull(screen.queryByRole("menu"));
+            });
+        }
     });
 });

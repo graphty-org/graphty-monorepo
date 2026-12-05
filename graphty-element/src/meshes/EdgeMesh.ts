@@ -72,6 +72,8 @@ interface EdgeMeshOptions {
     styleId: string;
     width: number;
     color: string;
+    /** The share of a solid line's width left undrawn down its middle (`JoinedLineOptions.hollow`); default 0. */
+    hollow?: number;
 }
 
 export interface ArrowHeadOptions {
@@ -458,6 +460,32 @@ export class EdgeMesh {
     }
 
     /**
+     * The width a joined line program is handed for an edge's line, and whether it is in world units -- the one rule
+     * for every joined line drawn for an edge: its 3D static line, its pulled piece, a row line, and a shader surface
+     * or effect drawn along it. In 2D, or with a joined pattern ({@link EdgeMesh.pulledPattern}), the width is
+     * `width / 40` world units; otherwise it is the 3D line's screen width, `width * 20`. An animated greased line is
+     * no joined line: it takes `width / 40` in its own units (`createAnimatedLine`). A shader surface replaces the
+     * line, pattern and all, so it passes `patterned: false` and keeps the solid line's width whatever `line.type` is.
+     * @param style - The resolved style.
+     * @param scene - The scene.
+     * @param width - The line's width, as `EdgeMeshOptions` has it.
+     * @param options - Options.
+     * @param options.patterned - False when the program draws no pattern of the line's own (a shader surface).
+     * @returns The width handed to the program, and whether it is in world units.
+     */
+    static drawnLineWidth(
+        style: EdgeStyleConfig,
+        scene: Scene,
+        width: number,
+        { patterned = true }: { patterned?: boolean } = {},
+    ): { width: number; worldWidth: boolean } {
+        // a pattern no joined line draws (null) is drawn as pattern elements, never by a joined line
+        const pattern = patterned ? this.pulledPattern(style, width) : null;
+        const worldWidth = this.drawsFlat(scene) || (pattern !== null && pattern !== undefined);
+        return { width: worldWidth ? width / 40 : width * 20, worldWidth };
+    }
+
+    /**
      * The thin-instance batch that draws one edge appearance, or null for a patterned line.
      *
      * EVERY LINE BUT A PATTERNED ONE IS A SLOT HERE (issues #419 and #444), so a style draws what
@@ -540,7 +568,7 @@ export class EdgeMesh {
         const dashes = `${String(style.line?.dashLength ?? "")}|${String(style.line?.dashGap ?? "")}|${String(this.dashArrayOf(style))}`;
         const order = style.line?.drawOrder === undefined ? "" : `|o${String(style.line.drawOrder)}`;
         const key = shared
-            ? `edge-line|${lineType}|${String(options.width)}|${String(style.line?.minScreenWidth ?? "")}|${this.pulledPass(style)}|${String(style.line?.patternCount ?? "")}|${dashes}${order}`
+            ? `edge-line|${lineType}|${String(options.width)}|${String(style.line?.minScreenWidth ?? "")}|${this.pulledPass(style)}|${String(style.line?.patternCount ?? "")}|${dashes}${order}${this.drawsCurveRuns(style) ? "" : "|r"}`
             : styleKey;
         // A batch shared by shape holds edges of many opacities, so its first edge's opacity is not
         // its mesh's visibility: at 0 Babylon would draw none of them. Its translucent slots put it
@@ -613,7 +641,7 @@ export class EdgeMesh {
                         scene,
                         widened,
                         style.line?.minScreenWidth,
-                        { fade, opaque },
+                        { fade, opaque, hollow: options.hollow },
                     ),
                 ),
                 scene,
@@ -707,6 +735,20 @@ export class EdgeMesh {
             count: style.line?.patternCount,
             gap: dashGap === undefined ? undefined : width * Math.max(0, dashGap + dotShort),
         };
+    }
+
+    /**
+     * Whether a plain 3D line's batch lets a slot draw a whole curve (`curveRun`, `EdgeLineBatch.placeCurve`, #10046).
+     * Once one slot of a batch draws a curve, the batch draws every slot from the curve template, `CURVE_RUN_COPIES`
+     * (8) copies of the join template (#10423), so a slot laid as a run of a slot a piece costs 8 times its piece.
+     * Not for a style whose curves are
+     * routed (`routed`): a center arc (`line.arcRadius`) or a line through bends is laid a slot a piece, and a batch of
+     * them that took the template for its few lone curves drew some fifty times the vertices it needs.
+     * @param style - The resolved style.
+     * @returns True when the batch's slots may draw whole curves.
+     */
+    static drawsCurveRuns(style: EdgeStyleConfig): boolean {
+        return style.line?.arcRadius === undefined && parseBends(style.line?.bends) === null;
     }
 
     /**
@@ -808,7 +850,7 @@ export class EdgeMesh {
 
         return cache.getPulledBatch(key, () => {
             const mesh = flat
-                ? this.createFlatPulledLine(options, style, scene, leanLine, pattern)
+                ? this.createFlatPulledLine(options, style, scene, leanLine, pattern, curve)
                 : this.createStaticLine(options, style, scene, false, kind, pattern);
             // The rows are in graph-root's space, as a line batch's slots are.
             mesh.parent = scene.getTransformNodeByName("graph-root");
@@ -874,6 +916,7 @@ export class EdgeMesh {
      * @param scene - The scene.
      * @param lean - Whether it draws the lean program (`EDGE_PULLED_LEAN`), as a straight 3D batch does.
      * @param pattern - A dashed or dotted line's pattern, as the 2D joined line draws it (`lineBatch`).
+     * @param curve - Whether it is a curve batch (`EDGE_PULLED_CURVE`), as a 3D one is (#10083).
      * @returns The mesh.
      */
     private static createFlatPulledLine(
@@ -881,7 +924,8 @@ export class EdgeMesh {
         style: EdgeStyleConfig,
         scene: Scene,
         lean: LeanLines,
-        pattern?: JoinedLineOptions["pattern"],
+        pattern: JoinedLineOptions["pattern"] | undefined,
+        curve: boolean,
     ): Mesh {
         return CustomLineRenderer.createJoinedLineMesh(
             {
@@ -892,6 +936,7 @@ export class EdgeMesh {
                 minScreenWidth: style.line?.minScreenWidth,
                 opaque: this.drawsOpaque(style),
                 pulled: true,
+                pulledCurve: curve,
                 pulledLean: lean,
                 pattern,
             },
@@ -1150,7 +1195,7 @@ export class EdgeMesh {
         // calculateArrowPosition() uses actualSize = length * scaleFactor
         // So the sphere's diameter must be length * scaleFactor
         const sphereDotScaleFactor = EdgeMesh.getArrowGeometry("sphere-dot").scaleFactor ?? 1;
-        const sphereDiameter = length * sphereDotScaleFactor; // e.g., 0.5 * 0.25 = 0.125
+        const sphereDiameter = length * sphereDotScaleFactor; // as wide as a dot cap: the whole arrow length
 
         return FilledArrowRenderer.capOf(
             scene,
@@ -1275,18 +1320,20 @@ export class EdgeMesh {
         return CustomLineRenderer.createJoinedLineMesh(
             {
                 // a pattern's width is in world units, as `lineBatch` gives the object path's patterned line
-                width: pattern === undefined ? options.width * 20 : options.width / 40, // Scale factor to match GreasedLine sizing
-                worldWidth: pattern !== undefined,
+                ...this.drawnLineWidth(style, scene, options.width),
                 pattern,
                 color: options.color,
                 opacity: this.opacityOf(style),
                 widened,
                 minScreenWidth: style.line?.minScreenWidth,
+                hollow: options.hollow,
                 fade: widened ? this.fadeOf(style) : undefined,
                 opaque: this.drawsOpaque(style),
                 pulled: pulled !== false,
                 pulledCurve: pulled === "curve",
                 pulledLean: pulled === "smooth" ? "smooth" : pulled === "lean",
+                // a plain 3D line's slot may draw a whole lone curve (`EdgeLineBatch.placeCurve`, #10046)
+                curveRun: pulled === false && !widened && pattern === undefined && this.drawsCurveRuns(style),
             },
             scene,
         );
@@ -1551,21 +1598,14 @@ export class EdgeMesh {
         cap?: { lineWidth?: number; size?: number; breadth?: number },
     ): ArrowGeometry {
         switch (arrowType) {
-            // Center-based arrows (all use same positioning, no scaling)
+            // Center-based arrows (all use same positioning, no scaling): a sphere dot is as wide as a dot
             case "dot":
             case "open-dot":
-                return {
-                    positioningMode: "center", // Symmetric, positioned by center
-                    needsRotation: false,
-                    positionOffset: 0,
-                };
-
             case "sphere-dot":
                 return {
                     positioningMode: "center", // Symmetric, positioned by center
                     needsRotation: false,
                     positionOffset: 0,
-                    scaleFactor: 0.25, // Small dot-sized sphere (1/4 size)
                 };
 
             // A crossed delta's line runs on through its bar to the back of its delta
@@ -1586,8 +1626,9 @@ export class EdgeMesh {
 
             // A vee's line runs on under it to its notch, half the cap back from its tip: Graphviz strokes a shaft
             // from the notch to the back (arrows.c arrow_type_crow0), Cytoscape.js and vis-network draw the line on
-            // under the vee
+            // under the vee; a hollow vee's line meets its outline at the notch
             case "vee":
+            case "hollow-vee":
                 return {
                     positioningMode: "tip",
                     needsRotation: false,

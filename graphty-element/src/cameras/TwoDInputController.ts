@@ -7,7 +7,7 @@ import { type CanvasKeyAction, canvasKeyAction } from "../catalog/canvasKeys";
 import { firstSight } from "../input/first-sight";
 import { type CameraGestureKind, type GestureEndHooks, WheelRun } from "./gestureEnd";
 import { wheelZoomFactor } from "./InputUtils";
-import { TwoDCameraController, TwoDCameraControlsConfigType } from "./TwoDCameraController";
+import { nominalFrames, TwoDCameraController } from "./TwoDCameraController";
 
 interface GestureSession {
     panX: number;
@@ -32,8 +32,6 @@ interface GestureSession {
 export class InputController implements GestureEndHooks {
     /** Told once when a reader's camera gesture ends; see `camera:gesture-end`. */
     public onGestureEnd: ((kind: CameraGestureKind) => void) | null = null;
-    /** Asks the render loop for one more frame; see {@link WheelRun}. */
-    public requestFrame: (() => void) | null = null;
     /** What the drag or touch gesture under way has done, once it moved the camera. */
     private dragKind: CameraGestureKind | null = null;
     /** What the camera keys have been doing, until the camera's inertia comes to rest. */
@@ -102,12 +100,10 @@ export class InputController implements GestureEndHooks {
      * Creates a new InputController instance.
      * @param cam - The 2D camera controller to manipulate
      * @param canvas - The HTML canvas element to attach input listeners to
-     * @param config - Configuration options for 2D camera controls
      */
     constructor(
         private readonly cam: TwoDCameraController,
         private readonly canvas: HTMLCanvasElement,
-        private readonly config: TwoDCameraControlsConfigType,
     ) {
         this.canvas.setAttribute("tabindex", "0"); // Make focusable
         // Note: setupMouse() and setupTouch() are called in enable() to allow re-enabling
@@ -155,13 +151,13 @@ export class InputController implements GestureEndHooks {
                     if (finger) {
                         // Two or more fingers are the gesture recognizer's (setupTouch).
                         if (fingers.size === 1) {
-                            this.panByPixels(e.clientX - finger.x, e.clientY - finger.y, this.config.touchPanScale);
+                            this.panByPixels(e.clientX - finger.x, e.clientY - finger.y, this.cam.config.touchPanScale);
                         }
 
                         finger.x = e.clientX;
                         finger.y = e.clientY;
                     } else if (isPanning && e.buttons === 1) {
-                        this.panByPixels(e.clientX - lastX, e.clientY - lastY, this.config.mousePanScale);
+                        this.panByPixels(e.clientX - lastX, e.clientY - lastY, this.cam.config.mousePanScale);
                         lastX = e.clientX;
                         lastY = e.clientY;
                     }
@@ -180,7 +176,7 @@ export class InputController implements GestureEndHooks {
             if (pi.type === PointerEventTypes.POINTERWHEEL && newWheel(e)) {
                 this.wheelRun.wheel();
                 // In proportion to the delta, so a trackpad zooms no faster than a mouse wheel
-                const delta = wheelZoomFactor(e, this.config.mouseWheelZoomSpeed);
+                const delta = wheelZoomFactor(e, this.cam.config.mouseWheelZoomSpeed);
                 if (this.zoomToPointer) {
                     const rect = this.canvas.getBoundingClientRect();
                     this.cam.zoomAt(
@@ -280,8 +276,8 @@ export class InputController implements GestureEndHooks {
             this.cam.panFrom(
                 this.gestureSession.panStartX,
                 this.gestureSession.panStartY,
-                -dx * scaleX * this.config.touchPanScale,
-                dy * scaleY * this.config.touchPanScale,
+                -dx * scaleX * this.cam.config.touchPanScale,
+                dy * scaleY * this.cam.config.touchPanScale,
             );
 
             const pinch = (ev.scale || 1) / this.gestureSession.scale;
@@ -377,36 +373,40 @@ export class InputController implements GestureEndHooks {
     /**
      * Applies keyboard input to camera velocity for inertia-based movement.
      * Processes WASD and arrow key presses.
+     * @param frames - How many nominal 60 Hz frames this pass stands for; see `nominalFrames`.
      */
-    public applyKeyboardInertia(): void {
+    public applyKeyboardInertia(frames = 1): void {
         if (!this.enabled) {
             return;
         }
 
         const v = this.cam.velocity;
-        const c = this.config;
+        const c = this.cam.config;
         const before = v.x + v.y + v.zoom + v.rotate;
         const on = (action: CanvasKeyAction): boolean => this.held.has(action) || this.tapped.has(action);
         // The velocity is damped every frame, so a held key settles at push / (1 - damping).
         // Scaling the push by (1 - damping) makes a held key zoom and turn by the configured
         // amount per frame, rather than many times it.
-        const zoomPush = c.zoomFactorPerFrame * (1 - c.zoomDamping);
-        const rotatePush = c.rotateSpeedPerFrame * (1 - c.rotateDamping);
+        // The pan push is a share of the view, so a held key crosses the view in the same time at any
+        // zoom: in world units it would crawl across a large graph's wide view.
+        const panPush = c.panAcceleration * this.cam.halfWidth * frames;
+        const zoomPush = c.zoomFactorPerFrame * (1 - c.zoomDamping) * frames;
+        const rotatePush = c.rotateSpeedPerFrame * (1 - c.rotateDamping) * frames;
 
         if (on("pan-up")) {
-            v.y += c.panAcceleration;
+            v.y += panPush;
         }
 
         if (on("pan-down")) {
-            v.y -= c.panAcceleration;
+            v.y -= panPush;
         }
 
         if (on("pan-left")) {
-            v.x -= c.panAcceleration;
+            v.x -= panPush;
         }
 
         if (on("pan-right")) {
-            v.x += c.panAcceleration;
+            v.x += panPush;
         }
 
         if (on("zoom-in")) {
@@ -452,10 +452,13 @@ export class InputController implements GestureEndHooks {
     /**
      * Updates camera based on keyboard input and applies inertia.
      * Should be called each frame in the render loop.
+     * @param frameMs - The frame's time, so the camera moves and coasts for the same time however
+     *   fast frames are drawn; 0 (a hand-pumped pass) counts as one nominal 60 Hz frame.
      */
-    public update(): void {
-        this.applyKeyboardInertia();
-        this.cam.applyInertia();
+    public update(frameMs = 0): void {
+        const frames = nominalFrames(frameMs);
+        this.applyKeyboardInertia(frames);
+        this.cam.applyInertia(frames);
         if (!this.enabled) {
             return;
         }
@@ -469,7 +472,7 @@ export class InputController implements GestureEndHooks {
             this.onGestureEnd?.(kind);
         }
 
-        if (this.wheelRun.frame(this.requestFrame)) {
+        if (this.wheelRun.frame()) {
             this.onGestureEnd?.("zoom");
         }
     }

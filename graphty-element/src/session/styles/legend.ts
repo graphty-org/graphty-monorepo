@@ -34,13 +34,15 @@
  */
 
 import type { AlgorithmKey, Binding, Channel, LayerId, PaletteId, Path, RunId } from "../../catalog/types";
+import { cssWords } from "../../meshes/nodeDecoration";
 import { RESULT_ROOT } from "../results/types";
 import type { CodedFact } from "../shared";
 import { DRAFT_MARKS, DRAFT_PATH } from "../sources/steps/paths";
-import { asColorValue } from "./channels";
+import { asColorValue, channelDescriptor, toColorValue } from "./channels";
 import type { EncodedValue, PreparedBinding } from "./encoding";
 import type { Layer } from "./Layer";
 import type { SelectorTarget } from "./predicate";
+import { paintsRunChoice } from "./runLayers";
 
 // ---------------------------------------------------------------------------------------------
 // What a legend is made of
@@ -111,6 +113,14 @@ export interface LegendSwatch {
      * communities and not the shapes, which is half a legend.
      */
     readonly paints?: unknown;
+    /**
+     * The colors a channel that holds a list of colors paints (`node.stripeColors`,
+     * `node.pieColors`, a gradient's colors), one per entry in order, each as `#rrggbb` or
+     * `#rrggbbaa`: a legend draws a chip for each rather than printing the list. `paints` still
+     * holds the list as the style spells it. Absent on any other channel.
+     * @since 3.63.0
+     */
+    readonly colors?: readonly string[];
     /**
      * What the row stands for. `"other"` marks the one bucket the paint folded the smaller groups
      * into: its `value` lists the values it holds and its `count` how many elements carry them,
@@ -610,6 +620,30 @@ function swatchPaint(painted: EncodedValue | undefined): Pick<LegendSwatch, "col
 }
 
 /**
+ * Give each row of a channel that holds a list of colors those colors one by one
+ * ({@link LegendSwatch.colors}), so a consumer draws them as chips and never prints the list.
+ * @param swatches - The rows.
+ * @param channel - The channel they paint.
+ * @returns The rows, each with its colors when the channel holds a list of them.
+ */
+function withListColors(swatches: readonly LegendSwatch[], channel: Channel): readonly LegendSwatch[] {
+    if (channelDescriptor(channel)?.listOf !== "color") {
+        return swatches;
+    }
+
+    return swatches.map((swatch) => {
+        if (typeof swatch.paints !== "string") {
+            return swatch;
+        }
+        const colors = cssWords(swatch.paints).flatMap((word) => {
+            const color = toColorValue(word);
+            return color === null ? [] : [color.hex];
+        });
+        return colors.length === 0 ? swatch : { ...swatch, colors };
+    });
+}
+
+/**
  * A key two painted values are the same under.
  *
  * Colors are compared by their hex rather than by identity: the ramp mints a new object per
@@ -872,7 +906,7 @@ function allSwatches(prepared: PreparedBinding, layer: Layer, sources: LegendSou
  */
 function kindOf(prepared: PreparedBinding, layer: Layer): LegendBlock["kind"] {
     if (prepared.path === null) {
-        return layer.kind === "highlight" ? "highlight" : "literal";
+        return paintsRunChoice(layer) ? "highlight" : "literal";
     }
 
     if (prepared.palette !== null) {
@@ -1083,7 +1117,9 @@ function buildBlock(
     const { channel } = prepared;
     const rule = authoredRule(layer, channel);
     const kind = kindOf(prepared, layer);
-    const all = markPaintedOver(allSwatches(prepared, layer, sources), kind, () => sources.reach?.(layer.id, channel));
+    const all = markPaintedOver(withListColors(allSwatches(prepared, layer, sources), channel), kind, () =>
+        sources.reach?.(layer.id, channel),
+    );
     const capped = capSwatches(all);
     const { path, scale } = prepared;
     const domain = domainOf(prepared, rule);
@@ -1199,8 +1235,7 @@ export function buildLegend(sources: LegendSources): readonly LegendBlock[] {
 
         const all = sources.encoding(layer.id);
         const prepared = sources.holdsBase?.(layer) === true ? all.filter((each) => each.path !== null) : all;
-        // ponytail: one count per layer per read, a walk over that layer's elements; memoize by
-        // the counts' revision if legend reads ever show up in a profile.
+        // One count per layer per build; the session keeps the whole legend between reads.
         const painted = prepared.length === 0 ? undefined : sources.painted?.(layer.id);
         const own = prepared.map((binding) => buildBlock(layer, binding, layers, at, sources, painted));
         blocks.push(...(own.some((block) => block.field?.path === DRAFT_PATH) ? draftKey(own, sources) : own));

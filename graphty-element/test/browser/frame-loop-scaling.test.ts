@@ -38,7 +38,8 @@ type Graph = Graphty["graph"];
 
 /**
  * Mount a graphty-element with `size` nodes on a path, its render loop stopped, a static layout,
- * and every frame the load owes already drawn, so a counted frame starts from a graph at rest.
+ * every frame the load owes already drawn and the list of what is drawn frozen, so a counted
+ * frame starts from a graph at rest.
  * @param size - The node count.
  * @returns The element.
  */
@@ -59,7 +60,18 @@ async function mount(size: number): Promise<Graphty> {
     await graph.addNodes(ids.map((id) => ({ id })));
     await graph.addEdges(ids.slice(1).map((id, at) => ({ source: ids[at], target: id })));
     await settled(graph);
-    graph.getUpdateManager().renderFrames(3);
+    const manager = graph.getUpdateManager();
+    manager.renderFrames(3);
+    // At rest includes the frozen list of what is drawn. The first quiet frame asks Babylon to
+    // freeze it, and the freeze walks every mesh (`Scene.isReady`, `_evaluateActiveMeshes`) at
+    // once when the scene is ready, or on Babylon's next 100 ms poll when a shader is still
+    // compiling. Which of the two happened decided whether that one-time walk of the whole graph
+    // landed inside a counted frame, at one size and not the other (issue #10570).
+    while (!graph.scene._activeMeshesFrozen) {
+        manager.renderFrames(1);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+
     return element;
 }
 
@@ -327,9 +339,10 @@ async function hideEnds(graph: Graph): Promise<void> {
 
 const CASES: readonly Case[] = [
     {
-        // A frame on a graph at rest walks no edge; what it still visits is every node, to find
-        // out whether one moved (`nodesMoved`), which is the floor the code documents.
+        // A frame on a graph at rest walks no edge, and no node either: whether one moved is read
+        // off the counts of the writes that move one (`drawnPositionWrites`, issue #10582).
         methods: ["Graph.update", "UpdateManager.update"],
+        growth: "constant",
         prepare: (element) =>
             Promise.resolve(
                 counting(
@@ -817,16 +830,20 @@ describe("the frame loop and the repaints do work in proportion to the graph", (
 
 // A finished run's layer repaints every node, and applying 3,214 nodes' paint in one frame took
 // 450 ms at a 6x CPU throttle. A frame now paints in batches and stops starting batches once its
-// time is up. Given no time at all, each frame paints exactly one batch.
+// time is up. Given no time at all, each frame paints exactly one batch. The repaint here changes
+// the look (a size), not only the color: on the "batched" path a color-only repaint is one color
+// write a row and finishes on one frame (batched-recolor-one-frame.test.ts, issue #11236).
 describe("a repaint of every node", () => {
     it("is drawn across several frames, one batch a frame when the frame has no time to spare", async () => {
         const size = 400;
         const element = await mount(size);
         try {
             const { graph } = element;
-            await graph
-                .getSession()
-                .styles.add({ name: "Red", selector: { match: "everything" }, set: { "node.color": "#ff0000" } });
+            await graph.getSession().styles.add({
+                name: "Red and larger",
+                selector: { match: "everything" },
+                set: { "node.color": "#ff0000", "node.size": 2 },
+            });
             await settled(graph);
             const painter = graph.getStylePainter();
             assert.isTrue(painter.hasPending, "the repaint is waiting for the next frame");

@@ -234,7 +234,7 @@ describe("planGridStride (spec 5.2 lines 1418-1424)", () => {
         expect(plan).toEqual({ x: 4, y: 1, z: 1, items: 1000, stride: 4 * 256 });
     });
 
-    it("honours an explicit maxGroups and the per-dimension limit", () => {
+    it("honors an explicit maxGroups and the per-dimension limit", () => {
         expect(planGridStride(100_000_000, 256, CAPS_SPEC_DEFAULT, 7).x).toBe(7);
         // Every checked-in caps table reports maxComputeWorkgroupsPerDimension 65,535 -- the same value as
         // MAX_WORKGROUPS_PER_DIM -- so a real table cannot distinguish perDimension(caps) from the constant.
@@ -465,7 +465,7 @@ describe("the P7 views (spec 4.3 lines 1180-1190)", () => {
             const s = directedWeighted();
             const plain = ctx.residency.view(s, "reverse");
             const packed = ctx.residency.view(s, "reverse", { packViews: true });
-            // Both builders upload through this.upload(), which memoises on the KEY object and does NOT compare
+            // Both builders upload through this.upload(), which memoizes on the KEY object and does NOT compare
             // byte lengths (src/memory/residency.ts:624-638). s.reverse() is cached (graph-format
             // graph-snapshot.ts:600-601), so both builders see the SAME rev.rowPtr object: keying the packed
             // buffer on it would hand one of the two views the other's buffer.
@@ -490,7 +490,7 @@ describe("the P7 views (spec 4.3 lines 1180-1190)", () => {
         });
     });
 
-    it("the edgeList view uploads src and dst once and is memoised", async (t) => {
+    it("the edgeList view uploads src and dst once and is memoized", async (t) => {
         requireGpu(t);
         await withContext(undefined, async (ctx) => {
             const { snapshot } = fixture("karate");
@@ -565,7 +565,7 @@ views: Map<string, ViewBinding>;
 /**
  * One fresh marker object per PACKED view, keyed the same way as `views`. It is the `key` argument of
  * upload(): a packed view must never be keyed on one of the snapshot's own arrays, because upload()
- * memoises on the key object and does NOT compare byte lengths (`:624-638`), and `s.reverse()` is cached
+ * memoizes on the key object and does NOT compare byte lengths (`:624-638`), and `s.reverse()` is cached
  * (graph-format `graph-snapshot.ts:600-601`) so the packed and the unpacked builder see the same
  * `rev.rowPtr` object.
  */
@@ -848,7 +848,7 @@ export const PR_PARAMS: UniformBlock = UniformBlock.define("PrParams", [
 /**
  * `PrPartial` (storage record, 32 B; spec 8.2). Element 0 is the HEADER, whose first 16 bytes are exactly the four
  * fields the design names -- `danglingMass` @0, `delta` @4, `firstConvergedIteration` @8, `iteration` @12 -- plus
- * `norm` @16, which M8b adds so HITS / eigenvector / Katz keep their normaliser on the device (PD-10). Element
+ * `norm` @16, which M8b adds so HITS / eigenvector / Katz keep their normalizer on the device (PD-10). Element
  * `1 + g` is workgroup g's partial: it uses `danglingMass`, `delta` and `norm` as three sums and leaves the two u32
  * fields zero.
  */
@@ -867,7 +867,7 @@ export const PR_PARTIAL: UniformBlock = UniformBlock.define(
     { layout: "storage" },
 );
 
-/** `WccParams` (uniform, 32 B; spec 8.3): `n` @0, `items` @4 (rows for a sample round, edges for an edge round, 1024 for the sampler), `stride` @8, `r` @12 (the neighbour index of the sampled round, and the sampler's seed), `flagIndex` @16 (the changed word inside `comp`, PD-4), `giant` @20 (`U32_MAX` before the sample), `maxSteps` @24, `pad0` @28. */
+/** `WccParams` (uniform, 32 B; spec 8.3): `n` @0, `items` @4 (rows for a sample round, edges for an edge round, 1024 for the sampler), `stride` @8, `r` @12 (the neighbor index of the sampled round, and the sampler's seed), `flagIndex` @16 (the changed word inside `comp`, PD-4), `giant` @20 (`U32_MAX` before the sample), `maxSteps` @24, `pad0` @28. */
 export const WCC_PARAMS: UniformBlock = UniformBlock.define("WccParams", [
     ["n", "u32"],
     ["items", "u32"],
@@ -1033,7 +1033,7 @@ Create `$PKG/src/wgsl/wcc-link-sample.wgsl.ts`:
 ```ts
 /**
  * The `wcc-link-sample` kernel body (spec 8.3): one of Afforest's sampled link rounds -- every vertex links its
- * r-th neighbour, `colIdx[rowPtr[v] + P.r]`, when it has one. `link_pair` is GAP's `Link` (gapbs/cc.cc lines
+ * r-th neighbor, `colIdx[rowPtr[v] + P.r]`, when it has one. `link_pair` is GAP's `Link` (gapbs/cc.cc lines
  * 40-150) transcribed for WGSL: all-u32 CAS on `comp`, which is `array<atomic<u32>>` because WGSL forbids mixing
  * atomic and plain access to one element, with a bounded retry loop (PD-5). The changed flag is the word at
  * `P.flagIndex` inside the same array (PD-4). The body is normative: a sabotage mutation is a textual edit of it,
@@ -1590,7 +1590,7 @@ Expected: green on both; coverage still above 80 / 80 / 75 / 80.
 
 **Repository:** `$WT` (`$PKG` = `$WT/webgpu-graph-algorithms`; both exported by the phase's Step 0).
 
-**Spec:** design 8.2 lines 2603-2605 ("HITS alternates two pulls (forward and reverse) with sum normalisation; eigenvector adds an L2 normalise and converges on `delta < n * eps`; Katz is `alpha * SpMV + beta`"); design 8.8 row 2 line 2790; design 9.7 line 3267.
+**Spec:** design 8.2 lines 2603-2605 ("HITS alternates two pulls (forward and reverse) with sum normalization; eigenvector adds an L2 normalize and converges on `delta < n * eps`; Katz is `alpha * SpMV + beta`"); design 8.8 row 2 line 2790; design 9.7 line 3267.
 
 **Files:**
 
@@ -1644,7 +1644,7 @@ Expected: FAIL (`Cannot find module '../../src/algorithms/spectral.js'`).
 /** What one power iteration run needs. `adjacency` is the CoreBinding the pull walks -- the forward core for hubs
  * and eigenvector, coreOfView(view(s, "reverse")) for authorities and Katz (spec 8.2 lines 2603-2606). */
 export interface PowerIterationConfig {
-    /** 1 = L1 (sum) normalise, 2 = L2 normalise, 4 = identity (Katz: no normaliser). Never 0 or 3 here: 0 is
+    /** 1 = L1 (sum) normalize, 2 = L2 normalize, 4 = identity (Katz: no normalizer). Never 0 or 3 here: 0 is
      *  PageRank's per-node divisor and 3 is the internal scale pass this driver issues itself. */
     readonly normMode: 1 | 2 | 4;
     readonly adjacency: CoreBinding;
@@ -1830,7 +1830,7 @@ Create `$PKG/src/algorithms/components.ts`. The host loop is design 8.3 step for
 
 1. Preamble as `degree.ts:90-105` (assertReady, dest validation as a `Uint32Array(n)`, abort, `n === 0`), then `const core = ctx.residency.core(s)` with the `E_TOO_LARGE { path: "windowed" }` re-throw of `degree.ts:65-79` transcribed with `algorithm: "connectedComponents"` (`coreOf` is module-private there: `src/algorithms/degree.ts` exports only `degree`, `:90`), and `const edges = ctx.residency.view(s, "edgeList")` for the each-edge-once round of item 5.
 2. `comp` = `lease.storage(4 * (n + 1), "wcc/comp")`. That is the right acquisition and no extra usage argument is needed: `Lease.storage(byteLength, label)` is `pool.acquire(byteLength, STORAGE | COPY_SRC | COPY_DST, label)` (`src/memory/lease.ts:33-35`), and all three bits are required here -- STORAGE for the four kernels, COPY_DST for the `fill` dispatch and the two `queue.writeBuffer` flag resets, COPY_SRC for `batch.readback(comp, 4 * n, 4)` in item 5 and `ctx.readback.read(comp, 4 * n)` in item 6 (`Readback.read` rejects a buffer without COPY_SRC at `src/memory/readback.ts:143`). `fill` mode 1 value 0 over `count = n` writes `comp[v] = v`; `queue.writeBuffer(comp, 4 * n, new Uint32Array([0]))` clears the changed flag (PD-4). `flagIndex = n`, `maxSteps = 1024`. The `hist` buffer of item 4 is `lease.storage(4 * 1024, "wcc/hist")`, which carries COPY_SRC for the same reason.
-3. Batch 1: `wcc-link-sample` with `r = 0`, then `r = 1` (design 8.3: "2 sampled link rounds over the r-th neighbour"), then `wcc-compress`. Submitted with no readback.
+3. Batch 1: `wcc-link-sample` with `r = 0`, then `r = 1` (design 8.3: "2 sampled link rounds over the r-th neighbor"), then `wcc-compress`. Submitted with no readback.
 
     `wcc-link-sample` takes the four GRAPH_SLOTS from `graphBindings(core, null)` -- the FORWARD core of item 1 -- never the reverse view. On a directed snapshot that means the sampled rounds see each vertex's OUT-arcs only, which is deliberate and is the same choice GAP makes: the sampled rounds are a heuristic whose only job is to grow the giant component cheaply, and item 5's each-edge-once round over `edgeList()` -- which yields every logical edge once in declared orientation regardless of direction -- is what makes the final partition the WEAK one design 3.3 line 797 specifies. Using the reverse view here would change which edges the two rounds see and nothing else; using `edgeList()` here is impossible, because the sampler needs the r-th neighbor of a ROW, which only the CSR has.
 
@@ -2122,7 +2122,7 @@ export async function spmvWorstFactor(ctx: GpuContext, checks: readonly SpmvChec
         const expected = spmvPullOracle(check.snapshot, check.xNorm, check.coefficients);
         // maxRelError(actual, expected, absFloor) -- test/helpers/matchers.ts:143; relTolerance(s, "sum") is
         // 2 * dmax * 2^-24 -- test/helpers/segmented-reduce.ts:133-143. The 1e-12 floor is the SR_FACTOR_FLOOR
-        // analogue: a tolerance of 0 would make every factor Infinity.
+        // analog: a tolerance of 0 would make every factor Infinity.
         const err = maxRelError(actual, expected, 1e-6);
         const tolerance = Math.max(relTolerance(check.snapshot, "sum"), 1e-12);
         worst = Math.max(worst, Number.isNaN(err) ? Number.POSITIVE_INFINITY : err / tolerance);
@@ -2180,7 +2180,7 @@ export function wccChecks(): readonly WccCheck[] {
 
 /**
  * The worst error factor over the checks: the share of nodes whose label differs from the oracle's AFTER both
- * label arrays are normalised to first-seen order (so a correct partition under different names scores 0),
+ * label arrays are normalized to first-seen order (so a correct partition under different names scores 0),
  * divided by WCC_NOISE_FLOOR.
  * @param ctx - the context (a fresh one per mutation under withSabotage)
  * @param checks - the checks
@@ -2452,7 +2452,7 @@ And the extra P7-row items the design's own line 4214 names that the integration
 
 ### 8.2 Placeholder scan
 
-Searched this document for `TBD`, `TODO`, `FIXME`, `XXX`, `similar to`, `as appropriate`, `and so on`, `etc.`, `write tests for the above`, `add error handling`: no occurrence. The `<...>` cells that remain are inside the G7 record TEMPLATE (M8b-T12 Step 2), where they are the house convention for a value the owner copies from a named command's output -- the same convention `webgpu-graph-algorithms/docs/decisions/G1.md` uses -- and each is labeled with the command that fills it. The repeated-edit cases are given as complete tables rather than prose: the seven registry entries (M8b-T3 Step 5), the eighteen sabotage mutations with their exact `find` / `replace` strings (M8b-T10 Step 1), and the deliverable-to-task map above. Every step that used to name a symbol without writing it now writes it: `coreOfView` / `rowCountOf` / `arcCountOf` / `assertNotWindowed` in M8b-T4 Step 1, `runPowerIteration`'s config record, buffer table and batch loop in M8b-T6 Step 3, and `spmvChecks` / `spmvWorstFactor` / `wccChecks` / `wccWorstFactor` -- with `WCC_NOISE_FLOOR` making `minFactor: 10` mean "at least 1% of the nodes mislabelled" -- in M8b-T10 Step 2.
+Searched this document for `TBD`, `TODO`, `FIXME`, `XXX`, `similar to`, `as appropriate`, `and so on`, `etc.`, `write tests for the above`, `add error handling`: no occurrence. The `<...>` cells that remain are inside the G7 record TEMPLATE (M8b-T12 Step 2), where they are the house convention for a value the owner copies from a named command's output -- the same convention `webgpu-graph-algorithms/docs/decisions/G1.md` uses -- and each is labeled with the command that fills it. The repeated-edit cases are given as complete tables rather than prose: the seven registry entries (M8b-T3 Step 5), the eighteen sabotage mutations with their exact `find` / `replace` strings (M8b-T10 Step 1), and the deliverable-to-task map above. Every step that used to name a symbol without writing it now writes it: `coreOfView` / `rowCountOf` / `arcCountOf` / `assertNotWindowed` in M8b-T4 Step 1, `runPowerIteration`'s config record, buffer table and batch loop in M8b-T6 Step 3, and `spmvChecks` / `spmvWorstFactor` / `wccChecks` / `wccWorstFactor` -- with `WCC_NOISE_FLOOR` making `minFactor: 10` mean "at least 1% of the nodes mislabeled" -- in M8b-T10 Step 2.
 
 ### 8.3 Type-consistency check across the tasks
 

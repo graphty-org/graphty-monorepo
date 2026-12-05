@@ -70,7 +70,7 @@ export default defineConfig({
                         { text: "Numbers as Groups & Edge Ends", link: "/guide/values-as-groups-and-colors" },
                         { text: "Folders, Pins & Locks", link: "/guide/style-tree" },
                         { text: "One Row for Nodes & Edges", link: "/guide/style-rows-both-kinds" },
-                        { text: "Everything, Selected & Hovered", link: "/guide/starting-rows" },
+                        { text: "Everything, Filtered Out, Selected & Hovered", link: "/guide/starting-rows" },
                         { text: "Rules & Text Matching", link: "/guide/style-rules" },
                         { text: "Previewing a Binding", link: "/guide/binding-preview" },
                         { text: "What Lies Beneath a Row", link: "/guide/beneath-a-row" },

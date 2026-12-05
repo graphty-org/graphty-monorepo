@@ -94,9 +94,15 @@ export interface ProgressChange {
      * `"asset"` is a model or picture being read by `session.assets` (`AddAssetOptions.onProgress`),
      * counted in bytes.
      *
+     * `"paint"` is a change of look (a style edit, labels turned on, a run's style) that takes the
+     * renderer more than one frame to draw, counted in nodes and edges drawn in their new look. A
+     * repaint drawn in one frame sends nothing; one that spans frames sends a change on each frame
+     * that leaves some still to draw, and an end once every one is drawn. Its `total` may grow
+     * while it runs, when another change of look arrives before it finishes.
+     *
      * OPEN UNION: later releases add tasks. Show a generic bar for one you do not know.
      */
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "paint";
     /** The run, when `task` is `"run"`. */
     readonly run?: RunId;
     /** Whether the work is still going, or has stopped. */
@@ -104,7 +110,7 @@ export interface ProgressChange {
     /**
      * How many units are done. For a load, the records read so far (nodes and edges); for a
      * prepare, the rows read so far, counted while a CSV file is read; for a run,
-     * whatever unit the algorithm counts in.
+     * whatever unit the algorithm counts in; for a paint, the nodes and edges drawn in their new look.
      */
     readonly completed: number;
     /** How many units there are in all, or null when that is not known in advance. */

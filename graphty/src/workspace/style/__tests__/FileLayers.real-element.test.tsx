@@ -46,15 +46,21 @@ async function openGalaxy(): Promise<{ session: GraphSession; added: Layer[] }> 
 }
 
 /**
- * A layer's tree item, found by the layer's own name.
+ * A layer's tree item, found by the layer's own name. The tree draws a style change on React's next
+ * render, after the session already lists the layer, so this waits until the row is drawn (#11139):
+ * the tree is never empty (Everything is always there), so a single read could see the rows from
+ * before the load.
  * @param name - the layer's name.
  * @returns the tree item.
  */
 async function treeItemNamed(name: string): Promise<HTMLElement> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    const items = await within(tree).findAllByRole("treeitem");
-    const found = items.find((item) => (item.getAttribute("aria-label") ?? "").startsWith(`${name}, `));
-    assert.isDefined(found, `${name} | ${items.map((item) => item.getAttribute("aria-label")).join(" | ")}`);
+    const found = await waitFor(() => {
+        const items = within(tree).getAllByRole("treeitem");
+        const item = items.find((each) => (each.getAttribute("aria-label") ?? "").startsWith(`${name}, `));
+        assert.isDefined(item, `${name} | ${items.map((each) => each.getAttribute("aria-label")).join(" | ")}`);
+        return item;
+    });
     if (found === undefined) {
         throw new Error(`no tree item named ${name}`);
     }
@@ -88,7 +94,7 @@ describe("the Style panel on a file's layers", () => {
             await shownOrFailed(() => within(inspector).queryByRole("tab", { name: "Style" }), names[index]);
             const style = within(inspector).getByRole("tab", { name: "Style" });
             if (style.getAttribute("aria-selected") !== "true") {
-                await userEvent.click(style);
+                await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
             }
             await shownOrFailed(() => screen.queryByTestId("style-tab"), names[index]);
         }
@@ -112,7 +118,7 @@ describe("the Style panel on a file's layers", () => {
             assert.isNotNull(document.querySelector(".sel-rest"), "the selection editor reads the layer");
         });
         // ...and edits the layer's selector as it edits any layer's.
-        await userEvent.click(await screen.findByRole("button", { name: /^Style Nodes\.\.\./ }));
+        await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
         const ws = await waitFor(() => {
             const found = document.querySelector<HTMLElement>(".sel-ws");
             assert.isNotNull(found, "the selection editor is open");
@@ -122,7 +128,7 @@ describe("the Style panel on a file's layers", () => {
             return;
         }
         // "+ Card" adds an Or group: a new card.
-        await userEvent.click(await within(ws).findByRole("button", { name: "Card" }));
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "Card", exact: true }));
         await screen.findByRole("combobox", { name: "Find attributes, results" });
         await userEvent.keyboard("Degree{Enter}");
         await waitFor(() => {
@@ -132,7 +138,7 @@ describe("the Style panel on a file's layers", () => {
                 JSON.stringify(where),
             );
         });
-        await userEvent.click(within(ws).getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"), "the selection editor closed");
         });

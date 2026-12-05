@@ -141,7 +141,8 @@ Judgments:
   (issue #10057). In its
   first 60 s at 100,000 nodes graphty-element ran 1,875 iterations, about 31 a second, against a kernel that takes
   under 2 ms an iteration in Node (6.2), and its picture still looked random after them, where 100 of cosmos.gl's steps
-  were enough. So it both runs fewer iterations than the card allows and gains less from each. Its step in a batch is
+  were enough. So it both runs fewer iterations than the card allows and gains less from each: every node moves at ngraph's speed
+  clamp, a fixed 0.5 units an iteration (8.8.3.1); at `timeStep` 5 the same graph separates in 400 iterations. Its step in a batch is
   also slower on batched than on objects at that size (17.5 ms against 6.0 ms), which nobody has explained yet.
 - **cosmos.gl's simulation is unusable on this machine's card at the sizes measured**, a defect in cosmos.gl or the
   driver stack, not in the comparison; it also explains the unexplained layout frame of 8.7.
@@ -1058,6 +1059,103 @@ Pictures of the final positions (one dot per node, colored by community):
 ![graphty-element batched, 1,000,000 nodes, after 60 s](cosmos-gl/layout-1m-graphty-element-60s.png)
 
 graphty-element batched, 1,000,000 nodes and 2,000,000 edges, after 60 s.
+
+#### 8.8.3.1 Why each iteration gains less (2026-11-28, issue #10577)
+
+Counted in iterations, not seconds, with `webgpu-graph-algorithms/benchmarks/layout-progress.ts`: the planted
+partition graph and random start of 8.8.1, graphty-element's force constants (`gravity` -12, `springCoefficient`
+0.8, which the element always passes), purity after every 100 iterations. Run on lavapipe (Mesa's software Vulkan);
+an iteration does the same work on any adapter, so the counts hold on the card.
+
+The two force models, from the code (cosmos.gl 3.5.1's shaders; `fa2-integrate.wgsl.ts` APPLY 2, ngraph's
+integrator):
+
+| | graphty-element (ngraph's model on the GPU) | cosmos.gl |
+| --- | --- | --- |
+| Step | velocity += (timeStep / mass) x (force - drag x velocity); speed clamped at 1; move timeStep x velocity | velocity is the sum of the forces' displacements, times friction 0.85; no speed clamp (the near field alone is capped at 2 grid cells) |
+| Cooling | none: timeStep stays 0.5 | alpha decays from 1 to 0.001 over 5,000 steps and scales every force |
+| Repulsion | Coulomb, 12 / d^2, exact up to 32,768 nodes, grid above | 1 / d, exact up to 4,096 points, grid pyramid with a sampled near field above |
+| Gravity | none | a pull to the center of 0.025 x alpha x distance |
+| Edge | Hooke, 0.8 x (d - 10) per edge, summed over the degree | a share (d - L) / d of the stretch, times sqrt(1 / smaller degree) and the degree share of the end |
+
+Facts:
+
+- With the element's constants every node moves at the speed clamp from the first iteration on: the mean
+  displacement is timeStep x 1.000 at 10,000 nodes and 0.5000 of 0.5 at 100,000, for every iteration measured.
+  Each iteration therefore moves every node exactly 0.5 units, a twentieth of the spring length, however far it is
+  from where its edges pull it. cosmos.gl's step is proportional to the stretch and the forces, so its first steps
+  move a node most of the way.
+- 10,000 nodes: purity 0.083 after 600 iterations at timeStep 0.5; at timeStep 2 it is 0.215 after 300 and 0.263
+  after 400, which is what the bench reached after 1 s.
+- 100,000 nodes: purity 0.010 after 800 iterations at timeStep 0.5 (chance is 0.01; the bench's 0.02 after 1,875
+  iterations agrees); at timeStep 5 it is 0.116 after 300, 0.297 after 400 and 0.329 after 500, against cosmos.gl's
+  0.41 after 100 steps.
+- Starting from a square a quarter as wide changes little (10,000 nodes, timeStep 0.5: 0.113 instead of 0.083 after
+  600 iterations): the layout spreads to its own size first, so the distance to cover is the layout's, which grows
+  with n.
+- At the clamp the layout never slows down: the mean displacement stays at timeStep after the communities have
+  formed, which is why it never reported itself settled in 8.8.3.
+
+Judgments:
+
+- The per-iteration gap is the speed clamp with a fixed step, not the repulsion approximation or the start: the
+  distance to cover grows with the graph and each iteration covers a fixed 0.5 units of it. Progress per iteration
+  scales with `timeStep`, the step length the element already publishes on both drivers.
+- At the batched path's 96-131 iterations a second (issue #10057), timeStep 5 would show the communities of the
+  100,000-node graph in about 3-4 s. The default stays ngraph's 0.5: a larger step is the choice of a consumer
+  drawing large graphs, and the default is the mechanism's own. A cooling schedule like cosmos.gl's alpha is what
+  lets a large step also come to rest: `coolingIterations` (below).
+
+#### 8.8.3.2 The `coolingIterations` option (2026-11-29, issue #10577)
+
+`coolingIterations` N, on `spring-electrical` and on `ngraph` (both drivers of the default force layout), cools the
+step as cosmos.gl's alpha does: timeStep x 0.001^(i / N) at iteration i, then timeStep / 1,000. A reheat (a drag, an
+unpin, setParams) resumes the accelerated driver 70% of the way through, as Fruchterman-Reingold's temperature does;
+the processor driver cools again from the start at every restart. The default is null, no cooling, so nothing
+changes for a consumer who does not set it.
+
+Facts, counted in iterations with `layout-progress.ts --cooling-iterations` on lavapipe (10,000 nodes, the planted
+partition graph of 8.8.1, gravity -12, springCoefficient 0.8, timeStep 5):
+
+| Cooling | purity after 250 | after 500 | after 1,500 | clampShare after 1,500 | settled |
+| --- | --- | --- | --- | --- | --- |
+| none | 0.248 | 0.257 | 0.266 | 1.000 | no |
+| 2,000 iterations | 0.271 | 0.282 | 0.279 | 0.003 | at 1,500 |
+| 500 iterations | 0.028 after 100, 0.061 after 200 | 0.077 | -- | 0.001 | at 500 |
+
+- ngraph on the processor, Les Miserables in 2D at timeStep 5, seed 1: 544 steps to rest without cooling, 67 with
+  `coolingIterations` 200 (`test/layout/ngraph-settle-budget.test.ts`).
+
+Judgments:
+
+- A long schedule (2,000 iterations, about 15-20 s on the batched path's 96-131 iterations a second) keeps the
+  separation of the hot step and then comes to rest; a short one (500) freezes the drawing before the communities
+  form. The schedule has to be longer than the separation, which is why the option is a count the consumer sets
+  and not a fixed rule.
+- The 100,000-node graph is too slow for lavapipe; it was measured on the RTX 4070 SUPER below.
+
+Facts, 100,000 nodes (2026-12-01, RTX 4070 SUPER, `benchmarks/compare/matrix.sh quality-lean-m`, renderPath batched,
+WebGL renderer with the layout on its own WebGPU device, one run each, seed 7, options through
+`BENCH_LAYOUT_OPTIONS`, 60 s cap; purity at each mark, chance 0.01):
+
+| Options | after 1 s | 5 s | 15 s | 30 s | 60 s | iterations in the run | settled |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 0.009 | 0.016 | 0.333 | 0.345 | 0.348 | 46,032 in 60 s (767 a second) | no |
+| timeStep 5 | 0.009 | 0.338 | 0.339 | 0.345 | 0.339 | 44,480 in 60 s (741 a second) | no |
+| timeStep 5, coolingIterations 2,000 | 0.009 | -- | -- | -- | 0.185 at 4.6 s | 1,776 in 4.6 s | at 4.6 s |
+
+- cosmos.gl's algorithm on the same graph: 0.41 after 100 steps, 0.39 after 1,000 (stepped on SwiftShader, table
+  above). Per step graphty-element is still far behind: the default needs a few thousand iterations (5 to 15 s at
+  about 770 a second) where cosmos.gl needs 100. Per second the gap the issue reported is gone: purity 0.33 within
+  15 s by default and 0.34 within 5 s at timeStep 5, against 0.02 after 60 s when the issue was filed (the batching of
+  #10109 and the edge draw of #10057). The level it reaches, 0.34-0.35, stays below cosmos.gl's 0.39-0.41.
+- `coolingIterations` 2,000 does not close the gap at 100,000 nodes: the step cools below the settle threshold after
+  1,776 iterations, before the communities form, and the layout stops at purity 0.185. The schedule has to outlast the
+  separation, which at 100,000 nodes and timeStep 5 takes more than 2,000 iterations; a longer count was not measured.
+- The frame bench (`force-100k-frame.bench.test.ts`, WebGPU renderer sharing the layout's device): 0.57 ms an
+  iteration on the device, 89 iterations a second, a frame 161 ms, the device's queue draining 195 ms after a draw.
+  Sharing the device with the renderer runs about a ninth as many iterations a second as the WebGL row above. Its
+  teardown printed two unhandled `GpuContext "BabylonWebGPUDevice0" is disposed` rejections after the test passed.
 
 #### 8.8.4 Hover while the layout runs
 

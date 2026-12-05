@@ -173,14 +173,23 @@ function assertHaloSurrounds(element: Graphty, id: string, viewMode: "2d" | "3d"
         .filter((direction) => direction.length() > 1e-6)
         .map((direction) => direction.normalize());
 
+    const across = Math.min(
+        reach(nodePoints, center, new Vector3(1, 0, 0)),
+        reach(nodePoints, center, new Vector3(0, 1, 0)),
+    );
+    const flat = reach(nodePoints, center, new Vector3(0, 0, 1)) <= across / 4;
+
     for (const direction of directions) {
         const nodeReach = reach(nodePoints, center, direction);
         const haloReach = reach(haloPoints, center, direction);
-        assert.isAbove(
-            haloReach,
-            nodeReach,
-            `the highlight around ${id} reaches past the node toward (${direction.x.toFixed(2)}, ${direction.y.toFixed(2)}, ${direction.z.toFixed(2)})`,
-        );
+        const label = `the highlight around ${id} reaches past the node toward (${direction.x.toFixed(2)}, ${direction.y.toFixed(2)}, ${direction.z.toFixed(2)})`;
+        // A flat shape's halo is exactly as thick as the node (issue #10494): grown in depth, its side walls
+        // reached through the border's front face. So along the normal of a flat node it only has to match.
+        if (flat && Math.abs(direction.z) > 1 - 1e-6) {
+            assert.isAtLeast(haloReach, nodeReach - 1e-6, label);
+        } else {
+            assert.isAbove(haloReach, nodeReach, label);
+        }
     }
 }
 
@@ -208,7 +217,14 @@ describe.each(["2d", "3d"] as const)("the selection highlight in %s", (viewMode)
         const nodeExtent = node.mesh.getBoundingInfo().boundingBox.extendSizeWorld;
         const haloExtent = drawnHalo(element).getBoundingInfo().boundingBox.extendSizeWorld;
         for (const axis of viewMode === "2d" ? (["x", "y"] as const) : (["x", "y", "z"] as const)) {
-            assert.closeTo(haloExtent[axis] / nodeExtent[axis], DEFAULT_SCALE, 1e-3, `round on ${axis}`);
+            // a 2D halo is the sphere's rim, a polygon, grown by one band (applyFlatHalo): each corner of the grown
+            // polygon reaches the band over the cosine of half a segment's turn, a little past a scaled copy
+            assert.closeTo(
+                haloExtent[axis] / nodeExtent[axis],
+                DEFAULT_SCALE,
+                viewMode === "2d" ? 0.01 : 1e-3,
+                `round on ${axis}`,
+            );
         }
     });
 });

@@ -16,6 +16,13 @@
 // that share, so past it pull requests take the rest), and while a ci.yml build of a push to master waits for one
 // and holds fewer than MASTER_SHARE (#9153: with no job priority, master's build queued behind every pull request
 // job and no master build finished for nearly three hours, so canary and the full run's restart stalled).
+// A master build that is running with jobs still to start holds new pull request runs too, not only while a job
+// of it waits (#11369: run 47196025955 took 2 h 39 min, its stages waiting 27-43 min for runners, because a pull
+// request run admitted while master's current stage ran fanned out just as master's next stage queued). GitHub
+// creates a job only when the jobs it needs finish, so "jobs still to start" means its MASTER_GATE job (All
+// Checks Pass, which every later job needs) has not finished; the stage after it is the last. That hold is
+// bounded: once a pull request run has waited MASTER_HOLD_MINUTES (for any reason), only the waiting rule above
+// holds it, so master builds following one another as merges land never starve pull requests.
 // A release run is judged by its jobs, never by its run status: GitHub reports a whole run as "queued" while
 // its own max-parallel holds back one matrix leg, and the jobs API shows that leg as "queued" too, the same as
 // a leg waiting for a runner. So a queued hosted job counts as waiting for a runner only when its matrix
@@ -25,7 +32,9 @@
 // A pull request that fixes a red master or a red full run never waits (#9473: the fix for a red full run sat 90
 // minutes behind ordinary pull requests): one from a revert/<sha7> branch, or one whose title, body or commits name
 // an open alarm issue (ALARM_SEARCH, the title search the rounds use, checked against ALARM_TITLE) with Fixes or
-// Refs. A closed or non-alarm issue still waits. It costs at most one commits listing and one issue search.
+// Refs. A closed or non-alarm issue still waits. The title, body and commits are the pull request's current ones
+// (one GraphQL query), never the event payload's, which predates pr-open.sh's final body (#10351); then at most
+// one issue search.
 // Only earlier runs count, so the oldest waiting run always proceeds: no deadlock. A canceled or superseded
 // run is completed and frees its place at once.
 //
@@ -71,6 +80,11 @@ export const RELEASE_SHARE = Object.values(FULL_RUN_MAX_PARALLEL).reduce((a, b) 
 // the runners kept free for a master push: its ci.yml build (13 jobs, 2026-11-20) and the other workflows a push
 // to master starts (about 15 more), and the slack a newly admitted pull request run fans out into
 export const MASTER_SHARE = 30;
+// the job every later job of a master build needs: once it has finished, the build is in its last stage
+export const MASTER_GATE = "All Checks Pass";
+// past this wait a running master build no longer holds a pull request run (a waiting one still does): one
+// master build when runners are free (about 40 minutes, #11369)
+export const MASTER_HOLD_MINUTES = 40;
 // the hosted jobs GitHub ran at once for this repository, never more, measured 2026-11-13 (176-184)
 const RUNNER_CEILING = 180;
 export const DEFAULT_BUDGET = RUNNER_CEILING - RELEASE_SHARE - MASTER_SHARE;
@@ -90,20 +104,30 @@ export function namedIssues(text) {
     return new Set([...(text ?? "").matchAll(ISSUE_REF)].map((m) => Number(m[1])));
 }
 
+// the pull request as it is now, in one query: the event payload holds it as it was when the event fired, and
+// tools/pr-open.sh writes the final body (its Refs line) only after the pull request exists (#10351)
+const PR_TEXT = `query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) {
+    pullRequest(number: $n) { title body commits(last: 100) { nodes { commit { message } } } } } }`;
+
 /**
  * Why this pull request fixes a red master or full run and skips the wait, or null.
- * @param pr the event payload's pull_request ({ number, title, body, head: { ref } })
+ * @param pr the event payload's pull_request ({ number, head: { ref } }; its title and body are read again)
  * @param repo owner/name
- * @param api path -> parsed JSON (a path starting with "/" is under the API root, not the repository)
+ * @param api path, body -> parsed JSON (a path starting with "/" is under the API root, not the repository; a
+ * body means a POST to the GraphQL endpoint)
  * @returns the reason, or null
  */
 export async function redFix(pr, repo, api) {
     if (REVERT_BRANCH.test(pr.head?.ref ?? "")) return `branch ${pr.head.ref} reverts a master commit`;
-    let nums = namedIssues(`${pr.title ?? ""}\n${pr.body ?? ""}`);
-    if (nums.size === 0) {
-        const commits = await api(`pulls/${pr.number}/commits?per_page=100`);
-        nums = namedIssues(commits.map((c) => c.commit?.message ?? "").join("\n"));
-    }
+    const [owner, name] = repo.split("/");
+    const res = await api("graphql", { query: PR_TEXT, variables: { owner, name, n: pr.number } });
+    if (res.errors?.length) throw new Error(`GraphQL: ${res.errors[0].message}`);
+    const now = res.data?.repository?.pullRequest;
+    if (!now) throw new Error(`pull request #${pr.number} not found`);
+    // the commits count even when the body names an issue: a body naming only a non-alarm issue must not hide a
+    // commit's Refs to an alarm
+    const messages = (now.commits?.nodes ?? []).map((c) => c.commit?.message ?? "");
+    const nums = namedIssues([now.title ?? "", now.body ?? "", ...messages].join("\n"));
     if (nums.size === 0) return null;
     const q = encodeURIComponent(`repo:${repo} is:issue is:open ${ALARM_SEARCH}`);
     const found = await api(`/search/issues?q=${q}&per_page=100`);
@@ -198,15 +222,34 @@ export async function runWaiting(runs, jobsOf, share) {
 }
 
 /**
+ * A master build that is running with jobs still to start (its MASTER_GATE job has not finished) and holds fewer
+ * than MASTER_SHARE hosted runners.
+ * @param runs workflow_runs of a master ci.yml runs listing
+ * @param jobsOf run id -> jobs of that run
+ * @returns the id of that build, or null
+ */
+export async function masterBuilding(runs, jobsOf) {
+    for (const r of runs.filter((x) => x.status === "in_progress")) {
+        const jobs = await jobsOf(r.id);
+        const running = jobs.filter((j) => j.status === "in_progress" && (j.labels ?? []).some((l) => HOSTED.test(l)));
+        if (running.length >= MASTER_SHARE) continue;
+        if (jobs.find((j) => j.name === MASTER_GATE)?.status !== "completed") return r.id;
+    }
+    return null;
+}
+
+/**
  * One check: why this run must wait, or null to proceed.
  * @param ctx the check's inputs
  * @param ctx.me this run ({ id, run_started_at })
  * @param ctx.cap the cap on earlier active runs, or null for none
  * @param ctx.budget the budget of earlier runs' jobs, or null for none
  * @param ctx.api path -> parsed JSON of a GET under the repository (path, body: a GraphQL POST)
+ * @param ctx.masterHold whether a running master build with jobs still to start holds this run (false once it
+ * has waited MASTER_HOLD_MINUTES)
  * @returns null to proceed, else why it waits and how many places it is from its turn
  */
-export async function check({ me, cap, budget, api }) {
+export async function check({ me, cap, budget, api, masterHold = true }) {
     // two small listings (active runs only) and one GraphQL query for their jobs
     const list = async (status) =>
         (await api(`actions/workflows/ci.yml/runs?event=pull_request&status=${status}&per_page=100`)).workflow_runs;
@@ -220,7 +263,8 @@ export async function check({ me, cap, budget, api }) {
             return { why: `${ahead.length} earlier pull request runs hold ${held} jobs (budget ${budget})`, places };
         }
     }
-    const jobsOf = async (id) => {
+    const fetched = new Map();
+    const fetchJobs = async (id) => {
         const jobs = [];
         for (let page = 1; ; page++) {
             const r = await api(`actions/runs/${id}/jobs?per_page=100&filter=latest&page=${page}`);
@@ -228,9 +272,16 @@ export async function check({ me, cap, budget, api }) {
             if (r.jobs.length < 100 || jobs.length >= r.total_count) return jobs;
         }
     };
+    // each run's jobs once per check: the two master rules read the same build
+    const jobsOf = (id) => {
+        if (!fetched.has(id)) fetched.set(id, fetchJobs(id));
+        return fetched.get(id);
+    };
     const master = await api("actions/workflows/ci.yml/runs?event=push&branch=master&per_page=5");
     const build = await runWaiting(master.workflow_runs, jobsOf, MASTER_SHARE);
     if (build) return { why: `master build ${build} is waiting for runners`, places: 1 };
+    const running = masterHold ? await masterBuilding(master.workflow_runs, jobsOf) : null;
+    if (running) return { why: `master build ${running} is running with jobs still to start`, places: 1 };
     const rel = await api("actions/workflows/release.yml/runs?per_page=10");
     const waiting = await runWaiting(rel.workflow_runs, jobsOf, RELEASE_SHARE);
     return waiting ? { why: `release run ${waiting} is waiting for runners`, places: 1 } : null;
@@ -247,7 +298,8 @@ export async function check({ me, cap, budget, api }) {
  * @param opts.now the clock, in ms
  * @param opts.log where the progress lines go
  * @param opts.maxWaitSeconds the longest wait, after which the run proceeds
- * @param opts.pr the event payload's pull_request, to let a red fix skip the wait (none: it waits as usual)
+ * @param opts.pr the event payload's pull_request ({ number, head: { ref } }), to let a red fix skip the wait
+ * (none: it waits as usual)
  * @param opts.repo owner/name, for the alarm issue search
  * @returns waitedSeconds, outcome and the number of checks made
  */
@@ -282,7 +334,8 @@ export async function waitTurn({
         const me = await api(`actions/runs/${runId}`);
         for (;;) {
             checks++;
-            const turn = await check({ me, cap, budget, api });
+            const masterHold = now() - start < MASTER_HOLD_MINUTES * 60e3;
+            const turn = await check({ me, cap, budget, api, masterHold });
             const waited = Math.round((now() - start) / 1000);
             if (!turn) return { waitedSeconds: waited, outcome: "proceeded", checks };
             const left = maxWaitSeconds - waited;
@@ -300,18 +353,25 @@ export async function waitTurn({
     }
 }
 
+/**
+ * The run cap's API: GETs under the repository (or the API root for a path starting with "/"), a body POSTs to
+ * GraphQL, each with a 30 s timeout and the MIN_RATE_LEFT floor.
+ * @param repo owner/name
+ * @param base the API root (GITHUB_API_URL)
+ * @param token the token (default GITHUB_TOKEN)
+ * @returns path, body -> parsed JSON
+ */
+export function runCapApi(repo, base, token) {
+    const opts = { base, token, timeoutMs: 30_000, minRateLeft: MIN_RATE_LEFT };
+    return (path, body) => {
+        if (body) return githubRequest("POST", "/graphql", body, opts);
+        return githubRequest("GET", path.startsWith("/") ? path : `/repos/${repo}/${path}`, undefined, opts);
+    };
+}
+
 async function main() {
     const { GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_STEP_SUMMARY, GITHUB_EVENT_PATH } = process.env;
-    const opts = { base: process.env.GITHUB_API_URL, timeoutMs: 30_000, minRateLeft: MIN_RATE_LEFT };
-    const api = (path, body) => {
-        if (body) return githubRequest("POST", "/graphql", body, opts);
-        return githubRequest(
-            "GET",
-            path.startsWith("/") ? path : `/repos/${GITHUB_REPOSITORY}/${path}`,
-            undefined,
-            opts,
-        );
-    };
+    const api = runCapApi(GITHUB_REPOSITORY, process.env.GITHUB_API_URL);
     const cap = parseCap(process.env.CAP);
     const budget = parseBudget(process.env.BUDGET);
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

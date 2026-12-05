@@ -53,6 +53,7 @@ import {
     editRows,
     mintEditId,
     rowSources,
+    type SourceSteps,
     spaceRows,
     stepRows,
     type StepsEdit,
@@ -162,6 +163,7 @@ export class SourceDraftHandle implements SourceDraft {
     // Whether the draft is drawn, and which side of its commit.
     private shown: { readonly on: boolean; readonly side: "before" | "after" } = { on: false, side: "after" };
     private hold = false;
+    private keepCamera = false;
     // The marks of the current state, kept until an act or an undo changes it.
     private marked: { readonly state: DraftState; readonly marks: DraftMarks } | null = null;
     // the preview of the current state, kept until an act, an undo or the session's references and
@@ -177,11 +179,17 @@ export class SourceDraftHandle implements SourceDraft {
      * @param host - The session.
      * @param base - The committed value and copies.
      * @param options - Whether its adds ask the key-overlap question.
+     * @param adopted - For a draft opened over a graph an older project file brought in: the
+     *   committed value, and the loads `base` adopted as sources and steps (issue #11459).
      */
     constructor(
         private readonly host: SourceDraftHost,
         base: Omit<DraftState, "owned">,
         private readonly options: SourceDraftOptions = {},
+        private readonly adopted: {
+            readonly committed: SourceSteps;
+            readonly sources: ReadonlySet<string>;
+        } | null = null,
     ) {
         this.base = { ...base, owned: new Set() };
         this.state = this.base;
@@ -208,15 +216,24 @@ export class SourceDraftHandle implements SourceDraft {
         return this.hold && this.shown.on;
     }
 
+    /**
+     * Whether the draft, while it is drawn, leaves the camera where it is.
+     * @returns True under `display(true, { keepCamera: true })`.
+     */
+    get keepsCamera(): boolean {
+        return this.keepCamera && this.shown.on;
+    }
+
     /** @inheritdoc */
     get side(): "before" | "after" {
         return this.shown.side;
     }
 
     /** @inheritdoc */
-    display(on: boolean, options: { readonly hold?: boolean } = {}): Promise<void> {
+    display(on: boolean, options: { readonly hold?: boolean; readonly keepCamera?: boolean } = {}): Promise<void> {
         this.live("display");
         const hold = options.hold === true;
+        this.keepCamera = options.keepCamera === true;
         if (this.shown.on !== on || this.hold !== hold) {
             this.shown = { ...this.shown, on };
             this.hold = hold;
@@ -241,6 +258,15 @@ export class SourceDraftHandle implements SourceDraft {
             this.host.emit({ draft: this.id, reason: "displayed" });
         }
         return this.host.drawn();
+    }
+
+    /**
+     * For a draft opened over a graph an older project file brought in: the steps it adopted, which
+     * build that graph as it stands (issue #11459).
+     * @returns The adopted value and copies, or null for a draft over the committed steps alone.
+     */
+    adoptedBase(): Pick<DraftState, "value" | "copies"> | null {
+        return this.adopted === null ? null : { value: this.base.value, copies: this.base.copies };
     }
 
     /**
@@ -489,6 +515,45 @@ export class SourceDraftHandle implements SourceDraft {
     }
 
     /** @inheritdoc */
+    renameJoin(id: string, name: string | null): void {
+        // Checked at run time: a caller in plain JavaScript can pass anything.
+        const given: unknown = name;
+        if (given !== null && typeof given !== "string") {
+            throw new GraphtyError({
+                code: "E_BAD_COMMAND",
+                message: "A join's name is text or null.",
+                source: "data",
+                details: { reason: "bad-name", id },
+            });
+        }
+        const trimmed = name?.trim() ?? "";
+        const { steps } = this.state.value;
+        const joined = steps.filter((step) => step.join?.id === id);
+        if (joined.length > 0 && joined.every((step) => (step.join?.name ?? "") === trimmed)) {
+            this.live("renameJoin");
+            return;
+        }
+        this.act("renameJoin", (state) => {
+            if (joined.length === 0) {
+                throw new GraphtyError({
+                    code: "E_BAD_COMMAND",
+                    message: `No step carries the join ${JSON.stringify(id)}.`,
+                    source: "data",
+                    details: { reason: "no-join", id },
+                });
+            }
+            const named = state.value.steps.map((step) => {
+                if (step.join?.id !== id) {
+                    return step;
+                }
+                const { name: _old, ...rest } = step.join;
+                return { ...step, join: trimmed === "" ? rest : { ...rest, name: trimmed } };
+            });
+            return draftApply(state, { kind: "set", value: { ...state.value, steps: named } });
+        });
+    }
+
+    /** @inheritdoc */
     removeStep(index: number, options: { readonly adds?: "keep" | "remove" } = {}): void {
         this.stepsAct("removeStep", { act: "remove-step", index, ...options });
     }
@@ -506,9 +571,9 @@ export class SourceDraftHandle implements SourceDraft {
     /** @inheritdoc */
     removeSource(source: SourceKey, options: { readonly adds?: "keep" | "remove" } = {}): void {
         this.live("removeSource");
-        if (this.state.value.sources[source] === undefined) {
-            // A source a file saved without the experiment brought in: the steps do not build it,
-            // so only data.removeSource takes it out.
+        if (this.state.value.sources[source] === undefined || this.adopted?.sources.has(source) === true) {
+            // A source a file saved without the experiment brought in: the committed steps do not
+            // build it, so only data.removeSource takes it out.
             throw new GraphtyError({
                 code: "E_BAD_COMMAND",
                 message: `The steps do not read ${JSON.stringify(source)}: data.removeSource takes it out.`,
@@ -794,7 +859,7 @@ export class SourceDraftHandle implements SourceDraft {
                 const at = steps.join(",");
                 let out = made.get(at);
                 if (out === undefined) {
-                    out = madeCounts(state, drawn, steps);
+                    out = madeCounts(base, state, drawn, steps);
                     made.set(at, out);
                 }
                 return out;
@@ -845,7 +910,14 @@ export class SourceDraftHandle implements SourceDraft {
             const removed = Object.keys(this.base.value.sources).filter((id) => value.sources[id] === undefined);
             try {
                 await this.host.send(
-                    { kind: "set", value, draftBase: { value: this.base.value, draft: this.id } },
+                    {
+                        kind: "set",
+                        value,
+                        draftBase:
+                            this.adopted === null
+                                ? { value: this.base.value, draft: this.id }
+                                : { value: this.adopted.committed, draft: this.id, adopted: this.base.value },
+                    },
                     staged,
                     removed,
                 );

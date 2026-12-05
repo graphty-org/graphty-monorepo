@@ -94,6 +94,49 @@ async function openScene(canvasElement: HTMLElement): Promise<BareScene> {
 }
 
 /**
+ * The id of a Les Miserables character.
+ * @param session - the element's session.
+ * @param name - the character's name.
+ * @returns the node's id.
+ */
+function idOf(session: GraphSession, name: string): string {
+    const node = session.data.nodes().find((n) => n.name === name);
+    if (node === undefined) {
+        throw new Error(`Les Miserables has no ${name}`);
+    }
+    return String(node.id);
+}
+
+/**
+ * Adds an Annotations folder holding Key people, the layer that paints KEY_PEOPLE.
+ * @param session - the element's session.
+ */
+async function addKeyPeople(session: GraphSession): Promise<void> {
+    const folder = await session.styles.addFolder("Annotations");
+    const key = await session.styles.add({
+        name: "Key people",
+        target: "node",
+        selector: { match: "ids", nodes: KEY_PEOPLE.map((name) => idOf(session, name)) },
+        set: { "node.color": "#E8590C", "node.size": 2 },
+    });
+    await session.styles.moveRow(key.id, { parent: folder.id, index: 0 });
+}
+
+/**
+ * Opens the scene (openScene) with only Key people added (addKeyPeople): for a story that looks at
+ * Key people alone and never at the runs, so the render skips them.
+ * @param canvasElement - the story's root.
+ * @returns the scene.
+ */
+async function keyPeopleScene(canvasElement: HTMLElement): Promise<BareScene> {
+    const scene = await openScene(canvasElement);
+    await addKeyPeople(scene.session);
+    await scene.session.styles.settled();
+    await scene.element.waitForStableFrame();
+    return scene;
+}
+
+/**
  * Opens the scene (openScene) and builds the rest of the rows a reader would have by now: an
  * Annotations folder holding Key people; a route from Myriel to Marius on top; Louvain's folder of
  * group layers; Edge betweenness; Degree. Each run starts as the app's Analyze starts it.
@@ -103,22 +146,7 @@ async function openScene(canvasElement: HTMLElement): Promise<BareScene> {
  */
 async function loadScene(canvasElement: HTMLElement): Promise<Scene> {
     const { element, session } = await openScene(canvasElement);
-    const idOf = (name: string): string => {
-        const node = session.data.nodes().find((n) => n.name === name);
-        if (node === undefined) {
-            throw new Error(`Les Miserables has no ${name}`);
-        }
-        return String(node.id);
-    };
-
-    const folder = await session.styles.addFolder("Annotations");
-    const key = await session.styles.add({
-        name: "Key people",
-        target: "node",
-        selector: { match: "ids", nodes: KEY_PEOPLE.map(idOf) },
-        set: { "node.color": "#E8590C", "node.size": 2 },
-    });
-    await session.styles.moveRow(key.id, { parent: folder.id, index: 0 });
+    await addKeyPeople(session);
 
     // Each run starts as the app starts it (analyze/run.ts): Analyze's Run for the measures and
     // Louvain, whose groups become a folder of layers, and the Path form's start for the route.
@@ -151,7 +179,7 @@ async function loadScene(canvasElement: HTMLElement): Promise<Scene> {
     const degree = await run("degree");
     const betweenness = await run("edge-betweenness");
     const louvain = await run("louvain");
-    const route = await run("shortest-path", { source: idOf("Myriel"), target: idOf("Marius") });
+    const route = await run("shortest-path", { source: idOf(session, "Myriel"), target: idOf(session, "Marius") });
     await session.styles.settled();
     await element.waitForStableFrame();
     return {
@@ -364,44 +392,22 @@ export const TwoRows: Story = sceneStory(async ({ runs }) => {
 });
 
 /**
- * Runs Leiden from Analyze, as a reader does, and selects the folder of group layers it makes: the
- * Style panel then acts on every group layer, under the folder's name, with Fill showing each one's color.
+ * Runs Leiden as the app's Analyze starts it (analyze/run.ts), and selects the folder of group
+ * layers it makes by a click on its row: the Style panel then acts on every group layer, under the
+ * folder's name, with Fill showing each one's color. Analyze's own input is left to its stories:
+ * these look only at the folder, and typing through Analyze put Bulk Receipt's render at the
+ * capture's 30 s limit on a loaded runner (issue #11472).
+ * @param session - the element's session.
  * @returns the Style tab.
  */
-async function openLeidenFolder(): Promise<HTMLElement> {
-    const toolbar = page().getByRole("toolbar", { name: "Canvas tools" });
-    await userEvent.click(within(toolbar).getByRole("button", { name: "Analyze" }));
-    await userEvent.type(await page().findByRole("combobox", { name: "Filter analyses" }), "Leiden");
-    await userEvent.click(await page().findByRole("option", { name: /^Leiden/ }));
-    // Leiden is unseeded by default: a fixed seed gives every render the same groups and colors. With
-    // the selection workspace experiment on, the settings sit behind the chosen row's settings button
-    // and the box is named "Seed" (OptionsForm.tsx, ONE_NAME).
-    const settings = page().queryByRole("button", { name: /^Settings for Leiden/ });
-    if (settings !== null) {
-        await userEvent.click(settings);
+async function openLeidenFolder(session: GraphSession): Promise<HTMLElement> {
+    const leiden = session.catalog.algorithms().find((d) => d.key === "leiden");
+    if (leiden === undefined) {
+        throw new Error("graphty-element has no leiden");
     }
-    const seed = await page().findByRole("textbox", { name: /^(Random seed|Seed)(,|$)/ });
-    if (settings !== null) {
-        // The pop-out takes focus a task after it opens (PopoutPanel's open effect); typing before
-        // that lands sends the keys after it to the panel, so Leiden would run on a different seed.
-        await waitFor(() => {
-            expect(seed.closest("[data-popout-id]")?.contains(document.activeElement)).toBe(true);
-        });
-    }
-    // A number box applies what is typed only on Enter, Tab or blur, and Escape takes typing back:
-    // Enter commits 42 first, or the Escape below would discard it and Leiden would run unseeded.
-    await userEvent.type(seed, "42{Enter}");
-    expect(seed).toHaveValue("42");
-    if (settings !== null) {
-        // Escape closes only the settings popover; Analyze stays open on Leiden.
-        await userEvent.keyboard("{Escape}");
-    }
-    await userEvent.click(await page().findByRole("button", { name: /^Run\b/ }));
-    // The run must carry the seed, or every capture draws its own groups.
-    const element = document.querySelector("graphty-element");
-    expect(element?.session.runs.list().find((r) => r.algorithm === "leiden")?.params).toMatchObject({
-        randomSeed: 42,
-    });
+    // Leiden is unseeded by default: a fixed seed gives every render the same groups and colors.
+    await startAlgorithm(session, leiden, { randomSeed: 42 });
+    await session.styles.settled();
     const tree = await page().findByRole("tree", { name: "Style layers" });
     const folder = await within(tree).findByRole("treeitem", { name: /^Leiden, folder, / });
     await userEvent.click(folder);
@@ -423,15 +429,15 @@ async function fillRow(tab: HTMLElement): Promise<HTMLElement> {
 }
 
 /** Leiden's folder of group layers selected: Fill showing each group layer's own color in list order. */
-export const BulkFolder: Story = bareSceneStory(async () => {
-    const tab = await openLeidenFolder();
+export const BulkFolder: Story = bareSceneStory(async ({ session }) => {
+    const tab = await openLeidenFolder(session);
     const fill = await fillRow(tab);
     await within(fill).findByRole("button", { name: /^Node color: / });
 });
 
 /** "One value for all", then a color typed into the Fill of Leiden's folder: every group layer takes it, and the receipt says so. */
-export const BulkReceipt: Story = bareSceneStory(async () => {
-    const tab = await openLeidenFolder();
+export const BulkReceipt: Story = bareSceneStory(async ({ session }) => {
+    const tab = await openLeidenFolder(session);
     const fill = await fillRow(tab);
     await userEvent.hover(fill);
     await userEvent.click(within(fill).getByRole("button", { name: /^Give all \d+ layers one node color$/ }));
@@ -445,8 +451,8 @@ export const BulkReceipt: Story = bareSceneStory(async () => {
 });
 
 /** Fill > Change source > the run's group on Leiden's folder: the binding popover one layer gets for that value, held until it closes and copies the rule into each layer. */
-export const BulkVaryByData: Story = bareSceneStory(async () => {
-    const tab = await openLeidenFolder();
+export const BulkVaryByData: Story = bareSceneStory(async ({ session }) => {
+    const tab = await openLeidenFolder(session);
     const fill = await fillRow(tab);
     // Each layer on its own color: the pill opens the popover by Layer, and Change source picks the value.
     await userEvent.click(within(fill).getByRole("button", { name: /^Node color: from each layer, / }));
@@ -463,8 +469,8 @@ export const BulkVaryByData: Story = bareSceneStory(async () => {
 /** Fill from each layer on Leiden's folder: the pill opens the binding popover with Layer as its source, Leiden's group rows with one row per layer in list order, each starting on its layer's own color, before it closes and writes. */
 export const BulkVaryByLayer: Story = storyOn(
     openScene,
-    async () => {
-        const tab = await openLeidenFolder();
+    async ({ session }) => {
+        const tab = await openLeidenFolder(session);
         const fill = await fillRow(tab);
         await userEvent.click(within(fill).getByRole("button", { name: /^Node color: from each layer, / }));
         const popover = await page().findByRole("dialog", { name: "Color from each layer" });
@@ -848,7 +854,7 @@ export const CustomModelMoreOptions: Story = nodeModelsStory(
 
 /** The dialog with police loaded: the model's facts as a table under the preview, in a list that scrolls on its own. */
 export const CustomModelDetails: Story = nodeModelsStory(
-    sceneStory(async () => {
+    storyOn(keyPeopleScene, async () => {
         const dialog = await openCustomModel();
         await chooseInDialog(dialog, await carKit("colormap.png"));
         await within(dialog).findByRole("img", { name: /^police preview/ });

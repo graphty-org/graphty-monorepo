@@ -1,5 +1,5 @@
 /**
- * The Data sources list's "Ref" mark for a source graphty-element keeps as a reference (the source
+ * The Data sources list's Reference mark (a glyph) for a source graphty-element keeps as a reference (the source
  * references experiment, issue #8813), on the REAL graphty-element: the mark follows the source's
  * choice, comes back on a reopened reference while the Data place shows, and with the experiment
  * off never shows. Every web request is answered by a stub of `fetch`; every assertion reads what
@@ -11,7 +11,7 @@ import "@graphty/graphty-element";
 
 import { browserProjects, type GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { openSampleFromStart } from "../../../test/open";
@@ -132,29 +132,32 @@ async function openSaveAs(): Promise<HTMLElement> {
  * @param label - "Copy" or "Reference".
  */
 async function pick(group: HTMLElement, label: "Copy" | "Reference"): Promise<void> {
-    await userEvent.click(within(group).getByText(label));
+    await userEvent.click(page.elementLocator(group).getByText(label, { exact: true }));
 }
 
 describe("the Ref mark, with the experiment on", () => {
     withFeatures(["source-references"]);
 
-    it("marks a referenced source Ref in the Data sources list, and Copy takes the mark away", async () => {
+    it("marks a referenced source with the Reference glyph in the Data sources list, and Copy takes the mark away", async () => {
         const { session } = await threeLoads();
         const [people] = session.data.sources();
         const row = (): HTMLElement => screen.getByRole("listitem", { name: "people.json" });
-        assert.isNull(within(row()).queryByText("Ref"));
+        assert.isNull(within(row()).queryByRole("img", { name: "Reference" }));
 
         session.data.setCopy(people.key, "reference");
         await waitFor(() => {
-            assert.isNotNull(within(row()).queryByText("Ref"));
+            assert.isNotNull(within(row()).queryByRole("img", { name: "Reference" }));
         });
         // Named for what it is at any time, saved or not.
-        assert.equal(within(row()).getByText("Ref").closest(".dp-source-ref")?.getAttribute("aria-label"), "Reference");
-        assert.isNull(within(screen.getByRole("listitem", { name: "farms.json" })).queryByText("Ref"));
+        // A glyph named for what it is, never a text pill (owner, 2026-11-07).
+        assert.equal(within(row()).getByRole("img", { name: "Reference" }).textContent, "");
+        assert.isNull(
+            within(screen.getByRole("listitem", { name: "farms.json" })).queryByRole("img", { name: "Reference" }),
+        );
 
         session.data.setCopy(people.key, "copy");
         await waitFor(() => {
-            assert.isNull(within(row()).queryByText("Ref"));
+            assert.isNull(within(row()).queryByRole("img", { name: "Reference" }));
         });
     });
 
@@ -166,9 +169,12 @@ describe("the Ref mark, with the experiment on", () => {
             assert.isFalse(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
         });
         await userEvent.click(
-            within(await within(dialog).findByRole("radiogroup", { name: "Sources" })).getByText("Reference"),
+            page
+                .elementLocator(dialog)
+                .getByRole("radiogroup", { name: "Sources", exact: true })
+                .getByText("Reference", { exact: true }),
         );
-        await userEvent.click(within(dialog).getByRole("button", { name: /^Save/ }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Save/ }));
         await waitFor(() => {
             assert.equal(store.get().notice?.message, "Saved Towns in this browser.");
         });
@@ -179,7 +185,9 @@ describe("the Ref mark, with the experiment on", () => {
             ["reference", "reference", "copy"],
         );
         await waitFor(() => {
-            assert.isNotNull(within(screen.getByRole("listitem", { name: "people.json" })).queryByText("Ref"));
+            assert.isNotNull(
+                within(screen.getByRole("listitem", { name: "people.json" })).queryByRole("img", { name: "Reference" }),
+            );
         });
         const [stored] = await browserProjects.list();
         const file = stored === undefined ? undefined : await browserProjects.get(stored.id);
@@ -194,16 +202,16 @@ describe("the Ref mark, with the experiment on", () => {
         session.data.setCopy(people.key, "copy");
         const row = (): HTMLElement => screen.getByRole("listitem", { name: "people.json" });
         await waitFor(() => {
-            assert.isNull(within(row()).queryByText("Ref"));
+            assert.isNull(within(row()).queryByRole("img", { name: "Reference" }));
         });
 
         const opening = session.project.open(saved.text, { discard: true });
         const ask = await screen.findByRole("dialog", { name: "Open a web address?" });
-        await userEvent.click(within(ask).getByRole("button", { name: "Continue" }));
+        await userEvent.click(page.elementLocator(ask).getByRole("button", { name: "Continue", exact: true }));
         await opening;
         assert.equal(session.data.sources()[0]?.copy, "reference");
         await waitFor(() => {
-            assert.isNotNull(within(row()).queryByText("Ref"));
+            assert.isNotNull(within(row()).queryByRole("img", { name: "Reference" }));
         });
     });
 });
@@ -216,7 +224,7 @@ describe("a project saved with references, reopened", () => {
         const nodes = session.data.statistics().nodeCount;
         const dialog = await openSaveAs();
         await pick(await within(dialog).findByRole("radiogroup", { name: "Sources" }), "Reference");
-        await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
         await waitFor(() => {
             assert.equal(store.get().notice?.message, "Saved Towns in this browser.");
         });
@@ -224,13 +232,13 @@ describe("a project saved with references, reopened", () => {
 
         // One source changes before the project opens again.
         site[PLACES] = site[PLACES].replace("Q1", "Q-one");
-        await userEvent.click(screen.getByRole("button", { name: "Main menu" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Back to start" }));
-        await userEvent.click(await screen.findByRole("gridcell", { name: /^Towns/ }));
+        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Back to start", exact: true }));
+        await userEvent.click(page.getByRole("gridcell", { name: /^Towns/ }));
 
         // The open asks before reading the web addresses again; Continue reads them.
         const ask = await screen.findByRole("dialog", { name: "Open a web address?" });
-        await userEvent.click(within(ask).getByRole("button", { name: "Continue" }));
+        await userEvent.click(page.elementLocator(ask).getByRole("button", { name: "Continue", exact: true }));
         const reopened = await elementSession(session);
         await waitFor(() => {
             assert.equal(store.get().notice?.message, "Opened Towns. places.json changed since it was saved.");
@@ -242,9 +250,9 @@ describe("a project saved with references, reopened", () => {
         );
         assert.deepEqual(choices(reopened), ["reference", "reference", "copy"]);
         // A reopened project starts on the Graph place; the Data place lists the sources.
-        await userEvent.click(screen.getByRole("button", { name: "Data" }));
+        await userEvent.click(page.getByRole("button", { name: "Data", exact: true }));
         const row = await screen.findByRole("listitem", { name: "people.json" });
-        assert.isNotNull(within(row).getByText("Ref"));
+        assert.isNotNull(within(row).getByRole("img", { name: "Reference" }));
     });
 
     it("saves a sample opened from the start page's library as a reference", async () => {
@@ -259,7 +267,7 @@ describe("a project saved with references, reopened", () => {
         await waitFor(() => {
             assert.isFalse(within(dialog).getByRole<HTMLButtonElement>("button", { name: /^Save/ }).disabled);
         });
-        await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
         await waitFor(() => {
             assert.match(store.get().notice?.message ?? "", /^Saved .* in this browser\.$/);
         });
@@ -269,19 +277,20 @@ describe("a project saved with references, reopened", () => {
     it("names a reference that could not be read again, by its name", async () => {
         const { store, session } = await threeLoads();
         const dialog = await openSaveAs();
-        await userEvent.click(await within(dialog).findByRole("button", { name: "Each source" }));
-        await pick(await within(dialog).findByRole("radiogroup", { name: "Keep people.json" }), "Reference");
-        await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Each source", exact: true }));
+        const each = await screen.findByRole("dialog", { name: "Each source" });
+        await pick(within(each).getByRole("radiogroup", { name: "people.json" }), "Reference");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
         await waitFor(() => {
             assert.equal(store.get().notice?.message, "Saved Towns in this browser.");
         });
 
         site = { [PLACES]: site[PLACES] };
-        await userEvent.click(screen.getByRole("button", { name: "Main menu" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Back to start" }));
-        await userEvent.click(await screen.findByRole("gridcell", { name: /^Towns/ }));
+        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Back to start", exact: true }));
+        await userEvent.click(page.getByRole("gridcell", { name: /^Towns/ }));
         const ask = await screen.findByRole("dialog", { name: "Open a web address?" });
-        await userEvent.click(within(ask).getByRole("button", { name: "Continue" }));
+        await userEvent.click(page.elementLocator(ask).getByRole("button", { name: "Continue", exact: true }));
         await elementSession(session);
         await waitFor(() => {
             assert.equal(store.get().notice?.message, "Opened Towns. people.json could not be read again (not found).");
@@ -296,7 +305,7 @@ describe("the Ref mark, with the experiment off", () => {
         const { store, session } = await threeLoads();
         const dialog = await openSaveAs();
         await pick(await within(dialog).findByRole("radiogroup", { name: "Sources" }), "Reference");
-        await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
         await waitFor(() => {
             assert.equal(store.get().notice?.message, "Saved Towns in this browser.");
         });
@@ -315,9 +324,9 @@ describe("the Ref mark, with the experiment off", () => {
         const before = await kept();
         assert.strictEqual(before.version, 2, "only a version 2 file keeps a reference with the experiment off");
 
-        await userEvent.click(screen.getByRole("button", { name: "Main menu" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Back to start" }));
-        await userEvent.click(await screen.findByRole("gridcell", { name: /^Towns/ }));
+        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Back to start", exact: true }));
+        await userEvent.click(page.getByRole("gridcell", { name: /^Towns/ }));
         await elementSession(session);
         await waitFor(() => {
             assert.match(store.get().notice?.message ?? "", /^Opened Towns/);

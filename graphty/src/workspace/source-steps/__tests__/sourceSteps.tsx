@@ -8,7 +8,7 @@ import { StrictMode } from "react";
 import { assert } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -24,6 +24,23 @@ export function drop(name: string, text: string): void {
     for (const type of ["dragover", "drop"]) {
         globalThis.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
     }
+}
+
+/**
+ * Stages a file beside the graph, drawing nothing: a waiting source, as a project saved with one holds it
+ * (a dropped file is drawn at once). Its key is guessed as a dropped file's is.
+ * @param name - the file's name.
+ * @param text - its contents.
+ * @returns the staged source's key.
+ */
+export async function stageFile(name: string, text: string): Promise<string> {
+    const session = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
+        "graphty-element:not([data-start-page])",
+    )?.session;
+    if (session === undefined) {
+        throw new Error("the element never came up");
+    }
+    return session.data.stage({ type: "csv", config: { data: text }, name }, { guess: "values" });
 }
 
 /**
@@ -63,7 +80,14 @@ export async function emptyProject(strict = false): Promise<{ store: WorkspaceSt
  */
 export async function choose(where: HTMLElement, name: string, option: string): Promise<void> {
     await userEvent.click(within(where).getByRole("combobox", { name }));
-    await userEvent.click(await screen.findByRole("option", { name: option }));
+    const picked = await screen.findByRole("option", { name: option });
+    const words = picked.textContent;
+    await userEvent.click(picked);
+    // The card redraws after the frame that shows the pick (`afterFrame`): the next step is taken
+    // once the select shows it, on the card as it now is.
+    await waitFor(() => {
+        assert.equal(within(where).getByRole<HTMLInputElement>("combobox", { name }).value, words);
+    });
 }
 
 /**
@@ -177,7 +201,7 @@ export async function joinAs(modal: HTMLElement, words: string): Promise<void> {
  * @returns them.
  */
 export function waysToJoin(modal: HTMLElement): string[] {
-    const group = within(modal).queryByRole("radiogroup", { name: "Join as" });
+    const group = within(modal).queryByRole("radiogroup", { name: "Join type" });
     return group === null
         ? []
         : within(group)
@@ -186,12 +210,23 @@ export function waysToJoin(modal: HTMLElement): string[] {
 }
 
 /**
+ * The join type the open card is on, as it words it.
+ * @param modal - the workspace.
+ * @returns its label, or null while none is picked.
+ */
+export function checkedWay(modal: HTMLElement): string | null {
+    const group = within(modal).queryByRole("radiogroup", { name: "Join type" });
+    const radio = group === null ? null : within(group).queryByRole<HTMLInputElement>("radio", { checked: true });
+    return radio === null ? null : (radio.labels?.[0]?.textContent ?? "");
+}
+
+/**
  * The ways to join the open card offers that can be picked: those whose rows match.
  * @param modal - the workspace.
  * @returns their labels.
  */
 export function pickableWays(modal: HTMLElement): string[] {
-    const group = within(modal).queryByRole("radiogroup", { name: "Join as" });
+    const group = within(modal).queryByRole("radiogroup", { name: "Join type" });
     return group === null
         ? []
         : within(group)
@@ -209,12 +244,27 @@ export async function advanced(modal: HTMLElement): Promise<void> {
 }
 
 /**
- * The joins the workspace lists, one line each.
+ * The open card's one count of its rows matched, in its header, as a reader reads it.
  * @param modal - the workspace.
- * @returns their lines.
+ * @returns its words, or null while it shows none.
  */
-export function joinLines(modal: HTMLElement): string[] {
-    const list = within(modal).queryByRole("grid", { name: "Joins" });
+export function cardCount(modal: HTMLElement): string | null {
+    // Drawn short ("283 of 308"); a reader hears, and a hover shows, its words.
+    const count = modal.querySelector("[data-card-id]:not([data-folded]) .cm-card-head .sel-count");
+    return count?.getAttribute("aria-label") ?? null;
+}
+
+/**
+ * The joins listed: the workspace's cards by their titles, or the sidebar's lines under Join +.
+ * @param where - the workspace, or the Data place.
+ * @returns their titles or lines.
+ */
+export function joinLines(where: HTMLElement): string[] {
+    const cards = within(where).queryByRole("group", { name: "Joins" });
+    if (cards !== null) {
+        return [...cards.querySelectorAll("[data-card-id] .cm-card-title")].map((title) => title.textContent ?? "");
+    }
+    const list = within(where).queryByRole("grid", { name: "Joins" });
     return list === null
         ? []
         : [...list.querySelectorAll("[data-id]")].map(
@@ -224,13 +274,55 @@ export function joinLines(modal: HTMLElement): string[] {
 }
 
 /**
- * Selects a join in the workspace's list.
+ * Opens a join's card in the workspace by unfolding it, as a reader does; an open one stays open.
  * @param modal - the workspace.
- * @param line - its line.
+ * @param line - its title.
  */
 export async function selectJoin(modal: HTMLElement, line: string): Promise<void> {
-    const list = within(modal).getByRole("grid", { name: "Joins" });
-    await userEvent.click(within(list).getByRole("gridcell", { name: line }));
+    const fold = within(modal).queryByRole("button", { name: `Expand ${line}` });
+    if (fold !== null) {
+        await userEvent.click(fold);
+    }
+}
+
+/**
+ * Removes the open card by its x, as a reader does.
+ * @param modal - the workspace.
+ */
+export async function removeOpen(modal: HTMLElement): Promise<void> {
+    const card = await waitFor(() => {
+        const open = modal.querySelector<HTMLElement>("[data-card-id]:not([data-folded])");
+        assert.isNotNull(open, "an open card");
+        return open;
+    });
+    if (card === null) {
+        throw new Error("no open card");
+    }
+    await userEvent.click(within(card).getByRole("button", { name: /^Delete / }));
+}
+
+/**
+ * Opens the workspace's "..." menu in its header, as a reader does.
+ * @param modal - the workspace.
+ * @returns the open menu.
+ */
+export async function headMenu(modal: HTMLElement): Promise<HTMLElement> {
+    const head = modal.querySelector<HTMLElement>(".sel-ws-head");
+    if (head === null) {
+        throw new Error("no header");
+    }
+    await userEvent.click(within(head).getByRole("button", { name: "More for Join" }));
+    return screen.findByRole("menu");
+}
+
+/**
+ * Runs an item of the workspace's "..." menu, such as Undo, as a reader does.
+ * @param modal - the workspace.
+ * @param item - the item's name.
+ */
+export async function fromHeadMenu(modal: HTMLElement, item: string): Promise<void> {
+    const menu = await headMenu(modal);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: new RegExp(`^${item}`, "u") }));
 }
 
 /**
@@ -238,6 +330,14 @@ export async function selectJoin(modal: HTMLElement, line: string): Promise<void
  * @param modal - the workspace.
  */
 export async function done(modal: HTMLElement): Promise<void> {
+    // Done acts on the cards as the workspace draws them, which it redraws after the frame that
+    // shows each change (`afterFrame`): press it once the workspace has caught up.
+    const session = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
+        "graphty-element:not([data-start-page])",
+    )?.session;
+    if (session !== undefined) {
+        await panelsCaughtUp(session);
+    }
     await userEvent.click(within(modal).getByRole("button", { name: "Done" }));
     await waitFor(() => {
         assert.isNull(screen.queryByRole("dialog", { name: "Join" }));

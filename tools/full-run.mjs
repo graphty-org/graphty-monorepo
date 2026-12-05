@@ -479,14 +479,14 @@ export function redIssue({ sha, red, lanes, run, bisect }) {
     const names = red.map((l) => LANES[l].name).join(", ");
     // the verdict and the early red jobs run only when nobody canceled the run (!cancelled()), so a lane GitHub
     // reports as canceled hit its job time limit (timeout-minutes): a real red, not a canceled run (#4556)
-    const said = (r) => (r === "cancelled" ? "timed out (cancelled)" : (r ?? "skipped"));
+    const said = (r) => (r === "cancelled" ? "timed out (canceled)" : (r ?? "skipped"));
     const results = Object.keys(LANES)
         .map((l) => `${LANES[l].name} ${said(lanes[l])}`)
         .join(", ");
     const timedOut = red.some((l) => lanes[l] === "cancelled")
         ? [
               "",
-              "The run itself was not cancelled (a cancelled run is judged by nobody): a lane GitHub reports as cancelled hit its job time limit, so its tests never finished. Find what made it slow in the job's log.",
+              "The run itself was not canceled (a canceled run is judged by nobody): a lane GitHub reports as canceled hit its job time limit, so its tests never finished. Find what made it slow in the job's log.",
           ]
         : [];
     const body = [
@@ -1385,7 +1385,7 @@ async function fileDeferredMain(file, env) {
         () => null,
     );
     if (fixed) {
-        console.log(`::notice::#${fixed} was fixed by a merge that cancelled this run: filing nothing`);
+        console.log(`::notice::#${fixed} was fixed by a merge that canceled this run: filing nothing`);
         output({ issue: "", bisect: "", sha: facts.sha, fixed: String(fixed) });
         return;
     }

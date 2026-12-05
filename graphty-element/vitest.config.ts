@@ -42,6 +42,7 @@ import { PRODUCTION, visualStoryTest } from "../visual-review/capture/story-test
 import { withBabylonCompilers } from "../vitest.babylon-compilers.mjs";
 import { baseTest } from "../vitest.base.mjs";
 import { isTileServer, mapTileCommands } from "../vitest.map-tiles.mjs";
+import { TimedShardSequencer } from "./test/browser-shards";
 
 /** Whether this run names the paid llm-regression project (`--project llm-regression`). */
 const LLM_REGRESSION_ASKED = process.argv.some(
@@ -78,6 +79,7 @@ const SHARD_CACHE_DIR = shardCacheDir();
  */
 const MINIMUM_WORK_TESTS = [
     "test/browser/bundle-build-order.test.ts",
+    "test/browser/in-view-first-keeps-depth-order.test.ts",
     "test/browser/batched-layout-node-sizes.test.ts",
     "test/browser/pending-work-split-across-frames.test.ts",
     "test/browser/stable-frame-waits-for-framing.test.ts",
@@ -447,45 +449,49 @@ const MODIFIER_KEYS: readonly (readonly [bit: number, key: string])[] = [
     [8, "Shift"],
 ];
 
-/** Per page: the modifier keys the mouse command holds down, and the queue its events run in. */
-const mouseState = new WeakMap<object, { held: Set<string>; queue: Promise<void> }>();
+/** Per page: the modifier keys the mouse command holds down. */
+const mouseState = new WeakMap<object, { held: Set<string> }>();
 
 /**
  * The mouse in a browser with no DevTools protocol (WebKit, the iPad path): test/helpers/real-input.ts sends each
  * `Input.dispatchMouseEvent` here, and Playwright's own mouse and keyboard make it, so the browser's input pipeline
- * (hit testing, pointer events, the canvas's listeners) runs as it does for a person. Events run one after another in
- * the order they arrive, as the protocol delivers them, so a press and release sent together stay a click.
+ * (hit testing, pointer events, the canvas's listeners) runs as it does for a person.
+ *
+ * EACH EVENT IS SENT AS SOON AS IT ARRIVES, never after the one before it was handled. WebKit stamps a mouse event
+ * when Playwright's message reaches it, and the element tells a click from a long press by those stamps (300 ms,
+ * NodeBehavior.ts pointerEventTime). Waiting for the press, and the move before it, to be handled before sending the
+ * release put the page's handling time between the stamps: on a loaded machine a press and release sent together read
+ * 350 ms and more apart, and the click selected nothing (issue #10350). Every Playwright call is made synchronously in
+ * arrival order, so the messages still go out in that order, as the protocol delivers them.
  * @param ctx - the browser command context
  * @param event - the event, in the top page's CSS pixels
  * @returns once the event is made
  */
 const dispatchMouseEvent: BrowserCommand<[event: MouseEventParams]> = (ctx, event) => {
     const { page } = ctx;
-    const state = mouseState.get(page) ?? { held: new Set<string>(), queue: Promise.resolve() };
+    const state = mouseState.get(page) ?? { held: new Set<string>() };
     mouseState.set(page, state);
-    const run = async (): Promise<void> => {
-        const want = new Set(MODIFIER_KEYS.filter(([bit]) => (event.modifiers & bit) !== 0).map(([, key]) => key));
-        for (const key of [...state.held].filter((k) => !want.has(k))) {
-            await page.keyboard.up(key);
-            state.held.delete(key);
-        }
+    const sent: Promise<void>[] = [];
+    const want = new Set(MODIFIER_KEYS.filter(([bit]) => (event.modifiers & bit) !== 0).map(([, key]) => key));
+    for (const key of [...state.held].filter((k) => !want.has(k))) {
+        sent.push(page.keyboard.up(key));
+        state.held.delete(key);
+    }
 
-        for (const key of [...want].filter((k) => !state.held.has(k))) {
-            await page.keyboard.down(key);
-            state.held.add(key);
-        }
+    for (const key of [...want].filter((k) => !state.held.has(k))) {
+        sent.push(page.keyboard.down(key));
+        state.held.add(key);
+    }
 
-        await page.mouse.move(event.x, event.y);
-        const button = event.button === "none" ? "left" : event.button;
-        if (event.type === "mousePressed") {
-            await page.mouse.down({ button, clickCount: event.clickCount });
-        } else if (event.type === "mouseReleased") {
-            await page.mouse.up({ button, clickCount: event.clickCount });
-        }
-    };
-    const done = state.queue.then(run);
-    state.queue = done.catch(() => undefined);
-    return done;
+    sent.push(page.mouse.move(event.x, event.y));
+    const button = event.button === "none" ? "left" : event.button;
+    if (event.type === "mousePressed") {
+        sent.push(page.mouse.down({ button, clickCount: event.clickCount }));
+    } else if (event.type === "mouseReleased") {
+        sent.push(page.mouse.up({ button, clickCount: event.clickCount }));
+    }
+
+    return Promise.all(sent).then(() => undefined);
 };
 
 /**
@@ -824,6 +830,9 @@ const config = defineConfig({
         // Vitest 4 also copies each failure screenshot into an attachments directory, by default
         // .vitest-attachments/ beside this file. Same diagnostics, same place as the screenshots.
         attachmentsDir: path.resolve(dirname, "tmp/vitest-attachments"),
+        // A --shard is split by the files' measured times, not vitest's hash of their paths, which put up to three
+        // times the seconds in one graphty-element-browser part as in another (test/browser-shards.ts, #10807).
+        sequence: { sequencer: TimedShardSequencer },
         projects: [
             {
                 define: { ...define },
@@ -1257,7 +1266,7 @@ const config = defineConfig({
                     fileParallelism: false,
                     browser: {
                         enabled: true,
-                        commands: mapTileCommands,
+                        commands: { ...mapTileCommands, ...samplePictureCommands },
                         headless: true,
                         screenshotDirectory: FAILURE_SCREENSHOT_DIR,
                         // GRAPHTY_PARITY_BROWSER=webkit draws in WebKit's WebGL2 instead (the iPad path); the

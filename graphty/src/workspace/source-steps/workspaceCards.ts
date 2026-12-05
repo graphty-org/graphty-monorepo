@@ -39,9 +39,6 @@ import type { TableShows } from "./JoinPane";
 /** The colors of what the commit does, as the key names them: merged, new, removed. */
 export const [MERGED_COLOR = "#000", NEW_COLOR = "#000", REMOVED_COLOR = "#000"] = DEFAULT_BRANCH_PALETTE;
 
-/** How many new nodes are looked for in the view before the preview is framed again. */
-const MOST_LOOKED_FOR = 500;
-
 /**
  * An Add step's card id: its place, so a card follows its step through undo.
  * @param index - The step's place.
@@ -117,8 +114,8 @@ function firstLines(draft: SourceDraft, how: JoinWorkspaceOpen): readonly CardLi
 }
 
 /**
- * What the workspace opens on: the card it was opened for, the last card of a draft it picks up, or a
- * new one.
+ * What the workspace opens on: the card it was opened for, the last card of a draft it picks up (none
+ * when that draft holds no card), or a new one.
  * @param session - the element's session
  * @param draft - the open draft
  * @param how - how it opened
@@ -137,10 +134,12 @@ export function firstCards(
         return { mine: [], open: stepCardId(held.index) };
     }
     const last = made.at(-1);
+    // A draft picked up (a reload brings it back) opens as it is: a card the draft does not hold is
+    // one the reader never made, such as after a removal or a removal undone (issue #10828).
     if (
         how.remove !== undefined ||
         how.without !== undefined ||
-        (adopted && last !== undefined && how.source === undefined && how.into === undefined)
+        (adopted && how.source === undefined && how.into === undefined)
     ) {
         return { mine: [], open: last?.id ?? null };
     }
@@ -231,21 +230,6 @@ export function unfinished(card: JoinCardView, unfinishedEnds: SourceKey | undef
         unfinishedEnds !== undefined &&
         lines.some(({ a, b }) => a.side?.source === unfinishedEnds || b.side?.source === unfinishedEnds);
     return begun || ends;
-}
-
-/**
- * The new nodes a draft adds, as the element draws them.
- * @param draft - the open draft
- * @returns their ids
- */
-export function newNodeIds(draft: SourceDraft): readonly (string | number)[] {
-    const preview = draft.preview();
-    return preview.steps
-        .filter((step) => step.committed === null)
-        .flatMap((step) =>
-            (["newNodes", "keptNew"] as const).flatMap((bucket) => preview.ids({ step: step.index, bucket }).nodes),
-        )
-        .slice(0, MOST_LOOKED_FOR);
 }
 
 /**

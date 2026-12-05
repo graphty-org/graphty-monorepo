@@ -19,7 +19,6 @@ import {
     choose,
     done,
     draftOf,
-    drop,
     emptyProject,
     joinAs,
     joinsOf,
@@ -28,6 +27,7 @@ import {
     pickableWays,
     pickFields,
     pickSources,
+    stageFile,
     waysToJoin,
 } from "./sourceSteps";
 
@@ -59,7 +59,7 @@ async function opened(width = 1366, height = 1024): Promise<{ session: GraphSess
         { key: "badge", type: "person" },
     );
     store.set({ dockOpen: false, dockMaximized: false });
-    drop("entries.csv", ENTRIES);
+    await stageFile("entries.csv", ENTRIES);
     await screen.findByRole("listitem", { name: "entries.csv" });
     return { session, modal: await openJoins() };
 }
@@ -93,7 +93,7 @@ async function press(modal: HTMLElement, name: string, field: string): Promise<v
     if (header === undefined) {
         throw new Error(`no header for ${field}`);
     }
-    await userEvent.click(within(header).getByRole("button"));
+    await userEvent.click(page.elementLocator(header).getByRole("button"));
 }
 
 /**
@@ -131,6 +131,20 @@ function moved(was: ReturnType<typeof places>, now: ReturnType<typeof places>): 
 }
 
 /**
+ * Places with their middle at the origin and their spread taken out.
+ * @param at - the places.
+ * @returns them, relative to their middle, in units of their root-mean-square distance from it.
+ */
+function scaled(at: ReturnType<typeof places>): ReturnType<typeof places> {
+    const middle = [0, 1, 2].map((axis) => at.reduce((sum, each) => sum + each[axis], 0) / at.length);
+    const spread = Math.sqrt(
+        at.reduce((sum, each) => sum + each.reduce((total, v, axis) => total + (v - middle[axis]) ** 2, 0), 0) /
+            at.length,
+    );
+    return at.map(([x, y, z]) => [(x - middle[0]) / spread, (y - middle[1]) / spread, (z - middle[2]) / spread]);
+}
+
+/**
  * The element, once its layout rests.
  * @returns it.
  */
@@ -138,7 +152,8 @@ async function atRest(): Promise<void> {
     const element = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
         "graphty-element:not([data-start-page])",
     );
-    await element?.waitForSettled();
+    // Not `waitForSettled`: that waits for the queue only, and the layout may still be moving nodes.
+    await element?.waitForStableFrame();
 }
 
 describe("the join workspace's two tables (source-steps)", () => {
@@ -239,18 +254,23 @@ describe("the join workspace's two tables (source-steps)", () => {
         await pickSources(modal, "people", "entries");
         await pickFields(modal, "badge", "badge");
         const shown = within(modal).getByRole("radiogroup", { name: "Rows shown" });
-        await userEvent.click(within(shown).getByText("Only entries"));
+        const tables = (): string[] =>
+            ["people", "entries"].filter((name) => within(modal).queryByRole("grid", { name }) !== null);
+        await userEvent.click(page.elementLocator(shown).getByText("Only entries", { exact: true }));
         await waitFor(() => {
             assert.deepStrictEqual([...rowsAt(modal, "entries").values()], ["B999"]);
         });
-        await userEvent.click(within(shown).getByText("Only people"));
+        assert.deepStrictEqual(tables(), ["entries"], "people's table is not drawn (#10394)");
+        await userEvent.click(page.elementLocator(shown).getByText("Only people", { exact: true }));
         await waitFor(() => {
             assert.strictEqual([...rowsAt(modal, "people").values()][0], "B30", "the first no entry names");
         });
-        await userEvent.click(within(shown).getByText("Matched"));
+        assert.deepStrictEqual(tables(), ["people"], "entries' table is not drawn");
+        await userEvent.click(page.elementLocator(shown).getByText("Matched", { exact: true }));
         await waitFor(() => {
             assert.notInclude([...rowsAt(modal, "people").values()], "");
         });
+        assert.deepStrictEqual(tables(), ["people", "entries"], "both tables again");
     });
 
     it("draws two tables under each other where there is no room beside, and beside each other on a tablet upright", async () => {
@@ -289,7 +309,7 @@ describe("the join workspace's two tables (source-steps)", () => {
 });
 
 describe("the join workspace's preview (source-steps)", () => {
-    it("shows the reader's graph from the moment it opens, and keeps every node of it where it is through a join, B and Done", async () => {
+    it("shows the reader's graph from the moment it opens, and keeps every node of it where it is through a join and B, then lays out on from there after Done", async () => {
         const { session, modal } = await opened();
         await atRest();
         const ids = session.data.nodes().map((node) => String(node.id));
@@ -322,7 +342,14 @@ describe("the join workspace's preview (source-steps)", () => {
         assert.isBelow(moved(drawn, places(session, added)), size / 4, "a node the join adds keeps its place too");
         const at = places(session, ids);
         await done(modal);
-        assert.isBelow(moved(at, places(session, ids)), size / 4, "Done draws on from there");
+        // Let go, the layout goes on from the places the preview drew (issue #10215) until it rests. The
+        // nodes it adds spread the drawing out, so the reader's nodes are compared with the drawing's middle
+        // and size taken out: they keep their arrangement, where a new layout would scramble it.
+        await atRest();
+        const after = places(session, ids);
+        assert.isAbove(moved(at, after), 0, "Done lets the layout go on");
+        const [from, to] = [scaled(at), scaled(after)];
+        assert.isBelow(moved(from, to), moved(from, [...to].reverse()) / 2, "from where the preview drew it");
     });
 
     it("draws the reader's graph at full strength whichever card is selected, and marks only what a join changes", async () => {
@@ -347,7 +374,7 @@ describe("the join workspace's preview (source-steps)", () => {
         await pickFields(modal, "badge", "badge");
         await joinAs(modal, "Node per entries row, linked to people");
         await newest(session, (step) => step.act !== null, "joined");
-        await userEvent.click(within(modal).getByText("Styled", { exact: true }));
+        await userEvent.click(page.elementLocator(modal).getByText("Styled", { exact: true }));
         await waitFor(() => {
             assert.isNotNull(session.styles.shownDraft, "the draft is still drawn with its marks");
         });
@@ -361,7 +388,7 @@ describe("the join workspace's preview (source-steps)", () => {
         assert.strictEqual(session.styles.explain({ edge: edge.id }).merged["edge.style"], "dash", "a new edge");
     });
 
-    it("keeps the reader's camera while a join is made, and frames again only for new nodes out of view", async () => {
+    it("keeps the reader's camera while a join is made, even one that adds nodes out of view", async () => {
         const { session, modal } = await opened();
         await atRest();
         const element = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
@@ -387,8 +414,9 @@ describe("the join workspace's preview (source-steps)", () => {
         await element.waitForStableFrame();
         assert.strictEqual(camera(), close, "two tables and a join that adds no node leave it");
         await joinAs(modal, "Node per entries row, linked to people");
-        await waitFor(() => {
-            assert.notStrictEqual(camera(), close, "61 new nodes all round are out of a close view");
-        });
+        await newest(session, (step) => step.op === "join.edges", "a node per entry");
+        await element.waitForSettled();
+        await element.waitForStableFrame();
+        assert.strictEqual(camera(), close, "61 new nodes are laid out round the view the reader has (#10204)");
     });
 });

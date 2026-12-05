@@ -983,6 +983,29 @@ export interface GraphStatistics {
 }
 
 /**
+ * How far apart the graph's nodes are: what `session.data.distances()` returns. Every figure is
+ * of the LARGEST connected component (weakly connected on a directed graph), so it stays finite on
+ * a graph that comes in pieces; distances count edges (hops) and follow arc direction on a
+ * directed graph. NaN on an empty graph.
+ * @since 3.40.0
+ */
+export interface GraphDistances {
+    /** The longest shortest path: the most hops between two nodes that can reach each other. */
+    readonly diameter: number;
+    /** The smallest eccentricity: the fewest hops from the most central node to its furthest node. */
+    readonly radius: number;
+    /** The mean of the shortest-path lengths over every ordered pair that can reach each other. */
+    readonly averagePathLength: number;
+    /**
+     * True when every node was searched from, so every figure is exact. False on a sampled run:
+     * `diameter` is then a lower bound, `radius` an upper bound and `averagePathLength` an estimate.
+     */
+    readonly exact: boolean;
+    /** How many nodes the searches started from: the node count when exact, else the sample. */
+    readonly sourcesSearched: number;
+}
+
+/**
  * How many elements carry each value of one readable path: what `session.data.valueCounts(path)`
  * returns. Unlike {@link ColumnHistogram} it reads any path `data.readableValues()` lists -- a data
  * column, a run's field, a node value read at an edge's end -- and it never bins or truncates.
@@ -1347,6 +1370,14 @@ export interface SessionRecordSource {
      * @returns the attribute bag, or undefined when nothing is held for that edge
      */
     edgeAttributes(index: number): SessionAttributes | undefined;
+    /**
+     * One attribute of the edge at this row: what `edgeAttributes(index)?.[key]` answers, without
+     * the copy that call may make of the record.
+     * @param index - the dense edge index in the current snapshot
+     * @param key - the attribute key
+     * @returns the value, or undefined when the edge carries none
+     */
+    edgeAttribute?(index: number, key: string): unknown;
 }
 
 /**
@@ -1545,7 +1576,7 @@ export interface SessionDataApi {
      * run, in the session's order, whose primary field holds one value per record of that kind.
      * Exactly the runs `nodePage({ columns: [run] })` or `edgePage(...)` accepts, so a table
      * offers its result columns without trying each run. A run still computing is listed; its
-     * column comes back `pending`.
+     * column comes back `pending`. A run that stopped with no result (canceled or failed) is not.
      * @param kind - `"node"` for {@link nodePage}, `"edge"` for {@link edgePage}
      * @returns one entry per run, in the order `session.runs.list()` returns them
      */
@@ -1658,6 +1689,26 @@ export interface SessionDataApi {
      * @experimental source-steps
      */
     declareType(entry: SourceTypeEntry): Promise<void>;
+    /**
+     * Split rows of several kinds into node types by the column that says which: one node type per
+     * distinct filled value of the column, named by the value, each given by a type rule
+     * `{ source, column, values: [value] }`, as one undoable step.
+     * @example
+     * ```ts
+     * await session.data.import({ type: "csv", url: "people-and-companies.csv" }, { key: "id" });
+     * await session.data.typeByValue("kind"); // ["person", "company"]
+     * session.data.count({ type: "company" }).nodes;
+     * ```
+     * @param column - The column, by its working name.
+     * @param options - Which source; absent, every source whose node rows hold the column.
+     * @param options.source - The source.
+     * @returns The types named, in the order first read.
+     * @throws A `GraphtyError` with `E_FEATURE_OFF` while the source-steps experiment is off,
+     *   `E_LOAD_UNKNOWN` for an unknown source, or `E_UNKNOWN_ATTRIBUTE` when no node row holds a
+     *   value in the column.
+     * @experimental source-steps
+     */
+    typeByValue(column: string, options?: { readonly source?: SourceKey }): Promise<readonly SourceTypeName[]>;
     /**
      * The reader's own edits (the direct edits, `addNodes` and the rest), in the order made.
      * @returns The edits; empty while the source-steps experiment is off.
@@ -2469,7 +2520,9 @@ export interface SessionDataApi {
      * @returns settles once the step is recorded
      * @throws A `GraphtyError` with `E_UNKNOWN_ATTRIBUTE` (`details.paths`) for a path nothing
      *     answers, and `E_BAD_COMMAND` (`details.reason` `"empty-name"`, `"name-taken"`,
-     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take.
+     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take,
+     *     and with `details.reason` `"not-numeric"` (`details.path`) for a term with no number
+     *     in any element, such as a text or yes-or-no field.
      * @since 3.57.0
      */
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;
@@ -2655,6 +2708,28 @@ export interface SessionDataApi {
      * @returns the statistics
      */
     statistics(options?: { readonly scope?: "all" | "visible" } & SourceElementsFilter): GraphStatistics;
+    /**
+     * How far apart the graph's nodes are: diameter, radius and average path length, by one
+     * breadth-first search per source node. Like `statistics()` it reads the working graph (what
+     * the filters leave shown) naming no scope. Cached per graph, so read it when it is wanted (on
+     * opening a panel), not on every change.
+     *
+     * The work is bounded: a graph small enough is searched from every node and the answer is
+     * exact; a larger one is searched from a fixed, deterministic sample and `exact` is false.
+     * ```ts
+     * const { diameter, averagePathLength, exact } = session.data.distances();
+     * ```
+     * @param options - How much work to spend.
+     * @param options.sources - The most nodes to search from. Default: every node while
+     *     `nodeCount * (nodeCount + edgeCount)` stays under 20,000,000, else enough to stay under
+     *     it, and never fewer than 100.
+     * @param options.scope - `"all"` for the whole graph, `"visible"` for what is visible now.
+     * @returns the distances
+     * @throws A `GraphtyError` with `E_OPTION_RANGE` for a `sources` that is not a whole number of
+     *     one or more.
+     * @since 3.40.0
+     */
+    distances(options?: { readonly sources?: number; readonly scope?: "all" | "visible" }): GraphDistances;
     /**
      * A stable identity for the graph's topology: equal fingerprints mean the same node ids in
      * the same order with the same arcs between them. Attributes and coordinates are not in it.
@@ -3260,8 +3335,8 @@ export interface DraftColumn extends Pick<
  * `LoadChoices.kindIds` `"scoped"`, or an edge's, which loads as its `kind` attribute. Given in
  * place (`data.setRole`), `kind` names the column `data.kinds()` counts, without reading the rows
  * again. The {@link LocationKind}s (`latitude`, `longitude`, `coordinates`, `country`, `region`, `city`) are
- * where a node's location is read from, one column per kind (`data.setRole` only). `x`, `y` and
- * `z` are the columns a node's drawn position is read from (`data.setRole` only): with an `x` and a
+ * where a node's location is read from, one column per kind. `x`, `y` and
+ * `z` are the columns a node's drawn position is read from: with an `x` and a
  * `y` column, every node whose two values are finite numbers is placed there, as a record's
  * `position` places it (`z` is 0 without a `z` column).
  */
@@ -3399,6 +3474,28 @@ export interface TableMapping {
     readonly sourceKind?: string | Endpoint | null;
     /** An edge table's target nodes' kind, as {@link TableMapping.sourceKind}. */
     readonly targetKind?: string | Endpoint | null;
+    /**
+     * A node table's x position column, as `data.setRole` gives the `x` role: with an `x` and a
+     * `y` column, each node whose two values are finite numbers loads at that position. Written to
+     * `data.knownFields.nodeXPath`.
+     */
+    readonly x?: string | null;
+    /** A node table's y position column. Written to `data.knownFields.nodeYPath`. */
+    readonly y?: string | null;
+    /** A node table's z position column (z is 0 without one). Written to `data.knownFields.nodeZPath`. */
+    readonly z?: string | null;
+    /** A node table's latitude column. Written to `data.knownFields.nodeLatitudePath`. */
+    readonly latitude?: string | null;
+    /** A node table's longitude column. Written to `data.knownFields.nodeLongitudePath`. */
+    readonly longitude?: string | null;
+    /** A node table's coordinates column. Written to `data.knownFields.nodeCoordinatesPath`. */
+    readonly coordinates?: string | null;
+    /** A node table's country column. Written to `data.knownFields.nodeCountryPath`. */
+    readonly country?: string | null;
+    /** A node table's region column. Written to `data.knownFields.nodeRegionPath`. */
+    readonly region?: string | null;
+    /** A node table's city column. Written to `data.knownFields.nodeCityPath`. */
+    readonly city?: string | null;
 }
 
 /** An edge endpoint column. */
@@ -3502,8 +3599,9 @@ export interface LoadChoices extends ImportOptions {
      */
     readonly existing?: "keep" | "update";
     /**
-     * Join the rows onto the graph instead of loading them as they are: needs a draft prepared
-     * with `{ onto: "graph" }`. Every other choice is then ignored. One undoable step; the table
+     * Join the rows onto the graph instead of loading them as they are: `import` reads them as a
+     * table onto the graph itself; a draft's `load` needs it prepared with `{ onto: "graph" }`.
+     * Every other choice is then ignored. One undoable step; the table
      * stays a source and the join is listed by `data.joins()`.
      * @since 3.30.0
      */
@@ -3734,6 +3832,14 @@ export interface LoadedSource extends DataSourceDescriptor {
      */
     readonly totalEdges?: number;
     /**
+     * For a network source's load: how many of its nodes were last expanded with a `limit` that
+     * stopped before every neighbor was fetched (the expansion's `partial: true`), so a consumer
+     * can mark the load as capped. Absent when none is; a collapse or an expansion that fetches
+     * the rest clears a node.
+     * @since 3.63.0
+     */
+    readonly capped?: number;
+    /**
      * Where the load stands in the build. Present only under the source-steps experiment.
      * @experimental source-steps
      */
@@ -3744,6 +3850,14 @@ export interface LoadedSource extends DataSourceDescriptor {
      * @experimental source-steps
      */
     readonly named?: number;
+    /**
+     * How many of `counts.nodes` no source's rows hold: nodes it supplied only as an edge end,
+     * such as the node a join adds for a row naming one no file holds (`unmatched: "add"`).
+     * `counts.nodes` minus this is how many it supplied by its rows. Present only under the
+     * source-steps experiment.
+     * @experimental source-steps
+     */
+    readonly endNodes?: number;
     /**
      * Its rows the build left out, by reason. `"left-out:repeated-key"` counts node rows whose key
      * an earlier row of the source gave: the node keeps the first row's values. Present only under
@@ -4023,7 +4137,8 @@ export interface JoinChoices {
      * Reduce the rows of one key (for `"edges"`, of one source and target pair) to one value per
      * column instead of keeping one row: the reduction for each column named, written under the
      * column's name, or several, each written as `<column> (<reduction>)`. A column may be a key
-     * column (count the rows). A brought column named here takes its first value. When present,
+     * column (count the rows), always written as `<column> (<reduction>)`, since the key keeps its
+     * own name. A brought column named here takes its first value. When present,
      * `repeated` is ignored and every row of a key counts; for `"edges"`, one edge per pair.
      * @since 3.38.0
      */
@@ -4906,10 +5021,10 @@ export interface SourceDraftPreview {
     readonly marks: SourceDraftMarkCounts;
     /**
      * How many elements some steps make, each counted once however many of the steps reach it: the
-     * nodes and edges they add and those they fold rows into. What a join written as several steps,
-     * with the staged sources it adds for itself, makes as a whole. Added counts only what the commit
-     * adds, as `marks` does: an element the graph holds already, a committed join's own included, is
-     * not new.
+     * nodes and edges they add, those they fold rows into, and the nodes they take out. What a join
+     * written as several steps, with the staged sources it adds for itself, makes as a whole. Added
+     * counts only what the commit adds, as `marks` does: an element the graph holds already, a
+     * committed join's own included, is not new.
      * Experimental: may change or be removed in a minor release.
      * @param steps - The steps' places, as `draft.steps()` lists them; a place the draft does not
      *   hold makes nothing.
@@ -4978,6 +5093,12 @@ export interface SourceDraftMadeCounts {
         readonly new: number;
         /** Nodes the steps merge a row or a node into. */
         readonly merged: number;
+        /**
+         * Nodes the graph holds that the steps take out (a row nothing links under `unlinked: "remove"`,
+         * a node a merge leaves out under `unmatchedFrom: "drop"`), as `marks.nodes.removed` counts them.
+         * @since 3.40.0
+         */
+        readonly removed: number;
     };
     /** The edges. */
     readonly edges: {
@@ -5714,6 +5835,12 @@ export interface SourceJoinTag {
     readonly id: string;
     /** The join's matches, in the order given. */
     readonly matches: readonly SourceJoinMatch[];
+    /**
+     * The consumer's name for the join, as `UnionBranch.name` is. It is kept on every step the join
+     * wrote and saved with them (`draft.renameJoin` sets it later); absent, the consumer names the
+     * join itself.
+     */
+    readonly name?: string;
 }
 
 /**
@@ -6747,6 +6874,17 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
      */
     editStep(index: number, patch: SourceStepPatch): void;
     /**
+     * Name, or take the name off, one join: every step whose `join.id` is `id` gets the name, as one
+     * undo step.
+     * @param id - The join's id (`SourceJoinTag.id`).
+     * @param name - The name, trimmed, or `null` (or a blank name) to take it off. A name the join
+     *   already has changes nothing and adds no undo step.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND`: reason `no-join` when no step carries that join
+     *   id, `bad-name` when `name` is neither text nor `null`.
+     * @experimental source-steps
+     */
+    renameJoin(id: string, name: string | null): void;
+    /**
      * Delete one step (as `data.removeStep` does).
      * @param index - The step's place.
      * @param options - What becomes of the sources the step's act added for itself.
@@ -6989,10 +7127,13 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
      *     draft adds keeps its place through `show` and later acts, and the commit draws it from
      *     there. The hold ends with After; the reader's own layout scope is untouched. Default false:
      *     the layout runs over the whole of After, as over any graph.
+     * @param options.keepCamera - True leaves the camera where it is while the draft is drawn, so what
+     *     the draft adds appears in the view the reader already has. Default false: the element frames
+     *     the graph again when After adds nodes, as it does for any add.
      * @returns Settles once the graph draws it.
      * @throws A `GraphtyError` with `E_BAD_COMMAND` (reason `draft-closed`) once the draft is closed.
      */
-    display(on: boolean, options?: { readonly hold?: boolean }): Promise<void>;
+    display(on: boolean, options?: { readonly hold?: boolean; readonly keepCamera?: boolean }): Promise<void>;
     /**
      * Choose which side of the commit a displayed draft draws. `"before"` draws the graph as it is,
      * where `graphty.draft` reads `"removed"` on what the commit would remove. `"after"` draws the
@@ -7408,10 +7549,26 @@ export interface ProjectConfig {
      */
     readonly pinnedStyle?: GraphSelectionStyleConfig;
     /**
+     * What a hovered node's halo looks like, in the shape of {@link ProjectConfig.selectionStyle}
+     * (only `color`, `scale` and `opacity` are read). Absent by default. Set when
+     * {@link ProjectConfig.startingRows} turns on (in the same `config.set` or before), the default
+     * Hovered row (nodes in the state `"hovered"`) draws this halo; unset, it writes nothing. The
+     * row is ordinary data from then on: changing or clearing this setting later leaves it as it
+     * is. The look is the consumer's choice, so nothing is drawn for a hovered node until it is set.
+     *
+     * ```ts
+     * await session.config.set({ startingRows: true, hoveredStyle: { color: "#fab005", scale: 1.15, opacity: 0.8 } });
+     * ```
+     * @since 3.40.0
+     */
+    readonly hoveredStyle?: GraphSelectionStyleConfig;
+    /**
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
      * nothing), Selected (pinned to the top, drawing a solid node halo and edge band in the selection
      * settings' colors and sizes, a blue ring and band by default) and Hovered (pinned to the
-     * top, writing nothing). False by default. Turning it on writes the rows once, in the same step,
+     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set), and Peeked (pinned to
+     * the top, a slate node halo and edge band on what `session.selection.peek` shows, the state
+     * `"peeked"`). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
      * (the elements outside the time window, the state `"outsideWindow"`, hidden or ghosted as
@@ -7601,6 +7758,8 @@ export interface ProjectConfigPatch {
     readonly selectionStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.pinnedStyle}; `undefined` clears it. */
     readonly pinnedStyle?: GraphSelectionStyleInput;
+    /** See {@link ProjectConfig.hoveredStyle}; `undefined` clears it. */
+    readonly hoveredStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.startingRows}. */
     readonly startingRows?: boolean;
     /** See {@link ProjectConfig.editableBase}. */
@@ -7740,6 +7899,40 @@ export interface HoverDrawn {
      * farther out, up to 1.5 device pixels from its center, and a hover found there reports 1.5.
      */
     readonly radius: number;
+}
+
+/**
+ * How a listener hears a session event; see {@link ElementSession.on}.
+ * @since 3.62.0
+ */
+export interface SessionListenOptions {
+    /**
+     * Hear the event once a frame has drawn the repaint queued, rather than as it fires. A listener
+     * that re-reads the picture -- `styles.legend()`, `styles.counts()` -- on `style:batch-changed`
+     * or `project:derived` runs in the same task as the repaint it announces, so its work holds
+     * back the frame that shows that repaint. With this set, the frames that apply it are drawn
+     * first (a long repaint is applied over several) and the listener runs right after. Any event
+     * may be heard this way: one that fires before its repaint has run (`history:changed` at an
+     * edit) waits for that repaint too, as `afterFrame()` does. Details are delivered in order, each once; with no frame
+     * coming (a hidden page, a stopped render loop, a session that draws nothing) they are
+     * delivered in the next task.
+     * @defaultValue false
+     */
+    readonly afterFrame?: boolean;
+    /**
+     * How many of a task's progress steps to hear: `"every"` step as it is reported, or at most one
+     * a `"frame"` (16 ms) for each run or load. Applies to `run:changed` and `progress:changed`
+     * with `phase: "progress"`; a step that starts a new phase of the work, every other phase and
+     * every other event always arrive. A run reports a step every 1,024 elements, many of them in
+     * one task, so a listener that redraws on each (a legend, a progress bar) can ask for one a frame.
+     *
+     * ```ts
+     * session.on("run:changed", redraw, { progress: "frame" });
+     * ```
+     * @defaultValue "every"
+     * @since 3.63.0
+     */
+    readonly progress?: "every" | "frame";
 }
 
 /**
@@ -7947,6 +8140,18 @@ export interface SessionEventMap {
      */
     "style:changed": StyleChange;
     /**
+     * What `styles.list()` returns has changed: fires synchronously as soon as the stack moves --
+     * an edit, an undo, a redo, a restore or a rollback -- before the repaint it starts, so a
+     * consumer that shows the list redraws it the moment `list()` reads differently.
+     * `style:changed` follows once that repaint has run; a write that leaves the list as it was
+     * publishes nothing here.
+     * @since 3.62.0
+     */
+    "style:list-changed": {
+        /** What moved the stack. */
+        readonly cause: HistoryCause;
+    };
+    /**
      * A layer was refused for what it says about shaders: published as well as rejected, for a
      * `styles.add()` nobody awaits, whose refusal otherwise leaves no trace.
      * @since 3.46.0
@@ -8128,10 +8333,9 @@ export interface SessionEventMap {
      * what the gesture did: `"orbit"` turned the view, `"pan"` moved it sideways, `"zoom"` moved
      * it nearer or farther (a wheel, a pinch, the zoom keys).
      *
-     * A gesture's end is defined by the input, never by a timer: a drag or a pinch ends at the
-     * pointer up that ends it; a run of wheel events ends at the first frame in which the camera
-     * comes to rest with no new wheel event since the frame before (wheel events dispatched in one
-     * task are always one gesture); a key gesture ends once the last camera key held is released
+     * A gesture's end is defined by the input: a drag or a pinch ends at the pointer up that ends
+     * it; a run of wheel events ends once the wheel has rested for half a second (a burst of wheel
+     * events is one gesture however the browser spreads it over frames); a key gesture ends once the last camera key held is released
      * and the camera's own inertia has come to rest, and a key pressed before then continues it.
      * Moves the element makes itself (a fit, a glide, `camera.autoRotate`) and calls such as
      * `setCameraState` publish nothing.
@@ -8377,7 +8581,7 @@ export type PendingId = string & {
  * | `groups.collapse`, `groups.expand` | `groupBy`: the path grouped by; `group`: the group's value; `size`: how many members (experimental) |
  * | `data.import` | `name`: the source's name (given, file or URL), or null; `type`: the data source, or null |
  * | `data.import-source` | `source`: the network source's id; `name`: what the reader called the data, or null |
- * | `data.steps-set` | `kind`: the edit (`set`, `add`, `reader`, `remove-edit`, `remove-source`, `declare-type`) or the act (`merge`, `connect`, `extract`, `move-columns`, `rename`, `pick`, `remove-step`, `add-staged`); `source`: the source it names, else null; `name`: the name of the source an `add` adds, else null (experimental) |
+ * | `data.steps-set` | `kind`: the edit (`set`, `add`, `reader`, `remove-edit`, `remove-source`, `declare-type`) or the act (`merge`, `connect`, `extract`, `move-columns`, `rename`, `pick`, `remove-step`, `add-staged`); `source`: the source it names, else null; `name`: the name of the source an `add` adds, else null; `joinsAdded`, `joinsRemoved`, `sourcesAdded`, `sourcesRemoved`: for a draft's commit (`set`), how many joins (steps other than `join.add`) and sources it adds and takes out, a changed join counting as one of each, else null (experimental) |
  * | `data.expand` | `node`: the id expanded |
  * | `data.source-expand` | `seeds`: the ids expanded; `nodes`, `edges`: how many rows came (experimental) |
  * | `data.collapse` | `node`: the id collapsed; `nodes`: how many nodes went (experimental) |
@@ -8412,6 +8616,7 @@ export type PendingId = string & {
  * | `style.lock-row` | `row`: its name, or its id; `rowId`: its id; `locked` |
  * | `style.hide-row` | `row`: its name, or its id; `rowId`: its id; `hidden` |
  * | `style.add-default-rows` | none |
+ * | `style.save-palette`, `style.remove-palette` | `palette`: its name |
  * | `visibility.filter` | `kind`: the filter's kind |
  * | `visibility.clear-filter`, `visibility.window`, `visibility.clear-window` | none |
  * | `visibility.show-context`, `visibility.hide-context` | none |
@@ -8515,6 +8720,8 @@ export type HistoryCode =
     | "style.delete-row"
     | "style.duplicate-row"
     | "style.add-default-rows"
+    | "style.save-palette"
+    | "style.remove-palette"
     | "shader.add"
     | "shader.replace"
     | "shader.remove"
@@ -9953,9 +10160,31 @@ export interface GraphSession {
      * Watch the session.
      * @param event - Which event.
      * @param handler - Called with the event's detail.
+     * @param options - How the handler hears it: `{ afterFrame: true }` holds each detail until a
+     *     frame has drawn the repaint, so the handler's work never delays the frame showing what it announces.
      * @returns A function that stops the subscription. There is no `off` to learn.
      */
-    on<K extends keyof SessionEventMap>(event: K, handler: (detail: SessionEventMap[K]) => void): () => void;
+    on<K extends keyof SessionEventMap>(
+        event: K,
+        handler: (detail: SessionEventMap[K]) => void,
+        options?: SessionListenOptions,
+    ): () => void;
+    /**
+     * Wait until every style change made so far is on the screen: settles in a task of its own,
+     * right after the frame that draws the last of it. Work that follows a write -- reading
+     * `styles.counts()` for a receipt, re-rendering a panel -- awaits this so it never holds back
+     * the frame that shows the change. With no frame coming (a hidden page, a stopped render loop,
+     * a session that draws nothing) it settles in the next task. Every `{ afterFrame: true }`
+     * listener has heard the events told before the call by the time it settles. Never rejects.
+     * @example
+     * ```ts
+     * await session.styles.update(id, { set: { "node.color": "red" } });
+     * await session.afterFrame();
+     * status.textContent = "Node color now red";
+     * ```
+     * @returns Settles as above.
+     */
+    afterFrame(): Promise<void>;
     /**
      * Release what this session owns: the accelerator it attached, the store it built, and every
      * run still in flight.

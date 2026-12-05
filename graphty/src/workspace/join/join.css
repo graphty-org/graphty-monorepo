@@ -23,6 +23,15 @@
     font-weight: 600;
 }
 
+/* The file being joined and the data it joins onto: a glyph and a name. */
+.jn-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    white-space: nowrap;
+}
+
 .jn-onto,
 .jn-rows {
     color: var(--cm-text-secondary);

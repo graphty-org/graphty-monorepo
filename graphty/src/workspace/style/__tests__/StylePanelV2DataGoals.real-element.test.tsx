@@ -377,4 +377,34 @@ describe("Style panel v2: the six data goals of a first-time reader", () => {
         const image = await picture(element);
         assert.isAbove(shareNear(image, element, "a", "#FF0000"), 0.1, "dog draws red on a");
     });
+
+    it("a saved slice color for a word no node holds now stays listed and can be removed", async () => {
+        const { session, layer } = await withSales();
+        await session.styles.update(layer, {
+            set: { "node.pieData": { entries: [{ field: "data.pets" }], categories: { dog: { color: "#FF0000" } } } },
+        });
+        // No node holds "dog" any more: graphty-element reports its saved look as unseen.
+        await session.data.updateNodes([
+            { id: "a", values: { pets: ["horse", "fish"] } },
+            { id: "c", values: { pets: ["cat"] } },
+        ]);
+        await session.styles.settled();
+        await waitFor(() => {
+            const dog = session.styles
+                .dataFacts(layer, "node.pieData", "a")
+                .categories.find((each) => each.key === "dog");
+            assert.isTrue(dog?.unseen, "dog is unseen");
+        });
+        const tab = await openStyle("Key people");
+        await click(within(rowOf(tab, "pie")).getByRole("button", { name: /^Edit node pie/ }));
+        await click(await screen.findByRole("button", { name: /^Edit slices/ }));
+        // Rule 8: the color half's minus shows while the pointer is over that half.
+        await screen.findByRole("button", { name: /^dog color/ });
+        await userEvent.hover(page.getByRole("button", { name: /^dog color/ }));
+        await click(await screen.findByRole("button", { name: "Remove dog" }));
+        await waitFor(() => {
+            const spec = written(session, layer, "node.pieData") as { categories?: unknown };
+            assert.isUndefined(spec.categories, "the stale dog color is gone");
+        });
+    });
 });

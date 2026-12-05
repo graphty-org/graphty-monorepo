@@ -513,17 +513,17 @@ describe("FileSource's picker", () => {
 });
 
 describe("FileSource's row options", () => {
-    it("draws the upload glyph on the row's choose button unless given another", async () => {
+    it("draws the file-with-up-arrow glyph on the row's choose button unless given another (owner, 2026-11-15)", async () => {
         const { container } = await renderThemed(
             <>
                 <FileSource variant="row" onFiles={() => undefined} onUrl={() => undefined} />
-                <FileSource variant="row" chooseGlyph="fileUpload" onFiles={() => undefined} onUrl={() => undefined} />
+                <FileSource variant="row" chooseGlyph="upload" onFiles={() => undefined} onUrl={() => undefined} />
             </>,
         );
         const glyphs = [...container.querySelectorAll("button[aria-label='Choose file'] svg")].map((svg) =>
             svg.getAttribute("data-glyph"),
         );
-        assert.deepEqual(glyphs, ["upload", "fileUpload"]);
+        assert.deepEqual(glyphs, ["fileUpload", "upload"]);
     });
 
     it("draws the folder glyph on the folder button unless given another", async () => {

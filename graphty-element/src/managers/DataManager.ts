@@ -1111,11 +1111,22 @@ export class DataManager implements Manager {
      * Note where an `Edge` about to enter the edge map falls in its order: last, or where the edge it
      * replaces under the same id stood, as a `Map` keeps a key's place.
      * @param edge - The edge.
+     * @param counter - Its counter when the caller holds it: one above every counter built before has no `Edge` to
+     *   replace, so the edge map is not asked. A load of a million edges asked it once per edge, 5.8 s (issue #11647).
      */
-    private noteBuilt(edge: Edge): void {
+    private noteBuilt(edge: Edge, counter = edgeCounterOf(edge.id)): void {
+        if (counter !== INVALID_INDEX && counter > this.highestBuiltCounter) {
+            this.highestBuiltCounter = counter;
+            setEdgeBuildSerial(edge, ++this.builtSerial);
+            return;
+        }
+
         const prior = this.edgeMap.builtOf(edge.id);
         setEdgeBuildSerial(edge, prior === undefined ? ++this.builtSerial : edgeBuildSerial(prior));
     }
+
+    /** The highest edge counter an `Edge` was ever built for; see {@link noteBuilt}. */
+    private highestBuiltCounter = -1;
 
     /** The pairs each tracked {@link edgeVersion} change touched. */
     private readonly edgeSetLog = new EdgeSetLog();
@@ -1582,6 +1593,27 @@ export class DataManager implements Manager {
                 if (mutation.kind === "add-nodes" || mutation.kind === "add-edges") {
                     hooks.rowsAdded(after);
                 }
+            },
+            applyPaced: (mutation, draft, signal, after) => {
+                // As `importOne` does, the cause is the command's for the whole write, pauses included.
+                const { cause } = this;
+                this.cause = "command";
+                const paced = this.ingest.applyPaced(mutation, this.graph.writer(draft, this.store), signal);
+                if (paced === null) {
+                    this.cause = cause;
+                    return null;
+                }
+
+                return paced.then(
+                    () => {
+                        this.cause = cause;
+                        hooks.rowsAdded(after);
+                    },
+                    (error: unknown) => {
+                        this.cause = cause;
+                        throw error;
+                    },
+                );
             },
             values: (values, draft) => {
                 this.graph.writer(draft, this.store).setGraphValues(values);
@@ -3416,7 +3448,7 @@ export class DataManager implements Manager {
             record as AdHocData,
             opts,
         );
-        this.registerEdge(e, edgeIndex);
+        this.registerEdge(e, edgeIndex, edgeId);
         this.builtUnpainted(`e:${edgeIdOf(edgeId)}`, "edge", edgeIndex);
 
         // Add to layout engine if it exists
@@ -3430,12 +3462,13 @@ export class DataManager implements Manager {
      * @param edge - the new render object
      * @param edgeIndex - the index the builder gave this edge. Never INVALID_INDEX: an edge whose
      *     endpoint ids graph-format will not store is rejected before it reaches here
+     * @param counter - the edge's counter, the number its id prints
      */
-    private registerEdge(edge: Edge, edgeIndex: number): void {
+    private registerEdge(edge: Edge, edgeIndex: number, counter: number): void {
         this.builtEdges++;
         placeEdgeRow(edge, edgeIndex, this.edgeRenumbering);
         this.edgeRows[edgeIndex] = edge;
-        this.noteBuilt(edge);
+        this.noteBuilt(edge, counter);
         this.edgeMap.set(edge.id, edge);
         this.indexBuiltEdge(edge);
         this.edgeSetChanged(edge.srcId, edge.dstId);
@@ -3904,7 +3937,7 @@ export class DataManager implements Manager {
             edge as AdHocData,
             opts,
         );
-        this.registerEdge(e, edgeIndex);
+        this.registerEdge(e, edgeIndex, edgeId);
         if (announce) {
             this.builtUnpainted(`e:${edgeIdOf(edgeId)}`, "edge", edgeIndex);
         } else if (queue) {

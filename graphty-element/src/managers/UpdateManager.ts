@@ -3280,7 +3280,15 @@ export class UpdateManager implements Manager {
      */
     private remeasureEdgesOf(resized: ReadonlySet<Node>, place = true): void {
         const lines = this.graphContext.getEdgeRowLines?.() ?? null;
+        // On "objects", a node no edge was ever placed or cut at has no edge end to measure again; an edge placed later
+        // is measured then (issue #11647). Under node batches an end may be a row, which keeps no such mark.
+        const marked = (this.graphContext.getNodeBatches?.() ?? null) === null;
         for (const node of resized) {
+            if (marked && !node.edgeEndsMeasured) {
+                this.sceneChanged = true;
+                continue;
+            }
+
             this.remeasureEdgesAt(node.id, place);
             // the curves drawn with no `Edge` on it are cut again at its new outline (`EdgeRowLines.endChanged`)
             if (node.index !== INVALID_INDEX) {
@@ -6238,6 +6246,9 @@ export class UpdateManager implements Manager {
             }
 
             edge.invalidatePositionCache();
+            // cut at its ends' outlines: a later resize of either measures it again (`Node.edgeEndsMeasured`)
+            edge.srcNode.edgeEndsMeasured = true;
+            edge.dstNode.edgeEndsMeasured = true;
             this.trimmedAt.set(edge, ends);
             cut++;
         }

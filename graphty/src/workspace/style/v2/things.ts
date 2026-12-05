@@ -53,16 +53,6 @@ export interface SectionThings {
     readonly groups: readonly (readonly ThingSpec[])[];
 }
 
-/** The ring outside the node's border: an Effects thing, though `parts.ts` lists it under Border. */
-const RING_CHANNELS: readonly Channel[] = [
-    "node.outerBorderColor",
-    "node.outerBorderWidth",
-    "node.outerBorderOpacity",
-    "node.outerBorderStyle",
-    "node.outerBorderOffset",
-    "node.outerBorderCount",
-];
-
 /** A node's Finish, its shading: Effects', though `parts.ts` lists it under Shape (ia-design 2). */
 const FINISH_CHANNELS: readonly Channel[] = ["node.flat", "node.unlit"];
 
@@ -198,7 +188,15 @@ export const SECTIONS: Readonly<Record<"node" | "edge", readonly SectionThings[]
             groups: [
                 // Border and Visibility are Effects options (owner, 2026-11-22).
                 [
-                    { id: "border", name: "Border", items: ["border"], main: ["node.borderColor"], from: "border" },
+                    // A ring is a kind of Border, standing off the node with a gap (owner, 2026-12-05; kindGroups.ts).
+                    {
+                        id: "border",
+                        name: "Border",
+                        items: ["border", "rings"],
+                        main: ["node.borderColor", "node.outerBorderColor"],
+                        start: "node.borderColor",
+                        from: "border",
+                    },
                     {
                         id: "visibility",
                         name: "Visibility",
@@ -207,9 +205,8 @@ export const SECTIONS: Readonly<Record<"node" | "edge", readonly SectionThings[]
                         from: "visibility",
                     },
                 ],
-                // Every look drawn around the node is here (ia-design 2): the ring stands off the rim.
+                // Every look drawn around the node is here (ia-design 2).
                 [
-                    { id: "rings", name: "Ring", items: [], main: ["node.outerBorderColor"], own: RING_CHANNELS },
                     SHADER,
                     { id: "glow", name: "Glow", items: ["glow"], main: ["node.glow"] },
                     // Moved from the Shape pop-over (owner, 2026-11-23); it keeps the mesh detail it writes.

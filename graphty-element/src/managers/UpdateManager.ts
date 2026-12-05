@@ -212,12 +212,36 @@ function* framedBoxes(
 }
 
 /**
+ * A row drawn with no `Node`, boxed in the transform the batches draw in: the one box zoom-to-fit, the camera views
+ * and picking all measure such a row by. A batched row is never turned and carries no border, so its box is its half
+ * extents about its source's box center, which a shape not centered on its origin holds off its place.
+ * @param table - The row table.
+ * @param row - The row.
+ * @param off - Where its source's box is centered about its place, unscaled; the place itself when not given.
+ * @returns Where the row is placed, its box's center and its half extents, all new vectors.
+ */
+export function columnRowBox(
+    table: RowTable,
+    row: number,
+    off: Readonly<{ x: number; y: number; z: number }> | undefined,
+): { place: Vector3; center: Vector3; half: Vector3 } {
+    const place = columnCenter(table, row);
+    const { half, scale } = table.extentOf(row);
+    const center = place.clone();
+    if (off !== undefined) {
+        center.addInPlaceFromFloats(off.x * scale, off.y * scale, off.z * scale);
+    }
+
+    return { place, center, half: new Vector3(half.x, half.y, half.z) };
+}
+
+/**
  * The world box of every visible row drawn with no `Node`, as {@link framedBoxes} frames them.
  * @param columns - The rows, the table they are drawn from and the transform they are drawn in.
  * @param extent - What each counts as.
  * @yields Each box.
  */
-function* columnBoxes(
+export function* columnBoxes(
     columns: ColumnFraming,
     extent: GraphFraming["extent"],
 ): Iterable<{ min: Vector3; max: Vector3 }> {
@@ -229,23 +253,15 @@ function* columnBoxes(
             continue;
         }
 
-        const local = columnCenter(table, row);
         if (extent === "centers") {
+            const local = columnCenter(table, row);
             const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
             yield { min: center, max: center.clone() };
             continue;
         }
 
-        // A batched row is never turned and carries no border, so its box is its half extents about its source's box
-        // center, which a shape not centered on its origin holds off its place.
-        const { half, scale: drawn } = table.extentOf(row);
-        const off = boxCenterOf?.(row);
-        if (off !== undefined) {
-            local.addInPlaceFromFloats(off.x * drawn, off.y * drawn, off.z * drawn);
-        }
-
+        const { center: local, half: size } = columnRowBox(table, row, boxCenterOf?.(row));
         const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
-        const size = new Vector3(half.x, half.y, half.z);
         if (scale !== undefined) {
             size.multiplyInPlace(scale);
         }
@@ -260,7 +276,7 @@ function* columnBoxes(
  * @param row - The row.
  * @returns A new vector.
  */
-export function columnCenter(table: RowTable, row: number): Vector3 {
+function columnCenter(table: RowTable, row: number): Vector3 {
     // Where the lane puts it now: the table takes this frame's lane only when it is drawn, after
     // this measure, as a `Node` is placed before it. A row held off the lane is where it was put.
     const local = table.centerOf(row);

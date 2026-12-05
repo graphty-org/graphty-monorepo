@@ -740,10 +740,11 @@ describe("the project file", () => {
             { id: "b", name: "Javert" },
         ]);
         await source.session.data.addEdges([{ src: "a", dst: "b" }]);
+        // Only an encoding, so the layer reads nothing at all: one that also sets values on every
+        // element still paints them and is not reported unbound (#11011).
         const layer = {
             target: "node",
             selector: { match: "everything" },
-            set: { "node.color": "#d55e00" },
             encode: { "node.size": { by: "data.weight" } },
         } as const;
         await source.session.styles.add({ name: "Busy", ...layer });

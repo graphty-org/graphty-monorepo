@@ -187,6 +187,14 @@ describe("the force layouts' option mapping", () => {
         );
     });
 
+    it("hands Spring Electrical its coolingIterations, and none by default (issue #10577)", () => {
+        const model = (options: Record<string, unknown>): SpringElectricalOptions =>
+            resolveSimulationOptions("spring-electrical", options, BEHAVIOR).model;
+
+        assert.strictEqual(model({}).coolingIterations, null, "no cooling: the step stays timeStep");
+        assert.strictEqual(model({ coolingIterations: 300 }).coolingIterations, 300);
+    });
+
     it("hands Spring Electrical its iteration cap, and no cap by default", () => {
         const model = (options: Record<string, unknown>): SpringElectricalOptions =>
             resolveSimulationOptions("spring-electrical", options, BEHAVIOR).model;

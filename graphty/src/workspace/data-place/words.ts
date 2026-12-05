@@ -24,7 +24,7 @@ import {
 } from "@graphty/graphty-element/session";
 
 import { count, formatNumber, valueText } from "../inspector/words";
-import { kindName } from "../server/words";
+import { codeWords, kindName } from "../server/words";
 import { failureWords } from "../style/words";
 
 /** What an Attributes row's glyph shows: what the column measures, or the run that made it. */
@@ -443,6 +443,7 @@ export function sourceFacts(
         source.state !== "staged" &&
             !values && { name: "Edges", value: server ? serverCount(edges, source.totalEdges) : edges },
         source.leftOut !== undefined && { name: "Rows left out", value: source.leftOut.rows },
+        source.capped !== undefined && { name: "Capped expansions", value: source.capped },
         extras.issues > 0 && { name: "Open issues", value: extras.issues },
     ];
     return {
@@ -467,7 +468,8 @@ export function serverCount(loaded: number, total: number | undefined): string {
 /**
  * A source's node and edge counts in words, 0 among them.
  * @param source - the load.
- * @returns such as "13 nodes, 18 edges", or "4 of 12 nodes, 0 edges" for a server load that brought part.
+ * @returns such as "13 nodes, 18 edges", "4 of 12 nodes, 0 edges" for a server load that brought part,
+ *     or "23 nodes, 22 edges, capped" for one with an expansion its limit cut short.
  */
 export function countWords(source: LoadedSource): string {
     const { nodes, edges } = source.counts;
@@ -476,7 +478,8 @@ export function countWords(source: LoadedSource): string {
         total === undefined || total <= loaded
             ? count(loaded, noun)
             : `${serverCount(loaded, total)} ${noun}${total === 1 ? "" : "s"}`;
-    return `${words(nodes, source.total, "node")}, ${words(edges, source.totalEdges, "edge")}`;
+    const capped = source.capped === undefined ? "" : `, ${codeWords({ code: "W_SOURCE_LIMIT", params: {} })}`;
+    return `${words(nodes, source.total, "node")}, ${words(edges, source.totalEdges, "edge")}${capped}`;
 }
 
 /**

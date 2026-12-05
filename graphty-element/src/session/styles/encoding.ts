@@ -96,6 +96,7 @@ import { parseTemplate, prepareTemplate, TEMPLATE_CHANNELS } from "./labelTempla
 import type { LegendFact } from "./legend";
 import { overflowCapacity, type PreparedRamp, prepareRamp, type RampSpec } from "./palettes";
 import {
+    asNumber,
     BUILT_IN_SCALES,
     groupCount,
     isScaleMiss,
@@ -400,30 +401,8 @@ export function isBuiltInScale(name: string): boolean {
 // Reading a value
 // ---------------------------------------------------------------------------------------------
 
-/**
- * Read a value as a number, the way the scales read one.
- *
- * It agrees with the reading inside `scales.ts` deliberately, and the tests assert that it does:
- * a domain worked out over values this function accepts, handed to a scale that accepts a
- * different set, is a domain that does not describe what is painted. A numeric string counts,
- * because an imported column of numbers often arrives as text; a boolean does not, because "true"
- * is a category rather than the number one.
- * @param value - Anything at all, including the absent value of an unmeasured element.
- * @returns The number, or NaN when the value is not one.
- */
-function readNumber(value: unknown): number {
-    if (typeof value === "number") {
-        return Number.isFinite(value) ? value : Number.NaN;
-    }
-
-    if (typeof value === "string" && value.trim() !== "") {
-        const parsed = Number(value);
-
-        return Number.isFinite(parsed) ? parsed : Number.NaN;
-    }
-
-    return Number.NaN;
-}
+/** Read a value as a number, exactly as the scales read one (see `asNumber`). */
+const readNumber = asNumber;
 
 /**
  * Read a value as a category name, the way the ordinal scale reads one.

@@ -982,6 +982,7 @@ async function graphtyAdapter({
     renderer,
     antialias,
     limits,
+    layoutOptions,
     dim,
     probe,
 }) {
@@ -1260,7 +1261,7 @@ async function graphtyAdapter({
             return p;
         },
         async qualityRun(capMs, marks) {
-            await el.setLayout("ngraph");
+            await el.setLayout("ngraph", layoutOptions);
             while (!graph.getLayoutManager().layoutEngine) await raf();
             const eng = graph.getLayoutManager().layoutEngine;
             const it0 = eng.iterationsDone ?? null;

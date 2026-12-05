@@ -1370,6 +1370,14 @@ export interface SessionRecordSource {
      * @returns the attribute bag, or undefined when nothing is held for that edge
      */
     edgeAttributes(index: number): SessionAttributes | undefined;
+    /**
+     * One attribute of the edge at this row: what `edgeAttributes(index)?.[key]` answers, without
+     * the copy that call may make of the record.
+     * @param index - the dense edge index in the current snapshot
+     * @param key - the attribute key
+     * @returns the value, or undefined when the edge carries none
+     */
+    edgeAttribute?(index: number, key: string): unknown;
 }
 
 /**
@@ -1568,7 +1576,7 @@ export interface SessionDataApi {
      * run, in the session's order, whose primary field holds one value per record of that kind.
      * Exactly the runs `nodePage({ columns: [run] })` or `edgePage(...)` accepts, so a table
      * offers its result columns without trying each run. A run still computing is listed; its
-     * column comes back `pending`.
+     * column comes back `pending`. A run that stopped with no result (canceled or failed) is not.
      * @param kind - `"node"` for {@link nodePage}, `"edge"` for {@link edgePage}
      * @returns one entry per run, in the order `session.runs.list()` returns them
      */
@@ -2512,7 +2520,9 @@ export interface SessionDataApi {
      * @returns settles once the step is recorded
      * @throws A `GraphtyError` with `E_UNKNOWN_ATTRIBUTE` (`details.paths`) for a path nothing
      *     answers, and `E_BAD_COMMAND` (`details.reason` `"empty-name"`, `"name-taken"`,
-     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take.
+     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take,
+     *     and with `details.reason` `"not-numeric"` (`details.path`) for a term with no number
+     *     in any element, such as a text or yes-or-no field.
      * @since 3.57.0
      */
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;
@@ -3821,6 +3831,14 @@ export interface LoadedSource extends DataSourceDescriptor {
      * @since 3.30.0
      */
     readonly totalEdges?: number;
+    /**
+     * For a network source's load: how many of its nodes were last expanded with a `limit` that
+     * stopped before every neighbor was fetched (the expansion's `partial: true`), so a consumer
+     * can mark the load as capped. Absent when none is; a collapse or an expansion that fetches
+     * the rest clears a node.
+     * @since 3.63.0
+     */
+    readonly capped?: number;
     /**
      * Where the load stands in the build. Present only under the source-steps experiment.
      * @experimental source-steps
@@ -7548,7 +7566,9 @@ export interface ProjectConfig {
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
      * nothing), Selected (pinned to the top, drawing a solid node halo and edge band in the selection
      * settings' colors and sizes, a blue ring and band by default) and Hovered (pinned to the
-     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set). False by default. Turning it on writes the rows once, in the same step,
+     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set), and Peeked (pinned to
+     * the top, a slate node halo and edge band on what `session.selection.peek` shows, the state
+     * `"peeked"`). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
      * (the elements outside the time window, the state `"outsideWindow"`, hidden or ghosted as
@@ -7907,6 +7927,20 @@ export interface SessionListenOptions {
      * @defaultValue false
      */
     readonly afterFrame?: boolean;
+    /**
+     * How many of a task's progress steps to hear: `"every"` step as it is reported, or at most one
+     * a `"frame"` (16 ms) for each run or load. Applies to `run:changed` and `progress:changed`
+     * with `phase: "progress"`; a step that starts a new phase of the work, every other phase and
+     * every other event always arrive. A run reports a step every 1,024 elements, many of them in
+     * one task, so a listener that redraws on each (a legend, a progress bar) can ask for one a frame.
+     *
+     * ```ts
+     * session.on("run:changed", redraw, { progress: "frame" });
+     * ```
+     * @defaultValue "every"
+     * @since 3.63.0
+     */
+    readonly progress?: "every" | "frame";
 }
 
 /**

@@ -75,6 +75,9 @@ A `range`, `categories` or `text` rule on an edge value (such as `data.weight`) 
 | exclude | the matching edges only; no node is hidden     |
 | select  | the matching edges only                        |
 
+When the nodes carry the value too (a `kind` on both nodes and edges), a keep condition judges each
+node by its own value, as it does for a value only the nodes carry.
+
 A `nodes` reading written in the rule (`"all"`, `"ends"` or `"none"`) wins. Changing a condition's
 effect never needs a rule rewrite.
 

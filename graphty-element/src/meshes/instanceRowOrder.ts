@@ -29,6 +29,38 @@ const DEPTH_STEP = 1e-4;
 const SPACE_TO_VIEW = new Matrix();
 
 /**
+ * The order the objects path draws two sources in, which a batch's ranks copy: Babylon sorts opaque meshes by
+ * material, then keeps the order it met them in, which is the order they were made.
+ * @param a - One source.
+ * @param b - The other.
+ * @returns Negative when `a` draws first.
+ */
+export function sourceDrawOrder(a: AbstractMesh, b: AbstractMesh): number {
+    return (a.material?.uniqueId ?? 0) - (b.material?.uniqueId ?? 0) || a.uniqueId - b.uniqueId;
+}
+
+/**
+ * Whether one node is drawn after another, on both render paths: by source ({@link sourceDrawOrder}), then by row, as
+ * {@link drawInRowOrder} lists a source's instances and a batch its rows. Where two nodes at one depth overlap (every
+ * flat node of a 2D view), the depth test passes the later one's equal depth, so it covers the other there, and a pick
+ * of that point names it (issue #11209).
+ * @param a - One node: its source, when known, and its row.
+ * @param a.source - Its source.
+ * @param a.row - Its row.
+ * @param b - The other.
+ * @param b.source - Its source.
+ * @param b.row - Its row.
+ * @returns True when `a` is drawn after `b`.
+ */
+export function drawnAfter(
+    a: { source: AbstractMesh | undefined; row: number },
+    b: { source: AbstractMesh | undefined; row: number },
+): boolean {
+    const bySource = a.source === undefined || b.source === undefined ? 0 : sourceDrawOrder(a.source, b.source);
+    return bySource === 0 ? a.row > b.row : bySource > 0;
+}
+
+/**
  * Whether a look's nodes are blended (drawn at an opacity between 0 and 1), so the order they are
  * drawn in shows.
  * @param mesh - The look's source or its batch.

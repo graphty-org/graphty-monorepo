@@ -786,13 +786,31 @@ describe("AccelerationController: the built-in floor of a traversal", () => {
         // none of the three may drop to the size where it was measured to be one and a half to ten
         // times slower.
         const measuredToLose = 50_000;
-        for (const capability of ["pageRank", "breadthFirstSearch", "sssp", "connectedComponents"] as const) {
+        for (const capability of ["pageRank", "breadthFirstSearch", "connectedComponents"] as const) {
             assert.isAtMost(floorOf(capability), DEFAULT_LIMITS.renderCeiling, `${capability} reaches the device`);
         }
 
         assert.isAbove(floorOf("breadthFirstSearch"), measuredToLose);
-        assert.isAbove(floorOf("sssp"), measuredToLose);
         assert.isAbove(floorOf("connectedComponents"), measuredToLose);
+        // SSSP, measured in a drawing element, loses at the ceiling (issue #11593): only a raised
+        // ceiling, acceleration.minNodes or "required" sends it to the device.
+        assert.isAbove(floorOf("sssp"), DEFAULT_LIMITS.renderCeiling);
+    });
+
+    it("keeps a shortest path on 100,000 nodes on the CPU path, where the device lost in a drawing element", async () => {
+        const controller = new AccelerationController({ registry: registryWith(walker()) });
+        await controller.start();
+
+        // The graphty app's generated 100k graph: 100,000 nodes, 200,000 edges (issue #11593).
+        const work = { capability: "sssp", nodeCount: 100_000, edgeCount: 200_000 } as const;
+        const decision = controller.plan(work);
+        assert.isFalse(decision.accelerated);
+        assert.include(decision.accelerated ? "" : decision.reason, "sssp");
+        // The same work on the floor goes to the device, and a consumer's own threshold still does.
+        assert.isTrue(controller.plan({ ...work, nodeCount: floorOf("sssp") }).accelerated);
+        controller.setMinNodes(0);
+        assert.isTrue(controller.plan(work).accelerated);
+        controller.dispose();
     });
 
     it("leaves the layout on the accelerator at every size: the zero was measured for it", async () => {

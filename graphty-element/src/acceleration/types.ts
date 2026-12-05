@@ -623,8 +623,16 @@ export const ACCELERATION_MIN_NODES_BY_CAPABILITY: Readonly<Partial<Record<Floor
         eigenvectorCentrality: 100_000,
         // At the render ceiling: 0.25x to 0.74x at 50,000 nodes, 1.0x to 1.6x at 100,000. Was 141,000.
         breadthFirstSearch: 100_000,
-        // At the render ceiling: 0.74x to 1.47x at 50,000 nodes, 1.8x to 2.7x at 100,000. Was 107,000.
-        sssp: 100_000,
+        // Measured in the element, not on an idle device (issue #11593). On an idle device it wins
+        // from 100,000 nodes (1.6x to 2.0x at 100,000 nodes with 200,000 edges, 3x at 200,000),
+        // but a frontier search reads back between its rounds, and in an element that draws every
+        // frame each read waits behind the frames the renderer queued: a shortest path on 100,000
+        // nodes and 200,000 edges took about 130 ms on the device against about 12 ms on the CPU
+        // port, and the whole input 465 ms against 313. The device's wait stays about the same as
+        // the graph grows while the CPU port's cost grows with it (40 ms at 200,000 nodes), so the
+        // floor sits where the CPU port is expected to pass that wait; the crossover above the
+        // render ceiling was not measured in an element. Was 100,000.
+        sssp: 1_000_000,
         // At the render ceiling: 0.29x to 0.55x at 50,000 nodes with 100,000 edges, 1.6x to 3.9x at
         // 100,000. Was 132,000.
         connectedComponents: 100_000,

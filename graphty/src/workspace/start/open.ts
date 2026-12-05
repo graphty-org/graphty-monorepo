@@ -13,7 +13,13 @@ import {
     type GeneratorDescriptor,
     type GeneratorParams,
 } from "@graphty/graphty-element/catalog";
-import type { DataSourceInput, GraphSession, HistoryStepId, LoadDraft } from "@graphty/graphty-element/session";
+import type {
+    DataSourceInput,
+    GraphSession,
+    HistoryStepId,
+    LoadChoices,
+    LoadDraft,
+} from "@graphty/graphty-element/session";
 import { useCallback, useRef } from "react";
 
 import type { StartSample } from "../../data/sampleManifest";
@@ -26,6 +32,7 @@ import { focusOpenedGraphLater } from "../frame/focus";
 import { openProjectFile } from "../project/actions";
 import { notReadWords } from "../project/words";
 import { replaceWith } from "../replace/commands";
+import { addDefaultStyle, readDefaultStyle } from "../settings/defaultStyle";
 import { FILE_STYLE_OPTIONS, fileStylesChoice } from "../settings/preferences";
 import { askIfDraftOpen } from "../source-steps/preview";
 import { newProjectId, type Opener, startOpening, useStoreValue, type WorkspaceStore } from "../state/store";
@@ -364,6 +371,28 @@ export function incomingFiles(files: readonly File[]): Incoming {
 }
 
 /**
+ * How a graph's first source loads: with its file's styles when the reader asked for them (laid out
+ * as graphty-element recommends, so a file that stores its drawing opens where its program put its
+ * nodes, issue #9297), and, for a new project, where its history starts.
+ * @param session - the project's session.
+ * @param fresh - whether it is a new project's first load.
+ * @param origin - "sample" for one of the app's own samples.
+ * @param callerKey - the load's `callerKey` (see {@link Incoming.callerKey}).
+ * @returns the load's choices.
+ */
+function firstLoadChoices(session: GraphSession, fresh: boolean, origin?: "sample", callerKey?: string): LoadChoices {
+    const styled = fileStylesOn(session);
+    const styles = styled ? fileStylesChoice() : "none";
+    return {
+        ...(styled ? { styles, styleOptions: FILE_STYLE_OPTIONS } : {}),
+        ...(styles === "file" ? { layout: "recommended" as const } : {}),
+        ...(fresh ? openingOf(origin) : {}),
+        ...(origin === undefined ? {} : { origin }),
+        ...(callerKey === undefined ? {} : { callerKey }),
+    };
+}
+
+/**
  * Draws the first source of a graph at once (spec section 2.1). graphty-element guesses the roles,
  * reading the values where no header names them. A table it reads as edges without finding their
  * ends cannot load as edges, so its rows load as nodes and Fields opens on Rows are: edges with
@@ -373,39 +402,33 @@ export function incomingFiles(files: readonly File[]): Incoming {
  * headers.
  * @param workspace - the workspace store.
  * @param session - the project's session.
- * @param source - what to load.
+ * @param incoming - what to load, and where it came from.
  * @param fresh - whether it is a new project's first load, which starts its history.
  * @param read - the source already read into a draft (by `project.open`), else it is read here.
- * @param origin - "sample" for one of the app's own samples.
- * @param callerKey - the load's `callerKey` (see {@link Incoming.callerKey}).
+ * @param loaded - whether `project.open` loaded it already, as a graph file (its `load` option).
  */
 async function drawFirst(
     workspace: WorkspaceStore,
     session: GraphSession,
-    source: DataSourceInput,
+    incoming: Pick<Incoming, "source" | "origin" | "callerKey">,
     fresh = false,
     read?: LoadDraft,
-    origin?: "sample",
-    callerKey?: string,
+    loaded = false,
 ): Promise<void> {
-    const draft = read ?? (await session.data.prepare(source, { guess: "values" }));
-    const fixed = draft.tables.every((table) => table.fixed);
-    const ready = Object.values(draft.missing()).every((roles) => roles.length === 0);
-    const lone = draft.tables.length === 1 && !ready;
-    const mapping = lone ? { rowsAre: "nodes" as const } : draft.mapping;
-    // A graph file keeps the roles its format sets.
+    const { source, origin, callerKey } = incoming;
+    // A graph file keeps the roles its format sets, so one loaded already was ready to draw.
+    let fixed = true;
+    let ready = true;
+    let lone = false;
+    if (!loaded) {
+        const draft = read ?? (await session.data.prepare(source, { guess: "values" }));
+        fixed = draft.tables.every((table) => table.fixed);
+        ready = Object.values(draft.missing()).every((roles) => roles.length === 0);
+        lone = draft.tables.length === 1 && !ready;
+        const mapping = lone ? { rowsAre: "nodes" as const } : draft.mapping;
+        await draft.load({ ...firstLoadChoices(session, fresh, origin, callerKey), ...(fixed ? {} : { mapping }) });
+    }
     const styled = fileStylesOn(session);
-    const styles = styled ? fileStylesChoice() : "none";
-    await draft.load({
-        ...(styled ? { styles, styleOptions: FILE_STYLE_OPTIONS } : {}),
-        // Drawn with its file's styles, the graph is laid out as the element recommends for it, so a file that stores
-        // its drawing (a Cytoscape session) opens where its program put its nodes (issue #9297).
-        ...(styles === "file" ? { layout: "recommended" as const } : {}),
-        ...(fixed ? {} : { mapping }),
-        ...(fresh ? openingOf(origin) : {}),
-        ...(origin === undefined ? {} : { origin }),
-        ...(callerKey === undefined ? {} : { callerKey }),
-    });
     if (styled) {
         noticeFileStyles(workspace, session);
     }
@@ -505,7 +528,7 @@ export function openSeparate(workspace: WorkspaceStore, incoming: Incoming, labe
         workspace,
         incoming.name.replace(/\.[^.]*$/, "") || incoming.name,
         async (next) => {
-            await drawFirst(workspace, next, incoming.source, true, undefined, incoming.origin, incoming.callerKey);
+            await drawFirst(workspace, next, incoming, true);
             if (labels !== undefined) {
                 await labelNodes(next, labels);
             }
@@ -600,7 +623,7 @@ export function addSource({ workspace, session }: CommandContext, incoming: Inco
     }
     const first = session.data.sources().length === 0;
     const work = first
-        ? drawFirst(workspace, session, incoming.source, false, read, incoming.origin, incoming.callerKey)
+        ? drawFirst(workspace, session, incoming, false, read)
         : takeIn(workspace, session, incoming, read);
     if (first) {
         // The project's first graph: an open, which `opened` follows as a new project's.
@@ -622,12 +645,14 @@ export function addSource({ workspace, session }: CommandContext, incoming: Inco
  * @param incoming - the source.
  * @param read - the source already read into a draft by the new project's session (`project.open`).
  * @param refused - the element's refusal when `project.open` could not read it: not read again.
+ * @param loaded - whether `project.open` loaded it already, as a graph file.
  */
 async function openFirst(
     { workspace, session }: CommandContext,
     incoming: Incoming,
     read?: LoadDraft,
     refused?: unknown,
+    loaded = false,
 ): Promise<void> {
     if (session === null) {
         return;
@@ -648,7 +673,12 @@ async function openFirst(
     }
     const focusLater = focusOpenedGraphLater();
     try {
-        await drawFirst(workspace, session, incoming.source, true, read, incoming.origin, incoming.callerKey);
+        if (!loaded) {
+            // A new project read from a file is data, not a saved project: it starts with the reader's default style.
+            // A file loaded at once was opened only when no default style is kept (openFiles).
+            await addDefaultStyle(session);
+        }
+        await drawFirst(workspace, session, incoming, true, read, loaded);
         focusLater();
     } catch (error) {
         focusLater(false);
@@ -704,9 +734,18 @@ export function openFiles(ctx: CommandContext, files: readonly File[]): void {
     if (files.length === 1 && incoming !== undefined) {
         void openProjectFile(ctx, files[0], {
             name: incoming.name.replace(/\.[^.]*$/, "") || incoming.name,
-            onData: (next, fresh, draft, refused) => {
+            // From the start screen a graph file loads as it is read, its first nodes drawn before the rest is in. A kept
+            // default style replaces the style tree, so it must go in before the data: such a file is read into a draft
+            // first, and openFirst adds the style before it loads.
+            ...(readDefaultStyle() === null
+                ? {
+                      loadAtOnce: (session: GraphSession) =>
+                          firstLoadChoices(session, true, incoming.origin, incoming.callerKey),
+                  }
+                : {}),
+            onData: (next, fresh, draft, refused, loaded) => {
                 if (fresh) {
-                    return openFirst(next, incoming, draft, refused);
+                    return openFirst(next, incoming, draft, refused, loaded);
                 }
                 if (refused !== undefined) {
                     next.workspace.set({ notice: { message: refusalFor(refused, incoming.name).what } });
@@ -776,13 +815,19 @@ export type Pasted = { readonly kind: "url"; readonly url: string } | { readonly
 /**
  * Paste, wherever it is offered: the clipboard's text, as a web address when it is one (the graph
  * file there opens), else as data graphty-element reads as any file (CSV, TSV, JSON, a graph format).
- * @returns what was pasted, or null when the clipboard holds no text.
+ * @returns what was pasted, or the notice to show when nothing was: the clipboard holds no text, or
+ * the browser refused to read it (a dismissed Paste prompt, a denied permission).
  */
-export async function readPasted(): Promise<Pasted | null> {
-    const text = await navigator.clipboard.readText();
+export async function readPasted(): Promise<Pasted | string> {
+    let text: string;
+    try {
+        text = await navigator.clipboard.readText();
+    } catch {
+        return "Clipboard not readable";
+    }
     const pasted = text.trim();
     if (pasted === "") {
-        return null;
+        return "Clipboard empty";
     }
     return /^https?:\/\/\S+$/.test(pasted) ? { kind: "url", url: pasted } : { kind: "text", text };
 }
@@ -793,8 +838,8 @@ export async function readPasted(): Promise<Pasted | null> {
  */
 export async function pasteSource(ctx: CommandContext): Promise<void> {
     const pasted = await readPasted();
-    if (pasted === null) {
-        ctx.workspace.set({ notice: { message: "Clipboard empty" } });
+    if (typeof pasted === "string") {
+        ctx.workspace.set({ notice: { message: pasted } });
         return;
     }
     addSource(

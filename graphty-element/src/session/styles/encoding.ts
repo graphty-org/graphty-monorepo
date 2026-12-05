@@ -28,7 +28,7 @@
  * element keeps whatever the layers below it gave it. Every refusal happens at prepare time, in
  * front of whoever authored the layer, and carries a code the layer can be disabled with.
  *
- * TWO BEHAVIOURS THE DESIGN FIXES RATHER THAN LEAVING TO THIS FILE:
+ * TWO BEHAVIORS THE DESIGN FIXES RATHER THAN LEAVING TO THIS FILE:
  *
  * - A value that is zero or negative under a logarithmic scale takes the `missing` branch, which
  *   by default is "skip", so it is NOT PAINTED. It is never NaN, never clamped to the domain
@@ -96,6 +96,7 @@ import { parseTemplate, prepareTemplate, TEMPLATE_CHANNELS } from "./labelTempla
 import type { LegendFact } from "./legend";
 import { overflowCapacity, type PreparedRamp, prepareRamp, type RampSpec } from "./palettes";
 import {
+    asNumber,
     BUILT_IN_SCALES,
     groupCount,
     isScaleMiss,
@@ -400,30 +401,8 @@ export function isBuiltInScale(name: string): boolean {
 // Reading a value
 // ---------------------------------------------------------------------------------------------
 
-/**
- * Read a value as a number, the way the scales read one.
- *
- * It agrees with the reading inside `scales.ts` deliberately, and the tests assert that it does:
- * a domain worked out over values this function accepts, handed to a scale that accepts a
- * different set, is a domain that does not describe what is painted. A numeric string counts,
- * because an imported column of numbers often arrives as text; a boolean does not, because "true"
- * is a category rather than the number one.
- * @param value - Anything at all, including the absent value of an unmeasured element.
- * @returns The number, or NaN when the value is not one.
- */
-function readNumber(value: unknown): number {
-    if (typeof value === "number") {
-        return Number.isFinite(value) ? value : Number.NaN;
-    }
-
-    if (typeof value === "string" && value.trim() !== "") {
-        const parsed = Number(value);
-
-        return Number.isFinite(parsed) ? parsed : Number.NaN;
-    }
-
-    return Number.NaN;
-}
+/** Read a value as a number, exactly as the scales read one (see `asNumber`). */
+const readNumber = asNumber;
 
 /**
  * Read a value as a category name, the way the ordinal scale reads one.
@@ -953,7 +932,7 @@ function converterFor(descriptor: ChannelDescriptor, format?: BindingNumberForma
 function requireColor(value: unknown, what: string): ColorValue {
     const parsed = typeof value === "string" || isRgba(value) ? toColorValue(value) : null;
     if (parsed === null) {
-        throw badBinding(`${what} is not a colour.`, { value });
+        throw badBinding(`${what} is not a color.`, { value });
     }
 
     return parsed;
@@ -1427,7 +1406,7 @@ function colorMissing(missing: RuleBinding["missing"], descriptor: ChannelDescri
     }
 
     if (typeof missing.value !== "string") {
-        throw badBinding(`What a missing value paints on ${descriptor.channel} is a colour, not a number.`, {
+        throw badBinding(`What a missing value paints on ${descriptor.channel} is a color, not a number.`, {
             channel: descriptor.channel,
             missing: missing.value,
         });
@@ -1456,7 +1435,7 @@ function colorOverrides(
         // Folded by an overflow policy with no bucket declared, the lumped groups get the gray.
         const color = requireColor(
             other?.value ?? OTHER_GROUP_COLOR,
-            `The colour the "other" bucket paints on ${descriptor.channel}`,
+            `The color the "other" bucket paints on ${descriptor.channel}`,
         );
         for (const name of lumped) {
             overrides.set(name, color);
@@ -1468,7 +1447,7 @@ function colorOverrides(
             name,
             descriptor.off !== undefined && value === descriptor.off
                 ? OFF_COLOR
-                : requireColor(value, `The colour "${name}" is mapped to on ${descriptor.channel}`),
+                : requireColor(value, `The color "${name}" is mapped to on ${descriptor.channel}`),
         );
     }
 
@@ -2022,7 +2001,7 @@ function prepareRule(
     if (described === undefined) {
         throw new GraphtyError({
             code: "E_INTERNAL",
-            message: `The scale "${scale}" is registered with no catalogue entry, so nothing can say what domain it reads.`,
+            message: `The scale "${scale}" is registered with no catalog entry, so nothing can say what domain it reads.`,
             source: "style",
             details: { scale },
         });

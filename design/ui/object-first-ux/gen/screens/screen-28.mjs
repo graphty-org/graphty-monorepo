@@ -48,6 +48,6 @@ export default {
   status: { computing: { text: "Loading big.csv 42%", cancel: "Cancel" }, zoom: "100%" },
   caption: {
     title: "Screen 28: a load in progress.",
-    text: "Look at: the loading card centred on the empty stage (percentage, bytes read, rows so far, Cancel); the pending name in secondary text in the file header (Export and the framing pill wait), in the tree with its progress ring, and in the inspector, whose tabs are greyed; every tool at 30 percent; the status chip \"Loading big.csv 42% [Cancel]\" (rows read when the size is unknown). Cancel or Esc restores exactly the state before Load (here the Welcome sheet; with a graph open, that graph and its tree) and the chip says \"Load cancelled\".",
+    text: "Look at: the loading card centered on the empty stage (percentage, bytes read, rows so far, Cancel); the pending name in secondary text in the file header (Export and the framing pill wait), in the tree with its progress ring, and in the inspector, whose tabs are grayed; every tool at 30 percent; the status chip \"Loading big.csv 42% [Cancel]\" (rows read when the size is unknown). Cancel or Esc restores exactly the state before Load (here the Welcome sheet; with a graph open, that graph and its tree) and the chip says \"Load cancelled\".",
   },
 };

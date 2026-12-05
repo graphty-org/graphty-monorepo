@@ -28,7 +28,7 @@ The golden landing tools were removed afterwards: `tools/branch-sync.mjs` on 202
 
 ## Rejected
 
-**Keep landing through `golden` with a local gate, verified in full afterwards.** It funnelled every
+**Keep landing through `golden` with a local gate, verified in full afterwards.** It funneled every
 change through one machine-wide queue on the development server: landings waited on each other and
 on the local gate, a broken landing held everything behind it until verification caught up, and a
 large landing could lose its gate to a run of small ones. Per-change pull requests give each change

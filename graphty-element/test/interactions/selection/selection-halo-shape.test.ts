@@ -217,7 +217,14 @@ describe.each(["2d", "3d"] as const)("the selection highlight in %s", (viewMode)
         const nodeExtent = node.mesh.getBoundingInfo().boundingBox.extendSizeWorld;
         const haloExtent = drawnHalo(element).getBoundingInfo().boundingBox.extendSizeWorld;
         for (const axis of viewMode === "2d" ? (["x", "y"] as const) : (["x", "y", "z"] as const)) {
-            assert.closeTo(haloExtent[axis] / nodeExtent[axis], DEFAULT_SCALE, 1e-3, `round on ${axis}`);
+            // a 2D halo is the sphere's rim, a polygon, grown by one band (applyFlatHalo): each corner of the grown
+            // polygon reaches the band over the cosine of half a segment's turn, a little past a scaled copy
+            assert.closeTo(
+                haloExtent[axis] / nodeExtent[axis],
+                DEFAULT_SCALE,
+                viewMode === "2d" ? 0.01 : 1e-3,
+                `round on ${axis}`,
+            );
         }
     });
 });

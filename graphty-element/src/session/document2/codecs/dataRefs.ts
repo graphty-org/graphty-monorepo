@@ -329,6 +329,8 @@ interface ReducedEdge {
 /** What a data section read leaves the session to remember. */
 export interface DataRead {
     readonly build: string;
+    /** Each load key that is not a source id (a migrated version 1 load's), and its source id. */
+    readonly sourceIds?: readonly (readonly [string, string])[];
     /** Each source's copy id as read. */
     readonly copies: Readonly<Record<string, string>>;
     readonly types: readonly JsonObject[];
@@ -379,6 +381,17 @@ export interface DataRead {
 }
 
 /**
+ * Remember each load key that is not a source id (a migrated version 1 load's) as its source's.
+ * @param memory - The memory.
+ * @param sourceIds - Each key and its source id.
+ */
+function seedSourceIds(memory: DataMemory, sourceIds: readonly (readonly [string, string])[]): void {
+    for (const [key, id] of sourceIds) {
+        memory.sourceIds.set(key, id);
+    }
+}
+
+/**
  * Remember what a data section read named, once its build is in the session: the record keys,
  * the types and the sources it could not fetch, and its build stamp and copy ids for the data as
  * the session now holds it, so a save that changes nothing writes them back unchanged.
@@ -388,6 +401,7 @@ export interface DataRead {
 export function rememberRead(session: GraphSession, read: DataRead): void {
     MEMORY.delete(session);
     const memory = memoryOf(session);
+    seedSourceIds(memory, read.sourceIds ?? []);
     for (const [id, ref] of read.nodeRefs) {
         memory.nodeRefs.set(id, ref);
     }
@@ -2000,11 +2014,14 @@ function conversionsOf(session: GraphSession): JsonObject[] {
     });
 }
 
+/** The members of a fixed issue (spec 4.1.7). */
+const FIXED_MEMBERS = ["id", "code", "column", "source", "count", "params", "fixedBy"] as const;
+
 /**
  * The data issues (spec 4.1.7): the ignored issues by the parts of their ids, and the kept pairs
- * as node references.
+ * as node references, and the fixed issues as recorded.
  * @param model - The model.
- * @returns The issues, or undefined when nothing was ignored or kept.
+ * @returns The issues, or undefined when nothing was ignored, kept or fixed.
  */
 function issuesOf(model: DataModel): JsonObject | undefined {
     const state = dispatcherOf(model.session).state.graph.values.get(ISSUES_VALUE) as IssueState | undefined;
@@ -2032,7 +2049,19 @@ function issuesOf(model: DataModel): JsonObject | undefined {
         const b = refs[1] === undefined ? undefined : model.nodeRefs.get(refs[1].id);
         return a === undefined || b === undefined ? [] : [{ from: a, to: b }];
     });
-    return ignored.length + kept.length === 0 ? undefined : { ignored, kept };
+    // Each fix as the format holds it (spec 4.1.7): a member a version 1 file carried beside them
+    // is not written, since a reader refuses an entry holding one.
+    const fixed = (state?.fixed ?? []).map((entry) =>
+        Object.fromEntries(
+            FIXED_MEMBERS.flatMap((name) => {
+                const value = (entry as unknown as JsonObject)[name];
+                return value === undefined ? [] : [[name, value]];
+            }),
+        ),
+    );
+    return ignored.length + kept.length + fixed.length === 0
+        ? undefined
+        : { ignored, kept, ...(fixed.length === 0 ? {} : { fixed }) };
 }
 
 /** The node-link handles: a working column of one of these names is written `<name> (column)`. */

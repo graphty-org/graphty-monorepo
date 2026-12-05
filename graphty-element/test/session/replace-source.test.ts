@@ -212,6 +212,29 @@ describe("replacing a load with a newer copy", () => {
         session.dispose();
     });
 
+    it("reads the copy with the column roles the load was read with, the caller's choices still winning", async () => {
+        const session = createGraphSession({ workingGraph: false });
+        const ties = (extra: string[]): string =>
+            ["subject,object,property", "a,b,p1", "b,c,p1", "c,d,p2", "d,e,p2", "e,f,p3", "f,g,p3", ...extra].join(
+                "\n",
+            );
+        await (
+            await session.data.prepare(file(ties([]), "ties.csv"))
+        ).load({ mapping: { rowsAre: "edges", source: "subject", target: "object" } });
+        const [only] = session.data.sources();
+        assert.strictEqual(session.data.edges().length, 6);
+        const report = await session.data.replaceSource(only.key, file(ties(["g,a,p4"]), "ties-v2.csv"));
+        assert.strictEqual(report.edges.added, 1);
+        assert.strictEqual(session.data.nodes().length, 7);
+        assert.strictEqual(session.data.edges().length, 7);
+        // A role the caller names wins over the load's own.
+        await session.data.replaceSource(only.key, file(ties(["g,a,p4"]), "ties-v3.csv"), {
+            mapping: { rowsAre: "edges", source: "object", target: "subject" },
+        });
+        assert.isTrue(session.data.edges().some((each) => each.source === "b" && each.target === "a"));
+        session.dispose();
+    });
+
     it("refuses a key no load has", async () => {
         const { session, october } = await supplyChain(8, 4);
         const error = await session.data.replaceSource("s9", file(october, "x.csv")).catch((thrown: unknown) => thrown);

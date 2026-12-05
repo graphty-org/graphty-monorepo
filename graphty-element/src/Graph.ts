@@ -7870,16 +7870,23 @@ export class Graph implements GraphContext {
         // as it would have found it without the frame, not until it ends: a pass still running when
         // the switch settles makes the switch frame every node itself, which the pass's own framing
         // then repeats (about 200 ms at 100,000 nodes, issue #10226).
+        // A build that fails before it begins fails its joiner too.
         if (this.#applying?.choice === choice) {
-            await this.#applying.begun;
+            await Promise.race([this.#applying.begun, this.#applying.done]);
             return;
         }
 
+        // A build of another value still waiting out its frame finishes first: two builds never
+        // tear the scene down and rebuild it at once. Its failure is its own caller's.
+        const prior = this.#applying?.done.catch(() => undefined);
         let begin: () => void = () => undefined;
         const begun = new Promise<void>((resolve) => {
             begin = resolve;
         });
-        const done = this.applyLayoutNow(choice, how, begin);
+        const done =
+            prior === undefined
+                ? this.applyLayoutNow(choice, how, begin)
+                : prior.then(() => this.applyLayoutNow(choice, how, begin));
         this.#applying = { choice, begun, done };
         try {
             await done;
@@ -7932,7 +7939,7 @@ export class Graph implements GraphContext {
         }
 
         await this.beginLongWork(task);
-        if (superseded()) {
+        if (superseded() || how.signal?.aborted === true) {
             this.endLongWork(task, "canceled");
             return;
         }

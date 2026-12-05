@@ -4505,6 +4505,7 @@ export class UpdateManager implements Manager {
 
         // Always update camera
         this.camera.update(frameMs);
+        const cameraMove = this.cameraMotion();
 
         // Check if layout is running
         if (!this.layoutManager.running) {
@@ -4517,10 +4518,8 @@ export class UpdateManager implements Manager {
                 this.updateNodes();
                 this.stillPointerOwed = true;
                 this.hoverUnderStillPointer();
-            } else if (this.stillPointerOwed) {
-                // The nodes have come to rest: hover what they stopped under a pointer held still.
-                this.stillPointerOwed = false;
-                this.hoverUnderStillPointer(true);
+            } else {
+                this.hoverWhileNodesRest(cameraMove);
             }
 
             // Always update edges to handle manual node dragging
@@ -4899,6 +4898,47 @@ export class UpdateManager implements Manager {
 
     /** The nodes moved since the still pointer was last checked on a frame they came to rest. */
     private stillPointerOwed = false;
+
+    /** The active camera's view then projection matrix values as of the last frame; see {@link cameraMotion}. */
+    private readonly hoverCameraValues = new Float64Array(32);
+
+    /** The camera moved on the last frame; see {@link cameraMotion}. */
+    private cameraWasMoving = false;
+
+    /**
+     * How the active camera's view or projection changed since the last frame, whatever moved it. Its own record,
+     * apart from {@link cameraMoved}'s, which is read only on some frames.
+     * @returns "started" on the first frame of a move, "moving" on the frames after it, "still" otherwise.
+     */
+    private cameraMotion(): "started" | "moving" | "still" {
+        const camera = this.graphContext.getScene().activeCamera;
+        const moved = camera !== null && matricesMoved(camera, this.hoverCameraValues);
+        const was = this.cameraWasMoving;
+        this.cameraWasMoving = moved;
+        if (!moved) {
+            return "still";
+        }
+
+        return was ? "moving" : "started";
+    }
+
+    /**
+     * Hover what is under a pointer held still on a frame the nodes do not move.
+     * @param camera - How the camera moved this frame; see {@link cameraMotion}.
+     */
+    private hoverWhileNodesRest(camera: "started" | "moving" | "still"): void {
+        if (camera !== "still") {
+            // The camera moved the nodes on the screen (a wheel zoom, a camera call, a turn): hover what it moved
+            // under a pointer held still, and once more on the frame it stops. The first frame of a move checks at
+            // once: a camera call moves it in one frame, and a wait for the finished picture ends before the next.
+            this.stillPointerOwed = true;
+            this.hoverUnderStillPointer(camera === "started");
+        } else if (this.stillPointerOwed) {
+            // The nodes have come to rest: hover what they stopped under a pointer held still.
+            this.stillPointerOwed = false;
+            this.hoverUnderStillPointer(true);
+        }
+    }
 
     /**
      * {@link hoverUnderStillPointer} for this graph's scene; a method of its own so a benchmark can time it.
@@ -6807,18 +6847,7 @@ export class UpdateManager implements Manager {
         // flag: reading the camera through `getCameraState()` recomputes its world matrix and does
         // exactly that, so a consumer polling the camera thawed a still scene, about 110 ms on the
         // next input at 10,000 labeled nodes (issue #10300).
-        const view = camera.getViewMatrix().m;
-        const projection = camera.getProjectionMatrix().m;
-        const last = this.lastCameraValues;
-        let moved = this.lastCamera !== camera;
-        for (let i = 0; i < 16; i++) {
-            if (last[i] !== view[i] || last[16 + i] !== projection[i]) {
-                moved = true;
-                last[i] = view[i];
-                last[16 + i] = projection[i];
-            }
-        }
-
+        const moved = matricesMoved(camera, this.lastCameraValues) || this.lastCamera !== camera;
         this.lastCamera = camera;
         return moved;
     }
@@ -7437,4 +7466,25 @@ function isHeld(nodes: readonly SelectedPlace[], held: string | null): boolean {
  */
 function selectionKey(nodes: readonly SelectedPlace[]): string {
     return nodes.map((node) => String(node.id)).join("\u0000");
+}
+
+/**
+ * Whether a camera's view or projection matrix values differ from those recorded, recording the new ones.
+ * @param camera - The camera.
+ * @param last - Its view then projection matrix values when last read; updated in place.
+ * @returns True when any value changed.
+ */
+function matricesMoved(camera: Camera, last: Float64Array): boolean {
+    const view = camera.getViewMatrix().m;
+    const projection = camera.getProjectionMatrix().m;
+    let moved = false;
+    for (let i = 0; i < 16; i++) {
+        if (last[i] !== view[i] || last[16 + i] !== projection[i]) {
+            moved = true;
+            last[i] = view[i];
+            last[16 + i] = projection[i];
+        }
+    }
+
+    return moved;
 }

@@ -101,7 +101,7 @@ import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
 import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
-import { nodeMeshMoves, rowScanOf } from "./render/PickService";
+import { keepPicturePick, nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
 import { sceneWrites } from "./render/sceneWrites";
 import { dispatcherOf } from "./session/GraphSession";
@@ -1799,6 +1799,7 @@ export class Node implements ModelUser {
             if (bodiless) {
                 mesh.isPickable = true;
                 mesh.metadata = { nodeId: this.id };
+                keepPicturePick(mesh);
             }
         }
     }

@@ -480,8 +480,9 @@ describe("route", () => {
             [8667, { number: 8667, state: "MERGED" }],
             [8700, { number: 8700, state: "OPEN" }],
         ]);
-        const branchPrs = new Map([["fix/8657-x", { number: 8657, state: "CLOSED" }]]);
-        const found = drift(l, { issues: new Map(), prs, branchPrs }, NOW);
+        const closedAt = new Date(NOW + HOUR).toISOString();
+        const branchPrs = new Map([["fix/8657-x", { number: 8657, state: "CLOSED", closedAt }]]);
+        const found = drift(l, { issues: new Map(), prs, branchPrs }, NOW + 2 * HOUR);
         assert.deepEqual(
             found.map((d) => [d.issue, d.kind, d.detail]),
             [
@@ -489,12 +490,49 @@ describe("route", () => {
                 [4, "wait-target-done", "#8657 closed unmerged"],
             ],
         );
-        for (const d of found) applyFix(l, d, NOW);
+        for (const d of found) applyFix(l, d, NOW + 2 * HOUR);
         assert.match(l.waits[0].ended, /#8667 merged$/);
         assert.match(l.waits[1].ended, /#8657 closed unmerged$/);
         assert.equal(l.waits[2].ended, null);
         assert.equal(l.waits[3].ended, null);
         assert.deepEqual(drift(l, { issues: new Map(), prs, branchPrs }, NOW), [], "a second check finds nothing");
+    });
+
+    it("keeps a wait on a branch whose closed pull request is older than the wait, until its job is released (#11582)", () => {
+        const l = fresh();
+        addWait(l, { n: 11503, on: "fix/11211-hover-after-zoom", why: "new job on the branch", now: NOW });
+        const closedAt = new Date(NOW - 11 * HOUR).toISOString();
+        const branchPrs = new Map([["fix/11211-hover-after-zoom", { number: 11363, state: "CLOSED", closedAt }]]);
+        const taken = {
+            ...comment(1, "pipeline-round: taken by s, branch fix/11211-hover-after-zoom"),
+            createdAt: new Date(NOW - HOUR).toISOString(),
+        };
+        const issues = new Map([[11211, { state: "OPEN", labels: [], comments: [taken] }]]);
+        assert.deepEqual(
+            drift(l, { issues, prs: new Map(), branchPrs }, NOW + HOUR),
+            [],
+            "the old pull request ends nothing",
+        );
+        const oldRelease = {
+            ...comment(2, "pipeline-round: released -- two attempts"),
+            createdAt: new Date(NOW - 2 * HOUR).toISOString(),
+        };
+        issues.get(11211).comments = [oldRelease];
+        assert.deepEqual(
+            drift(l, { issues, prs: new Map(), branchPrs }, NOW + HOUR),
+            [],
+            "nor does a release before it",
+        );
+        const release = {
+            ...comment(3, "pipeline-round: released -- gave up"),
+            createdAt: new Date(NOW + HOUR).toISOString(),
+        };
+        issues.get(11211).comments = [taken, release];
+        const found = drift(l, { issues, prs: new Map(), branchPrs }, NOW + 2 * HOUR);
+        assert.deepEqual(
+            found.map((d) => [d.issue, d.kind, d.detail]),
+            [[11503, "wait-target-done", "fix/11211-hover-after-zoom job released"]],
+        );
     });
 
     it("lets a wait with a due time hold its issue only until then, and check --fix ends it after", () => {

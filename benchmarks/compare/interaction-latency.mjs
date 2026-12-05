@@ -866,7 +866,7 @@ async function edgeTargets(page, k = 2) {
 /**
  * Runs `act` with the edges an edge case aims at and a point clear of nodes and edges to start from. At 50,000 nodes
  * or more the framed view has no stretch of an edge clear of nodes (issue #11312): the camera then wheels in on the
- * canvas middle, untimed, until one is (up to 40 ticks), and goes back to where it was after `act`. Zoomed in that
+ * canvas middle, untimed, until two are (up to 40 ticks), and goes back to where it was after `act`. Zoomed in that
  * far, edges can cover every point of the canvas: with no empty point, `empty` is the second edge found, so the
  * pointer starts on another edge (never on the one timed). Searched again each repetition: a camera put back with
  * setCameraState can draw an edge a pixel or more from where it was found, and the press then misses it.
@@ -878,7 +878,11 @@ async function onEdges(page, ctx, act) {
     const cam0 = await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
     try {
         const { found, ticks } = await zoomUntilFound(
-            () => edgeTargets(page, 2),
+            // Two edges, so the hover can start on the second when edges cover every point.
+            async () => {
+                const found = await edgeTargets(page, 2);
+                return found.length >= 2 ? found : [];
+            },
             async () => {
                 await page.mouse.move(ctx.center.x, ctx.center.y);
                 await page.mouse.wheel(0, -240);

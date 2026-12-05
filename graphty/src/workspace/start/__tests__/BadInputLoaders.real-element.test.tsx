@@ -175,7 +175,8 @@ async function mount(inspected: "graph" | undefined, nodes: readonly Record<stri
 }
 
 /**
- * The background's Image row, from Graph settings' Background "+" > Image.
+ * The background's Image row's Picture pop-over, from Graph settings' Background "+" > Image, then its Sky picture
+ * field.
  * @returns the surface.
  */
 async function openBackground(): Promise<Opened> {
@@ -184,7 +185,18 @@ async function openBackground(): Promise<Opened> {
     await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
     await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
     await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
-    await screen.findByRole("textbox", { name: "Image address" });
+    const popover = (): HTMLElement | null => screen.queryByRole("dialog", { name: "Picture" });
+    const reopen = async (): Promise<void> => {
+        if (popover() === null) {
+            await userEvent.click(
+                page
+                    .elementLocator(screen.getByRole("complementary", { name: "Inspector" }))
+                    .getByLabelText(/^Sky picture, /),
+            );
+        }
+        await screen.findByRole("dialog", { name: "Picture" });
+    };
+    await reopen();
     let before = "";
     const data = (): string => {
         const { background } = session.config;
@@ -192,17 +204,13 @@ async function openBackground(): Promise<Opened> {
     };
     return {
         session,
-        scope: () => screen.getByRole("complementary", { name: "Inspector" }),
+        scope: () => screen.getByRole("dialog", { name: "Picture" }),
         answered: () => {
             before = data();
             // A file it cannot draw is a failure notice; an address is written as it is.
-            return (
-                before !== "" ||
-                screen.queryByRole("alert") !== null ||
-                fieldRefuses(screen.queryByRole("complementary", { name: "Inspector" }))
-            );
+            return before !== "" || screen.queryByRole("alert") !== null || fieldRefuses(popover());
         },
-        reopen: () => Promise.resolve(),
+        reopen,
         applied: async () => {
             await waitFor(() => {
                 assert.match(data(), /^data:image\/png;base64,/);
@@ -299,8 +307,8 @@ const SURFACES: readonly Surface[] = [
     {
         name: "the background's Image row",
         accepts: PICTURES,
-        choose: "Upload image",
-        address: "Image address",
+        choose: "Choose picture",
+        address: "Picture address",
         good: PICTURE,
         open: openBackground,
     },

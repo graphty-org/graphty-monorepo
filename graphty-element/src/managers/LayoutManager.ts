@@ -591,6 +591,8 @@ export const layoutManagerInternals = {} as {
     holdDraft(manager: LayoutManager, ids: ReadonlySet<NodeIdType> | null, wake: boolean): void;
     /** Where the next nodes of these ids start; see `LayoutManager.seedPlaces`. */
     seedPlaces(manager: LayoutManager, places: ReadonlyMap<NodeIdType, Place>): void;
+    /** Hold the nodes a source drew before it grows; see `LayoutManager.holdDrawn`. */
+    holdDrawn(manager: LayoutManager, ids: ReadonlySet<NodeIdType>): void;
     /** The nodes a draft's preview holds, or null; see `LayoutManager.holdDraft`. */
     draftHeld(manager: LayoutManager): ReadonlySet<NodeIdType> | null;
     /** Put some of a held preview's other nodes somewhere and hold them there; see `LayoutManager.holdDraftAt`. */
@@ -786,6 +788,9 @@ export class LayoutManager implements Manager {
         layoutManagerInternals.seedPlaces = (manager, places) => {
             manager.seedPlaces(places);
         };
+        layoutManagerInternals.holdDrawn = (manager, ids) => {
+            manager.holdDrawn(ids);
+        };
         layoutManagerInternals.draftHeld = (manager) => manager.draftHeld;
         layoutManagerInternals.holdDraftAt = (manager, places) => {
             manager.holdDraftAt(places);
@@ -966,6 +971,13 @@ export class LayoutManager implements Manager {
      * when it holds none. Apart from {@link LayoutManager.members}, which stays the reader's own scope.
      */
     private draftHeld: ReadonlySet<NodeIdType> | null = null;
+
+    /**
+     * Under `behavior.layout.holdDrawnNodes`, the nodes a source had drawn before it was refreshed,
+     * replaced or reloaded: held where they are while the layout places what the source brought
+     * (issue #11626). Null when nothing is held this way. The next build of a layout lets them go.
+     */
+    private grownHeld: ReadonlySet<NodeIdType> | null = null;
 
     /** Where the next nodes of these ids start, instead of where the layout would drop them. */
     private seeds = new Map<NodeIdType, Place>();
@@ -1451,7 +1463,7 @@ export class LayoutManager implements Manager {
 
         // A FREEZE RENUMBERS THE ROWS the hold mask indexes, so it is rebuilt from the captured
         // members -- before a simulation reloads, so that its reload packs the new mask.
-        if (engine !== undefined && (this.members !== null || this.draftHeld !== null)) {
+        if (engine !== undefined && this.holdsAny()) {
             this.applyHoldMask(engine);
         }
 
@@ -1714,7 +1726,7 @@ export class LayoutManager implements Manager {
             this.replayPins(engine, nodeArray);
             this.members = members;
             this.membersOwed = members !== null && nodeArray.length === 0;
-            if (members !== null || this.draftHeld !== null) {
+            if (this.holdsAny()) {
                 this.applyHold(engine, nodeArray);
             }
 
@@ -3110,6 +3122,25 @@ export class LayoutManager implements Manager {
     }
 
     /**
+     * A source the reader has been watching is about to grow -- a refresh, a replace, a reload: under
+     * `behavior.layout.holdDrawnNodes` the nodes it has drawn are held where they are, and the layout
+     * places only what it brings, round them; a seeded layout does not start over from its seed
+     * (issue #11626). Off, the default, nothing is held. Held until a layout is built again.
+     * @param ids - The nodes the graph holds before the source grows.
+     */
+    private holdDrawn(ids: ReadonlySet<NodeIdType>): void {
+        if (this.styles.config.behavior.layout.holdDrawnNodes !== true || ids.size === 0) {
+            return;
+        }
+
+        this.grownHeld = ids;
+        this.ownArrangement = false;
+        if (this.layoutEngine !== undefined) {
+            this.applyHoldMask(this.layoutEngine);
+        }
+    }
+
+    /**
      * Hold some nodes where they are, or let them go: a source draft's preview, so what the draft adds
      * is laid out round the graph the reader has, which stays put. The reader's own scope is untouched.
      * The arrangement is no longer the layout's alone to start over: a seeded start would move them.
@@ -3192,7 +3223,20 @@ export class LayoutManager implements Manager {
      * @returns True when it may not.
      */
     private holdsNode(id: NodeIdType): boolean {
-        return (this.members !== null && !this.members.has(id)) || this.draftHeld?.has(id) === true;
+        return (
+            (this.members !== null && !this.members.has(id)) ||
+            this.draftHeld?.has(id) === true ||
+            this.grownHeld?.has(id) === true
+        );
+    }
+
+    /**
+     * Whether any node is held: outside the running scope, by a draft's preview, or drawn before the
+     * source grew under `behavior.layout.holdDrawnNodes`.
+     * @returns True when the engine needs a hold mask.
+     */
+    private holdsAny(): boolean {
+        return this.members !== null || this.draftHeld !== null || this.grownHeld !== null;
     }
 
     /**
@@ -3201,7 +3245,7 @@ export class LayoutManager implements Manager {
      * @param engine - The engine.
      */
     private applyHoldMask(engine: LayoutEngine): void {
-        if (this.members === null && this.draftHeld === null) {
+        if (!this.holdsAny()) {
             engine.setHoldMask(null, 0);
         } else {
             engine.setHoldMask(...this.holdMaskOf());
@@ -3253,7 +3297,9 @@ export class LayoutManager implements Manager {
      */
     private holdBeforeInit(engine: LayoutEngine, members: ReadonlySet<NodeIdType> | null): void {
         this.members = members;
-        if (members !== null || this.draftHeld !== null) {
+        // A layout built again lays out every node: what an arrival held is let go.
+        this.grownHeld = null;
+        if (this.holdsAny()) {
             this.applyHoldMask(engine);
         }
     }
@@ -3273,7 +3319,7 @@ export class LayoutManager implements Manager {
             }
         }
 
-        if (this.members === null && this.draftHeld === null) {
+        if (!this.holdsAny()) {
             engine.setHoldMask(null, 0);
             return;
         }
@@ -3995,8 +4041,14 @@ export class LayoutManager implements Manager {
         }
 
         if (engine && this.running && !engine.isSettled) {
-            engine.step();
-            // Under reduced motion the layout runs unseen and is drawn once, settled.
+            // Under reduced motion the layout runs unseen and is drawn once, settled: an engine that
+            // publishes from its own step (ngraph, d3, a third party's) must not move the rows meanwhile.
+            if (this.reducedMotion) {
+                layoutEngineInternals.stepUnseen(engine);
+            } else {
+                engine.step();
+            }
+
             if (this.reducedMotion && !engine.isSettled && ++this.#unseenSteps < MAX_UNSEEN_STEPS) {
                 return;
             }

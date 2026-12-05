@@ -183,11 +183,6 @@
       "count": 1
     }
   },
-  "src/workspace/frame/HelpDialogs.tsx": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
   "src/workspace/graph-place/FindBox.tsx": {
     "jsx-a11y/prefer-tag-over-role": {
       "count": 2

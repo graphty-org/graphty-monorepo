@@ -94,6 +94,20 @@ export function notePickRow(node: FrozenNode): void {
 }
 
 /**
+ * Drop a disposed scene's nodes from the {@link pickRowNotes}: the log is module-wide, and a note left there held the
+ * node, and through it its graph, its scene and its data, after the element was removed.
+ * @param scene - The disposed scene.
+ */
+function forgetPickRows(scene: Scene): void {
+    const { nodes } = pickRowNotes;
+    for (let at = 0; at < nodes.length; at++) {
+        if (nodes[at]?.drawnAnchor.getScene() === scene) {
+            nodes[at] = undefined;
+        }
+    }
+}
+
+/**
  * The edges drawn with no `Edge` on the `"batched"` path (`EdgeRowLines`), as an edge pick reads them: each shown
  * line's edge row and its two node rows, and the edge id of a row, with no object built per edge.
  */
@@ -1791,6 +1805,9 @@ export function useFrozenRows(scene: Scene, rows: FrozenRows | null): void {
         frozenRows.delete(scene);
     } else {
         frozenRows.set(scene, { rows, scan: null, epoch: null, table: null, root: null, notes: 0, writes: 0 });
+        scene.onDisposeObservable.addOnce(() => {
+            forgetPickRows(scene);
+        });
     }
 }
 

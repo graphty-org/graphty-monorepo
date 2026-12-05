@@ -140,11 +140,9 @@ export const OWNER_FORBIDDEN: readonly Forbidden[] = [
         plusItem: /^(Target|Source|Middle target|Middle source) (end|caption)$/,
     },
     {
-        what: "a Rings kind under Border: the ring is Effects' Ring item, and Border is the stroke on the node's own edge",
-        ledger: "E675, E676",
-        // Scoped to the Border row's kinds: Effects rightly offers "Ring", so a tab-wide /^Rings?$/ would flag it.
-        sectionItem: { section: "node-effects[border]", item: /^Rings?$/ },
-        selector: '[data-thing="border"] [data-thing="rings"]',
+        what: "a Ring item of its own in Effects' '+': a ring is a kind of Border, its gap a setting of the Border row",
+        ledger: "2026-12-05 (supersedes E676)",
+        sectionItem: { section: "node-effects", item: /^Rings?$/ },
     },
     {
         what: "an edge Band or Underlay item: every band along the line is the Line section's Outline",

@@ -171,6 +171,17 @@ function startsUnlessMoved(channel: Channel): SwitchWrites {
 }
 
 /**
+ * What a switch to a kind headed by a channel writes: graphty-element's `needs` only where nothing moved into that
+ * channel, so a border switched to a ring keeps its width and gets the ring's gap.
+ * @param channel - the kind's head.
+ * @returns the switch writes.
+ */
+function needsUnlessMoved(channel: Channel): SwitchWrites {
+    return (moved) =>
+        Object.fromEntries(Object.entries(startsOf(channel)).filter(([each]) => moved[each] === undefined));
+}
+
+/**
  * An Over line's start (ia-design 2): translucent at 30%, as wide as graphty-element starts an Under line beside the
  * row's line, so it reaches past the line's sides on any width.
  * @param lineWidth - the row's line width, or undefined for graphty-element's default line.
@@ -400,6 +411,34 @@ export const KIND_GROUPS: readonly KindGroup[] = [
                 color: "edge.arrowTailTextColor",
                 size: "edge.arrowTailTextSize",
             }),
+        ],
+    },
+    // A node's border on its edge and its ring standing off it are one Border item (owner, 2026-12-05: "ring is a
+    // kind of border"): a row per kind in use, so a layer drawing both keeps both. A switch carries the color, width,
+    // opacity and style by name; what only one kind has (a ring's gap and count) starts as graphty-element starts it.
+    {
+        id: "node.border",
+        plainName: "Border",
+        side: "node",
+        thing: "border",
+        items: ["border", "rings"],
+        members: [
+            prefixKind(
+                "border",
+                "Border",
+                "node.borderColor",
+                { color: "node.borderColor" },
+                "node.border",
+                needsUnlessMoved("node.borderColor"),
+            ),
+            prefixKind(
+                "ring",
+                "Ring",
+                "node.outerBorderColor",
+                { color: "node.outerBorderColor" },
+                "node.outerBorder",
+                needsUnlessMoved("node.outerBorderColor"),
+            ),
         ],
     },
     // C2: a node's underlay and overlay are one Plate item, Behind or Over the node (ia-design 2).

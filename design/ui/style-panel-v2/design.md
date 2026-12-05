@@ -45,7 +45,7 @@ Rules that hold throughout, from the owner:
 
 The layer name and menu, "Select nodes..." / "Select edges..." (no Style nodes / Style edges checkbox; a layer with no selection holds all of them and the line says All), the node / edge tabs, the Find a setting box
 (key "/") and saving and loading styles stay as today. Find gains aliases in
-`parts/aliases.ts` (arrow -> Arrow, name -> Label, hide -> Visibility, highlight -> Ring).
+`parts/aliases.ts` (arrow -> Arrow, name -> Label, hide -> Visibility, highlight -> Border (Ring)).
 
 ### 2.2 Grids and widths
 
@@ -126,7 +126,7 @@ Row: `[<> name] [main] [...] [-]` (Input rules, "Slot order").
   text, since one node can hold several labels; an empty one reads "Label" and a Glyph one "Glyph" (7.4).
   A row with members or kinds starts its name column with the Switch to glyph (`MemberMenu`), which opens the
   menu of members (5).
-- **Main control** (section 7): a paint-like thing (border, ring, plate, outline, effects) leads with its color;
+- **Main control** (section 7): a paint-like thing (border, plate, outline, effects) leads with its color;
   a geometric thing with its defining value (size, shape, arrow, route). A family row shows the current
   member's value.
 - **Remove** ("-"): removes the thing and every setting it has on this layer.
@@ -217,14 +217,14 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
 
 ### 4.1 Node tab
 
-| Section    | "+" menu (dividers between tiers)                     | Cardinality             |
-| ---------- | ----------------------------------------------------- | ----------------------- |
-| Fill       | Fill \| Image \| Stripes, Pie, Chart, Finish          | one each                |
-| Text       | Label \| Record, External label                       | labels many; others one |
-| Shape      | Size, Shape                                           | one each                |
-| Border     | Border                                                | one                     |
-| Visibility | Visible                                               | one                     |
-| Effects    | Ring, Shader, Glow \| Drop shadow, Raised edge, Plate | Shader many; others one |
+| Section    | "+" menu (dividers between tiers)               | Cardinality             |
+| ---------- | ----------------------------------------------- | ----------------------- |
+| Fill       | Fill \| Image \| Stripes, Pie, Chart, Finish    | one each                |
+| Text       | Label \| Record, External label                 | labels many; others one |
+| Shape      | Size, Shape                                     | one each                |
+| Border     | Border (kinds Border and Ring)                  | one row per kind        |
+| Visibility | Visible                                         | one                     |
+| Effects    | Shader, Glow \| Drop shadow, Raised edge, Plate | Shader many; others one |
 
 - **Fill** (kinds Solid and Gradient). The color box's "%" writes `node.opacity`.
 - **Image** absorbs the old Fill kind Picture as its **Wrap around shape** setting: off (the default) places the
@@ -250,11 +250,16 @@ image", so Fit to label stays within six lines with its padding's sides apart. I
   settings hold the drawing's detail (owner, 2026-11-23). Wireframe is an Effects option and writes the low
   detail it needs. The
   Shape section holds no draw-order or group lines (E420, E422).
-- **Border**: one item, the stroke on the node's own edge (color, width, unit, opacity, style, position, wave).
-  It has no kinds and nothing drawn around the node is in it.
+- **Border** (kinds Border and Ring; owner, 2026-12-05: "ring is a kind of border"): one item, a row per kind in
+  use. Border is the stroke on the node's own edge (`node.border*`: color, width, unit, opacity, style, position,
+  wave); Ring stands off the node by its **Gap** (`node.outerBorder*`: width, opacity, style, Gap, count). The kind
+  is picked from the Kind tabs in the row's settings or its Switch to, which carries the color, width, opacity and
+  style; a second "+" Border adds the kind no row draws. Choice: kinds of one Border item rather than one stroke
+  with a Gap line, because a layer can set both at once (a file's border under the Selected ring) and kinds keep
+  both reachable with graphty-element's channels as they are. This supersedes E676, which kept Ring as its own
+  Effects item; the Hovered, Selected, Pinned and Peeked starting rows show their ring as a Border row of kind Ring.
 - **Visibility**: Visible, Shown or Hidden.
-- **Ring**: a stroke standing off the node's edge, outside any border (width, opacity, style, offset, count).
-  The old wide translucent ring is a Ring with a width and an opacity.
+- The old wide translucent ring is a Border of kind Ring with a width and an opacity.
 - **A shader the layers beneath draw**, picked from a higher layer's Shader gallery, is not drawn a second time: the
   row it gets there adjusts it, each parameter changed written alone (`node.shaders.<shader>.<param>: { value }`, as a
   slice of a list beneath is), and its "-" takes those parameters off (owner's defect list, 2026-11-18, item 5).
@@ -393,6 +398,7 @@ Collapses considered (owner, E495: "review all other controls that can be collap
 | Edge band, underlay, outline, overlay        | collapsed: Outline, kinds Under line and Over line (band and underlay fold in with graphty-element fix 1) |
 | Fill picture and Image                       | collapsed: Image with its Wrap around shape setting                                                       |
 | The wide ring and Ring                       | collapsed: Ring; the wide ring is a Ring with a width and an opacity                                      |
+| Border and Ring                              | collapsed: Border, kinds Border and Ring; the ring's gap is its Gap line (owner, 2026-12-05)              |
 | Route and force curves                       | kept apart: Force curves is a simulation with its own settings; Bundling is a route value                 |
 | Drop shadow and Glow                         | rejected: an offset dark shadow and a centered soft light look plainly different                          |
 | Pie, Stripes, Chart                          | rejected: slices, bands and a chart are different looks with different settings                           |
@@ -433,7 +439,7 @@ value (E305). A list starts with two visible items. An inherited list is edited 
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Basic shape, Solid                              | today's `AddButton` values                                                                                                            |
 | Border                                          | a color and a width                                                                                                                   |
-| Ring                                            | a color, a width and an offset above 0, so it stands apart from the rim                                                               |
+| Border: Ring                                    | a color, a width and a Gap above 0, so it stands apart from the rim                                                                   |
 | Arrow                                           | the first free kind, an arrowhead and a size                                                                                          |
 | Gradient (node, edge)                           | two stops: the current color (or today's default) to white                                                                            |
 | Model, Image, replace shaders, Sky, shader uses | opens its picker; writes on pick                                                                                                      |
@@ -919,9 +925,9 @@ follows.
 | Shape: Basic shape                     | shape R10                         | -           | No pop-over. Set lines only: shapeRotation R5, cornerRadius R5, exactCornerRadius R7, cornerFraction R5, shapePoints R15, shapeStretchPoints R7, shapeParts R15, inner lines R15, inner line width R5, inner line backing color R1 and width R5 |
 | Shape: Model                           | shape R10, naming the model       | -           | Main: Fallback shape R10, modelTint R9, modelFit R8f, modelCenter R8. Orient: modelSourceUp R9, modelTurn R5, modelDoubleSided R8f. Animation: modelAnimation R9, speed \| offset                                                               |
 | Shape: replace shader                  | shape R10, naming the shader      | -           | Main: ShaderParamRows R16; reach, minSize R5                                                                                                                                                                                                    |
-| Border                                 | color R1                          | Width       | Main: Unit R8, opacity R5, style R10, position R8 icons. Wave (wavy styles): amplitude \| period                                                                                                                                                |
+| Border: Border                         | color R1                          | Width       | Main: Kind tabs, Unit R8, opacity R5, style R10, position R8 icons. Wave (wavy styles): amplitude \| period                                                                                                                                     |
 | Visibility                             | shown R8 Shown / Hidden           | -           | -                                                                                                                                                                                                                                               |
-| Ring                                   | color R1                          | Width       | Main: opacity R5, style R10, offset R5, count R5                                                                                                                                                                                                |
+| Border: Ring                           | color R1                          | Width       | Main: Kind tabs, opacity R5, style R10, Gap R5, count R5                                                                                                                                                                                        |
 | Shader use                             | preset R10 (`ShaderGallery`)      | -           | Main: params R16, reach, minSize R5                                                                                                                                                                                                             |
 | Glow                                   | color R1                          | Strength    | -                                                                                                                                                                                                                                               |
 | Wireframe                              | wireframe R8 On / Off             | -           | -                                                                                                                                                                                                                                               |

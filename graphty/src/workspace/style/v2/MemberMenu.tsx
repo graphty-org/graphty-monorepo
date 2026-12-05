@@ -222,6 +222,8 @@ const GRADIENT_KINDS = [
 const KIND_FORMS: Readonly<Record<string, { readonly form: SwitchForm; readonly name: string }>> = {
     // Under line and Over line show different settings: the pop-over's tabs.
     "edge.outline": { form: "strip", name: "Kind" },
+    // Border and Ring show different settings (a ring's Gap and count, a border's unit, position and wave).
+    "node.border": { form: "strip", name: "Kind" },
     // Behind and Over show the same settings.
     "node.plate": { form: "buttons", name: "Kind" },
     "edge.endCaption": { form: "buttons", name: "End" },

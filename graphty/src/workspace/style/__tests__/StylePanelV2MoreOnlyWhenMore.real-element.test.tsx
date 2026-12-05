@@ -20,7 +20,7 @@ import { closeSettings, moreButton, openGraph, openStyle, sectionOf, switchView 
 /** Each tab's Effects "+" items swept here, in each view: Shader opens its gallery instead of a row. */
 const SWEPT = {
     node: {
-        "2D": ["Border", "Visibility", "Ring", "Glow", "Drop shadow", "Raised edge", "Plate"],
+        "2D": ["Border", "Visibility", "Glow", "Drop shadow", "Raised edge", "Plate"],
         "3D": ["Wireframe"],
     },
     edge: { "2D": ["Visibility", "Animation"], "3D": [] },

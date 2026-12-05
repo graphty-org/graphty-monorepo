@@ -72,7 +72,7 @@ import {
     type NodeShaderState,
     type SurfacePath,
 } from "./meshes/NodeShaderDrawing";
-import { shareLabelBox } from "./meshes/NodeShapeGeometry";
+import { LabelAnchor } from "./meshes/NodeShapeGeometry";
 import { createOverlayMaterial, keepBehindMiddle } from "./meshes/overlayMaterial";
 import { pictureSize } from "./meshes/pictureSize";
 import { readColor } from "./meshes/readColor";
@@ -2327,7 +2327,7 @@ export class Node implements ModelUser {
      * @param to - The new one.
      */
     private retargetLabels(from: TransformNode, to: TransformNode): void {
-        if (to instanceof AbstractMesh) {
+        if (to instanceof AbstractMesh || to instanceof LabelAnchor) {
             for (const label of this.labels()) {
                 label.retarget(from, to);
             }
@@ -2335,21 +2335,15 @@ export class Node implements ModelUser {
     }
 
     /**
-     * A batched row's anchor that a label can hang from (design/rendering/row-renderer.md 4.7): a
-     * mesh with no geometry, boxed as its source, so `attachTo`, the label's box and the declutter
-     * read it as they read a node mesh. It draws nothing and takes no pick.
+     * A batched row's anchor that a label can hang from (design/rendering/row-renderer.md 4.7): a scene node with no
+     * mesh, boxed as its source, so `attachTo`, the label's box and the declutter read it as they read a node mesh.
+     * It draws nothing and takes no pick.
      * @param name - Its name.
      * @param scene - Its scene.
      * @returns The anchor.
      */
-    private boxAnchor(name: string, scene: Scene): Mesh {
-        const anchor = new Mesh(name, scene);
-        anchor.isPickable = false;
-        anchor.isVisible = false;
-        const { minimum, maximum } = this.#source.getBoundingInfo();
-        anchor.setBoundingInfo(new BoundingInfo(minimum, maximum));
-        shareLabelBox(this.#source as Mesh, anchor);
-        return anchor;
+    private boxAnchor(name: string, scene: Scene): LabelAnchor {
+        return new LabelAnchor(name, scene, () => this.#source);
     }
 
     /** The table's `moves` when a batched row's anchor last followed its row. */
@@ -5958,12 +5952,12 @@ export class Node implements ModelUser {
     }
 
     /**
-     * The mesh a label hangs from: the node's own, or for a row a batch draws, its anchor made a
-     * geometry-free mesh ({@link Node.boxAnchor}), so the row stays batched. The batch is told
+     * What a label hangs from: the node's own mesh, or for a row a batch draws, its anchor made a
+     * {@link LabelAnchor} ({@link Node.boxAnchor}), so the row stays batched. The batch is told
      * first: a paint that keeps its mesh labels the node before it re-sorts it.
      * @returns The mesh, or undefined for a removed node with no mesh, or one still being built.
      */
-    private labelTarget(): AbstractMesh | undefined {
+    private labelTarget(): AbstractMesh | LabelAnchor | undefined {
         if (!this.#constructed) {
             return undefined;
         }
@@ -5978,7 +5972,7 @@ export class Node implements ModelUser {
         }
 
         const held = this.#anchor;
-        if (held instanceof AbstractMesh) {
+        if (held instanceof AbstractMesh || held instanceof LabelAnchor) {
             return held;
         }
 

@@ -38,6 +38,7 @@ import {
     sourceGraph,
     toRecords,
 } from "./graph-io-import.js";
+import { noteNodesAhead } from "./lateRecords.js";
 import { keepFetched, readOrRefuse, type SourceData, type SourceInput, toSourceInput } from "./source-bytes.js";
 
 /** What every reader is configured with, whatever its format. */
@@ -190,7 +191,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.id",
             `the reader registered as "${type}" describes itself as "${String(fields.id)}"; ` +
-                "one format has one name, and the two halves disagreeing is how a catalogue entry " +
+                "one format has one name, and the two halves disagreeing is how a catalog entry " +
                 "comes to name a reader nothing registered",
         );
     }
@@ -198,7 +199,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
     if (!Array.isArray(fields.extensions) || fields.extensions.length === 0) {
         refuseRegistration(
             "descriptor.extensions",
-            `the format "${type}" claims no file extension, so no file could ever be recognised as it`,
+            `the format "${type}" claims no file extension, so no file could ever be recognized as it`,
         );
     }
 
@@ -223,7 +224,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.canExport",
             `the reader "${type}" says its format can be written; a writer is registered with ` +
-                "registerFormatWriter, which marks the catalogue entry, so a reader's descriptor keeps canExport: false",
+                "registerFormatWriter, which marks the catalog entry, so a reader's descriptor keeps canExport: false",
         );
     }
 
@@ -283,6 +284,12 @@ export interface DataSourceChunk {
     nodes: AdHocData[];
     /** The batch's edges, one record each. An edge may name a node from an earlier or later batch. */
     edges: AdHocData[];
+    /**
+     * True when the reader yields this batch before it has read the rest of the file, and the next
+     * batch takes a while to come: the load draws this batch before it asks for the next. Leave it
+     * out for a batch the next one follows at once, and on the last batch.
+     */
+    moreToRead?: boolean;
 }
 
 /** How {@link DataSource.fromImporter} runs the importer it wraps. */
@@ -874,6 +881,7 @@ export abstract class DataSource {
      * @yields DataSourceChunk objects containing chunked nodes and edges
      */
     protected *chunkData(nodes: AdHocData[], edges: AdHocData[]): Generator<DataSourceChunk, void, unknown> {
+        noteNodesAhead(this, nodes);
         // Yield nodes in chunks
         for (let i = 0; i < nodes.length; i += this.chunkSize) {
             const nodeChunk = nodes.slice(i, i + this.chunkSize);
@@ -1065,7 +1073,9 @@ export abstract class DataSource {
 
             // Only yield if we have data (or if we're not filtering)
             if (validNodes.length > 0 || validEdges.length > 0) {
-                yield { nodes: validNodes, edges: validEdges };
+                yield chunk.moreToRead === true
+                    ? { nodes: validNodes, edges: validEdges, moreToRead: true }
+                    : { nodes: validNodes, edges: validEdges };
             }
 
             // Stop if we've hit the error limit

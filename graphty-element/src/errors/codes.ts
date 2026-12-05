@@ -846,6 +846,13 @@ export type GraphtyErrorCode =
      */
     | "E_JOIN_SPACE_SAME"
     /**
+     * A link join (`shape: "link"`) linked no pair of nodes, so it would add nothing. `details` are
+     * `{ shape, pairsLinked, valuesOverCap, pairsBelowMin, maxShared, minShared }`: values held by
+     * more than `maxShared` nodes were left unused, and pairs sharing fewer than `minShared` values
+     * were not linked. The caller raises `maxShared`, lowers `minShared` or links other columns.
+     */
+    | "E_JOIN_NO_LINKS"
+    /**
      * A merge or Make an edge reads node rows the source does not hold. `details.source` is the
      * source. Experimental: the source-steps experiment.
      */
@@ -1152,7 +1159,8 @@ export type GraphtyWarningCode =
     /**
      * A fetch the page's code did not ask for waits for the reader (`session.network`): a model URL
      * from a project or style file, an AI command or the data, a reopened project's source load, or
-     * a part handed to `assets.supply` by its URL on another host (`by: "supplied"`).
+     * a part handed to `assets.supply` by its URL on another host (`by: "supplied"`), or a part a
+     * model fetched by URL names on another host (`by: "part"`).
      * `params.id`, `params.url` (no query), `params.host`, `params.kind`, `params.by`,
      * `params.layerIds`.
      */
@@ -1338,6 +1346,7 @@ const CODE_TABLE = {
     E_SPACE_RESERVED: "E_SPACE_RESERVED",
     E_AMBIGUOUS_ID: "E_AMBIGUOUS_ID",
     E_JOIN_SPACE_SAME: "E_JOIN_SPACE_SAME",
+    E_JOIN_NO_LINKS: "E_JOIN_NO_LINKS",
     E_STEP_NEEDS_NODES: "E_STEP_NEEDS_NODES",
     E_EDIT_ROLE_COLUMN: "E_EDIT_ROLE_COLUMN",
     E_CLASH_RULE_TYPE: "E_CLASH_RULE_TYPE",

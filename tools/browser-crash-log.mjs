@@ -31,10 +31,15 @@ const QUOTE = "  | ";
 
 /**
  * Where a crash report starts: the signal handler's header ("Received signal 11 SEGV_MAPERR ...") or, with no
- * header, the first stack frame. A renderer that crashed can take minutes to be reported gone (#9850: 3.5 minutes,
- * by when the report had scrolled out of the last 60 lines), so each report is kept apart from the tail.
+ * header, the first stack frame; or one of V8's fatal errors, which abort with no signal report of their own:
+ * "# Fatal error in <file>, line <n>" (a failed check), "Fatal JavaScript ..." and "<--- Last few GCs --->"
+ * (out of memory), Chromium's own "FATAL:" log line, and the "Stacktrace:" block (ptr0=... failure_message_object=...)
+ * V8 prints when it dies on a broken invariant (#11234). A renderer that crashed can take minutes to be reported gone
+ * (#9850: 3.5 minutes, by when the report had scrolled out of the last 60 lines), so each report is kept apart from
+ * the tail, with the lines before it, which carry the reason a fatal error printed first.
  */
-const CRASH_START = /Received signal \d+|\[err\] #0 0x/;
+const CRASH_START =
+    /Received signal \d+|\[err\] #0 0x|\[err\] Stacktrace:\s*$|# Fatal error in|Fatal JavaScript|<--- Last few GCs --->|:FATAL:/;
 /** Where it ends. */
 const CRASH_END = "[end of stack trace]";
 /** How many lines before a report are kept with it: Chromium's own log lines there carry the crashing pid. */

@@ -5,6 +5,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { userEvent, waitFor, within } from "storybook/test";
 
 import { freshStore, storeOf } from "../../stories/freshStore";
+import { paintSettled } from "../../stories/paintSettled";
 import { Workspace } from "../Workspace";
 import { type DataPageRequest, openDataPage } from "./request";
 
@@ -77,6 +78,31 @@ async function read(canvasElement: HTMLElement): Promise<void> {
 }
 
 /**
+ * Ends a play that opened something: the "..." menu closing, a pop-out's focus and its queued
+ * placement all arrive on frames after the click, and the browser redraws only what changed. The
+ * Load options pop-out opens over where the menu was, so its close button was drawn in a partial
+ * repaint whose edge cut it, and two captures of one build differed in the X's edge pixels
+ * (#11441). Wait until focus has left the page for the pop-out, if one is open, and no pop-out has a
+ * move queued (`data-cm-repositioning`), then draw the page afresh as a whole.
+ * @param doc - the story's document.
+ */
+async function settled(doc: Document): Promise<void> {
+    await new Promise<void>((resolve) => {
+        const check = (): void => {
+            const dialog = doc.querySelector('[role="dialog"]');
+            const focused = dialog === null || dialog.contains(doc.activeElement);
+            if (focused && doc.querySelector("[data-cm-repositioning]") === null) {
+                resolve();
+            } else {
+                requestAnimationFrame(check);
+            }
+        };
+        requestAnimationFrame(check);
+    });
+    await paintSettled(doc);
+}
+
+/**
  * A story that opens the Data page as a data door does, once the element is up. A new graph
  * opens from the start screen, with no project; an add opens inside a project.
  * @param request - what the door hands over.
@@ -95,7 +121,10 @@ function pageStory(request: DataPageRequest, after?: (canvas: ReturnType<typeof 
             if (request.files !== undefined && request.files.length > 0) {
                 await read(canvasElement);
             }
-            await after?.(within(canvasElement));
+            if (after !== undefined) {
+                await after(within(canvasElement));
+                await settled(canvasElement.ownerDocument);
+            }
         },
     };
 }
@@ -104,15 +133,11 @@ function pageStory(request: DataPageRequest, after?: (canvas: ReturnType<typeof 
  * Reads an address typed into From a URL... under Tables "+".
  * @param canvas - the story's canvas.
  * @param address - the address.
- * @param submit - whether to press Enter.
  */
-async function enterUrl(canvas: ReturnType<typeof within>, address: string, submit: boolean): Promise<void> {
+async function enterUrl(canvas: ReturnType<typeof within>, address: string): Promise<void> {
     await userEvent.click(await canvas.findByRole("button", { name: "Add a table" }));
     await userEvent.click(await within(document.body).findByRole("menuitem", { name: "From a URL..." }));
-    await userEvent.type(
-        await within(document.body).findByRole("textbox", { name: "Address" }),
-        submit ? `${address}{Enter}` : address,
-    );
+    await userEvent.type(await within(document.body).findByRole("textbox", { name: "Address" }), address);
 }
 
 /** New from data... with nothing chosen yet: one gray line with the way in (`#/data-page/empty`). */
@@ -146,7 +171,8 @@ export const RoleMenu: Story = pageStory(
 export const UnmatchedRows: Story = pageStory(
     { intent: "new", files: [new File([ACCOUNTS], "account.csv"), new File([TRANSFERS], "transfers.csv")] },
     async (canvas) => {
-        await userEvent.click(await canvas.findByRole("button", { name: "Show the 1 unmatched row" }));
+        const unmatched = await canvas.findByRole("group", { name: "Unmatched rows" });
+        await userEvent.click(within(unmatched).getByRole("button"));
         await canvas.findByText(/^1 unmatched row/, {});
     },
 );
@@ -155,14 +181,25 @@ export const UnmatchedRows: Story = pageStory(
 export const FileSettings: Story = pageStory(
     { intent: "new", files: [new File([TRANSFERS], "transfers.csv")] },
     async (canvas) => {
-        await userEvent.click(await canvas.findByRole("button", { name: /^File settings/ }));
+        await userEvent.click(await canvas.findByRole("button", { name: "More" }));
+        await userEvent.click(await within(document.body).findByRole("menuitem", { name: "File settings" }));
         await within(document.body).findByRole("combobox", { name: "Format" });
     },
 );
 
-/** From a URL... under Tables "+", an address typed in (`#/data-page/url`). */
-export const Url: Story = pageStory({ intent: "new" }, async (canvas) => {
-    await enterUrl(canvas, "https://example.com/transfers.csv", false);
+/** Load options open beside "...": direction, what a higher weight means (`#/data-page/load-options`). */
+export const LoadOptions: Story = pageStory(
+    { intent: "new", files: [new File([TRANSFERS], "transfers.csv")] },
+    async (canvas) => {
+        await userEvent.click(await canvas.findByRole("button", { name: "More" }));
+        await userEvent.click(await within(document.body).findByRole("menuitem", { name: "Load options" }));
+        await within(document.body).findByRole("radiogroup", { name: "Direction" });
+    },
+);
+
+/** From a URL... under Tables "+" beside a table, an address typed in (`#/data-page/url`). */
+export const Url: Story = pageStory({ intent: "new", files: [new File([ACCOUNTS], "account.csv")] }, async (canvas) => {
+    await enterUrl(canvas, "https://example.com/transfers.csv");
 });
 
 /** A file whose kind the element cannot tell: pick its format in File settings (`#/data-page/detect-none`). */
@@ -179,7 +216,11 @@ export const RefusedParse: Story = pageStory({ intent: "new", files: [new File([
 
 /** An address that cannot be fetched (`#/data-page/refused-fetch`). */
 export const RefusedFetch: Story = pageStory({ intent: "new" }, async (canvas) => {
-    await enterUrl(canvas, "https://example.invalid/no-such-file.csv", true);
+    // The empty page's own address field: its drop area is the way in until a table is read.
+    await userEvent.type(
+        await canvas.findByRole("textbox", { name: "URL" }),
+        "https://example.invalid/no-such-file.csv{Enter}",
+    );
     await canvas.findByRole("alert", {});
     // The picture shows where focus settles: on Load, which took it as the URL field closed (#9005).
     const load = canvas.getByRole("button", { name: "Load" });

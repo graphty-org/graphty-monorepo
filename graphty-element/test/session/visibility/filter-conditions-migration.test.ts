@@ -33,6 +33,14 @@ function visible(session: GraphSession): { nodes: string[]; edges: string[] } {
     };
 }
 
+/**
+ * What the saved steps show now. Master kept c: its largest-component step read the whole graph,
+ * where c joins a; but the keep-edges step drops b-c and the hide-two step hides d, so c is cut off
+ * from the largest component of what the other steps leave, and a structure step reads that
+ * (issue #11397). The edges are master's.
+ */
+const SHOWN = { nodes: EXPECTED.nodes.filter((id) => id !== "c"), edges: EXPECTED.edges };
+
 async function opened(doc: unknown): Promise<{ session: GraphSession; problems: readonly unknown[] }> {
     const session = createGraphSession();
     const report = await session.project.open(JSON.stringify(doc));
@@ -50,10 +58,11 @@ describe("saved filter steps", () => {
             session.visibility.conditions.map(({ id, on, effect }) => ({ id, on, effect })),
             (EXPECTED.steps as FilterStep[]).map(({ id, on }) => ({ id, on, effect: "keep" })),
         );
-        assert.deepStrictEqual(visible(session), { nodes: EXPECTED.nodes, edges: EXPECTED.edges });
-        // The playback settings come back with them, and the saved selection is the reader's.
+        assert.deepStrictEqual(visible(session), SHOWN);
+        // The playback settings come back with them, and the saved selection (b and c) is the
+        // reader's, less c, which the steps now hide.
         assert.strictEqual(session.time.settings.mode, "cumulative");
-        assert.isTrue(session.selection.has("b") && session.selection.has("c"));
+        assert.isTrue(session.selection.has("b") && !session.selection.has("c"));
         session.dispose();
     });
 
@@ -82,7 +91,7 @@ describe("saved filter steps", () => {
         }
 
         assert.deepStrictEqual(session.visibility.steps, EXPECTED.steps as FilterStep[]);
-        assert.deepStrictEqual(visible(session), { nodes: EXPECTED.nodes, edges: EXPECTED.edges });
+        assert.deepStrictEqual(visible(session), SHOWN);
         session.dispose();
     });
 });

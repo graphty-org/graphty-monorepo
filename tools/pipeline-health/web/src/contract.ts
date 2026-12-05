@@ -234,6 +234,7 @@ export const MEMBER_IDS = [
     "ci.superseded",
     "ci.chronic_jobs",
     "ci.bench_regressions",
+    "ci.input_latency",
     "ci.screenshot_set_age",
     "ci.slice_base_budget",
     "ci.slice_idle_budget",

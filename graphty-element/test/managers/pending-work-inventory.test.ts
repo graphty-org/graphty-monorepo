@@ -75,11 +75,11 @@ const INVENTORY: Record<string, Covered> = {
         reason: "kindOf loads the version 2 check to tell a file's kind; it returns a fact and draws nothing",
     },
     "src/session/projectFile.ts": {
-        count: 5,
+        count: 6,
         kind: "load",
         reason:
-            "a version 2 open's modules, loaded after the open took its place in the load line; " +
-            "save, describe and inspect read the session or a file and draw nothing",
+            "a version 2 open's modules, and a migrated version 1 open's, loaded after the open took its " +
+            "place in the load line; save, describe and inspect read the session or a file and draw nothing",
     },
     "src/session/GraphSession.ts": {
         count: 1,
@@ -143,11 +143,12 @@ const INVENTORY: Record<string, Covered> = {
         reason: "a line pattern texture; a mesh whose texture is loading is not ready, which holds the frame",
     },
     "src/meshes/NodeDecorationMesh.ts": {
-        count: 3,
+        count: 2,
         kind: "shader",
         reason:
             "a decoration's texture; a mesh whose texture is loading is not ready, which holds the frame; a picture " +
-            "the engine could not decode, redrawn through an image, is held as a picture token until its texture starts",
+            "the engine could not decode, redrawn through an image once it is decoded, is held as a picture token until its " +
+            "texture starts",
     },
     "src/managers/BasemapManager.ts": {
         count: 3,
@@ -257,6 +258,13 @@ const INVENTORY: Record<string, Covered> = {
         count: 1,
         kind: "shader",
         reason: "the edge shader renderer module, loaded inside the token a resolving edge shader holds",
+    },
+    "src/managers/loadFrames.ts": {
+        count: 1,
+        kind: "load",
+        reason:
+            "the pause between a load's chunks waits for the next frame; it runs inside the load, which holds " +
+            "its place in the load line, and draws nothing itself",
     },
     "src/managers/RenderManager.ts": {
         count: 3,

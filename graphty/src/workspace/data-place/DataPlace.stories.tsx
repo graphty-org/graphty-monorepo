@@ -203,6 +203,12 @@ export const TwoSources: Story = {
         const element = await loadLog(canvasElement);
         await element.session.data.import({ config: { file: new File([HOSTS_CSV], "hosts.csv") } }, { mode: "merge" });
         await element.waitForStableFrame();
+        // The second load's entry opens with its own "+" as the first load's closes: wait for it before
+        // openPicker takes the last.
+        const place = within(within(canvasElement).getByRole("region", { name: "Data place" }));
+        await within(await place.findByRole("group", { name: "hosts.csv" })).findByRole("button", {
+            name: "Add filter",
+        });
         await openPicker(canvasElement);
         await within(document.body).findByRole("option", { name: "Data source" });
     },
@@ -253,9 +259,12 @@ async function workspace(): Promise<HTMLElement> {
  */
 async function openPicker(canvasElement: HTMLElement): Promise<void> {
     const place = within(within(canvasElement).getByRole("region", { name: "Data place" }));
-    // With two loads, each load's section on the Sources tab has its own "+" too: the first is the
-    // one under Data sources, for the filters of every load.
-    const [plus] = await place.findAllByRole("button", { name: "Add filter" });
+    // Each entry under Data sources has its own "+": the last is the newest entry's, the open one. An
+    // older entry closes when a new load comes, and its "+" goes hidden.
+    const plus = (await place.findAllByRole("button", { name: "Add filter" })).at(-1);
+    if (plus === undefined) {
+        throw new Error("no Add filter");
+    }
     await userEvent.click(plus);
     // The new card opens in the selection workspace on the Card list: Value turns its picker to the
     // attributes, as a reader picks one.

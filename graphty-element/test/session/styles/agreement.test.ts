@@ -304,6 +304,63 @@ describe("styles.agreement, how several elements look in one read", () => {
         harness.session.dispose();
     });
 
+    it("walks a label read from data per element, and every other channel once per look (issue #11462)", async () => {
+        const harness = makeSession({});
+        const count = 40;
+        harness.add(
+            Array.from({ length: count }, (_, index) => ({
+                id: `v${String(index)}`,
+                name: `name ${String(index % 7)}`,
+            })),
+            [],
+        );
+        const { styles } = harness.session;
+        const ids = Array.from({ length: count }, (_, index) => `v${String(index)}`);
+        await styles.add(on("Big", ids.slice(0, 25), { "node.size": 3, "node.color": "#ff0000" }));
+        await styles.add(on("Blue", ids.slice(10), { "node.color": "#0000ff" }));
+        await styles.add({
+            name: "Label",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.label": { by: "data.name" } },
+        });
+        await styles.add(on("Fixed label", ids.slice(30), { "node.label": "fixed" }));
+
+        const before = agreementCounters.walks;
+        const actual = styles.agreement({ nodes: ids }).channels;
+        assert.isAtMost(agreementCounters.walks - before, 8, "the stack is walked once per look, not per node");
+
+        for (const channel of ["node.color", "node.size", "node.label"] as const) {
+            const shares: ChannelShare[] = [];
+            let unpainted = 0;
+            for (const id of ids) {
+                const why = styles.explain({ node: id });
+                const won = why.channels.find((entry) => entry.channel === channel);
+                if (won === undefined) {
+                    unpainted++;
+                    continue;
+                }
+                const value = why.merged[channel];
+                const held = shares.find((share) => share.layerId === won.layerId && share.value === value);
+                if (held === undefined) {
+                    shares.push({ value, layerId: won.layerId, count: 1 });
+                } else {
+                    (held as { count: number }).count++;
+                }
+            }
+            const entry = find(actual, channel);
+            assert.strictEqual(entry?.unpainted, unpainted, channel);
+            const got: ChannelShare[] =
+                entry?.state === "mixed"
+                    ? [...entry.breakdown]
+                    : [{ value: entry?.value, layerId: entry?.layerId ?? "", count: ids.length - unpainted }];
+            assert.sameDeepMembers(got, shares, channel);
+        }
+        const label = find(actual, "node.label");
+        assert.strictEqual(label?.state === "mixed" ? label.breakdown.length : 0, 8, "seven names and one fixed label");
+        harness.session.dispose();
+    });
+
     it("walks the stack once per set of layers that apply, not once per element", async () => {
         const styles = stylesOver(1000);
         const ids = Array.from({ length: 1000 }, (_, index) => `n${String(index)}`);

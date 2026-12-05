@@ -160,11 +160,6 @@
       "count": 1
     }
   },
-  "src/ai/tools/families/style.ts": {
-    "unicorn/prefer-set-has": {
-      "count": 1
-    }
-  },
   "src/ai/tools/families/undo.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 2
@@ -475,9 +470,6 @@
   "src/managers/UpdateManager.ts": {
     "unicorn/no-useless-promise-resolve-reject": {
       "count": 1
-    },
-    "unicorn/prefer-modern-math-apis": {
-      "count": 1
     }
   },
   "src/meshes/CustomLineRenderer.ts": {
@@ -537,7 +529,7 @@
   },
   "src/session/GraphSession.ts": {
     "unicorn/no-array-callback-reference": {
-      "count": 14
+      "count": 12
     },
     "unicorn/no-array-method-this-argument": {
       "count": 2
@@ -573,11 +565,6 @@
   },
   "src/session/commands/data.ts": {
     "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
-  "src/session/commands/doors.ts": {
-    "unicorn/no-useless-promise-resolve-reject": {
       "count": 1
     }
   },
@@ -683,11 +670,6 @@
       "count": 1
     }
   },
-  "src/session/projectFile.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
   "src/session/query.ts": {
     "sonarjs/cognitive-complexity": {
       "count": 1
@@ -729,9 +711,6 @@
   },
   "src/session/runs/groupNumbers.ts": {
     "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
-    "unicorn/no-array-callback-reference": {
       "count": 1
     }
   },
@@ -868,11 +847,6 @@
     }
   },
   "src/session/styles/fileStyles/apply.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
-  "src/session/styles/fileStyles/labelGrid.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 1
     }

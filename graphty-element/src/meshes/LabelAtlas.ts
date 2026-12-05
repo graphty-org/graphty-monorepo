@@ -84,10 +84,12 @@ interface Page {
     used: number;
 }
 
-/** A label drawn from the array: its plane, the canvas it was last given and where that is. */
+/**
+ * A label drawn from the array: its plane, the size of what it was last given and where that is. The canvas itself is
+ * not kept: its pixels live only in the array, so the label can free them (LabelTexture).
+ */
 interface Entry {
     readonly mesh: Mesh;
-    canvas: ICanvas;
     width: number;
     height: number;
     slot: Slot;
@@ -293,7 +295,8 @@ export class LabelAtlas {
     /**
      * Whether a label was put, moved or dropped since the last frame's instances were written. While the scene's list
      * of active meshes is frozen nothing else can change them: whatever moves, hides, shows, adds or removes a mesh
-     * thaws it first (UpdateManager's `settleActiveMeshFreeze`).
+     * thaws it first (UpdateManager's `settleActiveMeshFreeze`), but for a label that moves clear of a selection's
+     * halo, which says so ({@link LabelAtlas.moved}).
      */
     private changed = true;
     /** Instances written since the atlas was made, for tests: a still scene writes none. */
@@ -338,6 +341,18 @@ export class LabelAtlas {
     }
 
     /**
+     * Say that a label drawn from the array moved while the list of what is drawn may be frozen (a label clearing a
+     * selection's halo), so the next frame writes the instances again.
+     * @param scene - The label's scene.
+     */
+    static moved(scene: Scene): void {
+        const atlas = LabelAtlas.perScene.get(scene);
+        if (atlas) {
+            atlas.changed = true;
+        }
+    }
+
+    /**
      * How many labels are drawn from the array, how many instances the last frame drew, how many instances have
      * been written in all, and how many layers deep the array is.
      * @param scene - The scene.
@@ -374,20 +389,16 @@ export class LabelAtlas {
         this.mesh.thinInstanceCount = 1;
         this.grow(1);
 
-        const engine = scene.getEngine();
         const frame: Observer<RenderingGroupInfo> = scene.onBeforeRenderingGroupObservable.add(() => {
             this.update();
         }, 1 << LABEL_GROUP);
-        // A lost context loses what was copied in; Babylon gives the array back empty.
-        const restored = engine.onContextRestoredObservable.add(() => {
-            this.uploadAll();
-        });
+        // A lost context loses what was copied in; Babylon gives the array back empty, then rebuilds every label's
+        // texture (DynamicTexture's `_rebuild` is its `update`), which paints the label again and puts it back here.
         const disposed = scene.onDisposeObservable.addOnce(() => {
             this.dispose();
         });
         this.stop = () => {
             scene.onBeforeRenderingGroupObservable.remove(frame);
-            engine.onContextRestoredObservable.remove(restored);
             scene.onDisposeObservable.remove(disposed);
         };
     }
@@ -424,13 +435,12 @@ export class LabelAtlas {
             if (slot === null) {
                 return false;
             }
-            entry = { mesh, canvas, width, height, slot, positions: null, sizeX: 0, sizeY: 0 };
+            entry = { mesh, width, height, slot, positions: null, sizeX: 0, sizeY: 0 };
             this.entries.set(mesh, entry);
         }
-        entry.canvas = canvas;
         entry.width = width;
         entry.height = height;
-        this.upload(entry);
+        this.upload(entry, canvas);
         this.changed = true;
         return true;
     }
@@ -454,7 +464,8 @@ export class LabelAtlas {
     }
 
     /**
-     * Make the array this many layers deep, keeping every label where it was.
+     * Make the array this many layers deep, keeping every label where it was: the old layers are copied over on the
+     * GPU, so no label's canvas is needed again (issue #10552).
      * @param layers - The new depth.
      */
     private grow(layers: number): void {
@@ -477,26 +488,50 @@ export class LabelAtlas {
         texture.wrapR = Texture.CLAMP_ADDRESSMODE;
         texture.anisotropicFilteringLevel = 1;
         texture.hasAlpha = true;
+        if (old !== null) {
+            this.copyLayers(old, texture, this.packer.layers);
+        }
         this.texture = texture;
         this.material.diffuseTexture = texture;
         old?.dispose();
         this.packer.grow(layers);
-        this.uploadAll();
+        this.changed = true;
     }
 
-    private uploadAll(): void {
-        this.changed = true;
-        for (const entry of this.entries.values()) {
-            this.upload(entry);
+    /**
+     * Copy the first layers of one array into another, texel for texel, on the GPU.
+     * @param from - The array copied from.
+     * @param to - The array copied into, at least as deep.
+     * @param layers - How many layers.
+     */
+    private copyLayers(from: RawTexture2DArray, to: RawTexture2DArray, layers: number): void {
+        const source = from.getInternalTexture()?._hardwareTexture?.underlyingResource as WebGLTexture | undefined;
+        const target = to.getInternalTexture();
+        if (source === undefined || !target) {
+            return;
         }
+        const { gl } = this;
+        const engine = this.scene.getEngine() as unknown as ThinEngine;
+        const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+        engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, target, true);
+        for (let layer = 0; layer < layers; layer++) {
+            gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, source, 0, layer);
+            gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, 0, 0, SIDE, SIDE);
+        }
+        engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, null);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+        gl.deleteFramebuffer(framebuffer);
     }
 
     /**
      * Copy a label's canvas into its slot, as Babylon uploads a label's own texture: flipped, its
      * colors multiplied by their alpha. The rest of the slot is never read.
      * @param entry - The label.
+     * @param canvas - What it is drawn from, at the entry's size.
      */
-    private upload(entry: Entry): void {
+    private upload(entry: Entry, canvas: ICanvas): void {
         const internal = this.texture?.getInternalTexture();
         if (!internal) {
             return;
@@ -519,7 +554,7 @@ export class LabelAtlas {
             1,
             gl.RGBA,
             gl.UNSIGNED_BYTE,
-            entry.canvas as unknown as TexImageSource,
+            canvas as unknown as TexImageSource,
         );
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
         engine._bindTextureDirectly(target, null);
@@ -532,8 +567,9 @@ export class LabelAtlas {
             return;
         }
 
-        // Babylon computed every enabled plane's world matrix while it chose this frame's meshes
-        // (before it read their layer mask), and computes none while the list is frozen, when nothing moves.
+        // Each shown plane's world matrix is computed here, once a frame: Babylon leaves planes no camera draws
+        // out of the meshes it chooses from (enabledMeshCandidates), and computes nothing while the list is
+        // frozen, when nothing moves.
         const frozen = activeMeshesFrozen(this.scene);
         if (frozen && !this.changed) {
             // A still scene: the instances written last frame are this frame's.

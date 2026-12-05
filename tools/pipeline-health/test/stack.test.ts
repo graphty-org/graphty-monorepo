@@ -47,6 +47,13 @@ describe("health stack", () => {
         ]);
     });
 
+    it("never retries a scheduled collector cycle that failed or timed out", () => {
+        t.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+            FunctionName: Match.objectLike({ Ref: Match.stringLikeRegexp("^Collector") }),
+            MaximumRetryAttempts: 0,
+        });
+    });
+
     it("keeps logs 14 days", () => {
         const groups = Object.values(t.findResources("AWS::Logs::LogGroup"));
         expect(groups.map((g) => g.Properties.RetentionInDays)).toEqual([14, 14, 14, 14, 14, 14]);
@@ -68,10 +75,9 @@ describe("health stack", () => {
         ]) {
             t.hasResourceProperties("AWS::ApiGatewayV2::Route", { RouteKey: key, AuthorizationType: "JWT" });
         }
-        t.hasResourceProperties("AWS::ApiGatewayV2::Route", {
-            RouteKey: "POST /v1/local/{kind}",
-            AuthorizationType: "NONE",
-        });
+        for (const key of ["POST /v1/local/{kind}", "POST /v1/local/results/{kind}"]) {
+            t.hasResourceProperties("AWS::ApiGatewayV2::Route", { RouteKey: key, AuthorizationType: "NONE" });
+        }
         const reads = ["GET /v1/health", "GET /v1/status", "GET /v1/page/{page}", "GET /v1/{proxy+}"];
         const results = ["plan", "site", "quarantine", "candidate", "release-state", "failures", "story-reach"];
         for (const key of [
@@ -92,6 +98,7 @@ describe("health stack", () => {
                 "POST /v1/invocations": { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 100 },
                 "POST /v1/verdicts": { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 100 },
                 "POST /v1/local/{kind}": { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 100 },
+                "POST /v1/local/results/{kind}": { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 100 },
                 "PUT /v1/durations/tests/{name}": { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 100 },
             },
         });

@@ -24,6 +24,7 @@ import { mulberry32 } from "@graphty/algorithms";
 
 import type { Vec3 } from "../camera/types";
 import type { RenderQuality } from "../session/shaders";
+import { GLSL_NOISE_3D } from "../shaders/runtime/glsl";
 
 /** The most particles drawn at each quality level. */
 export const PARTICLE_CAPS: Readonly<Record<RenderQuality["level"], number>> = Object.freeze({
@@ -56,27 +57,7 @@ varying vec2 vQuad;
 varying vec4 vColor;
 varying float vAlpha;
 
-vec3 hash33(vec3 p) {
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yxz + 33.33);
-    return fract((p.xxy + p.yxx) * p.zyx);
-}
-float hash13(vec3 p) {
-    p = fract(p * 0.1031);
-    p += dot(p, p.zyx + 31.32);
-    return fract((p.x + p.y) * p.z);
-}
-float noise(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    vec3 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(mix(hash13(i), hash13(i + vec3(1.0, 0.0, 0.0)), u.x),
-            mix(hash13(i + vec3(0.0, 1.0, 0.0)), hash13(i + vec3(1.0, 1.0, 0.0)), u.x), u.y),
-        mix(mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), u.x),
-            mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), u.x), u.y),
-        u.z);
-}
+${GLSL_NOISE_3D}
 vec3 potential(vec3 p) {
     return vec3(noise(p), noise(p + vec3(31.4, 17.2, 9.1)), noise(p + vec3(-12.7, 45.3, 23.9)));
 }

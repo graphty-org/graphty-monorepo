@@ -80,6 +80,8 @@
 
 import { type GraphSnapshot, maskToIndices } from "@graphty/graph-format";
 
+import { normalizeHexAnchor } from "../../catalog/color";
+import { knownPaletteIds } from "../../catalog/palettes";
 import type { ShaderProblem, ShaderUse } from "../../catalog/shaders";
 import type {
     AttributeDescriptor,
@@ -94,9 +96,11 @@ import type {
     LayerSpec,
     MeasurementDeclaration,
     NodeId,
+    PaletteToSave,
     Path,
     RuleTree,
     RunId,
+    SavedPalette,
     Scope,
     StaticStyle,
     StyleDocument,
@@ -148,9 +152,9 @@ import type { CodedFact, ColumnRef } from "../shared";
 import type { HistoryCause, SourceElementRef } from "../types";
 import { valueLabelsAt } from "../valueLabels";
 import { type HiddenNotDrawn, hiddenNotDrawn } from "../visibility/VisibilityApi";
-import { beneathAuthored, placementLayers } from "./autoApply";
+import { beneathAuthored, floorLayerIds, placementLayers } from "./autoApply";
 import { branchLayers, draftLayers, draftRings, isStateMark } from "./branchesView";
-import { carriedFor, checkCarried, holdCarried } from "./carried";
+import { carriedFor, checkCarried, holdCarried, savedPaletteDescriptor, withPalettesRenamed } from "./carried";
 import {
     channelDescriptor,
     labelStyleFieldChannels,
@@ -210,6 +214,7 @@ import {
 import {
     checkLayerSpec,
     type CompiledLayer,
+    documentLayerIds,
     isElementSource,
     type Layer,
     type LayerCheck,
@@ -221,6 +226,7 @@ import {
     type RepaintContext,
     type RepaintReason,
     type RepaintReport,
+    SAVED_LAYER_ID,
     sourceOf,
     specOf,
     type ValidationResult,
@@ -234,7 +240,7 @@ import {
     type LegendSources,
 } from "./legend";
 import { assertDefaultPalettes, createPaletteDefaults } from "./paletteDefaults";
-import { colorsProblem } from "./palettes";
+import { colorsProblem, evenlySpread } from "./palettes";
 import { quotePath, type SelectorSource, type SelectorTarget } from "./predicate";
 import { createReadingCache } from "./readingCache";
 import { stackChange } from "./repaint";
@@ -275,6 +281,7 @@ import {
     mapRow,
     normalize,
     paintedStack,
+    palettesOf,
     pruneRows,
     publicRow,
     publicRows,
@@ -403,6 +410,14 @@ export interface TemplateOptions extends RunOptions {
      * @since 3.36.0
      */
     readonly shaders?: "run" | "hold" | "refuse";
+    /**
+     * Keep every layer's own `enabled`, as the document writes it, even for a layer that reads
+     * nothing this session answers (still reported in `unbound`). For a document that holds layers
+     * somebody left on or off, a saved project or a saved view, where turning one off would undo a
+     * choice nobody undid. Absent: such a layer is added disabled.
+     * @since 4.0.0
+     */
+    readonly keepEnabled?: boolean;
 }
 
 /** Where `applyTemplate` puts a document's layers. */
@@ -1149,7 +1164,8 @@ export interface StylesApi {
      *
      * Prepared exactly as the repaint prepares a written binding (the session's default palettes
      * filled in the same way), so a layer written with this binding paints what the preview said.
-     * Counts only, in one pass over the elements of the channel's kind.
+     * Counts only, in one pass over the elements of the channel's kind: those the filters show
+     * while `session.workingGraph` is on (the default), every element while it is off.
      * @param binding - The binding, as it would be written: `{ by, scale, palette or stops, ... }`.
      * @param options - Where to read it.
      * @param options.channel - The channel it would paint.
@@ -1159,7 +1175,7 @@ export interface StylesApi {
      *     binding's domain; `"data"` cuts the values' whole extent together with the domain, for an
      *     editor whose axis must stay put while the domain moves inside it (since 3.26.0).
      * @param options.within - A layer: the bins count only the elements it selects, while the scale
-     *     is still the whole graph's, so each bin paints what the binding would paint written into
+     *     is still the channel's whole kind's, so each bin paints what the binding would paint written into
      *     that layer. A layer of the other kind counts nothing (since 3.29.0).
      * @returns The preview.
      * @throws A `GraphtyError`: `E_UNKNOWN_CHANNEL` for a channel the element does not have,
@@ -1495,6 +1511,40 @@ export interface StylesApi {
      */
     renameRow(id: StyleRowId, name: string, options?: RunOptions): Run<StyleRow>;
     /**
+     * The palettes a person saved in the project, in the order saved. They are listed in
+     * `session.catalog.palettes()` after the element's own, a binding names one by its id
+     * (`palette`), and they are saved with the project and in {@link StylesApi.toDocument}; a style
+     * document applied adds the ones it carries.
+     * @returns The palettes; the same array until they change.
+     * @since 3.40.0
+     */
+    savedPalettes(): readonly SavedPalette[];
+    /**
+     * Save a palette in the project, as one undoable step. Nothing on the canvas changes until a
+     * binding names it.
+     * @param palette - Its name and two or more CSS colors, lowest first; optionally its kind (a
+     *     sequential ramp by default) and where each color sits along the ramp, 0 to 1, for a
+     *     gradient shaped by moving its stops.
+     * @param options - A signal to cancel with, and a progress handler.
+     * @returns A run that resolves with the saved palette, and rejects with `E_BAD_COMMAND` for an
+     *     empty name, colors that are not two or more colors, or positions that are not one number
+     *     from 0 to 1 per color.
+     * @example
+     * const harbor = await session.styles.savePalette({ name: "Harbor", colors: ["#0b1d51", "#f2a65a"] });
+     * await session.styles.update(layerId, { encode: { "node.color": { by: "data.score", palette: harbor.id } } });
+     * @since 3.40.0
+     */
+    savePalette(palette: PaletteToSave, options?: RunOptions): Run<SavedPalette>;
+    /**
+     * Remove a saved palette, as one undoable step.
+     * @param id - The palette.
+     * @param options - A signal to cancel with, and a progress handler.
+     * @returns A run that rejects with `E_BAD_COMMAND` for an id the project does not hold, or one
+     *     a layer still paints with (`details.layers` names them).
+     * @since 3.40.0
+     */
+    removeSavedPalette(id: string, options?: RunOptions): Run<void>;
+    /**
      * Move a row, with everything in it, to a folder (or the top level) and an index there. The
      * layers it holds move in the paint order with it.
      * @param id - The row.
@@ -1706,12 +1756,6 @@ export interface StylesSources {
      * layer the element ships is the element's bug and not the caller's.
      */
     readonly base?: readonly ElementLayerSpec[];
-    /**
-     * Element layers painted above the whole stack and never part of it: not listed, saved or
-     * undone, so a passing look (a peek) costs the project nothing. Answer the same array until
-     * they change: each new one is compiled once.
-     */
-    readonly transient?: () => readonly ElementLayerSpec[];
     /** Which paths this session answers. Absent means it cannot say, and none are reported. */
     readonly paths?: PathDirectory;
     /**
@@ -1860,6 +1904,13 @@ export interface StylesSources {
      * @returns True while it does.
      */
     readonly workingGraph?: () => boolean;
+    /**
+     * The elements a binding's automatic scale reads, as the repaint reads them: what the filters
+     * show while the working graph is on, the time window aside. Absent, or null, every element.
+     * @param target - Nodes or edges.
+     * @returns One byte per element, 1 for shown, or null for every element.
+     */
+    readonly scaleRows?: (target: "node" | "edge") => Uint8Array | null;
     /** Which versions are doing the work. Defaults to the element's own. */
     readonly engine?: EngineVersions;
     /**
@@ -1919,6 +1970,14 @@ export interface StylesSources {
     readonly stateRevisionBesidesPointer?: () => number;
     /** {@link inputRevision} less its moves for the selection, the hover and the pins; see `stateRevisionBesidesPointer`. */
     readonly inputRevisionBesidesPointer?: () => number;
+    /**
+     * {@link inputRevision} less its moves for a run's execution starting, which changes no value a
+     * count reads: its result moves the input revision again when it lands. Lets `counts` keep a
+     * layer's answer while a run computes (issue #11593). Absent, {@link inputRevision}.
+     */
+    readonly inputRevisionBesidesExecutions?: () => number;
+    /** {@link inputRevisionBesidesPointer} less the executions; see `inputRevisionBesidesExecutions`. */
+    readonly inputRevisionBesidesPointerAndExecutions?: () => number;
     /** Moves on every commit of a set's members, which a `member` selector reads with no input move. */
     readonly setsRevision?: () => number;
     /**
@@ -2003,7 +2062,9 @@ function followsReader(layer: Layer): boolean {
     switch (selector.match) {
         case "state":
             // The filter and the time window move these, and they move both state revisions.
-            return selector.state !== "ghosted" && selector.state !== "outsideWindow";
+            return (
+                selector.state !== "ghosted" && selector.state !== "filteredOut" && selector.state !== "outsideWindow"
+            );
         case "hover":
             return true;
         case "member":
@@ -2109,6 +2170,8 @@ interface EditPlan<T> {
     readonly rows?: Rows;
     /** A layer the edit moved, whose tree row is placed again by its new neighbors. */
     readonly moved?: LayerId;
+    /** The saved palettes the edit leaves, when it changes them; else the stack's. */
+    readonly palettes?: readonly SavedPalette[];
 }
 
 /** What a style command's dispatch resolves with. */
@@ -2174,9 +2237,6 @@ const NOTHING_PAINTED: RepaintReport = Object.freeze({ nodes: 0, edges: 0 });
 
 /** What every folder id starts with, which no layer id can (a layer id has no colon). */
 const FOLDER = "folder:";
-
-/** A saved layer or folder id a document may give back: the form {@link mintLayerId} writes. */
-const SAVED_ID = /^[a-z][a-z0-9_-]*$/;
 
 /** The tree a consumer reads, per stack, so the same array comes back until the stack changes. */
 const treeCache = new WeakMap<readonly CompiledLayer[], readonly StyleRow[]>();
@@ -2433,6 +2493,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      */
     const current = (): readonly CompiledLayer[] => dispatcher.state.styles;
 
+    /** A document's saved palettes while its layers are checked, before they are in the stack. */
+    let pendingPalettes: readonly SavedPalette[] | undefined;
+    // A binding resolves a saved palette by id from the stack as it stands, so undo reaches it.
+    scales.carried.saved = (id) => {
+        const found = (pendingPalettes ?? palettesOf(current())).find((each) => each.id === id);
+        return found === undefined ? undefined : savedPaletteDescriptor(found);
+    };
+
     /**
      * Whether the project holds the base look in the Everything row (`editableBase`), read from
      * live state so a step that sets it and adds the row sees it at once.
@@ -2491,6 +2559,25 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      */
     const keptShape = createReadingCache(readingToken, reading);
     /**
+     * The legend, kept while nothing it prints can move: the reading token, plus what a key reads
+     * beside the stack -- the working graph, set commits (a painted count), the columns' and the
+     * runs' names, and the values' names, a slice written in place and so read by content.
+     * A legend reader hears every style batch, catch-up and run report, and on 50,000 nodes one
+     * build took seconds (issue #10227).
+     */
+    const keptLegend = createReadingCache((): readonly unknown[] | null => {
+        const token = readingToken();
+        return token === null
+            ? null
+            : [
+                  ...token,
+                  sources.workingGraph?.() === true,
+                  sources.setsRevision?.() ?? 0,
+                  sources.columns?.attributes(),
+                  JSON.stringify([...dispatcher.state.valueLabels]),
+              ];
+    }, reading);
+    /**
      * What a layer's counts read of the stack. A fixed value is read only for whether it paints
      * and how the element adjusts it, except on the channels a count reads by value; a bound one
      * is its prepared binding. So a color or size edit, which moves the reading token, leaves the
@@ -2545,9 +2632,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                       ],
             reading,
         );
-    const keptCounts = countCache(sources.inputRevision ?? ((): number => 0), sources.stateRevision);
+    // Counts read neither a run's status nor its execution, only its result: kept while one computes.
+    const countInput = sources.inputRevisionBesidesExecutions ?? sources.inputRevision ?? ((): number => 0);
+    const countInputBesidesPointer =
+        sources.inputRevisionBesidesPointerAndExecutions ?? sources.inputRevisionBesidesPointer;
+    const keptCounts = countCache(countInput, sources.stateRevision);
     /** {@link keptCounts} across selection, hover and pin changes, for a layer they cannot move ({@link pointerFree}). */
-    const keptCountsPointerFree = countCache(sources.inputRevisionBesidesPointer, sources.stateRevisionBesidesPointer);
+    const keptCountsPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
     /** Each kept count stamped with a later revision, so a kept answer still says when counts may have moved. */
     const restamped = new WeakMap<StyleCounts, StyleCounts>();
     /**
@@ -2570,12 +2661,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
     // What a layer selects among the drawn elements, kept as its counts are: what is drawn reads
     // the stack too (a hidden look, the time window's layer between ghost and hide).
-    const keptMembership = countCache(sources.inputRevision ?? ((): number => 0), sources.stateRevision);
+    const keptMembership = countCache(countInput, sources.stateRevision);
     /** {@link keptMembership} across selection, hover and pin changes, for a selector that does not follow them. */
-    const keptMembershipPointerFree = countCache(
-        sources.inputRevisionBesidesPointer,
-        sources.stateRevisionBesidesPointer,
-    );
+    const keptMembershipPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
 
     /** One disabled stand-in per element base layer, so a repaint sees the same object each time. */
     const baseStandIns = new WeakMap<CompiledLayer, CompiledLayer>();
@@ -2589,27 +2677,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param stack - The stack.
      * @returns The stack the repaint and every reading of it use.
      */
-    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] => {
-        const shown =
-            branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
-        const specs = sources.transient?.() ?? [];
-        return specs.length === 0 ? shown : [...shown, ...transientLayers(specs)];
-    };
-
-    /** The transient layers last compiled, by the array that named them. */
-    let compiledTransient: { specs: readonly ElementLayerSpec[]; layers: readonly CompiledLayer[] } | undefined;
-    /**
-     * The transient layers, compiled.
-     * @param specs - The layers.
-     * @returns Them, bottom first.
-     */
-    const transientLayers = (specs: readonly ElementLayerSpec[]): readonly CompiledLayer[] => {
-        if (compiledTransient?.specs !== specs) {
-            compiledTransient = { specs, layers: compileElementLayers(specs, minter()) };
-        }
-
-        return compiledTransient.layers;
-    };
+    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] =>
+        branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
 
     /** The branches view drawn now, and the layers it draws. */
     // A draft view (`showDraft`) is held here too, with no branches view to tell.
@@ -2903,22 +2972,6 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
 
     /**
-     * Which of some elements' positions the working graph shows, or null while it is off.
-     * @param target - Nodes or edges.
-     * @param indices - The elements, by index.
-     * @returns A test of a position in `indices`, or null when every element counts.
-     */
-    const shownTest = (target: "node" | "edge", indices: readonly number[]): ((at: number) => boolean) | null => {
-        if (sources.workingGraph?.() !== true) {
-            return null;
-        }
-
-        const { nodes, edges } = drawnSets();
-        const shown = target === "node" ? nodes : edges;
-        return (at) => shown.has(indices[at]);
-    };
-
-    /**
      * The elements drawn, as sets, kept while the reading token stands: a panel's readings each
      * asked for them, and building them is about 15 ms on 50,000 nodes (issue #10557).
      * @returns The drawn nodes and edges.
@@ -3076,15 +3129,16 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         // The stack's own layers: a branches view's stand-ins are not layers and never reach a key.
         layers: () => basePainting(current()).map((entry) => entry.layer),
         holdsBase: (layer) =>
-            editableBase() &&
-            layer.source.by === "template" &&
-            layer.source.templateId === "graphty:starting-everything",
+            floorLayerIds(
+                current().map((entry) => entry.layer),
+                editableBase(),
+            ).has(layer.id),
         encoding: encodingOf,
         ...(sources.field === undefined ? {} : { field: sources.field }),
         ...(sources.groupRanks === undefined ? {} : { groupRanks: sources.groupRanks }),
         valueLabels: (path) => valueLabelsAt(dispatcher.state.valueLabels, path),
-        // The whole graph's: the legend's painted count takes no `within` (working graph design, decision 18).
-        painted: (id) => api.counts(id, { scope: "graph" }).painted,
+        // Among what is shown while the working graph is on, as the scale it paints with (decision 18).
+        painted: (id) => api.counts(id, sources.workingGraph?.() === true ? {} : { scope: "graph" }).painted,
         // What the layer selects among the elements drawn: a filter step that hides some of them
         // takes them out of the count, so a key never counts nodes the drawing does not show.
         selects: (id) => {
@@ -3224,29 +3278,12 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @returns The ids, by place.
      */
-    const documentIds = (document: StyleDocument): LayerId[] => {
-        const taken = new Set(byId().keys());
-        const kept = document.layers.map((_spec, index) => {
-            const saved = document.ids?.[index];
-            if (typeof saved !== "string" || !SAVED_ID.test(saved) || taken.has(saved)) {
-                return undefined;
-            }
-
-            taken.add(saved);
-            return saved;
-        });
-
-        return document.layers.map((spec, index) => {
-            const own = kept[index];
-            if (own !== undefined) {
-                return own;
-            }
-
-            const id = mintLayerId(typeof spec.name === "string" ? spec.name : "", taken);
-            taken.add(id);
-            return id;
-        });
-    };
+    const documentIds = (document: StyleDocument): LayerId[] =>
+        documentLayerIds(
+            document.layers.map((spec) => spec.name),
+            document.ids,
+            new Set(byId().keys()),
+        );
 
     /**
      * The id a new layer gets, which is free of every id the stack already holds.
@@ -3766,7 +3803,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 ? beneathAuthored(
                       placementLayers(
                           stack.map((entry) => entry.layer),
-                          editableBase(),
+                          floorLayerIds(
+                              stack.map((entry) => entry.layer),
+                              editableBase(),
+                          ),
                       ),
                       [spec.channel],
                   )
@@ -3839,7 +3879,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 // is asked about.
                 selector: { match: "expression", where },
                 set,
-                source: { by: "run", runId: run.id, algorithm: run.algorithm, params: run.params },
+                source: {
+                    by: "run",
+                    runId: run.id,
+                    algorithm: run.algorithm,
+                    params: run.params,
+                    ...(exclusive ? { exclusive: true as const } : {}),
+                },
                 ...(row === undefined ? {} : { row }),
             };
             const checked = check(layerSpec, ids[index]);
@@ -3866,7 +3912,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             ? beneathAuthored(
                   placementLayers(
                       kept.map((entry) => entry.layer),
-                      editableBase(),
+                      floorLayerIds(
+                          kept.map((entry) => entry.layer),
+                          editableBase(),
+                      ),
                   ),
                   added.flatMap((entry) => Object.keys(entry.layer.set ?? {}) as Channel[]),
               )
@@ -3936,12 +3985,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @param templateId - What to record as the template.
      * @param at - Where the layers go.
+     * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`.
      * @returns The plan.
      */
     const planTemplate = (
         document: StyleDocument,
         templateId: string | undefined,
         at: TemplatePosition | undefined,
+        keepEnabled: boolean,
     ): EditPlan<TemplateReport> => {
         checkDocument(document);
         const index = templateIndex(at);
@@ -3984,11 +4035,15 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
         // Asked of the imported layers ALONE, so a layer that was already in the stack and has
         // been waiting for its run is not reported as this import's problem.
-        const unbound = unboundLayers({
-            ...explainSources,
-            stack: () => imported.map((entry) => entry.compiled),
-        });
-        const disabled = new Set(unbound.map((entry) => entry.layerId));
+        // A layer kept as it was left is still reported when it reads nothing (#10843, #11404).
+        const unbound = unboundLayers(
+            {
+                ...explainSources,
+                stack: () => imported.map((entry) => entry.compiled),
+            },
+            !keepEnabled,
+        );
+        const disabled = new Set(keepEnabled ? [] : unbound.map((entry) => entry.layerId));
         const final = imported.map((entry): CompiledLayer => {
             if (!disabled.has(entry.compiled.layer.id)) {
                 return entry.compiled;
@@ -4126,6 +4181,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                       selection: config?.selectionStyle ?? DEFAULT_SELECTION_STYLE,
                       ...(editableBase() ? { everything: { ...baseValues("node"), ...baseValues("edge") } } : {}),
                       ...(config?.pinnedStyle === undefined ? {} : { pinned: config.pinnedStyle }),
+                      ...(config?.hoveredStyle === undefined ? {} : { hovered: config.hoveredStyle }),
                   },
         );
         let stack = current();
@@ -4275,7 +4331,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const taken = new Set(folderIdsOf(rows).map((id) => id.slice(FOLDER.length)));
         return (name: string, saved?: string): StyleRowId => {
             const own = typeof saved === "string" && saved.startsWith(FOLDER) ? saved.slice(FOLDER.length) : "";
-            const id = SAVED_ID.test(own) && !taken.has(own) ? own : mintLayerId(name, taken);
+            const id = SAVED_LAYER_ID.test(own) && !taken.has(own) ? own : mintLayerId(name, taken);
             taken.add(id);
             return `${FOLDER}${id}`;
         };
@@ -4468,6 +4524,203 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const sizeOf = (rows: Rows, parent: StyleRowId | null): number =>
         parent === null ? rows.length : (findRow(rows, parent)?.row.children?.length ?? 0);
 
+    /** The kinds a saved palette may be. */
+    const PALETTE_KINDS: ReadonlySet<unknown> = new Set(["sequential", "diverging", "categorical"]);
+
+    /**
+     * A saved palette, checked: a name that is not blank, a kind, and two or more colors kept as
+     * evenly spread hex (a ramp whose colors were placed is sampled so it paints the same gradient).
+     * @param id - Its id.
+     * @param given - What a caller or a file says it is.
+     * @returns The palette, frozen.
+     */
+    const savedPalette = (id: string, given: Partial<Record<keyof PaletteToSave, unknown>>): SavedPalette => {
+        const { name, colors, kind = "sequential", positions } = given;
+        if (typeof name !== "string" || name.trim() === "") {
+            throw badCommand("A saved palette needs a name, which is what a person picks it by.", {
+                name: typeof name === "string" ? name : null,
+            });
+        }
+
+        if (!PALETTE_KINDS.has(kind)) {
+            throw badCommand('A saved palette is "sequential", "diverging" or "categorical".', {
+                name,
+                kind: String(kind),
+            });
+        }
+
+        const listed: readonly unknown[] = Array.isArray(colors) ? colors : [];
+        const hexes = listed.map((color) =>
+            typeof color === "string" ? (normalizeHexAnchor(color)?.toLowerCase() ?? null) : null,
+        );
+        if (hexes.length < 2 || hexes.includes(null)) {
+            throw badCommand('A saved palette is two or more colors, lowest first, such as ["#fff7bc", "#993404"].', {
+                name,
+            });
+        }
+
+        let spread = hexes as string[];
+        if (positions !== undefined) {
+            const at: readonly unknown[] = Array.isArray(positions) ? positions : [];
+            if (
+                at.length !== spread.length ||
+                at.some((each) => typeof each !== "number" || !(each >= 0 && each <= 1))
+            ) {
+                throw badCommand("A saved palette's positions are one number from 0 to 1 for each color.", { name });
+            }
+            const placed = spread
+                .map((color, index) => ({ color, at: at[index] as number }))
+                .sort((a, b) => a.at - b.at);
+            spread = placed.map((each) => each.color);
+            if (kind !== "categorical") {
+                spread = evenlySpread(
+                    spread,
+                    placed.map((each) => each.at),
+                ).map((color) => color.toLowerCase());
+            }
+        }
+
+        return Object.freeze({
+            id,
+            name: name.trim(),
+            kind: kind as SavedPalette["kind"],
+            colors: Object.freeze(spread),
+        });
+    };
+
+    /**
+     * The first `palette-<n>` id that none of these palettes holds and no catalog palette is named.
+     * @param palettes - The palettes.
+     * @returns The id.
+     */
+    const paletteId = (palettes: readonly SavedPalette[]): string => {
+        const taken = new Set([...palettes.map((each) => each.id), ...knownPaletteIds()]);
+        let n = 1;
+        while (taken.has(`palette-${String(n)}`)) {
+            n++;
+        }
+
+        return `palette-${String(n)}`;
+    };
+
+    /**
+     * A document's saved palette, read under its own id when that is free here, else a new one.
+     * @param entry - The palette as the document writes it.
+     * @param own - Its id in the document.
+     * @param palettes - The palettes held so far.
+     * @returns The palette, or null when it is malformed.
+     */
+    const documentPalette = (
+        entry: Partial<SavedPalette>,
+        own: string | undefined,
+        palettes: readonly SavedPalette[],
+    ): SavedPalette | null => {
+        const free = own !== undefined && !palettes.some((each) => each.id === own) && !knownPaletteIds().includes(own);
+        try {
+            return savedPalette(free ? own : paletteId(palettes), entry);
+        } catch {
+            return null;
+        }
+    };
+
+    /**
+     * The saved palettes with a document's added, and the id each took here. One with the name,
+     * kind and colors of a palette held already is that palette; any other keeps its id when the
+     * id is free here, else gets one of its own, and the document's layers are renamed to it.
+     * @param written - The document's palettes.
+     * @returns The palettes (undefined when the document adds none), and each id that changed.
+     */
+    const withDocumentPalettes = (
+        written: StyleDocument["savedPalettes"],
+    ): { palettes: readonly SavedPalette[] | undefined; renamed: Map<string, string> } => {
+        const renamed = new Map<string, string>();
+        if (written === undefined) {
+            return { palettes: undefined, renamed };
+        }
+
+        if (!Array.isArray(written)) {
+            throw badCommand("A style document's savedPalettes is a list of { id, name, kind, colors }.", {});
+        }
+
+        const palettes = [...palettesOf(current())];
+        const before = palettes.length;
+        const same = (a: SavedPalette, b: SavedPalette): boolean =>
+            a.name === b.name && a.kind === b.kind && a.colors.join() === b.colors.join();
+        for (const entry of written as readonly Partial<SavedPalette>[]) {
+            const own = typeof entry.id === "string" && entry.id !== "" ? entry.id : undefined;
+            const read = documentPalette(entry, own, palettes);
+            if (read === null) {
+                // A malformed saved palette is left out, never the document.
+                continue;
+            }
+            const held = palettes.find((each) => same(each, read));
+            if (held === undefined) {
+                palettes.push(read);
+            }
+            const id = held?.id ?? read.id;
+            if (own !== undefined && own !== id) {
+                renamed.set(own, id);
+            }
+        }
+
+        return { palettes: palettes.length === before ? undefined : Object.freeze(palettes), renamed };
+    };
+
+    /**
+     * The layers that name a saved palette.
+     * @param id - The palette.
+     * @returns Their names.
+     */
+    const namingPalette = (id: string): string[] =>
+        current()
+            .filter((entry) =>
+                Object.values(specOf(entry.layer).encode ?? {}).some(
+                    (binding) => (binding as { palette?: unknown } | undefined)?.palette === id,
+                ),
+            )
+            .map((entry) => entry.layer.name ?? entry.layer.id);
+
+    /**
+     * The plan a saved-palette verb asks for: the layers stay as they are.
+     * @param command - The command.
+     * @returns The plan.
+     */
+    const planPalette = (
+        command: Extract<StylePatchCommand, { action: "savePalette" | "removeSavedPalette" }>,
+    ): EditPlan<SavedPalette | undefined> => {
+        const palettes = palettesOf(current());
+        const plan = { stack: current(), layers: [], unresolvedPaths: NO_PATHS } as const;
+        if (command.action === "savePalette") {
+            const saved = savedPalette(paletteId(palettes), command.palette);
+            return { ...plan, palettes: Object.freeze([...palettes, saved]), result: saved, reason: "add" };
+        }
+
+        if (!palettes.some((each) => each.id === command.id)) {
+            throw badCommand(`This project saves no palette with the id "${command.id}".`, {
+                id: command.id,
+                candidates: palettes.map((each) => each.id),
+            });
+        }
+
+        const naming = namingPalette(command.id);
+        if (naming.length > 0) {
+            throw badCommand(
+                `The palette "${command.id}" paints ${naming.join(", ")}; pick another palette there first.`,
+                {
+                    id: command.id,
+                    layers: naming,
+                },
+            );
+        }
+
+        return {
+            ...plan,
+            palettes: Object.freeze(palettes.filter((each) => each.id !== command.id)),
+            result: undefined,
+            reason: "remove",
+        };
+    };
+
     /**
      * The plan a tree verb asks for.
      * @param command - The command.
@@ -4565,24 +4818,37 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @param templateId - What to record as the template.
      * @param at - Where the layers go.
+     * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`.
      * @returns The plan.
      */
     const planCarrying = (
         document: StyleDocument,
         templateId: string | undefined,
         at: TemplatePosition | undefined,
+        keepEnabled: boolean,
     ): EditPlan<TemplateReport> => {
         checkCarried(document);
+        // The document's saved palettes first, so its layers resolve the ones they name, under the
+        // id each takes here.
+        const { palettes, renamed } = withDocumentPalettes(document.savedPalettes);
+        const settled =
+            renamed.size === 0
+                ? document
+                : { ...document, layers: document.layers.map((spec) => withPalettesRenamed(spec, renamed)) };
         const restore = holdCarried(
             scales.carried,
-            document,
+            settled,
             current().map((entry) => specOf(entry.layer)),
         );
+        pendingPalettes = palettes;
         try {
-            return planTemplate(document, templateId, at);
+            const plan = planTemplate(settled, templateId, at, keepEnabled);
+            return palettes === undefined ? plan : { ...plan, palettes };
         } catch (error) {
             restore();
             throw error;
+        } finally {
+            pendingPalettes = undefined;
         }
     };
 
@@ -4618,7 +4884,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             });
             document = layers.every((spec, at) => spec === document.layers[at]) ? document : { ...document, layers };
 
-            const plan = planCarrying(document, command.templateId, command.at);
+            const plan = planCarrying(document, command.templateId, command.at, command.keepEnabled === true);
             const unknown = dropped.flatMap((uses, at) =>
                 uses.map((use): CodedFact<"shader.unknown"> => ({
                     code: "shader.unknown",
@@ -4673,6 +4939,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 return planTree(command);
             case "writeRow":
                 return planWriteRow(command.id, command.write);
+            case "savePalette":
+            case "removeSavedPalette":
+                return planPalette(command);
             case "remove":
                 return planRemove(command.id);
             case "move":
@@ -4763,7 +5032,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             // The tree follows the stack another verb planned, or is the one a tree verb planned;
             // the stack then takes the tree's order.
             const rows = reconcile(planned.rows ?? rowsOf(stack), planned.stack, planned.moved);
-            const next = arrange(planned.stack, rows);
+            const palettes = planned.palettes ?? palettesOf(stack);
+            const next = arrange(planned.stack, rows, palettes);
             // A layer this command compiled anew under an id the stack already holds is that
             // layer edited, and keeps its first version; one added under a freed id has its own.
             const held = byId();
@@ -4777,6 +5047,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             }
             if (
                 rows === rowsOf(stack) &&
+                palettes === palettesOf(stack) &&
                 next.length === stack.length &&
                 next.every((entry, at) => entry === stack[at])
             ) {
@@ -5054,6 +5325,30 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
               };
     };
 
+    /**
+     * See {@link SessionStylesApi.settled}.
+     * @param runs - Wait for the runs queued so far too, which paint their suggested layers when they
+     *     finish. Without them, only the repaint of the edits written so far is waited for.
+     * @returns Settles as above.
+     */
+    const settledThrough = async (runs: boolean): Promise<void> => {
+        // What the element starts for itself (a run's suggested layers) waits on the queue;
+        // the repaint of every edit written so far waits on the derivation lane.
+        // The passes nobody awaits (a selection or pointer change asks for one), read before and
+        // again after the queue and lane: a finishing run may ask for one. Each read is bounded
+        // by the passes asked for by then, so steady pointer input cannot extend the wait.
+        // A live set a graph change queued for a later frame is resolved now, and the repaint
+        // its new membership asks for is one of the passes read next.
+        const passes = sources.idle?.();
+        if (runs) {
+            await sources.queue?.settled();
+        }
+        await dispatcher.lane.settled();
+        sources.resolveQueuedSets?.();
+        await passes;
+        await viewPasses;
+        await sources.idle?.();
+    };
     const api: SessionStylesApi = {
         list(): readonly Layer[] {
             return listLayers();
@@ -5189,6 +5484,28 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 "update",
                 `Rename row ${id}`,
                 { op: "style.patch", action: "renameRow", id, name },
+                options,
+            );
+        },
+
+        savedPalettes(): readonly SavedPalette[] {
+            return palettesOf(current());
+        },
+
+        savePalette(palette: PaletteToSave, options: RunOptions = {}): Run<SavedPalette> {
+            return edit<SavedPalette>(
+                "add",
+                `Save palette ${palette.name}`,
+                { op: "style.patch", action: "savePalette", palette },
+                options,
+            );
+        },
+
+        removeSavedPalette(id: string, options: RunOptions = {}): Run<void> {
+            return edit(
+                "remove",
+                `Remove palette ${id}`,
+                { op: "style.patch", action: "removeSavedPalette", id },
                 options,
             );
         },
@@ -5329,7 +5646,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             const batch = (): StyleCommand[] => {
                 const before = toColorValue(from);
                 if (before === null || toColorValue(to) === null) {
-                    throw badCommand(`"${before === null ? from : to}" is not a colour.`, { from, to });
+                    throw badCommand(`"${before === null ? from : to}" is not a color.`, { from, to });
                 }
 
                 const rows = rowsOf(current());
@@ -5500,16 +5817,16 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
             const verdict = check(
                 {
-                    name: "Highlight colour",
+                    name: "Highlight color",
                     target: "node",
                     selector: { match: "everything" },
                     set: { "node.color": color },
                 },
-                mint("Highlight colour"),
+                mint("Highlight color"),
             ).result;
 
             if (!verdict.ok) {
-                throw badCommand(`"${color}" is not a colour a layer accepts, so it cannot be the highlight colour.`, {
+                throw badCommand(`"${color}" is not a color a layer accepts, so it cannot be the highlight color.`, {
                     color,
                 });
             }
@@ -5635,7 +5952,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             if (groups.length === 0 || (entry.layer.selector.match === "everything" && !working)) {
                 return groups;
             }
-            // The prepared binding reads the whole graph, so its scale is the whole graph's; a group's
+            // The prepared binding reads what the working graph shows (all of it while off); a group's
             // count is how many of THIS layer's elements carry it, as `ValueGroup.count` says --
             // among what is shown, with the working graph on.
             const held = categoryCounts(id, path, working ? DRAWN : WHOLE_GRAPH);
@@ -5715,17 +6032,18 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                     ...(options.templateId === undefined ? {} : { templateId: options.templateId }),
                     ...(options.at === undefined ? {} : { at: options.at }),
                     ...(options.shaders === undefined ? {} : { shaders: options.shaders }),
+                    ...(options.keepEnabled === true ? { keepEnabled: true } : {}),
                 },
                 options,
             );
         },
 
         legend(): readonly LegendBlock[] {
-            return buildLegend(legendSources);
+            return keptLegend("legend", () => buildLegend(legendSources));
         },
 
         legendOf(id: LayerId): readonly LegendBlock[] {
-            const blocks = buildLayerLegend(legendSources, id);
+            const blocks = keptLegend(JSON.stringify(["legendOf", id]), () => buildLayerLegend(legendSources, id));
 
             if (blocks === undefined) {
                 throw new GraphtyError({
@@ -5740,22 +6058,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             return blocks;
         },
 
-        async settled(): Promise<void> {
-            // What the element starts for itself (a run's suggested layers) waits on the queue;
-            // the repaint of every edit written so far waits on the derivation lane.
-            // The passes nobody awaits (a selection or pointer change asks for one), read before and
-            // again after the queue and lane: a finishing run may ask for one. Each read is bounded
-            // by the passes asked for by then, so steady pointer input cannot extend the wait.
-            // A live set a graph change queued for a later frame is resolved now, and the repaint
-            // its new membership asks for is one of the passes read next.
-            const passes = sources.idle?.();
-            await sources.queue?.settled();
-            await dispatcher.lane.settled();
-            sources.resolveQueuedSets?.();
-            await passes;
-            await viewPasses;
-            await sources.idle?.();
-        },
+        settled: () => settledThrough(true),
 
         explain(target: ExplainTarget): StyleExplanation {
             return explainStyle(target, explainSources);
@@ -5812,30 +6115,23 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 }
             }
 
+            // As the repaint reads it: with the working graph on, the scale and its bins read only
+            // what the filters show (design decision 18), so a written layer paints its preview.
             const { nodes, edges } = elementsOf(WHOLE_GRAPH);
             const read = descriptor.target === "node" ? sources.elements.nodeValue : sources.elements.edgeValue;
-            const indices = [...(descriptor.target === "node" ? nodes : edges)];
+            const rows = sources.scaleRows?.(descriptor.target) ?? null;
+            const indices = [...(descriptor.target === "node" ? nodes : edges)].filter(
+                (index) => rows === null || rows[index] === 1,
+            );
             const column = indices.map((index) => read(index, binding.by));
-            // The scale reads the whole graph (design decision 18); with the working graph on, the
-            // bins count only what is shown (decision 78).
-            const isShown = shownTest(descriptor.target, indices);
             if (options.within === undefined) {
-                return previewColumn(
-                    binding,
-                    descriptor.channel,
-                    column,
-                    isShown === null ? options : { ...options, counted: column.filter((_, at) => isShown(at)) },
-                );
+                return previewColumn(binding, descriptor.channel, column, options);
             }
 
             const { layer, selector } = require(options.within);
             const counted =
                 layer.target === descriptor.target
-                    ? column.filter(
-                          (_, at) =>
-                              (isShown === null || isShown(at)) &&
-                              (selector.test === null || selector.test(indices[at])),
-                      )
+                    ? column.filter((_, at) => selector.test === null || selector.test(indices[at]))
                     : [];
             return previewColumn(binding, descriptor.channel, column, { ...options, counted });
         },
@@ -6078,6 +6374,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 ...(carried.labelLooks.length === 0 ? {} : { labelLooks: Object.freeze(carried.labelLooks) }),
                 ...(shaders.length === 0 ? {} : { shaders: Object.freeze(shaders) }),
                 ...(tree === undefined ? {} : { tree }),
+                ...(palettesOf(current()).length === 0 ? {} : { savedPalettes: palettesOf(current()) }),
                 ...(problems.length === 0 ? {} : { problems: Object.freeze(problems) }),
             });
         },
@@ -6091,7 +6388,22 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
     PAINTING.set(api, painting);
     OUTLINES.set(api, () => groupOutlineSets(painting(current()), sources, (id) => explainSources.nodeIndex(id)));
+    EDITS_PAINTED.set(api, () => settledThrough(false));
     return api;
+}
+
+/** Each API's {@link editsPainted} wait, by the API that owns it. */
+const EDITS_PAINTED = new WeakMap<SessionStylesApi, () => Promise<void>>();
+
+/**
+ * Settles once the repaint of every edit written so far has run. Unlike `settled()` it does not
+ * wait for the runs queued: a run still going (a long layout, a run waiting on the reader) would
+ * hold back whatever waits for the next drawn edit until it ends.
+ * @param api - A stack {@link createStylesApi} built.
+ * @returns Settles as above; `settled()` for an API built elsewhere.
+ */
+export function editsPainted(api: SessionStylesApi): Promise<void> {
+    return EDITS_PAINTED.get(api)?.() ?? api.settled();
 }
 
 /**

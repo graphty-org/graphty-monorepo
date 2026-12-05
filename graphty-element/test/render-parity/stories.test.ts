@@ -181,10 +181,20 @@ async function picture(story: Composed, path: "objects" | "batched", pulled = fa
 // Opening WebGPU swaps the first scene for its own (#5971), and any shader these stories were loading on
 // the first one rejects with "The graph was disposed", on either path.
 const SWAP_REJECTS = /shaders\/Scene(Drawing|Presets)/;
-const files = Object.keys(modules).filter(
-    (file) =>
-        !(RENDERER === "webgpu" && SWAP_REJECTS.test(file)) && (narrowed === "" || new RegExp(narrowed).test(file)),
-);
+/**
+ * Which part of the story files this run draws, "n/of" (VITE_PARITY_PART): every of-th file from the n-th, so a
+ * slow engine's full run splits across jobs (tools/ci-test-matrix.mjs). A named list (VITE_PARITY_STORIES) is
+ * drawn whole.
+ */
+const [PART, PARTS] = ((import.meta.env as Record<string, string | undefined>).VITE_PARITY_PART ?? "1/1")
+    .split("/")
+    .map(Number);
+const files = Object.keys(modules)
+    .filter(
+        (file) =>
+            !(RENDERER === "webgpu" && SWAP_REJECTS.test(file)) && (narrowed === "" || new RegExp(narrowed).test(file)),
+    )
+    .filter((_, i) => narrowed !== "" || i % PARTS === PART - 1);
 
 describe.each(files)("%s", async (file) => {
     const load = modules[file];

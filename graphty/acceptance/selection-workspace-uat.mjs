@@ -54,6 +54,9 @@ const fail = (message) => {
     throw new Error(message);
 };
 const sample = (set, n = 6) => [...set].slice(0, n).join(",");
+// The box a reader types an option into: a ranged option's label also names its group and its
+// slider, and typing there changes nothing.
+const optionBox = (scope, label) => scope.getByLabel(label, { exact: true }).and(scope.page().locator("input"));
 
 // Runs in the page: the session of the page's one element.
 const inPage = (page, fn, arg) => page.evaluate(fn, arg);
@@ -236,8 +239,9 @@ class Visit {
     // Flips a card's All / No start.
     async flipStart(at) {
         await this.unfold(at);
-        await this.card(at).locator(".sel-card-start").click();
-        this.cards[at].start = this.cards[at].start === "all" ? "none" : "all";
+        const next = this.cards[at].start === "all" ? "none" : "all";
+        await this.card(at).locator(`.sel-card-start label[for$="-${next}"]`).click();
+        this.cards[at].start = next;
     }
 
     // Gives a card its first step, or a new card to hold it.
@@ -262,8 +266,13 @@ class Visit {
 
     async addStep(at, verb, kind, params = {}) {
         await this.unfold(at);
-        await this.card(at).locator(`[data-verb="${verb}"]`).click();
+        // One "+ Condition" opens the picker; the new step's verb is its own grouped buttons.
+        await this.card(at).locator(".sel-card-actions [data-add]").click();
         await this.pickFirst(at, kind.label(this));
+        const index = this.cards[at].steps.length;
+        if (verb !== "keep") {
+            await this.step(at, index).locator(`.sel-step-verb [data-verb="${verb}"]`).click();
+        }
         return this.fillStep(at, kind, verb, params);
     }
 
@@ -589,7 +598,7 @@ class Visit {
     // Opens a card step's settings and sets one option.
     async setting(step, label, value) {
         await step.getByRole("button", { name: /^Settings for / }).click();
-        const box = this.page.locator("[data-portal]").getByLabel(label, { exact: true }).first();
+        const box = optionBox(this.page.locator("[data-portal]"), label).first();
         await this.type(box, value);
         await this.closeSettings();
     }
@@ -1378,21 +1387,34 @@ const cardKeys = async (page) => {
     const v = await visit(page, "karate", "style-nodes");
     await v.firstStep(KINDS.reference);
     await v.addCard(KINDS.touching);
-    await v
-        .card(0)
-        .getByRole("button", { name: /^More for / })
-        .click();
+    // Opened from the keyboard, so the menu's button holds focus (WebKit does not focus a clicked
+    // button) and the menu gives focus back to it when it closes.
+    const more = v.card(0).getByRole("button", { name: /^More for / });
+    await more.focus();
+    await v.page.keyboard.press("Enter");
+    await v.page.getByRole("menu").waitFor();
     // The app names Cmd and listens for it wherever the browser says it is on Apple's systems, as
     // Playwright's WebKit does on Linux too; Playwright's ControlOrMeta follows the host instead.
     const mac = await inPage(v.page, () => /Mac|iPhone|iPad/.test(navigator.userAgent));
-    const [said, mod] = mac ? ["Cmd", "Meta"] : ["Ctrl", "Control"];
-    for (const key of ["F2", `${said}+D`, `${said}+]`, `${said}+[`, "Del"]) {
-        const shown = await v.page.getByRole("menu").innerText();
-        if (!shown.includes(key)) {
-            fail(`the card's menu shows no ${key}: ${shown.replaceAll("\n", " ")}`);
+    const mod = mac ? "Meta" : "Control";
+    // A menu draws no key (owner, #10394); each item names its key to a screen reader (aria-keyshortcuts)
+    // and in its tooltip.
+    const named = await v.page
+        .getByRole("menu")
+        .getByRole("menuitem")
+        .evaluateAll((items) => items.map((item) => item.getAttribute("aria-keyshortcuts")));
+    for (const key of ["F2", `${mod}+D`, `${mod}+]`, `${mod}+[`, "Delete"]) {
+        if (!named.includes(key)) {
+            fail(`no item of the card's menu names ${key} to a screen reader: ${named.join(", ")}`);
         }
     }
     await v.page.keyboard.press("Escape");
+    // Mantine's Menu gives focus back to its button on a 10 ms timer after it closes: wait for that
+    // before focusing the grip, or the late return takes focus from the grip and the key lands on
+    // the button instead.
+    await v.page.waitForFunction(
+        () => document.activeElement?.getAttribute("aria-label")?.startsWith("More for ") === true,
+    );
     const grip = (at) => v.card(at).locator(".cm-card-grip");
     await grip(1).focus();
     await v.page.keyboard.press(`${mod}+]`);
@@ -1456,7 +1478,13 @@ const analyzeList = async (page) => {
     await page.getByRole("button", { name: "Settings for Leiden" }).click();
     const panel = page.locator('[data-settings="leiden"]');
     await panel.waitFor();
-    await v.type(panel.getByLabel("Seed", { exact: true }), "7");
+    // Seed is not a key option, so it sits behind the pop-over's "..." (More settings).
+    await page
+        .locator("[data-popout-id]")
+        .filter({ has: panel })
+        .getByRole("button", { name: "More settings", exact: true })
+        .click();
+    await v.type(page.locator('[data-settings-more="leiden"]').getByLabel("Seed", { exact: true }), "7");
     await page.getByRole("button", { name: "Run Leiden" }).click();
     // Waits for the run to end however it ends, so a run that fails says why instead of waiting forever.
     const ended = await page.waitForFunction(() => {
@@ -1537,7 +1565,7 @@ const escapeLevels = async (page) => {
     await step.getByRole("button", { name: /^Settings for / }).click();
     const panel = v.page.locator("[data-portal] [data-testid=panel-field]").first();
     await panel.waitFor();
-    await v.page.locator("[data-portal]").getByLabel("Resolution").first().click();
+    await optionBox(v.page.locator("[data-portal]"), "Resolution").first().click();
     await v.page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
     if (!(await v.ws.isVisible())) {
@@ -1625,8 +1653,8 @@ const degreeColumn = async (page) => {
         fail(`the table has no Degree column: ${table.slice(0, 120)}`);
     }
     await v.addCard(KINDS.louvain, { pick: [] });
-    if ((await v.card(1).locator("[data-verb]").count()) !== 0) {
-        fail("Add, Keep and Except show on a card with nothing ticked");
+    if ((await v.card(1).locator(".sel-card-actions [data-add]").count()) !== 0) {
+        fail("Condition shows on a card with nothing ticked");
     }
     await v.leave("cancel");
 };
@@ -1765,7 +1793,7 @@ const analyzePopover = async (page) => {
     if (!inPopover) {
         fail("Louvain's settings are drawn in the list, not in the settings popover");
     }
-    await v.type(panel.getByLabel("Resolution", { exact: true }), "1.3");
+    await v.type(optionBox(panel, "Resolution"), "1.3");
     await panel.click({ position: { x: 4, y: 4 } });
     const analyze = page.getByRole("dialog", { name: "Analyze" }).or(page.locator('[aria-label="Analyze"]'));
     if (!(await analyze.first().isVisible())) {

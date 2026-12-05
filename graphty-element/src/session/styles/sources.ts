@@ -45,8 +45,10 @@
 import type { Column, GraphSnapshot } from "@graphty/graph-format";
 
 import type { EdgeId, NodeId, Path, RunId, TopTies } from "../../catalog/types";
+import { edgeAttributeOf } from "../edgeAttribute";
 import { type NoteFacts, type NoteFactsReader, noteFieldOf } from "../notes/paths";
 import { RESULT_ROOT, type RunResult } from "../results";
+import { resultFieldAt, type ResultIdIndex, snapshotEdgeIds } from "../results/RunResult";
 import { edgeSpaceOf } from "../scope/spaces";
 import { DRAFT_PATH, RECORD_PATHS } from "../sources/steps/paths";
 import type { SessionRecordSource } from "../types";
@@ -449,6 +451,8 @@ interface Frame {
     readonly mintEdgeId: (index: number) => EdgeId;
     /** The edge ids minted so far, filled row by row; null until an edge id is asked for. */
     edgeIds: (EdgeId | undefined)[] | null;
+    /** The snapshot's edge id index a result reads through, found once per frame. */
+    edgeIdIndex: ResultIdIndex | null;
     /** Node columns by key, holding null for a key the snapshot has no column for. */
     readonly nodeColumns: Map<string, ColumnReader | null>;
     /** Edge columns by key, on the same terms. */
@@ -479,6 +483,7 @@ function frameOf(graph: GraphSnapshot): Frame {
         edgeCount: graph.edgeCount,
         mintEdgeId: (index: number): EdgeId => edges.idOf(index),
         edgeIds: null,
+        edgeIdIndex: null,
         nodeColumns: new Map<string, ColumnReader | null>(),
         edgeColumns: new Map<string, ColumnReader | null>(),
         nodeMeasured: new Map<Path, MeasuredEntry>(),
@@ -638,6 +643,16 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
     };
 
     /**
+     * The snapshot's edge id index a result reads through, found once per frame.
+     * @param held - The frame.
+     * @returns The index.
+     */
+    const edgeIdIndexOf = (held: Frame): ResultIdIndex => {
+        held.edgeIdIndex ??= snapshotEdgeIds(held.graph);
+        return held.edgeIdIndex;
+    };
+
+    /**
      * The id of one edge, minted once per row per freeze.
      * @param held - The frame.
      * @param index - The dense (logical) edge index.
@@ -658,30 +673,40 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
     };
 
     /**
-     * The fields one run published for one element, or undefined when it published none for it.
+     * One field one run published for one element, read from the run's column without building
+     * the element's record.
      * @param held - The frame.
      * @param target - Whether the asking layer paints nodes or edges.
      * @param index - The element's dense index.
      * @param runId - The run to read.
-     * @returns The element's record, or undefined.
+     * @param field - The field.
+     * @returns The value, or undefined when the run published none for it.
      */
-    const recordOf = (
+    const resultValueOf = (
         held: Frame,
         target: SelectorTarget,
         index: number,
         runId: RunId,
-    ): Readonly<Record<string, unknown>> | undefined => {
+        field: string,
+    ): unknown => {
         const result = readResult?.(runId);
 
         if (result === undefined) {
             return undefined;
         }
 
+        // Read by row, with no id lookup, when the run computed over this frame's snapshot: a
+        // repaint reads one field of every element, and a lookup each cost about 20 ms over
+        // 200,000 edges.
         if (target === "node") {
-            return index >= 0 && index < held.nodeCount ? result.node(held.graph.ids.idOf(index)) : undefined;
+            return index >= 0 && index < held.nodeCount
+                ? resultFieldAt(result, "node", held.graph.ids, index, field)
+                : undefined;
         }
 
-        return index >= 0 && index < held.edgeCount ? result.edge(edgeIdAt(held, index)) : undefined;
+        return index >= 0 && index < held.edgeCount
+            ? resultFieldAt(result, "edge", edgeIdIndexOf(held), index, field)
+            : undefined;
     };
 
     /**
@@ -726,7 +751,7 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
         }
 
         if (target === "edge") {
-            return records.edgeAttributes(index)?.[key];
+            return edgeAttributeOf(records, index, key);
         }
 
         if (index < 0 || index >= held.nodeCount) {
@@ -803,7 +828,7 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
         }
 
         if (entry.kind === "result") {
-            return recordOf(held, target, index, entry.runId)?.[entry.field];
+            return resultValueOf(held, target, index, entry.runId, entry.field);
         }
 
         if (entry.kind === "structure") {
@@ -840,7 +865,7 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
         }
 
         if (entry.kind === "result") {
-            return isPresent(recordOf(held, target, index, entry.runId)?.[entry.field]);
+            return isPresent(resultValueOf(held, target, index, entry.runId, entry.field));
         }
 
         // An endpoint key is answered by the value reader, which falls back to the snapshot.
@@ -884,14 +909,13 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
         const count = target === "node" ? held.nodeCount : held.edgeCount;
         const read =
             target === "node"
-                ? (index: number): Readonly<Record<string, unknown>> | undefined =>
-                      result.node(held.graph.ids.idOf(index))
-                : (index: number): Readonly<Record<string, unknown>> | undefined => result.edge(edgeIdAt(held, index));
+                ? (index: number): unknown => resultFieldAt(result, "node", held.graph.ids, index, entry.field)
+                : (index: number): unknown => resultFieldAt(result, "edge", edgeIdIndexOf(held), index, entry.field);
         const found = new Uint32Array(count);
         let kept = 0;
 
         for (let index = 0; index < count; index++) {
-            if (isPresent(read(index)?.[entry.field])) {
+            if (isPresent(read(index))) {
                 found[kept] = index;
                 kept++;
             }

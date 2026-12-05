@@ -68,6 +68,7 @@ const CommandTool = forwardRef<HTMLButtonElement, CommandToolProps>(function Com
             label={shows === undefined ? command.label : `${command.label}, ${shows}`}
             icon={icon}
             shortcut={key === undefined ? undefined : formatKey(key)}
+            aria-keyshortcuts={key === undefined ? undefined : ariaKey(key)}
             selected={selected}
             disabledReason={disabledReason ?? undefined}
             onClick={run}
@@ -572,6 +573,10 @@ export function WorkspaceToolbar(): React.JSX.Element {
                                     // focus goes to the route's first node once it is drawn.
                                     focusPathValuesNext(run.id);
                                     store.set({ inspected: { kind: "measure-row", id: run.id } });
+                                }}
+                                onRunStarted={(run) => {
+                                    // The new row is selected, so the inspector shows it Running.
+                                    store.set({ inspected: { kind: "run-row", id: run.id } });
                                 }}
                             />
                         )}

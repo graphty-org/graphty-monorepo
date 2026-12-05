@@ -33,13 +33,8 @@ const CHECK_COLUMN = <span className="cm-menu-row-check" aria-hidden="true" />;
 export interface HeaderMenuActions {
     readonly sort: (descending: boolean) => void;
     readonly rename: () => void;
-    readonly hide: () => void;
-    readonly hideOthers: () => void;
-    readonly unhide: (columns: readonly TableColumnChoice[]) => void;
     /** Narrows the table to the rows one issue is on. */
     readonly showRows: (issue: DataIssue) => void;
-    /** Ignores every issue the header carries, one undo step. */
-    readonly ignoreAll: () => void;
 }
 
 /** Props for HeaderMenu. */
@@ -48,8 +43,6 @@ interface HeaderMenuProps {
     readonly kind: RecordKind;
     /** The issues whose warning this header carries. */
     readonly issues: readonly DataIssue[];
-    /** The table's hidden columns, for Unhide. */
-    readonly hidden: readonly TableColumnChoice[];
     readonly actions: HeaderMenuActions;
 }
 
@@ -88,22 +81,19 @@ async function assignRole(
 }
 
 /**
- * A header's menu (spec section 3.5.2), one level, with Type and Role as short pick lists: first
- * each issue's fixes (the one the data shows checked), Ignore and Show rows, and Ignore all for
- * more than one, so the keyboard reaches what the warning's hover shows; then
- * Type, Role, Rename..., Hide, Hide others, Unhide (each hidden column, then all; only when something
- * is hidden), the
- * commands other packages register for a column (Match on this, in join mode), and the sorts.
- * Items whose precondition is missing are absent.
+ * A header's menu (spec section 3.5.2), one level, each heading six entries or fewer, with Type
+ * and Role as short pick lists: first each issue under its own heading, its fixes (the one the
+ * data shows checked), Ignore and Show rows; then Column (Type, Role, Rename...) and Show (the
+ * commands other packages register for a column, such as Filter to... and Details, and the
+ * sorts). Which columns show is the Columns menu's. Items whose precondition is missing are absent.
  * @param props - Component props
  * @param props.column - the column
  * @param props.kind - nodes or edges
  * @param props.issues - the column's issues
- * @param props.hidden - the hidden columns
  * @param props.actions - the table's own arrangement
  * @returns the menu's items
  */
-export function HeaderMenu({ column, kind, issues, hidden, actions }: HeaderMenuProps): React.JSX.Element {
+export function HeaderMenu({ column, kind, issues, actions }: HeaderMenuProps): React.JSX.Element {
     const workspace = useWorkspace();
     const { session, store, registry } = workspace;
     const fail = (): void => {
@@ -158,14 +148,9 @@ export function HeaderMenu({ column, kind, issues, hidden, actions }: HeaderMenu
                           <Menu.Divider />
                       </React.Fragment>
                   ))}
-            {session === null || issues.length < 2 ? null : (
-                <>
-                    <Menu.Item onClick={actions.ignoreAll}>Ignore all</Menu.Item>
-                    <Menu.Divider />
-                </>
-            )}
             {session === null || ref === undefined ? null : (
                 <>
+                    <Menu.Label>Column</Menu.Label>
                     <Menu.Sub>
                         <Menu.Sub.Target>
                             <Menu.Sub.Item>Type</Menu.Sub.Item>
@@ -212,35 +197,7 @@ export function HeaderMenu({ column, kind, issues, hidden, actions }: HeaderMenu
                     <Menu.Item onClick={actions.rename}>Rename...</Menu.Item>
                 </>
             )}
-            <Menu.Item onClick={actions.hide}>Hide</Menu.Item>
-            <Menu.Item onClick={actions.hideOthers}>Hide others</Menu.Item>
-            {hidden.length === 0 ? null : (
-                <Menu.Sub>
-                    <Menu.Sub.Target>
-                        <Menu.Sub.Item>Unhide</Menu.Sub.Item>
-                    </Menu.Sub.Target>
-                    <Menu.Sub.Dropdown mah={320} style={{ overflowY: "auto" }}>
-                        {hidden.map((each) => (
-                            <Menu.Item
-                                key={each.id}
-                                onClick={() => {
-                                    actions.unhide([each]);
-                                }}
-                            >
-                                {each.header}
-                            </Menu.Item>
-                        ))}
-                        <Menu.Divider />
-                        <Menu.Item
-                            onClick={() => {
-                                actions.unhide(hidden);
-                            }}
-                        >
-                            Unhide all
-                        </Menu.Item>
-                    </Menu.Sub.Dropdown>
-                </Menu.Sub>
-            )}
+            <Menu.Label>Show</Menu.Label>
             {registered.map((command) => (
                 <Menu.Item
                     key={command.id}
@@ -253,7 +210,6 @@ export function HeaderMenu({ column, kind, issues, hidden, actions }: HeaderMenu
                     {command.label}
                 </Menu.Item>
             ))}
-            <Menu.Divider />
             <Menu.Item
                 onClick={() => {
                     actions.sort(false);

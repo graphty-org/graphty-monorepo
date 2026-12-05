@@ -286,7 +286,7 @@ element's cap cut the selection short.
 
 **The several-elements inspector** (no tabs, 14 rows at most): the header reads "Selection"
 over "10 nodes", the summary "10 nodes  17 edges between them", the reading row says how it was
-made ("9 by box, 1 by Shift+click"; "16 neighbours of node 1 selected" after a double-click).
+made ("9 by box, 1 by Shift+click"; "16 neighbors of node 1 selected" after a double-click).
 Then a SELECT section: Select all shown (Ctrl+A), Select none (Esc), Invert (Ctrl+I), Add edges
 between (Ctrl+Shift+A), Hide these (Ctrl+Shift+H); Make a set (Ctrl+G) as the one filled button;
 Add to [set v]; Statistics (a disclosure: inside and cut edges, and per numeric attribute the

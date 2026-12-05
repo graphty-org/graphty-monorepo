@@ -8,7 +8,7 @@ import { StrictMode } from "react";
 import { assert } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -80,7 +80,14 @@ export async function emptyProject(strict = false): Promise<{ store: WorkspaceSt
  */
 export async function choose(where: HTMLElement, name: string, option: string): Promise<void> {
     await userEvent.click(within(where).getByRole("combobox", { name }));
-    await userEvent.click(await screen.findByRole("option", { name: option }));
+    const picked = await screen.findByRole("option", { name: option });
+    const words = picked.textContent;
+    await userEvent.click(picked);
+    // The card redraws after the frame that shows the pick (`afterFrame`): the next step is taken
+    // once the select shows it, on the card as it now is.
+    await waitFor(() => {
+        assert.equal(within(where).getByRole<HTMLInputElement>("combobox", { name }).value, words);
+    });
 }
 
 /**
@@ -237,6 +244,17 @@ export async function advanced(modal: HTMLElement): Promise<void> {
 }
 
 /**
+ * The open card's one count of its rows matched, in its header, as a reader reads it.
+ * @param modal - the workspace.
+ * @returns its words, or null while it shows none.
+ */
+export function cardCount(modal: HTMLElement): string | null {
+    // Drawn short ("283 of 308"); a reader hears, and a hover shows, its words.
+    const count = modal.querySelector("[data-card-id]:not([data-folded]) .cm-card-head .sel-count");
+    return count?.getAttribute("aria-label") ?? null;
+}
+
+/**
  * The joins listed: the workspace's cards by their titles, or the sidebar's lines under Join +.
  * @param where - the workspace, or the Data place.
  * @returns their titles or lines.
@@ -284,10 +302,42 @@ export async function removeOpen(modal: HTMLElement): Promise<void> {
 }
 
 /**
+ * Opens the workspace's "..." menu in its header, as a reader does.
+ * @param modal - the workspace.
+ * @returns the open menu.
+ */
+export async function headMenu(modal: HTMLElement): Promise<HTMLElement> {
+    const head = modal.querySelector<HTMLElement>(".sel-ws-head");
+    if (head === null) {
+        throw new Error("no header");
+    }
+    await userEvent.click(within(head).getByRole("button", { name: "More for Join" }));
+    return screen.findByRole("menu");
+}
+
+/**
+ * Runs an item of the workspace's "..." menu, such as Undo, as a reader does.
+ * @param modal - the workspace.
+ * @param item - the item's name.
+ */
+export async function fromHeadMenu(modal: HTMLElement, item: string): Promise<void> {
+    const menu = await headMenu(modal);
+    await userEvent.click(within(menu).getByRole("menuitem", { name: new RegExp(`^${item}`, "u") }));
+}
+
+/**
  * Presses Done and waits for the workspace to close.
  * @param modal - the workspace.
  */
 export async function done(modal: HTMLElement): Promise<void> {
+    // Done acts on the cards as the workspace draws them, which it redraws after the frame that
+    // shows each change (`afterFrame`): press it once the workspace has caught up.
+    const session = document.querySelector<HTMLElementTagNameMap["graphty-element"]>(
+        "graphty-element:not([data-start-page])",
+    )?.session;
+    if (session !== undefined) {
+        await panelsCaughtUp(session);
+    }
     await userEvent.click(within(modal).getByRole("button", { name: "Done" }));
     await waitFor(() => {
         assert.isNull(screen.queryByRole("dialog", { name: "Join" }));

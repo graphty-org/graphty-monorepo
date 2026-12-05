@@ -5,12 +5,13 @@ import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera.js";
 import { Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { Scalar } from "@babylonjs/core/Maths/math.scalar.js";
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { raySphere } from "babylonjs-map/projection";
 
 import { type FreeArea, freeArea, fullInsets, paddedArea } from "../camera/insets";
+import { outline } from "../camera/outline";
 import type { ViewInsets } from "../camera/types";
 import type { FitBounds, FitInsets } from "../config/GraphBehavior";
 import { glideTowards } from "./CameraManager";
@@ -86,14 +87,27 @@ export interface FramingSpot {
  * @param spots - What must stay in view.
  * @param tanX - The tangent of half the horizontal field of view.
  * @param tanY - The tangent of half the vertical field of view.
+ * @param points - More spots, half 0 each, as flat x, y, z.
  * @returns The distance.
  */
-export function turningFitDistance(center: Vector3, spots: readonly FramingSpot[], tanX: number, tanY: number): number {
+export function turningFitDistance(
+    center: Vector3,
+    spots: readonly FramingSpot[],
+    tanX: number,
+    tanY: number,
+    points: ArrayLike<number> = [],
+): number {
     const sideways = Math.sqrt(1 + 1 / (tanX * tanX));
     let distance = 0;
     for (const { pos, half } of spots) {
         const r = Math.hypot(pos.x - center.x, pos.z - center.z) + half;
         const dy = Math.abs(pos.y - center.y) + half;
+        distance = Math.max(distance, dy / tanY + r, r * sideways);
+    }
+
+    for (let at = 0; at + 2 < points.length; at += 3) {
+        const r = Math.hypot(points[at] - center.x, points[at + 2] - center.z);
+        const dy = Math.abs(points[at + 1] - center.y);
         distance = Math.max(distance, dy / tanY + r, r * sideways);
     }
 
@@ -640,6 +654,49 @@ export class OrbitCameraController {
     }
 
     /**
+     * The way the view faces: the pivot's turn, which the camera inherits.
+     * @returns A new quaternion.
+     */
+    public viewTurn(): Quaternion {
+        return this.pivot.rotationQuaternion?.clone() ?? Quaternion.FromEulerVector(this.pivot.rotation);
+    }
+
+    /** The pivot's own turn while {@link holdTurn} faces it another way, and the turn it last wrote. */
+    #held: { readonly own: Quaternion; readonly written: Quaternion } | null = null;
+
+    /**
+     * Face the view a given way about the pivot, or its own way again. A turn given to the pivot
+     * by anything else since the last call (the reader, a placed camera state) ends the hold
+     * where it stands.
+     * @param turn - The way, or null for the pivot's own turn.
+     * @returns False when the pivot was turned by something else since the last call.
+     */
+    public holdTurn(turn: Quaternion | null): boolean {
+        const held = this.#held;
+        const current = this.pivot.rotationQuaternion;
+        if (held !== null && current?.equals(held.written) !== true) {
+            this.#held = null;
+            return false;
+        }
+
+        if (turn === null) {
+            if (held === null) {
+                return true;
+            }
+
+            this.pivot.rotationQuaternion = held.own;
+            this.#held = null;
+        } else {
+            this.#held = { own: held?.own ?? this.viewTurn(), written: turn.clone() };
+            this.pivot.rotationQuaternion = turn.clone();
+        }
+
+        this.pivot.computeWorldMatrix(true);
+        this.updateCameraPosition();
+        return true;
+    }
+
+    /**
      * Called when the canvas resizes: the shift that centers the free area depends on its aspect.
      */
     public onResize(): void {
@@ -724,8 +781,15 @@ export class OrbitCameraController {
      * @param max - The maximum corner of the bounding box
      * @param spots - What the box holds; centered when they fill the box (a map around them does not).
      * @param moving - Whether the graph is moving and will be framed again on a later frame.
+     * @param points - More of what the box holds, half 0 each, as flat x, y, z: the curves' points.
      */
-    public zoomToBoundingBox(min: Vector3, max: Vector3, spots?: readonly FramingSpot[], moving = false): void {
+    public zoomToBoundingBox(
+        min: Vector3,
+        max: Vector3,
+        spots?: readonly FramingSpot[],
+        moving = false,
+        points?: ArrayLike<number>,
+    ): void {
         const center = min.add(max).scale(0.5);
         const size = max.subtract(min);
         const turning = this.fitBounds === "turning" && spots !== undefined && spots.length > 0;
@@ -751,7 +815,7 @@ export class OrbitCameraController {
         const box = [{ pos: Vector3.Zero(), half: size.scale(0.5) }];
 
         const required = turning
-            ? turningFitDistance(center, spots, tanX * free.width, tanY * free.height)
+            ? turningFitDistance(center, spots, tanX * free.width, tanY * free.height, points)
             : Math.max(
                   axisFit(box, right, forward, across.lo, across.hi).distance,
                   axisFit(box, up, forward, upward.lo, upward.hi).distance,
@@ -769,7 +833,9 @@ export class OrbitCameraController {
             // The camera stands `offset` sideways of the center and the pivot is drawn at the fit
             // area's center, `free.x * tanX * distance` sideways of the camera (updateCameraPosition).
             const d = this.cameraDistance;
-            const blocks = blocksIn(min, max, moving ? undefined : spots);
+            const blocks = moving
+                ? blocksIn(min, max, undefined)
+                : blocksIn(min, max, spots, points, { axes: [right, up], forward, distance: d });
             const depths = blockDepths(blocks, forward, d);
             const x = centeredOffset(blocks, depths, right, forward, across.lo, across.hi, d) + free.x * tanX * d;
             const y = centeredOffset(blocks, depths, up, forward, upward.lo, upward.hi, d) + free.y * tanY * d;
@@ -798,10 +864,21 @@ const BLOCK = 6;
  * runs over every node on every frame a moving graph is framed (issues #9420, #10154).
  * @param min - The box's smallest corner.
  * @param max - Its largest corner.
+ * Points (half 0) are weighed for the fill like any spot, but only those that can be on the outline the camera sees
+ * along either screen axis become blocks ({@link pointsOnOutline}): a curve point inside the outline of the spots
+ * cannot move a fit, and a flat circle of curved edges handed it about 1,370,000 (issue #11330).
  * @param spots - What the box holds, if known.
+ * @param points - More of what it holds, half 0 each, as flat x, y, z.
+ * @param view - The camera the blocks are seen from, which decides which points can be on the outline.
  * @returns The blocks, each one's middle relative to the box's center and then its half sides.
  */
-function blocksIn(min: Vector3, max: Vector3, spots: readonly FramingSpot[] | undefined): Float64Array {
+function blocksIn(
+    min: Vector3,
+    max: Vector3,
+    spots: readonly FramingSpot[] | undefined,
+    points: ArrayLike<number> = [],
+    view?: OutlineView,
+): Float64Array {
     const center = min.add(max).scale(0.5);
     const size = max.subtract(min);
     const whole = Float64Array.of(0, 0, 0, size.x * 0.5, size.y * 0.5, size.z * 0.5);
@@ -836,11 +913,210 @@ function blocksIn(min: Vector3, max: Vector3, spots: readonly FramingSpot[] | un
     }
 
     centeringWork.walked += spots.length;
+    const [loX, loY, loZ, hiX, hiY, hiZ] = [min.x, min.y, min.z, max.x, max.y, max.z];
+    for (let at = 0; at + 2 < points.length; at += 3) {
+        reachX = Math.min(reachX, Math.max(points[at], loX));
+        reachY = Math.min(reachY, Math.max(points[at + 1], loY));
+        reachZ = Math.min(reachZ, Math.max(points[at + 2], loZ));
+        farX = Math.max(farX, Math.min(points[at], hiX));
+        farY = Math.max(farY, Math.min(points[at + 1], hiY));
+        farZ = Math.max(farZ, Math.min(points[at + 2], hiZ));
+    }
+
     const slack = 1e-6 * (size.length() + 1);
     const fills =
         new Vector3(reachX, reachY, reachZ).subtract(min).length() <= slack &&
         max.subtract(new Vector3(farX, farY, farZ)).length() <= slack;
-    return fills ? blocks : whole;
+    if (!fills) {
+        return whole;
+    }
+
+    if (points.length < 3) {
+        return blocks;
+    }
+
+    const kept = pointsOnOutline(blocks, points, min, max, view);
+    const all = new Float64Array(blocks.length + kept.length * BLOCK);
+    all.set(blocks);
+    let o = blocks.length;
+    for (const at of kept) {
+        // as a spot of half 0 is cut to the box and centered above
+        all[o] = (Math.max(points[at], loX) + Math.min(points[at], hiX)) / 2 - center.x;
+        all[o + 1] = (Math.max(points[at + 1], loY) + Math.min(points[at + 1], hiY)) / 2 - center.y;
+        all[o + 2] = (Math.max(points[at + 2], loZ) + Math.min(points[at + 2], hiZ)) / 2 - center.z;
+        o += BLOCK;
+    }
+
+    return all;
+}
+
+/** One point in this many joins the spots in finding the polygon {@link pointsOnOutline} drops the points inside. */
+const SEED_STRIDE = 32;
+
+/** The camera a fit centers for: its two screen axes and line of sight, unit vectors, and how far back it stands. */
+interface OutlineView {
+    readonly axes: readonly [Vector3, Vector3];
+    readonly forward: Vector3;
+    readonly distance: number;
+}
+
+/**
+ * Whether {@link pointsOnOutline} drops the points inside the outline of the spots; false keeps them all, as before,
+ * which the tests compare the fit against (issue #11330).
+ */
+export const outlinePointPruning = { enabled: true };
+
+/**
+ * The points (half 0, as flat x, y, z) that can be on the outline the camera sees along either screen axis: every
+ * one not wholly inside the polygon of the spots' outermost corners in eight directions, seen along that axis and in
+ * depth, as {@link blocksOnOutline} drops blocks. That polygon's corners are corners of the spots, so a point inside
+ * it on both axes lies inside the outline of everything framed and moves no fit; the fit is the same to the last bit.
+ * One walk over the points, with no vector made for any: a flat circle of curved edges seen face on has almost
+ * every curve point inside the outline of its nodes, though almost none inside their hull in space (issue #11330).
+ * @param spots - The spots' blocks, from {@link blocksIn}.
+ * @param points - The points.
+ * @param min - The box's smallest corner.
+ * @param max - Its largest corner.
+ * @param view - The camera, or none to keep every point.
+ * @returns The offsets in `points` of the points kept, in order.
+ */
+function pointsOnOutline(
+    spots: Float64Array,
+    points: ArrayLike<number>,
+    min: Vector3,
+    max: Vector3,
+    view: OutlineView | undefined,
+): number[] {
+    const every = (): number[] => Array.from({ length: Math.floor(points.length / 3) }, (_, i) => 3 * i);
+    if (view === undefined || !outlinePointPruning.enabled || spots.length / BLOCK <= FEWEST_PRUNED) {
+        return every();
+    }
+
+    const { axes, forward, distance } = view;
+    // each point's middle as blocksIn writes it
+    const count = Math.floor(points.length / 3);
+    const center = min.add(max).scale(0.5);
+    const [loX, loY, loZ, hiX, hiY, hiZ] = [min.x, min.y, min.z, max.x, max.y, max.z];
+    const [cx, cy, cz] = [center.x, center.y, center.z];
+    const mids = new Float64Array(3 * count);
+    for (let at = 0; at < 3 * count; at += 3) {
+        mids[at] = (Math.max(points[at], loX) + Math.min(points[at], hiX)) / 2 - cx;
+        mids[at + 1] = (Math.max(points[at + 1], loY) + Math.min(points[at + 1], hiY)) / 2 - cy;
+        mids[at + 2] = (Math.max(points[at + 2], loZ) + Math.min(points[at + 2], hiZ)) / 2 - cz;
+    }
+
+    // The polygon is found from the spots and every few points: curves bowed out of the nodes' plane reach outside
+    // the polygon of the nodes alone. Found from real corners, it lies inside the outline of everything framed.
+    const seeds = new Float64Array(spots.length + Math.ceil(count / SEED_STRIDE) * BLOCK);
+    seeds.set(spots);
+    for (let i = 0, o = spots.length; i < count; i += SEED_STRIDE, o += BLOCK) {
+        seeds[o] = mids[3 * i];
+        seeds[o + 1] = mids[3 * i + 1];
+        seeds[o + 2] = mids[3 * i + 2];
+    }
+
+    const depths = blockDepths(seeds, forward, distance);
+    const across = seedPolygon(seeds, axes[0], forward, distance, depths);
+    const upward = seedPolygon(seeds, axes[1], forward, distance, depths);
+    if (across === null || upward === null) {
+        return every();
+    }
+
+    const [fx, fy, fz] = [forward.x, forward.y, forward.z];
+    const [rx, ry, rz] = [axes[0].x, axes[0].y, axes[0].z];
+    const [ux, uy, uz] = [axes[1].x, axes[1].y, axes[1].z];
+    const kept: number[] = [];
+    for (let at = 0; at < 3 * count; at += 3) {
+        const bx = mids[at];
+        const by = mids[at + 1];
+        const bz = mids[at + 2];
+        const md = bx * fx + by * fy + bz * fz + distance;
+        if (
+            !strictlyInside(across, bx * rx + by * ry + bz * rz, md) ||
+            !strictlyInside(upward, bx * ux + by * uy + bz * uz, md)
+        ) {
+            kept.push(at);
+        }
+    }
+
+    centeringWork.walked += points.length / 3;
+    return kept;
+}
+
+/**
+ * The polygon {@link pointsOnOutline} drops points inside, on one screen axis: the outermost corners of the seeds in
+ * the fine round's directions, found among the seeds outside the coarse round's polygon (the outermost seed in any
+ * direction is one of them), as {@link blocksOnOutline} finds it.
+ * @param seeds - The spots' blocks and some of the points'.
+ * @param axis - The screen axis in world space, a unit vector.
+ * @param forward - The line of sight, a unit vector.
+ * @param distance - How far behind the center the camera stands.
+ * @param depths - The seeds' depths for that camera.
+ * @returns The polygon's edges, or null when the seeds span nothing on this axis.
+ */
+function seedPolygon(
+    seeds: Float64Array,
+    axis: Vector3,
+    forward: Vector3,
+    distance: number,
+    depths: Depths,
+): Float64Array | null {
+    const seen = seenAlong(seeds, axis, depths);
+    if (seen === null) {
+        return null;
+    }
+
+    const coarse = outermostCorners(seeds, null, axis, forward, distance, seen, PRUNE_ROUNDS[0]);
+    const outside = coarse.length < 3 ? [] : outsidePolygon(null, coarse, seen);
+    const fine = outermostCorners(seeds, outside, axis, forward, distance, seen, PRUNE_ROUNDS[1]);
+    const ring = outside.length > 0 && fine.length >= 3 ? fine : coarse;
+    return ring.length < 3 ? null : polygonEdges(ring, seen);
+}
+
+/**
+ * Whether a point lies inside a convex polygon (from {@link polygonEdges}, counterclockwise) by more than the rounding
+ * allowed: then it is no corner of the outline and touches no edge of it. The fan of triangles from the first corner
+ * is searched by halving for the one the point lies in, so only that triangle's outer edge, and the two edges at the
+ * first corner, are tested against the rounding: a few products a point however many corners, where
+ * {@link mayBeOnOutline} tests every edge. A fit tests every curve point with it (issue #11330).
+ * @param edges - The polygon's edges, seven numbers each: start, run, their sizes, the rounding allowed.
+ * @param x - The point's place along the axis.
+ * @param d - Its depth.
+ * @returns True when strictly inside.
+ */
+function strictlyInside(edges: Float64Array, x: number, d: number): boolean {
+    const last = edges.length / 7 - 1;
+    if (last < 2 || !insideEdge(edges, 0, x, d) || !insideEdge(edges, 7 * last, x, d)) {
+        return false;
+    }
+
+    // the last corner k (1 to last - 1) the point is left of, seen from corner 0
+    const [ox, od] = [edges[0], edges[1]];
+    let lo = 1;
+    let hi = last;
+    while (hi - lo > 1) {
+        const k = (lo + hi) >> 1;
+        if ((edges[7 * k] - ox) * (d - od) - (edges[7 * k + 1] - od) * (x - ox) >= 0) {
+            lo = k;
+        } else {
+            hi = k;
+        }
+    }
+
+    return insideEdge(edges, 7 * lo, x, d);
+}
+
+/**
+ * Whether a point is inside one edge of a polygon from {@link polygonEdges}: the edge's run turned left onto it, by more
+ * than the edge's rounding.
+ * @param edges - The edges.
+ * @param e - Where the edge starts in them.
+ * @param x - The point's place along the axis.
+ * @param d - Its depth.
+ * @returns True when inside.
+ */
+function insideEdge(edges: Float64Array, e: number, x: number, d: number): boolean {
+    return edges[e + 2] * (d - edges[e + 1]) - edges[e + 3] * (x - edges[e]) > edges[e + 6];
 }
 
 /**
@@ -1014,7 +1290,45 @@ function blocksOnOutline(
         return all();
     }
 
-    // each block's middle along the axis, and how far its corners reach past it
+    const seen = seenAlong(blocks, axis, depths);
+    if (seen === null) {
+        return all();
+    }
+
+    // each round keeps the blocks not wholly inside the polygon found from those the round before kept
+    let keep: number[] | null = null;
+    for (const directions of PRUNE_ROUNDS) {
+        const ring = outermostCorners(blocks, keep, axis, forward, distance, seen, directions);
+        if (ring.length < 3) {
+            return keep ?? all();
+        }
+
+        keep = outsidePolygon(keep, ring, seen);
+    }
+
+    return keep ?? all();
+}
+
+/** Each block's middle and reach along a screen axis and in depth, and the spans of them all. */
+interface Seen {
+    mx: Float64Array;
+    md: Float64Array;
+    rx: Float64Array;
+    rd: Float64Array;
+    xSpan: number;
+    dSpan: number;
+}
+
+/**
+ * Each block's middle along the axis and how far its corners reach past it, with their depths: what
+ * {@link blocksOnOutline} prunes by.
+ * @param blocks - The blocks, from {@link blocksIn}.
+ * @param axis - The screen axis in world space, a unit vector.
+ * @param depths - The blocks' depths for the camera.
+ * @returns The blocks as seen, or null when they span nothing or a corner reaches behind the camera.
+ */
+function seenAlong(blocks: Float64Array, axis: Vector3, depths: Depths): Seen | null {
+    const count = blocks.length / BLOCK;
     const { md, rd } = depths;
     const mx = new Float64Array(count);
     const rx = new Float64Array(count);
@@ -1033,29 +1347,44 @@ function blocksOnOutline(
     const dSpan = depths.hi - depths.lo;
     // a corner behind the camera is clamped to just in front of it, which no box below accounts for
     if (!(xSpan > 0 && dSpan > 0 && depths.lo > 2 * Number.EPSILON)) {
-        return all();
+        return null;
     }
 
-    // each round keeps the blocks not wholly inside the polygon found from those the round before kept
-    const seen = { mx, md, rx, rd, xSpan, dSpan };
-    let keep: number[] | null = null;
-    for (const directions of PRUNE_ROUNDS) {
-        const ring = outermostCorners(blocks, keep, axis, forward, distance, seen, directions);
-        if (ring.length < 3) {
-            return keep ?? all();
-        }
+    return { mx, md, rx, rd, xSpan, dSpan };
+}
 
-        keep = outsidePolygon(keep, ring, seen);
+/**
+ * A convex polygon's edges (counterclockwise), seven numbers each, for {@link mayBeOnOutline}: each one's start, its
+ * run, their sizes and the rounding allowed. A corner in line with its neighbors splits one edge in two, and a block
+ * along that edge would touch both halves, which meet: the polygon is taken without it.
+ * @param polygon - The polygon's corners.
+ * @param seen - The blocks as seen, for the spans that scale the rounding.
+ * @returns The edges.
+ */
+function polygonEdges(polygon: readonly [number, number][], seen: Seen): Float64Array {
+    const { xSpan, dSpan } = seen;
+    const straight = (p: readonly number[], o: readonly number[], q: readonly number[]): boolean =>
+        (o[0] - p[0]) * (q[1] - p[1]) - (o[1] - p[1]) * (q[0] - p[0]) === 0;
+    const bent = polygon.filter((o, e) => !straight(polygon.at(e - 1) ?? o, o, polygon[(e + 1) % polygon.length]));
+    const ring = bent.length >= 3 ? bent : polygon;
+    const edges = new Float64Array(ring.length * 7);
+    for (let e = 0; e < ring.length; e++) {
+        const [ox, od] = ring[e];
+        const [tx, td] = ring[(e + 1) % ring.length];
+        const ex = tx - ox;
+        const ed = td - od;
+        const allowed = 1e-9 * (Math.abs(ex) + Math.abs(ed)) * (xSpan + dSpan);
+        edges.set([ox, od, ex, ed, Math.abs(ex), Math.abs(ed), allowed], e * 7);
     }
 
-    return keep ?? all();
+    return edges;
 }
 
 /**
  * The blocks not wholly inside a convex polygon (counterclockwise) by more than a rounding, seen along the axis and
- * in depth: a block that close to an edge is kept.
+ * in depth, except those whose corners can only lie along an edge ({@link mayBeOnOutline}).
  * @param among - The blocks' indices to test, in order, or null for all of them.
- * @param ring - The polygon's corners.
+ * @param polygon - The polygon's corners.
  * @param seen - Each block's middle and reach along the axis and in depth, and the spans of them all.
  * @param seen.mx - Each block's middle along the axis.
  * @param seen.md - Its middle in depth.
@@ -1067,42 +1396,60 @@ function blocksOnOutline(
  */
 function outsidePolygon(
     among: readonly number[] | null,
-    ring: readonly [number, number][],
+    polygon: readonly [number, number][],
     seen: { mx: Float64Array; md: Float64Array; rx: Float64Array; rd: Float64Array; xSpan: number; dSpan: number },
 ): number[] {
-    const { mx, md, rx, rd, xSpan, dSpan } = seen;
-    // each edge's start, run, their sizes and the rounding allowed: seven numbers an edge
-    const edges = new Float64Array(ring.length * 7);
-    for (let e = 0; e < ring.length; e++) {
-        const [ox, od] = ring[e];
-        const [tx, td] = ring[(e + 1) % ring.length];
-        const ex = tx - ox;
-        const ed = td - od;
-        const allowed = 1e-9 * (Math.abs(ex) + Math.abs(ed)) * (xSpan + dSpan);
-        edges.set([ox, od, ex, ed, Math.abs(ex), Math.abs(ed), allowed], e * 7);
-    }
+    const { mx, md, rx, rd } = seen;
+    const edges = polygonEdges(polygon, seen);
 
     const keep: number[] = [];
     const count = among === null ? mx.length : among.length;
     for (let i = 0; i < count; i++) {
         const b = among === null ? i : among[i];
-        let inside = true;
-        for (let e = 0; e < edges.length && inside; e += 7) {
-            const least =
-                edges[e + 2] * (md[b] - edges[e + 1]) -
-                edges[e + 3] * (mx[b] - edges[e]) -
-                edges[e + 4] * rd[b] -
-                edges[e + 5] * rx[b];
-            inside = least > edges[e + 6];
-        }
-
-        if (!inside) {
+        if (mayBeOnOutline(edges, mx[b], md[b], rx[b], rd[b])) {
             keep.push(b);
         }
     }
 
     centeringWork.walked += count;
     return keep;
+}
+
+/**
+ * Whether a block can have a corner on the outline: it reaches outside an edge of the polygon, or it touches two
+ * edges that meet (inside them by no more than the rounding), where one of its corners can be the polygon's own.
+ * A block touching a single edge, or two that do not meet, has its corners along those edges between their ends,
+ * where the widest tangent never is. A flat layout seen face on (a grid, a circle) puts every node on the polygon's
+ * near and far edges, and keeping them all wrote, sorted and weighed every corner of every node: 300 ms a fit at
+ * 100,000 nodes (issue #10638).
+ * @param edges - The polygon's edges, seven numbers each, from {@link outsidePolygon}.
+ * @param mx - The block's middle along the axis.
+ * @param md - Its middle in depth.
+ * @param rx - How far its corners reach past the middle along the axis.
+ * @param rd - How far they reach in depth.
+ * @returns True to keep the block.
+ */
+function mayBeOnOutline(edges: Float64Array, mx: number, md: number, rx: number, rd: number): boolean {
+    const last = edges.length / 7 - 1;
+    let first = -1;
+    let previous = -1;
+    for (let k = 0; k <= last; k++) {
+        const e = k * 7;
+        const least =
+            edges[e + 2] * (md - edges[e + 1]) - edges[e + 3] * (mx - edges[e]) - edges[e + 4] * rd - edges[e + 5] * rx;
+        if (least > edges[e + 6]) {
+            continue;
+        }
+
+        if (least <= -edges[e + 6] || (previous !== -1 && (previous === k - 1 || (k === last && first === 0)))) {
+            return true;
+        }
+
+        first = first === -1 ? k : first;
+        previous = k;
+    }
+
+    return false;
 }
 
 /**
@@ -1239,69 +1586,6 @@ function furthestCorner(
  * many blocks (nodes, on a graph) it walked over in all, once a walk, so a test can count the work.
  */
 export const centeringWork = { corners: 0, outlined: 0, walked: 0 };
-
-/**
- * The corners on the outline of all of them, as seen along one screen axis and in depth: the convex hull of the
- * points `(x, depth)`. {@link centeredOffset} needs no other corner: its tangent `(x - offset) / depth`, with every
- * depth positive, is widest over the corners at a corner of their hull, and so are the smallest and largest `x` and
- * the greatest depth. A fit of a moving 20,000-node graph halved over all 160,000 corners some 60 times on each axis,
- * every frame (issue #9420); the outline holds tens of corners.
- * @param corners - The corners, from {@link seenCorners}.
- * @param corners.xs - Each one's place along the axis.
- * @param corners.depths - Each one's depth.
- * @returns The hull's corners, collinear ones kept.
- */
-function outline(corners: { xs: Float64Array; depths: Float64Array }): { x: number; depth: number }[] {
-    type Corner = { x: number; depth: number };
-    const { xs, depths } = corners;
-    const count = xs.length;
-    const at = (i: number): Corner => ({ x: xs[i], depth: depths[i] });
-    let [left, right, near, far] = [0, 0, 0, 0];
-    for (let i = 1; i < count; i++) {
-        left = xs[i] < xs[left] ? i : left;
-        right = xs[i] > xs[right] ? i : right;
-        near = depths[i] < depths[near] ? i : near;
-        far = depths[i] > depths[far] ? i : far;
-    }
-
-    // drop every corner strictly inside the four extremes' quadrilateral first, which is most of them, so the sort
-    // below sees few (Akl and Toussaint)
-    const turnAt = (ox: number, oz: number, ax: number, az: number, bx: number, bz: number): number =>
-        (ax - ox) * (bz - oz) - (az - oz) * (bx - ox);
-    const turn = (o: Corner, a: Corner, b: Corner): number => turnAt(o.x, o.depth, a.x, a.depth, b.x, b.depth);
-    const ring = [left, near, right, far];
-    const kept: Corner[] = [];
-    for (let i = 0; i < count; i++) {
-        let inside = true;
-        for (let r = 0; r < 4 && inside; r++) {
-            const [o, a] = [ring[r], ring[(r + 1) % 4]];
-            inside = turnAt(xs[o], depths[o], xs[a], depths[a], xs[i], depths[i]) > 0;
-        }
-
-        if (!inside) {
-            kept.push(at(i));
-        }
-    }
-
-    kept.sort((a, b) => a.x - b.x || a.depth - b.depth);
-    // boxes share corners' places: a repeated corner makes every turn after it 0, so nothing behind it is dropped
-    const distinct = kept.filter((c, i) => i === 0 || c.x !== kept[i - 1].x || c.depth !== kept[i - 1].depth);
-
-    // Andrew's monotone chain; a corner is dropped only on a strict turn the wrong way
-    const chain = (from: Corner[]): Corner[] => {
-        const out: Corner[] = [];
-        for (const c of from) {
-            while (out.length >= 2 && turn(out.at(-2) as Corner, out.at(-1) as Corner, c) < 0) {
-                out.pop();
-            }
-
-            out.push(c);
-        }
-
-        return out;
-    };
-    return [...chain(distinct), ...chain([...distinct].reverse())];
-}
 
 /**
  * How far sideways along `axis` a camera `distance` behind the center stands to draw the spots

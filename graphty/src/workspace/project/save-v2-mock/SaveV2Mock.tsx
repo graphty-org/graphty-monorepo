@@ -119,12 +119,15 @@ function SectionChecks({
  */
 export function SaveDialogMock({ preset = "everything" }: Readonly<{ preset?: string }>): React.JSX.Element {
     const name = "Card fraud, week 46";
+    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
     const [chosen, setChosen] = useState<SectionName[]>(
         PRESETS.find((p) => p.value === preset)?.sections ?? [...SECTIONS],
     );
+    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
     const [storage, setStorage] = useState<Record<string, string>>(
         Object.fromEntries(SOURCES.map((source) => [source.id, source.storage])),
     );
+    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
     const [form, setForm] = useState<"full" | "section">("section");
     const matched = PRESETS.find(
         (p) => p.sections.length === chosen.length && p.sections.every((s) => chosen.includes(s)),
@@ -135,7 +138,11 @@ export function SaveDialogMock({ preset = "everything" }: Readonly<{ preset?: st
     return (
         <Modal opened onClose={NOOP} title={`Save ${name} as`} size="lg">
             <Stack gap="sm">
-                <TextInput label="Name" defaultValue={name} />
+                <TextInput
+                    label="Name"
+                    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
+                    defaultValue={name}
+                />
                 <Select
                     label="Preset"
                     placeholder="Custom"
@@ -227,6 +234,7 @@ export function SaveReportMock({
  * @returns the row.
  */
 function RunRow({ run, saved }: Readonly<{ run: RunRecord; saved: boolean }>): React.JSX.Element {
+    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
     const [choice, setChoice] = useState("rerun");
     let fixed: string | null = null;
     if (!run.replayable) {
@@ -271,8 +279,11 @@ function RunRow({ run, saved }: Readonly<{ run: RunRecord; saved: boolean }>): R
  * @returns the dialog.
  */
 export function OpenDialogMock({ held = [] }: Readonly<{ held?: readonly SectionName[] }>): React.JSX.Element {
+    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
     const [chosen, setChosen] = useState<SectionName[]>(SECTIONS.filter((s) => !held.includes(s)));
+    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
     const [mode, setMode] = useState("replace");
+    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
     const [spaces, setSpaces] = useState<Record<string, string>>({});
     const summaries = {
         ...SECTION_SUMMARIES,
@@ -349,6 +360,7 @@ export function OpenDialogMock({ held = [] }: Readonly<{ held?: readonly Section
  * @returns the dialog.
  */
 export function ColumnMappingMock(): React.JSX.Element {
+    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
     const [pairs, setPairs] = useState<Record<string, string | null>>(
         Object.fromEntries(MAPPING_ROWS.map((row) => [row.expected, row.match])),
     );
@@ -417,6 +429,7 @@ export function ColumnMappingMock(): React.JSX.Element {
  */
 export function BindReportMock({ other = false }: Readonly<{ other?: boolean }>): React.JSX.Element {
     const rows: readonly BindRow[] = other ? BIND_NONE : BIND_PARTIAL;
+    // on reload: fresh: derived: a design mock wired to nothing, on its sample value at start
     const [anyway, setAnyway] = useState(false);
     return (
         <Modal opened onClose={NOOP} title="Open card-fraud-week-46.graphty.json" size="lg">

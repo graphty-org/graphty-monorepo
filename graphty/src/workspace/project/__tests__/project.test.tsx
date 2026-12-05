@@ -182,7 +182,11 @@ describe("the Project package", () => {
         );
 
         await userEvent.click(page.getByRole("button", { name: "More for Les Miserables", exact: true }));
-        assert.isNotNull(await screen.findByRole("menuitem", { name: "Open" }));
+        // Opening is the row's own click; the menu holds only what the row cannot do.
+        assert.deepEqual(
+            (await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+            ["Remove from this browser"],
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Remove from this browser", exact: true }));
         const ask = await screen.findByRole("dialog", { name: "Remove Les Miserables from this browser?" });
         await userEvent.click(page.elementLocator(ask).getByRole("button", { name: "Remove", exact: true }));

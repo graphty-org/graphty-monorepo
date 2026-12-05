@@ -17,7 +17,7 @@ import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withoutFeatures } from "../../../test/features";
-import { act, render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { INSPECTOR_TITLE_ID } from "../../frame/focus";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -108,6 +108,8 @@ async function drawn(session: GraphSession): Promise<void> {
     await session.styles.settled();
     await document.querySelector("graphty-element")?.waitForStableFrame();
     await new Promise((done) => requestAnimationFrame(done));
+    // A line just added reads as set only once the panel redraws, after the frame (`afterFrame`).
+    await panelsCaughtUp(session);
 }
 
 /**

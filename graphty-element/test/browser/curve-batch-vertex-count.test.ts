@@ -16,7 +16,7 @@ import { afterEach, assert, describe, it } from "vitest";
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { JOIN_TEMPLATE_VERTICES } from "../../src/meshes/edgeJoinShader";
-import { CURVE_STRIDE } from "../../src/meshes/pulledCurve";
+import { CURVE_RUN_COPIES, CURVE_STRIDE } from "../../src/meshes/pulledCurve";
 
 const ADAPTER = (import.meta.env as Record<string, string | undefined>).GRAPHTY_BROWSER_GPU ?? "";
 const RENDERERS = ADAPTER === "" ? (["webgl"] as const) : (["webgl", "webgpu"] as const);
@@ -118,6 +118,20 @@ function vertexWork(element: Graphty, batch: Mesh): { vertices: number; draws: n
     return { vertices, draws };
 }
 
+/**
+ * The slots a line batch's curves take: one for each `CURVE_RUN_COPIES` pieces of each (`Edge.placeCurveRun`, #10423).
+ * @param element - The element, every edge drawn in one batch.
+ * @returns The slots.
+ */
+function curveSlots(element: Graphty): number {
+    let slots = 0;
+    for (const edge of element.graph.getDataManager().edges.values()) {
+        slots += Math.ceil(((edge.drawnCurve ?? [0]).length - 1) / CURVE_RUN_COPIES);
+    }
+
+    return slots;
+}
+
 describe.each(RENDERERS)("a curve batch's vertex work on %s", (renderer) => {
     it("runs the join template's vertices once a piece, not its corners", async () => {
         const element = await curved(renderer);
@@ -172,5 +186,104 @@ describe.each(RENDERERS)("the objects path's line batches on %s", (renderer) => 
         const flags = curveRuns(element);
         assert.isNotEmpty(flags, "the edges are drawn from line batches");
         assert.isFalse(flags.some(Boolean), "no line batch of center arcs draws whole curves");
+    });
+});
+
+describe.each(RENDERERS)("a line batch whose last curve left on %s", (renderer) => {
+    // Once its first lone curve was placed, a batch drew every slot from the curve's template of `CURVE_STRIDE` copies
+    // and kept it after the last curve left: a straight line ran 64 copies of the join template, 63 drawing nothing
+    // (#10423). A batch holding curves keeps the template, so curves and straight lines of one width still draw in
+    // row order in one draw (#9201, #10083).
+    it("goes back to one join template a slot", async () => {
+        const element = await curved(renderer, "objects");
+        const [batch] = element.graph.scene.meshes.filter((mesh) => mesh.name.startsWith("edge-line")) as Mesh[];
+        assert.isDefined(batch, "the curves are drawn from a line batch");
+        const slots = batch.forcedInstanceCount;
+        assert.strictEqual(slots, curveSlots(element), "a slot for each 8 pieces of each curve");
+        assert.strictEqual(vertexWork(element, batch).vertices, slots * CURVE_RUN_COPIES * JOIN_TEMPLATE_VERTICES);
+
+        await element.session.styles.add({
+            name: "straight",
+            target: "edge",
+            selector: { match: "everything" },
+            set: { "edge.curvature": false },
+        } as never);
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+
+        assert.isFalse(batch.isDisposed(), "the straight lines are drawn from the same batch");
+        const straight = batch.forcedInstanceCount;
+        assert.isAtLeast(straight, EDGES.length, "every edge has a slot");
+        const { vertices, draws } = vertexWork(element, batch);
+        assert.strictEqual(draws, 1, "the batch draws once a frame");
+        assert.strictEqual(vertices, straight * JOIN_TEMPLATE_VERTICES, "one join template a slot");
+    });
+});
+
+describe.each(RENDERERS)("a straight line batch holding one self-loop on %s", (renderer) => {
+    // A self-loop is a lone curve whatever its style, so a batch of straight lines took the curve's template the
+    // moment one loop joined it: every straight line ran 64 copies of the join template, 63 drawing nothing (#10423).
+    it("runs each slot CURVE_RUN_COPIES copies, not 64", async () => {
+        const element = await curved(renderer, "objects", { "edge.curvature": false });
+        await element.session.data.addEdges([{ src: 0, dst: 0 }]);
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+
+        const batches = element.graph.scene.meshes.filter((mesh) => mesh.name.startsWith("edge-line")) as Mesh[];
+        assert.lengthOf(batches, 1, "the straight lines and the loop share one batch");
+        const [batch] = batches as [Mesh];
+        const loop = [...element.graph.getDataManager().edges.values()].find((edge) => edge.srcId === edge.dstId);
+        assert.isAtLeast((loop?.drawnCurve ?? []).length - 1, 2, "the loop is drawn as a curve");
+
+        const slots = batch.forcedInstanceCount;
+        assert.strictEqual(slots, EDGES.length + curveSlots(element), "a slot a straight edge, and the loop's");
+        const { vertices, draws } = vertexWork(element, batch);
+        assert.strictEqual(draws, 1, "the batch draws once a frame");
+        assert.strictEqual(vertices, slots * CURVE_RUN_COPIES * JOIN_TEMPLATE_VERTICES, "8 copies a slot");
+    });
+});
+
+describe.each(RENDERERS)("a line batch holding one long curve and 48 straight edges on %s", (renderer) => {
+    // A long curve is cut into the most pieces, 64. Drawn from one slot, it made every slot of its batch run 64 copies
+    // of the join template, so 48 straight edges cost 48 x 64 copies (#10423). Its parts now take a slot each, 8
+    // pieces a slot, so the batch runs 8 copies a slot: the straight edges' one copy a slot, 8 times, plus the
+    // curve's own 64 pieces, in one draw that keeps curves and straight lines in row order (#9201, #10083).
+    it("runs the straight edges' slots 8 copies each and the curve's pieces once", async () => {
+        const element = await curved(renderer, "objects", { "edge.curvature": false });
+        await element.session.data.addNodes([
+            { id: "far-a", position: { x: -60, y: 0, z: 0 } },
+            { id: "far-b", position: { x: 60, y: 0, z: 0 } },
+        ]);
+        await element.session.styles.add({
+            name: "long",
+            target: "edge",
+            selector: { match: "has", path: "data.long" },
+            set: { "edge.curvature": true },
+        } as never);
+        await element.session.data.addEdges([{ src: "far-a", dst: "far-b", long: true }]);
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+
+        const batches = element.graph.scene.meshes.filter((mesh) => mesh.name.startsWith("edge-line")) as Mesh[];
+        assert.lengthOf(batches, 1, "the straight lines and the curve share one batch");
+        const [batch] = batches as [Mesh];
+        const long = [...element.graph.getDataManager().edges.values()].find((edge) => edge.srcId === "far-a");
+        const pieces = (long?.drawnCurve ?? []).length - 1;
+        assert.strictEqual(pieces, CURVE_STRIDE, "the long curve is cut into the most pieces");
+
+        const slots = batch.forcedInstanceCount;
+        assert.strictEqual(slots, EDGES.length + pieces / CURVE_RUN_COPIES, "a slot a straight edge, 8 for the curve");
+        const { vertices, draws } = vertexWork(element, batch);
+        assert.strictEqual(draws, 1, "the batch draws once a frame");
+        assert.strictEqual(
+            vertices,
+            (EDGES.length + pieces / CURVE_RUN_COPIES) * CURVE_RUN_COPIES * JOIN_TEMPLATE_VERTICES,
+        );
+        assert.isAtMost(
+            vertices,
+            CURVE_RUN_COPIES * (EDGES.length + pieces) * JOIN_TEMPLATE_VERTICES,
+            "within 8 times the straight edges' one copy plus the curve's pieces",
+        );
+        assert.isBelow(vertices, (EDGES.length * CURVE_STRIDE * JOIN_TEMPLATE_VERTICES) / 6, "not 48 x 64 copies");
     });
 });

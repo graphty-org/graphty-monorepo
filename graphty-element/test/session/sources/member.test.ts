@@ -641,6 +641,35 @@ describe("the sources member: reading", () => {
         assert.deepEqual(entries((await save(reopened)).doc)[1], entry);
     });
 
+    it("reopens a file whose only load is a join with that load listed (issue #11522)", async () => {
+        const session = fresh();
+        const draft = await session.data.prepare(
+            { config: { file: new File(["from,to\na,b\nb,c\n"], "calls.csv") }, name: "calls.csv" },
+            { onto: "graph" },
+        );
+        await draft.load({
+            join: {
+                shape: "edges",
+                keys: [
+                    { file: "from", graph: "id" },
+                    { file: "to", graph: "id" },
+                ],
+            },
+        });
+        const before = session.data.sources().map((each) => [each.key, each.kind, each.name]);
+        assert.deepEqual(before, [["s1", "join", "calls.csv"]]);
+        // The join's `made` is part of the published schema, which `save` checks the file against.
+        const { text } = await save(session);
+        assert.isDefined(entries(JSON.parse(text) as Doc)[0].join);
+
+        const { session: reopened, problems } = await open(text);
+        assert.deepEqual(problems, []);
+        assert.deepEqual(
+            reopened.data.sources().map((each) => [each.key, each.kind, each.name]),
+            before,
+        );
+    });
+
     it("src-47: a join with an unknown member makes its entry not-runnable", async () => {
         const session = fresh();
         await session.data.import({ type: "csv", config: { data: GENES }, name: "genes.csv" });

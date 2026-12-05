@@ -84,13 +84,15 @@ export default {
                 await place(u, "Data");
                 await useFilter(u, "Group A", false);
                 await useFilter(u, "Group B", true);
-                // with Group B shown, none of Group A's edges is drawn and all 9 of Group B's are:
-                // the cards say so (a card names what it shows only while some of it is hidden)
+                // with Group B shown, none of Group A's 8 edges is drawn and all 9 of Group B's are:
+                // the cards' count chips say so ("8 of 30, 0 shown"; a chip says what is shown only
+                // while some of it is hidden). A card whose rule the filter editor cannot read is
+                // named by its title alone (issue #11481), so the counts are read from its text.
                 await filterCard(u, "Group A")
-                    .and(u.page.getByRole("group", { name: /, 0 shown$/ }))
+                    .filter({ hasText: /(?<!\d)8 of 30, 0 shown/ })
                     .waitFor();
                 await filterCard(u, "Group B")
-                    .and(u.page.getByRole("group", { name: /, 9 of 30 edges$/ }))
+                    .filter({ hasText: /(?<!\d)9 of 30(?!,)/ })
                     .waitFor();
             },
         );

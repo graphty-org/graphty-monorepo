@@ -114,5 +114,5 @@ export default {
             reason: "signed-centrality missing: no weighted strength or expected influence",
         },
     ],
-    knownBugs: [{ check: "a negative and a positive edge differ in hue", bug: 11483 }],
+    knownBugs: [],
 };

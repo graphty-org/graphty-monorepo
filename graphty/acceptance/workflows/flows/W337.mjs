@@ -100,11 +100,16 @@ export default {
                         .nth(i + 1)
                         .waitFor();
                 }
-                // the cards in the list: the original 0.6, then the 0.4, 0.5 and 0.7 copies
-                const order = [1, 2, 0, 3];
-                for (const at of order) {
-                    for (const other of order) {
-                        const box = cutoffs().nth(other).getByRole("checkbox", { name: "Use" });
+                // every copy keeps the name "Cutoff 0.6" and a copy goes in above the card it was made
+                // from, so each card is found by how many associations it keeps ("127 of 1,197
+                // edges" at 0.7), which the file gives for each cutoff and which is the same on or off
+                const cutoff = (value) =>
+                    u.page
+                        .getByRole("list", { name: "Filters" })
+                        .getByRole("group", { name: new RegExp(String.raw`^Cutoff 0\.6, ${kept(value)} of `) });
+                for (const at of SWEEP) {
+                    for (const other of SWEEP) {
+                        const box = cutoff(other).getByRole("checkbox", { name: "Use" });
                         if ((await box.isChecked()) !== (other === at)) await box.click();
                     }
                     await rerunResult(u, "Louvain");

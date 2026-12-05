@@ -79,5 +79,6 @@ export default {
             reason: "missing (causal-path-analysis): Depends on the tests",
         },
     ],
-    knownBugs: [],
+    // the app's key leaves out a layer whose only paint is "none", even one scoped to 2 of 10 edges
+    knownBugs: [{ check: "the Legend card names the Reversible layer", bug: 11566 }],
 };

@@ -63,7 +63,16 @@ export default {
                 const result = s.results.get(run.id);
                 return Object.fromEntries(s.data.nodes().map((n) => [n.id, result.node(n.id)?.group]));
             });
-            const colors = await look(g, "node", "node.labelColor");
+            // graphty-element reports a label field inside its label style: node.labelColor lands in
+            // explain()'s merged["node.labelStyle"].color, not in a merged["node.labelColor"] of its own
+            const colors = await g.session((s) =>
+                Object.fromEntries(
+                    s.data.nodes().map((n) => {
+                        const color = s.styles.explain({ node: n.id }).merged["node.labelStyle"]?.color;
+                        return [n.id, typeof color === "string" ? color.toUpperCase() : null];
+                    }),
+                ),
+            );
             const byGroup = {};
             for (const [id, group] of Object.entries(groups)) {
                 byGroup[group] ??= new Set();

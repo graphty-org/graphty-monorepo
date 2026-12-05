@@ -1,10 +1,11 @@
 /**
  * W415 Team Cyber Analysis on HoloLens 2 (Virtual Data Explorer): a small network session log laid
  * out by logical position. Prepared: edges as wide as their session count and as opaque as their
- * bytes, node shape by host type, the five hosts sending the most bytes selected, a card keeping two
- * hops around X1, the shortest route from X1 to the compromised S3 and a note on S3. Every runnable
- * step is a shared step, so the walk is empty. The immersive session is pending (no WebXR device in
- * headless Chromium) and a shared multi-user space is missing in the app.
+ * bytes, node shape by host type, the five hosts sending the most bytes selected (X2 then leaves the
+ * selection, as the card hides it), a card keeping two hops around X1, the shortest route from X1
+ * to the compromised S3 and a note on S3. Every runnable step is a shared step, so the walk is
+ * empty. The immersive session is pending (no WebXR device in headless Chromium) and a shared
+ * multi-user space is missing in the app.
  *
  * Data: fixtures/hosts.gexf (made by fixtures/make-research-network-files.mjs).
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-14.json, W415.
@@ -39,6 +40,16 @@ export default {
                 "replace",
                 { cause: "user" },
             );
+        });
+        // the top-5 cut finds the five hosts sending the most bytes, on the whole graph
+        assert.deepEqual(await p.session((s) => [...s.selection.nodes].map(String).sort()), [
+            "S2",
+            "W1",
+            "W2",
+            "X1",
+            "X2",
+        ]);
+        await p.session(async (s) => {
             await s.visibility.addCondition({
                 effect: "keep",
                 rule: { kind: "neighborhood", seeds: ["X1"], depth: 2 },
@@ -59,13 +70,15 @@ export default {
     },
 
     checks: {
-        "the five hosts sending the most bytes are selected": async (g) =>
+        // The prepare saw all five selected. With the app's working graph on, a filter drops what it
+        // hides from the selection (graphty-element VisibilityApi dropHiddenSelection, owner decision
+        // B), and the two-hop card hides X2, so four of the five stay selected.
+        "the top senders the two-hop card keeps stay selected, X2 dropped with the card": async (g) =>
             assert.deepEqual(await g.session((s) => [...s.selection.nodes].map(String).sort()), [
                 "S2",
                 "W1",
                 "W2",
                 "X1",
-                "X2",
             ]),
         "the route X1, W2, S2, S3 has its layer": async (g) => {
             assert.deepEqual((await latestPath(g)).nodes, ["X1", "W2", "S2", "S3"]);

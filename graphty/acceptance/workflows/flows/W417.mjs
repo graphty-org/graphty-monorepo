@@ -55,7 +55,8 @@ export default {
             assert.deepEqual(
                 await g.session((s) => ({
                     view: s.views.has("Finding"),
-                    tour: s.tours.list().some((t) => t.name === "Fly-through"),
+                    // session.tours is a map from a tour's name to the tour
+                    tour: s.tours.has("Fly-through"),
                     notes: s.notes.list().map((n) => [n.text, n.targets.some((t) => t.node === "Valjean")]),
                 })),
                 { view: true, tour: true, notes: [[NOTE, true]] },

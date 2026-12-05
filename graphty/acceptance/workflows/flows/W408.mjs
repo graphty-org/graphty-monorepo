@@ -15,7 +15,8 @@ import { applyLayout, bindStyle, look, rises } from "../prepare-data.mjs";
 import { filterDone, filterStep, newFilter, stepExcept } from "../steps.mjs";
 
 /**
- * For checks: each node's value of the last run of one algorithm's field.
+ * For checks: each node's value of the last run of one algorithm's field, for every node, the ones
+ * the hub card hides too (without { scope: "graph" } only the 18 shown ones are read).
  * @param g the readers
  * @param algorithm the algorithm
  * @param field the field
@@ -26,7 +27,9 @@ const values = (g, algorithm, field) =>
         (s, o) => {
             const run = s.runs.list().find((r) => r.algorithm === o.algorithm);
             const result = s.results.get(run.id);
-            return Object.fromEntries(s.data.nodes().map((n) => [n.id, result.node(n.id)?.[o.field] ?? null]));
+            return Object.fromEntries(
+                s.data.nodes({ scope: "graph" }).map((n) => [n.id, result.node(n.id)?.[o.field] ?? null]),
+            );
         },
         { algorithm, field },
     );
@@ -78,7 +81,7 @@ export default {
         },
         "every word carries a Louvain topic and is colored by it": async (g) => {
             const groups = await values(g, "louvain", "group");
-            const colors = await look(g, "node", "node.color");
+            const colors = await look(g, "node", "node.color", "graph");
             const by = {};
             for (const [id, group] of Object.entries(groups)) {
                 assert.notEqual(group, null, `${id} has a topic`);
@@ -91,7 +94,7 @@ export default {
         "words are never smaller for a higher Betweenness": async (g) => {
             const b = await values(g, "betweenness", "value");
             const nodes = Object.keys(b).map((id) => ({ id }));
-            rises(nodes, await look(g, "node", "node.size"), (n) => b[n.id], "node size by Betweenness");
+            rises(nodes, await look(g, "node", "node.size", "graph"), (n) => b[n.id], "node size by Betweenness");
         },
         "the shown words carry the topic column an export writes": async (g) => {
             const facts = await g.session((s) => {

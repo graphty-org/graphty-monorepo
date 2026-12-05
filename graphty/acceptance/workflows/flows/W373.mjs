@@ -121,10 +121,5 @@ export default {
             reason: "comparison-view (missing): no side-by-side or overlaid comparison of two networks on a shared layout",
         },
     ],
-    knownBugs: [
-        {
-            check: "weights carry both signs, and edge color is a diverging scale on weight",
-            bug: 11483,
-        },
-    ],
+    knownBugs: [],
 };

@@ -66,11 +66,15 @@ export default {
             const r = await g.session((s) => ({
                 layout: s.layout.id,
                 at: Object.fromEntries(
-                    s.data.nodes().map((n) => [n.id, [s.positions.get(n.id).x, s.positions.get(n.id).y]]),
+                    // every keyword, the ones the Total 5 or more card hides too
+                    s.data.nodes({ scope: "graph" }).map((n) => {
+                        const at = s.positions.get(n.id);
+                        return [n.id, at ? [at.x, at.y] : null];
+                    }),
                 ),
             }));
             assert.equal(r.layout, "fixed");
-            for (const n of NODES) assert.deepEqual(r.at[n.id].map(Number), [Number(n.x), Number(n.y)], n.id);
+            for (const n of NODES) assert.deepEqual(r.at[n.id]?.map(Number), [Number(n.x), Number(n.y)], n.id);
         },
         "the shown keywords are exactly those with total 5 or more": async (g) =>
             assert.deepEqual(await shown(g), KEPT),

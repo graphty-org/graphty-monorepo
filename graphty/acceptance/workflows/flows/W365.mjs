@@ -95,8 +95,15 @@ export default {
         "p08 carries the breaker note": async (g) =>
             oneNoteOn(g, "p08", ["breaker"], "Press contact: breaks privilege"),
         "the legend names Attorneys and Privilege breakers": async (g) => {
-            const names = await g.session((s) => JSON.stringify(s.styles.legend()));
-            assert.ok(names.includes("Attorneys") && names.includes("Privilege breakers"), names);
+            // the element's legend blocks name their layer by id; the key card writes the names
+            const r = await g.session((s) => {
+                const ids = new Set(s.styles.legend().map((b) => b.layerId));
+                return s.styles
+                    .list()
+                    .filter((l) => ids.has(l.id))
+                    .map((l) => l.name);
+            });
+            assert.ok(r.includes("Attorneys") && r.includes("Privilege breakers"), JSON.stringify(r));
             await legendNames(g, ["Attorneys", "Privilege breakers"]);
         },
     },

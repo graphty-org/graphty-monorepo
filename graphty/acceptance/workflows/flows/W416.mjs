@@ -111,7 +111,8 @@ export default {
             assert.ok(Math.hypot(at[0].x - at[1].x, at[0].y - at[1].y, at[0].z - at[1].z) > 1e-3, JSON.stringify(at));
         },
         "the tour Fly-by has 2 stops": async (g) =>
-            assert.equal(await g.session((s) => s.tours.list().find((t) => t.name === "Fly-by")?.tour.stops.length), 2),
+            // session.tours is a map from a tour's name to the tour
+            assert.equal(await g.session((s) => s.tours.get("Fly-by")?.stops.length), 2),
     },
 
     pending: [

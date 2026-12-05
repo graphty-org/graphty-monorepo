@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 
 import { runFor, score } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, look } from "../prepare-data.mjs";
-import { filterToNeighbors, find, setHops } from "../steps.mjs";
+import { filterToNeighbors, find, neighborhood, setHops } from "../steps.mjs";
 
 const PHONE_1 = "phone:555-0101";
 const PHONE_2 = "phone:555-0202";
@@ -45,9 +45,9 @@ export default {
     async walk(u) {
         await u.step("2. Expand a suspect's neighbors", async () => {
             await find(u, "Ann");
-            await u.key("Escape");
-            await u.key("g");
-            await u.page.getByRole("group", { name: /and \d+ connections?/ }).waitFor();
+            // Neighborhood (G) on the selected node, pressed where the Find pick leaves the keyboard:
+            // Escape outside a field clears the selection G acts on (as steps.mjs neighborhood says)
+            await neighborhood(u, "Ann");
             await setHops(u, 2);
             await filterToNeighbors(u);
         });

@@ -3,8 +3,9 @@
  * table from a structure-learning run, with tiers. Prepared: arcs as wide as their strength, a "Low
  * direction confidence" layer dashing arcs with direction below 0.6, an "Undirected mark" layer
  * putting an open dot on arcs below 0.5, Columns by group on the tier column, and two cards,
- * "Strength 0.5" (on) and "Strength 0.8" (off). The walk compares the two thresholds by switching
- * the cards, then reads the legend. Structure learning itself is missing in the app.
+ * "Strength 0.5" (on) and "Strength 0.8" (off). The walk switches the Layout settings' "Shown nodes
+ * only" off, compares the two thresholds by switching the cards, then reads the legend at 0.8, where
+ * the open dot's one arc is hidden. Structure learning itself is missing in the app.
  *
  * Data: fixtures/causal-arcs.graphty.json (causal-tiers.csv and causal-arcs.csv loaded with their
  * roles, built by fixtures/build-research-network-projects.mjs).
@@ -14,7 +15,7 @@ import assert from "node:assert/strict";
 
 import { legendNames, showLegend } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, legendShows, look, rises } from "../prepare-data.mjs";
-import { filterCard, place, useFilter } from "../steps.mjs";
+import { canvasTool, filterCard, place, useFilter } from "../steps.mjs";
 
 let before = null;
 
@@ -58,6 +59,20 @@ export default {
 
     async walk(u) {
         await u.step("2. Compare two thresholds: switch from 0.5 to 0.8", async () => {
+            // "Shown nodes only" (the app's default) lays out what a filter shows again, and at 0.8
+            // Diet loses its last arc: the reader switches it off first so the variables keep their
+            // places. Every variable is shown at 0.5, so switching it lays out the same graph.
+            await u.click(canvasTool(u, "Layout"));
+            const popover = u.page.getByRole("dialog", { name: "Layout" });
+            await u.click(popover.getByRole("button", { name: "Layout settings", exact: true }));
+            const settings = u.page.getByRole("dialog", { name: "Layout settings" });
+            const shownOnly = settings.getByRole("checkbox", { name: "Shown nodes only", exact: true });
+            if (await shownOnly.isChecked()) await u.click(shownOnly);
+            await settings.getByRole("checkbox", { name: "Shown nodes only", exact: true, checked: false }).waitFor();
+            await u.key("Escape");
+            await settings.waitFor({ state: "hidden" });
+            if (await popover.isVisible()) await u.key("Escape");
+            await popover.waitFor({ state: "hidden" });
             await place(u, "Data");
             await useFilter(u, "Strength 0.5", false);
             await useFilter(u, "Strength 0.8", true);
@@ -102,9 +117,10 @@ export default {
             rises(edges, await look(g, "edge", "edge.width"), (e) => e.strength, "edge width by strength");
         },
         "3 arcs are dashed and 1 has an open-dot tail": async (g) => {
-            const edges = await g.session((s) => s.data.edges());
-            const styles = await look(g, "edge", "edge.style");
-            const tails = await look(g, "edge", "edge.arrowTail");
+            // read over every arc, the ones the 0.8 card hides too: the layers are drawn at 0.5
+            const edges = await g.session((s) => s.data.edges({ scope: "graph" }));
+            const styles = await look(g, "edge", "edge.style", "graph");
+            const tails = await look(g, "edge", "edge.arrowTail", "graph");
             const name = (e) => `${e.source}-${e.target}`;
             assert.deepEqual(
                 edges
@@ -137,9 +153,13 @@ export default {
         },
         "the arc table an export writes is the four shown arcs": async (g) =>
             assert.equal(await g.session((s) => s.data.edges({ scope: "visible" }).length), 4),
-        "the Legend card shows the width by strength and both edge layers": async (g) => {
+        "at 0.8 the Legend card shows the width by strength and the dashed layer, not the open dot": async (g) => {
+            // the key names only what is drawn: at 0.8 SES-Smoking is still dashed, but the open
+            // dot's one arc (SES-Diet, strength 0.7) is hidden, so its layer keys nothing
             await legendShows(g, [["edge.width", "strength"]]);
-            await legendNames(g, ["Low direction confidence", "Undirected mark"]);
+            await legendNames(g, ["Low direction confidence"]);
+            const text = await g.page.getByRole("region", { name: "Legend" }).innerText();
+            assert.ok(!text.includes("Undirected mark"), text);
         },
     },
 

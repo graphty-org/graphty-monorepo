@@ -18,7 +18,7 @@
 import assert from "node:assert/strict";
 
 import { loadTables } from "../prepare-data.mjs";
-import { opened } from "../steps.mjs";
+import { centerNode, clickCanvasCenter, opened } from "../steps.mjs";
 
 // what the saved project held and what came back when it was opened again, read in the prepare
 let reopened = null;
@@ -71,8 +71,15 @@ export default {
             await u.page.getByRole("menuitem", { name: /^Back to start/ }).click();
             await u.upload(u.page.getByRole("button", { name: /^Open a file/ }), "staff-50k.graphml");
             await opened(u);
-            const box = await u.page.getByRole("img", { name: "Graph drawing" }).boundingBox();
-            await u.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+            // the middle of a 50,000-node drawing is often empty: Find puts a node there first, then
+            // the selection Find made is cleared (Escape leaves the Find box, Escape on the drawing
+            // clears), so the click alone selects what is under the pointer
+            await centerNode(u, "Person 00000");
+            await u.key("/");
+            await u.key("Escape");
+            await u.key("Escape");
+            await u.page.getByRole("treeitem", { name: /^Selected, .*\b0 nodes\b/ }).waitFor();
+            await clickCanvasCenter(u);
         });
     },
 

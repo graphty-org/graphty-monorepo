@@ -36,8 +36,20 @@ export default {
     },
 
     checks: {
-        "the Legend is shown and lists the support label binding": async (g) => {
-            await legendLists(g, [], [["edge.label", "support"]]);
+        // the card gives a label binding no section by design: the drawn text is its own key
+        // (graphty/src/workspace/canvas/legendWords.ts, TEXT_PART); graphty-element's legend holds it
+        "the Legend is shown and graphty-element's legend holds the support label binding": async (g) => {
+            await legendLists(g, []);
+            const fields = await g.session((s) =>
+                s.styles
+                    .legend()
+                    .filter((b) => b.channel === "edge.label" && b.kind !== "literal")
+                    .map((b) => JSON.stringify(b.field?.path ?? null)),
+            );
+            assert.ok(
+                fields.some((f) => f.includes("support")),
+                JSON.stringify(fields),
+            );
         },
         "inner branches label their support": async (g) => {
             const labels = await looks(g, "edge", "edge.label");

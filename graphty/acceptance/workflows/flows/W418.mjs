@@ -1,7 +1,9 @@
 /**
  * W418 Browser WebXR Session on a Standalone Headset: Les Miserables with labels and tooltips from
  * the name column, Valjean found and selected, and a card keeping Valjean and his neighbors. The walk
- * rests the real pointer on Javert for his tooltip (a tooltip is drawn only on the pointer's path).
+ * rests the real pointer on Javert for his tooltip. graphty-element draws a node's tooltip on the
+ * canvas (a text plane, graphty-element/src/Node.ts), not as an HTML role="tooltip", so the checks
+ * read the hover event's tooltip words and the node's drawn tooltip.
  * Entering and leaving VR are pending (no WebXR device in headless Chromium); the check after Exit VR
  * (the selection kept) is the one to turn on with it. The overview minimap is element-only.
  *
@@ -10,6 +12,7 @@
  */
 import assert from "node:assert/strict";
 
+import { listenForHovers, screenPoint } from "../fixtures/prepared-state.mjs";
 import { bindStyle, look } from "../prepare-data.mjs";
 
 // where Javert is drawn on the page, read at the end of the prepare
@@ -34,24 +37,34 @@ export default {
                 rule: { kind: "neighborhood", seeds: ["Valjean"], depth: 1 },
             });
         });
-        javert = await p.element((e) => {
-            const box = e.getBoundingClientRect();
-            const at = e.nodeScreenPosition("Javert");
-            return { x: box.left + at.x, y: box.top + at.y };
-        });
+        await listenForHovers(p);
+        // read once the neighbor card's shown nodes are laid out again and framed, or the pointer
+        // lands where Javert was before the card
+        javert = await screenPoint(p, "Javert");
     },
 
     async walk(u) {
         await u.step("2. Hover a node for its tooltip", async () => {
             await u.page.mouse.move(javert.x - 20, javert.y);
             await u.page.mouse.move(javert.x, javert.y, { steps: 4 });
-            await u.page.getByRole("tooltip").filter({ hasText: "Javert" }).waitFor();
         });
     },
 
     checks: {
         "the pointer rests on Javert": async (g) =>
             assert.equal(String(await g.session((s) => s.selection.hovered)), "Javert"),
+        "Javert's tooltip is drawn and reads his name": async (g) => {
+            const heard = await g.session(() => globalThis.heardHovers ?? []);
+            assert.ok(
+                heard.some((h) => h.node === "Javert" && h.tooltip === "Javert"),
+                JSON.stringify(heard),
+            );
+            const shown = await g.element((e) => {
+                const node = e.graph.getNode("Javert");
+                return { drawn: node?.tooltip !== undefined, text: node?.tooltipText };
+            });
+            assert.deepEqual(shown, { drawn: true, text: "Javert" });
+        },
         "Valjean alone is selected": async (g) =>
             assert.deepEqual(await g.session((s) => [...s.selection.nodes].map(String)), ["Valjean"]),
         "the neighbor card keeps Valjean and his 36 neighbors": async (g) => {

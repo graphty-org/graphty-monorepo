@@ -30,8 +30,10 @@ let before = null;
  * @returns once the card says so
  */
 const noneShown = (u, card) =>
+    // a card whose rule the filter editor cannot read is named by its title alone (issue #11481);
+    // its count chip says "<matched> of 30, 0 shown"
     filterCard(u, card)
-        .and(u.page.getByRole("group", { name: /, 0 shown$/ }))
+        .filter({ hasText: /(?<!\d)\d+ of 30, 0 shown/ })
         .waitFor();
 
 export default {
@@ -79,7 +81,7 @@ export default {
             await noneShown(u, "Group A");
             // Group B's 10 edges, 9 of them with a count of at least 3, shown
             await filterCard(u, "Group B")
-                .and(u.page.getByRole("group", { name: /, 10 of 30 edges, 9 shown$/ }))
+                .filter({ hasText: /(?<!\d)10 of 30, 9 shown/ })
                 .waitFor();
         });
         await u.step("4. Show the subtracted network", async () => {

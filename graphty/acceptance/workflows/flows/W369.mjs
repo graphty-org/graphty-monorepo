@@ -88,7 +88,8 @@ export default {
     async walk(u) {
         await u.step("6. Hide names for screen sharing", async () => {
             await everything(u);
-            await u.click("Remove node label");
+            // the Node tab's Text group names the button "Remove label"
+            await u.click("Remove label");
         });
         await u.step("7. Hover a participant for details", async () => {
             await u.page.mouse.move(busiest.at.x - 6, busiest.at.y - 6);

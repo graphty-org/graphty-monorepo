@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 
 import { bindStyle } from "../prepare-data.mjs";
-import { runFor } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor } from "../prepare-analysis.mjs";
 import { rowsOf } from "../fixtures/process-map-state.mjs";
 import {
     binding,
@@ -39,9 +39,13 @@ export default {
         });
         assert.deepEqual(counts, { nodes: 8, edges: 12 });
         await layout(p, "force", { seed: 1 });
-        await runFor(p, "louvain", "Louvain");
-        await runFor(p, "betweenness", "Betweenness");
-        await runFor(p, "closeness", "Closeness");
+        const louvain = await runFor(p, "louvain", "Louvain");
+        const betweenness = await runFor(p, "betweenness", "Betweenness");
+        const closeness = await runFor(p, "closeness", "Closeness");
+        // each run's color layers sit above the Everything layer and paint over the side colors, and
+        // the key shows one block per channel, the one drawn on top: the reader switches the runs'
+        // layers off to read the side colors (the runs stay, read as values and communities)
+        await hideRunLayers(p, [louvain, betweenness, closeness]);
         await bindStyle(p, "node.color", "side");
     },
 
@@ -50,8 +54,10 @@ export default {
     },
 
     checks: {
-        "the Legend lists the side colors and the Louvain groups": async (g) =>
-            legendLists(g, ["left", "right", "Louvain"], [["node.color", "side"]]),
+        // the Louvain communities are read through the run below: their color layers would cover
+        // the side colors, and the key lists only the color drawn on top
+        "the Legend lists the left and right side colors": async (g) =>
+            legendLists(g, ["left", "right"], [["node.color", "side"]]),
         "no Louvain community mixes left and right responses": async (g) => {
             const groups = await groupsOf(g, "louvain");
             assert.ok(groups.length >= 2, JSON.stringify(groups));

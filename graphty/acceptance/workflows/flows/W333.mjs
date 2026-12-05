@@ -140,8 +140,9 @@ export default {
             const top = await g.session((s) => {
                 const run = s.runs.list().find((x) => x.algorithm === "degree");
                 const path = s.results.path(run.id);
+                // every note, not only the 2-hop neighborhood the Around n001 card shows
                 return s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .map((n) => [String(n.id), s.styles.valueAt({ node: n.id }, path)])
                     .sort((a, b) => b[1] - a[1])
                     .slice(0, 10);

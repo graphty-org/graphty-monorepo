@@ -152,7 +152,7 @@ const test = {
 
     checks: {
         "the facts' time is their date": async (g) =>
-            assert.equal(await g.session((s) => s.time.field?.nodes?.start), "data.date"),
+            assert.equal(await g.session((s) => s.time.field?.nodes?.start), "date"),
         "the Termination card shows f001 and hides the Wages fact f004": async (g) =>
             assert.deepEqual(await g.session((s) => [s.visibility.nodes.has("f001"), s.visibility.nodes.has("f004")]), [
                 true,

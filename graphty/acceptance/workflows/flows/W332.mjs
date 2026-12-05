@@ -84,9 +84,10 @@ export default {
         },
         "59 entities: the merged AI keeps all 7 relations": async (g) => {
             const r = await g.session((s) => ({
-                nodes: s.data.nodes().length,
-                ai: s.data.edges().filter((e) => e.source === "AI" || e.target === "AI").length,
-                other: s.data.nodes().some((n) => n.id === "artificial intelligence"),
+                // the whole graph: the Relations to review card hides some of AI's relations
+                nodes: s.data.nodes({ scope: "graph" }).length,
+                ai: s.data.edges({ scope: "graph" }).filter((e) => e.source === "AI" || e.target === "AI").length,
+                other: s.data.nodes({ scope: "graph" }).some((n) => n.id === "artificial intelligence"),
             }));
             assert.deepEqual(r, { nodes: 59, ai: 7, other: false });
         },

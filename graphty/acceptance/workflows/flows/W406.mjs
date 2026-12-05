@@ -80,9 +80,11 @@ export default {
         },
         "the Legend card names every relation": (g) => legendNames(g, RELATIONS),
         "links are colored and patterned per relation": async (g) => {
-            const edges = await g.session((s) => s.data.edges());
-            const colors = await look(g, "edge", "edge.color");
-            const styles = await look(g, "edge", "edge.style");
+            // every link, the ones the relation card hides too: without { scope: "graph" } only the 2
+            // shown ones are read
+            const edges = await g.session((s) => s.data.edges({ scope: "graph" }));
+            const colors = await look(g, "edge", "edge.color", "graph");
+            const styles = await look(g, "edge", "edge.style", "graph");
             const per = (drawn) => {
                 const by = {};
                 for (const e of edges) {
@@ -104,7 +106,10 @@ export default {
         },
         "the note is on the Trust -> Risk link": async (g) => {
             const facts = await g.session((s) => {
-                const link = s.data.edges().find((e) => String(e.source) === "Trust" && String(e.target) === "Risk");
+                // the relation card hides Trust -> Risk, so it is found in the whole graph
+                const link = s.data
+                    .edges({ scope: "graph" })
+                    .find((e) => String(e.source) === "Trust" && String(e.target) === "Risk");
                 return s.notes.list().map((n) => ({ text: n.text, on: n.targets.some((t) => t.edge === link.id) }));
             });
             assert.deepEqual(facts, [{ text: NOTE, on: true }]);
@@ -120,7 +125,9 @@ export default {
                 const saved = await s.project.save({ format: 1 });
                 const savedPins = JSON.parse(saved.text).positions?.pinned ?? [];
                 await s.project.open(saved.text);
-                const link = s.data.edges().find((e) => String(e.source) === "Trust" && String(e.target) === "Risk");
+                const link = s.data
+                    .edges({ scope: "graph" })
+                    .find((e) => String(e.source) === "Trust" && String(e.target) === "Risk");
                 return {
                     savedPins: savedPins.map(String),
                     pinned: [...s.positions.pinned].map(String),

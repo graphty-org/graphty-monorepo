@@ -1,10 +1,11 @@
 /**
  * W423 Draw a Causal DAG, Mark Roles, Read Adjustment Sets and Report: a small causal DAG (a stand-in
- * for one drawn by hand) with role and time columns. Prepared: one layer per role (Exposure, Outcome
- * and Unobserved colored, Adjusted boxed), the graph directed, every edge with a normal arrowhead,
- * Layered left to right, Every route and the shortest path from Smoking to Cancer following edge
- * direction, and an assumption note. The walk reads the legend. Drawing the DAG, classifying causal
- * paths, adjustment sets and the DAGitty export are missing in the app.
+ * for one drawn by hand) with role and time columns. Prepared: the graph directed, every edge with a
+ * normal arrowhead, Layered left to right, Every route and the shortest path from Smoking to Cancer
+ * following edge direction, one layer per role above them (Exposure, Outcome and Unobserved
+ * colored, Adjusted boxed), and an assumption note. The walk reads the legend. Drawing the DAG,
+ * classifying causal paths, adjustment sets and the DAGitty export are missing in the app. The role
+ * layers are added after the paths (the plan adds them first) so they sit above the paths' layers.
  *
  * Data: fixtures/causal-dag.gml (made by fixtures/make-research-network-files.mjs).
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-14.json, W423.
@@ -30,33 +31,40 @@ export default {
     async prepare(p) {
         await p.openFile("causal-dag.gml");
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [8, 10]);
-        await p.session(async (s, roles) => {
-            for (const [name, role, set] of roles)
-                await s.styles.add({
-                    name,
-                    target: "node",
-                    selector: { match: "expression", where: `data.role == '${role}'` },
-                    set,
-                });
+        await p.session(async (s) => {
             await s.config.set({ data: { directed: true } });
             const edges = s.styles.list().find((l) => l.name === "Everything" && l.target === "edge");
             await s.styles.update(edges.id, { set: { ...edges.set, "edge.arrowHead": "normal" } });
-        }, ROLES);
+        });
         await applyLayout(p, "graphviz-dot", { options: { rankdir: "LR" } });
-        await p.session(async (s, text) => {
-            await s.selection.apply({ nodes: ["Smoking", "Cancer"] }, "replace");
-            await s.runs.start(
-                "all-paths",
-                { source: "Smoking", target: "Cancer", direction: "out", maxLength: 8 },
-                { style: { name: "Every route" } },
-            );
-            await s.runs.start(
-                "shortest-path",
-                { source: "Smoking", target: "Cancer", direction: "out" },
-                { style: { name: "Shortest path" } },
-            );
-            await s.notes.add({ text, tags: ["assumption"], targets: [{ graph: true }] });
-        }, NOTE);
+        await p.session(
+            async (s, o) => {
+                await s.selection.apply({ nodes: ["Smoking", "Cancer"] }, "replace");
+                await s.runs.start(
+                    "all-paths",
+                    { source: "Smoking", target: "Cancer", direction: "out", maxLength: 8 },
+                    { style: { name: "Every route" } },
+                );
+                await s.runs.start(
+                    "shortest-path",
+                    { source: "Smoking", target: "Cancer", direction: "out" },
+                    { style: { name: "Shortest path" } },
+                );
+                // The role layers go on top of the paths' layers, as a reader adds them after the
+                // analysis: the paths' color would otherwise paint over Smoking and Cancer, and the
+                // key names only what is drawn. The paths' edges keep their color.
+                await s.styles.settled();
+                for (const [name, role, set] of o.roles)
+                    await s.styles.add({
+                        name,
+                        target: "node",
+                        selector: { match: "expression", where: `data.role == '${role}'` },
+                        set,
+                    });
+                await s.notes.add({ text: o.text, tags: ["assumption"], targets: [{ graph: true }] });
+            },
+            { roles: ROLES, text: NOTE },
+        );
     },
 
     async walk(u) {

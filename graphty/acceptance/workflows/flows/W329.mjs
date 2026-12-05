@@ -124,6 +124,9 @@ export default {
             await centerNode(u, "Paper A notes");
             await clickCanvasCenter(u);
             await u.page.getByRole("treeitem", { name: /^Selected, .*\b1 node\b/ }).waitFor();
+            // centerNode set the reader's system to reduce motion, under which the element skips the
+            // layout transition (Graph.setReducedMotion); the reader wants the glide, so motion is on
+            await u.page.emulateMedia({ reducedMotion: "no-preference" });
             await glideTo(u, "Rings around a node");
         });
     },

@@ -83,7 +83,10 @@ export default {
             const covariance = await g.session((s) => {
                 const e = s.data.edges().find((x) => String(x.source) === "s1" && String(x.target) === "s2");
                 const m = s.styles.explain({ edge: e.id }).merged;
-                return { head: m["edge.arrowHead"], tail: m["edge.arrowTail"], style: m["edge.style"] };
+                // no layer writes a head here: a directed edge draws the default head, which the
+                // element answers for this edge
+                const head = m["edge.arrowHead"] ?? s.styles.defaultValue("edge.arrowHead", e.id);
+                return { head, tail: m["edge.arrowTail"], style: m["edge.style"] };
             });
             assert.equal(covariance.tail, "normal");
             assert.ok(covariance.head && covariance.head !== "none", JSON.stringify(covariance));

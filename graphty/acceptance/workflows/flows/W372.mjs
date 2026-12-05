@@ -16,7 +16,11 @@ import assert from "node:assert/strict";
 import { bindStyle } from "../prepare-data.mjs";
 import { conditionLayer, layerCount, loadWithRoles, rowsOf } from "../fixtures/process-map-state.mjs";
 
-const XY = Object.fromEntries(rowsOf("symptom-items-xy.csv").map((r) => [r.id, [Number(r.x), Number(r.y)]]));
+// x and y are the last two fields: rowsOf splits on every comma, so a quoted item_text holding one
+// ("Feeling down, depressed or hopeless") shifts the later columns' names
+const XY = Object.fromEntries(
+    rowsOf("symptom-items-xy.csv").map((r) => [r.id, Object.values(r).slice(-2).map(Number)]),
+);
 const MAX = Math.max(
     ...["symptom-weights-a.csv", "symptom-weights-b.csv"].flatMap((f) =>
         rowsOf(f).map((r) => Math.abs(Number(r.weight))),

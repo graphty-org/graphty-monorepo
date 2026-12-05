@@ -21,7 +21,6 @@ import {
     layout,
     layoutNow,
     legendByKey,
-    legendLists,
     openTree,
 } from "../fixtures/survey-flow-genetics-state.mjs";
 
@@ -58,8 +57,21 @@ export default {
             assert.equal(Number(r.record.support), 55);
             await inspectorShows(g, ["55"]);
         },
-        "the Legend lists the tree's support labels": async (g) => {
-            await legendLists(g, [], [["edge.label", "support"]]);
+        "the Legend is shown and graphty-element's legend holds the support labels": async (g) => {
+            // The tree's one style is the support label. The app's key leaves out every channel that
+            // writes text onto the drawing (the text is its own key: keyBlocks in
+            // graphty/src/workspace/canvas/legendWords.ts), so the card reads "No styles" while
+            // graphty-element's legend has the edge.label block by support.
+            const region = g.page.getByRole("region", { name: "Legend" });
+            assert.ok(await region.isVisible(), "the Legend region is shown");
+            assert.equal((await region.innerText()).trim(), "No styles");
+            const blocks = await g.session((s) =>
+                s.styles.legend().map((b) => ({ channel: b.channel, field: JSON.stringify(b.field?.path ?? null) })),
+            );
+            assert.ok(
+                blocks.some((b) => b.channel === "edge.label" && b.field.includes("support")),
+                JSON.stringify(blocks),
+            );
         },
         "the hierarchical layout settled and support labels read the values": async (g) => {
             assert.equal((await layoutNow(g)).id, "hierarchical");

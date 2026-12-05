@@ -112,7 +112,7 @@ export default {
         },
         ...(SOURCE_STEPS ? splitChecks : {}),
         "the documents' time is date_sent": async (g) =>
-            assert.equal(await g.session((s) => s.time.field?.nodes?.start), "data.date_sent"),
+            assert.equal(await g.session((s) => s.time.field?.nodes?.start), "date_sent"),
         "the overview counts the graph's components": async (g) => {
             const count = await g.session((s) => s.data.statistics({ scope: "all" }).components.count);
             assert.equal(count, COMPONENTS);

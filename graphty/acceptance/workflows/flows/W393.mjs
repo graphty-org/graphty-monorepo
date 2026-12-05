@@ -55,7 +55,14 @@ export default {
         "the style file's layers are the project's, the clade binding among them": async (g) => {
             const { name, style } = styleDownload("W393");
             assert.match(name, /\.style\.json$/);
-            const names = await g.session((s) => s.styles.list().map((l) => l.name));
+            // the element's own layers (Node defaults, Edge defaults: locked) come with the element
+            // and a style file leaves them out (StylesApi.toDocument)
+            const names = await g.session((s) =>
+                s.styles
+                    .list()
+                    .filter((l) => !l.locked)
+                    .map((l) => l.name),
+            );
             assert.deepEqual(
                 style.layers.map((l) => l.name),
                 names,

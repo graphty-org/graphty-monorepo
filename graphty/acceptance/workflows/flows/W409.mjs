@@ -3,7 +3,9 @@
  * (its neighbors), with Jaccard standing in for logDice. Prepared: a "Collocates of policy" card (one
  * hop from policy), a "Statistic at least 0.12" card, Spring, size by frequency, color by topic and
  * a tooltip reading the concordance column. The walk rests the real pointer on doctor for its
- * concordance preview (a tooltip is drawn only on the pointer's path) and reads the legend. The
+ * concordance preview and reads the legend. graphty-element draws a node's tooltip on the canvas
+ * (a text plane, graphty-element/src/Node.ts), not as an HTML role="tooltip", so the checks read the
+ * hover event's tooltip words and the node's drawn tooltip. The
  * corpus search, placing collocates left or right of the node word and recording the parameters
  * notation are missing in the app.
  *
@@ -12,7 +14,7 @@
  */
 import assert from "node:assert/strict";
 
-import { screenPoint } from "../fixtures/prepared-state.mjs";
+import { listenForHovers, screenPoint } from "../fixtures/prepared-state.mjs";
 import { legendNames, showLegend } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, legendShows, look, rises } from "../prepare-data.mjs";
 
@@ -44,11 +46,10 @@ export default {
         await applyLayout(p, "force", { engine: "spring", options: { seed: 1 } });
         await bindStyle(p, "node.size", "frequency");
         await bindStyle(p, "node.color", "topic");
-        // add-a-tooltip: the label template form the Style panel writes, on the Everything node layer
-        await p.session(async (s) => {
-            const layer = s.styles.list().find((l) => l.name === "Everything" && l.target === "node");
-            await s.styles.update(layer.id, { set: { ...layer.set, "node.tooltip": "{concordance}" } });
-        });
+        // add-a-tooltip: the Everything layer's tooltip bound to the concordance column, as the Style
+        // panel writes it (a literal "{concordance}" in set would draw those braces, not the column)
+        await bindStyle(p, "node.tooltip", "concordance");
+        await listenForHovers(p);
         // read once the camera has framed what the cards keep, or the pointer lands where doctor was
         doctor = await screenPoint(p, "doctor");
     },
@@ -60,9 +61,14 @@ export default {
             await u.page.getByText("Opened text-words", { exact: true }).waitFor({ state: "hidden" });
             await u.page.mouse.move(doctor.x - 20, doctor.y);
             await u.page.mouse.move(doctor.x, doctor.y, { steps: 4 });
-            await u.page.getByRole("tooltip").filter({ hasText: "the doctor in context" }).waitFor();
         });
-        await u.step("4. Read the Legend card for the deliverable", () => showLegend(u));
+        await u.step("4. Read the Legend card for the deliverable", async () => {
+            await showLegend(u);
+            // the Legend click took the pointer off the canvas, which ends the hover and takes the
+            // tooltip away: rest it on doctor again, so the checks see its tooltip
+            await u.page.mouse.move(doctor.x - 20, doctor.y);
+            await u.page.mouse.move(doctor.x, doctor.y, { steps: 4 });
+        });
     },
 
     checks: {
@@ -88,7 +94,16 @@ export default {
         },
         "the pointer is on doctor and its tooltip reads its concordance": async (g) => {
             assert.equal(String(await g.session((s) => s.selection.hovered)), "doctor");
-            assert.ok(await g.page.getByRole("tooltip").filter({ hasText: "the doctor in context" }).isVisible());
+            const heard = await g.session(() => globalThis.heardHovers ?? []);
+            assert.ok(
+                heard.some((h) => h.node === "doctor" && h.tooltip === "the doctor in context"),
+                JSON.stringify(heard),
+            );
+            const shown = await g.element((e) => {
+                const node = e.graph.getNode("doctor");
+                return { drawn: node?.tooltip !== undefined, text: node?.tooltipText };
+            });
+            assert.deepEqual(shown, { drawn: true, text: "the doctor in context" });
         },
         "words are never smaller for a higher frequency": async (g) => {
             const nodes = await g.session((s) => s.data.nodes());

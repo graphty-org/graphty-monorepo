@@ -86,10 +86,11 @@ export default {
             assert.ok(edge?.values.includes("about"), JSON.stringify(blocks));
             await legendNames(g, [...node.values, ...edge.values]);
         },
-        "the inspector is on C1, centrality, with Degree (In) 4": async (g) => {
+        "the inspector is on C1, centrality, with in-degree 4, first of 12": async (g) => {
             const panel = g.page.getByRole("complementary", { name: "Inspector" });
             assert.equal(await panel.getByRole("heading", { name: "centrality", level: 2 }).count(), 1);
-            assert.match(await panel.innerText(), /Degree \(In\)\s*4\b/);
+            // the Results group names a run by its algorithm: "Degree 4, #1 of 12"
+            assert.equal(await panel.getByRole("button", { name: /^Degree 4, #1 of 12$/ }).count(), 1);
         },
         "the shown nodes are C1, P1, P2, P4 and P5": async (g) =>
             assert.deepEqual(await g.session((s) => [...s.visibility.nodes].map(String).sort()), [

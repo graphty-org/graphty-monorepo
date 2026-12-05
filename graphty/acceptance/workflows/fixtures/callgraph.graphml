@@ -4,7 +4,7 @@
   <key id="kind" for="node" attr.name="kind" attr.type="string"/>
   <key id="package" for="node" attr.name="package" attr.type="string"/>
   <key id="kind" for="edge" attr.name="kind" attr.type="string"/>
-  <key id="count" for="edge" attr.name="count" attr.type="string"/>
+  <key id="count" for="edge" attr.name="count" attr.type="int"/>
   <graph id="G" edgedefault="directed">
     <node id="pkg.ui"><data key="label">pkg.ui</data><data key="kind">package</data><data key="package">ui</data></node>
     <node id="pkg.core"><data key="label">pkg.core</data><data key="kind">package</data><data key="package">core</data></node>

@@ -21,20 +21,21 @@ const csv = (head, rows) => [head.join(","), ...rows.map((r) => r.join(","))].jo
 const xml = (s) => String(s).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 
 /**
- * A GraphML file: string keys on nodes and edges.
+ * A GraphML file: string keys on nodes and edges, unless a key is given as [name, attr.type].
  * @param o the graph
  * @param o.directed whether edges are directed
- * @param o.nodeKeys node attribute names
- * @param o.edgeKeys edge attribute names
+ * @param o.nodeKeys node attribute names, or [name, attr.type]
+ * @param o.edgeKeys edge attribute names, or [name, attr.type]
  * @param o.nodes [id, { key: value }]
  * @param o.edges [source, target, { key: value }]
  * @returns the file's text
  */
 function graphml({ directed, nodeKeys, edgeKeys, nodes, edges }) {
-    const keys = [
-        ...nodeKeys.map((k) => `  <key id="${k}" for="node" attr.name="${k}" attr.type="string"/>`),
-        ...edgeKeys.map((k) => `  <key id="${k}" for="edge" attr.name="${k}" attr.type="string"/>`),
-    ];
+    const key = (target) => (k) => {
+        const [name, type] = Array.isArray(k) ? k : [k, "string"];
+        return `  <key id="${name}" for="${target}" attr.name="${name}" attr.type="${type}"/>`;
+    };
+    const keys = [...nodeKeys.map(key("node")), ...edgeKeys.map(key("edge"))];
     const data = (o) =>
         Object.entries(o)
             .map(([k, v]) => `<data key="${k}">${xml(v)}</data>`)
@@ -458,7 +459,8 @@ write(
     graphml({
         directed: true,
         nodeKeys: ["label", "kind", "package"],
-        edgeKeys: ["kind", "count"],
+        // count is a number, so a call's width can follow it
+        edgeKeys: ["kind", ["count", "int"]],
         nodes: [
             ["pkg.ui", { label: "pkg.ui", kind: "package", package: "ui" }],
             ["pkg.core", { label: "pkg.core", kind: "package", package: "core" }],

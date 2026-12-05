@@ -2,7 +2,7 @@
  * W410 Topic Model or Embeddings to a Topic or Document Network: the 20 words stand in for topics or
  * documents, Jaccard for their similarity, share for the topic proportion and year for the period.
  * Prepared: a "Similarity at least 0.12" card and a "Largest component" card, Louvain, Spring, size by
- * share, color by year, the date column declared as the nodes' time and the timeline window on 2020.
+ * share, color by year (the Louvain run's color layer switched off), the date column declared as the nodes' time and the timeline window on 2020.
  * The walk reads the legend. Building the similarity graph from a matrix is missing in the app.
  *
  * Data: fixtures/text-words.graphty.json (built by fixtures/build-research-network-projects.mjs).
@@ -10,7 +10,7 @@
  */
 import assert from "node:assert/strict";
 
-import { legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
+import { hideRunLayers, legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, legendShows } from "../prepare-data.mjs";
 
 export default {
@@ -36,10 +36,13 @@ export default {
                 rule: { kind: "component", id },
             });
         });
-        await runFor(p, "louvain", "Louvain");
+        const louvain = await runFor(p, "louvain", "Louvain");
         await applyLayout(p, "force", { engine: "spring", options: { seed: 1 } });
         await bindStyle(p, "node.size", "share");
         await bindStyle(p, "node.color", "year");
+        // Louvain's run adds a color layer above Everything that paints every node by its cluster,
+        // and the app's key lists only what is drawn: the reader switches it off to see the years
+        await hideRunLayers(p, [louvain]);
         await p.session(async (s) => {
             await s.time.setField({ nodes: { start: "data.date" } }, { asDates: true });
             await s.time.window({ from: "2020-01-01", to: "2020-12-31" });

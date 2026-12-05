@@ -75,6 +75,35 @@ describe("yEd open groups", () => {
     });
 });
 
+describe("yEd groups round their members' outside labels", () => {
+    it("grows a GML group's top to a member's label above it", async () => {
+        const { snapshot } = await registry.importGraph(
+            `graph [
+                node [ id 0 isGroup 1 graphics [ x 90 y 900 w 200 h 200 ]
+                    LabelGraphics [ text "G" fontSize 15 anchor "t" ] ]
+                node [ id 1 gid 0 graphics [ x 90 y 900 w 80 h 40 ] LabelGraphics [ text "v1" fontSize 12 anchor "n" ] ]
+            ]`,
+            { format: "gml" },
+        );
+        const top = gmlGroupBounds(snapshot).get(snapshot.ids.indexOf(0))?.[1];
+        // the member spans y 880..920; its 12 pt label stands 4 above it, 12 x 1.164 + 4 tall; then the inset 15 and
+        // the group's 15 pt label band, 15 x 1.164 + 4
+        const label = 880 - 4 - (12 * 1.164 + 4);
+        expect(top).toBeCloseTo(label - 15 - (15 * 1.164 + 4), 6);
+    });
+
+    it("grows a GML group to a member's corner labels, as yEd draws gml-synthetic-coverage's Group A", async () => {
+        const { snapshot } = await registry.importGraph(
+            readFileSync(resolve(import.meta.dirname, "../../corpus/styles/gml/fidelity/synthetic-coverage.gml")),
+            { format: "gml" },
+        );
+        const box = gmlGroupBounds(snapshot).get(snapshot.ids.indexOf(0));
+        // gml-synthetic-coverage.svg draws Group A at x 4.63..520, y 757.90..1010: v61's `ne` label above its top,
+        // v62's `sw` label left of its left side (its width estimated from its characters, as yEd's font is not here)
+        expect(box?.map((v) => Math.round(v))).toEqual([7, 758, 520, 1010]);
+    });
+});
+
 describe("yEd groups of any size and depth", () => {
     const N = 100_000;
 

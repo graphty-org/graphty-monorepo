@@ -7,7 +7,7 @@
  *
  * - purity: for 500 sampled nodes, the share of each one's 10 nearest drawn nodes in its own community (0.01 is
  *   chance; benchmarks/compare/quality.js scores the same way).
- * - clampShare: the trace's mean displacement over `timeStep`. ngraph's integrator clamps a node's speed at 1, so a
+ * - clampShare: the trace's mean displacement over `timeStep` (under `--cooling-iterations` it falls as the step cools). ngraph's integrator clamps a node's speed at 1, so a
  *   node moves at most `timeStep` a step; 1.0 means every node moved at that limit.
  *
  * Usage (from webgpu-graph-algorithms):
@@ -15,7 +15,7 @@
  *   pnpm exec tsx benchmarks/layout-progress.ts --nodes 100000 --edges 990000 --time-step 5 --gravity -12 --spring-coefficient 0.8
  *
  * Options: [--nodes 10000] [--edges 10 x nodes] [--iterations 600] [--every 100] [--time-step 0.5] [--gravity]
- * [--spring-coefficient] (the last two left out: the package's size-scaled defaults; graphty-element passes -12 and
+ * [--spring-coefficient] [--cooling-iterations] (gravity and spring coefficient left out: the package's size-scaled defaults; graphty-element passes -12 and
  * 0.8). Exits 1 on a non-finite position.
  */
 
@@ -38,6 +38,7 @@ export interface LayoutProgressArgs {
     readonly timeStep: number;
     readonly gravity: number | undefined;
     readonly springCoefficient: number | undefined;
+    readonly coolingIterations: number | null;
 }
 
 /** The neighbors purity counts and the nodes it samples. */
@@ -51,7 +52,16 @@ const PURITY_SAMPLES = 500;
  */
 export function parseLayoutProgressArgs(argv: readonly string[]): LayoutProgressArgs {
     const named = new Map<string, number>();
-    const known = ["--nodes", "--edges", "--iterations", "--every", "--time-step", "--gravity", "--spring-coefficient"];
+    const known = [
+        "--nodes",
+        "--edges",
+        "--iterations",
+        "--every",
+        "--time-step",
+        "--gravity",
+        "--spring-coefficient",
+        "--cooling-iterations",
+    ];
     for (let i = 0; i < argv.length; i += 2) {
         const value = Number(argv[i + 1]);
         if (!known.includes(argv[i])) {
@@ -75,6 +85,7 @@ export function parseLayoutProgressArgs(argv: readonly string[]): LayoutProgress
         timeStep: named.get("--time-step") ?? 0.5,
         gravity: named.get("--gravity"),
         springCoefficient: named.get("--spring-coefficient"),
+        coolingIterations: named.get("--cooling-iterations") ?? null,
     };
 }
 
@@ -176,15 +187,16 @@ async function main(): Promise<number> {
         timeStep: args.timeStep,
         gravity: args.gravity ?? null,
         springCoefficient: args.springCoefficient ?? null,
+        coolingIterations: args.coolingIterations,
     });
     try {
         console.log(
             `layout-progress: n=${n} m=${g.src.length} timeStep=${args.timeStep} gravity=${String(args.gravity ?? "scaled")} ` +
-                `springCoefficient=${String(args.springCoefficient ?? "scaled")} adapter=${ctx.caps.vendor}/${ctx.caps.architecture}`,
+                `springCoefficient=${String(args.springCoefficient ?? "scaled")} coolingIterations=${String(args.coolingIterations)} adapter=${ctx.caps.vendor}/${ctx.caps.architecture}`,
         );
         console.log(`iteration=0 purity=${communityPurity(positions, community).toFixed(3)}`);
         sim.load(snapshot, positions);
-        while (sim.iterationsDone < args.iterations) {
+        while (sim.iterationsDone < args.iterations && !sim.settled) {
             await sim.step(Math.min(args.every, args.iterations - sim.iterationsDone));
             await sim.flush();
             if (!positions.every((v) => Number.isFinite(v))) {
@@ -194,7 +206,7 @@ async function main(): Promise<number> {
             const { meanDisplacement: moved, rmsRadius } = sim.stats;
             console.log(
                 `iteration=${sim.iterationsDone} purity=${communityPurity(positions, community).toFixed(3)} ` +
-                    `clampShare=${(moved / args.timeStep).toFixed(3)} rmsRadius=${rmsRadius.toFixed(1)}`,
+                    `clampShare=${(moved / args.timeStep).toFixed(3)} rmsRadius=${rmsRadius.toFixed(1)} settled=${String(sim.settled)}`,
             );
         }
         return 0;

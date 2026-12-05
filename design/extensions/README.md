@@ -1732,7 +1732,7 @@ options, dimension, scope }` in the project, with no extension version, which pr
     algorithm receives as a subgraph, and refusal with `E_UNSUPPORTED` (not a caveat) when a caller
     asks an algorithm to compute on a scope it cannot honor. The same decision states what a scope
     means for a pair-list: recommended, a row is kept when its SOURCE is in scope and the target is
-    unrestricted ("score these users against the whole catalogue"), recorded in the caveats.
+    unrestricted ("score these users against the whole catalog"), recorded in the caveats.
     Found in review, part of the same decision:
     - `exclude` enters the derived run id as its DEFINITION (the set name, rule or ids, with live
       keywords replaced as for scopes), under the rule of section 4.4 item 6, or a what-if or

@@ -79,13 +79,15 @@ export function outsideInView(stack: readonly CompiledLayer[]): LayerSpec[] {
 }
 
 /**
- * Whether a layer draws the selection ring or the hover mark: a layer reading the state
- * `"selected"` or `"hovered"`, whoever made it.
+ * Whether a layer draws the selection ring, the hover mark or a peek: a layer reading the state
+ * `"selected"`, `"hovered"` or `"peeked"`, whoever made it.
  * @param entry - A layer in the stack.
  * @returns True for one.
  */
 export function isStateMark(entry: CompiledLayer): boolean {
-    return selectorStates(entry.layer.selector).some((state) => state === "selected" || state === "hovered");
+    return selectorStates(entry.layer.selector).some(
+        (state) => state === "selected" || state === "hovered" || state === "peeked",
+    );
 }
 
 /**

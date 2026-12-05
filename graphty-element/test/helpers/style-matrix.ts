@@ -684,6 +684,20 @@ export function pixelsPerUnit(plane: Plane): { min: number; max: number } {
 }
 
 /**
+ * How many device pixels lie between two points on one ray from a plane's origin.
+ * @param plane - The plane.
+ * @param angle - The ray's direction.
+ * @param from - One point's distance along the ray, in plane units.
+ * @param to - The other's.
+ * @returns The distance on screen.
+ */
+export function pixelsBetween(plane: Plane, angle: number, from: number, to: number): number {
+    const [x0, y0] = toScreen(plane, from * Math.cos(angle), from * Math.sin(angle));
+    const [x1, y1] = toScreen(plane, to * Math.cos(angle), to * Math.sin(angle));
+    return Math.hypot(x1 - x0, y1 - y0);
+}
+
+/**
  * The part drawn at a plane point.
  * @param classes - The classified frame.
  * @param plane - The plane.
@@ -1900,8 +1914,11 @@ export function measureNode(
             if (!Number.isFinite(edge)) {
                 return;
             }
-            // just inside where the halo should end: a part drawn over it there hides its edge, no reading
-            const there = partAt(full, plane, (edge - edgeTol) * Math.cos(b), (edge - edgeTol) * Math.sin(b));
+            // just inside where the halo should end, EDGE_PX of this ray's own pixels in: a part drawn over it there
+            // hides its edge, no reading. The plane's fewest pixels per unit stepped in past an outer border on a
+            // plane seen at a slant, and the edge went unread on every ray (issue #11076)
+            const tol = (EDGE_PX * 1e-3) / pixelsBetween(plane, b, edge - 1e-3, edge);
+            const there = partAt(full, plane, (edge - tol) * Math.cos(b), (edge - tol) * Math.sin(b));
             if (there !== HALO && there !== partIndex("bg") && there !== partIndex("mixed")) {
                 return;
             }
@@ -1917,9 +1934,12 @@ export function measureNode(
                 return;
             }
             // no halo on this ray (an edge or a label crossed it first): unread
+            // in this ray's own pixels: a plane seen at a slant spans fewer pixels per unit along its short axis, where
+            // the plane's most pixels per unit made a miss under a pixel read as several (issue #11076)
             if (last !== undefined) {
-                misses.push(Math.abs(last.to - edge) * ppu.max);
-                haloSigned.push((last.to - edge) * ppu.max);
+                const px = pixelsBetween(plane, b, last.to, edge);
+                misses.push(px);
+                haloSigned.push(Math.sign(last.to - edge) * px);
             }
         });
         numbers.haloRays = misses.length;

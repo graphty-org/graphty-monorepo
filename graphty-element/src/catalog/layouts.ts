@@ -462,10 +462,10 @@ const bfs: LayoutImplementationSpec = {
     technicalName: "Breadth-first tree layout",
     kind: "batch",
     maxDimensions: 2,
-    description: "Places nodes in rows by their breadth-first distance from a root.",
+    description: "Places nodes in layers by their breadth-first distance from a root.",
     reason:
-        "The only engine that draws this arrangement. It orders each row by breadth-first " +
-        "arrival and does not reduce edge crossings between rows.",
+        "The only engine that draws this arrangement. It orders each layer by breadth-first " +
+        "arrival and does not reduce edge crossings between layers.",
     code: "implementation.only-uncrossed-rows",
     ...layoutFacts("bfs"),
 };
@@ -800,7 +800,7 @@ export const LAYOUT_CATALOG: readonly LayoutCatalogEntry[] = [
             plainName: "Tree",
             technicalName: "Layered layout",
             description:
-                "Puts nodes in rows by how many steps they are from a starting node, so the " +
+                "Puts nodes in layers by how many steps they are from a starting node, so the " +
                 "graph reads as a tree growing away from it.",
             family: "hierarchical",
             kind: "batch",

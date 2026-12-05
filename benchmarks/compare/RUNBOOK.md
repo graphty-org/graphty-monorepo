@@ -147,6 +147,8 @@ section 8.8), so its quality is also scored on SwiftShader, stepped by hand with
 `BENCH_QUALITY_STEPS=<k>` steps the simulation up to k steps or until it ends, copying at steps 100, 500, 1000, 2000
 and 4000. At 10k a full run (5,000 steps) takes about 7 minutes; give it `BENCH_DEADLINE_S=900`.
 `BENCH_COSMOS_CONFIG='{"spaceSize":8192}'` merges extra settings into cosmos.gl's Graph config.
+`BENCH_LAYOUT_OPTIONS='{"seed":7,"timeStep":5,"coolingIterations":2000}'` passes options to graphty-element's force
+layout in the quality stage; recorded in the row as `layoutOptions`.
 
 `./matrix.sh list` prints every key. To see why a browser died, run the configuration once with
 `DEBUG=pw:browser` and without the `grep` of `matrix.sh`:

@@ -1500,7 +1500,7 @@ result. The scoped subgraph stays internal as algorithm input. An element export
 - A style document that names `{ set: id }` is bound to its project. On import, an unknown set is
   reported detached, never dropped. Layer `ids` selectors keep naming session counter edge ids and
   are not rebound on re-import; a layer that must survive one names a set instead.
-- "Colour a set" is an ordinary layer. Appearance never becomes a property of the set.
+- "Color a set" is an ordinary layer. Appearance never becomes a property of the set.
 
 **Visibility filter.** The leaf `{ kind: "member", of }` maps the resolution onto the filter's
 halves by the composition rule in section 4.3. `visibility.set` refuses a tree that reaches

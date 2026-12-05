@@ -3215,28 +3215,6 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Whether a paint hides this node or shows it again, and draws no label: a hidden node's look is never seen, and
-     * one shown again takes a look it can draw from a mesh of its key, so painting it is a few writes, and at most a
-     * mesh released, never a label built. A caller painting many rows keeps such a repaint on one frame
-     * (`UpdateManager.paintNodeBatch`), releasing the meshes it rebuilds together.
-     * @param paint - The paint about to be drawn.
-     * @returns True when the paint shows or hides the node, with no label before or after.
-     * @internal
-     */
-    paintTogglesVisibility(paint: NodePaint): boolean {
-        const drawn = this.sessionPaint;
-        return (
-            !this.disposed &&
-            drawn !== null &&
-            (paint.style.visible === false) !== (drawn.style.visible === false) &&
-            drawn.labelled !== true &&
-            paint.labelled !== true &&
-            this.drawnModel === null &&
-            paint.style.shape?.model === undefined
-        );
-    }
-
-    /**
      * Whether drawing a paint would change no more of this node than its halo: the same source mesh, color and
      * style as the paint it is drawn from, but for `effect.halo`. A halo reports itself to the frame that draws it
      * (`UpdateManager.haloTouched`), which draws it into the frozen list of what is drawn; any other change asks

@@ -2624,8 +2624,6 @@ export class UpdateManager implements Manager {
             }
         }
 
-        // read before any of it is painted: a hide or show of a `Node` is one against what it draws now
-        let toggledNodes = existing.filter(([node, paint]) => node.paintTogglesVisibility(paint)).length;
         // one teardown for the whole batch, before any of it is painted (see `paintNodes`)
         const rebuilt = releaseRebuiltMeshes(existing);
         // Not under "batched": a row built there is painted when `buildRowsTogether` ends, after the loop, so the
@@ -2635,7 +2633,6 @@ export class UpdateManager implements Manager {
         const stops = rebuilt.length === 0 && batches === null;
         const recoloredBefore = batches?.recolored ?? 0;
         let taken = 0;
-        let rebuiltLater = false;
         let resized: ReadonlySet<Node> = new Set();
         dataManagerInternals.buildRowsTogether(this.dataManager, () => {
             resized = collectResizedNodes(() => {
@@ -2655,24 +2652,18 @@ export class UpdateManager implements Manager {
                 // that was more than a color, leaves the rest to the frames after.
                 // ponytail: no clock here; a recolor of millions of rows is one long task, add a deadline if that bites.
                 // Not in the minimum-work mode, whose frames each paint the least on purpose (`minimumWorkPerFrame`).
-                // A row with a `Node` that its paint only hides or shows goes along, its mesh released with the
-                // chunk's in one teardown: a file's first 10,000 rows are `Node`s, and stopping at them spread hiding a
-                // layer over 50,000 rows across many frames (issue #11470).
                 while (
                     batches !== null &&
                     !minimumWorkPerFrame() &&
                     taken > 0 &&
                     painter.hasPendingNodes &&
-                    batches.recolored - recoloredBefore + toggledNodes === taken
+                    batches.recolored - recoloredBefore === taken
                 ) {
                     const next = painter.peekNodes(RECOLOR_CHUNK);
-                    const toggled = this.toggledNodesAmong(painter, rows, next);
-                    if (toggled === null) {
+                    if (next.some((row) => rows.get(row) !== undefined)) {
                         break;
                     }
 
-                    toggledNodes += toggled.length;
-                    rebuiltLater ||= releaseRebuiltMeshes(toggled).length > 0;
                     const chunk = painter.takeNodes(next.length);
                     taken += chunk.length;
                     this.notePaintedRows(chunk);
@@ -2681,38 +2672,7 @@ export class UpdateManager implements Manager {
             });
         });
 
-        return { painted, taken, resized, rebuilt: rebuilt.length > 0 || rebuiltLater };
-    }
-
-    /**
-     * The rows among some waiting to be painted that have a `Node`, each with its paint, when the paint of each only
-     * hides or shows it (`Node.paintTogglesVisibility`).
-     * @param painter - Where the paint is read from.
-     * @param rows - Every node, by index.
-     * @param waiting - The rows.
-     * @returns Each such row's `Node` and paint, or null at the first one whose paint does more.
-     */
-    private toggledNodesAmong(
-        painter: StylePainter,
-        rows: Pick<ReadonlyMap<number, Node>, "get">,
-        waiting: readonly number[],
-    ): [Node, NodePaint][] | null {
-        const toggled: [Node, NodePaint][] = [];
-        for (const row of waiting) {
-            const node = rows.get(row);
-            if (node === undefined) {
-                continue;
-            }
-
-            const paint = this.paintOf(painter, row);
-            if (paint === null || !node.paintTogglesVisibility(paint)) {
-                return null;
-            }
-
-            toggled.push([node, paint]);
-        }
-
-        return toggled;
+        return { painted, taken, resized, rebuilt: rebuilt.length > 0 };
     }
 
     /**

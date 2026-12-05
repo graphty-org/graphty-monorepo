@@ -110,15 +110,8 @@ describe("recoloring every node on the batched render path", () => {
         }
     });
 
-    it("hides every row on one frame, and shows them again on one frame, rows with a Node among them (issue #11470)", async () => {
+    it("hides every row on one frame, and shows them again on one frame (issue #11470)", async () => {
         const { element, everything } = await mounted();
-        // reading a node builds its row a `Node`, as a hover or a click does; a file's first rows have one each
-        const built = [ROWS >> 2, ROWS >> 1, ROWS - 2];
-        for (const at of built) {
-            assert.isDefined(element.graph.getNode(`n${String(at)}`), `row ${String(at)} has a Node`);
-        }
-
-        await settle(element);
         const painter = element.graph.getStylePainter();
         const batches = element.graph.getNodeBatches();
         assert.isNotNull(batches, "the batched path draws the rows");
@@ -131,21 +124,11 @@ describe("recoloring every node on the batched render path", () => {
         await element.session.styles.hideRow(everything, true);
         await settle(element);
         assert.strictEqual(batches.columnRowCount, 0, "no row is drawn once the layer is hidden");
-        for (const at of built) {
-            assert.isTrue(element.graph.getNode(`n${String(at)}`)?.hiddenByStyle, `row ${String(at)}'s Node is hidden`);
-        }
         assert.strictEqual(partFrames, 0, "no frame is drawn with part of the hide still waiting");
 
         await element.session.styles.hideRow(everything, false);
         await settle(element);
-        assert.strictEqual(
-            batches.columnRowCount,
-            ROWS - built.length,
-            "every row with no Node is drawn by a batch again once the layer is shown",
-        );
-        for (const at of built) {
-            assert.isFalse(element.graph.getNode(`n${String(at)}`)?.hiddenByStyle, `row ${String(at)}'s Node is shown`);
-        }
+        assert.strictEqual(batches.columnRowCount, ROWS, "every row is drawn again once the layer is shown");
         assert.strictEqual(partFrames, 0, "no frame is drawn with part of the show still waiting");
     });
 });

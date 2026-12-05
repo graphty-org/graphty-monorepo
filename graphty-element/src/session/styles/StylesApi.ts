@@ -1968,6 +1968,14 @@ export interface StylesSources {
     readonly stateRevisionBesidesPointer?: () => number;
     /** {@link inputRevision} less its moves for the selection, the hover and the pins; see `stateRevisionBesidesPointer`. */
     readonly inputRevisionBesidesPointer?: () => number;
+    /**
+     * {@link inputRevision} less its moves for a run's execution starting, which changes no value a
+     * count reads: its result moves the input revision again when it lands. Lets `counts` keep a
+     * layer's answer while a run computes (issue #11593). Absent, {@link inputRevision}.
+     */
+    readonly inputRevisionBesidesExecutions?: () => number;
+    /** {@link inputRevisionBesidesPointer} less the executions; see `inputRevisionBesidesExecutions`. */
+    readonly inputRevisionBesidesPointerAndExecutions?: () => number;
     /** Moves on every commit of a set's members, which a `member` selector reads with no input move. */
     readonly setsRevision?: () => number;
     /**
@@ -2625,9 +2633,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                       ],
             reading,
         );
-    const keptCounts = countCache(sources.inputRevision ?? ((): number => 0), sources.stateRevision);
+    // Counts read neither a run's status nor its execution, only its result: kept while one computes.
+    const countInput = sources.inputRevisionBesidesExecutions ?? sources.inputRevision ?? ((): number => 0);
+    const countInputBesidesPointer =
+        sources.inputRevisionBesidesPointerAndExecutions ?? sources.inputRevisionBesidesPointer;
+    const keptCounts = countCache(countInput, sources.stateRevision);
     /** {@link keptCounts} across selection, hover and pin changes, for a layer they cannot move ({@link pointerFree}). */
-    const keptCountsPointerFree = countCache(sources.inputRevisionBesidesPointer, sources.stateRevisionBesidesPointer);
+    const keptCountsPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
     /** Each kept count stamped with a later revision, so a kept answer still says when counts may have moved. */
     const restamped = new WeakMap<StyleCounts, StyleCounts>();
     /**
@@ -2650,12 +2662,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
     // What a layer selects among the drawn elements, kept as its counts are: what is drawn reads
     // the stack too (a hidden look, the time window's layer between ghost and hide).
-    const keptMembership = countCache(sources.inputRevision ?? ((): number => 0), sources.stateRevision);
+    const keptMembership = countCache(countInput, sources.stateRevision);
     /** {@link keptMembership} across selection, hover and pin changes, for a selector that does not follow them. */
-    const keptMembershipPointerFree = countCache(
-        sources.inputRevisionBesidesPointer,
-        sources.stateRevisionBesidesPointer,
-    );
+    const keptMembershipPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
 
     /** One disabled stand-in per element base layer, so a repaint sees the same object each time. */
     const baseStandIns = new WeakMap<CompiledLayer, CompiledLayer>();

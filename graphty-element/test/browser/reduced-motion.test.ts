@@ -60,6 +60,18 @@ async function positionOneFrameAfterFlyTo(g: Graph): Promise<{ x: number; y: num
 }
 
 /**
+ * Lay out a chain of 20 nodes with a seeded layout, and wait until it has settled.
+ * @param g - The graph.
+ * @param layout - The layout.
+ */
+async function layOutChain(g: Graph, layout: string): Promise<void> {
+    await g.setLayout(layout, { seed: 7 });
+    await g.addNodes(Array.from({ length: 20 }, (_, id) => ({ id })));
+    await g.addEdges(Array.from({ length: 19 }, (_, i) => ({ src: i, dst: i + 1 })));
+    await g.waitForStableFrame();
+}
+
+/**
  * Lay out a small graph with a seeded force layout, and count how many different places node 0 is
  * drawn at, frame by frame, from its first placement until the layout has settled.
  * @param g - The graph.
@@ -81,15 +93,44 @@ async function drawnPlacesWhileSettling(g: Graph): Promise<{ places: string[]; s
         }
     });
 
-    await g.setLayout("ngraph", { seed: 7 });
-    await g.addNodes(Array.from({ length: 20 }, (_, id) => ({ id })));
-    await g.addEdges(Array.from({ length: 19 }, (_, i) => ({ src: i, dst: i + 1 })));
-    await g.waitForStableFrame();
+    await layOutChain(g, "ngraph");
     g.getScene().onAfterRenderObservable.remove(observer);
 
     const node = g.getNode(0);
     assert.isDefined(node);
     return { places, settled: key(node.mesh.position) };
+}
+
+/**
+ * Lay out a small graph with a seeded force layout under reduced motion, and count how many different
+ * places `session.positions` reports node 0 at, frame by frame, until the layout has settled.
+ * @param g - The graph.
+ * @param layout - The force layout.
+ * @returns The reported places, in order, and where the layout left the node.
+ */
+async function reportedPlacesWhileSettling(g: Graph, layout: string): Promise<{ places: string[]; settled: string }> {
+    const session = g.getSession();
+    const key = (p: { x: number; y: number; z?: number }): string =>
+        `${p.x.toFixed(4)},${p.y.toFixed(4)},${(p.z ?? 0).toFixed(4)}`;
+    const places: string[] = [];
+    const observer = g.getScene().onAfterRenderObservable.add(() => {
+        const at = session.positions.get(0);
+        if (at === undefined) {
+            return;
+        }
+
+        const now = key(at);
+        if (places.at(-1) !== now) {
+            places.push(now);
+        }
+    });
+
+    await layOutChain(g, layout);
+    g.getScene().onAfterRenderObservable.remove(observer);
+
+    const at = session.positions.get(0);
+    assert.isDefined(at);
+    return { places, settled: key(at) };
 }
 
 describe("reducedMotion", () => {
@@ -116,6 +157,16 @@ describe("reducedMotion", () => {
         assert.isAtMost(places.length, 2, `drawn at ${String(places.length)} places: ${places.join(" ")}`);
         assert.strictEqual(places.at(-1), settled);
     });
+
+    for (const layout of ["ngraph", "d3"]) {
+        it(`keeps session.positions still while a ${layout} layout runs unseen, when true (issue #11628)`, async () => {
+            graph = await createTestGraph();
+            graph.setReducedMotion(true);
+            const { places, settled } = await reportedPlacesWhileSettling(graph, layout);
+            assert.isAtMost(places.length, 2, `reported at ${String(places.length)} places: ${places.join(" ")}`);
+            assert.strictEqual(places.at(-1), settled);
+        });
+    }
 
     it("draws a force layout moving into place by default", async () => {
         graph = await createTestGraph();

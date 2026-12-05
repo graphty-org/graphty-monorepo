@@ -1,7 +1,7 @@
 /**
  * @file A structure condition (isolated, degree, a neighborhood, repeated edges, the largest
  * component) reads the graph the other conditions leave, not the whole graph, wherever it stands in
- * the list (issue #11397).
+ * the list (issues #11397, #11627).
  */
 import { assert, describe, it } from "vitest";
 
@@ -72,5 +72,29 @@ describe("structure conditions read what the other conditions leave", () => {
         await session.visibility.setConditions([DROP_LIGHT, repeated]);
         assert.strictEqual(session.visibility.edges.size, 3, "after the light edges go, nothing repeats");
         session.dispose();
+    });
+});
+
+describe("a neighborhood walks only the edges an edges card keeps", () => {
+    it("does not reach a node through an edge a group edges card hid, as the app's cards write it", async () => {
+        const session = createGraphSession({ workingGraph: false });
+        await session.data.import({ type: "json", config: { data: DATA } });
+        await session.visibility.addCondition({
+            effect: "keep",
+            rule: {
+                kind: "union",
+                side: "edges",
+                within: "graph",
+                branches: [{ start: "all", steps: [{ op: "keep", rule: HEAVY }] }],
+            },
+        });
+        await session.visibility.addCondition({
+            effect: "keep",
+            rule: { kind: "neighborhood", seeds: ["a"], depth: 1 },
+        });
+        const nodes = [...session.visibility.nodes].map(String).sort();
+        session.dispose();
+        // a reaches b over a heavy edge; d only over the light a-d edge the card hides.
+        assert.deepStrictEqual(nodes, ["a", "b"]);
     });
 });

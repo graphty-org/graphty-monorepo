@@ -90,3 +90,20 @@
     -webkit-user-select: none;
     user-select: none;
 }
+
+/* The navigation buttons, top right of the canvas: a pad of 28 px buttons, roll at its top
+   corners, the turn (3D) or pan (2D) arrows round its middle, zoom at its foot. */
+.ws-nav-controls {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: grid;
+    grid-template-columns: repeat(3, 28px);
+    grid-template-rows: repeat(3, 28px);
+    grid-template-areas:
+        "rl up rr"
+        "lt .  rt"
+        "zo dn zi";
+    margin: 0;
+    min-inline-size: 0;
+}

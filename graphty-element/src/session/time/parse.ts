@@ -895,3 +895,20 @@ export function readTimeSpan(
 
     return { from, to: spanEnd(from, to) };
 }
+
+/**
+ * Read typed text as the span of the date it names, whatever unit the field reads numbers in: a
+ * number names a year only when written as ISO writes one (`"2005"`), and any other number names
+ * nothing, so `"2"`, `"20"` and `"200"` are a year still being typed.
+ * @param text - The typed text.
+ * @param timeZone - The zone text with no offset reads in, as {@link readTimeSpan} takes it.
+ * @returns The span in epoch milliseconds, half-open, or null when the text names no date.
+ */
+export function readDateSpan(text: string, timeZone?: string): { readonly from: number; readonly to: number } | null {
+    const trimmed = text.trim();
+    if (isNumericText(trimmed) && !ISO_YEAR.test(trimmed)) {
+        return null;
+    }
+
+    return readTimeSpan(trimmed, "ms", timeZone);
+}

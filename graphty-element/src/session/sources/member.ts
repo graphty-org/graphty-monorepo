@@ -1024,6 +1024,8 @@ const JOIN: Shape = {
             required: ["name", "columns", "rows"],
         },
         before: openMap,
+        // The nodes a join that adds elements made, which taking it back removes.
+        made: (value) => Array.isArray(value) && value.every((id) => typeof id === "string" || typeof id === "number"),
     },
     required: ["shape", "choices", "rows", "matched", "columns", "table"],
 };
@@ -1810,7 +1812,8 @@ function readVersion2(
     const ordered = Object.fromEntries(
         entries.flatMap((entry) => (provenance[entry.id] === undefined ? [] : [[entry.id, provenance[entry.id]]])),
     );
-    const last = [...entries].reverse().find((entry) => entry.loaded.kind !== "join");
+    // A lone join onto an empty graph is the graph's source itself (issue #11522).
+    const last = [...entries].reverse().find((entry) => entry.loaded.kind !== "join") ?? entries.at(-1);
     const {
         key: _key,
         kind: _kind,

@@ -124,6 +124,23 @@ describe("session.data.expand from a network source", () => {
         assert.include(facts(session, "valjean").loads as string[], `${key}/x1`);
     });
 
+    it("counts the load's nodes an expansion's limit cut short in its sources() entry", async () => {
+        const session = createGraphSession();
+        sessions.push(session);
+        if (!listSources().some((info) => info.id === PEOPLE_SOURCE_ID)) {
+            registerSource(recordedPeopleSource());
+        }
+
+        await session.data.import({ source: PEOPLE_SOURCE_ID, config: {} });
+        assert.isUndefined(session.data.sources()[0]?.capped, "nothing expanded yet");
+
+        await session.data.expand(["valjean"]);
+        assert.strictEqual(session.data.sources()[0]?.capped, 1);
+
+        await session.data.expand(["valjean"]);
+        assert.isUndefined(session.data.sources()[0]?.capped, "the rest fetched");
+    });
+
     it("expands a node from a source with no recorded endpoint, skipping the stored-credential lookup", async () => {
         const id = "no-endpoint-people";
         if (!listSources().some((info) => info.id === id)) {

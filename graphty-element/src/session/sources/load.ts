@@ -859,7 +859,10 @@ export async function previewSource(
     input: SourceInput,
     options: SourcePreviewOptions,
 ): Promise<SourcePreview> {
-    const { maxNodes = PREVIEW_NODES, ...rest } = options;
+    const { maxNodes: asked = PREVIEW_NODES, ...rest } = options;
+    // The caller's own cap holds here as it would on a load: the preview reads no more than either.
+    const callerCap = rest.limits?.maxNodes;
+    const maxNodes = callerCap === undefined ? asked : Math.min(asked, callerCap);
     const access = await accessFor(host, input.source, rest, input.config);
     const readUpTo = (cap: number): Promise<Read> =>
         readRows(input.source, input.config, access, {
@@ -891,8 +894,20 @@ export async function previewSource(
         serverFacts: Object.freeze(
             Object.entries(facts).map(([name, value]) => Object.freeze({ code: `source.${name}`, params: { value } })),
         ),
-        issues: Object.freeze(read.issues),
+        // A cap the preview set for itself is `more`, not the caller's cap: only the caller's warns.
+        issues: Object.freeze(
+            maxNodes === callerCap ? read.issues : read.issues.filter((issue) => !isNodeCapWarning(issue)),
+        ),
     });
+}
+
+/**
+ * Whether an issue is graph-io's warning that the node cap was reached.
+ * @param issue - the issue
+ * @returns true for `W_SOURCE_LIMIT` on `maxNodes`
+ */
+function isNodeCapWarning(issue: CodedFact): boolean {
+    return issue.code === "W_SOURCE_LIMIT" && issue.params.limit === "maxNodes";
 }
 
 /**

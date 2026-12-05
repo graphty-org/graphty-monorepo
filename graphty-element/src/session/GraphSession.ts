@@ -4136,6 +4136,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 runs: dispatcher.state.runs,
                 visibility: dispatcher.state.visibility,
             }),
+            drawsLayout: () => dispatcher.services.layout !== undefined,
             drawing: {
                 // Once drawn and the events saying so are out, so a caller's next act comes after them.
                 active: () => afterDrawn,

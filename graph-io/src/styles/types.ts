@@ -1828,6 +1828,11 @@ export interface StyleLengths {
      * a fit as far as the canvas allows.
      */
     readonly maxZoom?: number;
+    /**
+     * Whether the program's own layout of a file that stores no positions sets each connected component apart, in
+     * rows, largest first, rather than letting the components drift apart (Cytoscape desktop). Absent when it does not.
+     */
+    readonly packComponents?: boolean;
 }
 
 /**

@@ -975,7 +975,10 @@ function lengthsOf(defaults: ToolDefaults | null, nodes: number, halfDiagonal: (
     if (spacing === undefined || spacing <= 0) {
         return { units: "file" };
     }
-    return gap === undefined || radius === null ? { units: "file", spacing } : { units: "file", spacing, gap };
+    const packed = defaults?.layoutPacksComponents?.value === true ? { packComponents: true } : {};
+    return gap === undefined || radius === null
+        ? { units: "file", spacing, ...packed }
+        : { units: "file", spacing, gap, ...packed };
 }
 
 /**

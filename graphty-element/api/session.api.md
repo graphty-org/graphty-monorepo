@@ -9692,6 +9692,9 @@ export interface TimeApi {
     readonly atEnd: boolean;
     readonly atStart: boolean;
     bins(options?: TimeBinsOptions): readonly TimeBin[] | null;
+    calendarOf(at: number, options?: {
+        readonly timeZone?: string;
+    }): TimeCalendar;
     candidates(): readonly TimeCandidate[];
     changes(): TimeChanges;
     commit(): Promise<TimeStepEvent | null>;
@@ -9761,6 +9764,21 @@ export interface TimeBinsOptions {
     readonly timeZone?: string;
     readonly to?: number;
 }
+
+// @public
+export interface TimeCalendar {
+    readonly day: number;
+    readonly hour: number;
+    readonly millisecond: number;
+    readonly minute: number;
+    readonly month: number;
+    readonly second: number;
+    readonly startOf: TimeCalendarStart | null;
+    readonly year: number;
+}
+
+// @public
+export type TimeCalendarStart = "year" | "month" | "day" | "minute" | "second";
 
 // @beta
 export interface TimeCandidate {

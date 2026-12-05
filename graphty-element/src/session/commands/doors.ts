@@ -1282,6 +1282,7 @@ const TIME_API: Readonly<Record<string, Door>> = {
     notices: READ,
     parse: READ,
     parseSpan: READ,
+    calendarOf: READ,
     inside: READ,
     atStart: READ,
     atEnd: READ,

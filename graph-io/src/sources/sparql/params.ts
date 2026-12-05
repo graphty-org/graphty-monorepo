@@ -25,4 +25,10 @@ export interface SparqlParams {
     readonly predicates?: readonly string[] | string | undefined;
     /** Solutions per page, 1 to 10000. A load stops between pages. @defaultValue 1000 */
     readonly pageSize?: number | undefined;
+    /**
+     * Ask the endpoint how many neighbors each loaded resource has (one aggregate query per page
+     * or expansion), so Expand can say how many are still on the server. An endpoint that refuses
+     * or fails the query loads without degrees. @defaultValue true
+     */
+    readonly degree?: boolean | undefined;
 }

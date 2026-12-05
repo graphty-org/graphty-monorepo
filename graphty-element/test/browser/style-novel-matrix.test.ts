@@ -2138,9 +2138,9 @@ if (SHARD === undefined) {
                 broken: [[{ paintBlock: true }, ["fill-color"]]],
             },
             {
-                label: "a sphere with a halo in 3D, seen from the front",
-                c: plain({ shape: "sphere", effects: "halo", view: "3d", zoom: "near" }),
-                reads: ["no-ink-outside-model", "fill-color", "halo-color"],
+                label: "a sphere with an outer ring in 3D, seen from the front",
+                c: plain({ shape: "sphere", outer: "gap", view: "3d", zoom: "near" }),
+                reads: ["no-ink-outside-model", "fill-color"],
                 broken: [[{ paintBlock: true }, ["fill-color"]]],
             },
             {

@@ -41,9 +41,10 @@ import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, MIN_RADIUS_PX, type Node
 /**
  * Picks that walk every mesh or every row, counted so a test can show a pointer move makes none:
  * `meshPicks` for Babylon's pick over `scene.meshes`, `rowScans` for a walk over the rows, and `pointerPicks` for
- * Babylon's own pick of a pointer event testing the meshes along the ray ({@link filterPointerPicks}).
+ * Babylon's own pick of a pointer event testing the meshes along the ray ({@link filterPointerPicks}), and
+ * `pointerAnswers` for one of Babylon's own picks answered from the element's pick at the same point instead.
  */
-export const pickWork = { meshPicks: 0, rowScans: 0, pointerPicks: 0 };
+export const pickWork = { meshPicks: 0, rowScans: 0, pointerPicks: 0, pointerAnswers: 0 };
 
 /**
  * How many edges the exact edge test measured: `measured` on screen, each with a `worldToScreen`
@@ -328,6 +329,7 @@ export function filterPointerPicks(scene: Scene): void {
                         scene.createPickingRayToRef(pointer.x, pointer.y, null, ray, scene.cameraToUseForPointers);
                         test = withFrozenRows(scene, pointer.x, pointer.y, alongRay(scene, ray, base), base);
                     } else {
+                        pickWork.pointerAnswers++;
                         test = (candidate, index) => candidate === pressed && base(candidate, index);
                     }
                 }

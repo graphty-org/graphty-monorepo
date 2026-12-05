@@ -58,6 +58,27 @@ describe("FA2 lifecycle (spec 11.3)", () => {
         counter.restore();
     });
 
+    it("dispose() then the shared context's dispose() with a batch in flight: the batch resolves, it does not reject E_DISPOSED (issue #10840)", async (t) => {
+        requireGpu(t);
+        const { device } = await acquireRaw();
+        const shared = GpuContext.from(device);
+        const s = paritySnapshot("random1k", 1, false);
+        const sim = createSim(shared, BASE_OPTIONS, PAPER);
+        sim.load(s, startPositions(s, BASE_OPTIONS, false));
+        await sim.step(1);
+        const submittedBefore = sim.lastSubmittedBatchId;
+        const pending = sim.step(200);
+        while (sim.lastSubmittedBatchId === submittedBefore) {
+            await tick();
+        }
+        // the element's teardown order: the layout first, then the context over the renderer's device
+        sim.dispose();
+        shared.release(s);
+        shared.dispose();
+        await expect(pending).resolves.toBeUndefined();
+        device.destroy();
+    });
+
     it("release(snapshot) during a live simulation: the next step() rejects E_RELEASED; a load of another snapshot works; snapshots === 1", async (t) => {
         requireGpu(t);
         const ctx = await acquire({ label: "fa2-lifecycle/release" });

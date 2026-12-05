@@ -7,12 +7,11 @@
 
 import "../../src/graphty-element";
 
-import { type InstancedMesh, Matrix, Vector3 } from "@babylonjs/core";
+import { InstancedMesh, Matrix, Mesh, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
-import { SELECTION_HALO_MESH } from "../../src/Node";
 import { readFrame } from "../helpers/paint-assertions";
 
 let element: Graphty | null = null;
@@ -60,10 +59,9 @@ describe("a solid's 3D halo and the near plane", () => {
         const { scene } = element.graph;
         const camera = scene.activeCamera;
         assert.exists(camera);
-        // the node's halo: an instance of the halo source
-        const halo = scene.meshes.find(
-            (m): m is InstancedMesh => m.name.startsWith(SELECTION_HALO_MESH) && m.isEnabled() && "sourceMesh" in m,
-        );
+        // the node's halo: an instance of the halo source on the objects path, or a batch's copy of that source drawn
+        // at the row's matrix on the batched path (the node sits at the origin, so its place adds nothing)
+        const halo = element.graph.drawnHalos().get("n");
         assert.exists(halo);
         const viewport = camera.viewport.toGlobal(frame.width, frame.height);
         const transform = scene.getTransformMatrix();
@@ -74,8 +72,10 @@ describe("a solid's 3D halo and the near plane", () => {
 
         // The halo's geometry clipped at the near plane is a set of polygons whose corners are its vertices past
         // the plane and the points where its edges cross it: no drawn pixel lies farther from the middle than those
-        const world = halo.computeWorldMatrix(true);
-        const source = halo.sourceMesh;
+        const own = halo.computeWorldMatrix(true);
+        const source = halo instanceof InstancedMesh ? halo.sourceMesh : halo;
+        assert.instanceOf(source, Mesh);
+        const world = halo instanceof InstancedMesh ? own : source.thinInstanceGetWorldMatrices()[0].multiply(own);
         const positions = source.getVerticesData("position") ?? [];
         const indices = source.getIndices() ?? [];
         const at = (i: number): Vector3 =>

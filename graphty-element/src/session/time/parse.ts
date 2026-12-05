@@ -12,6 +12,7 @@
  */
 
 import type { TimeStep } from "../visibility/filter";
+import { daysIn, isNumericText, isoWall, utc } from "./plainDate";
 import { instantOfWall, UTC_ZONE, wallClock } from "./zone";
 
 /**
@@ -29,16 +30,6 @@ export const TIME_UNITS: readonly TimeUnit[] = Object.freeze(["ms", "s", "year",
 export type InstantReading = "strict" | "loose" | "missing" | "unparsed";
 
 /**
- * Strict ISO 8601: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, a date-time with an optional offset or `Z`,
- * and the expanded signed year (`-000500`, `+012000`) for years before 1000 CE and BCE dates.
- */
-const ISO =
-    /^([+-]\d{6}|\d{4})(?:-(\d{2})(?:-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})?)?)?)?$/; // one anchored pattern for the whole ISO 8601 subset; splitting it hides which forms are accepted
-
-/** A plain decimal number written as text, such as a CSV cell holding an epoch. */
-const NUMERIC = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
-
-/**
  * Text that says its own zone, as `Date.parse` reads one: a zone name, or an offset after a clock
  * time (a dash after a date is no offset: `01-15-2026`).
  */
@@ -48,72 +39,18 @@ const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 
 /**
- * Milliseconds since the epoch for a UTC calendar moment, including years 0 to 99 and BCE, which
- * `Date.UTC` maps into the twentieth century.
- * @param year - The proleptic Gregorian year.
- * @param month - The month, 0 to 11; it may overflow, as `Date` allows.
- * @param day - The day of the month, from 1.
- * @param ms - Milliseconds into that day.
- * @returns The instant.
- */
-function utc(year: number, month: number, day: number, ms = 0): number {
-    const date = new Date(0);
-    date.setUTCFullYear(year, month, day);
-
-    return date.getTime() + ms;
-}
-
-/**
- * How many days a month holds.
- * @param year - The year.
- * @param month - The month, 0 to 11.
- * @returns The day count.
- */
-function daysIn(year: number, month: number): number {
-    return new Date(utc(year, month + 1, 0)).getUTCDate();
-}
-
-/**
  * A strict ISO 8601 string as an instant, or null when it is not one or names no real date.
  * @param text - The trimmed text.
  * @param zone - The zone text with no offset reads in.
  * @returns Milliseconds, or null.
  */
 function strictIso(text: string, zone: string): number | null {
-    const match = ISO.exec(text);
-    if (match === null) {
+    const wall = isoWall(text);
+    if (wall === null) {
         return null;
     }
 
-    const [, y, mo, d, h, mi, s, frac, offset] = match;
-    const year = Number(y);
-    const month = mo === undefined ? 1 : Number(mo);
-    const day = d === undefined ? 1 : Number(d);
-    const hour = h === undefined ? 0 : Number(h);
-    const minute = mi === undefined ? 0 : Number(mi);
-    const second = s === undefined ? 0 : Number(s);
-    if (
-        month < 1 ||
-        month > 12 ||
-        day < 1 ||
-        day > daysIn(year, month - 1) ||
-        hour > 23 ||
-        minute > 59 ||
-        second > 59 ||
-        (y.length === 7 && year === 0 && y.startsWith("-"))
-    ) {
-        return null;
-    }
-
-    const millis = frac === undefined ? 0 : Math.floor(Number(`0.${frac}`) * 1000);
-    let at = utc(year, month - 1, day, ((hour * 60 + minute) * 60 + second) * 1000 + millis);
-    if (offset !== undefined && offset !== "Z") {
-        const sign = offset.startsWith("-") ? -1 : 1;
-        const digits = offset.slice(1).replace(":", "");
-        at -= sign * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2))) * 60_000;
-    } else if (offset === undefined) {
-        at = instantOfWall(at, zone);
-    }
+    const at = wall.zoned ? wall.at : instantOfWall(wall.at, zone);
 
     return Number.isFinite(at) ? at : null;
 }
@@ -562,7 +499,7 @@ function readText(
     }
 
     const text = value.trim();
-    const numeric = NUMERIC.test(text);
+    const numeric = isNumericText(text);
     if (numeric && unit !== "ms") {
         return { at: numberOf(Number(text), unit), how: "strict" };
     }
@@ -703,15 +640,6 @@ export function readTimeValue(value: unknown, unit: TimeUnit, timeZone?: string)
  */
 export function numericBound(bound: number | string, timeZone?: string): number {
     return typeof bound === "number" ? bound : readInstant(bound, "ms", timeZone).at;
-}
-
-/**
- * Whether text is a plain decimal number, such as a CSV cell holding an epoch.
- * @param text - The text.
- * @returns True for a number written as text.
- */
-export function isNumericText(text: string): boolean {
-    return NUMERIC.test(text.trim());
 }
 
 /** The calendar steps, shortest first, with their length (a month and longer, on average). */
@@ -895,4 +823,92 @@ export function alignTo(at: number, step: TimeStep, zone: string = UTC_ZONE): nu
         default:
             return utc(year, 0, 1);
     }
+}
+
+/** A clock written in text, to the minute, the second or a fraction of one. */
+const CLOCK = /\d:\d{2}(?::\d{2}(?:[.,](\d+))?)?/;
+
+/** A year alone, as ISO writes it. */
+const ISO_YEAR = /^(?:[+-]\d{6}|\d{4})$/;
+
+/** A year and a month, as ISO writes them. */
+const ISO_MONTH = /^(?:[+-]\d{6}|\d{4})-\d{2}$/;
+
+/** A number of one or two digits set apart: a day of the month or an hour. */
+const SHORT_NUMBER = /(?<!\d)\d{1,2}(?!\d)/;
+
+/**
+ * The finest field text writes, as the step one of it lasts.
+ * @param text - The trimmed text, which names an instant.
+ * @param unit - How numbers are read.
+ * @returns The step: a number of milliseconds (or ordinal units), or a calendar step.
+ */
+function writtenGrain(text: string, unit: TimeUnit): TimeStep {
+    // A number is read by its unit, except that under "ms" ISO's bare year comes first.
+    if (isNumericText(text) && (unit !== "ms" || isoWall(text) === null)) {
+        if (unit === "s") {
+            return 1000;
+        }
+
+        return unit === "year" && Number.isInteger(Number(text)) ? "year" : 1;
+    }
+
+    const clock = CLOCK.exec(text);
+    if (clock !== null) {
+        const fraction = clock[1];
+        if (fraction !== undefined) {
+            return 10 ** Math.max(0, 3 - fraction.length);
+        }
+
+        return clock[0].split(":").length === 3 ? 1000 : 60_000;
+    }
+
+    if (ISO_YEAR.test(text)) {
+        return "year";
+    }
+
+    return ISO_MONTH.test(text) || (MONTH_WORD.test(text) && !SHORT_NUMBER.test(text)) ? "month" : "day";
+}
+
+/**
+ * Read typed text as the span it names, to the finest field it writes: `"2026"` is that year,
+ * `"Jan 2026"` that month, `"2026-01-05"` that day, `"2026-01-05 08:59"` that minute, and a number
+ * one of its unit (a year under `"year"`). It starts where {@link readTimeValue} reads the text.
+ * @param text - The typed text.
+ * @param unit - How numbers are read.
+ * @param timeZone - The zone text with no offset reads in, as {@link readTimeValue} takes it; a
+ *     day, a month or a year ends at midnight there.
+ * @returns The span, half-open, or null when the text names no instant.
+ */
+export function readTimeSpan(
+    text: string,
+    unit: TimeUnit,
+    timeZone?: string,
+): { readonly from: number; readonly to: number } | null {
+    const trimmed = text.trim();
+    const from = readTimeValue(trimmed, unit, timeZone);
+    if (from === null) {
+        return null;
+    }
+
+    const to = addSteps(from, writtenGrain(trimmed, unit), 1, zoneUnder(unit, timeZone ?? UTC_ZONE));
+
+    return { from, to: spanEnd(from, to) };
+}
+
+/**
+ * Read typed text as the span of the date it names, whatever unit the field reads numbers in: a
+ * number names a year only when written as ISO writes one (`"2005"`), and any other number names
+ * nothing, so `"2"`, `"20"` and `"200"` are a year still being typed.
+ * @param text - The typed text.
+ * @param timeZone - The zone text with no offset reads in, as {@link readTimeSpan} takes it.
+ * @returns The span in epoch milliseconds, half-open, or null when the text names no date.
+ */
+export function readDateSpan(text: string, timeZone?: string): { readonly from: number; readonly to: number } | null {
+    const trimmed = text.trim();
+    if (isNumericText(trimmed) && !ISO_YEAR.test(trimmed)) {
+        return null;
+    }
+
+    return readTimeSpan(trimmed, "ms", timeZone);
 }

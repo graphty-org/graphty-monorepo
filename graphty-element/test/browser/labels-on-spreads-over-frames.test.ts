@@ -8,6 +8,10 @@
  * next frame once it has painted a REPAINT_FRAMES-th of the graph.
  *
  * Counted, not timed: the labels each frame adds. Before the fix one frame added all of them.
+ *
+ * Spread over frames in row order, the label of the node a reader zoomed in on waited for every row before it: a node
+ * in the middle of 10,000 got its label 16 frames, seconds, after labels were turned on (issue #10800). The nodes in
+ * view, nearest first, now go first. Counted: the frame the zoomed-in node's label is built on.
  */
 
 import { afterEach, assert, describe, it } from "vitest";
@@ -90,5 +94,61 @@ describe("turning labels on for nodes drawn as objects", () => {
 
         assert.strictEqual(labeled(), COUNT, "every node has its label in the end");
         assert.isAtMost(Math.max(...perFrame), MOST_PER_FRAME, `labels added per frame: ${JSON.stringify(perFrame)}`);
+    });
+
+    it("builds the label of the node a reader zoomed in on first", async () => {
+        const container = document.createElement("div");
+        container.style.width = "480px";
+        container.style.height = "320px";
+        document.body.appendChild(container);
+        const graph = new Graph(container);
+        cleanups.push(() => {
+            graph.dispose();
+            container.remove();
+        });
+        await graph.init();
+        graph.setRenderPath("objects");
+        await graph.addNodes(NODES);
+        await graph.setLayout("fixed", { dim: 3 });
+        await graph.waitForStableFrame();
+        // A node in the middle of the rows: in row order half the graph's labels come before its own.
+        const target = `n${String(COUNT / 2 + SIDE / 2)}`;
+        await graph.zoomToNodes([target]);
+        await graph.waitForStableFrame();
+
+        const labeled = (): number => graph.getNodes().filter((node) => node.label !== undefined).length;
+        const targetLabeled = (): boolean => graph.getNodes().find((node) => node.id === target)?.label !== undefined;
+        const perFrame: number[] = [];
+        let framesBeforeTarget = -1;
+        const observer = graph.scene.onAfterRenderObservable.add(() => {
+            const now = labeled();
+            if (now > 0) {
+                perFrame.push(now);
+            }
+            if (framesBeforeTarget < 0 && targetLabeled()) {
+                framesBeforeTarget = perFrame.length - 1;
+            }
+        });
+
+        try {
+            await graph.getSession().styles.add({
+                name: "labels",
+                target: "node",
+                selector: { match: "everything" },
+                set: { "node.label": "label" },
+            });
+            await graph.waitForPainted();
+            await graph.waitForStableFrame();
+        } finally {
+            graph.scene.onAfterRenderObservable.remove(observer);
+        }
+
+        assert.strictEqual(labeled(), COUNT, "every node has its label in the end");
+        assert.isAbove(perFrame.length, 1, `the build is spread over frames: ${JSON.stringify(perFrame)}`);
+        assert.strictEqual(
+            framesBeforeTarget,
+            0,
+            `the zoomed-in node's label is built on the first frame that builds labels (labels so far by frame: ${JSON.stringify(perFrame)})`,
+        );
     });
 });

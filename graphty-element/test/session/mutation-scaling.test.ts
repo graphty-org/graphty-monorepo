@@ -549,6 +549,29 @@ const CASES: readonly Case[] = [
         },
     },
     {
+        method: "StylesApi.savePalette",
+        growth: "constant",
+        prepare: async (session) => {
+            await everyNodeLayer(session);
+            return async () => {
+                await session.styles.savePalette({ name: "Saved", colors: ["#000000", "#ffffff"] });
+                await session.styles.settled();
+            };
+        },
+    },
+    {
+        method: "StylesApi.removeSavedPalette",
+        growth: "constant",
+        prepare: async (session) => {
+            await everyNodeLayer(session);
+            const saved = await session.styles.savePalette({ name: "Saved", colors: ["#000000", "#ffffff"] });
+            return async () => {
+                await session.styles.removeSavedPalette(saved.id);
+                await session.styles.settled();
+            };
+        },
+    },
+    {
         method: "StylesApi.moveRow",
         growth: "linear",
         prepare: async (session) => {

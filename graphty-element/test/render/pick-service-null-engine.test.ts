@@ -461,7 +461,7 @@ describe("hoverNodeId", () => {
             useNodeIdTarget(scene, { target: nodeTarget(pick), nodeIdAt, hiddenRows: () => hiddenRows });
             return hoverNodeId(scene, CX, CY);
         };
-        const drawn = { x: 1, y: 2, radius: 3 };
+        const drawn = { x: CX + 2, y: CY, radius: 3 };
 
         assert.deepEqual(read({ texel: 3 }), { id: "row3" });
         assert.deepEqual(read({ texel: 3, drawn }), { id: "row3", drawn });
@@ -469,9 +469,20 @@ describe("hoverNodeId", () => {
         assert.deepEqual(read({ texel: ID_NONE }), { id: undefined }, "a pixel of nothing");
         assert.deepEqual(await read(Promise.resolve({ texel: 3, drawn })), { id: "row3", drawn }, "once read back");
 
+        // The target answers for a whole pixel, whose center may lie on a row the pointer itself is just past (#11392).
+        const small = { x: CX + 1, y: CY, radius: 0.71 };
+        assert.deepEqual(
+            read({ texel: 3, drawn: small }),
+            { id: "row3", drawn: { ...small, radius: 1.5 } },
+            "a pointer past a small row's rim, inside the disc the target grows it to",
+        );
+        const past = { x: CX + 2, y: CY, radius: 0.71 };
+        assert.deepEqual(read({ texel: 3, drawn: past }), { id: undefined }, "a pointer off the row as drawn");
+
         nodeBox(scene, "mesh", Vector3.Zero());
         assert.deepEqual(read({ texel: ID_OBJECT }), { id: "mesh" }, "a mesh that is not a row");
         assert.deepEqual(read({ texel: ID_NONE }, true), { id: "mesh" }, "a row the target cannot see");
+        assert.deepEqual(read({ texel: 3, drawn: past }), { id: "mesh" }, "off the row, the pick a click asks answers");
 
         useNodeIdTarget(scene, null);
         assert.deepEqual(hoverNodeId(scene, CX, CY), { id: "mesh" }, "the target is let go");

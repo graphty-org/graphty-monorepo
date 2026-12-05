@@ -150,6 +150,7 @@ function keyOption(descriptor: LayoutDescriptor, type: "node-id" | "partition"):
  */
 export function useLayouts(session: GraphSession | null): readonly LayoutDescriptor[] {
     const version = useSessionEvents(session, TOOLBAR_EVENTS);
+    // on reload: fresh: read: graphty-element's layouts, resolved again by catalog.optionsFor
     const [resolved, setResolved] = useState<{
         session: GraphSession;
         layouts: readonly LayoutDescriptor[];

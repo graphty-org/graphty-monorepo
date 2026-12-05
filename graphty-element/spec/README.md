@@ -301,7 +301,7 @@ A source record has exactly these fields: `id`, `label`, `kind`, `format`, `opti
 | `format`, `options`               | `format` is the id of the format that parses the bytes (builtins.md "Formats"; absent, the bytes are recognized as a load with no format recognizes them); `options` holds only the names builtins.md "Parse options" lists for that format (rule 9), never identity, join or direction choices. A network source has neither: its request is in `origin.ledger` |
 | `origin`                          | `copy`, the copy id (always); plus per kind: file `name`, `size`, `mediaType`, `path`; url `url`, `size`, `mediaType`, `etag`, `lastModified`; network exactly `url`, `credentials` (`{ slot }`) and `ledger` (rule 7); sample `dataset` and version, or a generated sample's `generator` and `params`                                                           |
 | `mapping`                         | per table, graphty-element's `TableMapping` names (4.1.3)                                                                                                                                                                                                                                                                                                        |
-| `settings`                        | closed: `duplicateIds` (`first` default, `merge`, `refuse`) and `unmatched` (`add` default, `leave-out`)                                                                                                                                                                                                                                                         |
+| `settings`                        | closed: `duplicateIds` (`first` default, `merge`, `refuse`), `unmatched` (`add` default, `leave-out`) and `existing` (`keep` default, `update`: the source's `join.add` carries `clash: "overwrite"`)                                                                                                                                                            |
 | `annotations`                     | the shapes and text a source draws beside its graph, in the source's frame (y up, its own units), with their scale                                                                                                                                                                                                                                               |
 | `metadata`, `license`, `citation` | the file's own header (its own direction among it), license and citation                                                                                                                                                                                                                                                                                         |
 | `copy`                            | the rows (embedded), or absent (referenced)                                                                                                                                                                                                                                                                                                                      |
@@ -715,8 +715,8 @@ not refreshable (`W_UNKNOWN_MEMBER`); a referenced one is held (`W_SOURCE_UNAVAI
 
 ### 4.2 style
 
-A style section holds `layers` (REQUIRED), `palettes`, `shaders`, `tree`, `valueLabels` and
-`assets`.
+A style section holds `layers` (REQUIRED), `palettes`, `shaders`, `tree`, `valueLabels`,
+`assets` and `savedPalettes`.
 
 1. A layer has `id` (REQUIRED, unique in the section), `name`, `target` (`node` or `edge`),
    `selector`, and `set` and/or `encode`; optionally `source`, `enabled`, `userData` and `row`
@@ -759,6 +759,12 @@ A style section holds `layers` (REQUIRED), `palettes`, `shaders`, `tree`, `value
    informative, not part of the file's meaning, and may change with no version change. A file that
    wants a fixed look sets the channel in a layer; the starting rows a new project writes are such
    layers.
+10. `savedPalettes` lists the palettes a person saved in the project, `{ id, name, kind, colors }`
+    with two or more colors, lowest first and spread evenly, in the order saved; `kind` is
+    `sequential` (when absent), `diverging` or `categorical`. A binding names one by its `id` in
+    `palette`. A reader adds each one it does not already hold with the same name, kind and colors,
+    under its own `id` when that is free, else under a new one, and renames the section's bindings
+    to it.
 
 ### 4.3 recipe
 
@@ -1157,7 +1163,7 @@ small languages, defined here once.
     | `isolated`      |                                                                                                                                      | the nodes with no edge to another node                                                                                                                           | nodes                                                       |
     | `self-loop`     |                                                                                                                                      | the edges whose two ends are one node                                                                                                                            | edges                                                       |
     | `repeated-edge` |                                                                                                                                      | the edges after the first between one pair of nodes, in edge order                                                                                               | edges                                                       |
-    | `state`         | `state` (`selected`, `hovered`, `ghosted`, `outsideWindow`, `pinned`)                                                                | the elements in a reader's state now; live, so a set or a visibility filter refuses it                                                                           | nodes and edges                                             |
+    | `state`         | `state` (`selected`, `hovered`, `ghosted`, `outsideWindow`, `pinned`, `peeked`)                                                      | the elements in a reader's state now; live, so a set or a visibility filter refuses it                                                                           | nodes and edges                                             |
     | `member`        | `of` (a scope form)                                                                                                                  | the members of a scope, usually a set                                                                                                                            | nodes and edges                                             |
     | `item`          | `item`                                                                                                                               | the elements one item of a result holds; in a bound section only                                                                                                 | the halves the result publishes                             |
     | `threshold`     | `path`; exactly one of `top`, `above` or `percentile`, plus `ties`, `from` (`high`, `low`), `missing`, `within` (`graph`, `visible`) | the elements whose value passes one cut: the top `n`, those above a value, or a share                                                                            | each half carrying the path                                 |

@@ -298,7 +298,7 @@ github.event_name == 'schedule'` and `permissions: { issues: write }`; keep the 
   unused `useWebGPU` path".
 - Verified by `dawn-facts.mjs` (can be promoted from "assumed" to [M]): 2.2 step 4 (Dawn-node
   default device limits are the spec defaults); 5.1 / 11.3 "`backend=null` where available" (it is
-  available in 0.4.0); 2.6 row / R-22 / Q-16 "timestamp-query unquantised (assumed)" (Dawn-node
+  available in 0.4.0); 2.6 row / R-22 / Q-16 "timestamp-query unquantized (assumed)" (Dawn-node
   reports ~1 us granularity, not 100 us). Also note the 2.6 row "minStorageBufferOffsetAlignment
   16" is the ADAPTER value; the default DEVICE reports 256.
 

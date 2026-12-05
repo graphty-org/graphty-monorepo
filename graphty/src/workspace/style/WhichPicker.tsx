@@ -190,6 +190,28 @@ function shownOf(rows: readonly PickRow[]): Shown[] {
 }
 
 /**
+ * The cards to open on: those kept before a reload, in their order, each read back from the layers
+ * where they hold it (a card with a value they no longer hold is dropped, one with none is kept as it
+ * was); then any other card the layers hold.
+ * @param initial - the cards the layers' selectors hold.
+ * @param kept - the cards kept before a reload, if any.
+ * @param rows - how many rows the cards edit.
+ * @returns the cards.
+ */
+function restoredOf(initial: readonly Shown[], kept: readonly Card[] | undefined, rows: number): readonly Shown[] {
+    if (kept === undefined) {
+        return initial;
+    }
+    const back = kept.flatMap((card): Shown[] => {
+        const held = initial.filter((each) => each.key === card.key);
+        return held.length > 0 || isFinished(card)
+            ? held
+            : [{ key: card.key, card, shared: true, per: Array.from({ length: rows }, () => card) }];
+    });
+    return [...back, ...initial.filter((each) => !back.some((one) => one.key === each.key))];
+}
+
+/**
  * The patches that write some rows' cards: each row's layer of this kind its selector, its edge part
  * the node cards again through its Ends card, and a layer still named by its cards the new name.
  * @param session - the element's session.
@@ -801,8 +823,14 @@ function Cards({
         },
         [],
     );
-    // on reload: fresh: derived: the cards the layers' selectors hold, which every edit writes to the element at once
-    const [list, setList] = useState<readonly Shown[]>(initial);
+    // The cards in the reader's order, kept in the workspace store while they are open: a card with
+    // no value yet is written to no selector, so a reload finds it only there.
+    const [keptCards, keepCards] = useKeptEntry("conditionCards", useContext(DraftScope));
+    // on reload: fresh: derived: the layers' selectors and the kept conditionCards, read when the cards mount
+    const [list, setList] = useState<readonly Shown[]>(() => restoredOf(initial, keptCards, rows.length));
+    useEffect(() => {
+        keepCards(list.map((each) => each.card));
+    }, [list, keepCards]);
     // How each row's edges followed its node cards when the picker opened.
     const endsAt = useRef(new Map(rows.map((row) => [row.id, row.ends])));
     // on reload: fresh: pointer: the card that has focus
@@ -2839,8 +2867,8 @@ function FieldMessage({
 }
 
 /**
- * How many a number or date card leaves out for having no value: a fact, not a sentence -- the
- * chip, with what it means in its tooltip. Nothing when every one has a value. Drawn only in the
+ * How many a number or date card leaves out for having no value: a fact, not a sentence -- plain
+ * text (no pill, owner 2026-11-17), with what it means in its tooltip. Nothing when every one has a value. Drawn only in the
  * selection workspace's steps, never in the Style sidebar (#8739).
  * @param props - Component props
  * @param props.missing - how many have no value.
@@ -2856,7 +2884,7 @@ function NotMeasured({ missing, side }: Readonly<{ missing: number; side: Side }
             label={`${many(missing, side)} ${missing === 1 ? "has" : "have"} no value and ${missing === 1 ? "is" : "are"} left out`}
         >
             {/* eslint-disable-next-line graphty/style-sidebar-controls -- drawn only in the selection workspace's steps (a card with a variant), never in the Style sidebar */}
-            <Text span className="ws-chip" style={{ alignSelf: "flex-start" }}>
+            <Text span size="xs" c="dimmed" style={{ alignSelf: "flex-start" }}>
                 Not measured: {missing}
             </Text>
         </Tooltip>

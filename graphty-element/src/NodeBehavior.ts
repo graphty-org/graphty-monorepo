@@ -628,8 +628,12 @@ function listenForDoubleClicks(scene: Scene, roster: NodePointerRoster): void {
             return;
         }
 
+        // The node the second press picked, the one its click selected: the pointer may have drifted
+        // onto a touching neighbor by the time the browser reports the double-click (issue #11354).
         const box = canvas.getBoundingClientRect();
-        const id = pickNodeId(scene, event.clientX - box.left, event.clientY - box.top);
+        const id = roster.pressed
+            ? roster.pressed.id
+            : pickNodeId(scene, event.clientX - box.left, event.clientY - box.top);
         const node = id === undefined ? undefined : roster.byId.get(id);
         if (node !== undefined && !node.isDisposed()) {
             expandNode(node);
@@ -696,24 +700,31 @@ export function nodeActionManagerOf(scene: Scene): ActionManager {
 }
 
 /**
- * A single click on a node: expand it from its source when no fetchers are set.
+ * A tap on a node in XR: expand it from its source when no fetchers are set.
  *
- * THE NODE THE PRESS PICKED, NOT THE ONE BABYLON PICKS AT THE RELEASE. Selection takes the press's
- * pick (`pickAsDrawn`, see {@link deliverPress}); Babylon's tap picks again where the button came up.
- * A click that drifted a few pixels onto a neighbor, or pressed an on-top label drawn over another
- * node, selected one node and expanded the other (issue #11292). A press on no node selected
- * nothing, so it expands nothing. In XR, or with no press heard, the tapped node stands.
+ * OUTSIDE XR THE DRAG HANDLER'S CLICK DECIDES, NOT BABYLON'S TAP (see {@link expandOnClick}). The tap
+ * picks again where the button came up, so a click that drifted onto a neighbor selected one node and
+ * expanded the other (issue #11292), and a release that drifted off every node selected the node and
+ * expanded nothing (issue #11354). In XR, or with no press heard, the tapped node stands.
  * @param tapped - The node Babylon's tap found.
  */
 function clickNode(tapped: GraphNode): void {
     const scene = tapped.parentGraph.getScene();
-    const { pressed, byId } = nodePointerRosterOf(scene);
-    const pressedNode = pressed?.id === undefined ? undefined : byId.get(pressed.id);
-    const node = pressed === null || inXR(scene) ? tapped : pressedNode;
-    if (node === undefined || node.isDisposed()) {
+    if (nodePointerRosterOf(scene).pressed !== null && !inXR(scene)) {
         return;
     }
 
+    if (!tapped.isDisposed()) {
+        expandOnClick(tapped);
+    }
+}
+
+/**
+ * A click on a node: expand it from its source when no fetchers are set and `behavior.expand.trigger`
+ * is `"click"`.
+ * @param node - The node clicked.
+ */
+function expandOnClick(node: GraphNode): void {
     const graph = node.parentGraph as Graph & { fetchNodes?: unknown; fetchEdges?: unknown };
     if (!graph.fetchNodes || !graph.fetchEdges) {
         expandFromSource(node, "click");
@@ -1512,6 +1523,12 @@ export class NodeDragHandler {
                 data: this.node.data,
                 event: this.clickState.pointerEvent,
             });
+        }
+
+        // The click a pointer made expands the node it selected, whatever the release landed on
+        // (issue #11354). XR's select() has no pointer event: its tap expands (clickNode).
+        if (this.clickState?.pointerEvent) {
+            expandOnClick(this.node);
         }
     }
 

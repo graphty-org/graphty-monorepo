@@ -527,6 +527,45 @@ function alphaWarnings(spec: LayerSpec): readonly CodedFact<GraphtyWarningCode>[
     );
 }
 
+/** A saved layer or folder id a document may give back: the form {@link mintLayerId} writes. */
+export const SAVED_LAYER_ID = /^[a-z][a-z0-9_-]*$/;
+
+/**
+ * The ids a document's layers get: each one's saved id when it is a legible id not in `taken` (nor
+ * claimed by an earlier layer of the document), else one minted from its name. The saved ids are
+ * claimed first, so a minted id never takes one a later layer saved.
+ * @param names - Each layer's name, by place.
+ * @param saved - Each layer's saved id, by place.
+ * @param taken - The ids already in use.
+ * @returns The ids, by place.
+ */
+export function documentLayerIds(
+    names: readonly unknown[],
+    saved: readonly unknown[] | undefined,
+    taken: ReadonlySet<LayerId>,
+): LayerId[] {
+    const claimed = new Set(taken);
+    const kept = names.map((_name, index) => {
+        const own = saved?.[index];
+        if (typeof own !== "string" || !SAVED_LAYER_ID.test(own) || claimed.has(own)) {
+            return undefined;
+        }
+
+        claimed.add(own);
+        return own;
+    });
+    return names.map((name, index) => {
+        const own = kept[index];
+        if (own !== undefined) {
+            return own;
+        }
+
+        const id = mintLayerId(typeof name === "string" ? name : "", claimed);
+        claimed.add(id);
+        return id;
+    });
+}
+
 /**
  * Mint the id a new layer will carry.
  *

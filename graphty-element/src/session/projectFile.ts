@@ -9,6 +9,9 @@
  * names (`graphty-assets`, required when present). A saved run names its algorithm and options and
  * is computed again on open; its result is not saved (design/owner-standing-rules.md, rule 6).
  *
+ * Saving writes version 1. Opening a version 1 project migrates it to version 2 first
+ * (`document2/migration.ts`) and opens that, as a version 2 file opens.
+ *
  * Nothing here writes words for a reader. Every problem is a code and its values.
  *
  * Nothing here reaches Babylon.js, Lit or the DOM: the session entry point reaches it.
@@ -17,25 +20,9 @@
 import { fromEdgeArrays } from "@graphty/graph-format";
 import { GENERATOR_CATALOG } from "@graphty/graph-samples";
 
-import { withStateMode } from "../camera/mode";
-import { isCameraViewName } from "../camera/names";
-import type { Tour } from "../camera/tour";
 import type { CameraState } from "../camera/types";
 import { sourceDescriptors } from "../catalog/sources";
-import {
-    type EdgeId,
-    type FilterStep,
-    type NodeId,
-    PROJECT_FILE,
-    type RuleTree,
-    type RunId,
-    type Scope,
-    type Selector,
-    type SetDefinitionInput,
-    type SourceKey,
-    type StyleDocument,
-} from "../catalog/types";
-import { otherIdSpelling } from "../data/nodeIdSpelling";
+import { type EdgeId, type NodeId, PROJECT_FILE, type RunId, type Scope, type SourceKey } from "../catalog/types";
 import { type GraphtyErrorCode, type GraphtyWarningCode } from "../errors/codes";
 import { GraphtyError, isGraphtyError } from "../errors/GraphtyError";
 import { ANNOTATIONS_VALUE, drawnAnnotationsOf } from "./annotations";
@@ -51,16 +38,16 @@ import {
 } from "./assets/projectMember";
 import { COLUMNS_VALUE, type ColumnSettings } from "./commands/data";
 import { shaderIdsIn } from "./commands/shaderCopies";
-import { type CameraService, startingCamerasOf } from "./commands/view";
+import { type CameraService } from "./commands/view";
 import type { SessionData } from "./data";
 // The rest of document2/ is imported on demand from
 // document2/onDemand.ts where a version 2 file is saved or opened, so it stays out of the main entry.
-import { DTYPES, newDocumentId } from "./document2/basics";
+import { newDocumentId } from "./document2/basics";
 import type { ProjectFileHandle } from "./document2/codecs/fileHandles";
 import type { OpenChoices } from "./document2/document";
 import type { ProjectFileFacts, ProjectSaveFacts } from "./document2/facts";
 import type { DocumentCode, DocumentProblem, DocumentSection, SourceStorage } from "./document2/types";
-import { expandedGraph, type SavedCollapse } from "./groups";
+import { expandedGraph } from "./groups";
 import { ISSUES_VALUE, type IssueState } from "./issues";
 import { loadLineOf } from "./loadLine";
 import type { NetworkApiInternal } from "./network";
@@ -68,13 +55,11 @@ import { parentIdsExtension, withParentIds } from "./parentIds";
 import { projectBoundary } from "./project/boundary";
 import type { Dispatcher, TransactionOptions } from "./project/Dispatcher";
 import { ELEMENT_VERSION, type RunExecutionContext, type RunExecutor, type RunOutcome } from "./runs";
-import type { RunLiveScope } from "./runs/types";
 import { edgeSpaceOf } from "./scope/spaces";
 import type { CodedFact } from "./shared";
 import { SOURCE_RECORD_MEMBER, sourceLoadsOf, SOURCES_MEMBER_VERSION } from "./sources/ids";
+import { isLoadedSource } from "./sources/listedLoads";
 import {
-    type LoadFacts,
-    readSourcesMember,
     redactedParams,
     redactUrl,
     type ReferenceEntry,
@@ -84,27 +69,21 @@ import {
 } from "./sources/member";
 import { isProvenance, type Provenance } from "./sources/provenance";
 import { fillReferences, type LeaveOut, planLeaveOut, REF_KEY, unreadLoads } from "./sources/references";
-import { EMPTY_STEPS } from "./sources/steps/project";
 import { computeFingerprint } from "./statistics";
 import { upgradeStorePaths } from "./storePaths";
-import { restoreDefaultLook } from "./styles/defaultLook";
-import { oldLookColumns, rewriteOldPaths } from "./styles/fileStyles/oldLooks";
 import type {
     DataSourceInput,
     GraphSession,
     LoadChoices,
     LoadDraft,
-    LoadedSource,
     ProjectConfigPatch,
     ProjectSlice,
     SavedView,
-    ScoreTerm,
     StartingCamera,
     TransactionScope,
 } from "./types";
-import { type LabelledValue, valueFromText, valueLabelOf } from "./valueLabels";
-import { CONDITIONS_VERSION, readSavedConditions } from "./visibility/conditions";
-import { assertVisibility, type TimeWindow } from "./visibility/filter";
+import { valueLabelOf } from "./valueLabels";
+import { CONDITIONS_VERSION } from "./visibility/conditions";
 import type { SessionVisibilityApi } from "./visibility/VisibilityApi";
 import { wholeGraph } from "./working/graphs";
 
@@ -480,8 +459,10 @@ export interface ProjectOpenOptions {
         readonly edge?: Readonly<Record<string, string>>;
     };
     /**
-     * Open a version 1 file through its migration to version 2. Default false: a version 1 file is
-     * read as before.
+     * Open a version 1 document that is not a project (a style, recipe or data document) through
+     * its migration to version 2. Default false: such a document is read as before. A version 1
+     * project always opens through the migration; with this true its report also names each
+     * section upgraded (`W_SECTION_UPGRADED`).
      * @since 3.40.0
      */
     readonly migrate?: boolean;
@@ -793,47 +774,6 @@ function encodeColumn(values: readonly unknown[]): SavedColumn {
 }
 
 /**
- * Set the rows a column lists as absent to null, ignoring an index outside the column.
- * @param values - The column's values.
- * @param absent - The rows the file lists as having no value.
- */
-function markAbsent(values: unknown[], absent: unknown): void {
-    for (const at of Array.isArray(absent) ? (absent as unknown[]) : []) {
-        if (Number.isInteger(at) && (at as number) >= 0 && (at as number) < values.length) {
-            values[at as number] = null;
-        }
-    }
-}
-
-/**
- * A column read back, one value per row; null where a row has none.
- * @param column - The column as the file holds it.
- * @param length - How many rows it must have.
- * @returns The values.
- * @throws A `GraphtyError` with `E_BAD_DOCUMENT` for a column of the wrong shape or length.
- */
-function decodeColumn(column: unknown, length: number): unknown[] {
-    if (Array.isArray(column) && column.length === length) {
-        return column as unknown[];
-    }
-
-    const held = column as { dtype?: unknown; data?: unknown; absent?: unknown } | null;
-    const reader = typeof held?.dtype === "string" ? DTYPES[held.dtype] : undefined;
-    if (reader !== undefined && typeof held?.data === "string") {
-        const binary = atob(held.data);
-        const [width, read] = reader;
-        if (binary.length === length * width) {
-            const view = new DataView(Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0).buffer);
-            const values: unknown[] = Array.from({ length }, (_, at) => read(view, at * width));
-            markAbsent(values, held.absent);
-            return values;
-        }
-    }
-
-    throw badDocument({ length });
-}
-
-/**
  * The error for content that is not what a project file holds.
  * @param details - What names the problem.
  * @returns The error.
@@ -872,55 +812,6 @@ function configOf(session: GraphSession): ProjectConfigPatch {
         layoutBehavior,
     });
     return JSON.parse(text) as ProjectConfigPatch;
-}
-
-/**
- * The settings that files saved from 2026-10-25 until 2026-11-15 left out when they held their
- * default, with the value that default had. Every save now writes every setting, so a later
- * build that changes a default never changes an older file; one of these files reads its left-out
- * settings back as these frozen values, never as the reading build's defaults.
- */
-const ADDED_SETTINGS: readonly (readonly [group: readonly string[], leaf: string, fallback: unknown])[] = [
-    [["data", "knownFields"], "edgeWeightMeaning", null],
-    [["selectionStyle"], "edgeColor", "#0077BB"],
-    [["selectionStyle"], "edgeScale", 2.5],
-    [["selectionStyle"], "edgeOpacity", 1],
-];
-
-/**
- * The object holding a setting.
- * @param config - The settings.
- * @param group - The path to the object holding the setting.
- * @returns The object, or undefined when one on the way is missing.
- */
-function parentOf(config: Record<string, unknown>, group: readonly string[]): Record<string, unknown> | undefined {
-    let at = config;
-    for (const key of group) {
-        if (!isObject(at[key])) {
-            return undefined;
-        }
-        at = at[key];
-    }
-
-    return at;
-}
-
-/**
- * A file's settings with every added setting it leaves out set to its default, where the file
- * holds the setting's group (a file without `selectionStyle` leaves the session's as it was).
- * @param saved - The settings as the file holds them.
- * @returns A copy with the defaults filled in.
- */
-function withAddedDefaults(saved: unknown): Record<string, unknown> {
-    const config = isObject(saved) ? structuredClone(saved) : {};
-    for (const [group, leaf, fallback] of ADDED_SETTINGS) {
-        const parent = parentOf(config, group);
-        if (parent !== undefined && !(leaf in parent)) {
-            parent[leaf] = fallback;
-        }
-    }
-
-    return config;
 }
 
 /**
@@ -1247,7 +1138,7 @@ export function sessionMember(sources: ProjectSources): Record<string, unknown> 
                 ? {}
                 : { playback: dispatcher.state.visibility.playback }),
             // What lies outside the time window draws only as its style layers say, so an open
-            // never brings these layers "up to date" again (`outsideWindowLayers`). A file without
+            // never brings these layers "up to date" again (migration.ts `outsideWindowMembers`). A file without
             // it was saved before.
             outsideByLayers: true,
             // Written only when a node is hidden from the drawing, so a project without saves as before.
@@ -1681,6 +1572,8 @@ async function readOpened(
     readonly text?: string;
     readonly doc?: ReadDocument;
     readonly version2?: { readonly value: Record<string, unknown>; readonly problems: DocumentProblem[] };
+    /** A version 1 file as parsed, which a version 1 project opens from through its migration. */
+    readonly parsed?: { readonly value: unknown };
 }> {
     if (!(await mayBeDocument(source))) {
         refuseOverLimit(source, limit);
@@ -1688,12 +1581,17 @@ async function readOpened(
     }
 
     const text = await textOf(source, limit);
-    // A version 2 file (or, asked to, a migrated version 1 file) opens through the version 2
-    // codecs; every other file reads as before.
-    const read = await version2Of(text, migrate);
+    // A version 2 file (or, asked to, a migrated version 1 document that is not a project) opens
+    // through the version 2 codecs; a version 1 project opens through its migration once read.
+    const read = await version2Of(text, migrate, false);
     const version2 = read !== undefined && "value" in read ? read : undefined;
     const parsed = read !== undefined && "parsed" in read ? read.parsed : undefined;
-    return { text, ...(version2 === undefined ? { doc: graphtyDocumentOf(text, parsed) } : { version2 }) };
+    return {
+        text,
+        ...(version2 === undefined
+            ? { doc: graphtyDocumentOf(text, parsed), ...(parsed === undefined ? {} : { parsed }) }
+            : { version2 }),
+    };
 }
 
 /**
@@ -1883,9 +1781,9 @@ function graphtyDocumentOf(text: string, parsed?: { readonly value: unknown }): 
 /**
  * What version 1 keeps of a session that the version 2 codecs do not write yet, each reported as
  * `W_MEMBER_LEFT_OUT` with the version 1 member and field, so a caller can say so before the file
- * replaces one that held it. The data section writes the column conversions and the ignored and
- * kept issues, and the view section the hidden columns and the collapsed groups, so only the rest
- * is reported.
+ * replaces one that held it. The data section writes the column conversions and the ignored, kept
+ * and fixed issues, and the view section the hidden columns, the collapsed groups and the filter
+ * steps (as the conditions they are), so only the rest is reported.
  * @param session - The session.
  * @param dispatcher - Its dispatcher.
  * @param written - The sections the save wrote.
@@ -1906,8 +1804,14 @@ function leftOutOfVersion2(
             columns !== undefined &&
                 (Object.keys(columns.renamed).length > 0 || (columns.hidden.length > 0 && !written.includes("view"))),
         ],
-        ["issues", (issues?.fixed ?? []).length > 0],
-        ["visibility.steps", session.visibility.steps.length > 0],
+        // The fixes are data's, and the steps are view's keep and exclude conditions.
+        // What each load saw has no place in version 2, so the issues it gives are lost.
+        [
+            "issues",
+            Object.keys(issues?.facts ?? {}).length > 0 ||
+                (!written.includes("data") && (issues?.fixed ?? []).length > 0),
+        ],
+        ["visibility.steps", !written.includes("view") && session.visibility.steps.length > 0],
         // The data is written expanded; the collapses are view's, so without view they are lost.
         ["groups", !written.includes("view") && session.groups.list().length > 0],
     ];
@@ -1921,12 +1825,15 @@ function leftOutOfVersion2(
  * depth limit, and either version 2 already or, when asked, a version 1 file its migration reads.
  * @param text - The file's text.
  * @param migrate - Whether to migrate a version 1 file (`ProjectOpenOptions.migrate`).
+ * @param projects - Whether to migrate a version 1 project file here too; an open migrates one
+ *     itself, once its references are read again.
  * @returns The document and what its migration reported; or, to read the file as before, the
  *     file parsed (so it is not parsed twice), or undefined when it is not JSON.
  */
 async function version2Of(
     text: string,
     migrate: boolean,
+    projects = true,
 ): Promise<
     | { readonly value: Record<string, unknown>; readonly problems: DocumentProblem[] }
     | { readonly parsed: { readonly value: unknown } }
@@ -1949,13 +1856,25 @@ async function version2Of(
     }
 
     const before = { parsed: { value } };
-    if (!migrate || !isJsonObject(value)) {
+    if (!migrate || !isJsonObject(value) || (!projects && isVersion1Project(value))) {
         return before;
     }
 
     const problems: DocumentProblem[] = [];
     const migrated = migrateDocument1(value, problems);
     return migrated === undefined ? before : { value: migrated, problems };
+}
+
+/**
+ * Whether a parsed file is a version 1 project file: a document holding a session member.
+ * @param value - The parsed file.
+ * @returns True when it is.
+ */
+function isVersion1Project(value: Record<string, unknown>): boolean {
+    return (
+        Array.isArray(value.members) &&
+        value.members.some((member) => isObject(member) && member.kind === "graphty-session")
+    );
 }
 
 /**
@@ -2041,6 +1960,38 @@ function nodeLinkOf(saved: Record<string, unknown>): NodeLink {
 }
 
 /**
+ * A version 1 project file's data, checked before anything is changed: its data member (a file
+ * with none is refused), its sources member, its graph and its session member. A file cannot
+ * approve its own fetches: an older one's saved network policy is ignored, and reported.
+ * @param doc - The read document.
+ * @param problems - Collects the report.
+ * @returns The members and the graph.
+ */
+function projectDataOf(
+    doc: ReadDocument,
+    problems: ProjectProblem[],
+): {
+    data: Record<string, unknown>;
+    member: Record<string, unknown> | undefined;
+    graph: NodeLink;
+    state: Record<string, unknown> | undefined;
+} {
+    const data = doc.members.get("graphty-data")?.[0];
+    const member = doc.members.get(SOURCE_RECORD_MEMBER)?.[0];
+    if (data === undefined) {
+        throw member?.data === "steps" ? stepsOnly() : badDocument({ member: "graphty-data" });
+    }
+
+    const graph = withoutTypes(nodeLinkOf(data), member);
+    const state = doc.members.get("graphty-session")?.[0];
+    if (state?.network !== undefined) {
+        problems.push({ code: "W_NETWORK_POLICY_IGNORED", params: { kind: "graphty-session" } });
+    }
+
+    return { data, member, graph, state };
+}
+
+/**
  * Put a document's embedded models into the session, before anything names them (the assets
  * member applies first, wherever it sits in `members`).
  * @param session - The session.
@@ -2075,33 +2026,84 @@ function openChoicesOf(options: ProjectOpenOptions): OpenChoices {
 }
 
 /**
+ * A migrated version 1 open's refused sets named by their version 1 ids: the migration writes the
+ * view's sets in the session member's order.
+ * @param problems - The open's problems.
+ * @param migrated - The migrated file.
+ * @param doc - The version 1 document.
+ * @returns The problems.
+ */
+function setsAsVersion1(
+    problems: readonly ProjectProblem[],
+    migrated: Record<string, unknown>,
+    doc: ReadDocument,
+): ProjectProblem[] {
+    const sections = isObject(migrated.sections) ? migrated.sections : {};
+    const view = isObject(sections.view) ? sections.view : {};
+    const v1 = [
+        ...new Set(
+            ((doc.members.get("graphty-session")?.[0]?.sets ?? []) as unknown[]).flatMap((set) =>
+                isObject(set) && typeof set.id === "string" ? [set.id] : [],
+            ),
+        ),
+    ];
+    const idOf = new Map(
+        (Array.isArray(view.sets) ? (view.sets as unknown[]) : []).flatMap((set, at) =>
+            isObject(set) && typeof set.id === "string" && v1[at] !== undefined ? [[set.id, v1[at]] as const] : [],
+        ),
+    );
+    return problems.map((problem) => {
+        const params = problem.params as { slice?: unknown; id?: unknown };
+        const id = params.slice === "sets" && typeof params.id === "string" ? idOf.get(params.id) : undefined;
+        return id === undefined ? problem : ({ ...problem, params: { ...params, id } } as ProjectProblem);
+    });
+}
+
+/**
+ * A migrated version 1 open's runs that did not come back, reported as its version 1 open reported
+ * them: once per run, with the refusal's code (`E_UNKNOWN_ALGORITHM` for an algorithm this session
+ * lacks) and `{ slice: "runs", id }`, where the version 2 sections report `W_RUN_NOT_RUN`.
+ * @param problems - The open's problems.
+ * @param doc - The version 1 document.
+ * @param isKnown - Whether this session has an algorithm, by a version 1 file's key.
+ * @returns The problems.
+ */
+function runsNotRunAsVersion1(
+    problems: readonly ProjectProblem[],
+    doc: ReadDocument,
+    isKnown: (key: string) => boolean,
+): ProjectProblem[] {
+    const algorithms = new Map(
+        ((doc.members.get("graphty-results")?.[0]?.runs ?? []) as unknown[]).flatMap((run) =>
+            isObject(run) && typeof run.id === "string" ? [[run.id, run.algorithm] as const] : [],
+        ),
+    );
+    const seen = new Set<string>();
+    return problems.flatMap((problem): ProjectProblem[] => {
+        const params = problem.params as { run?: unknown; reason?: unknown };
+        if (problem.code !== "W_RUN_NOT_RUN" || typeof params.run !== "string") {
+            return [problem];
+        }
+
+        if (seen.has(params.run)) {
+            return [];
+        }
+
+        seen.add(params.run);
+        const algorithm = algorithms.get(params.run);
+        const unknown = typeof algorithm === "string" && !isKnown(algorithm) ? "E_UNKNOWN_ALGORITHM" : problem.code;
+        const code = typeof params.reason === "string" ? params.reason : unknown;
+        return [{ code, params: { slice: "runs", id: params.run } } as ProjectProblem];
+    });
+}
+
+/**
  * Delete every row of the style tree, folders with their layers.
  * @param tx - The transaction.
  */
 export async function clearStyleRows(tx: TransactionScope): Promise<void> {
     for (const row of tx.styles.tree()) {
         await tx.styles.deleteRow(row.id);
-    }
-}
-
-/**
- * Hide again the nodes a saved `visibility` hid that the graph holds.
- * @param opening - The open.
- * @param visibility - The member's `visibility`.
- * @param nodeIds - The node ids the graph holds.
- */
-async function restoreHidden(opening: Opening, visibility: unknown, nodeIds: ReadonlySet<NodeId>): Promise<void> {
-    const hidden = (visibility as { hidden?: unknown } | undefined)?.hidden;
-    if (Array.isArray(hidden)) {
-        await attempt(opening, "visibility", () =>
-            // An integer id may be saved in either spelling, as `hidden.add` takes it.
-            opening.tx.hidden.add(
-                (hidden as NodeId[]).filter((id) => {
-                    const other = otherIdSpelling(id);
-                    return nodeIds.has(id) || (other !== undefined && nodeIds.has(other));
-                }),
-            ),
-        );
     }
 }
 
@@ -2245,113 +2247,6 @@ function provenanceInto(saved: unknown, edgeIds: readonly (EdgeId | undefined)[]
     );
 }
 
-/**
- * Each load's facts, those of the references an open could not read kept as the file held them,
- * so a save writes the reference back unchanged.
- * @param facts - The facts as read.
- * @param unread - The ids of the entries that could not be read.
- * @param member - The sources member.
- * @returns The facts.
- */
-function withKeptEntries(
-    facts: ReadonlyMap<SourceKey, LoadFacts>,
-    unread: ReadonlySet<string>,
-    member: Record<string, unknown> | undefined,
-): Map<SourceKey, LoadFacts> {
-    const entries = (Array.isArray(member?.loads) ? (member.loads as unknown[]) : []).filter(isObject);
-    const raw = new Map(entries.map((entry) => [String(entry.id), entry]));
-    return new Map(
-        [...facts].map(([key, each]): [SourceKey, LoadFacts] => {
-            const entry = raw.get(key);
-            return [key, unread.has(key) && entry !== undefined ? { ...each, kept: structuredClone(entry) } : each];
-        }),
-    );
-}
-
-/** What a load's entry in the data member's `sources` holds that the sources member does not. */
-const HELD_CHOICES = ["join", "choices", "mapping", "leftOut"] as const;
-
-/**
- * Where the data came from: what a read sources member says, with the join, choices and mapping
- * the data member holds for each load; else the data member's own fields.
- * @param loads - What the sources member held.
- * @param legacy - The data member.
- * @returns The source, the loads and what each supplied.
- */
-function openedLoads(loads: SourcesRead, legacy: Record<string, unknown>): Record<string, unknown> {
-    return loads.graph === undefined
-        ? legacy
-        : { ...loads.graph, sources: withHeldChoices(loads.graph.sources, legacy.sources) };
-}
-
-/**
- * The loads a sources member lists, each with the join, choices and mapping the data member's
- * `sources` holds for the same key, which the sources member does not record.
- * @param listed - The loads the sources member lists.
- * @param held - The data member's `sources`.
- * @returns The loads, with what the data member held for each.
- */
-function withHeldChoices(listed: unknown, held: unknown): unknown {
-    if (!Array.isArray(listed) || !Array.isArray(held)) {
-        return listed;
-    }
-
-    const byKey = new Map(held.filter(isObject).map((each) => [each.key, each]));
-    return listed.map((each: unknown) => {
-        const saved = isObject(each) ? byKey.get(each.key) : undefined;
-        if (saved === undefined) {
-            return each;
-        }
-
-        const kept = HELD_CHOICES.filter((name) => saved[name] !== undefined).map((name): [string, unknown] => [
-            name,
-            saved[name],
-        ]);
-        return { ...(each as Record<string, unknown>), ...Object.fromEntries(kept) };
-    });
-}
-
-/**
- * Whether a saved value is shaped like one entry of `data.sources()`.
- * @param value - The saved value.
- * @returns True when it is.
- */
-function isLoadedSource(value: unknown): value is LoadedSource {
-    if (!isObject(value) || !Array.isArray(value.tables) || !isObject(value.added)) {
-        return false;
-    }
-
-    const { leftOut, tableRows, join } = value;
-    return (
-        // A joined table's join carries the table it joins again from.
-        (join === undefined ||
-            (isObject(join) && isObject(join.table) && Array.isArray(join.table.rows) && isObject(join.choices))) &&
-        (tableRows === undefined ||
-            (Array.isArray(tableRows) && tableRows.every((rows) => rows === "nodes" || rows === "edges"))) &&
-        typeof value.added.nodes === "number" &&
-        typeof value.added.edges === "number" &&
-        (leftOut === undefined ||
-            (isObject(leftOut) &&
-                typeof leftOut.rows === "number" &&
-                typeof leftOut.values === "number" &&
-                (leftOut.endColumns === undefined ||
-                    (isObject(leftOut.endColumns) &&
-                        typeof leftOut.endColumns.source === "string" &&
-                        typeof leftOut.endColumns.target === "string")) &&
-                (leftOut.edges === undefined ||
-                    (Array.isArray(leftOut.edges) &&
-                        leftOut.edges.every(
-                            (edge) =>
-                                isObject(edge) &&
-                                isObject(edge.values) &&
-                                (edge.line === undefined || typeof edge.line === "number") &&
-                                (edge.missingEnds === undefined ||
-                                    (Array.isArray(edge.missingEnds) &&
-                                        edge.missingEnds.every((end) => end === "source" || end === "target"))),
-                        )))))
-    );
-}
-
 /** What one open is doing. */
 interface Opening {
     readonly tx: TransactionScope;
@@ -2409,6 +2304,50 @@ async function addLegacyShaders(
     styles: readonly Record<string, unknown>[],
     config: unknown,
 ): Promise<void> {
+    const shaders = await legacyShadersOf(opening.services, styles, config);
+    if (shaders.length > 0) {
+        await attempt(opening, "styles", async () => {
+            await opening.tx.styles.applyTemplate({ version: 1, layers: [], shaders });
+        });
+    }
+}
+
+/**
+ * A version 1 document whose first style member also carries these shaders.
+ * @param value - The parsed document.
+ * @param shaders - The shaders to add.
+ * @returns The document, a copy when it changed.
+ */
+function withShaders(
+    value: Record<string, unknown>,
+    shaders: readonly { id: string; text: string }[],
+): Record<string, unknown> {
+    const members = Array.isArray(value.members) ? (value.members as unknown[]) : [];
+    const at = members.findIndex((member) => isObject(member) && member.kind === "graphty-style");
+    if (shaders.length === 0 || at === -1) {
+        return value;
+    }
+
+    const style = members[at] as Record<string, unknown>;
+    const carried = Array.isArray(style.shaders) ? (style.shaders as unknown[]) : [];
+    const copy = [...members];
+    copy[at] = { ...style, shaders: [...carried, ...shaders] };
+    return { ...value, members: copy };
+}
+
+/**
+ * The catalog's text of each shader id a file names but does not carry, where the project does
+ * not hold it either ({@link addLegacyShaders}).
+ * @param services - The dispatcher's services.
+ * @param styles - The file's style members.
+ * @param config - The file's saved settings, for the background's shader.
+ * @returns The shaders to copy in.
+ */
+async function legacyShadersOf(
+    services: Dispatcher["services"],
+    styles: readonly Record<string, unknown>[],
+    config: unknown,
+): Promise<{ id: string; text: string }[]> {
     const carried = new Set(
         styles.flatMap((style) =>
             Array.isArray(style.shaders) ? (style.shaders as { id?: unknown }[]).map((entry) => entry.id) : [],
@@ -2420,44 +2359,17 @@ async function addLegacyShaders(
     ]);
     const shaders: { id: string; text: string }[] = [];
     for (const id of named) {
-        if (carried.has(id) || opening.services.shaderReadable?.(id) === true) {
+        if (carried.has(id) || services.shaderReadable?.(id) === true) {
             continue;
         }
 
-        const text = await opening.services.legacyShaderText?.(id);
+        const text = await services.legacyShaderText?.(id);
         if (text !== undefined) {
             shaders.push({ id, text });
         }
     }
 
-    if (shaders.length > 0) {
-        await attempt(opening, "styles", async () => {
-            await opening.tx.styles.applyTemplate({ version: 1, layers: [], shaders });
-        });
-    }
-}
-
-/**
- * Saved settings without a background shader the project cannot read (its file does not carry it,
- * or its text does not parse): that shader is dropped and reported, and the rest of the
- * background opens.
- * @param opening - The open.
- * @param config - The saved settings.
- * @returns The settings to write.
- */
-function withReadableBackground(opening: Opening, config: Record<string, unknown>): Record<string, unknown> {
-    const background = config.background as { shader?: { id?: unknown } } | undefined;
-    const id = background?.shader?.id;
-    if (id === undefined || (typeof id === "string" && opening.services.shaderReadable?.(id) === true)) {
-        return config;
-    }
-
-    const { shader: _shader, ...rest } = background as Record<string, unknown>;
-    opening.problems.push({
-        code: "shader.unknown",
-        params: { slice: "config", channel: "background", shader: typeof id === "string" ? id : JSON.stringify(id) },
-    });
-    return { ...config, background: rest };
+    return shaders;
 }
 
 /**
@@ -2505,97 +2417,6 @@ async function addStylesAndNotes(
 
             return Promise.resolve();
         });
-    }
-}
-
-/**
- * Put the saved positions and pins back, for the nodes the opened graph holds.
- * @param opening - The open.
- * @param arrangement - The file's arrangement member, if it has one.
- * @param nodeIds - The opened graph's nodes.
- */
-async function readArrangement(
-    opening: Opening,
-    arrangement: Record<string, unknown> | undefined,
-    nodeIds: ReadonlySet<NodeId>,
-): Promise<void> {
-    if (arrangement === undefined) {
-        return;
-    }
-
-    const { tx } = opening;
-    await attempt(opening, "arrangement", async () => {
-        const ids = arrangement.ids as NodeId[];
-        const [xs, ys, zs] = [arrangement.x, arrangement.y, arrangement.z].map((column) =>
-            decodeColumn(column, ids.length),
-        );
-        await tx.positions.set(
-            ids.flatMap((id, at) =>
-                nodeIds.has(id) ? [{ id, x: xs[at] as number, y: ys[at] as number, z: zs[at] as number }] : [],
-            ),
-        );
-        await tx.positions.pin((arrangement.pins as NodeId[]).filter((id) => nodeIds.has(id)));
-        opening.restored.add("pins");
-    });
-}
-
-/**
- * Put the saved selection back, for the elements the opened graph holds; a refusal is a problem.
- * @param opening - The open.
- * @param saved - The view-state member's selection, if it has one.
- * @param nodeIds - The opened graph's nodes.
- * @param edgeIds - The opened graph's edge ids, by the file's edge position.
- */
-async function readSelection(
-    opening: Opening,
-    saved: unknown,
-    nodeIds: ReadonlySet<NodeId>,
-    edgeIds: readonly (EdgeId | undefined)[],
-): Promise<void> {
-    const view = saved as { nodes?: NodeId[]; edges?: number[] } | undefined;
-    if (view === undefined) {
-        return;
-    }
-
-    try {
-        await opening.tx.selection.apply({
-            nodes: (view.nodes ?? []).filter((node) => nodeIds.has(node)),
-            edges: (view.edges ?? []).flatMap((at) => edgeIds[at] ?? []),
-        });
-    } catch (error) {
-        opening.problems.push({
-            code: isGraphtyError(error) ? error.code : "E_INTERNAL",
-            params: { kind: "graphty-view-state" },
-        });
-    }
-}
-
-/**
- * Whether a file's project has had its Timeline Hidden row written, as the session member says. A
- * file saved before the row came only with the timeline says nothing: then every project with the
- * starting rows got the row, so one holding a style tree had it (and a reader who deleted it meant
- * it), and the timeline turning on never adds another. Such a file does not say whether the starting
- * rows were on, and a tree that never had the row reads the same as one whose reader deleted it, so
- * both count as having had it. A file with neither had no row to keep: false, so the project before
- * it never decides.
- * @param doc - The read document.
- * @returns Whether the row was written.
- */
-function timelineRowWritten(doc: ReadDocument): boolean {
-    const saved = doc.members.get("graphty-session")?.[0]?.timelineHiddenAdded;
-    return typeof saved === "boolean" ? saved : doc.members.has("graphty-style");
-}
-
-/**
- * Write a file's Timeline Hidden record once its style tree is back: a tree that never had the row
- * gets it now when the project has the starting rows and a time field, as the timeline turning on
- * would add it, and otherwise the record stays false for when it does.
- * @param opening - The open.
- * @param doc - The read document.
- */
-async function addTimelineRowAfterTree(opening: Opening, doc: ReadDocument): Promise<void> {
-    if (doc.members.has("graphty-style") && !timelineRowWritten(doc)) {
-        await attempt(opening, "config", () => opening.tx.config.set({ timelineHiddenAdded: false }));
     }
 }
 
@@ -2650,956 +2471,16 @@ function viewEntryOf(
     };
 }
 
-/**
- * Restore the saved views a file holds, in its order, each on its own so one the session refuses
- * is reported alone. A following view whose camera view is not registered here falls back to the
- * pose saved beside it; an entry with neither is reported and skipped. An older fixed state gets
- * its `mode` from the members it holds.
- * @param opening - The open.
- * @param views - The session member's `views` field.
- */
-async function readViews(opening: Opening, views: unknown): Promise<void> {
-    for (const entry of (Array.isArray(views) ? (views as unknown[]) : []).filter(isObject)) {
-        const name = typeof entry.name === "string" ? entry.name : "";
-        const view = savedViewOf(entry);
-        if (view === null) {
-            opening.problems.push({
-                code: typeof entry.follows === "string" ? "E_UNKNOWN_CAMERA" : "E_BAD_DOCUMENT",
-                params: { slice: "views", id: name },
-            });
-        } else {
-            await attempt(opening, "views", () => opening.tx.views.save([{ name, ...view }]), name);
-        }
-    }
-}
-
-/**
- * One file entry as the view to save: following its camera view when that is registered here, else
- * its fixed camera, with its key.
- * @param entry - The entry.
- * @returns The view, or null when it has neither.
- */
-function savedViewOf(entry: Record<string, unknown>): SavedView | null {
-    const key = typeof entry.key === "string" && entry.key !== "" ? { key: entry.key } : {};
-    // The parts kept beside the camera; a file from before they existed has none.
-    const positions = isObject(entry.positions) ? entry.positions : undefined;
-    const kept = {
-        ...key,
-        ...(Array.isArray(entry.filters) ? { filters: entry.filters as SavedView["filters"] } : {}),
-        ...(isObject(entry.layers) ? { layers: entry.layers as unknown as SavedView["layers"] } : {}),
-        ...(Array.isArray(entry.hidden) ? { hidden: entry.hidden as NodeId[] } : {}),
-        ...(positions !== undefined && Array.isArray(positions.order) && Array.isArray(positions.xyz)
-            ? {
-                  positions: {
-                      order: positions.order as NodeId[],
-                      xyz: (positions.xyz as unknown[]).map((value) =>
-                          typeof value === "number" ? value : Number.NaN,
-                      ),
-                  },
-              }
-            : {}),
-        ...(typeof entry.legend === "boolean" ? { legend: entry.legend } : {}),
-    };
-    if (typeof entry.follows === "string" && isCameraViewName(entry.follows)) {
-        return { follows: entry.follows, ...kept };
-    }
-    return isObject(entry.camera) ? { camera: withStateMode(entry.camera), ...kept } : null;
-}
-
-/**
- * Write the session's starting cameras into the project being opened, inside its opening step,
- * when the project has never had them.
- * @param opening - The open.
- */
-async function seedStartingCameras(opening: Opening): Promise<void> {
-    const starting = opening.starting ?? null;
-    if (starting === null || opening.tx.config.startingCamerasWritten) {
-        return;
-    }
-
-    await attempt(opening, "views", async () => {
-        await opening.tx.execute({ op: "view.starting", views: starting });
-    });
-}
-
-/**
- * Read a project's settings: the style member's shaders first, so the background never names one
- * the project lacks, then the settings themselves.
- * @param opening - The open.
- * @param doc - The read document.
- * @param config - The session member's saved settings.
- * @param name - The project's name.
- */
-async function readSettings(opening: Opening, doc: ReadDocument, config: unknown, name: string | null): Promise<void> {
-    const { tx } = opening;
-    await addLegacyShaders(opening, doc.members.get("graphty-style") ?? [], config);
-    // The style member's shaders first, so the background never names one the project lacks.
-    for (const style of doc.members.get("graphty-style") ?? []) {
-        if (Array.isArray(style.shaders)) {
-            await attempt(opening, "styles", async () => {
-                await tx.styles.applyTemplate({
-                    version: 1,
-                    layers: [],
-                    shaders: style.shaders as StyleDocument["shaders"],
-                });
-            });
-        }
-    }
-
-    // The settings just read write the default rows when they turn `startingRows` on, and Timeline
-    // Hidden while the timeline is on and the file never had it. A file that holds a style tree comes
-    // back with exactly that tree, so those rows go again: otherwise the tree's own copies land beside
-    // them and every starting row is there twice (issue #7843). Its Timeline Hidden row waits for the
-    // tree (`addTimelineRowAfterTree`), so the record says true only when the row is there.
-    const tree = doc.members.has("graphty-style");
-    await attempt(opening, "config", () =>
-        tx.config.set({
-            ...withReadableBackground(opening, withAddedDefaults(config)),
-            name,
-            timelineHiddenAdded: tree || timelineRowWritten(doc),
-            // Written from the file, false when it says nothing: a project saved before the starting
-            // cameras were written gets them after its own views.
-            startingCamerasWritten: doc.members.get("graphty-session")?.[0]?.startingCamerasWritten === true,
-        }),
-    );
-    if (tree) {
-        await clearStyleRows(tx);
-    }
-}
-
-/**
- * Carry the looks an older session member kept beside its data (`fileStyles`, `styleValues`) onto
- * the opened nodes and edges as ordinary columns, named as a load names them, reporting what could
- * not be carried over; the version 2 migration names the same columns.
- * @param opening - The open.
- * @param state - The `graphty-session` member.
- * @param nodeIds - The opened graph's nodes.
- * @param edgeIds - The opened graph's edge ids, by the file's edge position.
- * @returns Each path an older layer read, and the `data.` path that reads its column now.
- */
-async function readOldLooks(
-    opening: Opening,
-    state: Readonly<Record<string, unknown>>,
-    nodeIds: ReadonlySet<NodeId>,
-    edgeIds: readonly (EdgeId | undefined)[],
-): Promise<ReadonlyMap<string, string>> {
-    const { tx } = opening;
-    const nodes = tx.data.nodes({ scope: "graph" });
-    const edges = tx.data.edges({ scope: "graph" });
-    const namesOf = (records: readonly Readonly<Record<string, unknown>>[]): Set<string> =>
-        new Set(records.flatMap((record) => Object.keys(record)));
-    const looks = oldLookColumns(state, {
-        node: (id) => {
-            if (typeof id !== "string" && typeof id !== "number") {
-                return undefined;
-            }
-
-            const other = otherIdSpelling(id);
-            return [id, other].find((each): each is NodeId => each !== undefined && nodeIds.has(each));
-        },
-        edge: (position) => (typeof position === "number" ? edgeIds[position] : undefined),
-        taken: { node: namesOf(nodes), edge: namesOf(edges) },
-    });
-    for (const [target, columns] of [
-        ["node", looks.node],
-        ["edge", looks.edge],
-    ] as const) {
-        const rows = new Map<NodeId | EdgeId, Record<string, unknown>>();
-        for (const [name, cells] of columns as Map<string, Map<NodeId | EdgeId, unknown>>) {
-            for (const [id, value] of cells) {
-                rows.set(id, { ...rows.get(id), [name]: value });
-            }
-        }
-
-        if (rows.size > 0) {
-            await attempt(opening, "graph", () =>
-                tx.execute({
-                    op: "data.apply",
-                    mutation: { kind: "update-rows", target, rows: [...rows].map(([id, values]) => ({ id, values })) },
-                }),
-            );
-        }
-    }
-
-    for (const pointer of looks.leftOut) {
-        opening.problems.push({ code: "W_MEMBER_LEFT_OUT", params: { slice: "graph", pointer } });
-    }
-
-    return looks.paths;
-}
-
-/**
- * Read a project into the session, in place of what it holds.
- * @param opening - The open.
- * @param doc - The document.
- * @param graph - Its data, checked.
- * @param name - The project's name.
- * @param loads - What the file's sources member held.
- */
-async function readProject(
-    opening: Opening,
-    doc: ReadDocument,
-    graph: NodeLink,
-    name: string | null,
-    loads: SourcesRead,
-): Promise<void> {
-    // A sources member that was read says where the data came from; else the data member's own fields do.
-    const legacy = doc.members.get("graphty-data")?.[0] ?? {};
-    const opened = openedLoads(loads, legacy);
-    const { sources, provenance } = opened;
-    // Sources and steps name every source, so the graph's own source is the one the file saved.
-    const source = loads.steps === undefined ? opened.source : legacy.source;
-    const { tx, problems } = opening;
-    const first = (kind: MemberKind): Record<string, unknown> => doc.members.get(kind)?.[0] ?? {};
-    const state = first("graphty-session");
-
-    await clearInto(tx, opening.playback);
-    await readSettings(opening, doc, state.config, name);
-    const records =
-        loads.graph === undefined ? graph : { ...graph, nodes: loads.graph.nodes, links: loads.graph.links };
-    const edgeIds = await importWithSteps(opening, loads.steps, () =>
-        importInto(tx, records, source, sources, provenance, opening.linkAt),
-    );
-    opening.restored.add("graph");
-    const nodeIds = new Set(tx.data.nodes({ scope: "graph" }).map((node) => node.id));
-    const lookPaths = await readOldLooks(opening, state, nodeIds, edgeIds);
-    await readDeclarations(opening, state.declarations);
-    await readColumnSettings(opening, state.columns);
-
-    const annotations = drawnAnnotationsOf(state[ANNOTATIONS_VALUE]);
-    if (annotations !== null && annotations.annotations.length > 0) {
-        await attempt(opening, "graph", () =>
-            tx.execute({ op: "annotations.set", annotations: annotations.annotations, scale: annotations.scale }),
-        );
-    }
-
-    const layout = state.layout as
-        { id: string; engine: string; options: Record<string, unknown>; dimension: "2d" | "3d" } | undefined;
-    if (layout !== undefined) {
-        await attempt(opening, "layout", async () => {
-            await tx.layout.set(layout.id, { engine: layout.engine, options: layout.options });
-            await tx.layout.setDimension(layout.dimension);
-        });
-    }
-
-    await readArrangement(opening, doc.members.get("graphty-arrangement")?.[0], nodeIds);
-    await restoreHidden(opening, state.visibility, nodeIds);
-
-    // Before the runs: a run saved without its live scope reads the selection. The selection is
-    // not project state.
-    const savedSelection = doc.members.get("graphty-view-state")?.[0]?.selection;
-    await readSelection(opening, savedSelection, nodeIds, edgeIds);
-
-    // Sets before the runs, so a run over a set finds it. A set is minted a new id when the session
-    // has already issued its old one, so every `{ set }` the file names is rewritten to the new id.
-    const setIds = new Map<string, string>();
-    const remap = <T>(value: T): T =>
-        JSON.parse(JSON.stringify(value), (key, held: unknown) =>
-            key === "set" && typeof held === "string" ? (setIds.get(held) ?? held) : held,
-        ) as T;
-    type SavedSet = { id: string; name: string; definition: unknown };
-    // An older timed file's "ghosted" meant the window, as its layers are told (`outsideWindowLayers`).
-    const oldGhosted = savedBeforeOutsideWindow(tx, state.visibility as Readonly<Record<string, unknown>> | undefined);
-    const createSet = (set: SavedSet): void => {
-        const definition = remap(ghostedSetOutside(set.definition, oldGhosted));
-        setIds.set(set.id, tx.sets.create(definition as SetDefinitionInput, { name: set.name }));
-    };
-    // A set that reads a result cannot be made until its run is back; it is tried again after them.
-    const waiting = ((state.sets ?? []) as SavedSet[]).filter((set) => {
-        try {
-            createSet(set);
-            opening.restored.add("sets");
-            return false;
-        } catch {
-            return true;
-        }
-    });
-
-    // A run from a file that saved its element count (ranOn) but not its live scope is reopened
-    // as that file was: one whose scope held as many elements as it holds with no filter ran
-    // before the filter, so it is computed before the filter is back and comes back out of date.
-    const results = first("graphty-results");
-    const runs = (results.runs ?? []) as SavedRun[];
-    const ranBefore = (run: SavedRun): boolean =>
-        run.live === undefined &&
-        run.ranOn !== undefined &&
-        sameCount(run.ranOn, opening.scopeCountOf(remap(run).scope));
-    const before = new Set(runs.filter(ranBefore));
-    for (const run of before) {
-        await attempt(opening, "runs", () => readRun(opening, run, remap, () => Promise.resolve()), run.id);
-    }
-
-    // The filter and window before the other runs, for a run saved without its live scope. Each run
-    // saved with one is computed under the filter or selection it ran under, and the project's own
-    // are restored after them all, where a failure is reported.
-    const visibility = state.visibility as Record<string, unknown> | undefined;
-    // Its problems are reported by that restore, so this try keeps none.
-    await readFilter({ ...opening, problems: [] }, visibility ?? {}, remap).catch(() => undefined);
-
-    let selectionMoved = false;
-    const underLive = async (run: SavedRun): Promise<void> => {
-        const { live, id } = run;
-        try {
-            if (live?.visible !== undefined) {
-                const conditions = { version: CONDITIONS_VERSION, list: live.visible.conditions };
-                await readFilter(opening, { ...live.visible, conditions }, remap);
-            }
-
-            if (live?.selection !== undefined) {
-                selectionMoved = true;
-                await tx.selection.apply({ nodes: live.selection.filter((node) => nodeIds.has(node)), edges: [] });
-            }
-        } catch (error) {
-            // The run is still computed, under what is in force, and the reader is told.
-            problems.push({ code: isGraphtyError(error) ? error.code : "E_INTERNAL", params: { slice: "runs", id } });
-        }
-    };
-
-    for (const run of runs.filter((saved) => !before.has(saved))) {
-        await attempt(opening, "runs", () => readRun(opening, run, remap, underLive), run.id);
-    }
-
-    if (selectionMoved) {
-        await readSelection(opening, savedSelection, nodeIds, edgeIds);
-    }
-
-    // After the runs, whose results a computed column may read; before what may read it.
-    await readDerived(opening, state.derived);
-
-    // A set the session refuses (a kept set reading a live state, say) is left out, and the reader
-    // is told its id and the refusal's reason; the rest of the project opens.
-    for (const set of waiting) {
-        try {
-            createSet(set);
-            opening.restored.add("sets");
-        } catch (error) {
-            problems.push(setRefused(set.id, error));
-        }
-    }
-
-    // The collapses, made again once the runs they group by are back, inside the open's own step.
-    await readGroups(opening, state.groups);
-
-    await readPlayback(opening, visibility, () => readFilter(opening, visibility ?? {}, remap));
-
-    // A layer that read an older load's looks reads the columns they are carried into.
-    // A project gives every layer back as it was left, on or off (#10843).
-    await addStylesAndNotes(opening, doc.members, (value) => rewriteOldPaths(remap(value), lookPaths), name, true);
-    await addTimelineRowAfterTree(opening, doc);
-    await attempt(opening, "styles", () =>
-        outsideWindowLayers(tx, state.visibility as Readonly<Record<string, unknown>> | undefined),
-    );
-    // A file written before the default look was a saved row is drawn from the default look it
-    // was drawn with, beneath its own layers.
-    await restoreDefaultLook(tx, first("graphty-style").defaultLookInLayers === true);
-
-    const attributes = tx.data.attributes();
-    for (const named of (state.valueLabels ?? []) as { path: string; value: LabelledValue; label: string }[]) {
-        const type = attributes.find((each) => each.path === named.path)?.type;
-        const value = valueFromText(named.value, type);
-        await attempt(opening, "valueLabels", () => tx.data.setValueLabel(named.path, value, named.label));
-    }
-
-    await readIssues(opening, state.issues);
-
-    await readViews(opening, state.views);
-    await readTours(opening, state.tours);
-    // The session's starting cameras, after the project's own views, in the same opening step.
-    await seedStartingCameras(opening);
-}
-
-/**
- * Restore the tours the session member saved, after the views their stops name. A file written
- * before tours were saved has none; a newer version of the field is reported and skipped.
- * @param opening - The open.
- * @param tours - The session member's `tours` field.
- */
-async function readTours(opening: Opening, tours: unknown): Promise<void> {
-    if (!isObject(tours)) {
-        return;
-    }
-
-    if (tours.version !== TOURS_VERSION) {
-        opening.problems.push({
-            code: "E_UNSUPPORTED_VERSION",
-            params: { slice: "tours", found: tours.version as number },
-        });
-        return;
-    }
-
-    const list = (Array.isArray(tours.list) ? (tours.list as unknown[]) : []).filter(isObject).map((entry) => {
-        const { name, ...tour } = entry as unknown as { name: string } & Tour;
-        return { name, tour };
-    });
-    if (list.length > 0) {
-        await attempt(opening, "tours", () => opening.tx.tours.save(list));
-    }
-}
-
-/**
- * The graph as a reader reads it, to compare: each node and edge record, without `_source.loads`,
- * its keys sorted.
- * @param tx - The transaction.
- * @returns The text.
- */
-function readGraphText(tx: TransactionScope): string {
-    const sorted = (record: Readonly<Record<string, unknown>>): Record<string, unknown> =>
-        Object.fromEntries(
-            Object.entries(record)
-                .filter(([key]) => key !== SOURCE_LOADS)
-                .sort(([a], [b]) => a.localeCompare(b)),
-        );
-    return JSON.stringify([
-        tx.data.nodes({ scope: "graph" }).map((node) => sorted(node)),
-        tx.data.edges({ scope: "graph" }).map((edge) => sorted(edge)),
-    ]);
-}
-
-/** The column a record's loads are saved in. */
-const SOURCE_LOADS = "_source.loads";
-
-/**
- * Put the embedded graph in, then the sources and steps the file saved (the `source-steps`
- * experiment) over it.
- * @param opening - The open.
- * @param steps - The sources and steps the file saved, if any were read.
- * @param importGraph - Puts the embedded graph in and gives its edge ids by position.
- * @returns The edge ids this session gave the file's edges, by position.
- */
-async function importWithSteps(
-    opening: Opening,
-    steps: SourcesRead["steps"],
-    importGraph: () => Promise<(EdgeId | undefined)[]>,
-): Promise<(EdgeId | undefined)[]> {
-    const edgeIds = await importGraph();
-    if (steps === undefined || (await restoreSteps(opening.tx, steps))) {
-        return edgeIds;
-    }
-    // The embedded graph is newer than the steps (a release without the experiment edited it and
-    // wrote the member back as read): it applies, and the steps are left out.
-    await opening.tx.execute({ op: "data.steps-set", edit: { kind: "set", value: EMPTY_STEPS } });
-    opening.problems.push({
-        code: "W_SOURCE_STEPS_IGNORED",
-        params: { kind: SOURCE_RECORD_MEMBER, pointer: "/members", graph: null },
-    });
-    return importGraph();
-}
-
-/**
- * Put back the sources and steps a project file saved (the `source-steps` experiment) over the
- * graph it embeds, and check that their build is the part of that graph they own. The records no
- * step builds (those an older file brought in before the experiment was on) stay as they were.
- * @param tx - The transaction, the embedded graph already in.
- * @param steps - The sources and steps, and their rows as read.
- * @returns True when the build is the graph as embedded; false when it differs, the build applied.
- */
-async function restoreSteps(tx: TransactionScope, steps: NonNullable<SourcesRead["steps"]>): Promise<boolean> {
-    const embedded = readGraphText(tx);
-    await tx.execute({
-        op: "data.steps-set",
-        edit: { kind: "restore", value: steps.value },
-        copies: steps.copies,
-    });
-    return readGraphText(tx) === embedded;
-}
-
-/**
- * A rule tree with every `"ghosted"` state leaf reading `"outsideWindow"`, however deep.
- * @param rule - The rule.
- * @returns The rule rewritten, or the same object when it reads no `"ghosted"` leaf.
- */
-function ghostedLeavesOutside(rule: RuleTree): RuleTree {
-    switch (rule.kind) {
-        case "state":
-            return rule.state === "ghosted" ? { ...rule, state: "outsideWindow" } : rule;
-        case "all":
-        case "any": {
-            const of = rule.of.map((each) => ghostedLeavesOutside(each));
-            return of.every((each, at) => each === rule.of[at]) ? rule : { ...rule, of };
-        }
-        case "not": {
-            const of = ghostedLeavesOutside(rule.of);
-            return of === rule.of ? rule : { ...rule, of };
-        }
-        case "union": {
-            let moved = false;
-            const branches = rule.branches.map((branch) => ({
-                ...branch,
-                steps: branch.steps.map((step) => {
-                    const next = ghostedLeavesOutside(step.rule);
-                    moved ||= next !== step.rule;
-                    return next === step.rule ? step : { ...step, rule: next };
-                }),
-            }));
-            return moved ? { ...rule, branches } : rule;
-        }
-        default:
-            return rule;
-    }
-}
-
-/**
- * A layer's selector with what it read as `"ghosted"` reading `"outsideWindow"`.
- * @param selector - The selector.
- * @returns It rewritten, or the same object when it reads no `"ghosted"`.
- */
-function outsideSelector(selector: Selector): Selector {
-    if (selector.match === "state" && selector.state === "ghosted") {
-        return { match: "state", state: "outsideWindow" };
-    }
-
-    if (selector.match === "rule") {
-        const where = ghostedLeavesOutside(selector.where);
-        return where === selector.where ? selector : { ...selector, where };
-    }
-
-    return selector;
-}
-
-/**
- * Bring a timed project saved before what lies outside the time window had a state of its own up
- * to date: called only for a file without the session member's `outsideByLayers` mark, which every
- * save writes, and with a playback or a window saved, so a layer a reader points at `"ghosted"` today is never
- * rewritten. Its layers and sets reading `"ghosted"` (as a state selector or a rule leaf) meant
- * what lay outside the window, so they read `"outsideWindow"` now, and the saved `outside` (hidden
- * unless it says `"ghost"`; hidden when absent, as that was the default) is written to the style
- * layers the way `time.setSettings` writes it, as the window hid them then.
- * @param tx - The transaction.
- * @param visibility - The session member's `visibility`.
- */
-async function outsideWindowLayers(
-    tx: TransactionScope,
-    visibility: Readonly<Record<string, unknown>> | undefined,
-): Promise<void> {
-    if (!savedBeforeOutsideWindow(tx, visibility)) {
-        return;
-    }
-
-    const playback = visibility?.playback;
-    await ghostedLayersOutside(tx);
-
-    // Saved before the drawing lived in the layers, when what lay outside was hidden unless the
-    // playback said "ghost": the layers selecting it are written to draw it that way.
-    const saved =
-        typeof playback === "object" && playback !== null && "outside" in playback ? playback.outside : undefined;
-    await tx.time.setSettings({ outside: saved === "ghost" ? "ghost" : "hide" });
-}
-
-/**
- * Rewrite every layer reading `"ghosted"` to read `"outsideWindow"`.
- * @param tx - The transaction.
- */
-async function ghostedLayersOutside(tx: TransactionScope): Promise<void> {
-    for (const layer of tx.styles.list()) {
-        const selector = layer.source.by === "element" ? layer.selector : outsideSelector(layer.selector);
-        if (selector !== layer.selector) {
-            await tx.styles.update(layer.id, { selector });
-        }
-    }
-}
-
-/**
- * Whether a file is a timed one saved before what lies outside the time window had a state of its
- * own: no `outsideByLayers` mark (every save writes it), a time field, and a playback or a window
- * saved. A file saved with the timeline off holds no playback and no window of instants
- * (`windowRaw` marked one of values), and its `"ghosted"` meant a held filter condition.
- * @param tx - The transaction, its settings read.
- * @param visibility - The session member's `visibility`.
- * @returns True when it is.
- */
-function savedBeforeOutsideWindow(
-    tx: TransactionScope,
-    visibility: Readonly<Record<string, unknown>> | undefined,
-): boolean {
-    const playback = visibility?.playback;
-    const played =
-        (playback !== undefined && playback !== null) ||
-        (visibility?.window !== undefined && visibility.window !== null && visibility.windowRaw !== true);
-    return visibility?.outsideByLayers !== true && played && tx.time.field !== null;
-}
-
-/**
- * A saved set's definition with what its rule read as `"ghosted"` reading `"outsideWindow"`, for
- * a file {@link savedBeforeOutsideWindow}; read before the set is made, so it is checked as rewritten.
- * @param definition - The saved definition.
- * @param older - Whether the file is one.
- * @returns It rewritten, or the same value when it reads no `"ghosted"` or the file is not one.
- */
-function ghostedSetOutside(definition: unknown, older: boolean): unknown {
-    if (!older || !isObject(definition) || definition.kind !== "rule" || !isObject(definition.where)) {
-        return definition;
-    }
-
-    const where = ghostedLeavesOutside(definition.where as unknown as RuleTree);
-    return where === definition.where ? definition : { ...definition, where };
-}
-
-/**
- * The problem an open reports for a saved set the session refuses: its code, the set's id and,
- * when the refusal gives one, its reason (`"live-selection"` for a kept set reading a live state).
- * @param id - The saved set's id.
- * @param error - What the session threw.
- * @returns The problem.
- */
-function setRefused(id: string, error: unknown): ProjectProblem {
-    const reason = isGraphtyError(error) ? error.details.reason : undefined;
-    return {
-        code: isGraphtyError(error) ? error.code : "E_INTERNAL",
-        params: { slice: "sets", id, ...(typeof reason === "string" ? { reason } : {}) },
-    };
-}
-
-/**
- * Collapse again the groups a `graphty-session` member's `groups` names, in order, putting each
- * node standing in for one where it stood, and add back the edges that were added to a collapsed
- * node. A file without the field, or of a later version, collapses
- * nothing.
- * @param opening - The open.
- * @param saved - The member's `groups`.
- */
-async function readGroups(opening: Opening, saved: unknown): Promise<void> {
-    if (!isObject(saved) || saved.version !== GROUPS_VERSION || !Array.isArray(saved.collapsed)) {
-        return;
-    }
-
-    const { tx } = opening;
-    for (const decision of saved.collapsed as SavedCollapse[]) {
-        await attempt(opening, "graph", async () => {
-            const node = await tx.groups.collapse({ groupBy: decision.groupBy, group: decision.group });
-            // Where the node standing in was left, when it was moved by hand, and its pin.
-            if (decision.position !== undefined) {
-                await tx.positions.set([{ id: node, ...decision.position }]);
-            }
-
-            if (decision.pinned === true) {
-                await tx.positions.pin([node]);
-            }
-        });
-    }
-
-    if (Array.isArray(saved.added) && saved.added.length > 0) {
-        const records = saved.added as Record<string, unknown>[];
-        await attempt(opening, "graph", () =>
-            tx.execute({
-                op: "data.apply",
-                mutation: { kind: "add-edges", records, source: "source", target: "target" },
-            }),
-        );
-    }
-}
-
-/**
- * Put in force the filter, time window and filter conditions a `graphty-session` member's
- * `visibility` (or a saved run's live scope) holds, clearing each it does not hold.
- * @param opening - The open.
- * @param visibility - The member's `visibility`.
- * @param remap - Rewrites the set ids a rule names to the ones this session gave.
- */
-async function readFilter(
-    opening: Opening,
-    visibility: Readonly<Record<string, unknown>>,
-    remap: <T>(value: T) => T,
-): Promise<void> {
-    const shown = opening.tx.visibility as SessionVisibilityApi;
-    const filter = visibility.filter ?? null;
-    if (filter !== null || shown.filter !== null) {
-        await shown.set(remap(filter) as never);
-    }
-
-    if (visibility.window !== null && visibility.window !== undefined) {
-        await shown.restoreWindow(visibility.window as TimeWindow);
-    } else if (shown.window !== null) {
-        await shown.setWindow(null);
-    }
-
-    await readFilterConditions(opening, visibility, remap);
-}
-
-/**
- * Finish a `graphty-session` member's `visibility` after the runs: the project's own filter, which
- * the runs may have moved, then the playback and context, read on their own so a filter that
- * cannot be read never loses them.
- * @param opening - The open.
- * @param visibility - The member's `visibility`, or undefined for none.
- * @param restoreFilter - Restores the filter, or clears it for none.
- */
-async function readPlayback(
-    opening: Opening,
-    visibility: Record<string, unknown> | undefined,
-    restoreFilter: () => Promise<void>,
-): Promise<void> {
-    if (visibility === undefined) {
-        // Cleared, should a run have put its own in force.
-        await restoreFilter();
-        return;
-    }
-
-    const { tx } = opening;
-    await attempt(opening, "visibility", restoreFilter);
-
-    await attempt(opening, "visibility", async () => {
-        if (typeof visibility.playback === "object" && visibility.playback !== null) {
-            // How what lies outside the window draws lives in the style layers now
-            // (`outsideWindowLayers`).
-            const { outside: _outside, ...playback } = visibility.playback as Record<string, unknown>;
-            await (tx.visibility as SessionVisibilityApi).restorePlayback(
-                Object.keys(playback).length === 0 ? null : playback,
-            );
-        }
-
-        // Dispatched and awaited, not set through `showContext`, whose setter cannot hand back its
-        // promise: an open aborted meanwhile (the element disposed) left that promise rejected
-        // with no one to catch it.
-        const show = visibility.showContext === true;
-        if (tx.visibility.showContext !== show) {
-            await tx.execute({ op: "visibility.context", show });
-        }
-    });
-}
-
-/**
- * Read the filter steps and conditions of a `graphty-session` member's `visibility`: the
- * conditions when the file holds ones this reader can read, else the steps, as every writer since
- * the steps were added writes them (`readSavedConditions`).
- * @param opening - The open.
- * @param visibility - The member's `visibility`.
- * @param remap - Rewrites the set ids a rule names to the ones this session gave.
- */
-async function readFilterConditions(
-    opening: Opening,
-    visibility: Readonly<Record<string, unknown>>,
-    remap: <T>(value: T) => T,
-): Promise<void> {
-    const { tx } = opening;
-    // A malformed step is passed on as it is, for setSteps to refuse with its reason.
-    const steps = (Array.isArray(visibility.steps) ? visibility.steps : []).map((step: unknown) =>
-        typeof step === "object" && step !== null ? { ...step, rule: remap((step as { rule?: unknown }).rule) } : step,
-    ) as FilterStep[];
-    const read = readSavedConditions(
-        visibility.conditions,
-        steps,
-        remap,
-        (rule) => {
-            assertVisibility(rule, null);
-        },
-        Array.isArray(visibility.steps),
-    );
-    opening.problems.push(...read.problems);
-    if (read.conditions !== null) {
-        await (tx.visibility as SessionVisibilityApi).restoreConditions(read.conditions);
-    } else if (steps.length > 0) {
-        await tx.visibility.setSteps(steps);
-    } else if (tx.visibility.conditions.length > 0) {
-        await (tx.visibility as SessionVisibilityApi).restoreConditions([]);
-    }
-}
-
 /** The version of the session member's `derived` field. */
 const DERIVED_VERSION = 1;
 
-/**
- * Add back the computed columns the session member saved, working their values out from what the
- * project holds now. A newer version of the field is reported and skipped; a column that can no
- * longer be worked out (its run did not come back) is reported and skipped.
- * @param opening - The open.
- * @param derived - The session member's `derived` field.
- */
-async function readDerived(opening: Opening, derived: unknown): Promise<void> {
-    if (!isObject(derived)) {
-        return;
-    }
-
-    if (derived.version !== DERIVED_VERSION) {
-        opening.problems.push({
-            code: "E_UNSUPPORTED_VERSION",
-            params: { slice: "graph", found: derived.version as number },
-        });
-        return;
-    }
-
-    for (const column of Array.isArray(derived.columns) ? (derived.columns as unknown[]) : []) {
-        const { kind, name, expression, score } = isObject(column) ? column : {};
-        const options = { kind: kind as "node" | "edge" };
-        await attempt(
-            opening,
-            "graph",
-            () =>
-                score === undefined
-                    ? opening.tx.data.derive(name as string, expression as string, options)
-                    : opening.tx.data.deriveScore(name as string, score as ScoreTerm[], options),
-            `${String(kind)}:${String(name)}`,
-        );
-    }
-}
-
 /** The version of the session member's `issues` field. */
 const ISSUES_VERSION = 1;
-
-/**
- * Restore the data issues the session member saved: what the loads saw, the ignored issues and
- * the kept repeats. A newer version of the field is reported and skipped.
- * @param opening - The open.
- * @param issues - The session member's `issues` field.
- */
-async function readIssues(opening: Opening, issues: unknown): Promise<void> {
-    if (!isObject(issues)) {
-        return;
-    }
-
-    if (issues.version !== ISSUES_VERSION) {
-        opening.problems.push({
-            code: "E_UNSUPPORTED_VERSION",
-            params: { slice: "graph", found: issues.version as number },
-        });
-        return;
-    }
-
-    const { facts, ignored, kept, fixed } = issues;
-    await attempt(opening, "graph", () =>
-        opening.tx.execute({
-            op: "data.issues",
-            state: { facts, ignored, kept, ...(fixed === undefined ? {} : { fixed }) } as IssueState,
-        }),
-    );
-}
-
-/**
- * Declare the columns the session member says were declared. A file written before declarations
- * were saved has none; a newer version of the field is reported and skipped.
- * @param opening - The open.
- * @param declarations - The session member's `declarations` field.
- */
-async function readDeclarations(opening: Opening, declarations: unknown): Promise<void> {
-    if (!isObject(declarations)) {
-        return;
-    }
-
-    if (declarations.version !== DECLARATIONS_VERSION) {
-        opening.problems.push({
-            code: "E_UNSUPPORTED_VERSION",
-            params: { slice: "attributes", found: declarations.version as number },
-        });
-        return;
-    }
-
-    for (const column of Array.isArray(declarations.columns) ? (declarations.columns as unknown[]) : []) {
-        const { kind, name, ...declaration } = (isObject(column) ? column : {}) as {
-            kind?: unknown;
-            name?: unknown;
-        } & Record<string, unknown>;
-        await attempt(
-            opening,
-            "attributes",
-            () => opening.tx.data.declare({ kind, name } as never, declaration as never),
-            `${String(kind)}:${String(name)}`,
-        );
-    }
-}
-
-/**
- * Restore the column settings the session member saved: the hidden columns, the types and the
- * renames. The saved rows already hold the converted values and the new names, so only the
- * settings are restored. A newer version of the field is reported and skipped.
- * @param opening - The open.
- * @param columns - The session member's `columns` field.
- */
-async function readColumnSettings(opening: Opening, columns: unknown): Promise<void> {
-    if (!isObject(columns)) {
-        return;
-    }
-
-    if (columns.version !== COLUMNS_VERSION) {
-        opening.problems.push({
-            code: "E_UNSUPPORTED_VERSION",
-            params: { slice: "attributes", found: columns.version as number },
-        });
-        return;
-    }
-
-    const { hidden, types, renamed } = columns;
-    await attempt(opening, "attributes", () =>
-        opening.tx.execute({
-            op: "data.columns",
-            settings: { hidden, types, renamed } as unknown as ColumnSettings,
-        }),
-    );
-}
-
-/**
- * Run one saved run again, then give it back its reader's name. A file written before runs were
- * saved as commands also holds the run's result; it is not read: the run is computed again
- * (design/owner-standing-rules.md, rule 6).
- * @param opening - The open.
- * @param run - The saved run.
- * @param remap - Rewrites the set ids a run names to the ones this session gave.
- * @param underLive - Puts in force the filter or selection the run ran under, when it saved one.
- */
-async function readRun(
-    opening: Opening,
-    run: SavedRun,
-    remap: <T>(value: T) => T,
-    underLive: (run: SavedRun) => Promise<void>,
-): Promise<void> {
-    const { tx } = opening;
-    await underLive(run);
-    const { algorithm, params, scope, seed, sample, exact } = remap(run);
-    const restoring = tx.runs.start(algorithm, params, {
-        as: run.id,
-        style: false,
-        ...(scope === undefined ? {} : { scope }),
-        ...(seed === undefined ? {} : { seed }),
-        ...(sample === undefined ? {} : { sample }),
-        ...(exact === undefined ? {} : { exact }),
-    });
-    // Before it is recorded: a minted id stays minted, so a later start of the
-    // same question answers to it rather than minting a second one (#6227).
-    if (run.derived === true) {
-        opening.restoreDerived(run.id);
-    }
-
-    await restoring;
-    // A file written before runs carried the reader's name has none to give back.
-    if (typeof run.name === "string") {
-        await tx.runs.rename(run.id, run.name);
-    }
-}
 
 /** How many nodes and edges a scope holds. */
 interface ElementCount {
     readonly nodes: number;
     readonly edges: number;
-}
-
-/**
- * Whether two counts are the same.
- * @param a - One.
- * @param b - The other, or null for a scope that does not resolve.
- * @returns True when both sides agree.
- */
-function sameCount(a: ElementCount, b: ElementCount | null): boolean {
-    return b !== null && a.nodes === b.nodes && a.edges === b.edges;
-}
-
-/** One finished run as a results member keeps it: the command that started it. */
-interface SavedRun {
-    readonly id: RunId;
-    /** Whether the element minted the id rather than the author naming it. */
-    readonly derived?: boolean;
-    readonly algorithm: string;
-    readonly params?: Readonly<Record<string, unknown>>;
-    readonly scope?: never;
-    readonly seed?: number;
-    readonly sample?: number;
-    readonly exact?: boolean;
-    /**
-     * How many elements its scope held when it ran: written by files from #6201 until runs saved
-     * their live scope, and read only for a run with no `live`.
-     */
-    readonly ranOn?: ElementCount;
-    /** The reader's own name for the run (`runs.rename`); absent in older files and unnamed runs. */
-    readonly name?: string;
-    /** What its live keywords stood for when it ran; absent in older files and other scopes. */
-    readonly live?: RunLiveScope;
 }
 
 export { PROJECT_FILE } from "../catalog/types";
@@ -3831,123 +2712,6 @@ export function projectOf(
     });
 
     /**
-     * Open a project over the session: its graph and slices in one transaction, its network
-     * loads waiting, and a fresh history.
-     * @param doc - the read document
-     * @param fileName - the file's name, if it had one
-     * @param discard - whether unsaved changes may be lost
-     * @param problems - collects what could not be restored
-     * @param restored - collects the slices that were
-     * @param ownWork - whether the file is the reader's own work (`ProjectOpenOptions.ownWork`)
-     */
-    const openProject = async (
-        doc: ReadDocument,
-        fileName: unknown,
-        discard: boolean,
-        problems: ProjectProblem[],
-        restored: Set<ProjectSlice>,
-        ownWork: boolean,
-    ): Promise<void> => {
-        refuseUnsaved(isDirty(), discard);
-
-        const data = doc.members.get("graphty-data")?.[0];
-        const member = doc.members.get(SOURCE_RECORD_MEMBER)?.[0];
-        if (data === undefined) {
-            throw member?.data === "steps" ? stepsOnly() : badDocument({ member: "graphty-data" });
-        }
-
-        const graph = withoutTypes(nodeLinkOf(data), member);
-        const state = doc.members.get("graphty-session")?.[0];
-        // A file cannot approve its own fetches: an older one's saved network policy is ignored.
-        if (state?.network !== undefined) {
-            problems.push({ code: "W_NETWORK_POLICY_IGNORED", params: { kind: "graphty-session" } });
-        }
-        // How the project it replaces kept its URLs is not this project's.
-        (session.assets as AssetsApiInternal).forgetProjectStorage();
-        await restoreAssetsOf(session, doc, problems);
-        const name = doc.name ?? nameOfFile(typeof fileName === "string" ? fileName : undefined);
-        // A project opens with a fresh history: its opened state is the baseline, and the steps
-        // before it go when it is in. Undo pressed while it opens never cancels it, and work the
-        // reader starts meanwhile stays theirs to undo.
-        const opening: TransactionOptions = {
-            fact: { code: "project.open", params: { name: name ?? null } },
-            starts: true,
-            trigger: "project",
-        };
-        projectBoundary(session, "open");
-        // After the boundary, which keeps the work it replaces under its own id; before anything
-        // the project names is fetched, so the page's remembered hosts for it apply.
-        const before = id;
-        id = projectIdOf(state?.id) ?? newDocumentId();
-        projectChanged?.();
-        // The loads saved as references are read again, through the network gate, and their
-        // rows take the placeholders' places before anything binds to the graph.
-        const filled = await fillReferences({
-            session,
-            nodes: graph.nodes,
-            links: graph.links,
-            data,
-            member,
-            scratch,
-            network: network(),
-        });
-        problems.push(...filled.problems);
-        const opened: NodeLink = { ...graph, nodes: filled.nodes, links: filled.links };
-        const read: SourcesRead = readSourcesMember(member, {
-            pointer: `/members/${String(member === undefined ? -1 : doc.positions.get(member))}`,
-            data,
-            nodes: opened.nodes,
-            links: opened.links,
-            isRegistered: (id) => sourceDescriptors().some((entry) => entry.id === id),
-            isGenerator: (generator) => GENERATOR_CATALOG.some((entry) => entry.name === generator),
-            now: new Date().toISOString(),
-            steps: session.features.has("source-steps"),
-        });
-        problems.push(...read.problems);
-        // A reference that could not be read is written back as the file held it.
-        const loads: SourcesRead =
-            filled.unread.size === 0 ? read : { ...read, facts: withKeptEntries(read.facts, filled.unread, member) };
-        try {
-            await session.transaction(
-                "Open project",
-                (tx) =>
-                    readProject(
-                        {
-                            tx,
-                            problems,
-                            restored,
-                            playback: dispatcher.state.visibility.playback,
-                            services: dispatcher.services,
-                            restoreDerived,
-                            scopeCountOf,
-                            ...(filled.linkAt === undefined ? {} : { linkAt: filled.linkAt }),
-                            starting: startingCamerasOf(dispatcher),
-                        },
-                        doc,
-                        opened,
-                        name,
-                        loads,
-                    ),
-                opening,
-            );
-        } catch (error) {
-            id = before;
-            projectChanged?.();
-            throw error;
-        }
-        // The network loads wait, fetching nothing, until the application runs them.
-        networkSources?.restore(member === undefined ? undefined : loads, ownWork);
-        // A reference read again from a URL can be read again, as the load it was.
-        (session.data as Partial<Pick<SessionData, "keepOpenedInputs">>).keepOpenedInputs?.(filled.inputs ?? new Map());
-        // Its restored source loads on the hosts remembered for it run now.
-        projectChanged?.();
-        fresh = false;
-        settled = true;
-        // Saved at the baseline: anything the reader did while it opened is a change.
-        adopt({ ...pointNow(), step: null });
-    };
-
-    /**
      * Open a plain graphty document into the session: its graph when the session is empty, its
      * styles and notes, and a problem for each project slice it cannot hold.
      * @param doc - the read document
@@ -4110,13 +2874,15 @@ export function projectOf(
      * @param options - The open's options.
      * @param fileName - The file's name, if it had one.
      * @param before - What a migration to version 2 reported.
+     * @param prepared - Whether the open already crossed the project boundary (a migrated version 1 file).
      * @returns The report.
      */
     const openVersion2 = async (
         value: Record<string, unknown>,
         options: ProjectOpenOptions,
         fileName: unknown,
-        before: readonly DocumentProblem[],
+        before: readonly ProjectProblem[],
+        prepared = false,
     ): Promise<ProjectOpenReport> => {
         // Fetched before the section is built, which builds it synchronously; an abort rejects
         // here, before anything is applied. A file cannot approve its own fetches, and never makes
@@ -4146,6 +2912,11 @@ export function projectOf(
             restoreDerived,
             isDerived,
             beforeReplace: () => {
+                if (prepared) {
+                    // A migrated version 1 file crossed the boundary before its references were read.
+                    return;
+                }
+
                 refuseUnsaved(isDirty(), options.discard);
                 (session.assets as AssetsApiInternal).forgetProjectStorage();
                 projectBoundary(session, "open");
@@ -4175,6 +2946,146 @@ export function projectOf(
             problems: Object.freeze([...before, ...outcome.problems]),
             extensions: isJsonObject(extensions) ? extensions : {},
         });
+    };
+
+    /**
+     * Open a version 1 project file through its migration to version 2: its loads saved as
+     * references are read again first (after the project boundary and its new id, so the hosts
+     * remembered for it apply), then the migrated file opens as a version 2 file does, and its
+     * network loads wait, fetching nothing, until the application runs them.
+     * @param doc - The read document.
+     * @param value - The file as parsed.
+     * @param options - The open's options.
+     * @param fileName - The file's name, if it had one.
+     * @returns The open's report.
+     */
+    const openVersion1 = async (
+        doc: ReadDocument,
+        value: Record<string, unknown>,
+        options: ProjectOpenOptions,
+        fileName: unknown,
+    ): Promise<ProjectOpenReport> => {
+        refuseUnsaved(isDirty(), options.discard === true);
+        const problems: ProjectProblem[] = [...doc.problems];
+        const { data, member, graph, state } = projectDataOf(doc, problems);
+
+        (session.assets as AssetsApiInternal).forgetProjectStorage();
+        // The embedded models come back as a version 1 open brings them back, before the project
+        // boundary: a member that cannot be read at all refuses the open before the session changes,
+        // and each model that does not come back is reported by its id.
+        await restoreAssetsOf(session, doc, problems);
+        projectBoundary(session, "open");
+        const before = id;
+        id = projectIdOf(state?.id) ?? newDocumentId();
+        projectChanged?.();
+        try {
+            const filled = await fillReferences({
+                session,
+                nodes: graph.nodes,
+                links: graph.links,
+                data,
+                member,
+                scratch,
+                network: network(),
+            });
+            problems.push(...filled.problems);
+            const { migrateDocument1, upgradeRun, version1SourcesRead } = await import("./document2/onDemand");
+            const found: DocumentProblem[] = [];
+            // A file saved before files carried their shaders named presets by id alone: their
+            // catalog text is carried in, as its version 1 open copies it in.
+            const legacy = await legacyShadersOf(
+                dispatcher.services,
+                doc.members.get("graphty-style") ?? [],
+                isObject(state) ? state.config : undefined,
+            );
+            const migrated = migrateDocument1(withShaders(value, legacy), found, {
+                nodes: filled.nodes,
+                links: filled.links,
+                ...(filled.linkAt === undefined ? {} : { linkAt: filled.linkAt }),
+                unread: filled.unread,
+                pointer: `/members/${String(member === undefined ? -1 : doc.positions.get(member))}`,
+                isRegistered: (source) => sourceDescriptors().some((entry) => entry.id === source),
+                isGenerator: (generator) => GENERATOR_CATALOG.some((entry) => entry.name === generator),
+                optionType: (algorithm, option) =>
+                    session.catalog
+                        .algorithms()
+                        .find((entry) => entry.key === algorithm)
+                        ?.options.find((each) => each.name === option)?.type,
+                steps: session.features.has("source-steps"),
+            });
+            if (migrated === undefined) {
+                throw badDocument();
+            }
+
+            // The models are back already, so the style section does not add them again.
+            const { style } = migrated.sections as Record<string, Record<string, unknown> | undefined>;
+            delete style?.assets;
+
+            // A version 1 project is always migrated: each section's upgrade is how it opens, not
+            // a problem with the file, so only what the migration could not carry is reported,
+            // and each upgrade only to a caller that asked for the migration (`migrate: true`).
+            // A member the document's read already reported (not one, of a version this element
+            // does not read, a second one of a kind) is reported once, as that read reports it.
+            const reported = new Set(doc.problems.map((problem) => `/members/${String(problem.params.index)}`));
+            const carried = (problem: DocumentProblem): boolean =>
+                (problem.code === "W_SECTION_UPGRADED" && options.migrate !== true) ||
+                (problem.code === "W_MEMBER_LEFT_OUT" && reported.has(String(problem.params.pointer))) ||
+                (problem.params.kind === ASSETS_MEMBER && problem.params.pointer === "");
+            problems.push(...found.filter((problem) => !carried(problem)));
+            // A file cannot approve its own fetches, and a migrated one embeds every row it holds.
+            // Its positions are put back, never drawn again, as its version 1 open puts them back.
+            // What only a version 2 open chooses (which sections, adding the data, rerunning) a
+            // version 1 open never read: the whole project opens, its runs computed again.
+            const {
+                sections: _sections,
+                dataMode: _dataMode,
+                styleMode: _styleMode,
+                bindOtherData: _bindOtherData,
+                applyRecipe: _applyRecipe,
+                columns: _columns,
+                rerun: _rerun,
+                runs: _runs,
+                ...asVersion1
+            } = options;
+            const report = await openVersion2(
+                migrated,
+                { ...asVersion1, fetchSources: false, runs: { layout: false } },
+                fileName,
+                problems,
+                true,
+            );
+            // The network loads wait, fetching nothing, until the application runs them.
+            networkSources?.restore(version1SourcesRead(migrated), options.ownWork === true);
+            // A reference read again from a URL can be read again, as the load it was.
+            (session.data as Partial<Pick<SessionData, "keepOpenedInputs">>).keepOpenedInputs?.(filled.inputs);
+            // Its restored source loads on the hosts remembered for it run now.
+            projectChanged?.();
+            if (report.opened === "project") {
+                // Saved at the baseline, as a version 1 open is once its loads are handed over: the
+                // copy choices they announce are not a change.
+                adopt({ ...pointNow(), step: null });
+            }
+
+            // With no style member the open still replaced the layers, with none of the file's.
+            const restored = report.restored.includes("styles")
+                ? report.restored
+                : Object.freeze([...report.restored, "styles" as const]);
+            return Object.freeze({
+                ...report,
+                restored,
+                problems: Object.freeze(
+                    runsNotRunAsVersion1(
+                        setsAsVersion1(report.problems, migrated, doc),
+                        doc,
+                        (key) => upgradeRun(session.catalog.algorithms(), key, {}, "", "results") !== undefined,
+                    ),
+                ),
+            });
+        } catch (error) {
+            id = before;
+            projectChanged?.();
+            throw error;
+        }
     };
 
     /**
@@ -4334,7 +3245,7 @@ export function projectOf(
                 turn.leave();
                 throw error;
             }
-            const { text, doc, version2 } = opened;
+            const { text, doc, version2, parsed } = opened;
             const fileName = options.fileName ?? (source as { name?: unknown }).name;
             if (doc !== undefined || version2 !== undefined) {
                 // A draft of the sources and steps drafts over the project this replaces. A data
@@ -4353,18 +3264,19 @@ export function projectOf(
                 return openData(await dataSourceOf(source, () => text ?? textOf(source, limit), fileName), options);
             }
 
-            const isProject = doc.members.has("graphty-session");
+            // A version 1 project opens through its migration to version 2.
+            if (doc.members.has("graphty-session") && isObject(parsed?.value)) {
+                const [read, value] = [doc, parsed.value];
+                return line.opening(turn, () => openVersion1(read, value, options, fileName));
+            }
+
             const problems = [...doc.problems];
             const restored = new Set<ProjectSlice>();
 
-            await line.opening(turn, () =>
-                isProject
-                    ? openProject(doc, fileName, options.discard === true, problems, restored, options.ownWork === true)
-                    : openDocument(doc, problems, restored, options.history === "start"),
-            );
+            await line.opening(turn, () => openDocument(doc, problems, restored, options.history === "start"));
 
             return Object.freeze({
-                opened: isProject ? "project" : "document",
+                opened: "document",
                 name: nameNow(),
                 restored: Object.freeze([...restored]),
                 problems: Object.freeze(problems),

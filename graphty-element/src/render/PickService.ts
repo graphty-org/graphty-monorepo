@@ -41,9 +41,10 @@ import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, MIN_RADIUS_PX, type Node
 /**
  * Picks that walk every mesh or every row, counted so a test can show a pointer move makes none:
  * `meshPicks` for Babylon's pick over `scene.meshes`, `rowScans` for a walk over the rows, and `pointerPicks` for
- * Babylon's own pick of a pointer event testing the meshes along the ray ({@link filterPointerPicks}).
+ * Babylon's own pick of a pointer event testing the meshes along the ray ({@link filterPointerPicks}), and
+ * `pointerAnswers` for one of Babylon's own picks answered from the element's pick at the same point instead.
  */
-export const pickWork = { meshPicks: 0, rowScans: 0, pointerPicks: 0 };
+export const pickWork = { meshPicks: 0, rowScans: 0, pointerPicks: 0, pointerAnswers: 0 };
 
 /**
  * How many edges the exact edge test measured: `measured` on screen, each with a `worldToScreen`
@@ -321,13 +322,14 @@ export function filterPointerPicks(scene: Scene): void {
             let test = base;
             return (mesh, thinInstanceIndex = -1) => {
                 if (thinInstanceIndex < 0 && mesh === scene.meshes[0]) {
-                    const pressed = key === "pointerMovePredicate" ? undefined : pressAnswer(scene, key);
+                    const pressed = pointerAnswer(scene, key);
                     if (pressed === undefined) {
                         pickWork.pointerPicks++;
                         const pointer = scene.unTranslatedPointer;
                         scene.createPickingRayToRef(pointer.x, pointer.y, null, ray, scene.cameraToUseForPointers);
                         test = withFrozenRows(scene, pointer.x, pointer.y, alongRay(scene, ray, base), base);
                     } else {
+                        pickWork.pointerAnswers++;
                         test = (candidate, index) => candidate === pressed && base(candidate, index);
                     }
                 }
@@ -350,11 +352,18 @@ export function filterPointerPicks(scene: Scene): void {
 /** The last pick over `scene.meshes` ({@link pickMeshes}), for {@link pickPressedNodeId}. */
 let lastMeshPick: { readonly scene: Scene; readonly mesh: AbstractMesh | null; readonly onTop: boolean } | null = null;
 
+/** An element pick at the pointer that stands for Babylon's own pick there: the point, and the mesh it found. */
+interface PointerAnswer {
+    readonly x: number;
+    readonly y: number;
+    readonly mesh: AbstractMesh | null;
+}
+
 /** The press each scene's next pointer-down pick answers with; see {@link pickPressedNodeId}. */
-const pressAnswers = new WeakMap<
-    Scene,
-    { readonly x: number; readonly y: number; readonly mesh: AbstractMesh | null }
->();
+const pressAnswers = new WeakMap<Scene, PointerAnswer>();
+
+/** The hover each scene's next pointer-move pick answers with; see {@link hoverNodeId}. */
+const moveAnswers = new WeakMap<Scene, PointerAnswer>();
 
 /**
  * {@link pickNodeId} for a press, whose answer also stands for the pick Babylon makes of the same press right after
@@ -365,6 +374,17 @@ const pressAnswers = new WeakMap<
  * @returns The id of the node pressed, or `undefined`.
  */
 export function pickPressedNodeId(scene: Scene): NodeIdType | undefined {
+    return pickAnswering(scene, pressAnswers);
+}
+
+/**
+ * {@link pickNodeId} at the pointer, keeping its answer in `answers` for Babylon's own pick of the same pointer event
+ * when it is the answer Babylon's nearest-hit pick gives; see {@link pickPressedNodeId}.
+ * @param scene - The scene.
+ * @param answers - Where the answer is kept.
+ * @returns The id of the node at the pointer, or `undefined`.
+ */
+function pickAnswering(scene: Scene, answers: WeakMap<Scene, PointerAnswer>): NodeIdType | undefined {
     const { pointerX: x, pointerY: y } = scene;
     lastMeshPick = null;
     const picked = pickAsDrawn(scene, x, y);
@@ -374,9 +394,9 @@ export function pickPressedNodeId(scene: Scene): NodeIdType | undefined {
     // answer Babylon's nearest-hit pick gives too. The batched path's rows have no mesh to answer with.
     const frozen = !rowScans.has(scene) && frozenRowScanOf(scene) !== undefined;
     if (pick !== null && pick.scene === scene && !pick.onTop && !rowScans.has(scene) && !transitionUnderWay(scene)) {
-        pressAnswers.set(scene, { x, y, mesh: frozen ? (picked as AbstractMesh | null) : pick.mesh });
+        answers.set(scene, { x, y, mesh: frozen ? (picked as AbstractMesh | null) : pick.mesh });
     } else {
-        pressAnswers.delete(scene);
+        answers.delete(scene);
     }
 
     return id;
@@ -392,16 +412,18 @@ function meshPickMade(): typeof lastMeshPick {
 }
 
 /**
- * The mesh the press at the pointer found, for Babylon's pick of that press and of its release at the same point, or
- * `undefined` when no press at this point left one. The release's pick takes it.
+ * The mesh the element's pick at the pointer found, for Babylon's own pick of the same point, or `undefined` when no
+ * pick at this point left one: a press answers that press and its release at the same point, which takes it; a hover
+ * answers its move, which takes it, so no later move reads an answer made before the nodes moved (issue #11212).
  * @param scene - The scene.
  * @param key - Which of Babylon's picks asks.
  * @returns The mesh, null for none, or undefined.
  */
-function pressAnswer(scene: Scene, key: (typeof POINTER_PICK_PREDICATES)[number]): AbstractMesh | null | undefined {
-    const answer = pressAnswers.get(scene);
-    if (key === "pointerUpPredicate") {
-        pressAnswers.delete(scene);
+function pointerAnswer(scene: Scene, key: (typeof POINTER_PICK_PREDICATES)[number]): AbstractMesh | null | undefined {
+    const answers = key === "pointerMovePredicate" ? moveAnswers : pressAnswers;
+    const answer = answers.get(scene);
+    if (key !== "pointerDownPredicate") {
+        answers.delete(scene);
     }
 
     return answer?.x === scene.pointerX && answer.y === scene.pointerY ? answer.mesh : undefined;
@@ -1775,7 +1797,9 @@ export function hoverNodeId(scene: Scene, x: number, y: number): HoverPick | Pro
     const ids = nodeIdTargets.get(scene);
     const read = ids === undefined || transitionUnderWay(scene) ? null : ids.target.pick(x, y);
     if (ids === undefined || read === null) {
-        return { id: pickNodeId(scene, x, y) };
+        // A hover at the pointer also answers Babylon's pick of the same move, which then walks no mesh (issue #11212).
+        const atPointer = x === scene.pointerX && y === scene.pointerY;
+        return { id: atPointer ? pickAnswering(scene, moveAnswers) : pickNodeId(scene, x, y) };
     }
 
     const answer = ({ texel, drawn }: IdPick): HoverPick => {

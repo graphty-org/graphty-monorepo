@@ -178,6 +178,10 @@
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
     },
     {
+        "file": "test/browser/edge-selection-keeps-freeze.test.ts",
+        "reason": "Counts the objects path's frozen draw list on an edge selection and reads an Edge object's drawn curve, so it names renderPath objects by hand"
+    },
+    {
         "file": "test/browser/selection-keeps-freeze.test.ts",
         "reason": "Counts the objects path's frozen draw list on a selection and reads a Node object's label plane, so it names renderPath objects by hand"
     },
@@ -197,5 +201,9 @@
     {
         "file": "test/browser/dimension-switch-glide.test.ts",
         "reason": "Reads each Node object's drawn position part way through a 2D/3D transition, so it names renderPath objects by hand"
+    },
+    {
+        "file": "test/browser/curves-placed-without-point-objects.test.ts",
+        "reason": "Counts the point objects each Edge object's curve placement makes and hashes each Edge object's drawn curve, so it names renderPath objects by hand (issue #11330)"
     }
 ]

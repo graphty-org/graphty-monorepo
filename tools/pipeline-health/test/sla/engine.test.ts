@@ -644,3 +644,16 @@ describe("episodes", () => {
         });
     });
 });
+
+describe("quantiles", () => {
+    it("never report a wait longer than the longest one in the window (#11558)", async () => {
+        // A histogram bin is about 44 % wide: placed inside its bin, the p90 of 30 waits of 9 min read 11.6 min.
+        const waits = Array.from({ length: 30 }, (_, i) =>
+            job(200 + i, { createdAt: T0 - 40 * MIN, startedAt: T0 - 31 * MIN, completedAt: T0 - 30 * MIN }),
+        );
+        const store = await world(waits);
+        const m = await member(store, "ci.runner_wait");
+        expect(m.n).toBe(30);
+        expect(m.value).toBe(9 * MIN);
+    });
+});

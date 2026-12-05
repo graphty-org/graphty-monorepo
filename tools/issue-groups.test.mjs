@@ -480,8 +480,9 @@ describe("route", () => {
             [8667, { number: 8667, state: "MERGED" }],
             [8700, { number: 8700, state: "OPEN" }],
         ]);
-        const branchPrs = new Map([["fix/8657-x", { number: 8657, state: "CLOSED" }]]);
-        const found = drift(l, { issues: new Map(), prs, branchPrs }, NOW);
+        const closedAt = new Date(NOW + HOUR).toISOString();
+        const branchPrs = new Map([["fix/8657-x", { number: 8657, state: "CLOSED", closedAt }]]);
+        const found = drift(l, { issues: new Map(), prs, branchPrs }, NOW + 2 * HOUR);
         assert.deepEqual(
             found.map((d) => [d.issue, d.kind, d.detail]),
             [
@@ -489,12 +490,49 @@ describe("route", () => {
                 [4, "wait-target-done", "#8657 closed unmerged"],
             ],
         );
-        for (const d of found) applyFix(l, d, NOW);
+        for (const d of found) applyFix(l, d, NOW + 2 * HOUR);
         assert.match(l.waits[0].ended, /#8667 merged$/);
         assert.match(l.waits[1].ended, /#8657 closed unmerged$/);
         assert.equal(l.waits[2].ended, null);
         assert.equal(l.waits[3].ended, null);
         assert.deepEqual(drift(l, { issues: new Map(), prs, branchPrs }, NOW), [], "a second check finds nothing");
+    });
+
+    it("keeps a wait on a branch whose closed pull request is older than the wait, until its job is released (#11582)", () => {
+        const l = fresh();
+        addWait(l, { n: 11503, on: "fix/11211-hover-after-zoom", why: "new job on the branch", now: NOW });
+        const closedAt = new Date(NOW - 11 * HOUR).toISOString();
+        const branchPrs = new Map([["fix/11211-hover-after-zoom", { number: 11363, state: "CLOSED", closedAt }]]);
+        const taken = {
+            ...comment(1, "pipeline-round: taken by s, branch fix/11211-hover-after-zoom"),
+            createdAt: new Date(NOW - HOUR).toISOString(),
+        };
+        const issues = new Map([[11211, { state: "OPEN", labels: [], comments: [taken] }]]);
+        assert.deepEqual(
+            drift(l, { issues, prs: new Map(), branchPrs }, NOW + HOUR),
+            [],
+            "the old pull request ends nothing",
+        );
+        const oldRelease = {
+            ...comment(2, "pipeline-round: released -- two attempts"),
+            createdAt: new Date(NOW - 2 * HOUR).toISOString(),
+        };
+        issues.get(11211).comments = [oldRelease];
+        assert.deepEqual(
+            drift(l, { issues, prs: new Map(), branchPrs }, NOW + HOUR),
+            [],
+            "nor does a release before it",
+        );
+        const release = {
+            ...comment(3, "pipeline-round: released -- gave up"),
+            createdAt: new Date(NOW + HOUR).toISOString(),
+        };
+        issues.get(11211).comments = [taken, release];
+        const found = drift(l, { issues, prs: new Map(), branchPrs }, NOW + 2 * HOUR);
+        assert.deepEqual(
+            found.map((d) => [d.issue, d.kind, d.detail]),
+            [[11503, "wait-target-done", "fix/11211-hover-after-zoom job released"]],
+        );
     });
 
     it("lets a wait with a due time hold its issue only until then, and check --fix ends it after", () => {
@@ -1619,7 +1657,22 @@ describe("the command line", () => {
         assert.equal(readLedger(ledgerPath).groups[0].state, "closed");
         assert.equal(main(["nonsense"], deps).code, 2);
 
-        assert.match(main(["wait", "5", "--on", "#8667", "--why", "same file"], deps).out, /waits on #8667/);
+        // #11538: a wait on a pull request that already merged held nothing: the next check ended it, and jobs
+        // offered the issue as unscanned right after `wait` said it waits
+        assert.deepEqual(main(["wait", "5", "--on", "#8667", "--why", "same file"], deps), {
+            code: 1,
+            out: "refused: #8667 already merged: nothing to wait on; rescan #5 instead",
+        });
+        assert.equal(readLedger(ledgerPath).waits.length, 0);
+        const openRun = (query) => {
+            const data = run(query);
+            for (const v of Object.values(data.repository)) if (v.commits) v.state = "OPEN";
+            return data;
+        };
+        assert.match(
+            main(["wait", "5", "--on", "#8667", "--why", "same file"], { ...deps, run: openRun }).out,
+            /waits on #8667/,
+        );
         const fixed = main(["check", "--fix"], deps).out;
         assert.match(fixed, /fixed wait of #5 on #8667 ended/);
         assert.match(readLedger(ledgerPath).waits.at(-1).ended, /#8667 merged$/);
@@ -2152,6 +2205,51 @@ describe("pipeline jobs", () => {
             NOW,
         );
         assert.match(jobLines(old)[0], /2 fix attempts: close it, branch kept$/);
+    });
+
+    it("holds a pull request red on an inherited break while its cause is open, then offers it (#11538)", () => {
+        // 2026-12-04: #11386's newest markers were `inherited ... waits on #11498, fix #11513`, then a `released`
+        // saying the same; jobs offered it and idle counted it as startable while nothing could move it
+        const inherited = {
+            kind: "inherited",
+            at: NOW - 9 * HOUR,
+            text: "pipeline-round: inherited Test (graphty-element-browser-5) > a.test.ts > x -- waits on #11498, fix #11513",
+        };
+        const released = { kind: "released", at: NOW - 8 * HOUR, text: "pipeline-round: released -- inherited" };
+        const prs = [pr(11386, { markers: [inherited, released] }), pr(9010, { markers: [inherited] })];
+        const r = ledgerJobs(withPrs(prs), q([1, "low"]), NOW, { open: new Set([11498]) });
+        assert.deepEqual(
+            r.jobs.filter((j) => j.kind),
+            [],
+        );
+        assert.deepEqual(
+            r.held.map((j) => [j.pr, j.held]),
+            [
+                [11386, "inherited: waits on #11498"],
+                [9010, "inherited: waits on #11498"],
+            ],
+        );
+        const ledgerPath = join(tempDir(), "groups.json");
+        writeFileSync(ledgerPath, JSON.stringify(withPrs(prs)));
+        const deps = {
+            ledgerPath,
+            now: NOW,
+            sweep: () => ({ claims: [], line: "claims: swept" }),
+            fetchOpen: () => [{ number: 11498, title: "t", labels: [], createdAt: "2026-11-01T00:00:00Z" }],
+            session: () => null,
+            sinks: () => ({}),
+            machine: () => ({ slots: { count: 4, held: 0, waitedMs: 0 }, load: 1, cores: 32 }),
+        };
+        const idle = JSON.parse(main(["idle", "--json"], deps).out);
+        assert.equal(idle.startable, 0, "held, never startable");
+        assert.match(idle.line, /pull requests held: inherited: waits on #11498 #11386 #9010/);
+        // its cause closed: merging master is agent work again
+        const done = ledgerJobs(withPrs(prs), q([1, "low"]), NOW, { open: new Set() });
+        assert.deepEqual(
+            done.jobs.filter((j) => j.kind === "fix-red").map((j) => j.pr),
+            [11386, 9010],
+        );
+        assert.equal(JSON.parse(main(["idle", "--json"], { ...deps, fetchOpen: () => [] }).out).startable, 2);
     });
 
     it("re-runs a pull request red only from a setup network error once, never as a fix attempt (#11219)", () => {

@@ -10,6 +10,8 @@
 // until it is killed (in CI, at the end of the job). Log lines go to stderr.
 // NX_CACHE_PROXY_TIMEOUT_MS (default 20000): the longest wait for the upstream's headers, for each chunk
 // of a GET's body, and for a whole PUT.
+// NX_CACHE_PROXY_TOTAL_MS (default 120000): the longest a whole GET may take, so a body that trickles in (a chunk
+// inside every per-chunk limit, but never finishing) becomes a miss instead of holding the nx task (#11524).
 
 import { createServer } from "node:http";
 
@@ -19,6 +21,7 @@ if (!upstream) {
     process.exit(2);
 }
 const limit = Number(process.env.NX_CACHE_PROXY_TIMEOUT_MS) || 20000;
+const totalLimit = Number(process.env.NX_CACHE_PROXY_TOTAL_MS) || 120000;
 const log = (line) => console.error(`${new Date().toISOString()} ${line}`);
 
 const readAll = async (stream) => {
@@ -52,8 +55,15 @@ async function readBody(response, controller) {
 async function forward(req) {
     const controller = new AbortController();
     const put = req.method === "PUT";
-    // A PUT is limited as a whole; a GET until its headers, then per body chunk.
+    // A PUT is limited as a whole; a GET until its headers, then per body chunk, and as a whole by totalLimit.
     const timer = setTimeout(() => controller.abort(), limit);
+    let overTotal = false;
+    const totalTimer = put
+        ? undefined
+        : setTimeout(() => {
+              overTotal = true;
+              controller.abort();
+          }, totalLimit);
     try {
         // Inside the try: nx resetting a PUT mid-body rejects here, and uncaught that ended the proxy (#9560).
         const body = put ? await readAll(req) : undefined;
@@ -71,11 +81,13 @@ async function forward(req) {
         }
         return { status: response.status, body: answer };
     } catch (error) {
-        const why = error.name === "AbortError" ? `no answer in ${limit} ms` : error.message;
+        let why = error.name === "AbortError" ? `no answer in ${limit} ms` : error.message;
+        if (overTotal) why = `not finished in ${totalLimit} ms`;
         log(`${req.method} ${req.url}: ${why}`);
         return { status: put ? 403 : 404, body: Buffer.from("nx-cache-proxy: upstream stalled or failed") };
     } finally {
         clearTimeout(timer);
+        clearTimeout(totalTimer);
     }
 }
 

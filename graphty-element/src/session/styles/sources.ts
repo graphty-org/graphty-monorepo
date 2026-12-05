@@ -45,6 +45,7 @@
 import type { Column, GraphSnapshot } from "@graphty/graph-format";
 
 import type { EdgeId, NodeId, Path, RunId, TopTies } from "../../catalog/types";
+import { edgeAttributeOf } from "../edgeAttribute";
 import { type NoteFacts, type NoteFactsReader, noteFieldOf } from "../notes/paths";
 import { RESULT_ROOT, type RunResult } from "../results";
 import { resultFieldOf } from "../results/RunResult";
@@ -734,7 +735,7 @@ export function createSelectorSource(parts: SelectorSourceParts): SessionSelecto
         }
 
         if (target === "edge") {
-            return records.edgeAttributes(index)?.[key];
+            return edgeAttributeOf(records, index, key);
         }
 
         if (index < 0 || index >= held.nodeCount) {

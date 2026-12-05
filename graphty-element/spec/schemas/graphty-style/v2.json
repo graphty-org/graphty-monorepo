@@ -144,6 +144,26 @@
                 "$ref": "https://graphty.app/schema/documents/common/v2.json#/$defs/palette"
             }
         },
+        "labelLooks": {
+            "description": "Optional (spec 4.2 rule 6): every label look a layer names, built-ins included, as the writing build drew it. A layer's look resolves here before the reader's own catalog.",
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "plainName": {
+                        "type": "string"
+                    },
+                    "style": {
+                        "type": "object"
+                    }
+                },
+                "required": ["id", "style"]
+            }
+        },
         "shaders": {
             "type": "array",
             "items": {

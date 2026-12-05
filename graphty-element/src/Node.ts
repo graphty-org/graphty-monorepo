@@ -2051,6 +2051,7 @@ export class Node implements ModelUser {
         const stretch = this.#anchor.scaling;
         const before = stretch.clone();
         stretch.set(scale(half.x * grow, extendSize.x), scale(half.y * grow, extendSize.y), scale(thin, extendSize.z));
+        notePickRow(this);
         this.setMeshPosition(center.x, center.y, back);
         this.measureRow();
         const refit =
@@ -2091,6 +2092,7 @@ export class Node implements ModelUser {
         }
 
         moveInstance(mesh, fill);
+        notePickRow(this);
         // The same box as the shared source's, which it is but for float32 rounding of the rebuilt vertices: the
         // group's size is read off it (drawAsGroup's stretch, drawnHalfExtents), and must not move by a rebuild.
         const { minimum, maximum } = shared.getBoundingInfo();
@@ -3967,6 +3969,7 @@ export class Node implements ModelUser {
             scene,
         );
         moveInstance(mesh, source);
+        notePickRow(this);
         drawInRowOrder(mesh, this);
         this.#fit = { meshKey: fit.meshKey, style: fit.style };
         this.#source = source;

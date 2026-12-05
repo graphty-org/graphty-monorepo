@@ -82,8 +82,8 @@ const PICK_ROW_NOTES = 256;
 const pickRowNotes = { count: 0, nodes: new Array<FrozenNode | undefined>(PICK_ROW_NOTES) };
 
 /**
- * Note that a node's row in its graph's table of nodes may have changed: it moved, was scaled, was handed another
- * mesh or anchor, or was made pickable or not. The table then rewrites that row alone instead of every node's
+ * Note that a node's row in its graph's table of nodes may have changed: it moved, was scaled or stretched, was handed
+ * another mesh, anchor or source, or was made pickable or not. The table then rewrites that row alone instead of every node's
  * (issue #11358). A change this does not note -- a mesh shown, hidden, reparented or disposed -- moves
  * {@link sceneWrites}, and the table is made again.
  * @param node - The node.

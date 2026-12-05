@@ -7,15 +7,21 @@ import type { Scene } from "@babylonjs/core/scene.js";
  * shader asks those without walking each node's instance: an instance draws with its source's shader, and walking
  * every one to skip it read the whole graph after a drop's halo repaint, twice (issue #11358).
  *
- * Babylon puts a new mesh at the end of `scene.meshes` at once but announces it a timer later, and takes one out
- * (keeping the order of the rest) announcing it at once; so the meshes past the count read so far are the new ones,
- * and an announced removal of one read takes the count back by one.
- * ponytail: a mesh put in the list twice and taken out once drops out of the set; Babylon's own adds never do that.
+ * Kept by Babylon's announcements, never by where a mesh sits in `scene.meshes`, which the element reorders
+ * (`instanceRowOrder`). Babylon announces a removal at once but an add a timer later, so in that gap the list holds
+ * more meshes than were announced, and {@link SceneSourceMeshes.current} answers the whole list instead.
+ * ponytail: a mesh built before this was made and removed before its add was announced is counted twice, and the
+ * whole list is answered from then on: correct, only slower; a recount if that shows up.
  */
 export class SceneSourceMeshes {
-    private readonly read = new WeakSet<AbstractMesh>();
+    /** The meshes counted in {@link SceneSourceMeshes.count}. */
+    private readonly counted = new WeakSet<AbstractMesh>();
+    /** Meshes removed before their add was announced: that announcement is stale. */
+    private readonly gone = new WeakSet<AbstractMesh>();
     private readonly sources = new Set<AbstractMesh>();
+    /** How many of the meshes in the list were read or announced. */
     private count = 0;
+    private readonly added: Nullable<Observer<AbstractMesh>>;
     private readonly removed: Nullable<Observer<AbstractMesh>>;
 
     /**
@@ -23,33 +29,51 @@ export class SceneSourceMeshes {
      * @param scene - The scene.
      */
     constructor(readonly scene: Scene) {
+        for (const mesh of scene.meshes) {
+            this.take(mesh);
+        }
+
+        this.added = scene.onNewMeshAddedObservable.add((mesh) => {
+            if (this.gone.has(mesh)) {
+                this.gone.delete(mesh);
+            } else if (!this.counted.has(mesh)) {
+                this.take(mesh);
+            }
+        });
         this.removed = scene.onMeshRemovedObservable.add((mesh) => {
-            if (this.read.delete(mesh)) {
+            if (this.counted.delete(mesh)) {
                 this.count--;
                 this.sources.delete(mesh);
+            } else {
+                this.gone.add(mesh);
             }
         });
     }
 
     /**
-     * The scene's meshes that are not instances, now.
+     * Count a mesh in the list, and keep it when it is not an instance.
+     * @param mesh - The mesh.
+     */
+    private take(mesh: AbstractMesh): void {
+        this.counted.add(mesh);
+        this.count++;
+        if (mesh.getClassName() !== "InstancedMesh") {
+            this.sources.add(mesh);
+        }
+    }
+
+    /**
+     * The scene's meshes that are not instances, now; or, while an add is not yet announced, every mesh, instances
+     * included, for the caller to skip.
      * @returns The meshes.
      */
-    current(): ReadonlySet<AbstractMesh> {
-        const { meshes } = this.scene;
-        for (; this.count < meshes.length; this.count++) {
-            const mesh = meshes[this.count];
-            this.read.add(mesh);
-            if (mesh.getClassName() !== "InstancedMesh") {
-                this.sources.add(mesh);
-            }
-        }
-
-        return this.sources;
+    current(): Iterable<AbstractMesh> {
+        return this.count === this.scene.meshes.length ? this.sources : this.scene.meshes;
     }
 
     /** Stop watching the scene. */
     dispose(): void {
+        this.scene.onNewMeshAddedObservable.remove(this.added);
         this.scene.onMeshRemovedObservable.remove(this.removed);
     }
 }

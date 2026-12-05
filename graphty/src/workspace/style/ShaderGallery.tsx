@@ -6,6 +6,7 @@ import React, { useId, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { roveTiles } from "./tileRoving";
+import { useShaderPicture } from "./useShaderPicture";
 import { shaderHidden } from "./v2/drawn";
 import { IconAction } from "./v2/IconAction";
 import {
@@ -278,11 +279,12 @@ export function ShaderGallery({
             .filter((part) => part !== undefined)
             .join(", ");
         const button = (
-            <GalleryTile
+            <ShaderTile
                 key={descriptor.id}
+                session={session}
+                descriptor={descriptor}
                 id={descriptor.id}
                 name={descriptor.plainName}
-                picture={descriptor.thumbnail}
                 // No place on a tile: a place is chosen only when creating a shader, never when choosing one (E368).
                 facts={bare ? undefined : <ShaderFacts descriptor={descriptor} />}
                 second={bare ? undefined : reason}
@@ -380,6 +382,26 @@ export function ShaderGallery({
             )}
         </div>
     );
+}
+
+/**
+ * A shader's gallery tile, its picture drawn by graphty-element when the shader supplies none.
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @param props.descriptor - the shader
+ * @returns The tile
+ */
+function ShaderTile({
+    session,
+    descriptor,
+    ...props
+}: Readonly<
+    Omit<React.ComponentProps<typeof GalleryTile>, "picture"> & {
+        session: GraphSession;
+        descriptor: ShaderDescriptor;
+    }
+>): React.JSX.Element {
+    return <GalleryTile {...props} picture={useShaderPicture(session, descriptor)} />;
 }
 
 /**

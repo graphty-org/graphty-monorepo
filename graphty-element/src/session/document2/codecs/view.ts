@@ -41,7 +41,14 @@ import { addedColumns, edgeRefOf, elementRefsOf, READER, rememberReaderEdge, sav
 import { layerNamesElements } from "./elementNaming";
 import { reportEngineChanges } from "./engine";
 import { filterRule, refusedIn, unansweredPath } from "./recipeCommands";
-import { engineInForce, layoutEngineInForce, markRecipeRun, recipeRunName, restoredPositions } from "./results";
+import {
+    engineInForce,
+    layoutEngineInForce,
+    markRecipeRun,
+    putBack,
+    recipeRunName,
+    restoredPositions,
+} from "./results";
 import { DERIVED_COLUMNS, VERSION_1_SOURCES } from "./settings";
 import { heldTypeSelector } from "./style";
 import {
@@ -1204,7 +1211,7 @@ async function readCameraAndSettings(r: Reader, body: Readonly<JsonObject>): Pro
 
 /**
  * Apply the layout record, then put back the positions a results section restored, which choosing
- * the layout would otherwise move.
+ * the layout would otherwise move, and leave the layout at rest on them.
  * @param r - The reader.
  * @param layout - The record.
  */
@@ -1252,7 +1259,7 @@ async function readLayout(r: Reader, layout: JsonObject): Promise<void> {
 
     const placed = restoredPositions(r.context.session);
     if (placed !== undefined) {
-        await attempt(r, "layout", () => tx.positions.set(placed));
+        await attempt(r, "layout", () => putBack(tx, placed));
     } else {
         compareLayoutEngine(r, layout);
     }

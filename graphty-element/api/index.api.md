@@ -6423,6 +6423,8 @@ class Node_2 implements ModelUser {
     // @internal
     drawShrunk(scale: number, whole: number): void;
     // @internal
+    edgeEndsMeasured: boolean;
+    // @internal
     framingBounds(): {
         min: Vector3;
         max: Vector3;

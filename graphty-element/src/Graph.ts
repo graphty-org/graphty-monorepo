@@ -40,6 +40,7 @@ import { GraphtyLogger, type Logger } from "./logging";
 import { BasemapManager, mapCorners } from "./managers/BasemapManager";
 import { CAMERA_LOG_INTERVAL_MS, frameFacts, throttle, viewLog } from "./managers/viewLog";
 import type { GraphSceneMetadata } from "./types/sceneMetadata";
+import { pushAll } from "./utils/pushAll";
 
 const graphLogger: Logger = GraphtyLogger.getLogger(["graphty", "graph"]);
 
@@ -5261,7 +5262,7 @@ export class Graph implements GraphContext {
         // could be selected: a run of removals stays linear either way.
         if (doomed.size > 0 && !this.session.selection.edgeRemovalChangesNothing()) {
             for (const id of doomed) {
-                doomedEdges.push(...dataManagerInternals.incidentEdgeIds(this.dataManager, id));
+                pushAll(doomedEdges, dataManagerInternals.incidentEdgeIds(this.dataManager, id));
             }
         }
 

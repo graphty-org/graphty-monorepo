@@ -64,6 +64,7 @@ import { type EnabledFeatures, pageDefaultFeatures, resolveFeatures } from "../f
 import { graphvizAvailability } from "../layout/graphviz/availability";
 import { GRAPHVIZ_PACKAGE } from "../layout/graphviz/engines";
 import { GraphtyLogger } from "../logging/GraphtyLogger";
+import { pushAll } from "../utils/pushAll";
 import { eachAdjacentArc } from "./adjacency";
 import { type AssetsApiInternal, createAssetsApi } from "./assets/AssetsApi";
 import { dataRevisionOf, type InputCounters, inputCountersOf } from "./attributes";
@@ -6362,7 +6363,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     ROW_PAINTERS.set(dispatcher, async (layers, dirty, edgeRows) => {
         const graph = snapshot();
         const rows = editedRows(graph, dirty);
-        rows.edge.push(...edgeRows.filter((row) => row < graph.edgeCount));
+        pushAll(
+            rows.edge,
+            edgeRows.filter((row) => row < graph.edgeCount),
+        );
         if (layers.length > 0 && (rows.node.length > 0 || rows.edge.length > 0)) {
             // Under layers that paint each element from itself, the added rows are all that changed:
             // the renderer places them and walks nothing else (issue #9164).
@@ -7294,9 +7298,12 @@ function planningContext(
 function heldBySetsAndRuns(state: Pick<ProjectState, "sets" | "runs">, nodes: NodeId[], members: EdgeMember[]): void {
     for (const { definition } of state.sets.values()) {
         if (definition.kind === "fixed" || definition.kind === "path") {
-            nodes.push(...definition.nodes);
+            pushAll(nodes, definition.nodes);
             const edges: readonly (EdgeMember | readonly EdgeMember[] | null)[] = definition.edges ?? [];
-            members.push(...edges.flat().filter((edge) => edge !== null));
+            pushAll(
+                members,
+                edges.flat().filter((edge) => edge !== null),
+            );
         }
     }
     const algorithms = SESSION_CATALOG_TABLES.algorithms();

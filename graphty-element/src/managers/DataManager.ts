@@ -71,6 +71,7 @@ import type { ProgressChange } from "../session/shared";
 import type { ImportOutcome } from "../session/styles/fileStyles/apply";
 import type { DirectionProvenance, HistoryCause, ReadonlyElementPositions } from "../session/types";
 import type { Styles } from "../Styles";
+import { pushAll } from "../utils/pushAll";
 import type { EventManager } from "./EventManager";
 import type { GraphContext } from "./GraphContext";
 import type { Manager } from "./interfaces";
@@ -1812,8 +1813,8 @@ export class DataManager implements Manager {
         // Torn down together: one pass over the edges for all of them, not one per node, and the
         // nodes in the order they were built, which is the order the scene holds their meshes in.
         if (doomed.size > 0) {
-            removedEdges.push(...this.dropRenderNodes(doomed, slice));
-            removedNodes.push(...doomed);
+            pushAll(removedEdges, this.dropRenderNodes(doomed, slice));
+            pushAll(removedNodes, doomed);
         }
 
         // Edges after nodes: an edge is built only once both its endpoints are drawn. The waiting

@@ -98,7 +98,9 @@ function groundFor(descriptor: ChannelDescriptor): Record<string, unknown> {
 
     // A label's settings need words to draw on.
     if (/\.label[A-Z]/.test(descriptor.channel)) {
-        ground[`${descriptor.target}.label`] = "WORDS";
+        // A "words-in-target" box moves only words narrower than their band, a node's width: one letter is.
+        const inBand = descriptor.needs?.some((need) => need.value === "words-in-target") === true;
+        ground[`${descriptor.target}.label`] = inBand ? "A" : "WORDS";
     }
 
     return ground;

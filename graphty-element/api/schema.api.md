@@ -2190,9 +2190,7 @@ export type LabelTemplatePart = {
 
 // @public
 export interface LabelTemplateParts {
-    // (undocumented)
     readonly bold: boolean;
-    // (undocumented)
     readonly parts: readonly LabelTemplatePart[];
 }
 

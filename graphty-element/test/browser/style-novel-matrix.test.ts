@@ -562,7 +562,6 @@ function fieldPartsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     put("outer", node.outerBorder);
     put("underlay", node.underlay);
     put("overlay", node.overlay);
-    put("halo", node.halo);
     for (const s of node.shadow) {
         put("shadow", s);
     }

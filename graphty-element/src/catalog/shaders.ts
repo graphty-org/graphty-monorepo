@@ -144,7 +144,7 @@ export function shaderPlaceProblem(
 export interface ShaderFilter {
     /** Only shaders whose declared `place` is this: `"replace"` lists the shaders that draw a node in place of its shape. */
     readonly place?: ShaderPlace;
-    /** Only shaders a use may place here (see {@link shaderPlaceProblem}). */
+    /** Only shaders a use may place here: the place is among the shader's declared `places`, else its own place's defaults. */
     readonly allows?: ShaderPlace;
     /** Only shaders that draw on this target. */
     readonly target?: ShaderTarget;

@@ -658,7 +658,7 @@ async function groupsOpen(root: HTMLElement, reopen: () => Promise<HTMLElement>)
             return more;
         });
         if (opened) {
-            found.push(key.replace("|", " > "));
+            found.push(key.replaceAll("|", " > "));
             await userEvent.keyboard("{Escape}");
             await waitFor(() => {
                 assert.isAtMost(openCount(), before, `what ${key} opened closed`);

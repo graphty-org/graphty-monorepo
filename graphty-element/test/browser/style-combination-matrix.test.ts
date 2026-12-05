@@ -263,7 +263,7 @@ function hullOf(mesh: AbstractMesh, measure: Measure, stretch?: Vector3): P2[] {
 }
 
 /** A mesh field on a node, read to measure it. */
-type Rings = Record<"border" | "outerBorder" | "underlay" | "overlay" | "halo", AbstractMesh | null>;
+type Rings = Record<"border" | "outerBorder" | "underlay" | "overlay", AbstractMesh | null>;
 
 /**
  * The checks on a node's ring meshes against its fill mesh.

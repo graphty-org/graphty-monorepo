@@ -1568,7 +1568,7 @@ function lineName(line: LineSpec, descriptor: ChannelDescriptor, rule: Rule, alw
  * @param props.onClick - what it removes
  * @returns The button
  */
-export function RemoveButton({ label, onClick }: Readonly<{ label: string; onClick: () => void }>): React.JSX.Element {
+function RemoveButton({ label, onClick }: Readonly<{ label: string; onClick: () => void }>): React.JSX.Element {
     return (
         <Tooltip label={label}>
             <ActionIcon variant="subtle" size="sm" aria-label={label} onClick={onClick}>

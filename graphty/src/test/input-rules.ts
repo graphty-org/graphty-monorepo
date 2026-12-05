@@ -311,7 +311,7 @@ function outerLineOf(element: Element | null): HTMLElement | null {
  * @param line - the line.
  * @returns the name.
  */
-export function lineName(line: HTMLElement): string {
+function lineName(line: HTMLElement): string {
     const control = line.querySelector(CONTROL_SELECTOR);
     return line.dataset.line ?? control?.getAttribute("aria-label") ?? line.textContent.trim().slice(0, 40);
 }
@@ -436,7 +436,7 @@ function sideBySide(a: DOMRect, b: DOMRect): boolean {
 }
 
 /** Rule 3's column: the 152 px control area is two 72 px columns with an 8 px gap. */
-export const COLUMN = 72;
+const COLUMN = 72;
 
 /** Rule 3's gap between the two columns. */
 const COLUMN_GAP = 8;
@@ -566,7 +566,7 @@ export function groupsNotOneRow(surface: HTMLElement): string[] {
  * @param element - an element.
  * @returns the words a reader sees in it, a visually hidden name aside.
  */
-export function visibleWords(element: HTMLElement): string {
+function visibleWords(element: HTMLElement): string {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const words: string[] = [];
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {

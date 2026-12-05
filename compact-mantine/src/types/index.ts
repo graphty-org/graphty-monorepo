@@ -141,6 +141,7 @@ export type {
     DataField,
     DataFieldAction,
     DataFieldPickerLabels,
+    DataFieldPickerMultiProps,
     DataFieldPickerProps,
 } from "../components/inputs/DataFieldPicker";
 export type { DataFieldType, FieldTypeGlyphProps } from "../components/inputs/FieldTypeGlyph";

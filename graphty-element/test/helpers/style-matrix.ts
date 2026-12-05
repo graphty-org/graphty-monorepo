@@ -999,7 +999,6 @@ export interface DrawnNode<M extends DrawnMesh> {
     outerBorder: M | null;
     underlay: M | null;
     overlay: M | null;
-    halo: M | null;
     shadow: M[];
     decorations: M[];
 }
@@ -1019,7 +1018,6 @@ export function drawnMeshes<M extends DrawnMesh>(node: DrawnNode<M>): M[] {
         node.outerBorder,
         node.underlay,
         node.overlay,
-        node.halo,
         ...node.shadow,
         ...node.decorations,
         ...(ring as M[]),

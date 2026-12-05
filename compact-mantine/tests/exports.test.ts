@@ -358,6 +358,7 @@ const PUBLIC_RUNTIME_EXPORTS = [
 
     // Components
     "CardList",
+    "ColorInputAddProvider",
     "CompactColorInput",
     "ControlGroup",
     "ControlSection",

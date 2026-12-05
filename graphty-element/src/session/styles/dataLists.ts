@@ -56,10 +56,10 @@ export function isDataChannel(channel: string): channel is DataChannel {
 }
 
 /** The fixed channels a data channel fills, which may not sit on its layer (decision 4). */
-export const FIXED_OF: Readonly<Record<DataChannel, readonly Channel[]>> = DATA_FIXED_CHANNELS;
+const FIXED_OF: Readonly<Record<DataChannel, readonly Channel[]>> = DATA_FIXED_CHANNELS;
 
 /** The channels a data channel writes. */
-export const FILLS_OF: Readonly<Record<DataChannel, readonly Channel[]>> = {
+const FILLS_OF: Readonly<Record<DataChannel, readonly Channel[]>> = {
     "node.pieData": ["node.pieColors", "node.pieSizes", "node.pieOpacities", "node.shapeTexts", "node.pieHole"],
     "node.stripeData": ["node.stripeColors", "node.stripeSizes", "node.stripeOpacities"],
     "node.chartData": ["node.chartValues", "node.chartColors", "node.chartMin", "node.chartMax"],
@@ -75,12 +75,12 @@ const DEFAULT_MISSING: Readonly<Record<DataChannel, "skip" | "gap" | "drop">> = 
 };
 
 /** The most entries a spec holds. */
-export const ENTRY_CAP = 256;
+const ENTRY_CAP = 256;
 
 /** The element's Other gray. */
-export const OTHER_GRAY = "#686868";
+const OTHER_GRAY = "#686868";
 /** The element's missing gray. */
-export const MISSING_GRAY = "#BDBDBD";
+const MISSING_GRAY = "#BDBDBD";
 /** A zebra row's fill. */
 const ZEBRA_FILL = "#F2F2F2";
 /** A gray slice's share of the turn. */
@@ -792,7 +792,7 @@ interface EntryRead {
 }
 
 /** What one node draws from a spec. */
-export interface DataResult {
+interface DataResult {
     /** The entry facts, in spec order. */
     readonly entries: readonly DataEntryFact[];
     /** Why it draws nothing, or null. */

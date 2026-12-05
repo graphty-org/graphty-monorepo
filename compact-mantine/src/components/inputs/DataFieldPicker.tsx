@@ -10,8 +10,6 @@ import { type QuickAction, QuickActions } from "../shell/QuickActions";
 import { type DataFieldType, FieldTypeGlyph } from "./FieldTypeGlyph";
 import { PickerPopout } from "./PickerPopout";
 
-export type { DataFieldType } from "./FieldTypeGlyph";
-
 /** One field the reader can pick. */
 export interface DataField {
     id: string;
@@ -56,7 +54,7 @@ export interface DataFieldPickerLabels {
 }
 
 /** The English words. */
-export const DATA_FIELD_PICKER_LABELS: DataFieldPickerLabels = {
+const DATA_FIELD_PICKER_LABELS: DataFieldPickerLabels = {
     search: "Find field",
     none: "None",
     empty: "No fields",

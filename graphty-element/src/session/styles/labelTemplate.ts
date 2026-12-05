@@ -366,12 +366,25 @@ export function labelTemplateLine(row: LabelTemplateRow): string {
  * @since 3.71.0
  */
 export type LabelTemplatePart =
-    | { readonly text: string }
     | {
+          /** Words written as they are, label markup included. */
+          readonly text: string;
+      }
+    | {
+          /** The value's path, in the dialect of a `by` binding, such as `data.name`. */
           readonly path: Path;
+          /** `count`: how many distinct values the path holds; `rank`: this element's place among them. */
           readonly op?: "count" | "rank";
+          /** How the value is written. Absent: the binding's `format`. */
           readonly format?: BindingNumberFormat;
-          readonly missing?: "drop" | "skip" | { readonly text: string };
+          /** What a missing value writes: `"drop"` leaves the line out, `"skip"` the value, `{ text }` writes the text. */
+          readonly missing?:
+              | "drop"
+              | "skip"
+              | {
+                    /** The words written in place of the missing value. */
+                    readonly text: string;
+                };
       };
 
 /**
@@ -379,7 +392,9 @@ export type LabelTemplatePart =
  * @since 3.71.0
  */
 export interface LabelTemplateParts {
+    /** True when the whole line is bold. */
     readonly bold: boolean;
+    /** The line's parts, in order. */
     readonly parts: readonly LabelTemplatePart[];
 }
 
@@ -473,7 +488,9 @@ export function parseLabelTemplate(binding: {
  * @since 3.71.0
  */
 export function writeLabelTemplate(lines: readonly LabelTemplateParts[]): {
+    /** The binding's lines. */
     template: string[];
+    /** The values its `{=key}` placeholders write; absent when it has none. */
     values?: Record<string, TemplateValue>;
 } {
     const values: Record<string, TemplateValue> = {};

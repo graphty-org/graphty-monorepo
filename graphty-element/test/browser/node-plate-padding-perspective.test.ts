@@ -1,8 +1,8 @@
 /**
- * @file A solid node's underlay and overlay reach their padding past its outline under 3D perspective, measured in
- * the plane through the node's middle, from near and far (issue #10505: the plates' padding was added at the plate's
- * own depth, so a near camera saw the overlay's padding too wide and the underlay's too narrow, by the ratio of the
- * node's middle depth to the plate's).
+ * @file A solid node's underlay and overlay are drawn in the 2D view only (`node.underlay*` and `node.overlay*` say
+ * so: drawnWhen dimension 2d), so under 3D perspective, from near and far, a sphere with both set builds neither
+ * plate. (Before plates became 2D only, issue #10505 had their 3D padding measured in the plane through the node's
+ * middle.)
  */
 
 import "../../src/graphty-element";
@@ -12,7 +12,6 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
-import { NODE_EXTENT_PER_SIZE } from "../../src/meshes/NodeMesh";
 
 const SIZE = 320;
 const PADDING = 0.3;
@@ -92,8 +91,8 @@ function reachInMiddlePlane(element: Graphty, mesh: AbstractMesh): number {
     return reach;
 }
 
-describe("a solid's plates keep their padding under perspective (#10505)", () => {
-    it("reaches a sphere's underlay and overlay their padding past it, near and far", async () => {
+describe("a solid's plates are not drawn under 3D perspective", () => {
+    it("draws the sphere and builds neither its underlay nor its overlay, near and far", async () => {
         const element = await mounted();
         const node = element.graph.getDataManager().nodes.get("n") as unknown as Meshes;
         for (const distance of [9, 40]) {
@@ -101,19 +100,13 @@ describe("a solid's plates keep their padding under perspective (#10505)", () =>
             await element.setCameraPosition({ x: 0, y: 0, z: -distance });
             await element.waitForStableFrame();
             element.graph.scene.render();
-            const fill = reachInMiddlePlane(element, node.mesh);
-            const expected = PADDING * NODE_EXTENT_PER_SIZE * node.mesh.absoluteScaling.x;
+            assert.isAbove(
+                reachInMiddlePlane(element, node.mesh),
+                0,
+                `the sphere is drawn from ${String(distance)} away`,
+            );
             for (const kind of ["underlay", "overlay"] as const) {
-                const plate = node[kind];
-                assert.exists(plate, `${kind} drawn`);
-                const padding = reachInMiddlePlane(element, plate) - fill;
-                // a hundredth of a unit, and 2% of the padding: the outline's own tessellation
-                assert.approximately(
-                    padding,
-                    expected,
-                    0.01 + 0.02 * expected,
-                    `${kind} from ${String(distance)} away reads ${padding.toFixed(3)}, not ${expected.toFixed(3)}`,
-                );
+                assert.isNull(node[kind], `no ${kind} from ${String(distance)} away (plates are 2D only)`);
             }
         }
     });

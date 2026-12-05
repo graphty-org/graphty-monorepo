@@ -352,6 +352,15 @@ const GROUP_SIZING_CHANNELS: readonly Channel[] = [
 export const UNPAINTED_CHANNELS: readonly UnpaintedChannel[] = [
     {
         kind: "by-design",
+        channel: "edge.drawOrder",
+        reason:
+            "A DRAW ORDER RANKS LINES AGAINST EACH OTHER, so this waiver is about the reading and not about the " +
+            "capability. This gate writes one value to every edge, which keeps every line where it was among the " +
+            "others, so nothing moves. `test/browser/edge-draw-order.test.ts` crosses two lines and requires the " +
+            "one with the higher order on top, from a layer and from a Cytoscape.js z-index.",
+    },
+    {
+        kind: "by-design",
         channel: "node.tooltip",
         reason:
             "A NODE TOOLTIP IS DRAWN, so this waiver is about the reading and not about the " +

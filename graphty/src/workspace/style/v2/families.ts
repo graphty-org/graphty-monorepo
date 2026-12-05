@@ -50,7 +50,7 @@ const LEFT_OUT: Readonly<Record<"node" | "edge", Readonly<Record<string, readonl
 };
 
 /** What a member needs picked before it can be drawn: a model, a picture, a shader for the shapes' place. */
-export type MemberPick = "model" | "picture" | "shader";
+type MemberPick = "model" | "picture" | "shader";
 
 /** One member as the strip lists it. */
 export interface MemberChoice {
@@ -349,18 +349,6 @@ export async function switchMember(
     await ctx.session.transaction(`switching ${family.plainName.toLowerCase()} to ${to.name.toLowerCase()}`, (tx) =>
         tx.styles.switchFamily(layer.id, family.id, memberId(to), written),
     );
-}
-
-/**
- * Whether a member's values are held from an earlier switch on this row, so switching back needs no pick.
- * @param ctx - the row.
- * @param family - the family.
- * @param key - the member.
- * @returns true when they are.
- */
-export function isHeld(ctx: RowContext, family: ChannelStyleFamily, key: string): boolean {
-    const layer = layerOf(ctx, family);
-    return layer !== undefined && holdsAny(heldFor(ctx).get(`${layer.id}|${family.id}|${key}`));
 }
 
 /**

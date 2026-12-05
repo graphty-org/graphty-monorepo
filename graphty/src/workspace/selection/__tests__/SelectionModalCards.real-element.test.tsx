@@ -715,11 +715,11 @@ describe("a style layer's scope at the top of its panel (the owner, 2026-11-04)"
             ["Edge", "edges"],
         ]) {
             await userEvent.click(page.elementLocator(tab).getByRole("tab", { name: new RegExp(`^${side}`) }));
-            const edit = await within(tab).findByRole("button", { name: `Style ${side}s...` });
-            assert.strictEqual(getComputedStyle(edit).opacity, "1", `Style ${side}s... is drawn at rest`);
+            const edit = await within(tab).findByRole("button", { name: `Select ${word}...` });
+            assert.strictEqual(getComputedStyle(edit).opacity, "1", `Select ${word}... is drawn at rest`);
             assert.isAbove(edit.getBoundingClientRect().width, 0);
             await userEvent.click(
-                page.elementLocator(tab).getByRole("button", { name: `Style ${side}s...`, exact: true }),
+                page.elementLocator(tab).getByRole("button", { name: `Select ${word}...`, exact: true }),
             );
             const modal = await screen.findByRole("dialog", { name: new RegExp(`Which ${word}`) });
             await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Cancel/ }));

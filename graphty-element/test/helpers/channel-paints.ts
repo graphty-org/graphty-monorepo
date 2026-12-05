@@ -241,6 +241,13 @@ export const PREREQUISITES: Readonly<Partial<Record<string, Record<string, unkno
     // caption the probe scene writes at it (an empty text does not take it away)
     "edge.arrowHeadSize": { "edge.arrowHead": "normal", "edge.arrowHeadTextStyle": { enabled: false } },
     "edge.arrowTailSize": { "edge.arrowTail": "normal", "edge.arrowTailTextStyle": { enabled: false } },
+    // Spacing parts strands, which a line has only with two colors or more.
+    "edge.strandSpacing": { "edge.strandColors": "#ff0000 #00ff00 #0000ff" },
+    // A 2D view already draws a sphere in along z to its disc; planar flattens a box, whose sides it then hides.
+    "node.planar": { "node.shape": "box" },
+    // Nothing in the probe scene crosses a node but its own words: on top, the node is drawn after the labels, over
+    // the words centered on it.
+    "node.onTop": { "node.labelLocation": "center" },
     // Unblended, a line is drawn at full strength, which differs only from a translucent one.
     "edge.blending": { "edge.opacity": 0.5 },
     // A short line keeps its strength only where it would otherwise fade, well inside a long fade.
@@ -322,6 +329,8 @@ const PROBE_VALUES: Readonly<Partial<Record<string, unknown>>> = {
     "node.texture": TEXTURE_URL,
     // the clip of the model ENUM_SETUP-style base below loads
     "node.modelAnimation": "spin",
+    // the list's last value, "auto", is the default: "replace" paints the textured car in the node's color
+    "node.modelTint": "replace",
     "edge.fadeStart": 1999,
     // a first cycle of one step gathers next to nothing, against the default's fifty
     "edge.bundleIterations": 1,
@@ -721,6 +730,8 @@ export const ENUM_SETUP: Readonly<Partial<Record<string, Record<string, unknown>
     "node.imageAutoSize": { "node.image": PICTURE, "node.imageFit": "none", "node.imageWidth": 0.5 },
     // a chart's kind shows only on a chart with values, in two colors
     "node.chartKind": { "node.chartValues": "1 3 2", "node.chartColors": "#ff0000 #00ff00" },
+    // a chart in place of the shape shows only on a node that has a chart
+    "node.chartPlace": { "node.chartValues": "1 3 2", "node.chartColors": "#ff0000 #00ff00" },
     // a stripe's direction shows only on stripes
     "node.stripeDirection": { "node.stripeColors": "#ff0000 #00ff00" },
     // an outer border's style shows only on an outer border wide enough to see
@@ -732,7 +743,8 @@ export const ENUM_SETUP: Readonly<Partial<Record<string, Record<string, unknown>
     "edge.outlineStyle": { "edge.outlineWidth": 0.4, "edge.outlineColor": "#ff0000", "edge.width": 2 },
     // a picture cap draws only with a picture
     "edge.arrowHead": { "edge.arrowHeadImage": PICTURE },
-    "edge.arrowTail": { "edge.arrowTailImage": PICTURE },
+    // in a color the line is not: a stem is a piece of the line, which in its own color only shows past the line's end
+    "edge.arrowTail": { "edge.arrowTailImage": PICTURE, "edge.arrowTailColor": "#ff0000" },
     "node.underlayShape": { "node.shape": "star", "node.underlayOpacity": 1, "node.underlayPadding": 0.5 },
     "node.overlayShape": { "node.shape": "star", "node.overlayOpacity": 0.6, "node.overlayPadding": 0.5 },
     // the middle head's open caps are filled, so their frame and inside are two materials, each of which must be
@@ -762,6 +774,7 @@ export const ENUM_SETUP: Readonly<Partial<Record<string, Record<string, unknown>
     // a label's panel, border, alignment and shift show only on a panel, a border, lines of different widths
     "node.labelBackgroundShape": { "node.labelBackground": "#00ff00" },
     "node.labelBorderAlign": { "node.labelBorderWidth": 6, "node.labelBorder": "#ff0000" },
+    "node.labelBorderStyle": { "node.labelBorderWidth": 6, "node.labelBorder": "#ff0000" },
     "node.labelTextAlign": { "node.label": "WORDS\nA" },
     "node.labelShiftOf": { "node.labelShiftX": 1, "node.labelPadding": 20, "node.labelBackground": "#00ff00" },
     // a box shows its sizing only on an inside label too large for its node, against a side
@@ -774,6 +787,9 @@ export const ENUM_SETUP: Readonly<Partial<Record<string, Record<string, unknown>
     "node.labelRunAlign": { "node.labelLetterSize": 3 },
     "edge.labelBackgroundShape": { "edge.labelBackground": "#00ff00" },
     "edge.labelBorderAlign": { "edge.labelBorderWidth": 6, "edge.labelBorder": "#ff0000" },
+    "edge.labelBorderStyle": { "edge.labelBorderWidth": 6, "edge.labelBorder": "#ff0000" },
+    // an edge text's "words-in-target" box lines its words up in its band: aligned to a side, they move
+    "edge.labelBox": { "edge.labelBackground": "#00ff00", "edge.labelTextAlign": "right" },
     "edge.labelTextAlign": { "edge.label": "WORDS\nA" },
     "edge.labelShiftOf": { "edge.labelShiftX": 1, "edge.labelPadding": 20, "edge.labelBackground": "#00ff00" },
     // where runs of different sizes meet moves a few pixels on letters this small: larger letters show it
@@ -789,6 +805,10 @@ export const ENUM_SETUP: Readonly<Partial<Record<string, Record<string, unknown>
  */
 const ENUM_AGAINST: Readonly<Partial<Record<string, string | ((value: string) => string)>>> = {
     "node.groupPaddingOf": "average",
+    // ENUM_SETUP's inside label is too large for its node: "words" centers it, as a "words-in-target" box with no
+    // band to move in does, and "words-at-side" and "target-width" keep it against its side. Each is measured
+    // against a value of the other kind.
+    "node.labelBox": (value) => (value === "words" || value === "words-in-target" ? "words-at-side" : "words"),
     // A halo's own shape has no default (it follows the node's) and a solid one is drawn as its flat silhouette,
     // so neighbors in the list draw alike (torus and torus-knot are both an ellipse): each is measured against a
     // star, which no other value draws, and the star against an ellipse.
@@ -809,6 +829,7 @@ export const STRUCTURE_ONLY_VALUES: Readonly<Partial<Record<string, string>>> = 
             "node.modelDoubleSided=false",
             "node.modelFit=stretch",
             ...["-x", "x", "-y", "y", "-z", "z"].map((up) => `node.modelSourceUp=${up}`),
+            "node.modelTint=false",
             "node.modelTint=replace",
             "node.modelTint=true",
             "node.modelTint=untextured",
@@ -826,6 +847,9 @@ export const STRUCTURE_ONLY_VALUES: Readonly<Partial<Record<string, string>>> = 
         "Declutter thins overlapping labels; the probe's two labels never overlap. Measured in label-declutter.test.ts.",
     "node.labelLocation=automatic":
         'By design "automatic" draws a node label at its normal place, the top, which is the default (Node.ts).',
+    "edge.labelBox=words-at-side":
+        'A "words-at-side" box keeps an inside label against its node\'s side; an edge text is beside a point, ' +
+        'with no side to keep, so it draws as "words" (RichTextLabel placeInFront).',
     "edge.xlabelLocation=automatic":
         'By design "automatic" draws an edge text at its normal place, the default (Edge.ts resolveAttach).',
 };
@@ -1073,7 +1097,8 @@ function valuesInViews(name: string, channels: readonly ChannelDescriptor[], sce
                             ...ENUM_SETUP[descriptor.channel],
                             [descriptor.channel]: against,
                         };
-                        const prepare = drawsHere ? ENUM_PREPARE[descriptor.channel] : undefined;
+                        // a 2D camera only pans and zooms: the turn is a 3D view's, which a 2D view refuses
+                        const prepare = drawsHere && view === "3d" ? ENUM_PREPARE[descriptor.channel] : undefined;
                         const undo = prepare === undefined ? undefined : await prepare(graph);
                         const measure = await measurePaint(
                             graph,

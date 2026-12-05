@@ -728,17 +728,17 @@ export interface ChannelValueDescriptor {
 export type ChannelValueKind = "color" | "number" | "text" | "boolean" | "enum" | "labelStyle" | "nothing"
 /**
 * A list of shader uses ({@link ShaderUse}), resolved across layers by place: see
-* `node.shaders`. @since 3.36.0
+* `node.shaders`. Since 3.36.0.
 */
 | "shaderUses"
 /**
 * A list of labels ({@link LabelEntry}), merged across layers by id: see `node.labels`.
-* @since 3.63.0
+* Since 3.63.0.
 */
 | "labelEntries"
 /**
 * A pie's, stripes', chart's or record's data spec ({@link PieData}, {@link StripeData}, {@link ChartData},
-* {@link RecordData}), which fills the fixed lists at the layer's place: see `node.pieData`. @since 3.68.0
+* {@link RecordData}), which fills the fixed lists at the layer's place: see `node.pieData`. Since 3.68.0.
 */
 | "dataSpec";
 
@@ -791,14 +791,10 @@ export const DATA_FIXED_CHANNELS: Readonly<Record<DataChannel, readonly Channel[
 
 // @public
 export interface DataCategoryFact {
-    // (undocumented)
     readonly color: string;
-    // (undocumented)
     readonly key: string;
-    // (undocumented)
     readonly name: string;
     readonly pinned: boolean;
-    // (undocumented)
     readonly role?: "other" | "missing";
     readonly unseen?: true;
 }
@@ -846,7 +842,6 @@ export interface DataFacts {
     readonly categories: readonly DataCategoryFact[];
     readonly entries: readonly DataEntryFact[];
     readonly name: string;
-    // (undocumented)
     readonly node: NodeId;
     readonly palette?: PaletteId;
     readonly undrawn: CodedFact<DataUndrawnCode> | null;
@@ -877,16 +872,11 @@ export interface DataListCommon {
 
 // @public
 export interface DataPartFact {
-    // (undocumented)
     readonly color: string;
     readonly column?: true;
-    // (undocumented)
     readonly key: string;
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly role?: "other";
-    // (undocumented)
     readonly text: string;
     readonly value?: number | null;
 }
@@ -2401,96 +2391,65 @@ export interface LabelStyleFieldDescriptor {
 
 // @public
 export interface LabelTable {
-    // (undocumented)
     readonly align?: TableAlign;
     readonly baseline?: number;
-    // (undocumented)
     readonly border?: number;
-    // (undocumented)
     readonly cellBorder?: number;
-    // (undocumented)
     readonly cellPadding?: number;
-    // (undocumented)
     readonly cellSpacing?: number;
     readonly fill?: string;
     readonly fillGradient?: string;
     readonly fillGradientAngle?: number;
-    // (undocumented)
     readonly fixedSize?: boolean;
-    // (undocumented)
     readonly height?: number;
     readonly imagePixel?: number;
     readonly lineHeight?: number | "font";
     readonly radius?: number;
-    // (undocumented)
     readonly rows: readonly LabelTableRow[];
     readonly shrinkToNode?: boolean;
     readonly textPixel?: number;
-    // (undocumented)
     readonly valign?: TableVAlign;
-    // (undocumented)
     readonly width?: number;
 }
 
 // @public
 export interface LabelTableCell {
-    // (undocumented)
     readonly align?: TableAlign | "text";
-    // (undocumented)
     readonly balign?: TableAlign;
-    // (undocumented)
     readonly border?: number;
-    // (undocumented)
     readonly colspan?: number;
     readonly fill?: string;
     readonly fillGradient?: string;
     readonly fillGradientAngle?: number;
-    // (undocumented)
     readonly fixedSize?: boolean;
-    // (undocumented)
     readonly height?: number;
     readonly hidden?: boolean;
-    // (undocumented)
     readonly image?: LabelTableImage;
-    // (undocumented)
     readonly lines?: readonly LabelTableLine[];
-    // (undocumented)
     readonly padding?: number;
-    // (undocumented)
     readonly rowspan?: number;
-    // (undocumented)
     readonly rule?: boolean;
-    // (undocumented)
     readonly table?: LabelTable;
-    // (undocumented)
     readonly valign?: TableVAlign;
-    // (undocumented)
     readonly width?: number;
 }
 
 // @public
 export interface LabelTableImage {
-    // (undocumented)
     readonly pixelSize?: number;
-    // (undocumented)
     readonly scale?: "true" | "width" | "height" | "both";
-    // (undocumented)
     readonly src: string;
 }
 
 // @public
 export interface LabelTableLine {
-    // (undocumented)
     readonly align?: TableAlign;
-    // (undocumented)
     readonly text: string;
 }
 
 // @public
 export interface LabelTableRow {
-    // (undocumented)
     readonly cells: readonly LabelTableCell[];
-    // (undocumented)
     readonly rule?: boolean;
 }
 

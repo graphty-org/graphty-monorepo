@@ -295,13 +295,20 @@ function pulledLook(style: EdgeStyleConfig): boolean {
     return pulls;
 }
 
-/** Which of an edge's caps an entry of {@link Edge.drawnCaps} is: an end's, or one drawn part-way along the line. */
 /**
  * How far behind the line, along the 2D camera's view (+z), an edge's outline band is drawn: far
  * above the depth buffer's resolution there and far below anything a reader could see.
  */
 const OUTLINE_BEHIND = 0.002;
 
+/**
+ * How far an edge's outline band is pushed back in depth in 3D (a material's `zOffset` and `zOffsetUnits`), so the
+ * line it cases wins every pixel they share and the band shows only beside it. A selected edge's band is pulled
+ * forward instead ({@link HALO_DEPTH_OFFSET}), and is open down the middle; an outline is drawn whole.
+ */
+const OUTLINE_DEPTH_OFFSET = 2;
+
+/** Which of an edge's caps an entry of {@link Edge.drawnCaps} is: an end's, or one drawn part-way along the line. */
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 /**
@@ -888,9 +895,13 @@ function bundleKeyOf(style: EdgeStyleConfig | null): string {
  * Handles rendering of edge lines, arrow heads/tails, and labels with support for various styles.
  */
 export class Edge {
+    /** The graph this edge belongs to. */
     parentGraph: Graph | GraphContext;
+    /** The options the edge was made with. */
     opts: EdgeOpts;
+    /** The id of the node the edge starts at. */
     readonly srcId: NodeIdType;
+    /** The id of the node the edge ends at. */
     readonly dstId: NodeIdType;
 
     /**
@@ -1536,9 +1547,13 @@ export class Edge {
      */
     private sessionPaint: EdgePaint | null = null;
     // XXX: performance impact when not needed?
+    /** The ray cast along the edge to find where it meets its nodes' outlines. */
     ray: Ray;
+    /** The edge's label, or null when it draws none. */
     label: RichTextLabel | null = null;
+    /** The caption drawn at the edge's arrowhead, or null when it draws none. */
     arrowHeadText: RichTextLabel | null = null;
+    /** The caption drawn at the edge's arrow tail, or null when it draws none. */
     arrowTailText: RichTextLabel | null = null;
     private _arrowHeadTextOffset = ARROW_CAPTION_OFFSET;
     private _arrowTailTextOffset = ARROW_CAPTION_OFFSET;
@@ -1713,13 +1728,19 @@ export class Edge {
      *     {@link Edge.drawnPattern}.
      */
     get drawnLine(): {
+        /** The batch's name, which carries the line's interned appearance. */
         name: string;
+        /** The drawn line's length. */
         length: number;
+        /** The line width the batch was built with. */
         width: number;
+        /** The opacity the line is drawn at. */
         visibility: number;
+        /** The middle of the drawn line. */
         center: Vector3;
         /** @deprecated The British spelling of `center`, removed in the next major. */
         centre: Vector3;
+        /** The pattern drawn along the line, or null for a solid line. */
         pattern: JoinedPatternKind | null;
     } | null {
         if (this.pulled) {
@@ -1876,7 +1897,12 @@ export class Edge {
      * curved, bent or lifted route. Read like {@link Edge.drawnCurve}, from the slots.
      * @returns One entry per effect drawn.
      */
-    get drawnEffects(): { id: string; points: Vector3[] }[] {
+    get drawnEffects(): {
+        /** The effect's shader id. */
+        id: string;
+        /** The points the effect's run of pieces is placed through, in order. */
+        points: Vector3[];
+    }[] {
         return [...this.effectRuns.values()].flatMap((run) => {
             const last = run.slots.at(-1);
             if (run.batch.disposed || last === undefined) {
@@ -1952,7 +1978,16 @@ export class Edge {
      * visibility is the opacity the cap is drawn at.
      * @returns One entry per cap this edge draws, head before tail.
      */
-    get drawnCaps(): { end: EdgeCapEnd; name: string; span: number; visibility: number }[] {
+    get drawnCaps(): {
+        /** Which cap this is. */
+        end: EdgeCapEnd;
+        /** The cap's shape: the name its mesh carries. */
+        name: string;
+        /** How far the cap reaches. */
+        span: number;
+        /** The opacity the cap is drawn at. */
+        visibility: number;
+    }[] {
         const caps: { end: EdgeCapEnd; cap: ArrowCap | null }[] = [
             { end: "arrowHead", cap: this.arrowCap },
             ...this.headStack.map(({ cap }) => ({ end: "arrowHead" as const, cap })),
@@ -3828,6 +3863,8 @@ export class Edge {
             pulledLook(style) &&
             // a route the layout lays itself (Graphviz's splines) is followed by a placed line, never a pulled one
             !laysEdgeRoutes(this.context.getLayoutManager().layoutEngine) &&
+            // and so is a force-directed bundle's route (`line.route` "bundled", Edge.forceBundleBends)
+            line.route !== "bundled" &&
             // a group, or a 2D node below z-index 0, ends the line at its outline (`Edge.groupEnd`), not its center
             !this.endBehindEdges("source") &&
             !this.endBehindEdges("target") &&
@@ -6671,10 +6708,10 @@ export class Edge {
         if (this.context.is2D()) {
             this.outlineBatch.mesh.position.z = OUTLINE_BEHIND;
         } else if (this.outlineBatch.mesh.material) {
-            // In 3D the band is pushed back in depth, as the selection band is, so the line wins every pixel they
-            // share and the band shows only beside it, as a casing. The batch is the outline's alone.
-            this.outlineBatch.mesh.material.zOffset = HALO_DEPTH_OFFSET;
-            this.outlineBatch.mesh.material.zOffsetUnits = HALO_DEPTH_OFFSET;
+            // In 3D the band is pushed back in depth, so the line wins every pixel they share and the band shows
+            // only beside it, as a casing. The batch is the outline's alone.
+            this.outlineBatch.mesh.material.zOffset = OUTLINE_DEPTH_OFFSET;
+            this.outlineBatch.mesh.material.zOffsetUnits = OUTLINE_DEPTH_OFFSET;
         }
     }
 

@@ -58,7 +58,7 @@ const NATIVE = new Set(["input", "select", "textarea", "button"]);
 const COMPACT = "@graphty/compact-mantine";
 
 /** @type {import("eslint").Rule.RuleModule} */
-export default {
+const rule = {
     meta: {
         type: "problem",
         docs: { description: "The Style panel's inputs are compact-mantine components (owner, 2026-11-24)." },
@@ -88,7 +88,7 @@ export default {
         const namespaces = new Map();
         /**
          * Reports `name` read from `from` when it is an input that is neither themed by compact-mantine nor a named gap.
-         * @param {import("eslint").Rule.Node | import("estree").Node} node - where to report
+         * @param {import("eslint").JSSyntaxElement} node - where to report
          * @param {string} name - the export read
          * @param {string} from - the module
          */
@@ -154,3 +154,5 @@ export default {
         };
     },
 };
+
+export default rule;

@@ -205,7 +205,7 @@ export function entryName(session: GraphSession, entry: DataEntry): string {
  * @param fact - the entry's facts on the sample, or undefined before there is one.
  * @returns the words.
  */
-export function entryWords(fact: DataEntryFact | undefined): string {
+function entryWords(fact: DataEntryFact | undefined): string {
     if (fact === undefined) {
         return "-";
     }

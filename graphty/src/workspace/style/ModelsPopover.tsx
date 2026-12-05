@@ -164,7 +164,7 @@ function ProjectTile({
  * @param props.children - its words
  * @returns The heading
  */
-export function SectionHeading({ children }: Readonly<{ children: string }>): React.JSX.Element {
+function SectionHeading({ children }: Readonly<{ children: string }>): React.JSX.Element {
     return (
         <Text component="h3" size="xs" fw={600} m={0}>
             {children}

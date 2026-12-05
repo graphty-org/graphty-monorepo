@@ -1155,7 +1155,6 @@ export class Edge {
     applySessionPaint(paint: EdgePaint): void;
     arrowCap: ArrowCap | null;
     get arrowHeadStackCaps(): readonly ArrowCap[];
-    // (undocumented)
     arrowHeadText: RichTextLabel | null;
     // @deprecated
     arrowMesh: AbstractMesh | null;
@@ -1165,7 +1164,6 @@ export class Edge {
     // @deprecated
     arrowTailMesh: AbstractMesh | null;
     get arrowTailStackCaps(): readonly ArrowCap[];
-    // (undocumented)
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
@@ -1204,7 +1202,6 @@ export class Edge {
     get drawnPattern(): readonly ArrowCap[];
     // @internal
     get drawnStrands(): readonly string[];
-    // (undocumented)
     readonly dstId: NodeIdType;
     get dstNode(): Node_2;
     set dstNode(node: Node_2);
@@ -1234,16 +1231,12 @@ export class Edge {
     get isPulled(): boolean;
     isRenderVisible(): boolean;
     isSelected(): boolean;
-    // (undocumented)
     label: RichTextLabel | null;
     mesh: AbstractMesh | PatternedLineMesh;
-    // (undocumented)
     opts: EdgeOpts;
     get parallelCount(): number;
     get parallelRank(): number;
-    // (undocumented)
     parentGraph: Graph | GraphContext;
-    // (undocumented)
     ray: Ray;
     // @internal
     redrawPulledOffEnds(): boolean;
@@ -1258,7 +1251,6 @@ export class Edge {
     // @internal
     shaderDataChanged(): void;
     showTooltip(): void;
-    // (undocumented)
     readonly srcId: NodeIdType;
     get srcNode(): Node_2;
     set srcNode(node: Node_2);
@@ -1323,7 +1315,7 @@ export interface EdgeAddEvent {
     type: "edge-add-before";
 }
 
-// @public (undocumented)
+// @public
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 // @public
@@ -3369,13 +3361,11 @@ export class Graph implements GraphContext {
     get basemapStatus(): BasemapStatus;
     get batchedAboveNodes(): number | undefined;
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
-    // (undocumented)
     camera: CameraManager;
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
     cancelAiCommand(): void;
     cancelAnimationCapture(): boolean;
     cancelCameraAnimation(): boolean;
-    // (undocumented)
     canvas: HTMLCanvasElement;
     captureAnimation(options: AnimationOptions): Promise<AnimationResult>;
     captureScreenshot(options?: ScreenshotOptions): Promise<ScreenshotResult>;
@@ -3397,7 +3387,6 @@ export class Graph implements GraphContext {
     drawnNodeSpots(): Generator<DrawnNodeSpot>;
     drawnShaders(): DrawnShaders;
     get edgeLabelCounts(): EdgeLabelCounts;
-    // (undocumented)
     element: Element;
     elementAt(point: {
         x: number;
@@ -3407,7 +3396,6 @@ export class Graph implements GraphContext {
     get enableDetailedProfiling(): boolean | undefined;
     set enableDetailedProfiling(value: boolean | undefined);
     endAiLive(): void;
-    // (undocumented)
     engine: WebGPUEngine | Engine;
     enterXR(mode: "immersive-vr" | "immersive-ar"): Promise<void>;
     estimateAnimationCapture(options: Pick<AnimationOptions, "duration" | "fps" | "width" | "height" | "videoBitrate" | "tour">): Promise<CaptureEstimate>;
@@ -3419,11 +3407,9 @@ export class Graph implements GraphContext {
     // @deprecated
     exportCameraPresets(): Record<string, CameraState>;
     exportGraph(format: FormatId, options?: ExportGraphOptions): Promise<ExportResult>;
-    // (undocumented)
     fetchEdges?: FetchEdgesFn;
     // @internal
     fetchNeighborEdges?: FetchNeighborEdgesFn;
-    // (undocumented)
     fetchNodes?: FetchNodesFn;
     forgetAiKeys(options?: {
         readonly provider?: ProviderType;
@@ -3505,7 +3491,6 @@ export class Graph implements GraphContext {
         skipped: SkippedPreset[];
     };
     init(): Promise<void>;
-    // (undocumented)
     initialized: boolean;
     get input(): InputManager;
     // @deprecated
@@ -3556,7 +3541,6 @@ export class Graph implements GraphContext {
     openAiConversation(id: string): Promise<AiConversationSnapshot | null>;
     // @internal
     openRowTable(): RowTable;
-    // (undocumented)
     pinOnDrag?: boolean;
     get pixelRatio(): PixelRatio;
     planTour(tour: TourInput): TourPlan;
@@ -3606,7 +3590,6 @@ export class Graph implements GraphContext {
     saveCameraPlacement(): () => void;
     // @deprecated
     saveCameraPreset(name: string, camera?: CameraState): Promise<void>;
-    // (undocumented)
     scene: Scene;
     screenToWorld(screenPos: {
         x: number;
@@ -3671,7 +3654,6 @@ export class Graph implements GraphContext {
     setXRConfig(config: PartialXRConfig): void;
     setZoomToPointer(on: boolean): void;
     shutdown(): void;
-    // (undocumented)
     skybox?: string;
     startInputRecording(): void;
     startVoiceInput(options?: {
@@ -3715,7 +3697,6 @@ export class Graph implements GraphContext {
         x: number;
         y: number;
     };
-    // (undocumented)
     xrHelper: WebXRDefaultExperience | null;
     zoomStep(direction: "in" | "out", options?: CameraAnimationOptions): Promise<void>;
     zoomToFit(): void;
@@ -5532,7 +5513,7 @@ export type GraphtyWarningCode =
 * `params.channel` is the list channel, `params.index` the item's index from 0,
 * `params.length` how many items the list beneath holds (0 over no list) and `params.layerId`
 * the layer. Reported per element, on `session.styles.explain(...).notes`.
-* @since 3.62.0
+* Since 3.62.0.
 */
 | "W_LIST_ITEM_PAST_END"
 /**
@@ -5790,7 +5771,7 @@ export type GraphtyWarningCode =
 * (`node.outlineWidth`, or a bound `node.haloScale`): the value was dropped and the rest of the
 * layer kept. `params.channel` is the channel, `params.layer` the layer's name. A saved halo
 * reads as a ring (`node.outerBorder*`) and a saved node outline as a border, with no warning.
-* @since 4.0.0
+* Since 4.0.0.
 */
 | "W_CHANNEL_REMOVED"
 /**

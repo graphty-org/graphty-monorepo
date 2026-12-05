@@ -55,12 +55,26 @@ export interface GraphMeasure {
      * present, holding 0 for a count and missing for every other measure.
      */
     readonly groupBy?:
-        | ({ readonly by: "value" } & WalkPath)
-        | { readonly by: "direction" }
         | ({
+              /** Group by the value at `path`. */
+              readonly by: "value";
+          } & WalkPath)
+        | {
+              /** Group by the edge's direction. */
+              readonly by: "direction";
+          }
+        | ({
+              /** Group by the time period of the date at `path`. */
               readonly by: "time";
+              /** How long each time group is. */
               readonly period: "hour" | "day" | "week" | "month" | "quarter" | "year";
-              readonly window?: { readonly last: number; readonly from: "newest" | "now" };
+              /** Only the newest periods. Absent: every period from the graph's first date to its newest. */
+              readonly window?: {
+                  /** How many periods are kept. */
+                  readonly last: number;
+                  /** Count back from the graph's newest date, or from the current time. */
+                  readonly from: "newest" | "now";
+              };
           } & WalkPath);
 }
 
@@ -89,7 +103,16 @@ export interface DataEntryCommon {
      * reads it as 0, `"gap"` leaves a chart's place empty (a chart's default), `"drop"` leaves a record's row out (a
      * record's default), `{ text }` writes the text in the record's value cell.
      */
-    readonly missing?: "skip" | "gray" | "zero" | "gap" | "drop" | { readonly text: string };
+    readonly missing?:
+        | "skip"
+        | "gray"
+        | "zero"
+        | "gap"
+        | "drop"
+        | {
+              /** The words written in the record's value cell. */
+              readonly text: string;
+          };
     /**
      * What a list value gives: `"count"` one part per distinct value holding how often it occurs (text lists' default),
      * `"equal"` one part per distinct value holding 1, `"items"` one part per item (number lists' default), or one part
@@ -112,18 +135,45 @@ export interface DataEntryCommon {
  * @since 3.68.0
  */
 export type DataEntry =
-    | (DataEntryCommon & { readonly field: Path })
-    | (DataEntryCommon & { readonly pattern: string; readonly except?: true })
-    | (DataEntryCommon & { readonly graph: GraphMeasure })
-    | (DataEntryCommon & { readonly value: number })
-    | (DataEntryCommon & { readonly text: string });
+    | (DataEntryCommon & {
+          /** The column or result read: `data.amount`, `results.<run>.<field>`. */
+          readonly field: Path;
+      })
+    | (DataEntryCommon & {
+          /** Every column whose name starts with this text, each its own part. */
+          readonly pattern: string;
+          /** True: every other number column instead, the ones `pattern` does not match. */
+          readonly except?: true;
+      })
+    | (DataEntryCommon & {
+          /** A value computed over the node's edges, neighbors or members. */
+          readonly graph: GraphMeasure;
+      })
+    | (DataEntryCommon & {
+          /** A fixed number, the same on every node (pie and chart). */
+          readonly value: number;
+      })
+    | (DataEntryCommon & {
+          /** Fixed words, the same on every node (record). */
+          readonly text: string;
+      });
 
 /**
  * A category's own color or name, by its key as the data spells it.
  * @since 3.68.0
  */
 export type CategoryOverrides = Readonly<
-    Record<string, { readonly color?: string; readonly label?: string; readonly opacity?: number }>
+    Record<
+        string,
+        {
+            /** The category's color. Absent: the palette's color for its key. */
+            readonly color?: string;
+            /** The category's name. Absent: its key. */
+            readonly label?: string;
+            /** The category's opacity, 0 to 1. Absent: 1. */
+            readonly opacity?: number;
+        }
+    >
 >;
 
 /**
@@ -138,7 +188,12 @@ export interface DataListCommon {
     /** Keep the `keep` largest parts per node and merge the rest into one Other part, drawn last. Absent: keep all. */
     readonly keep?: number;
     /** Other's name and color (default `#686868`). */
-    readonly other?: { readonly label?: string; readonly color?: string };
+    readonly other?: {
+        /** Other's name in the facts. Absent: empty, for the application to name. */
+        readonly label?: string;
+        /** Other's color. Default `#686868`. */
+        readonly color?: string;
+    };
     /** A categorical palette; absent, the element's default categorical palette. A chart of kind "cells" reads it as a ramp. */
     readonly palette?: PaletteId;
     /** The spec's own colors, in place of `palette`. */
@@ -153,7 +208,14 @@ export interface DataListCommon {
  */
 export interface PieData extends DataListCommon {
     /** `"total"`: each part over the node's own total (default). `{ max }`: a gauge, each part over `max`, the rest in `track`. */
-    readonly whole?: "total" | { readonly max: number; readonly track?: string };
+    readonly whole?:
+        | "total"
+        | {
+              /** The value a full turn stands for; above 0. */
+              readonly max: number;
+              /** The color of the turn the parts leave unfilled. Absent: left empty. */
+              readonly track?: string;
+          };
     /** Text on each slice: its value in its entry's format, or its share as a whole percent. Default `"none"`. */
     readonly labels?: "none" | "value" | "percent";
     /** A node with no value at all: draw nothing (default), a full ring, or one full slice, in `emptyColor`. */
@@ -169,7 +231,14 @@ export interface PieData extends DataListCommon {
  */
 export interface StripeData extends DataListCommon {
     /** `"total"`: each part over the node's own total (default). `{ max }`: each part over `max`, the rest in `track`. */
-    readonly whole?: "total" | { readonly max: number; readonly track?: string };
+    readonly whole?:
+        | "total"
+        | {
+              /** The value the whole box stands for; above 0. */
+              readonly max: number;
+              /** The color of the box the bands leave unfilled. Absent: left empty. */
+              readonly track?: string;
+          };
     /** A node with no value at all: draw nothing (default), or one full band in `emptyColor`. */
     readonly empty?: "none" | "band";
     /** Default `#BDBDBD`. */
@@ -182,12 +251,19 @@ export interface StripeData extends DataListCommon {
  */
 export interface ChartData extends DataListCommon {
     /** `"entry"`: each entry (each pattern column) its own series (default). `{ separator }`: a column's series is its name up to its last separator. */
-    readonly series?: "entry" | { readonly separator: string };
+    readonly series?:
+        | "entry"
+        | {
+              /** The text that ends a column's series name: `"_"` puts `expr_1` and `expr_2` in series `expr`. */
+              readonly separator: string;
+          };
     /** Where the values run from and to. */
     readonly scale?: {
         /** One scale over the layer's nodes (default), the graph's, or each node its own. Ignored when min and max are both given. */
         readonly share?: "layer" | "graph" | "node";
+        /** The low end. Absent: the smallest value the shared extent holds. */
         readonly min?: number;
+        /** The high end. Absent: the largest value the shared extent holds. */
         readonly max?: number;
         /** A "cells" ramp's middle. Default 0 when the values span 0, else the low end. */
         readonly center?: number;
@@ -299,12 +375,17 @@ export type DataFitCode = "data.needsNumbers" | "data.wrongHalf";
  * @since 3.68.0
  */
 export interface DataPartFact {
+    /** The part's key: a category, a list item, a group's key or a matched column's path. */
     readonly key: string;
+    /** The part's name: its category override's label, else its key. */
     readonly name: string;
+    /** The part's value in its entry's format. */
     readonly text: string;
     /** The part's number before formatting (a count, an item, a group's measure), or null for a gray missing part. Absent for a pattern's column. */
     readonly value?: number | null;
+    /** The color the part is drawn in. */
     readonly color: string;
+    /** `"other"` for the part that merges what `keep` left out; absent for every other part. */
     readonly role?: "other";
     /** True when the part is one column a pattern matched (its key is the column's path); absent for a list item, a category, a group or Other. */
     readonly column?: true;
@@ -328,13 +409,17 @@ export interface DataEntryFact {
  * @since 3.68.0
  */
 export interface DataCategoryFact {
+    /** The category's key as the data spells it. */
     readonly key: string;
+    /** The category's name: its override's label, else its key. */
     readonly name: string;
+    /** The color the category is drawn in. */
     readonly color: string;
     /** True when `categories` pins its color. */
     readonly pinned: boolean;
     /** True for an override whose key no node holds. */
     readonly unseen?: true;
+    /** `"other"` for the merged Other part, `"missing"` for the gray missing value; absent for a category of the data. */
     readonly role?: "other" | "missing";
 }
 
@@ -343,6 +428,7 @@ export interface DataCategoryFact {
  * @since 3.68.0
  */
 export interface DataFacts {
+    /** The node these facts are about. */
     readonly node: NodeId;
     /** The words `node.label` resolves to on it, else its id. */
     readonly name: string;

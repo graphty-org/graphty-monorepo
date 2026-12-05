@@ -1388,6 +1388,7 @@ export const READ_ONLY: readonly string[] = [
     "SessionGraphStore.getSnapshot",
     "SessionGraphStore.undirected",
     "SessionHistory.cancel",
+    "SessionHistory.endStep",
     "SessionShaders.availability",
     "SessionShaders.check",
     "SessionShaders.describe",

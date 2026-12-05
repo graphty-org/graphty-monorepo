@@ -885,17 +885,17 @@ export type ChannelValueKind =
     | "nothing"
     /**
      * A list of shader uses ({@link ShaderUse}), resolved across layers by place: see
-     * `node.shaders`. @since 3.36.0
+     * `node.shaders`. Since 3.36.0.
      */
     | "shaderUses"
     /**
      * A list of labels ({@link LabelEntry}), merged across layers by id: see `node.labels`.
-     * @since 3.63.0
+     * Since 3.63.0.
      */
     | "labelEntries"
     /**
      * A pie's, stripes', chart's or record's data spec ({@link PieData}, {@link StripeData}, {@link ChartData},
-     * {@link RecordData}), which fills the fixed lists at the layer's place: see `node.pieData`. @since 3.68.0
+     * {@link RecordData}), which fills the fixed lists at the layer's place: see `node.pieData`. Since 3.68.0.
      */
     | "dataSpec";
 
@@ -1005,7 +1005,12 @@ export interface ChannelDescriptor {
      * added in a minor release.
      * @since 3.38.0
      */
-    readonly unsupported?: { readonly code: "channel.not-drawn"; readonly params: Readonly<Record<string, never>> };
+    readonly unsupported?: {
+        /** The reason's code. */
+        readonly code: "channel.not-drawn";
+        /** The code's parameters: none yet. */
+        readonly params: Readonly<Record<string, never>>;
+    };
     /**
      * The value that draws nothing, on an effect that is off until a layer switches it on: the
      * outline's and the glow's `"none"`, the animation's 0, and a text background's `"none"` where
@@ -1083,7 +1088,14 @@ export interface ChannelDescriptor {
      * channel.
      * @since 3.65.0
      */
-    readonly listItems?: { readonly min: number; readonly max: number; readonly share?: true };
+    readonly listItems?: {
+        /** The least an item may be. */
+        readonly min: number;
+        /** The most an item may be. */
+        readonly max: number;
+        /** True when each item is a share of the whole, as described above. */
+        readonly share?: true;
+    };
     /**
      * The values of another channel this one is drawn with, on a channel that does something only
      * while that channel holds one of them: a gradient's direction only on a linear gradient, a
@@ -1093,7 +1105,12 @@ export interface ChannelDescriptor {
      * written before that list; read `drawnWhen` (or `channelDrawn`) for every condition.
      * @since 3.59.0
      */
-    readonly appliesWhen?: { readonly channel: Channel; readonly values: readonly string[] };
+    readonly appliesWhen?: {
+        /** The other channel. */
+        readonly channel: Channel;
+        /** The values of the other channel this one is drawn with. */
+        readonly values: readonly string[];
+    };
     /**
      * Everything that must hold for the channel to change the picture, every one of them: a value
      * another channel holds, another channel set or unset, or the view (`"2d"` or `"3d"`). A node's
@@ -1177,12 +1194,36 @@ export interface ChannelNeed {
  * @since 3.62.0
  */
 export type ChannelCondition =
-    | { readonly channel: Channel; readonly values: readonly string[] }
-    | { readonly channel: Channel; readonly set: true }
-    | { readonly channel: Channel; readonly unset: true }
-    | { readonly dimension: "2d" | "3d" }
-    | { readonly arranged: "2d" | "3d" }
-    | { readonly anyOf: readonly (readonly ChannelCondition[])[] };
+    | {
+          /** The other channel. */
+          readonly channel: Channel;
+          /** The values it must hold, one of them. */
+          readonly values: readonly string[];
+      }
+    | {
+          /** The other channel. */
+          readonly channel: Channel;
+          /** True: it must be set to anything. */
+          readonly set: true;
+      }
+    | {
+          /** The other channel. */
+          readonly channel: Channel;
+          /** True: it must be unset. */
+          readonly unset: true;
+      }
+    | {
+          /** The view it must be. */
+          readonly dimension: "2d" | "3d";
+      }
+    | {
+          /** The dimensions the layout must place nodes in. */
+          readonly arranged: "2d" | "3d";
+      }
+    | {
+          /** Lists of conditions; every condition of at least one list must hold. */
+          readonly anyOf: readonly (readonly ChannelCondition[])[];
+      };
 
 /**
  * A caveat a channel carries, as a code. No channel carries one now: `"outline.sharedWidth"`
@@ -2405,7 +2446,14 @@ function xlabelLook(
  * labelFieldOf("node.labelSize"); // { into: "node.labelStyle", field: "sizePx" }
  * ```
  */
-export function labelFieldOf(channel: Channel): { readonly into: Channel; readonly field: LabelFieldName } | undefined {
+export function labelFieldOf(channel: Channel):
+    | {
+          /** The label style channel the field lands in. */
+          readonly into: Channel;
+          /** The field of that style the channel sets. */
+          readonly field: LabelFieldName;
+      }
+    | undefined {
     if (channel === "node.labelDeclutter") {
         return { into: "node.labelStyle", field: "declutter" };
     }
@@ -2515,7 +2563,14 @@ const OTHER_TEXT_FIELDS: ReadonlyMap<string, { readonly into: Channel; readonly 
  * textFieldOf("edge.arrowHeadTextFont"); // { into: "edge.arrowHeadTextStyle", field: "font" }
  * ```
  */
-export function textFieldOf(channel: Channel): { readonly into: Channel; readonly field: LabelFieldName } | undefined {
+export function textFieldOf(channel: Channel):
+    | {
+          /** The text's style channel the field lands in. */
+          readonly into: Channel;
+          /** The field of that style the channel sets. */
+          readonly field: LabelFieldName;
+      }
+    | undefined {
     return OTHER_TEXT_FIELDS.get(channel) ?? labelFieldOf(channel);
 }
 
@@ -6629,8 +6684,20 @@ export function labelStyleFieldChannels(channel: Channel, value: unknown): reado
  * @since 3.40.0
  */
 export const PRIMARY_CHANNELS = Object.freeze({
-    node: Object.freeze({ color: "node.color", size: "node.size" }),
-    edge: Object.freeze({ color: "edge.color", size: "edge.width" }),
+    /** A node's primary channels. */
+    node: Object.freeze({
+        /** The channel that colors a node. */
+        color: "node.color",
+        /** The channel that sizes a node. */
+        size: "node.size",
+    }),
+    /** An edge's primary channels. */
+    edge: Object.freeze({
+        /** The channel that colors an edge. */
+        color: "edge.color",
+        /** The channel that sizes an edge: its line's width. */
+        size: "edge.width",
+    }),
 } as const) satisfies Readonly<Record<"node" | "edge", { readonly color: Channel; readonly size: Channel }>>;
 
 /** Every channel that carries a color, which is the set {@link ColorChannel} names. */

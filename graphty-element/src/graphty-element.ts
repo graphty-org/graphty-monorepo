@@ -479,7 +479,10 @@ export class Graphty extends LitElement {
         source: string,
         params: Readonly<Record<string, unknown>>,
         options: SourceLoadOptions = {},
-    ): Promise<{ key: string }> {
+    ): Promise<{
+        /** The load's key in `session.data.loads()`. */
+        key: string;
+    }> {
         const { data } = this.session;
         await data.import({ source, config: params }, options);
         return { key: data.loads().at(-1)?.key ?? "" };
@@ -4930,7 +4933,10 @@ export class Graphty extends LitElement {
             restoreCamera?: boolean;
             signal?: AbortSignal;
         },
-    ): Promise<{ /** How the tour ended. */ reason: import("./camera/tour.js").TourEndReason }> {
+    ): Promise<{
+        /** How the tour ended. */
+        reason: import("./camera/tour.js").TourEndReason;
+    }> {
         return this.#graph.playTour(tour, options);
     }
 
@@ -5269,7 +5275,14 @@ export class Graphty extends LitElement {
      * @deprecated Read `session.catalog.cameras()` for the camera views and `session.views` for
      *     the saved ones.
      */
-    getCameraPresets(): Record<string, import("./screenshot/types.js").CameraState | { builtin: true }> {
+    getCameraPresets(): Record<
+        string,
+        | import("./screenshot/types.js").CameraState
+        | {
+              /** True: the name is a camera view, recomputed against what is on screen. */
+              builtin: true;
+          }
+    > {
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- the deprecated element method forwards to Graph's own
         return this.#graph.getCameraPresets();
     }
@@ -5593,7 +5606,10 @@ export class Graphty extends LitElement {
         type: string,
         opts?: object,
         options?: { replace?: boolean; signal?: AbortSignal },
-    ): Promise<{ loadId: number }> {
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -5613,7 +5629,13 @@ export class Graphty extends LitElement {
      * await element.loadFromUrl('https://example.com/graph.json');
      * ```
      */
-    async loadFromUrl(url: string, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromUrl(
+        url: string,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -5635,7 +5657,13 @@ export class Graphty extends LitElement {
      * await element.loadFromFile(file);
      * ```
      */
-    async loadFromFile(file: File, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromFile(
+        file: File,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -6488,7 +6516,12 @@ export class Graphty extends LitElement {
      * // Position a tooltip at screenPos
      * ```
      */
-    worldToScreen(worldPos: { x: number; y: number; z: number }): { x: number; y: number } {
+    worldToScreen(worldPos: { x: number; y: number; z: number }): {
+        /** The screen x coordinate, in pixels. */
+        x: number;
+        /** The screen y coordinate, in pixels. */
+        y: number;
+    } {
         return this.#graph.worldToScreen(worldPos);
     }
 
@@ -6576,7 +6609,14 @@ export class Graphty extends LitElement {
      * }
      * ```
      */
-    screenToWorld(screenPos: { x: number; y: number }): { x: number; y: number; z: number } | null {
+    screenToWorld(screenPos: { x: number; y: number }): {
+        /** The world x coordinate. */
+        x: number;
+        /** The world y coordinate. */
+        y: number;
+        /** The world z coordinate. */
+        z: number;
+    } | null {
         return this.#graph.screenToWorld(screenPos);
     }
 

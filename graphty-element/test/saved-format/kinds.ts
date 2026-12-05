@@ -243,6 +243,8 @@ export const SELF_CONTAINED_KINDS: readonly SelfContainedKind[] = [
                 LABEL_LOOKS: [],
                 labelLook: () => undefined,
                 labelLookChanges: () => [],
+                // no built-in look to leave: the style beneath stays as it is
+                leavingLook: (held: Readonly<Record<string, unknown>>) => held,
                 builtInIdsForTesting: () => ({ kind: "labelLooks", ids: [] }),
             },
         },

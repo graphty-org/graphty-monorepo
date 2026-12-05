@@ -128,7 +128,13 @@ describe("Graph settings v2", () => {
     it("no input is empty: an unset field shows what the element does, each segment line has a pick", async () => {
         const { panel } = await openGraphSettings();
         const shown = (line: string): string => fieldOf(panel, line).value;
-        assert.strictEqual(shown("viewRotation"), "0");
+        // The app opens in 3D, which hides Rotation: only the 2D view is turned (design "Input rules",
+        // 2026-11-27). Key 5 switches to 2D, where Rotation shows the element's 0.
+        assert.isNull(panel.querySelector('[data-line="viewRotation"]'), "3D hides Rotation");
+        await userEvent.keyboard("5");
+        await waitFor(() => {
+            assert.strictEqual(shown("viewRotation"), "0");
+        });
         assert.strictEqual(shown("framing.padding"), "Auto");
         assert.strictEqual(shown("labels.sampleCell"), "Off");
         const smallest = [...panel.querySelectorAll<HTMLInputElement>('[data-line="minMarkSize"] input')];

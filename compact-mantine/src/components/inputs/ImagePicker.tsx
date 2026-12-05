@@ -37,7 +37,7 @@ export interface ImagePickerLabels {
 }
 
 /** The English words, used for any the caller leaves out. */
-export const DEFAULT_IMAGE_PICKER_LABELS: ImagePickerLabels = {
+const DEFAULT_IMAGE_PICKER_LABELS: ImagePickerLabels = {
     none: "None",
     library: "In this project",
     choose: "Choose picture",

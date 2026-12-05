@@ -726,11 +726,8 @@ export interface DefaultPaletteControls {
 
 // @public
 export interface DefaultPalettes {
-    // (undocumented)
     readonly categorical?: string;
-    // (undocumented)
     readonly diverging?: string;
-    // (undocumented)
     readonly sequential?: string;
 }
 
@@ -784,7 +781,6 @@ export class Edge {
     applySessionPaint(paint: EdgePaint): void;
     arrowCap: ArrowCap | null;
     get arrowHeadStackCaps(): readonly ArrowCap[];
-    // (undocumented)
     arrowHeadText: RichTextLabel | null;
     // @deprecated
     arrowMesh: AbstractMesh | null;
@@ -794,7 +790,6 @@ export class Edge {
     // @deprecated
     arrowTailMesh: AbstractMesh | null;
     get arrowTailStackCaps(): readonly ArrowCap[];
-    // (undocumented)
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
@@ -833,7 +828,6 @@ export class Edge {
     get drawnPattern(): readonly ArrowCap[];
     // @internal
     get drawnStrands(): readonly string[];
-    // (undocumented)
     readonly dstId: NodeIdType;
     get dstNode(): Node_2;
     set dstNode(node: Node_2);
@@ -863,16 +857,12 @@ export class Edge {
     get isPulled(): boolean;
     isRenderVisible(): boolean;
     isSelected(): boolean;
-    // (undocumented)
     label: RichTextLabel | null;
     mesh: AbstractMesh | PatternedLineMesh;
-    // (undocumented)
     opts: EdgeOpts;
     get parallelCount(): number;
     get parallelRank(): number;
-    // (undocumented)
     parentGraph: Graph | GraphContext;
-    // (undocumented)
     ray: Ray;
     // @internal
     redrawPulledOffEnds(): boolean;
@@ -887,7 +877,6 @@ export class Edge {
     // @internal
     shaderDataChanged(): void;
     showTooltip(): void;
-    // (undocumented)
     readonly srcId: NodeIdType;
     get srcNode(): Node_2;
     set srcNode(node: Node_2);
@@ -910,7 +899,7 @@ export class Edge {
     xlabelLabel: RichTextLabel | null;
 }
 
-// @public (undocumented)
+// @public
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 export { EdgeMask }

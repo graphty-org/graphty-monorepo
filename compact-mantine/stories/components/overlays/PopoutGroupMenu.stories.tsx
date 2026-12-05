@@ -119,7 +119,9 @@ export const GroupMenuInteractions: Story = {
         await userEvent.click(page.getByRole("button", { name: "Label" }));
         const label = await page.findByRole("dialog", { name: "Label" });
         await userEvent.click(within(label).getByRole("button", { name: "More label settings" }));
-        await userEvent.click(await page.findByRole("menuitem", { name: "Wrap, set" }));
+        // The hidden ", set" is its own box (position: absolute), so the computed name may hold a
+        // space before the comma ("Wrap , set"), as tests/popout/PopoutGroupMenu.browser.test.tsx says.
+        await userEvent.click(await page.findByRole("menuitem", { name: /^Wrap\s*, set$/ }));
         await page.findByRole("dialog", { name: "Wrap" });
         await userEvent.click(within(label).getByRole("button", { name: "More label settings" }));
         await userEvent.click(await page.findByRole("menuitem", { name: "Badge" }));

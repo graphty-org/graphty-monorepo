@@ -115,7 +115,7 @@ export const WithUploads: Story = {
                 onChange={setFont}
                 fonts={fonts}
                 onUpload={async ({ bytes, family }) => {
-                    const face = new FontFace(family, bytes);
+                    const face = new FontFace(family, new Uint8Array(bytes));
                     await face.load();
                     document.fonts.add(face);
                     setFonts((all) => [...all, { family }]);

@@ -317,7 +317,7 @@ function ringWidthOfScale(scale: number): number {
  * @param scale - The band's width, as a multiple of twice the line's width.
  * @returns The outline scale, never below 0.
  */
-export function outlineScaleOfBand(scale: number): number {
+function outlineScaleOfBand(scale: number): number {
     return Math.max(0, 2 * scale);
 }
 

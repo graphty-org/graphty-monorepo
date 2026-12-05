@@ -66,7 +66,7 @@ export const LISTS: Readonly<Record<string, ListSpec>> = {
 };
 
 /** An edge Line's kinds that are color lists, by their colors channel: strands (each item a strand). */
-export const EDGE_LISTS: Partial<Readonly<Record<Channel, ListSpec>>> = {
+const EDGE_LISTS: Partial<Readonly<Record<Channel, ListSpec>>> = {
     "edge.strandColors": { name: "Strands", item: "Strand", colors: "edge.strandColors", numbers: [] },
 };
 

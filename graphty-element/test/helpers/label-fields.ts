@@ -172,8 +172,9 @@ export const FIELD_CASES: Readonly<Record<keyof LabelStyle, FieldCase>> = {
     // Below 1000, so the default overflowMode ("abbreviate") caps it rather than writing it in thousands.
     maxNumber: { value: 9, text: "150", base: { smartOverflow: true } },
     overflowSuffix: { value: "WWW", text: "150", base: { smartOverflow: true, maxNumber: 9 } },
-    // "cap" draws a count of 1000 or more as the maximum and its suffix, where "abbreviate" draws "2k"
-    overflowMode: { value: "cap", text: "1500", base: { smartOverflow: true, maxNumber: 9 } },
+    // "cap" draws a count of 1000 or more as the maximum and its suffix, where "abbreviate" draws "2k"; on top, as
+    // two letters that short sit behind the nodes the edge test stands in front of its texts in 3D
+    overflowMode: { value: "cap", text: "1500", base: { smartOverflow: true, maxNumber: 9, onTop: true } },
     closeButton: { value: true },
 };
 
@@ -182,6 +183,15 @@ export const FIELD_CASES: Readonly<Record<keyof LabelStyle, FieldCase>> = {
  */
 export const NOT_A_PICTURE: Readonly<Partial<Record<keyof LabelStyle, string>>> = {
     pickable: "Whether a click on the label picks its node: test/browser/label-click-picks-node.test.ts.",
+};
+
+/**
+ * Fields that draw in one view only, each with why: in the other the field changes nothing by design.
+ */
+const ONE_VIEW: Readonly<Partial<Record<keyof LabelStyle, "2d" | "3d">>> = {
+    // A 2D view draws every label over the graph (RichTextLabel keepLabelDepth, docs/guide/labels.md), so a label
+    // there is already on top; in 3D labels sort by depth and onTop lifts one over the node in front of it.
+    onTop: "3d",
 };
 
 /**
@@ -280,7 +290,7 @@ export async function silentFields(
         (d) => d.drawnOn === undefined || d.drawnOn.includes(kind.styleChannel as Channel),
     )
         .map((d) => d.field)
-        .filter((f) => NOT_A_PICTURE[f] === undefined);
+        .filter((f) => NOT_A_PICTURE[f] === undefined && (ONE_VIEW[f] ?? view) === view);
     // Words on the measured element beneath the measured layer, so removing that layer never takes the text away (a
     // tooltip's words gone and back would need the pointer to arrive again).
     const words = await session.styles.add({

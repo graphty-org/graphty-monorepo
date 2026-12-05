@@ -75,7 +75,7 @@ export const GENERIC_NAMES: Readonly<Partial<Record<string, string>>> = {
 const GENERIC = new Set(GENERIC_FAMILIES);
 
 /** The file endings a font upload takes. */
-export const FONT_FORMATS = ["ttf", "otf", "woff", "woff2"] as const;
+const FONT_FORMATS = ["ttf", "otf", "woff", "woff2"] as const;
 
 /** One of the font file formats an upload takes. */
 export type FontFormat = (typeof FONT_FORMATS)[number];

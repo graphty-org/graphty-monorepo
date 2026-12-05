@@ -14,7 +14,7 @@ import type { GLYPHS } from "../glyphs";
  * words when any has none (design "Input rules": a strip is all icons or all words). A word means the same thing on
  * every line it is on, so it has one icon.
  */
-export const WORD_GLYPHS: Readonly<Partial<Record<string, keyof typeof GLYPHS>>> = {
+const WORD_GLYPHS: Readonly<Partial<Record<string, keyof typeof GLYPHS>>> = {
     On: "optOn",
     Off: "optOff",
     None: "optNone",

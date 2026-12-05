@@ -422,22 +422,28 @@ describe("the side panels never scroll sideways", () => {
             const tab = await openStyle("Links");
             await showKind("edge");
             await addEverything(tab, "edge");
-            // The bundling model's value is wider than its field.
-            assert.isAbove(await swipeAndCheck(inspector(), `${at} edge Style`), 0, `${at}: a field was swiped`);
+            // Style panel v2 puts each caption above a full-width field (layout rules, owner 2026-12-03), so every
+            // edge value, the bundling model's "Barnes hut" included, is shown whole: no field has text to slide.
+            assert.equal(
+                await swipeAndCheck(inspector(), `${at} edge Style`),
+                0,
+                `${at}: every edge field shows it all`,
+            );
 
-            // Focused after a pick, the Select's text still goes back to its start.
+            // Picked with the mouse, the Select keeps focus on its read-only input and its text at its start.
             const model = inspector().querySelector<HTMLInputElement>('[data-line="edge.supportModel"] input');
             assert.isNotNull(model, `${at}: the edge tab shows the bundling model`);
             if (model !== null) {
                 model.scrollIntoView({ block: "center" });
                 await pickAndPickBack(model);
+                assert.equal(model.scrollLeft, 0, `${at}: the picked model's text is at its start`);
                 assert.equal(
                     await swipeOverflowingFields(
                         model.closest<HTMLElement>("[data-line]") ?? model,
                         `${at} model picked`,
                     ),
-                    1,
-                    `${at}: the picked model was swiped`,
+                    0,
+                    `${at}: the picked model is shown whole`,
                 );
             }
         });

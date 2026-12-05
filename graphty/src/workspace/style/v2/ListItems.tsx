@@ -32,7 +32,7 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex]:not
  * @param props.at - the item, or undefined for a whole-list binding
  * @returns The line, or nothing when the item is not bound
  */
-export function BoundLine({
+function BoundLine({
     state,
     part,
     at,
@@ -151,7 +151,7 @@ function writeNumber(state: ListState, part: Part, at: number, item: string | un
  * @param props.onPreview - shows the shares a share drag would leave on every line (null: what draws)
  * @returns The line and its bound sub-lines
  */
-export function ItemLine({
+function ItemLine({
     state,
     at,
     onPreview,

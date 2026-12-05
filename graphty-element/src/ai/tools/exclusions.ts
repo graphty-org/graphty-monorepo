@@ -295,7 +295,6 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "setColorScheme",
             "setPixelRatio",
             "setZoomToPointer",
-            "getCameraKeysRoot",
             "setCameraKeysRoot",
             "setLighting",
             "setGlobeLook",
@@ -750,6 +749,9 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
         // the label ids a lower layer adds, for an editor offering them by id: id bookkeeping, as newLabelId
         { root, members: ["labelsBeneath"], reason: "internal-handle", kind: BY_DESIGN },
         { root, members: ["setHighlightColor"], reason: "app-default", kind: BY_DESIGN },
+        // what one node of a data channel (a pie, a stripe) draws, for an editor's sample row: the picture the
+        // reader already sees, which style.get describes by its setting
+        { root, members: ["dataFacts", "dataSample"], reason: "panel-state", kind: BY_DESIGN },
         // A saved palette paints nothing until a binding names it; the assistant reads saved ones
         // through catalog.palettes() and names them with style.update like any palette.
         {
@@ -901,6 +903,8 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { root: "SessionHistory", members: ["limitBytes", "limitSteps"], reason: "machine-preference", kind: BY_DESIGN },
     { root: "SessionHistory", members: ["restoreTo", "clear"], reason: "replaces-project", kind: BY_DESIGN },
     { root: "SessionHistory", members: ["cancel"], reason: "in-flight", kind: BY_DESIGN },
+    // where a host's gesture ends, so two edits of one setting are two undo steps: the tools' own steps already are
+    { root: "SessionHistory", members: ["endStep"], reason: "mechanism", kind: BY_DESIGN },
     {
         root: "SessionPositions",
         members: [

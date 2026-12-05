@@ -999,7 +999,6 @@ export interface DataFacts {
     readonly categories: readonly DataCategoryFact[];
     readonly entries: readonly DataEntryFact[];
     readonly name: string;
-    // (undocumented)
     readonly node: NodeId;
     readonly palette?: PaletteId;
     readonly undrawn: CodedFact<DataUndrawnCode> | null;
@@ -3152,7 +3151,7 @@ export type GraphtyWarningCode =
 * `params.channel` is the list channel, `params.index` the item's index from 0,
 * `params.length` how many items the list beneath holds (0 over no list) and `params.layerId`
 * the layer. Reported per element, on `session.styles.explain(...).notes`.
-* @since 3.62.0
+* Since 3.62.0.
 */
 | "W_LIST_ITEM_PAST_END"
 /**
@@ -3410,7 +3409,7 @@ export type GraphtyWarningCode =
 * (`node.outlineWidth`, or a bound `node.haloScale`): the value was dropped and the rest of the
 * layer kept. `params.channel` is the channel, `params.layer` the layer's name. A saved halo
 * reads as a ring (`node.outerBorder*`) and a saved node outline as a border, with no warning.
-* @since 4.0.0
+* Since 4.0.0.
 */
 | "W_CHANNEL_REMOVED"
 /**
@@ -9519,7 +9518,6 @@ export interface StyleFamilyValues {
 
 // @public
 export interface StyleFileDocument extends StyleDocument {
-    // (undocumented)
     readonly kind: "graphty-style";
 }
 

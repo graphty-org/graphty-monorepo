@@ -49,8 +49,8 @@ async function openGraph(): Promise<{ session: GraphSession; store: WorkspaceSto
 }
 
 /**
- * Fills the Everything layer's Fill: it sets Color already, and a picture here, so Fill's "+" has
- * nothing left to add.
+ * Fills the Everything layer's Fill: it sets Color already, and a picture and an opacity here (opacity is a line
+ * of its own that "+" offers, no longer carried in the color's box), so Fill's "+" has nothing left to add.
  * @param session - the element's session.
  */
 async function fillEverything(session: GraphSession): Promise<void> {
@@ -58,7 +58,9 @@ async function fillEverything(session: GraphSession): Promise<void> {
     if (everything === undefined) {
         throw new Error("no Everything layer");
     }
-    await session.styles.update(everything.id, { set: { ...everything.set, "node.texture": "asset:not-held" } });
+    await session.styles.update(everything.id, {
+        set: { ...everything.set, "node.texture": "asset:not-held", "node.opacity": 1 },
+    });
 }
 
 /**

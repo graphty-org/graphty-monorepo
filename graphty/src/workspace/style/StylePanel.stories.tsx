@@ -986,20 +986,21 @@ export const CustomModelProjectTile: Story = nodeModelsStory(
 );
 
 /**
- * A picture on Key people (node-models design 13.7) by real input: Fill's "+" adds Picture and opens
+ * A picture on Key people (node-models design 13.7) by real input: Fill's "+" menu's Picture opens
  * the Picture pop-over, and the car kit's colormap.png chosen there draws on the layer's nodes.
  */
 export const Picture: Story = nodeModelsStory(
     sceneStory(async ({ session }) => {
         const tab = await openStyle("Key people");
-        // Key people sets its color: Fill's "+" has only Picture left, and adds it at once.
+        // Key people sets its color: Fill's "+" offers what is left, Opacity and Picture, in a menu.
         await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
+        await userEvent.click(await page().findByRole("menuitem", { name: "Picture" }));
         const picture: HTMLElement = await page().findByRole("dialog", { name: "Picture" });
         const colormap = new Uint8Array(await (await fetch(colormapUrl)).arrayBuffer());
         dropFiles(within(picture).getByRole("button", { name: "Choose picture" }), [
             new File([colormap], "colormap.png", { type: "image/png" }),
         ]);
-        await within(tab).findByRole("textbox", { name: "Node picture, colormap" });
+        await within(tab).findByRole("combobox", { name: "Node picture, colormap" });
         await waitFor(() => {
             expect(session.assets.list().some((r) => r.kind === "image" && r.state === "accepted")).toBe(true);
         });

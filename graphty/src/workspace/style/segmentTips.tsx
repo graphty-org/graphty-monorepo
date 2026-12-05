@@ -37,7 +37,7 @@ export function tippedSegments<T extends string>(
  * @param tip - its tooltip, when not its word.
  * @returns the label.
  */
-export function iconSegment(name: string, glyph: keyof typeof GLYPHS, tip?: string): React.ReactNode {
+function iconSegment(name: string, glyph: keyof typeof GLYPHS, tip?: string): React.ReactNode {
     const Glyph = GLYPHS[glyph];
     return (
         <Tooltip label={tip ?? name}>

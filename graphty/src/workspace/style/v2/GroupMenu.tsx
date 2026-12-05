@@ -13,7 +13,7 @@ import { GLYPHS } from "../../glyphs";
 import { HeaderMoreContext } from "../../options/useHeaderMore";
 
 /** The "..." button's name and tooltip, the same in every pop-over. */
-export const MORE_NAME = "More settings";
+const MORE_NAME = "More settings";
 
 /** A group pop-over's width: the settings pop-over's own. */
 const GROUP_WIDTH = 264;

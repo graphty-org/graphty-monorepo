@@ -4,10 +4,9 @@
  */
 
 import { ComboInput, PanelField, Popout, SegmentedControl } from "@graphty/compact-mantine";
-import { ActionIcon, Group } from "@mantine/core";
+import { Group } from "@mantine/core";
 import React, { useState } from "react";
 
-import { GLYPHS } from "../../glyphs";
 import { useInTabStrip } from "../segmentGlyphs";
 import { segmentLabels } from "../segmentTips";
 import { LineFrame } from "./RubricLine";
@@ -342,49 +341,5 @@ export function BesidePopover({
                 </Popout.Content>
             </Popout.Panel>
         </Popout>
-    );
-}
-
-/**
- * A line's "..." that opens a pop-over beside: the button, and the pop-over.
- * @param props - Component props
- * @param props.label - the button's name
- * @param props.title - the pop-over's title
- * @param props.opened - whether it is open
- * @param props.onOpenChange - called when it opens or closes
- * @param props.children - its lines
- * @returns The button and its pop-over
- */
-export function BesideMore({
-    label,
-    title,
-    opened,
-    onOpenChange,
-    children,
-}: Readonly<{
-    label: string;
-    title: string;
-    opened: boolean;
-    onOpenChange: (open: boolean) => void;
-    children: React.ReactNode;
-}>): React.JSX.Element {
-    return (
-        <>
-            <ActionIcon
-                variant="subtle"
-                size="sm"
-                aria-label={label}
-                aria-expanded={opened}
-                data-open={opened ? "" : undefined}
-                onClick={() => {
-                    onOpenChange(!opened);
-                }}
-            >
-                <GLYPHS.more size={14} aria-hidden />
-            </ActionIcon>
-            <BesidePopover title={title} opened={opened} onOpenChange={onOpenChange}>
-                {children}
-            </BesidePopover>
-        </>
     );
 }

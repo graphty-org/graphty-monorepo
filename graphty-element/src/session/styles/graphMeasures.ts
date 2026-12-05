@@ -146,7 +146,7 @@ export function periodKey(ms: number, period: Period): string {
  * @param period - The period.
  * @returns The keys, at most {@link MOST_PERIODS} (the newest kept).
  */
-export function periodKeys(first: number, last: number, period: Period): string[] {
+function periodKeys(first: number, last: number, period: Period): string[] {
     const keys: string[] = [];
     // ponytail: a range longer than MOST_PERIODS keeps the newest; page through time if a reader needs more.
     const from = periodStart(first, period);

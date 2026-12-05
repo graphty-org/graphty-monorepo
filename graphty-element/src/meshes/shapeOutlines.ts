@@ -206,7 +206,7 @@ export function sameOutline(a: readonly Point2[], b: readonly Point2[], toleranc
  * @param outline - The outline.
  * @returns The area.
  */
-export function signedArea(outline: readonly Point2[]): number {
+function signedArea(outline: readonly Point2[]): number {
     return outline.reduce((sum, [x, y], i) => {
         const [nx, ny] = outline[(i + 1) % outline.length];
         return sum + x * ny - nx * y;

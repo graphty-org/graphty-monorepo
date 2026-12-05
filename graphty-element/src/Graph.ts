@@ -966,7 +966,16 @@ export interface NodeScreenPosition {
      * corners behind the camera are left out; with none in front it is the center, zero in size.
      * @since 3.27.0
      */
-    bounds: { left: number; top: number; right: number; bottom: number };
+    bounds: {
+        /** The rectangle's left side. */
+        left: number;
+        /** The rectangle's top side. */
+        top: number;
+        /** The rectangle's right side. */
+        right: number;
+        /** The rectangle's bottom side. */
+        bottom: number;
+    };
 }
 
 /**
@@ -1064,10 +1073,15 @@ export class Graph implements GraphContext {
     /** {@link Graph.styles}; a getter so that assigning it throws rather than replacing it. */
     readonly #styles: Styles;
     // babylon
+    /** The element the graph is drawn into. */
     element: Element;
+    /** The canvas the graph is drawn on. */
     canvas: HTMLCanvasElement;
+    /** The Babylon.js engine that draws the canvas. */
     engine: WebGPUEngine | Engine;
+    /** The Babylon.js scene the graph is drawn in. */
     scene: Scene;
+    /** The cameras and their controllers. */
     camera: CameraManager;
     private initialCameraState?: import("./screenshot/types.js").CameraState;
     private initialCameraStateCaptured = false;
@@ -1168,7 +1182,9 @@ export class Graph implements GraphContext {
     #checkSceneHeld: Scene | null = null;
     /** Margins of the canvas something else covers, in CSS pixels; see {@link setViewInsets}. */
     #viewInsets: Required<ViewInsets> = fullInsets(undefined);
+    /** Not read by the graph: a skybox image is set through the graph's background style. */
     skybox?: string;
+    /** The WebXR experience, while one is set up; null otherwise. */
     xrHelper: WebXRDefaultExperience | null = null;
     /**
      * Has no effect: the element never reads it.
@@ -1177,15 +1193,19 @@ export class Graph implements GraphContext {
      */
     needRays = false;
     // graph engine - delegate to LayoutManager
+    /** Whether a node stays where it is dropped after being dragged, passed to the graph's context at setup. */
     pinOnDrag?: boolean;
     // graph
+    /** Fetches the nodes to add when the graph expands. */
     fetchNodes?: FetchNodesFn;
+    /** Fetches the edges to add when the graph expands. */
     fetchEdges?: FetchEdgesFn;
     /**
      * The parsed `layoutBehavior.fetchNeighborEdges`, read by expansion; set it through that option.
      * @internal
      */
     fetchNeighborEdges?: FetchNeighborEdgesFn;
+    /** True once the graph's engine, scene and managers are set up and drawing. */
     initialized = false;
 
     /**
@@ -4200,7 +4220,10 @@ export class Graph implements GraphContext {
         type: string,
         opts: object = {},
         options?: { replace?: boolean; signal?: AbortSignal },
-    ): Promise<{ loadId: number }> {
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         return this.loadReserved(type, opts, this.reserveLoad(options?.replace, options?.signal));
     }
 
@@ -4290,7 +4313,13 @@ export class Graph implements GraphContext {
      * @param options - Loading options
      * @returns Promise that resolves to the load's id when data is loaded
      */
-    async loadFromFile(file: File, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromFile(
+        file: File,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const load = this.reserveLoad(options?.replace, options?.signal);
         try {
             const { detectFormat } = await import("./data/format-detection.js");
@@ -4357,7 +4386,13 @@ export class Graph implements GraphContext {
      * await graph.loadFromUrl("https://example.com/data.txt", { format: "graphml" });
      * ```
      */
-    async loadFromUrl(url: string, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromUrl(
+        url: string,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const load = this.reserveLoad(options?.replace, options?.signal);
         const pair = pairImports.get(this);
         try {
@@ -8251,7 +8286,12 @@ export class Graph implements GraphContext {
      * @param worldPos.z - Z coordinate in world space
      * @returns Screen coordinates {x, y}
      */
-    worldToScreen(worldPos: { x: number; y: number; z: number }): { x: number; y: number } {
+    worldToScreen(worldPos: { x: number; y: number; z: number }): {
+        /** The screen x coordinate, in pixels. */
+        x: number;
+        /** The screen y coordinate, in pixels. */
+        y: number;
+    } {
         const camera = this.scene.activeCamera;
         if (!camera?.viewport) {
             return { x: 0, y: 0 };
@@ -8553,7 +8593,14 @@ export class Graph implements GraphContext {
      * @param screenPos.y - Y coordinate in screen space
      * @returns World coordinates {x, y, z} or null if no intersection
      */
-    screenToWorld(screenPos: { x: number; y: number }): { x: number; y: number; z: number } | null {
+    screenToWorld(screenPos: { x: number; y: number }): {
+        /** The world x coordinate. */
+        x: number;
+        /** The world y coordinate. */
+        y: number;
+        /** The world z coordinate. */
+        z: number;
+    } | null {
         return pickWorldPoint(this.scene, screenPos.x, screenPos.y);
     }
 
@@ -9968,7 +10015,10 @@ export class Graph implements GraphContext {
     async playTour(
         tour: TourInput,
         options?: { easing?: EasingName; restoreCamera?: boolean; signal?: AbortSignal },
-    ): Promise<{ /** How the tour ended. */ reason: TourEndReason }> {
+    ): Promise<{
+        /** How the tour ended. */
+        reason: TourEndReason;
+    }> {
         return this.#playTour(tour, options, 0);
     }
 
@@ -11821,7 +11871,14 @@ export class Graph implements GraphContext {
      * @deprecated Read `session.catalog.cameras()` for the camera views and `session.views` for
      *     the saved ones.
      */
-    getCameraPresets(): Record<string, import("./screenshot/types.js").CameraState | { builtin: true }> {
+    getCameraPresets(): Record<
+        string,
+        | import("./screenshot/types.js").CameraState
+        | {
+              /** True: the name is a camera view, recomputed against what is on screen. */
+              builtin: true;
+          }
+    > {
         return presetsOf(this.#savedPoses());
     }
 

@@ -23,8 +23,6 @@ import type { Dispatcher } from "./project/Dispatcher";
 import type { CodedFact } from "./shared";
 import { fontEntryBytes } from "./styles/carried";
 
-export type { FontFormat } from "../catalog/types";
-
 /** The largest font file `session.fonts.add` takes, in bytes: 10 MiB. */
 export const FONT_BYTE_LIMIT = 10 * 1024 * 1024;
 
@@ -92,7 +90,7 @@ export interface FontsApi {
  * @param bytes - The file.
  * @returns The format, or null when the bytes are no font this reads.
  */
-export function fontFormatOf(bytes: Uint8Array): FontFormat | null {
+function fontFormatOf(bytes: Uint8Array): FontFormat | null {
     const tag = String.fromCodePoint(...bytes.subarray(0, 4));
     switch (tag) {
         case "wOF2":

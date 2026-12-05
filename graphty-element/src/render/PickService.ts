@@ -322,15 +322,24 @@ export function filterPointerPicks(scene: Scene): void {
             let test = base;
             return (mesh, thinInstanceIndex = -1) => {
                 if (thinInstanceIndex < 0 && mesh === scene.meshes[0]) {
-                    const pressed = pointerAnswer(scene, key);
-                    if (pressed === undefined) {
+                    const answer = pointerAnswer(scene, key);
+                    if (answer === undefined) {
                         pickWork.pointerPicks++;
                         const pointer = scene.unTranslatedPointer;
                         scene.createPickingRayToRef(pointer.x, pointer.y, null, ray, scene.cameraToUseForPointers);
                         test = withFrozenRows(scene, pointer.x, pointer.y, alongRay(scene, ray, base), base);
                     } else {
                         pickWork.pointerAnswers++;
-                        test = (candidate, index) => candidate === pressed && base(candidate, index);
+                        const { mesh: pressed, info } = answer;
+                        test = (candidate, index) => {
+                            const admitted = candidate === pressed && base(candidate, index);
+                            // A mesh with thin instances is tested once per instance, which one hit cannot answer.
+                            if (admitted && info !== null && !candidate.hasThinInstances) {
+                                answerNextIntersect(candidate, info);
+                            }
+
+                            return admitted;
+                        };
                     }
                 }
 
@@ -350,13 +359,40 @@ export function filterPointerPicks(scene: Scene): void {
 }
 
 /** The last pick over `scene.meshes` ({@link pickMeshes}), for {@link pickPressedNodeId}. */
-let lastMeshPick: { readonly scene: Scene; readonly mesh: AbstractMesh | null; readonly onTop: boolean } | null = null;
+let lastMeshPick: {
+    readonly scene: Scene;
+    readonly mesh: AbstractMesh | null;
+    readonly onTop: boolean;
+    readonly info: PickingInfo;
+} | null = null;
+
+/**
+ * Answer the next `intersects` call on a mesh with a hit already made, then put its own `intersects` back: Babylon's
+ * pick of a pointer event tests the one mesh the element's pick at the same point hit, and that pick already holds
+ * Babylon's hit on it, so the mesh's box and triangles are not tested a second time (issue #11629).
+ * @param mesh - The mesh Babylon's pick has just admitted.
+ * @param info - The element's hit on it at the same point.
+ */
+function answerNextIntersect(mesh: AbstractMesh, info: PickingInfo): void {
+    const own = Object.getOwnPropertyDescriptor(mesh, "intersects");
+    mesh.intersects = () => {
+        if (own === undefined) {
+            Reflect.deleteProperty(mesh, "intersects");
+        } else {
+            Object.defineProperty(mesh, "intersects", own);
+        }
+
+        return info;
+    };
+}
 
 /** An element pick at the pointer that stands for Babylon's own pick there: the point, and the mesh it found. */
 interface PointerAnswer {
     readonly x: number;
     readonly y: number;
     readonly mesh: AbstractMesh | null;
+    /** Babylon's hit on `mesh` when the element's pick made one, so Babylon's own pick does not test `mesh` again. */
+    readonly info: PickingInfo | null;
 }
 
 /** The press each scene's next pointer-down pick answers with; see {@link pickPressedNodeId}. */
@@ -394,7 +430,13 @@ function pickAnswering(scene: Scene, answers: WeakMap<Scene, PointerAnswer>): No
     // answer Babylon's nearest-hit pick gives too. The batched path's rows have no mesh to answer with.
     const frozen = !rowScans.has(scene) && frozenRowScanOf(scene) !== undefined;
     if (pick !== null && pick.scene === scene && !pick.onTop && !rowScans.has(scene) && !transitionUnderWay(scene)) {
-        answers.set(scene, { x, y, mesh: frozen ? (picked as AbstractMesh | null) : pick.mesh });
+        const mesh = frozen ? (picked as AbstractMesh | null) : pick.mesh;
+        answers.set(scene, {
+            x,
+            y,
+            mesh,
+            info: mesh !== null && mesh === pick.mesh && pick.info.hit ? pick.info : null,
+        });
     } else {
         answers.delete(scene);
     }
@@ -417,16 +459,16 @@ function meshPickMade(): typeof lastMeshPick {
  * answers its move, which takes it, so no later move reads an answer made before the nodes moved (issue #11212).
  * @param scene - The scene.
  * @param key - Which of Babylon's picks asks.
- * @returns The mesh, null for none, or undefined.
+ * @returns The answer (its mesh null for none), or undefined.
  */
-function pointerAnswer(scene: Scene, key: (typeof POINTER_PICK_PREDICATES)[number]): AbstractMesh | null | undefined {
+function pointerAnswer(scene: Scene, key: (typeof POINTER_PICK_PREDICATES)[number]): PointerAnswer | undefined {
     const answers = key === "pointerMovePredicate" ? moveAnswers : pressAnswers;
     const answer = answers.get(scene);
     if (key !== "pointerDownPredicate") {
         answers.delete(scene);
     }
 
-    return answer?.x === scene.pointerX && answer.y === scene.pointerY ? answer.mesh : undefined;
+    return answer?.x === scene.pointerX && answer.y === scene.pointerY ? answer : undefined;
 }
 
 /**
@@ -798,7 +840,7 @@ function pickMeshes(
     const answer = onTop.hit
         ? { info: onTop, onTop: true }
         : { info: drawnLaterOver(hits, nearestAsDrawn(hits)), onTop: false };
-    lastMeshPick = { scene, mesh: answer.info.pickedMesh, onTop: answer.onTop };
+    lastMeshPick = { scene, mesh: answer.info.pickedMesh, onTop: answer.onTop, info: answer.info };
     return answer;
 }
 

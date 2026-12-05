@@ -3893,6 +3893,8 @@ export class UpdateManager implements Manager {
         work.watch("edges", "an edge pass still owes a walk of the edges", () => this.edgeWalkOwed());
         work.watch("view", "a filter or a selection has not been drawn yet", () => this.viewMasksPending());
         work.watch("view", "the camera is still moving to the selection", () => this.followingSelection);
+        // A tap of a camera key owes frames of motion after its key is up (issue #10770).
+        work.watch("view", "the camera keys still owe frames of motion", () => this.camera.inputMoving);
         work.watch(
             "view",
             "a fade by age has not been drawn yet",

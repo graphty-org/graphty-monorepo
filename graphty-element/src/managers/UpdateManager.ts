@@ -16,7 +16,7 @@ import type { EdgeId, NodeId } from "../catalog/types";
 import type { NodeIdType } from "../config/GraphBehavior";
 import { WRITABLE_LANE, writableLane } from "../data/lane";
 import { Edge, pulledEdgesOf, pulledLines } from "../Edge";
-import { drawnCurveInWorld } from "../edgeWorldCurve";
+import { appendDrawnCurveInWorld } from "../edgeWorldCurve";
 import { type LayoutEngine, laysEdgeRoutes, StaticLayoutEngine } from "../layout/LayoutEngine";
 import type { LocationMapFrame } from "../layout/locationMap/place";
 import { SimulationLayoutEngine } from "../layout/SimulationLayoutEngine";
@@ -79,6 +79,11 @@ interface FramingBox {
     max: Vector3;
     /** Every node (with half its size) and every label corner (half 0) inside the box. */
     spots: FramingSpot[];
+    /**
+     * Points a fit keeps in view as well, half 0 each, as flat x, y, z: the curves' points, one plain number apiece
+     * rather than a vector and a spot, as a 10,000-node graph of curved edges has 1,370,000 of them (issue #11330).
+     */
+    points?: number[];
 }
 
 /** A framing box's corners alone, kept after a fit to tell whether the extent moved. */
@@ -208,12 +213,36 @@ function* framedBoxes(
 }
 
 /**
+ * A row drawn with no `Node`, boxed in the transform the batches draw in: the one box zoom-to-fit, the camera views
+ * and picking all measure such a row by. A batched row is never turned and carries no border, so its box is its half
+ * extents about its source's box center, which a shape not centered on its origin holds off its place.
+ * @param table - The row table.
+ * @param row - The row.
+ * @param off - Where its source's box is centered about its place, unscaled; the place itself when not given.
+ * @returns Where the row is placed, its box's center and its half extents, all new vectors.
+ */
+export function columnRowBox(
+    table: RowTable,
+    row: number,
+    off: Readonly<{ x: number; y: number; z: number }> | undefined,
+): { place: Vector3; center: Vector3; half: Vector3 } {
+    const place = columnCenter(table, row);
+    const { half, scale } = table.extentOf(row);
+    const center = place.clone();
+    if (off !== undefined) {
+        center.addInPlaceFromFloats(off.x * scale, off.y * scale, off.z * scale);
+    }
+
+    return { place, center, half: new Vector3(half.x, half.y, half.z) };
+}
+
+/**
  * The world box of every visible row drawn with no `Node`, as {@link framedBoxes} frames them.
  * @param columns - The rows, the table they are drawn from and the transform they are drawn in.
  * @param extent - What each counts as.
  * @yields Each box.
  */
-function* columnBoxes(
+export function* columnBoxes(
     columns: ColumnFraming,
     extent: GraphFraming["extent"],
 ): Iterable<{ min: Vector3; max: Vector3 }> {
@@ -225,23 +254,15 @@ function* columnBoxes(
             continue;
         }
 
-        const local = columnCenter(table, row);
         if (extent === "centers") {
+            const local = columnCenter(table, row);
             const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
             yield { min: center, max: center.clone() };
             continue;
         }
 
-        // A batched row is never turned and carries no border, so its box is its half extents about its source's box
-        // center, which a shape not centered on its origin holds off its place.
-        const { half, scale: drawn } = table.extentOf(row);
-        const off = boxCenterOf?.(row);
-        if (off !== undefined) {
-            local.addInPlaceFromFloats(off.x * drawn, off.y * drawn, off.z * drawn);
-        }
-
+        const { center: local, half: size } = columnRowBox(table, row, boxCenterOf?.(row));
         const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
-        const size = new Vector3(half.x, half.y, half.z);
         if (scale !== undefined) {
             size.multiplyInPlace(scale);
         }
@@ -256,7 +277,7 @@ function* columnBoxes(
  * @param row - The row.
  * @returns A new vector.
  */
-export function columnCenter(table: RowTable, row: number): Vector3 {
+function columnCenter(table: RowTable, row: number): Vector3 {
     // Where the lane puts it now: the table takes this frame's lane only when it is drawn, after
     // this measure, as a `Node` is placed before it. A row held off the lane is where it was put.
     const local = table.centerOf(row);
@@ -328,33 +349,39 @@ function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = nul
 
 /**
  * Grow a box to take in the points an edge's curve or bends are drawn through, which can reach
- * well outside the box of its two nodes (issue #3097).
+ * well outside the box of its two nodes (issue #3097): the last points of `box.points`, which are dropped again
+ * when the curve lies strictly inside the hull of the nodes.
  * @param box - The box to grow.
- * @param curve - The world points, from {@link drawnCurveInWorld}.
+ * @param from - Where the curve's points start in `box.points`, from {@link appendDrawnCurveInWorld}.
  * @param inside - The hull of the nodes: a curve whose box lies strictly inside it is left out.
  */
-function growForCurve(box: FramingBox, curve: readonly Vector3[], inside: InnerHull | null = null): void {
-    if (framingWalk.skipInside && inside !== null && curve.length > 0) {
-        const min = curve[0].clone();
-        const max = curve[0].clone();
-        for (const point of curve) {
-            min.minimizeInPlace(point);
-            max.maximizeInPlace(point);
-        }
-
-        // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
-        // is kept whole. Testing each point drops more but costs as much as the fit it saves.
-        if (boxInsideHull(inside, min, max)) {
-            framingWalk.inside++;
-            return;
-        }
+function growForCurve(box: FramingBox, from: number, inside: InnerHull | null = null): void {
+    const points = box.points ?? [];
+    if (from >= points.length) {
+        return;
     }
 
-    for (const point of curve) {
-        box.spots.push({ pos: point, half: 0 });
-        box.min.minimizeInPlace(point);
-        box.max.maximizeInPlace(point);
+    const min = { x: Infinity, y: Infinity, z: Infinity };
+    const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+    for (let at = from; at < points.length; at += 3) {
+        min.x = Math.min(min.x, points[at]);
+        min.y = Math.min(min.y, points[at + 1]);
+        min.z = Math.min(min.z, points[at + 2]);
+        max.x = Math.max(max.x, points[at]);
+        max.y = Math.max(max.y, points[at + 1]);
+        max.z = Math.max(max.z, points[at + 2]);
     }
+
+    // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
+    // is kept whole, and the fit drops it if it lies inside the outline it sees (issue #11330).
+    if (framingWalk.skipInside && boxInsideHull(inside, min, max)) {
+        framingWalk.inside++;
+        points.length = from;
+        return;
+    }
+
+    box.min.minimizeInPlaceFromFloats(min.x, min.y, min.z);
+    box.max.maximizeInPlaceFromFloats(max.x, max.y, max.z);
 }
 
 /**
@@ -422,6 +449,8 @@ export function framingBox(
     // hull of what it frames. A 10,000-node graph of curved edges handed the camera 1,370,000 points, and each fit
     // of a layout switch walked them nine times, about 450 ms (issue #10728).
     const inside = innerHull(box.spots);
+    const points: number[] = [];
+    box.points = points;
     for (const node of nodes) {
         if (node.getRenderState() === "visible") {
             growForLabel(box, node.label?.labelMesh, inside);
@@ -433,14 +462,15 @@ export function framingBox(
             continue;
         }
 
-        const curve = drawnCurveInWorld(edge);
+        const from = points.length;
+        const curved = appendDrawnCurveInWorld(edge, points) > 0;
         // A straight edge with no text runs between two nodes the box already holds: it cannot widen it. On a
         // moving graph of plain lines that is every edge, so it is left before any growing (issue #9420).
         // ponytail: still one check per edge; a list of the curved and labeled edges, like `placedEdges`, if a
         // million plain edges need the frame back.
         if (
             framingWalk.skipPlain &&
-            curve === null &&
+            !curved &&
             edge.label === null &&
             edge.xlabelLabel === null &&
             edge.arrowHeadText === null &&
@@ -454,18 +484,23 @@ export function framingBox(
         growForLabel(box, edge.xlabelLabel?.labelMesh, inside);
         growForLabel(box, edge.arrowHeadText?.labelMesh, inside);
         growForLabel(box, edge.arrowTailText?.labelMesh, inside);
-        growForCurve(box, curve ?? [], inside);
+        growForCurve(box, from, inside);
     }
 
     const world = columns?.root?.getWorldMatrix() ?? null;
-    columns?.curves?.((_, points) => {
-        const curve: Vector3[] = [];
-        for (let at = 0; at < points.length; at += 4) {
-            const point = new Vector3(points[at], points[at + 1], points[at + 2]);
-            curve.push(world === null ? point : Vector3.TransformCoordinates(point, world));
+    const point = new Vector3();
+    columns?.curves?.((_, curve) => {
+        const from = points.length;
+        for (let at = 0; at < curve.length; at += 4) {
+            point.set(curve[at], curve[at + 1], curve[at + 2]);
+            if (world !== null) {
+                Vector3.TransformCoordinatesToRef(point, world, point);
+            }
+
+            points.push(point.x, point.y, point.z);
         }
 
-        growForCurve(box, curve, inside);
+        growForCurve(box, from, inside);
     });
 
     return box;
@@ -7096,7 +7131,7 @@ export class UpdateManager implements Manager {
          */
         const frameOn = (target: FramingBox): boolean => {
             const { min, max } = frame === null ? target : this.frameMap(target, frame);
-            this.camera.zoomToBoundingBox(min, max, target.spots, moving);
+            this.camera.zoomToBoundingBox(min, max, target.spots, moving, target.points);
             for (const fit of fits) {
                 fit();
             }

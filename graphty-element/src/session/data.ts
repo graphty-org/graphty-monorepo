@@ -521,6 +521,8 @@ interface DataWrites {
      * not hold): what a rebuild under the source-steps experiment may leave unbound.
      */
     references?(): { readonly nodes: readonly NodeId[]; readonly edges: readonly (EdgeId | undefined)[] };
+    /** Whether the session has a layout to run: false in a session that draws nothing. */
+    drawsLayout?(): boolean;
     /** A drawn source draft's After on the graph: taken off and put back around what must not see it. */
     readonly drawing?: {
         /** Whether a draft's After is drawn now. */
@@ -4427,7 +4429,7 @@ export class SessionData implements SessionDataApi {
         const draft = new SourceDraftHandle(
             {
                 read: (source, options) => this.readStaged(source, options),
-                send: (edit, copies, removed) => this.draftCommit(edit, copies, removed),
+                send: (edit, copies, removed, relayout) => this.draftCommit(edit, copies, removed, relayout),
                 committedCopies: () => this.stepsCopies(),
                 previewContext: () => ({
                     refs: this.boundNow().refs,
@@ -4467,24 +4469,34 @@ export class SessionData implements SessionDataApi {
      * @param edit - The whole value.
      * @param copies - The rows as read of the sources the draft staged.
      * @param removed - The committed sources the draft removes.
+     * @param relayout - Whether `layout.rerun` runs in the same step, after the data lands; not in a session
+     *   that draws nothing, which has no layout to run.
      * @returns Settles once it is recorded and drawn.
      */
-    private draftCommit(edit: StepsEdit, copies: Copies, removed: readonly string[]): Promise<unknown> {
+    private draftCommit(
+        edit: StepsEdit,
+        copies: Copies,
+        removed: readonly string[],
+        relayout: boolean,
+    ): Promise<unknown> {
         const send = this.writes.importer();
+        const rerun = relayout && this.writes.drawsLayout?.() === true ? [{ op: "layout.rerun" } as const] : [];
         // The commit writes over the committed graph, so a drawn After comes off it first.
         this.writes.drawing?.stop();
         return this.loadLine.edit(() => {
             const step = { op: "data.steps-set", edit, copies } as const;
             const { conditions } = this.writes.readers().visibility;
             const kept = conditions.filter((each) => each.source === undefined || !removed.includes(each.source));
+            const filters =
+                kept.length === conditions.length ? [] : [{ op: "visibility.conditions", conditions: kept } as const];
             return send(
-                kept.length === conditions.length
+                filters.length === 0 && rerun.length === 0
                     ? step
                     : {
                           op: "batch",
                           label: "Set the sources",
                           fact: stepsSetFact(edit),
-                          steps: [step, { op: "visibility.conditions", conditions: kept }],
+                          steps: [step, ...filters, ...rerun],
                       },
             );
         }, undefined);
@@ -7989,6 +8001,82 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * Whether the records carry a column of this name: what {@link columns} answers for one name,
+     * without describing every column. The walk ends at the first record carrying it, so a column
+     * the data has costs a record or a few rather than every node and edge (issue #11585); once
+     * the columns are described, it reads them instead.
+     * @param kind - Nodes or edges.
+     * @param name - The column's name, its path less `data.`.
+     * @returns True when {@link columns} lists that column.
+     */
+    hasColumn(kind: "node" | "edge", name: string): boolean {
+        if (this.attributeCache.has(this.describedKey())) {
+            return this.describedColumns().columns.some((each) => each.kind === kind && each.name === name);
+        }
+
+        const { records } = this;
+        if (records === null || !this.isColumnKey(kind, name)) {
+            return false;
+        }
+
+        const snapshot = this.current();
+        const carries = (record: SessionAttributes | undefined): boolean =>
+            record !== undefined && Object.prototype.propertyIsEnumerable.call(record, name);
+        if (kind === "node") {
+            for (let index = 0; index < snapshot.nodeCount; index++) {
+                if (carries(records.nodeAttributes(index, snapshot.ids.idOf(index)))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        for (let index = 0; index < snapshot.edgeCount; index++) {
+            if (carries(records.edgeAttributes(index))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a record key is a column rather than the element's bookkeeping: the `_source.`
+     * facts of network loads, what a collapsed group keeps for its expand, the direction of an
+     * edge linking nodes that share a value (which no source's rows hold), and under source-steps
+     * the readable paths its build writes on each record.
+     * @param kind - Nodes or edges.
+     * @param name - The key.
+     * @returns True for a column.
+     */
+    private isColumnKey(kind: "node" | "edge", name: string): boolean {
+        if (isSourceFactKey(name) || name === GROUP_RESTORE) {
+            return false;
+        }
+
+        if (!this.stepsOn()) {
+            return true;
+        }
+
+        return (
+            !RECORD_PATHS.includes(name) &&
+            !(
+                kind === "edge" &&
+                name === "directed" &&
+                ![...this.stepsBuild().result.edges.values()].some((e) => "directed" in e.values)
+            )
+        );
+    }
+
+    /**
+     * The key the described columns are cached under: the source-steps sources' ids and labels.
+     * @returns The key.
+     */
+    private describedKey(): string {
+        const sources = this.stepsOn() ? Object.values(this.stepsValue().sources) : [];
+        return JSON.stringify(sources.map((src) => [src.id, src.label]));
+    }
+
+    /**
      * Every column the records carry, described once per data revision: the data's columns, and
      * apart from them the readable paths the source-steps build writes on each record.
      * @returns The two lists.
@@ -7999,7 +8087,7 @@ export class SessionData implements SessionDataApi {
     } {
         const snapshot = this.current();
         const sources = this.stepsOn() ? Object.values(this.stepsValue().sources) : [];
-        return this.attributeCache.get(JSON.stringify(sources.map((src) => [src.id, src.label])), () => {
+        return this.attributeCache.get(this.describedKey(), () => {
             // A Both column is named by its source's id, and shown by the source's name.
             const named = (each: AttributeDescriptor): AttributeDescriptor => {
                 const src = sources.find(({ id }) => each.name.endsWith(` (${id})`));

@@ -1061,6 +1061,23 @@ export class EdgeLineBatch {
     }
 
     /**
+     * One end of the line in a slot, appended to `out` as x, y, z, as {@link EdgeLineBatch.endsOf} reads it, with no
+     * vector made: a fit reads every curve's points this way (issue #11330).
+     * @param index - The slot.
+     * @param end - 0 for its start, 1 for its end.
+     * @param out - Where the numbers go.
+     */
+    endInto(index: number, end: 0 | 1, out: number[]): void {
+        if (this.hiddenInPlace(index)) {
+            out.push(0, 0, 0);
+            return;
+        }
+
+        const at = index * this.stride + (this.isCurve(index) ? 0 : 3) + 3 * end;
+        out.push(this.slots[at], this.slots[at + 1], this.slots[at + 2]);
+    }
+
+    /**
      * Where a slot's two ends are among its floats: its piece's start and end, or a curve slot's two centers, which
      * its edge reads its drawn points from instead (`Edge.drawnCurve`).
      * @param index - The slot.

@@ -3084,10 +3084,12 @@ function fieldKindsOf(
             .map((descriptor) => descriptor.kind);
     }
 
-    return data
-        .columns()
-        .filter((attribute) => attribute.path === path)
-        .map((attribute) => attribute.kind);
+    if (!path.startsWith(ATTRIBUTE_PREFIX)) {
+        return [];
+    }
+
+    const name = path.slice(ATTRIBUTE_PREFIX.length);
+    return (["node", "edge"] as const).filter((kind) => data.hasColumn(kind, name));
 }
 
 /**
@@ -3298,10 +3300,13 @@ function structureCandidate(name: string, data: SessionData): Path | undefined {
  * Whether a path names a value this session answers on one kind of element: an attribute, a
  * run's field or a node's structure.
  *
- * Every attribute's path, and an edge's endpoints, are `data.` paths. Anything else is a run's or
- * the structure's, so it is looked up without describing the attributes: that walks every record,
- * and a run's own suggested layer is checked just after the run has moved the tick the
- * description is cached on (3,214 nodes and 36,906 edges: over 200 ms at a 6x CPU throttle).
+ * Every attribute's path, and an edge's endpoints, are `data.` paths, and a structure value is
+ * never one. So no path is checked by describing the attributes, a walk of every node and edge
+ * record with its figures: a `data.` path asks the records for that one name, which stops at the
+ * first record carrying it (50,000 nodes and 500,000 edges: 70 ms on the first encode, issue
+ * #11585), and any other path is a run's or the structure's. A run's own suggested layer is
+ * checked just after the run has moved the tick the description is cached on (3,214 nodes and
+ * 36,906 edges: over 200 ms at a 6x CPU throttle).
  * @param data - The session's data surface.
  * @param runs - The runs.
  * @param path - The path.
@@ -3314,11 +3319,15 @@ function answersReadable(data: SessionData, runs: RunsApi, path: Path, target: "
         return true;
     }
 
-    if (path.startsWith("data.")) {
-        return answerablePaths(data, runs, target).includes(path);
+    if (runFieldPaths(runs, target).includes(path)) {
+        return true;
     }
 
-    return runFieldPaths(runs, target).includes(path) || (target === "node" && structurePaths(data).includes(path));
+    if (path.startsWith(ATTRIBUTE_PREFIX)) {
+        return data.hasColumn(target, path.slice(ATTRIBUTE_PREFIX.length));
+    }
+
+    return target === "node" && structurePaths(data).includes(path);
 }
 
 /**
@@ -4127,6 +4136,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 runs: dispatcher.state.runs,
                 visibility: dispatcher.state.visibility,
             }),
+            drawsLayout: () => dispatcher.services.layout !== undefined,
             drawing: {
                 // Once drawn and the events saying so are out, so a caller's next act comes after them.
                 active: () => afterDrawn,

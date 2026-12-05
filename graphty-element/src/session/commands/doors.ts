@@ -2321,6 +2321,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             parallelCount: RENDER,
             drawnLine: READ,
             drawnCurve: READ,
+            appendDrawnCurve: READ,
             drawnEffects: READ,
             refreshShaderPaint: RENDER,
             shaderDataChanged: RENDER,

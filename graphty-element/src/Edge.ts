@@ -1821,6 +1821,42 @@ export class Edge {
     }
 
     /**
+     * {@link Edge.drawnCurve} appended to `out` as flat x, y, z numbers, with no vector made per point: what a fit
+     * frames a curve by. A 10,000-node graph of curved edges made a vector for each of its 1,370,000 points every
+     * framing (issue #11330).
+     * @param out - Where the points go, in graph-root's space.
+     * @returns How many points were appended: none when the line is one straight segment.
+     * @internal
+     */
+    appendDrawnCurve(out: number[]): number {
+        const from = out.length;
+        const path =
+            this.pulled?.path ??
+            (this.mesh instanceof PatternedLineMesh || this.lineBatch === null ? null : this.curveRun);
+        if (path !== null) {
+            // in the floats the card holds them in, as drawnCurve reads them
+            for (const value of curvePath(path.src, path.dst, path.span)) {
+                out.push(Math.fround(value));
+            }
+        } else if (this.mesh instanceof PatternedLineMesh) {
+            for (const point of this.drawnCurve ?? []) {
+                out.push(point.x, point.y, point.z);
+            }
+        } else if (this.lineBatch !== null && (this.lineIsCurve || this.bundled || this.lifted)) {
+            const last = this.lineSlots.at(-1);
+            for (const slot of this.lineSlots) {
+                this.lineBatch.endInto(slot, 0, out);
+            }
+
+            if (last !== undefined) {
+                this.lineBatch.endInto(last, 1, out);
+            }
+        }
+
+        return (out.length - from) / 3;
+    }
+
+    /**
      * The edge effects this edge draws, each with the points its run of pieces is placed through,
      * in the order they draw: the same points as the line's, so an effect follows a straight,
      * curved, bent or lifted route. Read like {@link Edge.drawnCurve}, from the slots.
@@ -2623,11 +2659,13 @@ export class Edge {
      *
      * See Node.currentPaint: the painter is asked rather than the field read, because a rebuild
      * can arrive between the session being bound and the first frame that drains its dirty set.
+     * An edge never painted, rebuilt while a pass is painting, is drawn with the defaults and queued
+     * for the frame after the pass (`StylePainter.settledEdgePaint`).
      * @returns The session's paint when one is bound, and the element's own defaults otherwise.
      */
     private currentPaint(): EdgePaint {
         const painter = this.context.getStylePainter?.();
-        const painted = painter?.owns === true ? (this.sessionPaint ?? painter.edgePaint(this.index)) : null;
+        const painted = painter?.owns === true ? (this.sessionPaint ?? painter.settledEdgePaint(this.index)) : null;
 
         return painted ?? bootstrapEdgePaint();
     }

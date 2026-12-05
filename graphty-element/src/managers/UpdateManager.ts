@@ -16,7 +16,7 @@ import type { EdgeId, NodeId } from "../catalog/types";
 import type { NodeIdType } from "../config/GraphBehavior";
 import { WRITABLE_LANE, writableLane } from "../data/lane";
 import { Edge, pulledEdgesOf, pulledLines } from "../Edge";
-import { drawnCurveInWorld } from "../edgeWorldCurve";
+import { appendDrawnCurveInWorld } from "../edgeWorldCurve";
 import { type LayoutEngine, laysEdgeRoutes, StaticLayoutEngine } from "../layout/LayoutEngine";
 import type { LocationMapFrame } from "../layout/locationMap/place";
 import { SimulationLayoutEngine } from "../layout/SimulationLayoutEngine";
@@ -78,6 +78,11 @@ interface FramingBox {
     max: Vector3;
     /** Every node (with half its size) and every label corner (half 0) inside the box. */
     spots: FramingSpot[];
+    /**
+     * Points a fit keeps in view as well, half 0 each, as flat x, y, z: the curves' points, one plain number apiece
+     * rather than a vector and a spot, as a 10,000-node graph of curved edges has 1,370,000 of them (issue #11330).
+     */
+    points?: number[];
 }
 
 /** A framing box's corners alone, kept after a fit to tell whether the extent moved. */
@@ -327,33 +332,39 @@ function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = nul
 
 /**
  * Grow a box to take in the points an edge's curve or bends are drawn through, which can reach
- * well outside the box of its two nodes (issue #3097).
+ * well outside the box of its two nodes (issue #3097): the last points of `box.points`, which are dropped again
+ * when the curve lies strictly inside the hull of the nodes.
  * @param box - The box to grow.
- * @param curve - The world points, from {@link drawnCurveInWorld}.
+ * @param from - Where the curve's points start in `box.points`, from {@link appendDrawnCurveInWorld}.
  * @param inside - The hull of the nodes: a curve whose box lies strictly inside it is left out.
  */
-function growForCurve(box: FramingBox, curve: readonly Vector3[], inside: InnerHull | null = null): void {
-    if (framingWalk.skipInside && inside !== null && curve.length > 0) {
-        const min = curve[0].clone();
-        const max = curve[0].clone();
-        for (const point of curve) {
-            min.minimizeInPlace(point);
-            max.maximizeInPlace(point);
-        }
-
-        // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
-        // is kept whole. Testing each point drops more but costs as much as the fit it saves.
-        if (boxInsideHull(inside, min, max)) {
-            framingWalk.inside++;
-            return;
-        }
+function growForCurve(box: FramingBox, from: number, inside: InnerHull | null = null): void {
+    const points = box.points ?? [];
+    if (from >= points.length) {
+        return;
     }
 
-    for (const point of curve) {
-        box.spots.push({ pos: point, half: 0 });
-        box.min.minimizeInPlace(point);
-        box.max.maximizeInPlace(point);
+    const min = { x: Infinity, y: Infinity, z: Infinity };
+    const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+    for (let at = from; at < points.length; at += 3) {
+        min.x = Math.min(min.x, points[at]);
+        min.y = Math.min(min.y, points[at + 1]);
+        min.z = Math.min(min.z, points[at + 2]);
+        max.x = Math.max(max.x, points[at]);
+        max.y = Math.max(max.y, points[at + 1]);
+        max.z = Math.max(max.z, points[at + 2]);
     }
+
+    // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
+    // is kept whole, and the fit drops it if it lies inside the outline it sees (issue #11330).
+    if (framingWalk.skipInside && boxInsideHull(inside, min, max)) {
+        framingWalk.inside++;
+        points.length = from;
+        return;
+    }
+
+    box.min.minimizeInPlaceFromFloats(min.x, min.y, min.z);
+    box.max.maximizeInPlaceFromFloats(max.x, max.y, max.z);
 }
 
 /**
@@ -421,6 +432,8 @@ export function framingBox(
     // hull of what it frames. A 10,000-node graph of curved edges handed the camera 1,370,000 points, and each fit
     // of a layout switch walked them nine times, about 450 ms (issue #10728).
     const inside = innerHull(box.spots);
+    const points: number[] = [];
+    box.points = points;
     for (const node of nodes) {
         if (node.getRenderState() === "visible") {
             growForLabel(box, node.label?.labelMesh, inside);
@@ -432,14 +445,15 @@ export function framingBox(
             continue;
         }
 
-        const curve = drawnCurveInWorld(edge);
+        const from = points.length;
+        const curved = appendDrawnCurveInWorld(edge, points) > 0;
         // A straight edge with no text runs between two nodes the box already holds: it cannot widen it. On a
         // moving graph of plain lines that is every edge, so it is left before any growing (issue #9420).
         // ponytail: still one check per edge; a list of the curved and labeled edges, like `placedEdges`, if a
         // million plain edges need the frame back.
         if (
             framingWalk.skipPlain &&
-            curve === null &&
+            !curved &&
             edge.label === null &&
             edge.xlabelLabel === null &&
             edge.arrowHeadText === null &&
@@ -453,18 +467,23 @@ export function framingBox(
         growForLabel(box, edge.xlabelLabel?.labelMesh, inside);
         growForLabel(box, edge.arrowHeadText?.labelMesh, inside);
         growForLabel(box, edge.arrowTailText?.labelMesh, inside);
-        growForCurve(box, curve ?? [], inside);
+        growForCurve(box, from, inside);
     }
 
     const world = columns?.root?.getWorldMatrix() ?? null;
-    columns?.curves?.((_, points) => {
-        const curve: Vector3[] = [];
-        for (let at = 0; at < points.length; at += 4) {
-            const point = new Vector3(points[at], points[at + 1], points[at + 2]);
-            curve.push(world === null ? point : Vector3.TransformCoordinates(point, world));
+    const point = new Vector3();
+    columns?.curves?.((_, curve) => {
+        const from = points.length;
+        for (let at = 0; at < curve.length; at += 4) {
+            point.set(curve[at], curve[at + 1], curve[at + 2]);
+            if (world !== null) {
+                Vector3.TransformCoordinatesToRef(point, world, point);
+            }
+
+            points.push(point.x, point.y, point.z);
         }
 
-        growForCurve(box, curve, inside);
+        growForCurve(box, from, inside);
     });
 
     return box;
@@ -7076,7 +7095,7 @@ export class UpdateManager implements Manager {
          */
         const frameOn = (target: FramingBox): boolean => {
             const { min, max } = frame === null ? target : this.frameMap(target, frame);
-            this.camera.zoomToBoundingBox(min, max, target.spots, moving);
+            this.camera.zoomToBoundingBox(min, max, target.spots, moving, target.points);
             for (const fit of fits) {
                 fit();
             }

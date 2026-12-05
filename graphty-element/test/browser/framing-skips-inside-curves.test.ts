@@ -72,7 +72,7 @@ describe("framing leaves out what lies inside the nodes' hull (issue #10728)", (
             const before = framingWalk.inside;
             const box = framingBox(layout.nodes, layout.edges, undefined, graph.getUpdateManager().columnFraming());
             assert.isDefined(box);
-            camera.zoomToBoundingBox(box.min, box.max, box.spots);
+            camera.zoomToBoundingBox(box.min, box.max, box.spots, false, box.points);
             return {
                 framed: [
                     ...box.min.asArray(),
@@ -80,7 +80,7 @@ describe("framing leaves out what lies inside the nodes' hull (issue #10728)", (
                     ...camera.pivot.position.asArray(),
                     camera.cameraDistance,
                 ],
-                spots: box.spots.length,
+                spots: box.spots.length + (box.points?.length ?? 0) / 3,
                 inside: framingWalk.inside - before,
             };
         };

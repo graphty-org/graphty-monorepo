@@ -1701,7 +1701,7 @@ export class Node implements ModelUser {
                 { shape: style.shape, border },
                 this.context.is2D() ? style[kind] : undefined,
                 kind,
-                this.#anchor as AbstractMesh,
+                this.ringFill(),
                 this.context.getScene(),
             );
             if (plate !== null) {

@@ -183,6 +183,15 @@ element.edgeData = edges;
 await element.setLayout("force", { seed: 7 });
 ```
 
+A source refreshed, replaced or reloaded with more rows starts a seeded layout over, so every node
+moves to where the seed draws the grown graph. To keep the nodes the reader has been watching where
+they are instead, turn on `holdDrawnNodes`: the new nodes are laid out round the drawn ones, which
+stay put. Applying the layout again lays out every node.
+
+```typescript
+element.layoutBehavior = { layout: { holdDrawnNodes: true } };
+```
+
 ### d3 (Force-Directed)
 
 D3's force simulation (`d3-force-3d`). Industry-standard for web visualizations. It runs until its

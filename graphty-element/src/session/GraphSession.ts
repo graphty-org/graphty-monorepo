@@ -4048,6 +4048,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 };
             },
             loadLine: loadLineOf(dispatcher),
+            holdDrawn: () => dispatcher.arrangement.engine?.holdDrawn?.(new Set(dispatcher.state.graph.nodes.keys())),
             edgeMeaning: (counter) => dispatcher.services.data?.edgeMeaning?.(counter),
             ceilings,
             slice,

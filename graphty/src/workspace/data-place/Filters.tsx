@@ -450,12 +450,55 @@ function CountChips({
             {halves.map(([kind, half]) =>
                 half === null ? null : (
                     <EntityChip key={kind} kind={kind}>
-                        {`${formatNumber(staying(effect, half))} of ${formatNumber(half.total)}${effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : ""}`}
+                        {halfWords(effect, half)}
                     </EntityChip>
                 ),
             )}
         </>
     );
+}
+
+/**
+ * One half's count as its chip says it ("8 of 16, 0 shown"), or spoken with the kind of thing
+ * counted after the count ("8 of 16 edges, 0 shown").
+ * @param effect - the card's effect.
+ * @param half - the element's count of one half.
+ * @param half.matched - how many match.
+ * @param half.total - how many there are.
+ * @param half.shown - how many of the matches are shown.
+ * @param things - the kind of thing counted, for the spoken form.
+ * @returns the words.
+ */
+function halfWords(
+    effect: FilterCondition["effect"],
+    half: { matched: number; total: number; shown: number },
+    things?: string,
+): string {
+    const shown = effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : "";
+    const kind = things === undefined ? "" : ` ${things}`;
+    return `${formatNumber(staying(effect, half))} of ${formatNumber(half.total)}${kind}${shown}`;
+}
+
+/**
+ * What a card's count chips say, for its accessible name: each half's count, or that its column
+ * is gone.
+ * @param count - the element's count of the card.
+ * @param effect - the card's effect.
+ * @returns the words, or undefined when there is no count.
+ */
+function countSpoken(count: FilterConditionCount | undefined, effect: FilterCondition["effect"]): string | undefined {
+    if (count === undefined) {
+        return undefined;
+    }
+    if (count.unresolved.length > 0) {
+        return "Hidden or removed column";
+    }
+    const halves = [
+        [count.nodes, "nodes"],
+        [count.edges, "edges"],
+    ] as const;
+    const words = halves.flatMap(([half, things]) => (half === null ? [] : [halfWords(effect, half, things)]));
+    return words.length === 0 ? undefined : words.join("; ");
 }
 
 /**
@@ -699,7 +742,9 @@ function FilterCard({
     const ofAll = `${formatNumber(matched)} of ${formatNumber(reading.total.of)}`;
     const total = selection === null ? undefined : `${ofAll}${shownSuffix}`;
     // Spoken, the kind of thing counted follows the count, before what is shown: "12 of 77 nodes, 0 shown".
-    const spoken = selection === null ? undefined : `${ofAll} ${things}${shownSuffix}`;
+    // A card with no selection says its count chips instead.
+    const spoken =
+        selection === null ? countSpoken(count, condition?.effect ?? "keep") : `${ofAll} ${things}${shownSuffix}`;
     // While a card's workspace is open the other cards keep their rows but drop their counts.
     const editing = useWorkspaceState((state) => state.selectionWorkspace?.host === "filter");
 

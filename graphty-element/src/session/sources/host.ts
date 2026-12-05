@@ -3,6 +3,8 @@
  * surface, and the session's dispatcher and events. Internal.
  */
 
+import type { DuplicatePolicy } from "@graphty/graph-format";
+
 import type { EdgeId, NodeId, SourceKey } from "../../catalog/types";
 import type { DefaultableLimits } from "../limits";
 import type { SessionCommand } from "../planning";
@@ -138,6 +140,11 @@ export interface SourceHost {
      * @returns the path, or null for none
      */
     labelPath(): string | null;
+    /**
+     * The rule a replacing load folds a repeated edge pair by: `data.knownFields.repeatedEdges`.
+     * @returns the rule
+     */
+    repeatedEdges(): DuplicatePolicy;
     /**
      * Record units to scene units: `data.knownFields.positionScale`.
      * @returns the scale

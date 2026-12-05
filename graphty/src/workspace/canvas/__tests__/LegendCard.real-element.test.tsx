@@ -222,6 +222,27 @@ describe("the canvas key on the real element", () => {
         assert.notInclude(line.textContent, "SolidSolid", "the pattern is not printed twice");
     });
 
+    it("keys an edge layer whose only paint is no arrowhead on some edges, with how many it holds", async () => {
+        const { session } = await scene(1440, 900);
+        const edges = session.data.edges().length;
+        await session.styles.add({
+            name: "Reversible",
+            target: "edge",
+            selector: {
+                match: "ids",
+                edges: session.data
+                    .edges()
+                    .slice(0, 2)
+                    .map((edge) => edge.id),
+            },
+            set: { "edge.arrowHead": "none" },
+        });
+        await session.styles.settled();
+        const legend = await screen.findByRole("region", { name: "Legend" });
+        const section = await within(legend).findByRole("group", { name: /Reversible/ });
+        assert.include(section.textContent, `2 of ${edges} edges`);
+    });
+
     it("keys what encodes the data, never the Selected row's glow or halo, with a node selected", async () => {
         const { session } = await scene(1440, 900);
         const legend = await screen.findByRole("region", { name: "Legend" });

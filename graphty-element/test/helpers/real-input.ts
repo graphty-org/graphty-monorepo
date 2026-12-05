@@ -305,14 +305,15 @@ export async function rightClick(element: Element, point: Point): Promise<void> 
  * events are sent together, as a mouse sends them; the protocol delivers them in order.
  * @param element - The element the point is on.
  * @param point - Where.
+ * @param shaken - Where the last release lands, when the hand drifted; the point by default.
  */
-export async function doubleClick(element: Element, point: Point): Promise<void> {
+export async function doubleClick(element: Element, point: Point, shaken = point): Promise<void> {
     await mouseEvent("mouseMoved", element, point, 0);
     await Promise.all([
         mouseEvent("mousePressed", element, point, 1, undefined, undefined, "left", 1),
         mouseEvent("mouseReleased", element, point, 0, undefined, undefined, "left", 1),
         mouseEvent("mousePressed", element, point, 1, undefined, undefined, "left", 2),
-        mouseEvent("mouseReleased", element, point, 0, undefined, undefined, "left", 2),
+        mouseEvent("mouseReleased", element, shaken, 0, undefined, undefined, "left", 2),
     ]);
 }
 

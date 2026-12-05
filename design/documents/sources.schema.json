@@ -270,7 +270,11 @@
                     "properties": {
                         "name": { "type": "string", "maxLength": 1024 },
                         "columns": { "$ref": "#/$defs/columns" },
-                        "rows": { "type": "array", "items": { "type": "object" } }
+                        "rows": { "type": "array", "items": { "type": "object" } },
+                        "unreadRows": {
+                            "$ref": "#/$defs/count",
+                            "description": "The rows of the file the table could not read."
+                        }
                     },
                     "additionalProperties": false,
                     "description": "The joined table as read, which the join is made again from."
@@ -278,6 +282,11 @@
                 "before": {
                     "$ref": "#/$defs/openMap",
                     "description": "For values: each element's values before the join wrote over them, by id, null for one it did not have."
+                },
+                "made": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/nodeId" },
+                    "description": "For a join that adds elements (edges, a merge, a link): the ids of the nodes it made, which the graph did not hold before it."
                 }
             },
             "additionalProperties": false

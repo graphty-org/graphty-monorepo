@@ -1281,6 +1281,7 @@ const TIME_API: Readonly<Record<string, Door>> = {
     candidates: READ,
     notices: READ,
     parse: READ,
+    parseSpan: READ,
     inside: READ,
     atStart: READ,
     atEnd: READ,
@@ -2648,6 +2649,12 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
     {
         name: "RowTable",
         file: "src/render/RowTable.ts",
+        half: "renderer",
+        whole: RENDER,
+    },
+    {
+        name: "NodeMoveLog",
+        file: "src/render/NodeMoveLog.ts",
         half: "renderer",
         whole: RENDER,
     },

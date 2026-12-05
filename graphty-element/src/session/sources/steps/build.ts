@@ -2674,7 +2674,7 @@ class Builder {
                 this.touch(twin, step, si, a.table, a.row, a.index);
                 this.edgeAliases.set(id, twin.id);
                 span(twin, a, timeCol);
-                reduceWeight(twin, policy, w, meaning, weightDefault);
+                reduceRepeat(twin, policy, { w, meaning, weightDefault, values: a.values });
                 return twin.id;
             }
         }
@@ -3481,13 +3481,19 @@ function endColumns(
     return ends.source === ends.target ? { source: "source", target: "target" } : ends;
 }
 
-function reduceWeight(
+// A repeated pair's row reduced into the edge already made: its weight by the policy, and under
+// `last` its values too, as the ingest path's `last` replaces the record.
+function reduceRepeat(
     twin: BuiltEdge,
     policy: string,
-    w: CellValue | undefined,
-    meaning: string | null,
-    weightDefault: boolean,
+    row: {
+        readonly w: CellValue | undefined;
+        readonly meaning: string | null;
+        readonly weightDefault: boolean;
+        readonly values: EdgeArgs["values"];
+    },
 ): void {
+    const { w, meaning, weightDefault } = row;
     const x = Number(w);
     if (policy === "sum") {
         twin.weight = (twin.weight ?? 0) + (Number.isFinite(x) ? x : 0);
@@ -3497,6 +3503,16 @@ function reduceWeight(
         twin.weight = isEmpty(w) ? null : x;
         twin.weightMeaning = isEmpty(w) ? null : meaning;
         twin.weightDefault = weightDefault;
+        takeValues(twin, row.values);
+    }
+}
+
+// A later row's non-empty values over an edge's.
+function takeValues(e: BuiltEdge, values: EdgeArgs["values"]): void {
+    for (const [c, v] of values) {
+        if (!isEmpty(v)) {
+            e.values[c] = v;
+        }
     }
 }
 

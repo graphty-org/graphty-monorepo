@@ -44,7 +44,6 @@ import type { SourceHost } from "./host";
 import { isSourceFactKey, SOURCE_ATTR, sourceLoadsOf } from "./ids";
 import { descriptorOf } from "./pending";
 import { refreshReport } from "./refreshReport";
-import type { Row } from "./steps/types";
 import type {
     SourceCheck,
     SourceInput,
@@ -989,12 +988,8 @@ export async function refreshSource(
 
     if (host.refreshSteps !== undefined) {
         // Stamped as a load's rows are, so the copy matches the one the load kept.
-        const { held } = importCommand(host, loadKey, { source: record.source, config }, read, { mode: "merge" });
-        const tables = {
-            ...(held.nodes.length > 0 ? { nodes: held.nodes as readonly Row[] } : {}),
-            ...(held.edges.length > 0 ? { edges: held.edges as readonly Row[] } : {}),
-        };
-        const stepsReport = await host.refreshSteps(loadKey, tables);
+        const command = importCommand(host, loadKey, { source: record.source, config }, read, { mode: "merge" });
+        const stepsReport = await host.refreshSteps(loadKey, command);
         if (stepsReport !== undefined) {
             settleRefresh(host, record, read, access);
             return stepsReport;
@@ -1257,11 +1252,8 @@ async function readPending(host: SourceHost, id: string, options: SourceLoadOpti
     // reads (a file saved without the experiment) is merged as before.
     let swapped = false;
     if (host.refreshSteps !== undefined) {
-        const { held } = importCommand(host, record.key, { source: record.source, config }, read, { mode: "merge" });
-        const report = await host.refreshSteps(record.key, {
-            ...(held.nodes.length > 0 ? { nodes: held.nodes as readonly Row[] } : {}),
-            ...(held.edges.length > 0 ? { edges: held.edges as readonly Row[] } : {}),
-        });
+        const command = importCommand(host, record.key, { source: record.source, config }, read, { mode: "merge" });
+        const report = await host.refreshSteps(record.key, command);
         swapped = report !== undefined;
     }
     if (!swapped) {

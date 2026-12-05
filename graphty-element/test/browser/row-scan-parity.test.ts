@@ -472,6 +472,10 @@ describe("the row scan on each kind", () => {
     it("sends a click during a particle transition to the destination, at whole size", async () => {
         const element = await mounted("2d");
         await drawn(element, { "node.shape": "box" }, 4);
+        // The camera stands still: framing on its own, it follows the moving nodes' box, so the
+        // destination's place on screen drifts between reading it and the click landing, and on a
+        // slow frame the click lands on n4 beside it (issue #11573).
+        element.graph.setAutoFrame(false);
         await element.session.config.set({ layoutTransition: { transition: "row-scan/particles", seconds: 30 } });
         await element.graph.setLayout("row-scan-line");
         const { graph } = element;
@@ -485,6 +489,8 @@ describe("the row scan on each kind", () => {
         const point = { x: screen.x * scaling, y: screen.y * scaling };
         assert.strictEqual(element.graph.elementAt(point)?.id, "n3");
         await click(element, point);
+        const again = graph.worldToScreen(new Vector3(-2, 5, 0));
+        assert.deepEqual({ x: again.x * scaling, y: again.y * scaling }, point, "the camera stood still for the click");
         assert.deepEqual(element.session.selection.nodes, ["n3"]);
     });
 

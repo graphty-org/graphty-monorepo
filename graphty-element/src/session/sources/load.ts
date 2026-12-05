@@ -8,6 +8,7 @@
  * ledger records only who the credential was (design section 14.2).
  */
 
+import type { DuplicatePolicy } from "@graphty/graph-format";
 import {
     type Credential,
     credentials,
@@ -333,7 +334,7 @@ function importCommand(
     key: string,
     input: SourceInput,
     read: Read,
-    options: SourceLoadOptions & { readonly sourceKey?: SourceKey },
+    options: SourceLoadOptions & { readonly sourceKey?: SourceKey; readonly repeated?: DuplicatePolicy },
 ): DataImportSourceCommand {
     // Every row names the load that brought it, so expand, collapse and refresh can find its source.
     // A merge joins a held node's `_source.loads` to this key (ingest's withHeldLoads). ponytail: an
@@ -351,9 +352,10 @@ function importCommand(
         nodes: read.held.nodes.map(stampNode),
         edges: read.held.edges.map(stamp),
         // A merge re-reads edges the graph may already hold (a next page, a rerun of a saved load):
-        // one per pair, as an expansion does. ponytail: also folds a real parallel edge the source
-        // returns again; match on the source's edge id instead if parallel edges matter.
-        ...(merge ? { repeated: "first" as const } : {}),
+        // one per pair, as an expansion does, unless the caller names the rule (a refresh folds by
+        // its load's). ponytail: also folds a real parallel edge the source returns again; match on
+        // the source's edge id instead if parallel edges matter.
+        ...(merge ? { repeated: options.repeated ?? "first" } : {}),
     };
     const command: DataImportSourceCommand = {
         op: "data.import-source",
@@ -1000,6 +1002,7 @@ export async function refreshSource(
     }
 
     const directed = host.directed();
+    const repeated = repeatRuleOf(host, record);
     const own = (row: Readonly<Record<string, unknown>> | undefined): boolean => sourceLoadsOf(row).includes(loadKey);
     const elsewhere = (row: Readonly<Record<string, unknown>> | undefined): boolean =>
         sourceLoadsOf(row).some((k) => k !== loadKey);
@@ -1024,6 +1027,7 @@ export async function refreshSource(
         directed,
         held: read.held,
         paths: { nodeId: "id", source: "source", target: "target" },
+        repeated,
     });
     const report = refreshReport({
         added: { nodes: plan.nodes.added, edges: plan.edges.added },
@@ -1033,11 +1037,22 @@ export async function refreshSource(
     const changed = report.fact.code === "I_SOURCE_REFRESHED";
 
     if (changed) {
-        await host.dispatch(refreshBatch(host, record, config, read, plan, report));
+        await host.dispatch(refreshBatch(host, record, config, read, plan, report, repeated));
     }
 
     settleRefresh(host, record, read, access);
     return report;
+}
+
+/**
+ * The rule a load folded a repeated edge pair by: a merge keeps the first (see `importCommand`),
+ * a replacing load the graph's `data.knownFields.repeatedEdges`.
+ * @param host - the session pieces
+ * @param record - the load
+ * @returns the rule
+ */
+function repeatRuleOf(host: SourceHost, record: SourceLoadRecord): DuplicatePolicy {
+    return record.options?.mode === "merge" ? "first" : host.repeatedEdges();
 }
 
 /**
@@ -1102,6 +1117,7 @@ async function readPages(
  * @param read - what the source holds now
  * @param plan - what differs
  * @param report - the counts
+ * @param repeated - the rule the load folds a repeated pair by
  * @returns the batch
  */
 function refreshBatch(
@@ -1111,6 +1127,7 @@ function refreshBatch(
     read: Read,
     plan: ReturnType<typeof planReplace>,
     report: SourceRefreshReport,
+    repeated: DuplicatePolicy,
 ): SessionCommand {
     const directed = host.directed();
     const graphPairs = new Set(host.edges().map((edge) => pairKey(edge.source, edge.target, directed)));
@@ -1137,7 +1154,7 @@ function refreshBatch(
                 record.key,
                 { source: record.source, config },
                 { ...read, held: { ...read.held, nodes: newNodes, edges: newEdges } },
-                { mode: "merge", ...sameEntry(host, record.key) },
+                { mode: "merge", repeated, ...sameEntry(host, record.key) },
             ),
         );
     }

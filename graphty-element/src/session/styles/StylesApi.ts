@@ -2552,6 +2552,25 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      */
     const keptShape = createReadingCache(readingToken, reading);
     /**
+     * The legend, kept while nothing it prints can move: the reading token, plus what a key reads
+     * beside the stack -- the working graph, set commits (a painted count), the columns' and the
+     * runs' names, and the values' names, a slice written in place and so read by content.
+     * A legend reader hears every style batch, catch-up and run report, and on 50,000 nodes one
+     * build took seconds (issue #10227).
+     */
+    const keptLegend = createReadingCache((): readonly unknown[] | null => {
+        const token = readingToken();
+        return token === null
+            ? null
+            : [
+                  ...token,
+                  sources.workingGraph?.() === true,
+                  sources.setsRevision?.() ?? 0,
+                  sources.columns?.attributes(),
+                  JSON.stringify([...dispatcher.state.valueLabels]),
+              ];
+    }, reading);
+    /**
      * What a layer's counts read of the stack. A fixed value is read only for whether it paints
      * and how the element adjusts it, except on the channels a count reads by value; a bound one
      * is its prepared binding. So a color or size edit, which moves the reading token, leaves the
@@ -6029,11 +6048,11 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         },
 
         legend(): readonly LegendBlock[] {
-            return buildLegend(legendSources);
+            return keptLegend("legend", () => buildLegend(legendSources));
         },
 
         legendOf(id: LayerId): readonly LegendBlock[] {
-            const blocks = buildLayerLegend(legendSources, id);
+            const blocks = keptLegend(JSON.stringify(["legendOf", id]), () => buildLayerLegend(legendSources, id));
 
             if (blocks === undefined) {
                 throw new GraphtyError({

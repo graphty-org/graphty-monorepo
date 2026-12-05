@@ -18,6 +18,7 @@ import type { SessionCommand } from "../../planning";
 import type {
     ImportOptions,
     JoinChoices,
+    JoinLink,
     JoinRecord,
     JoinShape,
     LoadChoices,
@@ -25,7 +26,7 @@ import type {
     SideMapping,
     TableMapping,
 } from "../../types";
-import { applyAct } from "./acts";
+import { applyAct, type JoinInto } from "./acts";
 import { copyKey, isStaged, mintPart, nodeSpace, ownSpace, resolveEdge, resolveNode } from "./build";
 import {
     buildOf,
@@ -207,6 +208,7 @@ function sourceFacts(
     const settings = defined({
         duplicateIds: command.duplicateIds === "first" ? undefined : command.duplicateIds,
         unmatched: command.unmatched === "leave-out" ? ("leave-out" as const) : undefined,
+        existing: command.mode === "merge" && command.existing === "update" ? ("update" as const) : undefined,
     });
     const { name, type } = importFact(command).params;
     const { url } = command.source.config ?? {};
@@ -709,8 +711,9 @@ export function withoutJoin(value: SourceSteps, id: string): SourceSteps {
 
 /**
  * A join of today's join screen as a source and its steps (3.6): values onto the nodes the key
- * names (`join.node-values`), a merge (`join.add` in the table's own space, then `join.merge`), or
- * edges between the nodes the two keys name (`join.add` of an edge table). The key is read in the
+ * names (`join.node-values`), a merge (`join.add` in the table's own space, then `join.merge`), a
+ * link between the nodes whose rows share a value (`join.edges` with `link`), or edges between the
+ * nodes the two keys name (`join.add` of an edge table). The key is read in the
  * id space most of its values name a node in.
  * @param value - The value the join is added to.
  * @param copies - The rows as read, the table's included.
@@ -743,6 +746,7 @@ export function compileJoin(value: SourceSteps, copies: Copies, join: JoinAsStep
     });
     const next: SourceSteps = { ...value, sources: { ...value.sources, [id]: joinedSource(join, files, space) } };
     const through = field === null || column === null ? null : { ...field, column };
+    const into = through === null ? { space } : { source: through.source, field: through.column };
     if (shape === "merge") {
         const merged = applyAct(
             next,
@@ -750,7 +754,7 @@ export function compileJoin(value: SourceSteps, copies: Copies, join: JoinAsStep
                 act: "merge",
                 options: {
                     from: { source: id, field: files[0] },
-                    into: through === null ? { space } : { source: through.source, field: through.column },
+                    into,
                     ...options,
                     ...defined({ unmatchedFrom: choices.unmatchedFrom }),
                 },
@@ -758,6 +762,9 @@ export function compileJoin(value: SourceSteps, copies: Copies, join: JoinAsStep
             copies,
         );
         return translation === null ? merged : translatedMerge(merged, translation);
+    }
+    if (shape === "link" && choices.link !== undefined) {
+        return linked(next, copies, { id, choices, link: choices.link, field: files[0], into });
     }
     const step: Step = edges
         ? edgesStepOf(next, id, files, space, { ...options, ...defined({ unmatchedRows: choices.unknownEnds }) })
@@ -770,6 +777,49 @@ export function compileJoin(value: SourceSteps, copies: Copies, join: JoinAsStep
               ...(through === null ? translation : fieldVia(through, space)),
           };
     return { ...next, steps: [...next.steps, step] };
+}
+
+/**
+ * The value with a link join's `link` act: one edge per pair of nodes whose rows share a value, or
+ * one node per shared value. The join's `kind` is a column on what it makes, as the old path writes
+ * it, not a type.
+ * @param next - The value, the joined table added.
+ * @param copies - The rows as read.
+ * @param join - The table's id, the join's choices and link, its key column and the nodes it names.
+ * @param join.id - The joined table's source id.
+ * @param join.choices - The join's choices.
+ * @param join.link - Its link.
+ * @param join.field - The table's key column.
+ * @param join.into - The nodes the key names.
+ * @returns The next value.
+ */
+function linked(
+    next: SourceSteps,
+    copies: Copies,
+    join: {
+        readonly id: string;
+        readonly choices: JoinChoices;
+        readonly link: JoinLink;
+        readonly field: string;
+        readonly into: JoinInto;
+    },
+): SourceSteps {
+    const { id, choices, link, field, into } = join;
+    const options = {
+        source: id,
+        columns: link.columns,
+        field,
+        into,
+        kind: defined({ name: link.kind }),
+        ...defined({
+            as: link.as,
+            maxShared: link.maxShared,
+            minShared: link.minShared,
+            ignoreCase: choices.ignoreCase,
+            ignoreSpaces: choices.ignoreSpaces,
+        }),
+    };
+    return applyAct(next, { act: "link", options }, copies);
 }
 
 /**
@@ -864,9 +914,9 @@ function joinedSource(join: JoinAsSteps, files: readonly string[], space: string
 }
 
 /**
- * Refuse a join the steps do not express yet: a shape or key count other than a values, merge or
- * edges join, a key on anything but a node id or a graph field a source holds, `repeated: "both"`,
- * a `via` on edges, on a graph field or naming no source, or a choice from the later list
+ * Refuse a join the steps do not express yet: a shape or key count other than a values, merge,
+ * link or edges join, a key on anything but a node id or a graph field a source holds, `repeated: "both"`,
+ * a `via` on edges, on a link, on a graph field or naming no source, or a choice from the later list
  * (`mapping.many` among them: section 11 reserves it).
  * @param choices - The join's choices.
  * @param shape - Its shape.
@@ -875,14 +925,15 @@ function joinedSource(join: JoinAsSteps, files: readonly string[], space: string
  * @throws A `GraphtyError` with `E_UNSUPPORTED` (reason `later`).
  */
 function refuseUnexpressed(choices: JoinChoices, shape: JoinShape, fieldHeld: boolean, translated: boolean): void {
+    const link = shape === "link";
     const later = [
-        ...LATER_CHOICES.filter((k) => choices[k] !== undefined),
+        ...LATER_CHOICES.filter((k) => choices[k] !== undefined && !(link && k === "link")),
         ...(choices.mapping?.many === undefined ? [] : ["mapping.many"]),
     ];
     const edges = shape === "edges";
-    const viaFits = choices.via === undefined || (translated && !edges && choices.keys[0]?.graph === "id");
+    const viaFits = choices.via === undefined || (translated && !edges && !link && choices.keys[0]?.graph === "id");
     const supported =
-        (shape === "node-values" || shape === "merge" || edges) &&
+        (shape === "node-values" || shape === "merge" || edges || (link && choices.link !== undefined)) &&
         choices.keys.length === (edges ? 2 : 1) &&
         (choices.keys.every((k) => k.graph === "id") || fieldHeld) &&
         choices.repeated !== "both" &&

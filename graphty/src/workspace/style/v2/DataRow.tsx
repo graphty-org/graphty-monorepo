@@ -914,7 +914,8 @@ function PartsList({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element | 
     const plain = plainKeys(spec, facts);
     const overrides = (spec.categories ?? {}) as Readonly<Record<string, PartLook>>;
     const lines = (facts?.categories ?? [])
-        .filter((part) => part.role !== "missing" && part.unseen !== true)
+        // A saved look for a word no node holds now (unseen) stays listed, with its "-", so it can be seen and cleared.
+        .filter((part) => part.role !== "missing")
         .map((part) => {
             if (part.role === "other") {
                 const other = (spec.other ?? {}) as PartLook;
@@ -956,6 +957,10 @@ function PartsList({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element | 
                 );
             }
             const own = overrides[part.key] ?? {};
+            const rest = Object.fromEntries(Object.entries(overrides).filter(([key]) => key !== part.key));
+            const keep = (all: Readonly<Record<string, PartLook>>): void => {
+                put({ categories: Object.keys(all).length === 0 ? undefined : all });
+            };
             return (
                 <PartLines
                     key={part.key}
@@ -966,11 +971,15 @@ function PartsList({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element | 
                     opacity
                     onLook={(patch) => {
                         const next = pruned({ ...own, ...patch });
-                        const rest = Object.fromEntries(Object.entries(overrides).filter(([key]) => key !== part.key));
-                        const all = Object.keys(next).length === 0 ? rest : { ...rest, [part.key]: next };
-                        put({ categories: Object.keys(all).length === 0 ? undefined : all });
+                        keep(Object.keys(next).length === 0 ? rest : { ...rest, [part.key]: next });
                     }}
-                    onRemove={undefined}
+                    onRemove={
+                        part.unseen === true
+                            ? () => {
+                                  keep(rest);
+                              }
+                            : undefined
+                    }
                 />
             );
         });

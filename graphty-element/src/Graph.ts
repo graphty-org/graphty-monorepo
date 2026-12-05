@@ -385,7 +385,7 @@ import {
     type RendererStatus,
 } from "./managers/RenderManager";
 import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter";
-import { columnCenter, type ColumnFraming } from "./managers/UpdateManager";
+import { columnBoxes, columnCenter, type ColumnFraming } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
 import { edgeDrawPlace } from "./meshes/EdgeLineBatch";
@@ -11263,10 +11263,11 @@ export class Graph implements GraphContext {
         options?: { extent?: CameraViewExtent } & import("./screenshot/types.js").CameraAnimationOptions,
     ): Promise<void> {
         // Each id is looked up the way getNode looks it up, so either spelling of an integer id
-        // frames the node, and the scope is handed the ids the graph itself holds.
+        // frames the node, and the scope is handed the ids the graph itself holds. The lookup
+        // builds no `Node`: a row drawn with none is framed by its row (#11222).
         // A lone id is not iterated: a string is iterable, and its characters name no node.
         const ids = typeof nodeIds === "string" || typeof nodeIds === "number" ? [nodeIds] : nodeIds;
-        const nodes = ids.flatMap((id) => this.getNode(id)?.id ?? []);
+        const nodes = ids.flatMap((id) => dataManagerInternals.storedIdOf(this.dataManager, id) ?? []);
         if (nodes.length === 0) {
             return undefined;
         }
@@ -11480,14 +11481,12 @@ export class Graph implements GraphContext {
         const boxes: { min: GraphBounds["min"]; max: GraphBounds["max"] }[] =
             extent === "drawn" ? nodes.map((node) => node.framingBounds()) : [];
 
-        // Each visible row drawn with no `Node` is a spot as wide as its widest half, as zoom-to-fit frames them.
-        for (const { pos, half } of columns ? (nodeFramingBox([], extent, columns)?.spots ?? []) : []) {
-            points.push(pos);
+        // Each visible row drawn with no `Node` counts for its own drawn box, as a `Node` does: a cube of its widest
+        // half framed a wide or tall row too loosely (#11222).
+        for (const box of columns ? columnBoxes(columns, extent) : []) {
+            points.push(box.min.add(box.max).scaleInPlace(0.5));
             if (extent === "drawn") {
-                boxes.push({
-                    min: { x: pos.x - half, y: pos.y - half, z: pos.z - half },
-                    max: { x: pos.x + half, y: pos.y + half, z: pos.z + half },
-                });
+                boxes.push(box);
             }
         }
 

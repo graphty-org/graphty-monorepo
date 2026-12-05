@@ -131,4 +131,36 @@ describe("recoloring every node on the batched render path", () => {
         assert.strictEqual(batches.columnRowCount, ROWS, "every row is drawn again once the layer is shown");
         assert.strictEqual(partFrames, 0, "no frame is drawn with part of the show still waiting");
     });
+
+    it("hides the rows in view with no Node on the first frame, ahead of earlier rows with one (issue #11470)", async () => {
+        const { element, everything } = await mounted();
+        // a file's first rows are stored with a `Node` each; reading a node builds its row one
+        const withNode = 200;
+        for (let at = 0; at < withNode; at++) {
+            assert.isDefined(element.graph.getNode(`n${String(at)}`), `row ${String(at)} has a Node`);
+        }
+
+        element.graph.zoomToFit();
+        await settle(element);
+        const painter = element.graph.getStylePainter();
+        const batches = element.graph.getNodeBatches();
+        assert.isNotNull(batches, "the batched path draws the rows");
+        const last = ROWS - 1;
+        assert.isDefined(batches.columnRowOf(last), "the last row is drawn by a batch");
+        const seen: { first: { lastHidden: boolean; waiting: number } | null } = { first: null };
+        const observer = element.graph.scene.onAfterRenderObservable.add(() => {
+            if (seen.first === null && painter.pendingNodeCount < ROWS) {
+                seen.first = { lastHidden: batches.columnRowOf(last) === undefined, waiting: painter.pendingNodeCount };
+            }
+        });
+        cleanups.push(() => element.graph.scene.onAfterRenderObservable.remove(observer));
+
+        await element.session.styles.hideRow(everything, true);
+        await settle(element);
+        const { first } = seen;
+        assert.isNotNull(first, "a frame painted part of the hide");
+        assert.isTrue(first?.lastHidden, "the last row, in view, is hidden on the first frame that paints");
+        assert.isAbove(first?.waiting ?? 0, 0, "while rows with a Node still wait for theirs");
+        assert.strictEqual(batches.columnRowCount, 0, "every batched row is hidden in the end");
+    });
 });

@@ -25,6 +25,7 @@ import { batchUploadFrames } from "../meshes/FrameRoster";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { withoutEyeLine } from "../meshes/labelEyeLine";
 import { screenFitFrames } from "../meshes/labelScreenFit";
+import type { NodeBatches } from "../meshes/NodeBatch";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
 import { prepareOverlayShader } from "../meshes/overlayMaterial";
 import { armPoolReserve, clearPoolReserve } from "../meshes/poolReserve";
@@ -2660,12 +2661,14 @@ export class UpdateManager implements Manager {
                     painter.hasPendingNodes &&
                     batches.recolored - recoloredBefore === taken
                 ) {
+                    // up to the first row with a `Node`: the rows before it are as cheap as the rest
                     const next = painter.peekNodes(RECOLOR_CHUNK);
-                    if (next.some((row) => rows.get(row) !== undefined)) {
+                    const upTo = next.findIndex((row) => rows.get(row) !== undefined);
+                    if (upTo === 0) {
                         break;
                     }
 
-                    const chunk = painter.takeNodes(next.length);
+                    const chunk = painter.takeNodes(upTo === -1 ? next.length : upTo);
                     taken += chunk.length;
                     this.notePaintedRows(chunk);
                     this.paintTakenNodes(painter, rows, chunk, painted);
@@ -2914,9 +2917,7 @@ export class UpdateManager implements Manager {
     private paintInViewFirst(painter: StylePainter, rows: Pick<ReadonlyMap<number, Node>, "get">, least: number): void {
         const waiting = painter.pendingNodeCount;
         const camera = this.graphContext.getScene().activeCamera;
-        // Under "batched" a row has no `Node` to read a view from until it is built.
-        const batched = (this.graphContext.getNodeBatches?.() ?? null) !== null;
-        if (this.inViewFirst || waiting <= least || batched || !camera) {
+        if (this.inViewFirst || waiting <= least || !camera) {
             return;
         }
         this.inViewFirst = true;
@@ -2930,6 +2931,11 @@ export class UpdateManager implements Manager {
             const along = Vector3.Dot(to, ahead);
             return to.lengthSquared() - along * along;
         };
+        const batches = this.graphContext.getNodeBatches?.() ?? null;
+        if (batches !== null) {
+            this.batchedRowsInViewFirst(painter, rows, batches, planes, offAxis);
+            return;
+        }
         // ONLY THE NEAREST A BATCH'S WORTH: whether a node keeps its mesh is read from its paint, and building the paint
         // of every node in view to rank them took 130-270 ms of the first frame when a label read from each node's
         // name made every node a look of its own (issue #11462). The nearest are checked, nearest first, until a
@@ -2950,6 +2956,70 @@ export class UpdateManager implements Manager {
                 first.set(row, distance);
             }
         }
+        painter.promoteNodes((row) => first.get(row) ?? Number.POSITIVE_INFINITY);
+    }
+
+    /**
+     * {@link UpdateManager.paintInViewFirst} on the `"batched"` path: the rows drawn with no `Node` in view, nearest
+     * the middle of the view first, while their paint only hides them or keeps the look they are drawn with. Such a
+     * row makes no source, so the order sources are made in, which decides which of two looks at one depth draws over
+     * the other, stays the rows' own (#11384); and it is a few writes, so the one-frame loop of `paintNodeBatch` paints
+     * them all on the first frame, ahead of the rows with a `Node`, which keep their turn. On the 50k staff file the
+     * first 10,000 rows have one, and a hide reached a row in view only after them, several frames later (#11470).
+     *
+     * Checked nearest first, and only until a row in view does not qualify: when a binding reads each row's data (a
+     * label of its name) every row is a look of its own, and reading every paint in view only to rank them cost more
+     * than the frame (issue #11462).
+     * @param painter - Where the paint is read from.
+     * @param rows - Every node, by index.
+     * @param batches - The batches drawing the rows.
+     * @param planes - The camera's frustum.
+     * @param offAxis - How far off the view's middle a point is.
+     */
+    private batchedRowsInViewFirst(
+        painter: StylePainter,
+        rows: Pick<ReadonlyMap<number, Node>, "get">,
+        batches: NodeBatches,
+        planes: Plane[],
+        offAxis: (at: Vector3) => number,
+    ): void {
+        const table = this.graphContext.getRowTable?.() ?? null;
+        if (table === null) {
+            return;
+        }
+
+        // The rows are placed in graph-root's space, as the batches draw them.
+        const world = this.graphContext.getScene().getTransformNodeByName("graph-root")?.getWorldMatrix() ?? null;
+        const place = new Float64Array(3);
+        const at = new Vector3();
+        const near: { row: number; distance: number }[] = [];
+        for (const row of painter.peekNodes(painter.pendingNodeCount)) {
+            if (rows.get(row) !== undefined || batches.columnRowOf(row) === undefined) {
+                continue;
+            }
+
+            table.restingPlaceOf(row, place, 0);
+            at.set(place[0], place[1], place[2]);
+            if (world !== null) {
+                Vector3.TransformCoordinatesToRef(at, world, at);
+            }
+
+            if (Frustum.IsPointInFrustum(at, planes)) {
+                near.push({ row, distance: offAxis(at) });
+            }
+        }
+
+        near.sort((a, b) => a.distance - b.distance);
+        const first = new Map<number, number>();
+        for (const { row, distance } of near) {
+            const paint = this.paintOf(painter, row);
+            if (paint === null || !(paint.style.visible === false || batches.keepsLook(row, paint))) {
+                break;
+            }
+
+            first.set(row, distance);
+        }
+
         painter.promoteNodes((row) => first.get(row) ?? Number.POSITIVE_INFINITY);
     }
 

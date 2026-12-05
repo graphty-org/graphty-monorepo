@@ -215,6 +215,8 @@ async function leave(element: ElementUnderTest, view: ReturnType<typeof render>)
     });
     // The chip's words are readable: 4.5:1 or more against what is behind them.
     assert.isAtLeast(textContrast(chip), 4.5);
+    // A dot and plain words, never a text pill (owner, 2026-11-07).
+    assert.isNull(chip.closest(".mantine-Badge-root"));
     const { entry } = element.autosaver.status;
     if (entry === null) {
         throw new Error("autosave wrote no entry");

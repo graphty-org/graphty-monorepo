@@ -86,7 +86,7 @@ export function PreviewRows({ preview }: Readonly<{ preview: SourcePreview }>): 
                         ))}
                     </Group>
                     {preview.columns.length === 0 ? null : (
-                        <Group gap={4} role="list" aria-label="Columns">
+                        <Group gap={8} role="list" aria-label="Columns">
                             {preview.columns.map((column) => {
                                 const Icon = TYPE_ICONS[column.type] ?? GLYPHS.mixed;
                                 return (

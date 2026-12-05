@@ -2873,12 +2873,13 @@ function FieldMessage({
  * @param props - Component props
  * @param props.missing - how many have no value.
  * @param props.side - nodes or edges.
- * @returns the chip, or null.
+ * @returns the mark, or null.
  */
 function NotMeasured({ missing, side }: Readonly<{ missing: number; side: Side }>): React.JSX.Element | null {
     if (missing === 0) {
         return null;
     }
+    // A mark, never a text pill (owner, 2026-11-07): its tooltip and name say how many are left out.
     return (
         <Tooltip
             label={`${many(missing, side)} ${missing === 1 ? "has" : "have"} no value and ${missing === 1 ? "is" : "are"} left out`}

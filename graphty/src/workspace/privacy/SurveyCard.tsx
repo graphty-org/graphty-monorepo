@@ -261,6 +261,7 @@ export function SurveyCard(): React.JSX.Element | null {
                         {choice !== null && choice === otherLabel ? (
                             <TextInput
                                 label="Your answer"
+                                // eslint-disable-next-line no-restricted-syntax -- a privacy warning the reader must see before typing, not an explanation
                                 description="Do not paste data from your graph. What you type here is sent."
                                 value={otherText}
                                 onChange={(event) => {

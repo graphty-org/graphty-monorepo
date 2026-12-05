@@ -6,7 +6,7 @@ import type {
     SourceMatchCounts,
     SourceStepPatch,
 } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Group, Radio, Stack, Switch, Text } from "@mantine/core";
+import { ActionIcon, Button, Group, Radio, Stack, Switch, Text, Tooltip } from "@mantine/core";
 import React, { useId } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -253,19 +253,21 @@ function Line(
             <SidePick {...props} end="b" />
             {/* The first match has no remove column: its pickers fill the card's width, as a selection card's do. */}
             {at === 0 ? null : (
-                <ActionIcon
-                    size="xs"
-                    variant="subtle"
-                    aria-label={`${WORKSPACE_WORDS.remove} ${WORKSPACE_WORDS.match.toLowerCase()} ${String(at + 1)}`}
-                    onClick={() => {
-                        onLines(
-                            card.lines.filter((_each, i) => i !== at),
-                            false,
-                        );
-                    }}
-                >
-                    <GLYPHS.close size={12} aria-hidden />
-                </ActionIcon>
+                <Tooltip label={`${WORKSPACE_WORDS.remove} ${WORKSPACE_WORDS.match.toLowerCase()} ${String(at + 1)}`}>
+                    <ActionIcon
+                        size="xs"
+                        variant="subtle"
+                        aria-label={`${WORKSPACE_WORDS.remove} ${WORKSPACE_WORDS.match.toLowerCase()} ${String(at + 1)}`}
+                        onClick={() => {
+                            onLines(
+                                card.lines.filter((_each, i) => i !== at),
+                                false,
+                            );
+                        }}
+                    >
+                        <GLYPHS.close size={12} aria-hidden />
+                    </ActionIcon>
+                </Tooltip>
             )}
             {two ? (
                 <>

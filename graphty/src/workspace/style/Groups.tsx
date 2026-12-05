@@ -869,7 +869,14 @@ function GroupActionsCell({
     const { channel, target } = descriptor;
     const { source } = from;
     return (
-        <Group gap={0} wrap="nowrap" justify="flex-end" onClick={keepClick} onKeyDown={keepKeys}>
+        <Group
+            className="ws-group-actions"
+            gap={0}
+            wrap="nowrap"
+            justify="flex-end"
+            onClick={keepClick}
+            onKeyDown={keepKeys}
+        >
             <ToggleIconButton
                 variant="swap"
                 label={`Hide ${source} ${row.name}`}

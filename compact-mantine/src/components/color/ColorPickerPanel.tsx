@@ -481,6 +481,7 @@ export function ColorPickerPanel({
                         data={[
                             {
                                 value: "solid",
+                                tooltip: labels.solid,
                                 label: (
                                     <>
                                         <SolidGlyph />
@@ -490,6 +491,7 @@ export function ColorPickerPanel({
                             },
                             {
                                 value: "gradient",
+                                tooltip: labels.gradient,
                                 label: (
                                     <>
                                         <GradientGlyph />

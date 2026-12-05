@@ -64,4 +64,13 @@ describe("SegmentedControl: a tooltip per option", () => {
         );
         expect(await tipOf(screen.getByTestId("on"))).toBe("Locked");
     });
+
+    it("requires a tooltip on an option that is not plain words, so none goes without one", () => {
+        // A type error, checked by tsc over this file: an icon option with no tooltip does not compile.
+        const untipped = (
+            // @ts-expect-error -- an option drawn as an element names itself in `tooltip`
+            <SegmentedControl aria-label="Lock" data={[{ value: "on", label: <UiGlyph name="lock" /> }]} />
+        );
+        expect(untipped.type).toBe(SegmentedControl);
+    });
 });

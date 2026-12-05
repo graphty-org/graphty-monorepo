@@ -1,12 +1,9 @@
-import { SegmentedControl } from "@graphty/compact-mantine";
+import { SegmentedControl, type SegmentedControlItem } from "@graphty/compact-mantine";
 import { Input } from "@mantine/core";
 import React from "react";
 
-/** One option of a {@link LabeledChoice}. */
-export interface ChoiceOption {
-    readonly value: string;
-    readonly label: React.ReactNode;
-}
+/** One option of a {@link LabeledChoice}: its words, or a drawing with the words of its tooltip. */
+export type ChoiceOption = SegmentedControlItem;
 
 /**
  * A one-of choice under six options, as grouped buttons with its name the small label above

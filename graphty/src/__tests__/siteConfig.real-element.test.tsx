@@ -68,6 +68,8 @@ describe("site.json", () => {
         const chip = await within(status).findByLabelText("Site: nightly");
         const webGpu = await within(status).findByTestId("webgpu-chip");
         assert.strictEqual(webGpu.nextElementSibling, chip);
+        // The status bar's states are a dot and plain words, never text pills (owner, 2026-11-07).
+        assert.isNull(status.querySelector(".mantine-Badge-root"));
         assert.isNull(within(screen.getByRole("banner")).queryByLabelText(/^Site: /));
     });
 

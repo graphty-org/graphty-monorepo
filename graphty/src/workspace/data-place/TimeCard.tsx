@@ -8,7 +8,7 @@
 
 import { ControlSection, FieldRow, PanelField, PanelLabelsProvider, SegmentedControl } from "@graphty/compact-mantine";
 import type { GraphSession, TimeResultsPolicy, TimeStep, TimeUnit } from "@graphty/graphty-element/session";
-import { Button, Input, Stack, Tooltip } from "@mantine/core";
+import { Button, Input, Stack } from "@mantine/core";
 import React, { useId } from "react";
 
 import { TIME_FIELD_EVENTS, useSessionEvents } from "../sessionEvents";
@@ -163,11 +163,8 @@ export function TimeCard({ session }: Readonly<{ session: GraphSession }>): Reac
                             value={settings.mode}
                             data={MODE_CHOICES.map((c) => ({
                                 value: c.value,
-                                label: (
-                                    <Tooltip label={c.note}>
-                                        <span>{c.label}</span>
-                                    </Tooltip>
-                                ),
+                                label: c.label,
+                                tooltip: c.note,
                             }))}
                             onChange={(picked) => {
                                 retune(session, store, {
@@ -184,11 +181,8 @@ export function TimeCard({ session }: Readonly<{ session: GraphSession }>): Reac
                             value={settings.results}
                             data={RESULTS_CHOICES.map((c) => ({
                                 value: c.value,
-                                label: (
-                                    <Tooltip label={c.label}>
-                                        <span>{RESULTS_SHORT[c.value]}</span>
-                                    </Tooltip>
-                                ),
+                                label: RESULTS_SHORT[c.value],
+                                tooltip: c.label,
                             }))}
                             onChange={(picked) => {
                                 retune(session, store, { results: picked as TimeResultsPolicy });

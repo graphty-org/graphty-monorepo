@@ -344,6 +344,7 @@ function recordCount(session: GraphSession, kind: RecordKind, scope: ScopeInput,
  */
 function MembersChip({ members, onRemove }: Readonly<{ members: Members; onRemove: () => void }>): React.JSX.Element {
     return (
+        // eslint-disable-next-line no-restricted-syntax -- a table filter, a removable value with its own remove button
         <Pill
             withRemoveButton
             removeButtonProps={{ "aria-label": `Show every node, not only ${members.name}` }}

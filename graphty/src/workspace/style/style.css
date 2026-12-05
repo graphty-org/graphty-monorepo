@@ -214,20 +214,52 @@
     opacity: 0.6;
 }
 
+/* The grip shows only while its row is hovered, focused or dragged, as Figma's are (owner,
+   2026-11-27), the same rule as the style tree's row actions. A touch screen has no hover to
+   reveal it, so there it stays visible. */
 .ws-drag-handle {
     cursor: grab;
     touch-action: none;
+    opacity: 0;
+    transition: opacity var(--cm-duration-sm) var(--cm-ease-out);
+}
+
+.ws-shader-row:hover .ws-drag-handle,
+.ws-shader-row:focus-within .ws-drag-handle,
+.ws-shader-row[data-dragging] .ws-drag-handle {
+    opacity: 1;
+}
+
+/* A group row's eye and menu, as Figma's layer rows: shown while the row is hovered, focused or
+   selected, while its menu is open, and on a group that is hidden (its crossed eye says so). */
+.ws-group-actions {
+    opacity: 0;
+    transition: opacity var(--cm-duration-sm) var(--cm-ease-out);
+}
+
+.cm-dt-row:hover .ws-group-actions,
+.cm-dt-row:focus-within .ws-group-actions,
+.cm-dt-row[data-selected] .ws-group-actions,
+.ws-group-actions:has([aria-pressed="true"], [aria-expanded="true"]) {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .ws-drag-handle,
+    .ws-group-actions {
+        opacity: 1;
+    }
 }
 
 .ws-shader-name,
-.ws-place-badge {
+.ws-place-mark {
     display: flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
 }
 
-.ws-place-badge {
+.ws-place-mark {
     color: var(--cm-text-secondary, var(--mantine-color-dimmed));
     font-size: var(--mantine-font-size-xs);
 }

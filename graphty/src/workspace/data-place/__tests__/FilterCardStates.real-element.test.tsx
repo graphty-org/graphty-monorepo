@@ -124,10 +124,11 @@ describe("Filter cards in their less common states", () => {
         const session = await openWithGraph();
         await session.visibility.addCondition({ id: "pick", effect: "select", rule: { kind: "degree", min: 3 } });
         const pick = await card(/^Select /);
-        // A Select card hides nothing: everything stays, so its chip counts all 8 nodes.
-        await waitFor(() => {
-            assert.isNotNull(pick.getByText("8 of 8"));
-        });
+        // A Select card hides nothing: everything stays, so its chip counts all 8 nodes. The chip holds the
+        // count alone; "of 8" follows it as plain words, never in the pill (owner, 2026-11-07: no text pills).
+        const count = await waitFor(() => pick.getByText("of 8", { exact: false }));
+        assert.strictEqual(count.textContent?.replace(/^Nodes? /u, ""), "8 of 8");
+        assert.strictEqual(count.querySelector(".cm-entity-text")?.textContent, "8");
         assert.isNull(screen.queryByRole("button", { name: "Clear filters" }), "a Select card is no filter to clear");
 
         await userEvent.click(pick.getAllByRole("button")[0] ?? document.body);

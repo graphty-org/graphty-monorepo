@@ -395,7 +395,7 @@ describe("network data from the start page", () => {
             Boolean(section.compareDocumentPosition(generators) & Node.DOCUMENT_POSITION_FOLLOWING),
             "before the generators",
         );
-        const tiles = within(section).getAllByRole("button");
+        const tiles = within(section).getAllByRole("button", { name: /^Load network data: / });
         assert.deepEqual(
             tiles.map((tile) => tile.getAttribute("aria-label")),
             [

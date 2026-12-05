@@ -33,11 +33,16 @@ export function ReplaceReceipt({ before, after, report, onShow }: ReplaceReceipt
         <span className="rp-receipt" style={{ display: "inline-flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
             <span>{`Replaced ${before} with ${after}`}</span>
             {(["node", "edge"] as const).flatMap((kind) =>
-                countWords(report[kind === "node" ? "nodes" : "edges"]).map((words) => (
-                    <EntityChip key={`${kind}-${words}`} kind={kind}>
-                        {words}
-                    </EntityChip>
-                )),
+                countWords(report[kind === "node" ? "nodes" : "edges"]).map((words) => {
+                    // The chip holds the count ("+12", "40"); a word after it ("changed") is plain text.
+                    const [count, ...rest] = words.split(" ");
+                    return (
+                        <span key={`${kind}-${words}`}>
+                            <EntityChip kind={kind}>{count}</EntityChip>
+                            {rest.length > 0 ? ` ${rest.join(" ")}` : null}
+                        </span>
+                    );
+                }),
             )}
             {unbound.map((words) => (
                 <span key={words}>{words}</span>

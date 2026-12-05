@@ -811,6 +811,7 @@ export function AddButton({
     const full = options.length === 0 || disabledReason !== undefined;
     const reason = disabledReason ?? `Everything in ${kind} ${title.toLowerCase()} is set`;
     const button = (
+        // eslint-disable-next-line graphty/icon-button-tooltip -- every return below puts it in a Tooltip or TargetTooltip
         <ActionIcon
             variant="subtle"
             size="sm"

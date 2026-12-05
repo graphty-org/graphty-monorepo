@@ -1,6 +1,6 @@
-import { Badge } from "@mantine/core";
 import type React from "react";
 
+import { StatusDot } from "./StatusDot";
 import { useAccelerationStatus } from "./useAccelerationStatus";
 
 /**
@@ -15,8 +15,8 @@ export function WebGpuChip(): React.JSX.Element | null {
     }
     const on = status.state === "active" || status.state === "idle";
     return (
-        <Badge variant="dot" color={on ? "green.8" : "gray.6"} data-testid="webgpu-chip">
+        <StatusDot color={on ? "green.8" : "gray.6"} data-testid="webgpu-chip">
             {on ? "WebGPU: enabled" : "WebGPU: disabled"}
-        </Badge>
+        </StatusDot>
     );
 }

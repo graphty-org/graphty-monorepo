@@ -372,9 +372,10 @@ function ScopeChips({
             {kinds.map((kind) => {
                 const part = kind === "edge" ? "edges" : "nodes";
                 return (
-                    <EntityChip key={kind} kind={kind}>
-                        {ofWhole(rows[part], all[part])}
-                    </EntityChip>
+                    <span key={kind}>
+                        <EntityChip kind={kind}>{formatNumber(rows[part])}</EntityChip>
+                        {rows[part] === all[part] ? null : ` of ${formatNumber(all[part])}`}
+                    </span>
                 );
             })}
         </>

@@ -61,7 +61,7 @@ export function SampleCard({ card, label, onClick, corner, busy = false }: Sampl
             onClick={onClick}
         >
             <CardPicture address={card.picture} />
-            <span className="ws-land-sample-tag">
+            <span className="ws-land-sample-field">
                 {generated ? <GLYPHS.generated size={11} aria-hidden /> : null}
                 {card.field}
             </span>

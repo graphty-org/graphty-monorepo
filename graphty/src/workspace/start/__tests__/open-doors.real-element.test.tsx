@@ -268,7 +268,7 @@ describe("the loading doors on the real element", () => {
         assert.isNotNull(toast);
         assert.deepEqual(
             [...(toast?.querySelectorAll(".cm-entity-text") ?? [])].map((chip) => chip.textContent),
-            ["+12", "-3", "40 changed"],
+            ["+12", "-3", "40"],
         );
         await userEvent.click(page.elementLocator(toast).getByRole("button", { name: "Undo", exact: true }));
         await holds(session, 40, 150);

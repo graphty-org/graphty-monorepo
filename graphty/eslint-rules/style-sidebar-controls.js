@@ -17,6 +17,8 @@
 
 import { readFileSync } from "node:fs";
 
+import { nameOf } from "./jsx-name.js";
+
 /**
  * @typedef {{ name: string, from: string }} Entry
  * @typedef {{ controls: Entry[], containers: Entry[], elsewhere: string[], elsewhereProps: string[] }} ApprovedList
@@ -42,22 +44,6 @@ const ELSEWHERE_PROPS = new Set([...LIST.elsewhere, ...LIST.elsewhereProps]);
  */
 function isUiLibrary(source) {
     return typeof source === "string" && (source.startsWith("@mantine/") || source === "@graphty/compact-mantine");
-}
-
-/**
- * A JSX element name as written: `Text`, `Menu.Item`; undefined for a namespaced name.
- * @param {any} name - the JSX name node.
- * @returns {string | undefined} the name.
- */
-function nameOf(name) {
-    if (name.type === "JSXIdentifier") {
-        return name.name;
-    }
-    if (name.type === "JSXMemberExpression") {
-        const object = nameOf(name.object);
-        return object === undefined ? undefined : `${object}.${name.property.name}`;
-    }
-    return undefined;
 }
 
 /** @type {import("eslint").Rule.RuleModule} */

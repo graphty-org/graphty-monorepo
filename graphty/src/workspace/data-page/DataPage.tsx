@@ -42,7 +42,6 @@ import {
     Tabs,
     Text,
     Title,
-    Tooltip,
     VisuallyHidden,
 } from "@mantine/core";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -1742,19 +1741,13 @@ function UnmatchedLine({
                     data={[
                         {
                             value: "add",
-                            label: (
-                                <Tooltip label={UNMATCHED_HINTS.add}>
-                                    <span>Add</span>
-                                </Tooltip>
-                            ),
+                            label: "Add",
+                            tooltip: UNMATCHED_HINTS.add,
                         },
                         {
                             value: "leave-out",
-                            label: (
-                                <Tooltip label={UNMATCHED_HINTS["leave-out"]}>
-                                    <span>Leave out</span>
-                                </Tooltip>
-                            ),
+                            label: "Leave out",
+                            tooltip: UNMATCHED_HINTS["leave-out"],
                         },
                     ]}
                     onChange={(value) => {

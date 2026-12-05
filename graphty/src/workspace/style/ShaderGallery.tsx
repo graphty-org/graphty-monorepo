@@ -310,7 +310,7 @@ export function ShaderGallery({
                 picture={descriptor.thumbnail}
                 badge={
                     tab === "background" ? undefined : (
-                        <span className="ws-place-badge">
+                        <span className="ws-place-mark">
                             <PlaceDiagram place={descriptor.place} tab={tab} />
                             <span>{placeWords(descriptor.place, tab)}</span>
                         </span>

@@ -80,6 +80,15 @@
     width: 160px;
 }
 
+/* A joined file's or table's name in the bar: its glyph and plain words, never a pill. */
+.jn-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    font-size: var(--mantine-font-size-xs);
+}
+
 /* The live counts. */
 .jn-chips {
     display: flex;
@@ -92,7 +101,7 @@
     flex: 0 0 auto;
 }
 
-.jn-chip {
+.jn-choice {
     display: inline-flex;
     align-items: center;
     gap: 4px;

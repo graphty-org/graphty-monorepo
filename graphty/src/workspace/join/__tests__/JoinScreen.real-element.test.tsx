@@ -545,13 +545,18 @@ describe("the join screen on the real element", () => {
             // Row 11 repeats row 6 (G03 to G04); row 12 ends at G12, which the graph lacks.
             assert.strictEqual(now[5], "Edge G03 - G04");
             assert.strictEqual(now[10], "Repeat, not added");
-            assert.strictEqual(now[11], "Edge G09 - G12, new node");
+            assert.strictEqual(now[11], "Edge G09 - G12 new node");
+            // The chip holds the edge's two ends; "new node" is plain text beside it, never in the pill.
+            const cell = [...incoming.querySelectorAll('[role="row"]')][12]?.querySelector(
+                '[role="rowheader"], [role="gridcell"]',
+            );
+            assert.strictEqual(cell?.querySelector(".cm-entity-text")?.textContent, "G09 - G12");
         });
 
         // The new node's chip narrows the file's table to the row that adds it, and takes it back.
         await toggle(join, "1 new node");
         await waitFor(() => {
-            assert.deepEqual(tags(), ["Edge G09 - G12, new node"]);
+            assert.deepEqual(tags(), ["Edge G09 - G12 new node"]);
         });
         await toggle(join, "All");
         await toggle(join, "14 edges added");

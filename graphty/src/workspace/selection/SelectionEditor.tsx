@@ -1187,13 +1187,12 @@ export function SelectionEditor({
                                 value={step.op}
                                 data={CARD_VERBS.map((op) => ({
                                     value: op,
+                                    tooltip: VERB_TIPS[op],
                                     label: (
-                                        <Tooltip label={VERB_TIPS[op]} openDelay={500}>
-                                            <span className="sel-verb-choice" data-verb={op}>
-                                                <VerbGlyph op={op} />
-                                                {VERB_WORDS[op].word}
-                                            </span>
-                                        </Tooltip>
+                                        <span className="sel-verb-choice" data-verb={op}>
+                                            <VerbGlyph op={op} />
+                                            {VERB_WORDS[op].word}
+                                        </span>
                                     ),
                                 }))}
                                 onChange={(value) => {

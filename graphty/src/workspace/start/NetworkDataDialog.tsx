@@ -61,7 +61,7 @@ export function NetworkDataDialog(): React.JSX.Element {
                                         openServerForm(store, card.source);
                                     }}
                                 >
-                                    <span className="ws-land-net-badge" aria-hidden>
+                                    <span className="ws-land-net-mark" aria-hidden>
                                         {card.badge}
                                     </span>
                                     <b>{card.name}</b>

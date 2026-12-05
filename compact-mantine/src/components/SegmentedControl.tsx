@@ -7,15 +7,26 @@ import {
 import React from "react";
 
 /**
- * One option of a {@link SegmentedControl}: Mantine's option, with the words its hover tooltip shows.
+ * One option of a {@link SegmentedControl}: Mantine's option, with the words its hover tooltip shows
+ * (figma-spec 5.2, "Tooltip per option"). A word option shows its word when `tooltip` is not given; an
+ * option drawn as anything else (an icon, a styled span) must name itself in `tooltip`, so no option
+ * goes without one.
  */
-export interface SegmentedControlItem extends MantineSegmentedControlItem {
-    /**
-     * The option's hover tooltip (figma-spec 5.2, "Tooltip per option"). A word option shows its
-     * word when this is not given; an option drawn as an icon must name itself here.
-     */
-    tooltip?: React.ReactNode;
-}
+export type SegmentedControlItem = Omit<MantineSegmentedControlItem, "label"> &
+    (
+        | {
+              /** The option's words. */
+              label: string;
+              /** Its hover tooltip, when its words are not enough. */
+              tooltip?: React.ReactNode;
+          }
+        | {
+              /** The option as drawn: an icon or other element. */
+              label: React.ReactNode;
+              /** Its hover tooltip, required for an option that is not plain words. */
+              tooltip: React.ReactNode;
+          }
+    );
 
 /**
  * Puts an option's label inside a hover tooltip.

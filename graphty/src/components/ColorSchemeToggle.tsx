@@ -1,4 +1,4 @@
-import { ActionIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import { ActionIcon, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { Moon, Sun } from "lucide-react";
 import React from "react";
 
@@ -12,16 +12,19 @@ export function ColorSchemeToggle(): React.JSX.Element {
     const { toggleColorScheme } = useMantineColorScheme();
     const scheme = useComputedColorScheme("dark");
 
+    const name = `Switch to ${scheme === "dark" ? "light" : "dark"} mode`;
     return (
-        <ActionIcon
-            variant="subtle"
-            size="md"
-            onClick={() => {
-                toggleColorScheme();
-            }}
-            aria-label={`Switch to ${scheme === "dark" ? "light" : "dark"} mode`}
-        >
-            {scheme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-        </ActionIcon>
+        <Tooltip label={name}>
+            <ActionIcon
+                variant="subtle"
+                size="md"
+                onClick={() => {
+                    toggleColorScheme();
+                }}
+                aria-label={name}
+            >
+                {scheme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+            </ActionIcon>
+        </Tooltip>
     );
 }

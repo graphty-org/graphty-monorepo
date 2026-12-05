@@ -156,16 +156,18 @@ export function MatchRow({
                                 }}
                             />
                             {!edges && at > 0 ? (
-                                <ActionIcon
-                                    variant="subtle"
-                                    size="sm"
-                                    aria-label={`Remove ${name}`}
-                                    onClick={() => {
-                                        onChange({ ...choices, keys: choices.keys.filter((_each, i) => i !== at) });
-                                    }}
-                                >
-                                    <GLYPHS.remove size={14} aria-hidden />
-                                </ActionIcon>
+                                <Tooltip label={`Remove ${name}`}>
+                                    <ActionIcon
+                                        variant="subtle"
+                                        size="sm"
+                                        aria-label={`Remove ${name}`}
+                                        onClick={() => {
+                                            onChange({ ...choices, keys: choices.keys.filter((_each, i) => i !== at) });
+                                        }}
+                                    >
+                                        <GLYPHS.remove size={14} aria-hidden />
+                                    </ActionIcon>
+                                </Tooltip>
                             ) : null}
                         </div>
                     );

@@ -14,6 +14,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { assertNoPills } from "../../../test/pills";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { tooltipOf } from "../../../test/tooltip";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -167,18 +168,16 @@ describe("the Layout popover", () => {
             "the element's recommendation is marked",
         );
         assertNoPills(popover, "the Layout pop-over");
-        for (const row of rows) {
-            const line = row.querySelector('[data-testid="layout-description"]')?.textContent ?? "";
-            assert.isNotEmpty(line.trim(), `${row.textContent} has a description`);
-        }
         assert.isFalse(
-            rows.some((row) => {
-                const description = row.querySelector('[data-testid="layout-description"]')?.textContent ?? "";
-                return /flat/i.test(row.textContent.replace(description, ""));
-            }),
+            rows.some((row) => /flat/i.test(row.textContent)),
             "no separate flat force",
         );
         const force = within(popover).getByRole("option", { name: /^Force(?!Atlas)/ });
+        // What a layout does is a hover away, never a line under its row (owner, 2026-09-05).
+        const said = force.getAttribute("aria-description") ?? "";
+        assert.isNotEmpty(said.trim(), "Force says what it does");
+        assert.notInclude(force.textContent, said, "the row draws no description line");
+        assert.strictEqual(await tooltipOf(force), said, "its hover shows what it does");
         assert.strictEqual(force.getAttribute("aria-selected"), "true", "the current layout is checked");
         const rings = within(popover).getByRole("option", { name: /^Rings around a node/ });
         assert.strictEqual(rings.getAttribute("aria-disabled"), "true");

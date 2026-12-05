@@ -98,15 +98,37 @@ buttons must have tooltips?"):
 
 - Every icon button and every option of a button group shows a hover tooltip naming it (and its key, when it
   has one), as "Buttons are icons" above requires. compact-mantine's `SegmentedControl` tips every option: a word option shows its word, and an icon
-  option passes its words as the option's `tooltip`. A button whose face is its words, and the x that closes a
-  pop-over or removes a value, need none.
+  option passes its words as the option's `tooltip`, which its types require of an option that is not plain
+  words. A button whose face is its words, and the x that closes a pop-over or removes a value, need none.
+  `graphty/eslint-rules/icon-button-tooltip.js` reports an `ActionIcon` in no tooltip and with no `title`.
 
-Added 2026-11-07 (owner: "text in pills like \"assistant result\" is not minimalistic or polished. it should also
+Added 2026-11-27 (owner: "figma is using selection and on-hover to make its controls look simpler when they aren't
+the focus. for example the "eye" icon or "four dots" icon are hidden unless a row is hovered or selected."):
+
+- A row's controls (a layer's lock and eye, a drag grip) are hidden at rest and shown on the hovered, focused or
+  selected row, and while they are on (a hidden layer's eye, a locked layer's lock).
+
+Added 2026-11-07 (owner: "text in pills like "assistant result" is not minimalistic or polished. it should also
 be included only if absolutely necessary."):
 
 - No text pills. A fact about a thing is a glyph with a tooltip (`graphty/src/workspace/GlyphMark.tsx`) or plain
-  words; a pill stays only where it is the thing itself (a note's tag, a removable value, a status dot), and
-  `graphty/eslint.config.js` lists each such file with its reason.
+  words; a pill stays only where it is the thing itself (a note's tag, a removable value, a status dot, a name that
+  opens what it names), and says so in an eslint-disable comment where it is drawn. `graphty/eslint.config.js`
+  reports Mantine's `Badge` and `Pill` and any element classed as a chip, badge, pill or tag. compact-mantine's
+  `EntityChip` holds a count or a name, never words: "52 matched" is the chip "52" and the word "matched".
+
+Added 2026-09-05 (owner: "the UX is becoming intimidatingly text-heavy. consider moving some of the newbie text to
+information circles ("i" inside a circle) where on-hover or on-click would display it"):
+
+- An explanation is never a sentence under a field or a list row. A field's explanation sits behind a circled "i"
+  beside it (`graphty/src/workspace/Explained.tsx`, compact-mantine's `InfoCircle`, which opens on hover, focus or
+  tap); a list row's (a layout's) is its hover tooltip. A field's description keeps only a short fact about its
+  state ("From Florentine families."). `graphty/eslint.config.js` reports a `description` of six words or more.
+- The same holds for a section's intro and a dialog's explanation: the start page's library sections, a
+  generator's description, a large dataset's opening time and Recent projects' notes each sit behind a circled "i"
+  beside the heading or fact they explain. A fact stays visible (a size, a count, where data comes from), and so
+  does a sample card's line, which is the library's content. `ExplanationsInInfoCircles.test.tsx` sweeps those
+  surfaces for any visible sentence of six words or more.
 
 ## Where they apply
 
@@ -167,8 +189,7 @@ compact-mantine (locked to Figma; each needs the owner's approval):
 - `MultiSelect` cannot hold presets (one pick setting several values).
 - `PanelField kind="select"` draws no per-option glyph or dimmed detail; `PanelField` draws its label inside the
   field, not above it (use `FieldRow` or `ControlGroup` for a name above).
-- `FileSource`'s "Choose file" and "Choose folder" icon buttons show no hover tooltip; `InfoCircle` opens only on
-  click.
+- `FileSource`'s "Choose file" and "Choose folder" icon buttons show no hover tooltip.
 
 graphty-element (additive API changes):
 

@@ -24,6 +24,7 @@ export function TimeChip(): React.JSX.Element | null {
     const window = session.time.current;
     const words = windowWords(window, unitOf(session), session.time.timeZone);
     return (
+        // eslint-disable-next-line no-restricted-syntax -- the time window's button beside its clear button: controls, not a pill
         <Group gap={0} wrap="nowrap" className="tl-chip">
             <Tooltip label={`Time: ${words}`}>
                 <Button

@@ -1,6 +1,6 @@
-import { ModalFooter, PageList } from "@graphty/compact-mantine";
+import { InfoCircle, ModalFooter, PageList, TargetTooltip } from "@graphty/compact-mantine";
 import { browserProjects } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Menu, Modal, Text } from "@mantine/core";
+import { ActionIcon, Button, Group, Menu, Modal, Text } from "@mantine/core";
 import React, { type RefObject, useEffect, useRef, useState } from "react";
 
 import { focusIsLost } from "../frame/focus";
@@ -22,9 +22,11 @@ function RowMenu({ entry, onRemove }: Readonly<{ entry: RecentProject; onRemove:
     return (
         <Menu position="bottom-end" withinPortal>
             <Menu.Target>
-                <ActionIcon variant="subtle" size="sm" aria-label={`More for ${entry.name}`}>
-                    <GLYPHS.more size={14} aria-hidden />
-                </ActionIcon>
+                <TargetTooltip label={`More for ${entry.name}`}>
+                    <ActionIcon variant="subtle" size="sm" aria-label={`More for ${entry.name}`}>
+                        <GLYPHS.more size={14} aria-hidden />
+                    </ActionIcon>
+                </TargetTooltip>
             </Menu.Target>
             <Menu.Dropdown>
                 <Menu.Item onClick={onRemove}>
@@ -152,9 +154,14 @@ export function RecentProjects({
     const mayBeCleared = useMayBeCleared(entries.some((entry) => entry.stored === true));
     if (entries.length === 0) {
         return (
-            <Text size="xs" c="dimmed">
-                Projects you save appear here. They are kept in this browser.
-            </Text>
+            <Group gap={4} wrap="nowrap">
+                <Text size="xs" c="dimmed">
+                    No saved projects
+                </Text>
+                <InfoCircle label="Recent projects">
+                    Projects you save appear here. They are kept in this browser.
+                </InfoCircle>
+            </Group>
         );
     }
 
@@ -210,9 +217,14 @@ export function RecentProjects({
                 }}
             />
             {mayBeCleared && (
-                <Text size="xs" c="dimmed" mt="xs">
-                    This browser can clear projects kept here. Save a local copy of any project you need to keep.
-                </Text>
+                <Group gap={4} wrap="nowrap" mt="xs">
+                    <Text size="xs" c="dimmed">
+                        This browser may clear these
+                    </Text>
+                    <InfoCircle label="Projects kept in this browser">
+                        This browser can clear projects kept here. Save a local copy of any project you need to keep.
+                    </InfoCircle>
+                </Group>
             )}
             <RemoveDialog
                 entry={removing}

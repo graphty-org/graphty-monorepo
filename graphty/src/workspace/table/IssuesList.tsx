@@ -108,6 +108,7 @@ function IssueActions({ issue }: Readonly<{ issue: DataIssue }>): React.JSX.Elem
                 value={current ?? ""}
                 data={fixes.map((fix) => ({
                     value: fix,
+                    tooltip: fixLabel(fix),
                     label:
                         fix === current ? (
                             // The fix the data already shows: a press keeps it and settles the issue.

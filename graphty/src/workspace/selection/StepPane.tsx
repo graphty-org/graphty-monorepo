@@ -1197,22 +1197,25 @@ function SettingChips({
                 const value = params[option.name];
                 const said = `${option.plainName} ${typeof value === "number" ? formatNumber(value) : String(value)}`;
                 return (
+                    // eslint-disable-next-line no-restricted-syntax -- a changed setting with its own reset button, a removable value
                     <Group key={option.name} gap={0} wrap="nowrap" className="sel-setting-chip">
                         <UnstyledButton aria-label={`${said}, settings`} onClick={onOpen}>
                             <Text size="sm" span>
                                 {said}
                             </Text>
                         </UnstyledButton>
-                        <ActionIcon
-                            variant="subtle"
-                            size="xs"
-                            aria-label={`Reset ${option.plainName}`}
-                            onClick={() => {
-                                onReset(option.name);
-                            }}
-                        >
-                            <GLYPHS.close size={10} aria-hidden />
-                        </ActionIcon>
+                        <Tooltip label={`Reset ${option.plainName}`}>
+                            <ActionIcon
+                                variant="subtle"
+                                size="xs"
+                                aria-label={`Reset ${option.plainName}`}
+                                onClick={() => {
+                                    onReset(option.name);
+                                }}
+                            >
+                                <GLYPHS.close size={10} aria-hidden />
+                            </ActionIcon>
+                        </Tooltip>
                     </Group>
                 );
             })}

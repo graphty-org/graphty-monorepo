@@ -75,6 +75,7 @@ const ENDPOINT_PAIRS: readonly (readonly [string, string])[] = [
 interface KnownFields {
     readonly nodeIdPath: string;
     readonly edgeIdPath?: string | null;
+    readonly edgeWeightPath?: string | null;
 }
 
 /**
@@ -165,6 +166,18 @@ function timeRoles(mapping: LoadChoices["mapping"]): { readonly nodes?: string; 
 }
 
 /**
+ * The weight column of rows that name none, as the ingest path reads it: the configured
+ * `edgeWeightPath`, else the legacy `value` key, when the rows carry it.
+ * @param edges - The edge rows.
+ * @param known - The configured paths.
+ * @returns The column, or undefined when the rows carry neither.
+ */
+function configuredWeight(edges: readonly Row[], known: KnownFields): string | undefined {
+    const first = edges[0] ?? {};
+    return [known.edgeWeightPath, "value"].find((c): c is string => typeof c === "string" && c in first);
+}
+
+/**
  * What a source's edge rows are for: their ends, the spaces of each end, the weight and the edge key.
  * @param edges - The edge rows.
  * @param held - The rows the load read, with the columns it read them by.
@@ -188,7 +201,7 @@ function edgeMappingOf(
         ...defined({
             sourceSpace: from?.space ?? from?.type ?? space,
             targetSpace: to?.space ?? to?.type ?? space,
-            weight: typeof held.weight === "string" ? held.weight : undefined,
+            weight: held.weight === undefined ? configuredWeight(edges, known) : (held.weight ?? undefined),
             edgeId: edgeId !== undefined && edgeId in (edges[0] ?? {}) ? edgeId : undefined,
         }),
     };

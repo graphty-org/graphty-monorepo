@@ -30,7 +30,27 @@ describe("loop-record-hook", () => {
             cron: "*/30 * * * *",
             prompt: "/issue-round",
             createdAt: "2026-11-17T21:15:00.000Z",
+            maxAgeMs: 7 * 24 * 60 * 60 * 1000,
         });
+    });
+
+    it("records a structured CronCreate result: id from the object, maxAgeMs stored", () => {
+        const root = mkdtempSync(join(tmpdir(), "loop-rec-"));
+        const response = {
+            id: "ac0c7f14",
+            humanSchedule: "7,37 * * * *",
+            recurring: true,
+            durable: false,
+            nextFireAt: 1795895224859.1118,
+            maxAgeMs: 2592000000,
+        };
+        record({ ...created("/pipeline-round"), tool_response: response }, root, NOW);
+        assert.equal(read(root, "pipeline-round").id, "ac0c7f14");
+        assert.equal(read(root, "pipeline-round").maxAgeMs, 2592000000);
+        record({ ...created("/issue-round"), tool_response: JSON.stringify({ id: "s2", maxAgeMs: 5 }) }, root, NOW);
+        assert.deepEqual([read(root, "issue-round").id, read(root, "issue-round").maxAgeMs], ["s2", 5]);
+        const once = { ...created("/issue-round"), tool_response: { ...response, id: "one", recurring: false } };
+        assert.equal(record(once, root, NOW), null);
     });
 
     it("keeps the one-client loop under pipeline-round, ignores other prompts and one-shot jobs", () => {

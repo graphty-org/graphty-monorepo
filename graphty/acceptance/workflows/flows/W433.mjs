@@ -119,12 +119,14 @@ export default {
             const kinds = await g.session((s) => s.styles.legend().map((b) => `${b.channel}:${b.kind}`));
             assert.ok(kinds.includes("edge.color:diverging"), JSON.stringify(kinds));
         },
-        "each kind of node has one color of its own": async (g) => {
+        "each kind of node off the path has one color of its own": async (g) => {
             const colors = await look(g, "node", "node.color");
             const kinds = await g.session((s) => s.data.nodes().map((n) => [n.id, n.kind]));
+            // the Shortest path layer paints the taxon and metabolite on the route over the color by kind
+            const onPath = new Set((await latestPath(g)).nodes);
             const byKind = {};
             for (const [id, kind] of kinds) {
-                if (!kind) continue;
+                if (!kind || onPath.has(String(id))) continue;
                 byKind[kind] ??= new Set();
                 byKind[kind].add(colors[id]);
             }

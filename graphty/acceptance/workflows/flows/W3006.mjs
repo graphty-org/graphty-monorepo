@@ -3,7 +3,7 @@
  * (one per half-year window, each edge dated by its window's start), the assets' sectors joined
  * onto them, the edges' window_start declared as time, a six-month window on the first tree stepping
  * by quarter, a seeded ForceAtlas2 layout, node color by sector and Degree. The walk opens the
- * Timeline, sets results to rerun as the window moves, steps forward four quarters to the crisis
+ * Timeline, sets results to rerun as the window moves, steps forward three quarters to the crisis
  * window, where the Degree ranking is read again, and shows the legend. Prices, correlations, side
  * by side windows and a per-window table are pending.
  *
@@ -77,7 +77,9 @@ export default {
             await u.key("Escape");
         });
         await u.step("4. Step to the crisis window and read the ranking again", async () => {
-            for (let i = 0; i < 4; i++) await u.click(dock.getByRole("button", { name: "Step forward", exact: true }));
+            // Three quarters reach Oct 2020 - Mar 2021, which holds the third tree (2021-01-01); the
+            // data ends there, so the Timeline disables Step forward instead of a fourth step.
+            for (let i = 0; i < 3; i++) await u.click(dock.getByRole("button", { name: "Step forward", exact: true }));
         });
         await u.step("7. Show the legend for the figure", () => legend(u));
     },
@@ -85,12 +87,20 @@ export default {
     checks: {
         "results rerun as the window moves": async (g) =>
             assert.equal(await g.session((s) => s.time.settings.results), "rerun"),
-        "the window starts at 2021-01-01, the third tree, with its 11 edges inside": async (g) => {
-            const t = await g.session((s) => ({
-                from: Number(s.time.current.from) === s.time.parse("2021-01-01"),
-                edges: s.time.inside?.edges,
-            }));
-            assert.deepEqual(t, { from: true, edges: 11 });
+        "the window holds the third tree (2021-01-01) and not the second, with its 11 edges inside": async (g) => {
+            const t = await g.session((s) => {
+                const [from, to] = [Number(s.time.current.from), Number(s.time.current.to)];
+                return {
+                    third: from <= s.time.parse("2021-01-01") && to >= s.time.parse("2021-01-01"),
+                    second: from <= s.time.parse("2020-07-01"),
+                    edges: s.time.inside?.edges,
+                };
+            });
+            assert.deepEqual(t, { third: true, second: false, edges: 11 });
+            const forward = g.page
+                .getByRole("region", { name: "Timeline" })
+                .getByRole("button", { name: "Step forward", exact: true });
+            assert.equal(await forward.isDisabled(), true, "the window is at the end of the data");
         },
         "Degree reran for the window: A05 tops it now, where A01 did in the first window": async (g) => {
             assert.equal(SAVED.first, "A01");

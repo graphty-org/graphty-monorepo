@@ -7,6 +7,7 @@
  *
  *   node graphty/acceptance/workflows/run.mjs                      every test, on up to 4 browsers
  *   node graphty/acceptance/workflows/run.mjs --only W30,open-a     tests whose id starts with one of these
+ *   node graphty/acceptance/workflows/run.mjs --only 'W30$,W31$'    a "$" at the end matches the whole id
  *   node graphty/acceptance/workflows/run.mjs --kind shared         only shared-step tests (or flows)
  *   node graphty/acceptance/workflows/run.mjs --list                the tests, nothing run
  *   node graphty/acceptance/workflows/run.mjs --workers 1           one browser
@@ -95,9 +96,10 @@ function discover(kind) {
 export function select(o) {
     const all = (o.kind ? [o.kind] : KINDS).flatMap((kind) => discover(kind));
     if (!o.only) return all;
-    const unknown = o.only.filter((p) => !all.some((t) => t.id.startsWith(p)));
+    const hit = (id, p) => (p.endsWith("$") ? id === p.slice(0, -1) : id.startsWith(p));
+    const unknown = o.only.filter((p) => !all.some((t) => hit(t.id, p)));
     if (unknown.length) throw new Error(`no test starts with: ${unknown.join(", ")}`);
-    return all.filter((t) => o.only.some((p) => t.id.startsWith(p)));
+    return all.filter((t) => o.only.some((p) => hit(t.id, p)));
 }
 
 /**

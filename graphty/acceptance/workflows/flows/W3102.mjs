@@ -161,5 +161,9 @@ export default {
             reason: "missing: no SIF writer (GraphML export is covered by export-data)",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // Connected components paints each group with its own layer, so the group row opens that
+        // layer instead of the group, and the layer has no Size row and no Over-represented section
+        { step: "2. Open the subnetwork rich in the TCA cycle", bug: 11089 },
+    ],
 };

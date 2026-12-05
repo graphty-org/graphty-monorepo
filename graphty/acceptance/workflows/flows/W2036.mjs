@@ -138,5 +138,7 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    // graphty-element issue #11098: a rerun on a window move reads the whole graph, so PageRank
+    // covers every decision, not only those dated by the end of 2010
+    knownBugs: [{ check: "with the window grown to 2010, PageRank covers only decisions dated by then", bug: 11098 }],
 };

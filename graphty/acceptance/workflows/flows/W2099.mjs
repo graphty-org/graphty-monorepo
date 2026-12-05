@@ -89,12 +89,14 @@ export default {
                 String(count + 1),
                 "one row per match and the header",
             );
+            // A header cell is a plain <th> (columnheader by its tag, no role attribute) and each row's
+            // id cell is a rowheader (compact-mantine DataTable), so both are read with the gridcells.
             const rows = await grid
                 .getByRole("row")
                 .evaluateAll((els) =>
                     els.map((el) =>
-                        [...el.querySelectorAll('[role="columnheader"],[role="gridcell"]')].map((c) =>
-                            c.innerText.trim(),
+                        [...el.querySelectorAll('th,[role="columnheader"],[role="rowheader"],[role="gridcell"]')].map(
+                            (c) => c.innerText.trim(),
                         ),
                     ),
                 );

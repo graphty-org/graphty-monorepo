@@ -69,9 +69,10 @@ export function addSource(p, name, mapping) {
  * @param name the file
  * @param key the table's key column
  * @param columns the columns to join
+ * @param [extra] more of the join screen's choices, such as unmatchedRows "add"
  * @returns the join report (matched and unmatched keys) the join screen shows
  */
-export function joinOntoNodes(p, name, key, columns) {
+export function joinOntoNodes(p, name, key, columns, extra = {}) {
     return p.session(
         async (s, o) => {
             const draft = await s.data.prepare(
@@ -80,12 +81,12 @@ export function joinOntoNodes(p, name, key, columns) {
             );
             // node-values, as the join screen passes it: a table whose other columns also name nodes
             // (a manager column) is otherwise guessed as a table of edges
-            const join = { shape: "node-values", keys: [{ file: o.key, graph: "id" }], columns: o.columns };
+            const join = { shape: "node-values", keys: [{ file: o.key, graph: "id" }], columns: o.columns, ...o.extra };
             const report = structuredClone(draft.joinReport(join));
             await draft.load({ join });
             return report;
         },
-        { ...fileArg(name), key, columns },
+        { ...fileArg(name), key, columns, extra },
     );
 }
 

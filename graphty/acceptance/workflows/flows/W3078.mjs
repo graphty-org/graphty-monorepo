@@ -62,8 +62,10 @@ export default {
     checks: {
         "d7 and d8 are gone, their changes now d1's and d2's": async (g) => {
             const r = await g.session((s) => {
-                const ids = new Set(s.data.nodes().map((n) => String(n.id)));
-                const edgesOf = (id) => s.data.edges().filter((e) => e.source === id || e.target === id).length;
+                // the keep condition hides d1 and d2, so read the whole graph, not what is shown
+                const ids = new Set(s.data.nodes({ scope: "graph" }).map((n) => String(n.id)));
+                const edgesOf = (id) =>
+                    s.data.edges({ scope: "graph" }).filter((e) => e.source === id || e.target === id).length;
                 return { gone: ["d7", "d8"].filter((x) => !ids.has(x)), d1: edgesOf("d1"), d2: edgesOf("d2") };
             });
             assert.deepEqual(r, { gone: ["d7", "d8"], d1: rowsBy("d1", "d7"), d2: rowsBy("d2", "d8") });

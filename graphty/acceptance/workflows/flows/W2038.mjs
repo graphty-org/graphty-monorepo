@@ -26,7 +26,10 @@ export default {
 
     async prepare(p) {
         await p.openProject("court-map.graphty.json");
-        assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [40, 70]);
+        assert.deepEqual(
+            await p.session((s) => [s.data.nodes({ scope: "graph" }).length, s.data.edges({ scope: "graph" }).length]),
+            [40, 70],
+        );
         // declare-a-field-role X year and Y level, then apply-a-layout: kept positions
         await p.session(async (s) => {
             await s.data.setRole({ kind: "node", name: "year" }, "x");
@@ -64,10 +67,15 @@ export default {
             assert.doesNotMatch(text, /\bfollowed\b/, text);
         },
         "x grows with the year and the decisions of one level share one y": async (g) => {
+            // A keep condition on an edge value keeps the matching edges and the nodes at their ends
+            // (graphty-element docs/guide/filter-conditions.md, "Edge values"), so the 13 decisions no
+            // negative citation touches are hidden and unplaced; the 27 shown ones are laid out.
             const at = await g.session((s) =>
                 Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])),
             );
-            const byYear = [...DECISIONS].sort((a, b) => a.year - b.year);
+            const shown = DECISIONS.filter((d) => at[d.id] !== undefined);
+            assert.equal(shown.length, 27, JSON.stringify(Object.keys(at)));
+            const byYear = [...shown].sort((a, b) => a.year - b.year);
             for (let i = 1; i < byYear.length; i++) {
                 const [a, b] = [byYear[i - 1], byYear[i]];
                 if (a.year < b.year)
@@ -75,15 +83,16 @@ export default {
                 else assert.equal(at[a.id].x, at[b.id].x, `${a.id} and ${b.id} share a year`);
             }
             const yOf = {};
-            for (const d of DECISIONS) {
+            for (const d of shown) {
                 yOf[d.level] ??= at[d.id].y;
                 assert.equal(at[d.id].y, yOf[d.level], `${d.id} on level ${d.level}'s line`);
             }
             assert.equal(new Set(Object.values(yOf)).size, 3, "three levels, three lines");
         },
         "edge color follows treatment, one color for each of the three": async (g) => {
-            const colors = await look(g, "edge", "edge.color");
-            const treatments = await g.session((s) => s.data.edges().map((e) => [e.id, e.treatment]));
+            // Every citation, the followed ones the filter hides included.
+            const colors = await look(g, "edge", "edge.color", "graph");
+            const treatments = await g.session((s) => s.data.edges({ scope: "graph" }).map((e) => [e.id, e.treatment]));
             const by = {};
             for (const [id, t] of treatments) {
                 by[t] ??= new Set();

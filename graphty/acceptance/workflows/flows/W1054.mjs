@@ -149,7 +149,7 @@ export default {
                 }),
             string,
         );
-        await degreeAs(p, "degree-at-0.9");
+        await degreeAs(p, "degree-at-09");
         await p.session(
             async (s, o) => {
                 await s.visibility.updateCondition(o.string, {
@@ -206,7 +206,7 @@ export default {
         },
         "the two robustness runs exist, and each record names the filters it ran under": async (g) => {
             const records = await g.session((s) =>
-                ["degree-without-swiss", "degree-at-0.9"].map((id) => JSON.stringify(s.runs.get(id)?.record ?? null)),
+                ["degree-without-swiss", "degree-at-09"].map((id) => JSON.stringify(s.runs.get(id)?.record ?? null)),
             );
             assert.match(records[0], /No SwissTargetPrediction/);
             assert.match(records[1], /STRING 0\.9|"min":0\.9/);

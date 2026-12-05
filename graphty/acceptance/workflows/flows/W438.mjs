@@ -12,15 +12,17 @@
  *  - the tables are loaded through graphty-element after "Open a file" (load-tables-with-column-roles'
  *    own call), not from a saved project; 'c1' is an end no node row gives, so the load adds it
  *    as a node of its own;
- *  - the db2 targets are merged as a second source keyed by id (session.data.import, mode "merge"):
- *    matching ids are the same nodes, as the join screen's merge on id makes them;
+ *  - the db2 targets are joined onto the nodes by id as Node values with Unmatched rows "Add" (the
+ *    join screen's choices): matching ids are the same nodes and take the db2 name, and the 4 ids
+ *    no node has become new nodes. Adding the file as rows (mode "merge") would leave the matched
+ *    nodes as they were, without the db2 name;
  *  - starting the same algorithm again on a changed graph is a new run, so the three Degree runs
  *    are started one per cutoff (rerun-a-stale-result reruns one run in place).
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-15.json, W438.
  */
 import assert from "node:assert/strict";
 
-import { addSource, joinOntoNodes, loadTables } from "../prepare-data.mjs";
+import { joinOntoNodes, loadTables } from "../prepare-data.mjs";
 import { runFor } from "../prepare-analysis.mjs";
 
 /**
@@ -63,7 +65,7 @@ export default {
             roles: { nodes: { key: "id", kind: "kind" }, edges: { source: "from", target: "to", weight: "score" } },
             directed: false,
         });
-        await addSource(p, "w438-db2-targets.csv", { rowsAre: "nodes", key: "id" });
+        await joinOntoNodes(p, "w438-db2-targets.csv", "id", ["name"], { unmatchedRows: "add" });
         await joinOntoNodes(p, "w438-frequent-hitters.csv", "compound", ["frequentHitter"]);
         await p.session((s) =>
             s.visibility.addCondition({

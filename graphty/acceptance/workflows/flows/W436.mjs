@@ -23,6 +23,10 @@ import { resultAction, table, tableSort } from "../steps.mjs";
 
 const TOP = ["C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08", "C09", "C10"];
 
+// each node's x as Columns by group placed it, before the card: with Shown nodes only on (the
+// default), the card lays out the 10 compounds it leaves again and the hidden ones keep their place
+let laidOut = null;
+
 export default {
     id: "W436",
     name: "Quality-Marker Selection from a Layered Formula Network",
@@ -36,6 +40,11 @@ export default {
             directed: true,
         });
         await applyLayout(p, "layers", { options: { groupBy: "layer" } });
+        laidOut = await p.session((s) =>
+            Object.fromEntries(
+                s.data.nodes({ scope: "graph" }).map((n) => [String(n.id), Math.round(s.positions.get(n.id).x)]),
+            ),
+        );
         await bindStyle(p, "node.color", "layer");
         const degree = await runFor(p, "degree", "Degree");
         // the reader switches the Degree run's own layer off, so the color by layer shows
@@ -139,14 +148,12 @@ export default {
                     JSON.stringify(row),
                 );
         },
-        "one color per layer, and one x band per layer": async (g) => {
+        "one color per layer, and one x band per layer as Columns by group laid them out": async (g) => {
             // over the whole graph: the Top 10 compounds card shows only compounds
             const colors = await look(g, "node", "node.color", "graph");
-            const nodes = await g.session((s) =>
-                s.data
-                    .nodes({ scope: "graph" })
-                    .map((n) => ({ id: n.id, layer: n.layer, x: Math.round(s.positions.get(n.id).x) })),
-            );
+            const nodes = (
+                await g.session((s) => s.data.nodes({ scope: "graph" }).map((n) => ({ id: n.id, layer: n.layer })))
+            ).map((n) => ({ ...n, x: laidOut[String(n.id)] }));
             const by = {};
             for (const n of nodes) {
                 by[n.layer] ??= { colors: new Set(), xs: new Set() };
@@ -161,6 +168,16 @@ export default {
             assert.equal(new Set(Object.values(by).map((v) => [...v.colors][0])).size, 5);
             assert.equal(new Set(Object.values(by).map((v) => [...v.xs][0])).size, 5);
         },
+        "the 10 shown compounds stand in one column": async (g) =>
+            assert.equal(
+                await g.session(async (s) => {
+                    // the card's new layout of the shown compounds, settled
+                    await s.layout.settle();
+                    return new Set(s.data.nodes({ scope: "visible" }).map((n) => Math.round(s.positions.get(n.id).x)))
+                        .size;
+                }),
+                1,
+            ),
     },
 
     pending: [],

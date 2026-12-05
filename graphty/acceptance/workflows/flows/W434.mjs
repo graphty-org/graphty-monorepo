@@ -95,6 +95,7 @@ export default {
         await selectNodes(p, ["HQ1", "HQ2", "HQ3"]);
         const hq = { nodes: ["HQ1", "HQ2", "HQ3"] };
         const gc = { nodes: ["GC1", "GC2", "GC3"] };
+        // one hop: a hops leaf with no max reaches everything downstream (pathways, then diseases)
         await p.session(
             async (s, o) => {
                 const card = await s.visibility.addCondition({
@@ -107,7 +108,7 @@ export default {
                         branches: [
                             {
                                 start: "none",
-                                steps: [{ op: "add", rule: { kind: "hops", of: o.hq, direction: "out" } }],
+                                steps: [{ op: "add", rule: { kind: "hops", of: o.hq, max: 1, direction: "out" } }],
                             },
                         ],
                     },
@@ -125,8 +126,8 @@ export default {
                                 {
                                     start: "none",
                                     steps: [
-                                        { op: "add", rule: { kind: "hops", of: o.hq, direction: "out" } },
-                                        { op: "keep", rule: { kind: "hops", of: o.gc, direction: "out" } },
+                                        { op: "add", rule: { kind: "hops", of: o.hq, max: 1, direction: "out" } },
+                                        { op: "keep", rule: { kind: "hops", of: o.gc, max: 1, direction: "out" } },
                                     ],
                                 },
                             ],

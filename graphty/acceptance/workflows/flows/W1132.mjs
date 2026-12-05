@@ -18,6 +18,7 @@
 import assert from "node:assert/strict";
 
 import { applyLayout, bindStyle, loadTables, look, scoreOf } from "../prepare-data.mjs";
+import { hideRunLayers } from "../prepare-analysis.mjs";
 
 const USERS = ["APP02", "APP03", "APP04", "APP05", "APP06", "APP07", "APP08"];
 const kindRule = (kind) => ({
@@ -80,6 +81,9 @@ export default {
             },
             { uses: kindRule("uses"), realizes: kindRule("realizes") },
         );
+        // each Degree run adds a color layer above Everything ("Connections"), which would paint over
+        // the type binding: the reader hides them, as the Style tree's switch does
+        await hideRunLayers(p, ["degree-integrations", "degree-capabilities"]);
         await bindStyle(p, "node.color", "type");
         await applyLayout(p, "hierarchical", { options: { start: "APP01" } });
     },

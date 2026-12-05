@@ -81,13 +81,21 @@ export default {
                 .click();
             await inspector.getByRole("tab", { name: "Values", exact: true }).click();
             await inspector.getByRole("button", { name: new RegExp(String.raw`^Group ${RUNS.rank}\b`) }).click();
-            await inspector.getByRole("group", { name: "Over-represented" }).waitFor();
+            // The group has its own layer, so its row opens that layer's inspector on the Style tab
+            // (graphty/src/workspace/inspector/inspected.ts, groupInspected), whose Values tab lists the
+            // members but has no Over-represented section: issue #11089, checked below.
+            await inspector.getByRole("heading", { name: /^Duarte \(unknown side\)/, level: 2 }).waitFor();
+            await inspector.getByRole("tab", { name: "Values", exact: true }).click();
+            await inspector.getByRole("heading", { name: "Members", level: 3 }).waitFor();
         });
     },
 
     checks: {
         "Over-represented lists the surname Duarte for M27's group": async (g) => {
-            const text = await g.page.getByRole("group", { name: "Over-represented" }).innerText();
+            const text = await g.page
+                .getByRole("complementary", { name: "Inspector" })
+                .getByRole("group", { name: "Over-represented", exact: true })
+                .innerText();
             assert.match(text, /surname: Duarte/, text);
         },
         "the tester and the close relatives are hidden; every shown match has 20 to 400 cM and a group": async (g) => {
@@ -151,5 +159,5 @@ export default {
             reason: "missing capability export-by-cluster (meanwhile export Scope: Selection per group)",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "Over-represented lists the surname Duarte for M27's group", bug: 11089 }],
 };

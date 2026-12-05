@@ -125,5 +125,9 @@ export default {
             reason: "missing: report is Markdown and there is no SIF writer",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // Connected components paints each group with its own layer, so the group row opens that
+        // layer's Values tab, which has no Size row and no Over-represented section
+        { step: "5. Enrich the largest subnetwork's metabolite classes", bug: 11089 },
+    ],
 };

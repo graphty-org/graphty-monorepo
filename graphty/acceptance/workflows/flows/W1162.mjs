@@ -99,7 +99,16 @@ export default {
             await u.page.getByRole("tab", { name: "Sources", exact: true }).click();
             await u.page.getByRole("listitem", { name: FILE, exact: true }).waitFor();
         });
-        await u.step("4. Compare node and edge counts with the file's record counts", () => graphValues(u));
+        await u.step("4. Compare node and edge counts with the file's record counts", async () => {
+            // step 3 left the Data place open; the graph's title is in the Graph place
+            await place(u, "Graph");
+            await graphValues(u);
+            // the inspector keeps the graph's Overview; the Data place's Sources tab comes back so
+            // the source's line (step 3's check) is on the page beside it
+            await place(u, "Data");
+            await u.page.getByRole("tab", { name: "Sources", exact: true }).click();
+            await u.page.getByRole("listitem", { name: FILE, exact: true }).waitFor();
+        });
     },
 
     checks: {

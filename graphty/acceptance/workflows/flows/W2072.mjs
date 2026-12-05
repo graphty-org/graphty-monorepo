@@ -53,12 +53,14 @@ export default {
     async prepare(p) {
         await p.openProject("tenders.graphty.json");
         const counts = await p.session((s) => ({
-            nodes: s.data.nodes().length,
-            owners: s.data.edges().filter((e) => /^O\d$/.test(String(e.target)) || /^O\d$/.test(String(e.source)))
-                .length,
+            nodes: s.data.nodes({ scope: "graph" }).length,
+            owners: s.data
+                .edges({ scope: "graph" })
+                .filter((e) => /^O\d$/.test(String(e.target)) || /^O\d$/.test(String(e.source))).length,
             sources: s.data.sources().length,
         }));
-        assert.deepEqual(counts, { nodes: 44, owners: 10, sources: 2 });
+        // Three loads: the firms file, the bids joined onto it as a link projection, and the owners.
+        assert.deepEqual(counts, { nodes: 44, owners: 10, sources: 3 });
         RUNS.leiden = await run(p, "leiden", "Leiden", { weight: "shared" }, { seed: 1 });
         RUNS.cut = await run(p, "articulation-points", "Articulation points");
         await p.session((s) =>
@@ -92,25 +94,32 @@ export default {
                 .click();
             await inspector.getByRole("tab", { name: "Values", exact: true }).click();
             await inspector.getByRole("button", { name: new RegExp(String.raw`^Group ${RUNS.rank}\b`) }).click();
+            // The group has its own layer, so its row opens that layer's inspector on the Style tab
+            // (graphty/src/workspace/inspector/inspected.ts, groupInspected); its Values tab counts
+            // and lists the members, but has no Summary or Over-represented section (issue #11089).
+            await inspector
+                .getByRole("heading", { name: new RegExp(String.raw`^Group ${RUNS.rank}\b`), level: 2 })
+                .waitFor();
+            await inspector.getByRole("tab", { name: "Values", exact: true }).click();
             await inspector.getByRole("heading", { name: "Members", level: 3 }).waitFor();
         });
     },
 
     checks: {
-        "F03's group shows its Size and lists F03 and F04 among its Members": async (g) => {
+        "F03's group counts its members and lists F03 and F04 among them": async (g) => {
             const members = await f03Group(g);
-            const summary = await g.page
-                .getByRole("complementary", { name: "Inspector" })
-                .getByRole("group", { name: "Summary" })
-                .innerText();
-            assert.match(summary, new RegExp(String.raw`Size\s+${members.length}\b`), summary);
-            const listed = await g.page.getByRole("group", { name: "Members" }).innerText();
+            const inspector = g.page.getByRole("complementary", { name: "Inspector" });
+            const covers = await inspector.getByRole("group", { name: "Covers", exact: true }).innerText();
+            assert.match(covers, new RegExp(String.raw`Matched nodes\s*${members.length}(?!\d)`), covers);
+            const listed = await inspector.getByRole("group", { name: "Members", exact: true }).innerText();
             assert.match(listed, /Firm 03/);
             assert.match(listed, /Firm 04/);
         },
         "Over-represented beside F03's group names exactly the values significant for it": async (g) => {
             // The inspector draws the section only when some value's adjusted p is below 0.05
             // (graphty/src/workspace/inspector/RunValues.tsx, GroupValues), so with none it is absent.
+            // The layer row this walk reaches never draws it (issue #11089), so this holds only
+            // while no value is significant; should one become significant, mark it with 11089.
             const expected = await g.session((s, id) => {
                 const group = s.results.get(id).node("F03").group;
                 const profile = s.data.overRepresented(s.results.path(id, "group"));

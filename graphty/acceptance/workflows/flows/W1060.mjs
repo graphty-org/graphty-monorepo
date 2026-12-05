@@ -76,7 +76,8 @@ export default {
         "GPU acceleration is required on the element, which reports whether it is available": async (g) => {
             const { policy, reported } = await g.element((e) => ({
                 policy: e.acceleration,
-                reported: JSON.stringify(e.capabilities?.acceleration ?? null),
+                // the element reports acceleration on its session (session.capabilities), as the app's chip reads it
+                reported: JSON.stringify(e.session.capabilities.acceleration ?? null),
             }));
             assert.equal(policy, "required");
             assert.notEqual(reported, "null", "the element reports its acceleration");

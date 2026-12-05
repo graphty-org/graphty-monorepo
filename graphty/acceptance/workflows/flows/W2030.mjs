@@ -1,7 +1,7 @@
 /**
  * W2030 Page Through Generated Small Graphs to Find and Draw a Counterexample: the Petersen graph
  * drawn in a circle, an independent set painted, ids as labels and node 0 pinned off the circle.
- * The walk draws it in Rings by group (twice) and tries No crossings, which the Petersen graph
+ * The walk draws it in Rings by group, picks it again (it reads Applied) and tries No crossings, which the Petersen graph
  * cannot have. Reading graph6 files, a collection browser, exact invariants and TikZ export are
  * pending.
  *
@@ -76,13 +76,18 @@ export default {
     async walk(u) {
         await u.step("3. Draw it in shells and no-crossings layouts as well as a circle", async () => {
             const layouts = u.page.getByRole("listbox", { name: "Layouts" });
-            for (let i = 0; i < 2; i++) {
-                await canvasTool(u, "Layout").click();
-                await layouts.getByRole("option", { name: /^Rings by group/ }).click();
-                await u.click("Apply");
-                await layouts.waitFor({ state: "hidden" });
-            }
             await canvasTool(u, "Layout").click();
+            await layouts.getByRole("option", { name: /^Rings by group/ }).click();
+            await u.click("Apply");
+            await layouts.waitFor({ state: "hidden" });
+            // picked again, the layout the graph is drawn in offers no second Apply: its button
+            // reads Applied and is disabled (the check applies its settings again and compares)
+            await canvasTool(u, "Layout").click();
+            await layouts.getByRole("option", { name: /^Rings by group/ }).click();
+            const applied = u.page
+                .getByRole("dialog", { name: "Rings by group" })
+                .getByRole("button", { name: "Applied", exact: true });
+            if (!(await applied.isDisabled())) throw new Error("Rings by group, applied, offers Apply again");
             const row = layouts.getByRole("option", { name: /^No crossings/ });
             // the row is unavailable and says why, and a click on it offers no Apply, or the step fails
             const disabled = await row.getAttribute("aria-disabled");

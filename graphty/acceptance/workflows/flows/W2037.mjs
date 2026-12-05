@@ -4,8 +4,9 @@
  * largest component, grouped twice with Leiden (weighted by the citation count and unweighted,
  * seed 1), the seed decision D07 found and selected, its weighted group's layer renamed "Privacy
  * cases" and node color bound to the weighted grouping. The walk profiles D07's group from the
- * weighted result (its Members, then its Summary Size, which selects every member, then the Table
- * dock) and shows the legend. Weighting citations by topic similarity is pending.
+ * weighted result: its Sizes row opens the group's layer (Privacy cases), whose Values tab lists its
+ * Members; the layer's "Select what it paints" selects every member, and the Table dock shows them.
+ * It then shows the legend. Weighting citations by topic similarity is pending.
  *
  * Data: fixtures/case-law-decisions.csv, fixtures/case-law-topics.csv and
  * fixtures/case-law-citations.csv (three citation clusters D01-D18, D19-D36, D37-D54, 40 citations
@@ -23,7 +24,7 @@ import assert from "node:assert/strict";
 
 import { bind, run } from "../fixtures/prepared-state.mjs";
 import { legendNames } from "../prepare-analysis.mjs";
-import { legend, place, table } from "../steps.mjs";
+import { inspectorAction, legend, place, table } from "../steps.mjs";
 
 /** The Leiden run's id, the unweighted grouping's group count and the rank of D07's group, set in the prepare. */
 const RUNS = {};
@@ -78,7 +79,9 @@ export default {
 
     async walk(u) {
         const inspector = u.page.getByRole("complementary", { name: "Inspector" });
-        await u.step("2. List the members of D07's community with date and title", async () => {
+        // a group that has its own layer opens that layer's row (graphty/src/workspace/inspector/
+        // inspected.ts groupInspected), on its Style tab
+        const openGroup = async () => {
             await place(u, "Data");
             await u.page.getByRole("tab", { name: "Calculated", exact: true }).click();
             await u.page
@@ -88,33 +91,44 @@ export default {
             await inspector.getByRole("tab", { name: "Values", exact: true }).click();
             await inspector.getByRole("heading", { name: "Sizes", level: 3 }).waitFor();
             await inspector.getByRole("button", { name: new RegExp(String.raw`^Group ${RUNS.rank}\b`) }).click();
+            await inspector.getByRole("heading", { name: /^Privacy cases/, level: 2 }).waitFor();
+        };
+        await u.step("2. List the members of D07's community with date and title", async () => {
+            // the layer's "Select what it paints" selects every member; it turns the inspector to the
+            // selection, so the group's layer is opened again for its Members, on its Values tab
+            await openGroup();
+            await inspectorAction(u, "Select what it paints", "Layer actions");
+            await openGroup();
+            await inspector.getByRole("tab", { name: "Values", exact: true }).click();
             await inspector.getByRole("heading", { name: "Members", level: 3 }).waitFor();
-            await inspector.getByRole("button", { name: /^Size\b/ }).click();
             await table(u, "Nodes");
         });
         await u.step("3. Show the legend for the figure", () => legend(u));
     },
 
     checks: {
-        "the group's Members lists its first 10, and Size selected every member, D07 among them": async (g) => {
-            const members = await g.session((s, id) => {
-                const r = s.results.get(id);
-                const group = r.node("D07").group;
-                return s.data
-                    .nodes({ scope: "visible" })
-                    .filter((n) => r.node(n.id)?.group === group)
-                    .map((n) => String(n.id))
-                    .sort();
-            }, RUNS.weighted);
-            const text = await g.page.getByRole("group", { name: "Members" }).innerText();
-            assert.match(text, new RegExp(`First ${Math.min(10, members.length)}`));
-            const listed = text.match(/\bD\d\d\b/g) ?? [];
-            assert.ok(listed.length >= Math.min(10, members.length), text);
-            for (const id of listed) assert.ok(members.includes(id), `${id} is in D07's group`);
-            const selected = await g.session((s) => s.selection.nodes.map(String).sort());
-            assert.deepEqual(selected, members);
-            assert.ok(selected.includes("D07"));
-        },
+        "the group's Members lists its first 8, and Select what it paints selected every member, D07 among them":
+            async (g) => {
+                const members = await g.session((s, id) => {
+                    const r = s.results.get(id);
+                    const group = r.node("D07").group;
+                    return s.data
+                        .nodes({ scope: "visible" })
+                        .filter((n) => r.node(n.id)?.group === group)
+                        .map((n) => String(n.id))
+                        .sort();
+                }, RUNS.weighted);
+                // the layer's Members list shows the first 8, then "N more" (LayerValues.tsx FirstRows)
+                const text = await g.page.getByRole("group", { name: "Members" }).innerText();
+                if (members.length > 8)
+                    assert.match(text, new RegExp(String.raw`\b${members.length - 8} more\b`), text);
+                const listed = text.match(/\bD\d\d\b/g) ?? [];
+                assert.ok(listed.length >= Math.min(8, members.length), text);
+                for (const id of listed) assert.ok(members.includes(id), `${id} is in D07's group`);
+                const selected = await g.session((s) => s.selection.nodes.map(String).sort());
+                assert.deepEqual(selected, members);
+                assert.ok(selected.includes("D07"));
+            },
         "the Table dock's selected rows are the group's members, each with its date and title": async (g) => {
             const members = new Set(await g.session((s) => s.selection.nodes.map(String)));
             const grid = g.page.getByRole("region", { name: "Table" }).getByRole("grid", { name: "Nodes" });

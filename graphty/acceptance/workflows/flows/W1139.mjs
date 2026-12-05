@@ -2,8 +2,8 @@
  * W1139 Alliance and Conflict Dyad-Years to Yearly Networks Among States: 50 dyad-year rows among 12
  * states (3 of them listed again the other way round) become 47 edges once the repeats are merged;
  * edges are colored by type, alliances kept, Louvain and Degree run, the force layout seeded, and a
- * timeline window steps through the years. The walk places the states on a map with the window
- * kept. Yearly small multiples are pending.
+ * timeline window steps through the years. The walk places the states on a flat map (the Layout
+ * form's Shape 2D; the 3D view's map is otherwise a globe) with the window kept. Yearly small multiples are pending.
  *
  * Differences from the plan, from the source:
  *  - the tables are loaded through graphty-element after "Open a file" (load-tables-with-column-roles'
@@ -96,7 +96,11 @@ export default {
         await u.step("1. Place states on a map", async () => {
             await canvasTool(u, "Layout").click();
             await u.page.getByRole("listbox", { name: "Layouts" }).getByRole("option", { name: /^Map/ }).click();
-            await u.click("Apply");
+            // in the 3D view the map starts as a globe; Shape 2D asks for the flat map, whose x
+            // follows longitude (the check reads positions as a flat projection)
+            const form = u.page.getByRole("form", { name: "Map" });
+            await form.getByText("2D", { exact: true }).click();
+            await form.getByRole("button", { name: "Apply" }).click();
         });
     },
 

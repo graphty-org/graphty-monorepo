@@ -118,7 +118,8 @@ export default {
                 core: shown,
                 // the PPI view alone, without the Core targets card
                 ppi: { ppi: ppi.id, core: core.id },
-                disease: s.styles.counts(disease.id).matched,
+                // over the whole graph: the cards above leave only the core targets shown
+                disease: s.styles.counts(disease.id, { scope: "graph" }).matched,
             };
         }, runs);
         // the PPI view: Core targets switched off for one read, then back on
@@ -169,7 +170,10 @@ export default {
         "after the replacement Disease targets counts 5": async (g) =>
             assert.equal(
                 await g.session(
-                    (s) => s.styles.counts(s.styles.list().find((l) => l.name === "Disease targets").id).matched,
+                    (s) =>
+                        s.styles.counts(s.styles.list().find((l) => l.name === "Disease targets").id, {
+                            scope: "graph",
+                        }).matched,
                 ),
                 5,
             ),

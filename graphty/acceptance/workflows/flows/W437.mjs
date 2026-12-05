@@ -85,7 +85,10 @@ export default {
             const card = await s.visibility.addCondition({
                 effect: "keep",
                 name: "Entity types",
-                rule: { kind: "categories", attribute: "data.type", values: ["herb", "ingredient"] },
+                // the server's relationships carry a type of their own (TARGETS), so the leaf names its
+                // reading: a keep leaf with none reads "ends", which keeps only nodes at the end of an
+                // edge whose type passes, and no edge's type is herb or ingredient
+                rule: { kind: "categories", attribute: "data.type", values: ["herb", "ingredient"], nodes: "all" },
             });
             await s.visibility.updateCondition(card.id, { on: false });
         });

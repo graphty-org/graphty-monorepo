@@ -98,23 +98,24 @@ export default {
                     assert.ok(Math.abs((now[id]?.[axis] ?? 0) - (at?.[axis] ?? 0)) < 1e-6, `${id}.${axis} moved`);
         },
         "each link is labeled with its lags": async (g) => {
-            const edges = await g.session((s) => s.data.edges());
-            const labels = await look(g, "edge", "edge.label");
+            // regime 1 is switched off, so its links are read from the whole graph
+            const edges = await g.session((s) => s.data.edges({ scope: "graph" }));
+            const labels = await look(g, "edge", "edge.label", "graph");
             for (const e of edges) assert.equal(String(labels[e.id]), String(e.lags), `${e.source}->${e.target}`);
             const r1 = edges.find((e) => e.regime === "r1" && String(e.source) === "X" && String(e.target) === "Y");
             assert.equal(String(labels[r1.id]), "1,3");
         },
         "link color follows value: Z -> X, the only negative link, has a color no positive link has": async (g) => {
-            const edges = await g.session((s) => s.data.edges());
-            const colors = await look(g, "edge", "edge.color");
+            const edges = await g.session((s) => s.data.edges({ scope: "graph" }));
+            const colors = await look(g, "edge", "edge.color", "graph");
             const negative = edges.filter((e) => e.value < 0);
             assert.equal(negative.length, 1);
             const positive = new Set(edges.filter((e) => e.value > 0).map((e) => colors[e.id]));
             assert.ok(!positive.has(colors[negative[0].id]), JSON.stringify(colors));
         },
         "Z -> X (p 0.008) is dashed and X -> Y in regime 1 (p 0.001) is not": async (g) => {
-            const edges = await g.session((s) => s.data.edges());
-            const styles = await look(g, "edge", "edge.style");
+            const edges = await g.session((s) => s.data.edges({ scope: "graph" }));
+            const styles = await look(g, "edge", "edge.style", "graph");
             const find = (a, b, regime) =>
                 edges.find((e) => String(e.source) === a && String(e.target) === b && e.regime === regime);
             assert.equal(styles[find("Z", "X", "r1").id], "dash");

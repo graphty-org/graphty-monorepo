@@ -129,6 +129,10 @@ export default {
             await u.page.getByRole("combobox", { name: "Find attributes, results" }).waitFor();
             await u.type("rca2020");
             await u.key("Enter");
+            // a picked value replaces the step's test with none (StepPane's ValueField keeps only the
+            // verb), so the 1-or-more bound is typed again for the new year
+            await u.click(u.page.getByRole("textbox", { name: "rca2020 from, number" }));
+            await u.type("1");
             await u.click(u.page.getByRole("button", { name: "Done", exact: true }));
         });
     },

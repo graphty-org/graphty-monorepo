@@ -44,6 +44,18 @@ const PAIRS = (() => {
     return [...out].sort();
 })();
 
+// the group edges and the graph's direction just before the replace, for the merge check's message
+let beforeReplace = null;
+/**
+ * The group-to-group edges and whether the graph is directed.
+ * @param s the session
+ * @returns the count of group edges and the graph's direction
+ */
+const groupEdges = (s) => ({
+    edges: s.data.edges({ scope: "graph" }).filter((e) => String(e.source).startsWith("GR")).length,
+    directed: s.config.data.directed,
+});
+
 export default {
     id: "W2006",
     name: "Group Audit and Violence-Prevention Network for Group Violence Intervention",
@@ -107,6 +119,7 @@ export default {
             },
             { name: "w2006-arrests.csv", text: readFileSync(fixturePath("w2006-arrests.csv"), "utf8") },
         );
+        beforeReplace = await p.session(groupEdges);
         await selectNodes(p, ["P1", "P2"]);
         await p.session((s) =>
             s.visibility.addCondition({
@@ -145,7 +158,8 @@ export default {
                     .filter((e) => String(e.source).startsWith("GR"))
                     .map((e) => [String(e.source), String(e.target)].sort().join("|")),
             );
-            assert.equal(pairs.length, 14);
+            const after = await g.session(groupEdges);
+            assert.equal(pairs.length, 14, JSON.stringify({ beforeReplace, after }));
             assert.equal(new Set(pairs).size, 14);
         },
         "conflict and ally edges are drawn in different colors": async (g) => {
@@ -261,5 +275,5 @@ export default {
             reason: "deliverable-handling-marking (pending: missing; shared step mark-deliverable-handling): no handling marking",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "the pairs reported from both sides are one edge each", bug: 11421 }],
 };

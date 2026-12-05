@@ -59,10 +59,10 @@ export default {
                 .getByRole("button", { name: /^Connected components/ })
                 .last()
                 .click();
-            await u.page
-                .getByRole("complementary", { name: "Inspector" })
-                .getByRole("heading", { name: "Summary", level: 3 })
-                .waitFor();
+            // A run's row opens on its Style tab; the verdict is on its Values tab.
+            const inspector = u.page.getByRole("complementary", { name: "Inspector" });
+            await inspector.getByRole("tab", { name: "Values", exact: true }).click();
+            await inspector.getByRole("heading", { name: "Summary", level: 3 }).waitFor();
         });
     },
 
@@ -71,7 +71,7 @@ export default {
             const shown = await g.session((s, id) => s.runs.get(id).result.summary().groupCount, RUNS.after);
             assert.equal(shown, 2);
             const text = await g.page.getByRole("complementary", { name: "Inspector" }).innerText();
-            assert.match(text, /Groups\s+2\b/, text);
+            assert.match(text, /Groups\s*2(?!\d)/, text);
         },
         "the first components run found 1 group, the second 2 with G alone": async (g) => {
             const r = await g.session(
@@ -94,8 +94,9 @@ export default {
         "the Bridges result marks the T09 edge": async (g) => {
             const marked = await g.session((s, id) => {
                 const result = s.results.get(id);
+                // every edge: the exclusion hides the T09 edge since the run
                 return s.data
-                    .edges()
+                    .edges({ scope: "graph" })
                     .filter((e) => result.edge(e.id)?.in === true)
                     .map((e) => e.trial);
             }, RUNS.bridges);

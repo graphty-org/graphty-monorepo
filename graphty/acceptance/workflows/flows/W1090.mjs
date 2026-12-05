@@ -200,5 +200,10 @@ export default {
             reason: "right-of-reply-tracking (missing): no right-of-reply fields",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // the folded edge holds the summed weight internally (decideRepeat), but its record reads no
+        // weight at all here (the file has no weight column), the same defect as a record keeping the
+        // first row's weight
+        { check: "repeat shipments are one edge per pair, weighing their count", bug: 11520 },
+    ],
 };

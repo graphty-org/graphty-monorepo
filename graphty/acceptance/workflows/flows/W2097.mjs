@@ -34,8 +34,14 @@ export default {
     async prepare(p) {
         await p.openProject("dna-surname-matches.graphty.json");
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [61, 193]);
-        // right after opening, before the merge and the replace (each a load of its own)
-        SAVED.unmatched = await p.session((s) => structuredClone(s.data.lastImport()?.unmatched ?? null));
+        // Opening a project reads no file, so its own lastImport() counts nothing left out; the
+        // in-common-with load's sources() entry keeps what its load left out.
+        SAVED.unmatched = await p.session((s) => {
+            const icw = s.data.sources().find((x) => x.name === "dna-surname-icw.csv");
+            return icw?.leftOut === undefined
+                ? null
+                : { rows: icw.leftOut.rows, ends: icw.leftOut.edges?.map((e) => [e.source, e.target]) };
+        });
         await p.session(async (s) => {
             await s.visibility.addCondition({
                 effect: "keep",
@@ -61,16 +67,16 @@ export default {
                 );
                 const byName = new Map(
                     s.data
-                        .nodes()
+                        .nodes({ scope: "graph" })
                         .filter((n) => /^M\d\d$/.test(String(n.id)))
                         .map((n) => [n.name, n.id]),
                 );
                 const pairs = s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => /^B\d\d$/.test(String(n.id)) && byName.has(n.name))
                     .map((n) => [byName.get(n.name), n.id]);
                 for (const [a, b] of pairs) await s.data.mergeNodes([a, b], { into: a });
-                const afterMerge = s.data.nodes().length;
+                const afterMerge = s.data.nodes({ scope: "graph" }).length;
                 // replace-a-source-with-a-file: vendor A's next download
                 const key = s.data.sources().find((x) => x.name === "dna-surname-matches.csv").key;
                 await s.data.replaceSource(
@@ -102,12 +108,18 @@ export default {
 
     checks: {
         "the open left out the 2 in-common-with rows naming M99, which is not a match": () =>
-            assert.equal(SAVED.unmatched?.rows, 2, JSON.stringify(SAVED.unmatched)),
+            assert.deepEqual(SAVED.unmatched, {
+                rows: 2,
+                ends: [
+                    ["M99", "M05"],
+                    ["M12", "M99"],
+                ],
+            }),
         "the 10 people both vendors list are one node each: 61 + 20 new from vendor B = 81": () =>
             assert.deepEqual(SAVED.merged, { pairs: 10, afterMerge: 81 }),
         "after the replace T00 and M57 are gone, M61-M63 are in and the rest kept: 82 nodes": async (g) => {
             const r = await g.session((s) => {
-                const ids = new Set(s.data.nodes().map((n) => String(n.id)));
+                const ids = new Set(s.data.nodes({ scope: "graph" }).map((n) => String(n.id)));
                 return {
                     count: ids.size,
                     gone: ["T00", "M57"].filter((x) => !ids.has(x)),

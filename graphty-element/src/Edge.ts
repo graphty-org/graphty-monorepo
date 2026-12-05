@@ -1826,6 +1826,7 @@ export class Edge {
      * framing (issue #11330).
      * @param out - Where the points go, in graph-root's space.
      * @returns How many points were appended: none when the line is one straight segment.
+     * @internal
      */
     appendDrawnCurve(out: number[]): number {
         const from = out.length;

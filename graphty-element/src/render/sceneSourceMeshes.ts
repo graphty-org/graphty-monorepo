@@ -9,15 +9,18 @@ import type { Scene } from "@babylonjs/core/scene.js";
  *
  * Kept by Babylon's announcements, never by where a mesh sits in `scene.meshes`, which the element reorders
  * (`instanceRowOrder`). Babylon announces a removal at once but an add a timer later, so in that gap the list holds
- * more meshes than were announced, and {@link SceneSourceMeshes.current} answers the whole list instead.
- * ponytail: a mesh built before this was made and removed before its add was announced is counted twice, and the
- * whole list is answered from then on: correct, only slower; a recount if that shows up.
+ * meshes not yet announced; whenever the count kept does not match the list, {@link SceneSourceMeshes.current} reads
+ * the whole list again, which also counts the meshes whose add is still to be announced.
  */
 export class SceneSourceMeshes {
     /** The meshes counted in {@link SceneSourceMeshes.count}. */
-    private readonly counted = new WeakSet<AbstractMesh>();
-    /** Meshes removed before their add was announced: that announcement is stale. */
-    private readonly gone = new WeakSet<AbstractMesh>();
+    private counted = new WeakSet<AbstractMesh>();
+    /**
+     * Each mesh's removals not yet matched by an announced add: an add announced while one is owed is stale, as its
+     * mesh was taken out after it. Owing one too many only leaves a mesh uncounted, which the count then shows and a
+     * recount mends; never a mesh counted that the list does not hold, which could hide a new one.
+     */
+    private readonly owed = new WeakMap<AbstractMesh, number>();
     private readonly sources = new Set<AbstractMesh>();
     /** How many of the meshes in the list were read or announced. */
     private count = 0;
@@ -29,13 +32,11 @@ export class SceneSourceMeshes {
      * @param scene - The scene.
      */
     constructor(readonly scene: Scene) {
-        for (const mesh of scene.meshes) {
-            this.take(mesh);
-        }
-
+        this.recount();
         this.added = scene.onNewMeshAddedObservable.add((mesh) => {
-            if (this.gone.has(mesh)) {
-                this.gone.delete(mesh);
+            const owed = this.owed.get(mesh) ?? 0;
+            if (owed > 0) {
+                this.owed.set(mesh, owed - 1);
             } else if (!this.counted.has(mesh)) {
                 this.take(mesh);
             }
@@ -44,9 +45,9 @@ export class SceneSourceMeshes {
             if (this.counted.delete(mesh)) {
                 this.count--;
                 this.sources.delete(mesh);
-            } else {
-                this.gone.add(mesh);
             }
+
+            this.owed.set(mesh, (this.owed.get(mesh) ?? 0) + 1);
         });
     }
 
@@ -62,13 +63,26 @@ export class SceneSourceMeshes {
         }
     }
 
+    /** Count the whole list again, as it is now. */
+    private recount(): void {
+        this.counted = new WeakSet();
+        this.sources.clear();
+        this.count = 0;
+        for (const mesh of this.scene.meshes) {
+            this.take(mesh);
+        }
+    }
+
     /**
-     * The scene's meshes that are not instances, now; or, while an add is not yet announced, every mesh, instances
-     * included, for the caller to skip.
+     * The scene's meshes that are not instances, now.
      * @returns The meshes.
      */
-    current(): Iterable<AbstractMesh> {
-        return this.count === this.scene.meshes.length ? this.sources : this.scene.meshes;
+    current(): ReadonlySet<AbstractMesh> {
+        if (this.count !== this.scene.meshes.length) {
+            this.recount();
+        }
+
+        return this.sources;
     }
 
     /** Stop watching the scene. */

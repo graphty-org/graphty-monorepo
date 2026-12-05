@@ -192,8 +192,7 @@ WaveNet diagram, generated GraphML files of 1k, 10k, 50k and 100k nodes (and 1k,
 shapes, for file styles at scale; the runner writes them next to the results file), and staff-50k.graphml. Each
 page runs the canvas inputs, the panels and dialogs, the table, the Style-tab-open and Focus-selected-off variants,
 the inputs that change the graph for good (tooltips, analyses, restyles, the timeline, layouts), and on pages with a
-running layout the canvas inputs again while it runs. The batched path runs only with `?features=cosmograph`, which
-is how the app turns it on.
+running layout the canvas inputs again while it runs. The app draws every graph on the batched path.
 
 ## Tiers
 

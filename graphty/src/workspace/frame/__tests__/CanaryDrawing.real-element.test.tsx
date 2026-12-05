@@ -1,7 +1,7 @@
 /**
  * The REAL graphty-element drawn with canary's site configuration (sites/canary.json, read from the
- * file, so an experiment added to canary later is tested here too): the cosmograph experiment puts
- * the element on its batched render path with the app's limits, and a sample opens into an element
+ * file, so an experiment added to canary later is tested here too): the app puts the element on its
+ * batched render path with the app's limits, and a sample opens into an element
  * already drawn. Two bugs drew nothing there while every bookkeeping check passed: a click on a
  * node hid most of the graph (#9228, #9226) and College football lost every edge after a switch to
  * 2D (#9223). These read the picture, from the element's own screenshot.

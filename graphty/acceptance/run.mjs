@@ -10,7 +10,7 @@
  *   node graphty/acceptance/run.mjs --workers 1        one browser
  *   node graphty/acceptance/run.mjs --list             the routes, nothing run
  *   node graphty/acceptance/run.mjs --dist <dir>       another build (default graphty/dist)
- *   node graphty/acceptance/run.mjs --features cosmograph  the app opened with these experiments on
+ *   node graphty/acceptance/run.mjs --features file-styles the app opened with these experiments on
  *                                                      (?features=...); writes tmp/dry-run-<features>/
  *
  * Every route ends with a reload that empties session storage as Safari does, and fails when the screen
@@ -474,12 +474,12 @@ async function walk(chromium, route, origin) {
         stage = "reloading as Safari does (session storage emptied)";
         await Promise.race([reloadKeepsScreen(b.page, lossesOf(route)), hang]);
         assert.deepEqual(pageErrors, [], "the page threw script errors after the reload");
-        // which of graphty-element's render paths drew the route (null: no graph open), so a run with the
-        // cosmograph experiment on fails when the app still draws with the default path
+        // which of graphty-element's render paths drew the route (null: no graph open): the app draws
+        // every graph batched, so a route drawn with the default path fails
         stage = "reading the render path";
         out.renderPath = await b.page.evaluate(() => document.querySelector("graphty-element")?.renderPath ?? null);
-        if (FEATURES.split(",").includes("cosmograph") && out.renderPath !== null)
-            assert.equal(out.renderPath, "batched", "the cosmograph experiment draws with the batched render path");
+        if (out.renderPath !== null)
+            assert.equal(out.renderPath, "batched", "the app draws with the batched render path");
         out.result = "pass";
     } catch (err) {
         out.reason = `${stage}: ${err.message.split("\n").slice(0, 6).join(" ").replaceAll(/\s+/g, " ")}`;

@@ -7,7 +7,7 @@
 //   node interaction-latency.mjs element <results.jsonl> [--sizes 100,1k,10k,50k,100k] [--paths objects,batched]
 //                                        [--dims 3d,2d] [--modes plain,default,styled,heavy] [--dpr2-sizes 50k,100k]
 //                                        [--reps 5] [--only <regex>]
-//   node interaction-latency.mjs app <results.jsonl> [--dist <graphty dist>] [--features ,cosmograph,file-styles]
+//   node interaction-latency.mjs app <results.jsonl> [--dist <graphty dist>] [--features ,file-styles]
 //                                    [--graphs lesmis,yed-live,gen-1k,gen-10k,staff-50k,gen-100k]
 //                                    [--app-dims 3d,2d] [--reps 5] [--only <regex>]
 //   node interaction-latency.mjs report <results.jsonl>             Markdown tables, slowest first
@@ -6040,7 +6040,7 @@ const { values: o } = parseArgs({
         reps: { type: "string" },
         only: { type: "string" },
         dist: { type: "string", default: join(REPO, "graphty/dist") },
-        features: { type: "string", default: ",cosmograph,file-styles" },
+        features: { type: "string", default: ",file-styles" },
         graphs: { type: "string", default: "lesmis,yed-live,gen-1k,gen-10k,staff-50k,gen-100k" },
         "app-dims": { type: "string", default: "3d,2d" },
         spec: { type: "string" },

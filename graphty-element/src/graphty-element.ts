@@ -7631,7 +7631,6 @@ export class Graphty extends LitElement {
      *
      * With `atRestAboveEdges` set, a `true` reads and draws as `"at-rest"` while the graph holds
      * more edges than that.
-     * @experimental cosmograph
      * @example
      * ```html
      * <graphty-element render-path="batched" antialias="at-rest"></graphty-element>
@@ -7751,7 +7750,6 @@ export class Graphty extends LitElement {
      * Past it a node no style layer gives a `node.meshDetail` is drawn `"low"`; a layer that sets
      * one keeps it. Raise it for full detail on a larger graph on a fast GPU, lower it for a slow one.
      * @returns The limits asked for.
-     * @experimental cosmograph
      * @example
      * ```js
      * graph.renderPath = "batched";

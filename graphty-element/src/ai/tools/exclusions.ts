@@ -586,7 +586,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { root: "LoadDraft", members: ["suggestJoin", "joinReport", "lookup"], reason: "needs-host", kind: BY_DESIGN },
     {
         root: "RunsApi",
-        members: ["answered", "layers", "readers"],
+        members: ["answered", "earlier", "layers", "readers"],
         reason: "covered-by",
         by: "results.list",
         kind: BY_DESIGN,

@@ -201,6 +201,7 @@ export abstract class DeclaredAlgorithm<
         // which scope a class declares it computes over.
         const bound: AlgorithmRunContext = {
             signal: context.signal,
+            seed: context.seed ?? null,
             report: (progress) => {
                 context.report(progress);
             },

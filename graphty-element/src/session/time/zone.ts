@@ -166,7 +166,7 @@ export function instantOfWall(wall: number, zone: string): number {
     return wallClock(later, zone) === wall ? later : wall - before;
 }
 
-/** The coarsest calendar unit an instant begins, as {@link calendarAt} reports it. */
+/** The coarsest calendar unit an instant begins, as `TimeApi.calendarOf` reports it. */
 export type TimeCalendarStart = "year" | "month" | "day" | "minute" | "second";
 
 /** An instant as a zone's calendar and clock read it: numbers and a code, never words. */

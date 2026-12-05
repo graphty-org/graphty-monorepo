@@ -3290,9 +3290,10 @@ export class DataManager implements Manager {
             nodeResizedFrom(node, drawn.paint.style, rowPaint.style);
         }
 
-        // Not painted yet, but placed: paintBuilt places a node it paints, and with no paint nothing else put this one
-        // where its layout has it before the frames that paint it, which left it at the mesh template's place.
-        if (undrawn) {
+        // Not painted yet, but placed: paintBuilt places a node it paints, and with no paint (a row no frame drew, or one
+        // read while a style pass is painting) nothing else put this one where its layout has it before the frames that
+        // paint it, which left it at the mesh template's place: a read of its position mid-pass gave y = -10000.
+        if (rowPaint === null) {
             node.update();
         }
 

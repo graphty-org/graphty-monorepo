@@ -569,6 +569,14 @@ describe("pointing at a Style row, with the assistant experiment on so a peek co
                 "node.shaders": [{ shader: shader?.id ?? "" }],
             },
         });
+        // A peek draws only through a layer on the state "peeked" (the starting Peeked row, which this project has
+        // not): one here, so a row peek would show.
+        await session.styles.add({
+            name: "Peeked",
+            target: "node",
+            selector: { match: "state", state: "peeked" },
+            set: { "node.outerBorderColor": "#334155", "node.outerBorderWidth": 0.3, "node.outerBorderOpacity": 1 },
+        });
         await session.styles.settled();
         // With the assistant experiment on a peek is allowed and draws: the control below proves a restored row
         // peek would show in the pictures, so their staying equal means no row peeks.

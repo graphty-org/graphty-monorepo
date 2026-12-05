@@ -40,6 +40,7 @@ import {
     type NodePaint,
     type NodeSizeSpace,
     shaderPartOf,
+    withoutBatchedRing,
 } from "./managers/StylePainter";
 import { readLabelTable } from "./meshes/channelTexts";
 import { convexRayHit } from "./meshes/convexHit";
@@ -121,6 +122,46 @@ const logger = GraphtyLogger.getLogger(["graphty", "node"]);
 
 /** The cached source mesh every context point is an instance of. */
 const CONTEXT_POINT_MESH = "graphty-context-point";
+
+/** Each scene's hidden rings (`node.outerBorder*`), by look, for the next node to show one in; see `Node.syncOuterBorder`. */
+const spareRings = new WeakMap<Scene, Map<string, Set<AbstractMesh>>>();
+/** The look each ring a node showed was built for, as `Node.syncOuterBorder` keys it. */
+const ringKeys = new WeakMap<AbstractMesh, string>();
+/** The node each ring was last shown by. */
+const ringOwners = new WeakMap<AbstractMesh, Node>();
+
+/** Each scene's nodes owed a ring once the frame's paints are drawn; see `Node.settleOwedRings`. */
+const owedRings = new WeakMap<Scene, Set<Node>>();
+
+/**
+ * A scene's nodes owed a ring.
+ * @param scene - The scene.
+ * @returns They.
+ */
+function owedRingsOf(scene: Scene): Set<Node> {
+    let owed = owedRings.get(scene);
+    if (owed === undefined) {
+        owed = new Set();
+        owedRings.set(scene, owed);
+    }
+
+    return owed;
+}
+
+/**
+ * A scene's hidden rings, by look.
+ * @param scene - The scene.
+ * @returns They.
+ */
+function spareRingsOf(scene: Scene): Map<string, Set<AbstractMesh>> {
+    let spares = spareRings.get(scene);
+    if (spares === undefined) {
+        spares = new Map();
+        spareRings.set(scene, spares);
+    }
+
+    return spares;
+}
 
 /**
  * The picture a node that grows round its picture holds (`shape.labelFitImage`), or takes the proportions of
@@ -1120,6 +1161,8 @@ export class Node implements ModelUser {
 
     /** The node's outer border (`outerBorder`), a child of its mesh like its border, or null when its style draws none. */
     private outerBorder: AbstractMesh | null = null;
+    /** What the ring shows now (`node.outerBorder*`), undefined while it is hidden or there is none. */
+    private outerBorderLook: NodeStyleConfig["outerBorder"] = undefined;
     /** The filled shapes drawn beneath (`underlay`) and over (`overlay`) the node, children of its mesh, or null. */
     private underlay: AbstractMesh | null = null;
     private overlay: AbstractMesh | null = null;
@@ -1779,19 +1822,13 @@ export class Node implements ModelUser {
             this.outerBorder.dispose();
         }
 
-        this.outerBorder = NodeMesh.createOuterBorder(
-            this.context.getMeshCache(),
-            { styleId, is2D: this.context.is2D(), size: this.size, dashUnit },
-            // A model is marked along its silhouette instead (syncModelMark).
-            { shape: style.shape, border, outerBorder: this.modelFor(style) === null ? style.outerBorder : undefined },
+        this.outerBorder = null;
+        // A model is marked along its silhouette instead (syncModelMark).
+        this.buildOuterBorder(
+            { ...style, outerBorder: this.modelFor(style) === null ? style.outerBorder : undefined },
+            { styleId, border, dashUnit },
             this.#anchor as AbstractMesh,
-            this.context.getScene(),
         );
-
-        if (this.outerBorder !== null) {
-            this.outerBorder.parent = this.#anchor;
-            this.outerBorder.position.setAll(0);
-        }
         this.outlineReach = this.drawnBorderReach(style, this.borderWidth);
 
         this.syncPlates(key, style, border);
@@ -1813,6 +1850,202 @@ export class Node implements ModelUser {
             layer.parent = this.#anchor;
             layer.position.setAll(0);
         }
+    }
+
+    /**
+     * Build the node's ring (`node.outerBorder*`) as a child of its anchor, or none when its style draws none.
+     * @param style - The resolved style.
+     * @param built - The border's cache key, its drawn border and the floored pattern unit it was built with.
+     * @param built.styleId - The cache key.
+     * @param built.border - The border.
+     * @param built.dashUnit - The pattern unit, or undefined.
+     * @param fill - The node's own mesh, or its source while a batch draws it, whose outline a solid's ring follows.
+     * @returns How many meshes this built: 0, 1 for the ring, 2 with its source.
+     */
+    private buildOuterBorder(
+        style: NodeStyleConfig,
+        built: { styleId: string; border: NodeStyleConfig["border"]; dashUnit: number | undefined },
+        fill: AbstractMesh,
+    ): number {
+        const scene = this.context.getScene();
+        const before = scene.meshes.length;
+        this.outerBorderLook = style.outerBorder;
+        this.outerBorder = NodeMesh.createOuterBorder(
+            this.context.getMeshCache(),
+            { styleId: built.styleId, is2D: this.context.is2D(), size: this.size, dashUnit: built.dashUnit },
+            { shape: style.shape, border: built.border, outerBorder: style.outerBorder },
+            fill,
+            scene,
+        );
+
+        if (this.outerBorder !== null) {
+            this.outerBorder.parent = this.#anchor;
+            this.outerBorder.position.setAll(0);
+        }
+
+        return scene.meshes.length - before;
+    }
+
+    /**
+     * Show, hide or build the node's ring (`node.outerBorder*`) for a paint that keeps its mesh: the ring is a
+     * `content` channel, so selecting a node (the Selected row draws its ring) rebuilds nothing and leaves the node in
+     * its batch. A ring hidden is kept for the next paint that shows one in the same look, this node's or another's
+     * (`spareRings`), so a selection moved from node to node builds no mesh. Each one shown, hidden or built reports
+     * itself to the frame (`UpdateManager.haloTouched`), which draws it into the frozen list of what is drawn instead
+     * of thawing it (issue #10128).
+     * @param o - The resolved style.
+     */
+    private syncOuterBorder(o: NodeStyleConfig): void {
+        const look = this.drawnAsGroup || this.drawnModel !== null ? undefined : o.outerBorder;
+        const ring = this.outerBorder !== null && !this.outerBorder.isDisposed() ? this.outerBorder : null;
+        if (ring !== null && isEqual(look, this.outerBorderLook)) {
+            return;
+        }
+
+        const scene = this.context.getScene();
+        const updates = this.context.getUpdateManager?.();
+        this.outerBorderLook = look;
+        this.owedRing = null;
+        if (look === undefined) {
+            if (ring?.isEnabled(false) === true) {
+                updates?.haloTouched(ring, 0);
+                ring.setEnabled(false);
+                spareRingsOf(scene)
+                    .get(ringKeys.get(ring) ?? "")
+                    ?.add(ring);
+                this.context.getNodeBatches?.()?.rewalk(this);
+            }
+
+            return;
+        }
+
+        // the fit the mesh was built from (a label-fitted node's own width and height), with the paint's ring
+        const fit = this.#fit;
+        const style = { ...fit.style, outerBorder: look };
+        const { dashScale, border, key } = this.borderPlan(fit.meshKey, style);
+        const styleId = dashScale === null ? key : `${key}|dash${String(dashScale)}`;
+        const dashUnit = dashScale === null ? undefined : PATTERN_UNIT_FLOOR_PX / dashScale;
+        const fill = this.#mesh ?? this.#source;
+        const ringKey = JSON.stringify([
+            styleId,
+            this.context.is2D(),
+            this.size,
+            dashUnit,
+            this.#source.uniqueId,
+            look,
+        ]);
+        const spares = spareRingsOf(scene);
+        if (ring !== null && ringKeys.get(ring) !== ringKey) {
+            spares.get(ringKeys.get(ring) ?? "")?.delete(ring);
+            ring.dispose();
+        }
+
+        this.outerBorder = null;
+        if (ring !== null && ringKeys.get(ring) === ringKey) {
+            this.showRing(ring);
+            return;
+        }
+
+        // Shown once the frame's paints are drawn (`Node.settleOwedRings`): a ring another node hides in the same frame
+        // (a selection moved from node to node) is then spare, whichever of the two is painted first.
+        this.owedRing = { style, built: { styleId, border, dashUnit }, fill, key: ringKey };
+        owedRingsOf(scene).add(this);
+    }
+
+    /** The ring this node shows once the frame's paints are drawn; see {@link Node.settleOwedRings}. */
+    private owedRing: {
+        style: NodeStyleConfig;
+        built: { styleId: string; border: NodeStyleConfig["border"]; dashUnit: number | undefined };
+        fill: AbstractMesh;
+        key: string;
+    } | null = null;
+
+    /**
+     * Show the rings the frame's paints asked for and found no ring of their own for: a ring another node hid in the
+     * same frame, else a new one.
+     * @param scene - The scene.
+     * @internal
+     */
+    static settleOwedRings(scene: Scene): void {
+        const owed = owedRings.get(scene);
+        if (owed === undefined || owed.size === 0) {
+            return;
+        }
+
+        const nodes = [...owed];
+        owed.clear();
+        for (const node of nodes) {
+            node.settleOwedRing();
+        }
+    }
+
+    /** Show the ring this node is owed, a spare one or a new one; see {@link Node.settleOwedRings}. */
+    private settleOwedRing(): void {
+        const owed = this.owedRing;
+        this.owedRing = null;
+        if (owed === null || this.disposed || owed.fill.isDisposed()) {
+            return;
+        }
+
+        const scene = this.context.getScene();
+        const spares = spareRingsOf(scene);
+        const spare = this.takeSpareRing(spares.get(owed.key));
+        if (spare !== null) {
+            this.showRing(spare);
+        } else {
+            const built = this.buildOuterBorder(owed.style, owed.built, owed.fill);
+            if (this.outerBorder !== null) {
+                ringKeys.set(this.outerBorder, owed.key);
+                ringOwners.set(this.outerBorder, this);
+                if (!spares.has(owed.key)) {
+                    spares.set(owed.key, new Set());
+                }
+                this.context.getUpdateManager?.().haloTouched(this.outerBorder, built);
+                NodeMesh.followViewNow(this.outerBorder);
+            }
+        }
+
+        this.context.getNodeBatches?.()?.rewalk(this);
+        this.syncSelectionMarks();
+    }
+
+    /**
+     * Show a hidden ring, this node's own or one another node gave back, round this node.
+     * @param ring - The ring.
+     */
+    private showRing(ring: AbstractMesh): void {
+        spareRingsOf(this.context.getScene())
+            .get(ringKeys.get(ring) ?? "")
+            ?.delete(ring);
+        this.context.getUpdateManager?.().haloTouched(ring, 0);
+        ring.parent = this.#anchor;
+        ring.position.setAll(0);
+        ring.setEnabled(true);
+        NodeMesh.followViewNow(ring);
+        this.outerBorder = ring;
+        ringOwners.set(ring, this);
+        this.context.getNodeBatches?.()?.rewalk(this);
+    }
+
+    /**
+     * A hidden ring another node gave back, taken from that node.
+     * @param spares - The hidden rings of the look wanted.
+     * @returns The ring, or null when none is spare.
+     */
+    private takeSpareRing(spares: Set<AbstractMesh> | undefined): AbstractMesh | null {
+        for (const spare of spares ?? []) {
+            spares?.delete(spare);
+            if (!spare.isDisposed()) {
+                const owner = ringOwners.get(spare);
+                if (owner?.outerBorder === spare) {
+                    owner.outerBorder = null;
+                }
+
+                return spare;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -2417,6 +2650,8 @@ export class Node implements ModelUser {
         return (
             this.batchSource === null ||
             this.contextPoint?.isEnabled() === true ||
+            // its ring hangs from the anchor, which only a visit moves while the layout moves the row
+            this.outerBorder?.isEnabled(false) === true ||
             this.batchTable?.isHeld(this.row) === true ||
             // A label hangs from the anchor, which only a visit moves while the layout moves the row.
             this.labels().length > 0
@@ -2818,7 +3053,8 @@ export class Node implements ModelUser {
             !this.drawnAsGroup &&
             this.drawnModel === null &&
             this.shaderPath === null &&
-            batchableOf({ style }, view)
+            // its ring is an instance of its own beside its anchor (`syncOuterBorder`), as a halo was
+            batchableOf({ style: withoutBatchedRing(style) }, view)
         );
     }
 
@@ -3345,10 +3581,7 @@ export class Node implements ModelUser {
 
         return (
             drawn.style === paint.style ||
-            isEqual(
-                { ...drawn.style, effect: { ...drawn.style.effect, halo: undefined } },
-                { ...paint.style, effect: { ...paint.style.effect, halo: undefined } },
-            )
+            isEqual({ ...drawn.style, outerBorder: undefined }, { ...paint.style, outerBorder: undefined })
         );
     }
 
@@ -4307,6 +4540,7 @@ export class Node implements ModelUser {
                 metadata.styleId = meshKey;
             }
             this.applyInstancePaint(o, color);
+            this.syncOuterBorder(o);
             this.syncLabel(o, false);
             this.syncTooltip();
             this.syncSelectionMarks();
@@ -4708,13 +4942,20 @@ export class Node implements ModelUser {
     private ringScale(): number | null {
         const ring = this.outerBorder;
         const mesh = this.#mesh;
-        if (ring === null || ring.isDisposed() || !ring.isEnabled() || mesh === null || mesh.isDisposed()) {
+        if (ring === null || ring.isDisposed() || !ring.isEnabled() || mesh?.isDisposed() === true) {
             return null;
         }
         ring.computeWorldMatrix(true);
-        mesh.computeWorldMatrix(true);
         const reach = ring.getBoundingInfo().boundingBox.extendSizeWorld;
-        const own = mesh.getBoundingInfo().boundingBox.extendSizeWorld;
+        // a node a batch draws has only its anchor: its source's box, scaled as the anchor is
+        let own: Vector3;
+        if (mesh === null) {
+            this.#anchor.computeWorldMatrix(true);
+            own = this.#source.getBoundingInfo().boundingBox.extendSize.multiply(this.#anchor.absoluteScaling);
+        } else {
+            mesh.computeWorldMatrix(true);
+            own = mesh.getBoundingInfo().boundingBox.extendSizeWorld;
+        }
         const across = Math.max(own.x, own.y, own.z);
         return across > 0 ? Math.max(reach.x, reach.y) / across : null;
     }
@@ -4787,8 +5028,9 @@ export class Node implements ModelUser {
 
     /**
      * The band a model node is marked with: its ring (`node.outerBorder*`, a selected node's mark),
-     * else its glow. Width in pixels: a ring's width x 40 (9 at the selection's default 0.225), a
-     * glow's strength x 8, each between 2 and 16.
+     * else its glow. Width in pixels: a ring's width x 12 (3 at the selection's default 0.225, as the selection halo
+     * it replaced drew it: a line that hugs the model at any zoom, where 9 pixels swallowed a small model drawn 20
+     * pixels tall in a disc of the mark), a glow's strength x 8, each between 2 and 16.
      * @returns The look, or null for no mark.
      */
     private modelMarkLook(): ModelMarkLook | null {
@@ -4796,7 +5038,7 @@ export class Node implements ModelUser {
         const ring = this.drawnStyle?.outerBorder;
         if (ring?.color !== undefined && (ring.width ?? 0) > 0 && (ring.opacity ?? 1) > 0) {
             const { rgb } = readColor(ring.color, DEFAULT_SELECTION_STYLE.color);
-            return { color: rgb.toHexString(), thickness: pixels((ring.width ?? 0) * 40) };
+            return { color: rgb.toHexString(), thickness: pixels((ring.width ?? 0) * 12) };
         }
 
         const effect = this.drawnStyle?.effect;

@@ -1,6 +1,7 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine.js";
 import type { EffectLayer } from "@babylonjs/core/Layers/effectLayer.js";
 import type { GlowLayer } from "@babylonjs/core/Layers/glowLayer.js";
+import type { HighlightLayer } from "@babylonjs/core/Layers/highlightLayer.js";
 import type { Effect } from "@babylonjs/core/Materials/effect.js";
 import type { Material } from "@babylonjs/core/Materials/material.js";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
@@ -349,6 +350,11 @@ export function glowRowsInPlace(mesh: Mesh): void {
         // By name, not instanceof: importing GlowLayer would load it for every consumer.
         if (layer.getEffectName() === "GlowLayer") {
             (layer as GlowLayer).referenceMeshToUseItsOwnMaterial(mesh);
+        } else if (layer.getEffectName() === "HighlightLayer") {
+            // A highlight layer (a node's glow, `NodeGlowLayer`) draws every other mesh into its map as an occluder,
+            // with a shader that knows nothing of this plugin: the batch's rows landed at their bare matrices and hid
+            // most of a glowing node's glow while another row was batched. A batch draws no glow, so it is left out.
+            (layer as HighlightLayer).addExcludedMesh(mesh);
         }
     };
     for (const layer of scene.effectLayers) {

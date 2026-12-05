@@ -1362,7 +1362,8 @@ export class NodeBatches {
      * @internal
      */
     drawsBuilt(paint: NodePaint): boolean {
-        return batchableOf(paint, this.view);
+        // a `Node`'s ring is an instance of its own beside its anchor (`Node.syncOuterBorder`)
+        return batchableOf({ ...paint, style: withoutBatchedRing(paint.style) }, this.view);
     }
 
     /**
@@ -1489,7 +1490,8 @@ export class NodeBatches {
      * @returns The source, or null when the row draws no ring.
      */
     private ringSourceOf(row: ColumnRow): Mesh | null {
-        const key = `${String(row.paintedSourceMesh.uniqueId)}|${row.paint.meshKey}`;
+        // the ring's look is no part of the mesh key (its channels are `content`)
+        const key = `${String(row.paintedSourceMesh.uniqueId)}|${row.paint.meshKey}|${JSON.stringify(row.paint.style.outerBorder)}`;
         let keeper = this.ringKeepers.get(key);
         if (keeper === undefined || keeper?.isDisposed() === true) {
             keeper = this.host.ringOf?.(row) ?? null;

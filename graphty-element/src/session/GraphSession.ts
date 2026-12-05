@@ -3246,8 +3246,9 @@ interface SelectionLayers {
  * The layer that marks a selected node while the starting rows are off: a ring outside the node's
  * border (`node.outerBorder*`) in the selection settings' color and opacity, `(scale - 1) / 2` wide,
  * as the starting Selected row draws it. With the starting rows on, that row draws the selection
- * and this layer is not drawn. One per session, keyed by the settings' values, not their object:
- * the settings read back as a new object on every read while unset.
+ * and this layer is not drawn; nor is it with settings that draw no ring (opacity 0, or a scale of
+ * 1). One per session, keyed by the settings' values, not their object: the settings read back as
+ * a new object on every read while unset.
  * @returns The session's selection layers.
  */
 function selectionLayers(): SelectionLayers {
@@ -3258,24 +3259,29 @@ function selectionLayers(): SelectionLayers {
     ): readonly ElementLayerSpec[] => {
         // A project's setting may hold only the fields a caller named: the rest are the defaults.
         const style = { ...DEFAULT_SELECTION_STYLE, ...look };
-        const key = rows ? "rows" : JSON.stringify([style.color, style.scale, style.opacity]);
+        // A ring that draws nothing (opacity 0, or no wider than the node) is no layer: on top of the stack it would
+        // write its channels over a ring a consumer's own layer draws on the selection, as the selection halo it
+        // replaced never did.
+        const drawsNothing = style.opacity <= 0 || style.scale <= 1;
+        const key = rows || drawsNothing ? "none" : JSON.stringify([style.color, style.scale, style.opacity]);
         if (ring?.key !== key) {
-            const layers: readonly ElementLayerSpec[] = rows
-                ? NO_LAYERS
-                : Object.freeze([
-                      {
-                          name: "Selected nodes",
-                          kind: "base",
-                          source: { by: "element", reason: "selection" },
-                          target: "node",
-                          selector: { match: "state", state: "selected" },
-                          set: {
-                              "node.outerBorderColor": style.color,
-                              "node.outerBorderWidth": Math.max(0, (style.scale - 1) / 2),
-                              "node.outerBorderOpacity": style.opacity,
+            const layers: readonly ElementLayerSpec[] =
+                rows || drawsNothing
+                    ? NO_LAYERS
+                    : Object.freeze([
+                          {
+                              name: "Selected nodes",
+                              kind: "base",
+                              source: { by: "element", reason: "selection" },
+                              target: "node",
+                              selector: { match: "state", state: "selected" },
+                              set: {
+                                  "node.outerBorderColor": style.color,
+                                  "node.outerBorderWidth": Math.max(0, (style.scale - 1) / 2),
+                                  "node.outerBorderOpacity": style.opacity,
+                              },
                           },
-                      },
-                  ]);
+                      ]);
             ring = { key, layers };
         }
 

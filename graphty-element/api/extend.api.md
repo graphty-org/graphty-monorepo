@@ -2617,6 +2617,8 @@ class Node_2 implements ModelUser {
     setRenderState(state: NodeRenderState): boolean;
     setSelected(selected: boolean): boolean;
     // @internal
+    static settleOwedRings(scene: Scene): void;
+    // @internal
     shaderStateBits(): number;
     // @internal
     shaderStateChanged(state: NodeShaderState, on: boolean): void;

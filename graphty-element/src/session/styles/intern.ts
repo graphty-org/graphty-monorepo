@@ -105,12 +105,15 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.borderScreenWidth": "mesh",
     "node.borderOpacity": "mesh",
     "node.borderStyle": "mesh",
-    "node.outerBorderColor": "mesh",
-    "node.outerBorderWidth": "mesh",
-    "node.outerBorderOpacity": "mesh",
-    "node.outerBorderStyle": "mesh",
-    "node.outerBorderOffset": "mesh",
-    "node.outerBorderCount": "mesh",
+    // The ring is drawn beside the node's mesh, an instance of a ring source of its own look (`Node.syncOuterBorder`;
+    // a ring batch for a row with no `Node`), so it never mints a node source mesh: selecting a node (the Selected
+    // row's mark) rebuilds nothing, keeps the node in its batch and thaws no frozen list (issue #10128).
+    "node.outerBorderColor": "content",
+    "node.outerBorderWidth": "content",
+    "node.outerBorderOpacity": "content",
+    "node.outerBorderStyle": "content",
+    "node.outerBorderOffset": "content",
+    "node.outerBorderCount": "content",
     "node.raisedBorderWidth": "mesh",
     "node.raisedBorderLightColor": "mesh",
     "node.raisedBorderDarkColor": "mesh",

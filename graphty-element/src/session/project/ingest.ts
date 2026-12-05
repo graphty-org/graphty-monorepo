@@ -1934,7 +1934,7 @@ export class Ingest<K extends KnownEdge> {
         if (known !== null) {
             tally.repeatedSeen++;
             const own = batch.ownEdges?.has(known.edgeIndex) === true;
-            if (this.mergeRepeat(known, repeat, own ? batch.ownPolicy : policy, tally, writer)) {
+            if (this.mergeRepeat(known, repeat, own ? batch.ownPolicy : policy, batch, writer)) {
                 // The edge it repeats is one this load supplied too.
                 this.noteSupplied(edgeIdOf(writer.store.edgeIdAt(known.edgeIndex)), repeat.sourceId, repeat.targetId);
                 tally.edgeIds.push(null);
@@ -2342,6 +2342,37 @@ export class Ingest<K extends KnownEdge> {
     }
 
     /**
+     * The survivor's record with a combined weight in the attribute its weight is read from (the
+     * survivor's own, else the repeat's), or null when neither record carries a weight attribute.
+     * @param held - the survivor's record
+     * @param repeat - the repeating record
+     * @param weight - the combined weight
+     * @param batch - where the batch's records keep their weight
+     * @returns the record to store, or null to leave the survivor's as it is
+     */
+    private reweighed(
+        held: GraphRecord | undefined,
+        repeat: Record<string | number, unknown>,
+        weight: number,
+        batch: EdgeBatch,
+    ): GraphRecord | null {
+        if (held === undefined) {
+            return null;
+        }
+
+        const keyOf = (record: Record<string | number, unknown>): string | null => {
+            const { source } = resolveEdgeWeight(record, batch.weightPath, batch.legacyFallback);
+            if (source === "default") {
+                return null;
+            }
+
+            return source === "path" ? batch.weightPath : "value";
+        };
+        const key = keyOf(held) ?? keyOf(repeat);
+        return key === null ? null : { ...held, [key]: weight };
+    }
+
+    /**
      * Apply the repeat policy to one record that names an edge the graph already holds.
      * @param known - the edge already present
      * @param repeat - the repeating record
@@ -2350,7 +2381,7 @@ export class Ingest<K extends KnownEdge> {
      * @param repeat.sourceId - the source endpoint id, for the error message
      * @param repeat.targetId - the target endpoint id, for the error message
      * @param policy - what to do about it
-     * @param tally - the load's counters
+     * @param batch - the batch it belongs to: its counters and where its records keep their weight
      * @param writer - the graph primitives to write through
      * @returns true when the repeat has been dealt with and must not become an edge of its own
      * @throws A `GraphtyError` with `E_DUPLICATE_EDGE` under the `"error"` policy.
@@ -2364,9 +2395,10 @@ export class Ingest<K extends KnownEdge> {
             readonly targetId: NodeIdType;
         },
         policy: DuplicatePolicy,
-        tally: ImportTally,
+        batch: EdgeBatch,
         writer: GraphWriter,
     ): boolean {
+        const { tally } = batch;
         const { record, weight, sourceId, targetId } = repeat;
         const decision = decideRepeat(policy, writer.store.builder.edgeWeight(known.edgeIndex), weight);
         if (decision.kind === "add") {
@@ -2386,9 +2418,14 @@ export class Ingest<K extends KnownEdge> {
         // "the repeat's weight and attributes replace the existing edge's" under `last`. The other
         // three reducers keep the survivor's attributes, because there is no reading of `sum`
         // under which the last record's color is the group's color.
-        writer.mergeEdge(known.edgeIndex, decision.weight, decision.replaceRecord ? record : null);
-        if (decision.replaceRecord) {
-            this.host.replaceEdgeRecord(known, record);
+        // The other three write their combined weight into the survivor's weight attribute too, or
+        // every reader of that attribute (data.edges, the table, a binding) sees the first row's.
+        const next = decision.replaceRecord
+            ? record
+            : this.reweighed(writer.edgeRecord(known.edgeIndex), record, decision.weight, batch);
+        writer.mergeEdge(known.edgeIndex, decision.weight, next);
+        if (next !== null) {
+            this.host.replaceEdgeRecord(known, next);
         }
 
         tally.repeatedMerged++;

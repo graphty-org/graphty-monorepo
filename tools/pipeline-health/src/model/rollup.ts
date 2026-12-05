@@ -40,7 +40,7 @@ export const emptyAgg = (): Agg => ({ n: 0, sum: 0 });
 /**
  * The q-quantile of an aggregate's values: from the events themselves when it kept every one (Agg.vals; nearest
  * rank, as the histogram ranks), else from its histogram, whose bins are about 44 % wide (a shard's median read as
- * a bin's middle, 932 s, put it over a 900 s budget it was under).
+ * a bin's middle, 932 s, put it over a 900 s budget it was under), and never above the largest value counted.
  * @param a - the aggregate
  * @param q - the quantile, 0 to 1
  * @returns the quantile value, or undefined when the aggregate holds no values
@@ -50,7 +50,9 @@ export function aggQuantile(a: Agg, q: number): number | undefined {
         const v = a.vals.toSorted((x, y) => x - y);
         return v[Math.max(1, Math.ceil(q * v.length)) - 1];
     }
-    return a.hist && quantile(a.hist, q);
+    const h = a.hist && quantile(a.hist, q);
+    // Placed inside its bin, a quantile can pass the largest value counted into it (#11558): never report more.
+    return h === undefined || a.max === undefined ? h : Math.min(h, a.max);
 }
 
 function addTo(agg: Agg, c: Contribution, at: number): void {

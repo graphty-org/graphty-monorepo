@@ -940,14 +940,6 @@ export class UpdateManager implements Manager {
         // draws nothing and promotes nothing, `renderFrames` draws and promotes.
         this.watchOwnWork();
         this.watchFrames();
-        const scene = this.graphContext.getScene();
-        scene.metadata ??= {};
-        (scene.metadata as GraphSceneMetadata).thawActiveMeshes = () => {
-            this.thawActiveMeshes();
-        };
-        // A request still unanswered, not the follow of a moving layout: once the camera has framed the graph, a
-        // label made while the layout runs is uploaded where it is made, as the camera stands close to where it ends.
-        (scene.metadata as GraphSceneMetadata).framingOwed = () => this.forceZoomToFit;
     }
 
     /**
@@ -1017,6 +1009,16 @@ export class UpdateManager implements Manager {
     private watchFrames(): void {
         const scene = this.graphContext.getScene();
         attachPendingWork(scene, this.pending);
+        // On every scene the graph draws into, the one WebGPU opens included: set only on the first, a picture that
+        // landed on the WebGPU scene after the list of what is drawn froze never thawed it, and the frozen list kept
+        // drawing the node without its picture (#11193).
+        scene.metadata ??= {};
+        (scene.metadata as GraphSceneMetadata).thawActiveMeshes = () => {
+            this.thawActiveMeshes();
+        };
+        // A request still unanswered, not the follow of a moving layout: once the camera has framed the graph, a
+        // label made while the layout runs is uploaded where it is made, as the camera stands close to where it ends.
+        (scene.metadata as GraphSceneMetadata).framingOwed = () => this.forceZoomToFit;
         this.drawWatcher = scene.onAfterRenderObservable.add(() => {
             this.noteFrameDrawn();
         });

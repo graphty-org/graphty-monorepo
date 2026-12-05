@@ -535,12 +535,12 @@ export interface FindHitBase {
         readonly value: FindMatchValue;
     };
     /**
-     * Present when the element is in the graph but `session.visibility` hides it (the time window
-     * is part of that filter). Never present under `scope: "visible"`, which leaves hidden
-     * elements out.
+     * Present when the element is in the graph but `session.visibility`'s filters hide it. A time
+     * window never sets it: what lies outside the window is hidden by drawing, not by the filter.
+     * Never present under `scope: "visible"`, which leaves hidden elements out.
      */
     readonly excludedBy?: {
-        /** Hidden by the visibility filter, the time window included. */
+        /** Hidden by the visibility filter; the time window is never part of it. */
         readonly kind: "filter";
     };
     /**
@@ -794,12 +794,12 @@ export interface Neighbor {
     /** How many edges join the two along the direction followed, each counted once. */
     readonly edgeCount: number;
     /**
-     * Present when the neighbor is in the data but the session's visibility filter hides it.
-     * `"filter"` covers `visibility.set()` and `visibility.setWindow()` alike: the time window is
-     * part of the one visibility filter. Open: more kinds may be added.
+     * Present when the neighbor is in the data but the session's visibility filter hides it. A
+     * time window never sets it: what lies outside the window is hidden by drawing, not by the
+     * filter. Open: more kinds may be added.
      */
     readonly excludedBy?: {
-        /** Hidden by the visibility filter, the time window included. */
+        /** Hidden by the visibility filter; the time window is never part of it. */
         readonly kind: "filter";
     };
 }
@@ -1279,7 +1279,8 @@ export interface SessionStatus {
         /** Edges in the store, which mid-load can exceed the edges that have been drawn. */
         readonly edges: number;
         /**
-         * Nodes the filters and the time window have left showing.
+         * Nodes the filters have left showing. A time window never narrows this count: what lies
+         * outside it is hidden by drawing, and `session.time.inside` counts what lies inside it.
          *
          * This is the DATA scope, and it is the number a status bar means by "showing 1,204 of
          * 50,000". It is NOT the render set: above the renderer's ceiling fewer nodes are drawn
@@ -1287,7 +1288,7 @@ export interface SessionStatus {
          * whatever happened to reach a mesh.
          */
         readonly visibleNodes: number;
-        /** Edges the filters and the time window have left showing, on the same terms. */
+        /** Edges the filters have left showing, on the same terms. */
         readonly visibleEdges: number;
     };
     /** The direction the current snapshot is frozen with; false for a disposed session. */
@@ -1471,9 +1472,11 @@ export interface SessionDataApi {
      * Every node, in the graph's order: the records {@link node} reads one at a time. Walks the
      * whole graph on every call, so read it when the graph changes, not every frame.
      * @param options - Which nodes.
-     * @param options.scope - `"visible"` for what the filter and the time window show, `"graph"` for
-     *     every node; absent, the working graph (what the filters show, the time window aside)
-     *     while the session's `workingGraph` is on, every node while it is off.
+     * @param options.scope - `"visible"` for what the filters show, `"graph"` for every node;
+     *     absent, the working graph (what the filters show) while the session's `workingGraph` is
+     *     on, every node while it is off. A time window never narrows any scope: it hides what lies
+     *     outside it by drawing (the element state `"outsideWindow"`, which a style layer selects),
+     *     and `session.time.inside` counts what lies inside it.
      * @returns the records, deep-frozen
      */
     nodes(options?: { readonly scope?: "graph" | "visible" }): readonly NodeRecord[];
@@ -1481,9 +1484,11 @@ export interface SessionDataApi {
      * Every edge, in the graph's order: the records {@link edge} reads one at a time. Walks the
      * whole graph on every call, so read it when the graph changes, not every frame.
      * @param options - Which edges.
-     * @param options.scope - `"visible"` for what the filter and the time window show, `"graph"` for
-     *     every edge; absent, the working graph (what the filters show, the time window aside)
-     *     while the session's `workingGraph` is on, every edge while it is off.
+     * @param options.scope - `"visible"` for what the filters show, `"graph"` for every edge;
+     *     absent, the working graph (what the filters show) while the session's `workingGraph` is
+     *     on, every edge while it is off. A time window never narrows any scope: it hides what lies
+     *     outside it by drawing (the element state `"outsideWindow"`, which a style layer selects),
+     *     and `session.time.inside` counts what lies inside it.
      * @returns the records, deep-frozen
      */
     edges(options?: { readonly scope?: "graph" | "visible" }): readonly EdgeRecord[];
@@ -1495,9 +1500,10 @@ export interface SessionDataApi {
      * const { nodes, edges } = session.data.count();
      * ```
      * @param options - What to count.
-     * @param options.scope - `"visible"` for what the filter and the time window show, `"graph"`
-     *     for the whole graph; absent, the working graph (what the filters show, the time window
-     *     aside) while the session's `workingGraph` is on (the default), the whole graph while it is off.
+     * @param options.scope - `"visible"` for what the filters show, `"graph"` for the whole graph;
+     *     absent, the working graph (what the filters show) while the session's `workingGraph` is on
+     *     (the default), the whole graph while it is off. A time window never narrows any scope;
+     *     `session.time.inside` counts what lies inside it.
      *     Under the `source-steps` experiment, `source` and `type` count only one source's or one
      *     type's elements (see {@link SourceElementsFilter}); naming either with the experiment off
      *     throws `E_FEATURE_OFF`.
@@ -2343,9 +2349,9 @@ export interface SessionDataApi {
      * @param id - The node.
      * @param path - A path {@link SessionDataApi.structureValues} lists (`graphty.degree`).
      * @param options - Where to measure.
-     * @param options.scope - `"visible"` measures among what the filter and the time window leave
-     *     shown, where a hidden node has no value; `"graph"` the whole graph. Default `"graph"`, or the
-     *     working graph (what the filters leave shown, the time window aside) while the session's
+     * @param options.scope - `"visible"` measures among what the filters leave shown (a time
+     *     window never narrows it), where a hidden node has no value; `"graph"` the whole graph.
+     *     Default `"graph"`, or the working graph (what the filters leave shown) while the session's
      *     `workingGraph` option is on (since 3.40.0).
      * @returns The value, or undefined for an unknown node or a path that is no structure value.
      * @throws A `GraphtyError` with `E_DISPOSED` when the session has been disposed.
@@ -2600,9 +2606,9 @@ export interface SessionDataApi {
      * @param column - the column; an attribute descriptor can be passed as it is
      * @param options - `bins`: how many bars, or how many values a categorical column lists (20
      *     by default, 1 to 100); `scale`: a numeric column's axis, as `RunResult.histogram` takes it;
-     *     `scope`: `"visible"` counts only what the filter and the time window leave shown,
-     *     `"graph"` every element -- default `"graph"`, or the working graph (what the filters
-     *     leave shown, the time window aside) while the session's `workingGraph` option is on
+     *     `scope`: `"visible"` counts only what the filters leave shown (a time window never
+     *     narrows it), `"graph"` every element -- default `"graph"`, or the working graph (what
+     *     the filters leave shown) while the session's `workingGraph` option is on
      *     (since 3.40.0). Under the `source-steps` experiment, `source` and `type` count only one
      *     source's or one type's elements (see {@link SourceElementsFilter}); with `source`, each
      *     reads that source's own value, so another source's value for the same column is not
@@ -2629,9 +2635,9 @@ export interface SessionDataApi {
      * @param options - What to count.
      * @param options.kind - Nodes or edges; by default the kind `readableValues()` lists the path
      *     on, nodes first.
-     * @param options.scope - `"visible"` counts only what the filter and the time window leave
-     *     shown (`total` included), `"graph"` every element. Default `"graph"`, or the working graph
-     *     (what the filters leave shown, the time window aside) while the session's `workingGraph`
+     * @param options.scope - `"visible"` counts only what the filters leave shown (`total`
+     *     included; a time window never narrows it), `"graph"` every element. Default `"graph"`, or
+     *     the working graph (what the filters leave shown) while the session's `workingGraph`
      *     option is on (since 3.40.0).
      * @param options.source - Under the `source-steps` experiment: count only the elements this
      *     source supplied, reading a data column as that source's own value. Throws `E_FEATURE_OFF`
@@ -2698,9 +2704,9 @@ export interface SessionDataApi {
     /**
      * The graph's shape. Walked once per snapshot and cached.
      * @param options - What to measure.
-     * @param options.scope - `"visible"` measures only what the filters and the time window leave
-     *     showing (the same as the whole graph while nothing is hidden). Default `"all"`, or the
-     *     working graph (what the filters leave shown, the time window aside) while the session's
+     * @param options.scope - `"visible"` measures only what the filters leave showing (the same as
+     *     the whole graph while nothing is hidden; a time window never narrows it). Default `"all"`,
+     *     or the working graph (what the filters leave shown) while the session's
      *     `workingGraph` option is on.
      * @param options.source - Under the `source-steps` experiment: measure only the nodes and edges
      *     this source supplied, with the ends of those edges. Throws `E_FEATURE_OFF`
@@ -9883,7 +9889,9 @@ export interface GraphSession {
      */
     readonly selection: SelectionApi;
     /**
-     * What is visible: the DATA scope, produced by the filters and the time window.
+     * What is visible: the DATA scope, produced by the filters. A time window never narrows it:
+     * what lies outside the window is hidden by drawing (the element state `"outsideWindow"`), and
+     * `session.time.inside` counts what lies inside it.
      *
      * Never the render set. Above the renderer's ceiling fewer elements are drawn than are
      * visible here, and "analyse the visible graph" means this model rather than whatever

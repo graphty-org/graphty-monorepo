@@ -166,6 +166,10 @@
         "reason": "Reads an edge object's cut line ends, which a batched edge drawn from the row table does not have"
     },
     {
+        "file": "test/browser/edge-selection-keeps-freeze.test.ts",
+        "reason": "Counts the objects path's frozen draw list on an edge selection and reads an Edge object's drawn curve, so it names renderPath objects by hand"
+    },
+    {
         "file": "test/browser/selection-keeps-freeze.test.ts",
         "reason": "Counts the objects path's frozen draw list on a selection and reads a Node object's label plane, so it names renderPath objects by hand"
     },

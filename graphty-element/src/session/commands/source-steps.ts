@@ -11,7 +11,13 @@
 
 import type { EdgeId } from "../../catalog/types";
 import { duplicateEdgeError } from "../../data/edgeIdentity";
-import type { LoadReport } from "../../data/report";
+import {
+    keepRejectedRow,
+    keepUnmatchedRow,
+    type LoadReport,
+    newImportTally,
+    sealImportReport,
+} from "../../data/report";
 import { featureOff } from "../../features/resolve";
 import type { HistoryCode, JoinChoices, JoinRecord, LoadedSource } from "../../session/types";
 import type { SessionCommand } from "../planning";
@@ -19,6 +25,7 @@ import type { CommandDefinition, UndoableContext, UndoableDefinition } from "../
 import type { CodedFact } from "../shared";
 import { type Provenance, PROVENANCE_VALUE } from "../sources/provenance";
 import type { StepsAct } from "../sources/steps/acts";
+import { copyKey } from "../sources/steps/build";
 import {
     applyEdit,
     buildOf,
@@ -43,7 +50,7 @@ import {
     type StepsEdit,
     type StepsSource,
 } from "../sources/steps/project";
-import { type BuildResult, READER_SOURCE } from "../sources/steps/types";
+import { type BuildResult, type CopyTables, READER_SOURCE } from "../sources/steps/types";
 import { type DataMutation, serviceOf, SOURCE_VALUE, SOURCES_VALUE } from "./data";
 import { refreshDerivedAfter } from "./derive";
 
@@ -56,6 +63,12 @@ export interface DataStepsSetCommand {
     /** The step's label and fact when a door names them: a direct edit's are the off path's. */
     readonly as?: { readonly label: string; readonly fact: CodedFact<HistoryCode> };
 }
+
+/** The configured paths and repeat policy a command reads. */
+type KnownFieldsRead = ReturnType<NonNullable<UndoableContext["services"]["config"]>>["data"]["knownFields"];
+
+/** The graph a replacing load begins from: none. */
+const EMPTY_GRAPH: ProjectedGraph = { nodes: new Map(), edges: new Map() };
 
 /**
  * The graph value a slice holds, or a fallback.
@@ -507,6 +520,23 @@ function newestLoaded(value: SourceSteps): StepsSource | undefined {
 }
 
 /**
+ * The ends of the last group of edges a fresh build of the graph adds: addEdges groups the new
+ * edges by ends and weight, in the order each group first appears.
+ * @param graph - The build.
+ * @returns The columns the ends are read from, or undefined when the build has no edge.
+ */
+function lastEnds(graph: ProjectedGraph): ProjectedEdge["ends"] | undefined {
+    const first = new Map<string, ProjectedEdge["ends"]>();
+    for (const { ends, weight } of graph.edges.values()) {
+        const k = JSON.stringify([ends.source, ends.target, weight ?? null]);
+        if (!first.has(k)) {
+            first.set(k, ends);
+        }
+    }
+    return [...first.values()].at(-1);
+}
+
+/**
  * The import report with its ends as a fresh build of the graph would leave them: the ends of the
  * last group of edges such a build adds. A record read hides the columns those ends name, so the
  * same steps read the same however they were reached (a removal, an undo, an add).
@@ -515,15 +545,7 @@ function newestLoaded(value: SourceSteps): StepsSource | undefined {
  * @returns The report to write, or null when it already says so or there is nothing to say.
  */
 export function reportOfBuild(report: LoadReport | undefined, graph: ProjectedGraph): LoadReport | null {
-    // addEdges groups the new edges by ends and weight, in the order each group first appears.
-    const first = new Map<string, ProjectedEdge["ends"]>();
-    for (const { ends, weight } of graph.edges.values()) {
-        const k = JSON.stringify([ends.source, ends.target, weight ?? null]);
-        if (!first.has(k)) {
-            first.set(k, ends);
-        }
-    }
-    const last = [...first.values()].at(-1);
+    const last = lastEnds(graph);
     if (report === undefined || last === undefined) {
         return null;
     }
@@ -535,6 +557,143 @@ export function reportOfBuild(report: LoadReport | undefined, graph: ProjectedGr
         ...report,
         endpoints: Object.freeze({ source: last.source, target: last.target, resolvedFrom: "declared" as const }),
     });
+}
+
+/**
+ * Whether a cell can be a node's id, as the ingest takes one: a string or a finite number.
+ * @param value - The cell.
+ * @returns True when it can.
+ */
+function usableId(value: unknown): value is string | number {
+    return typeof value === "string" || (typeof value === "number" && Number.isFinite(value));
+}
+
+/**
+ * The whole report a load of one source leaves, as the ingest seals one for the same rows: the
+ * format, the record counts, the rows that named no node, and the edge facts the edges' own add
+ * counted (`edges`, written by this step's `add-edges`). The draft's measure runs the same step,
+ * so its report is this one too (#10905).
+ *
+ * ponytail: a row's `line` is its place among its table's rows; the file line a CSV read keeps
+ * (`held.edgeLines`) is not in the copy. Carry it on the copy when a reader needs file lines here.
+ * @param src - The source the step loads.
+ * @param tables - Its rows as read.
+ * @param before - The graph the step began from: what a merge's rows may name.
+ * @param after - The graph after it.
+ * @param edges - The report this step's edge add wrote, or undefined when it added no edge.
+ * @param known - The configured paths and repeat policy.
+ * @returns The report.
+ */
+function reportOfAdd(
+    src: StepsSource,
+    tables: CopyTables,
+    before: ProjectedGraph,
+    after: ProjectedGraph,
+    edges: LoadReport | undefined,
+    known: KnownFieldsRead | undefined,
+): LoadReport {
+    const tally = newImportTally();
+    const nodeRows = tables.nodes ?? [];
+    const edgeRows = tables.edges ?? [];
+    const key = src.mapping.nodes?.key;
+    const ids = new Set([...before.nodes.keys()].map(String));
+    nodeRows.forEach((row, at) => {
+        const id = key === undefined ? undefined : row[key];
+        if (key !== undefined && !usableId(id)) {
+            tally.rejected++;
+            keepRejectedRow(tally, at + 1, row, "nodes");
+            return;
+        }
+        if (id !== undefined) {
+            ids.add(String(id));
+        }
+    });
+    tally.nodeRecords = nodeRows.length;
+    tally.edgeRecords = edgeRows.length;
+    const m = src.mapping.edges;
+    // With no node row and no graph to name, every node comes from the edges: none is missing.
+    if (m !== undefined && ids.size > 0) {
+        edgeRows.forEach((row, at) => {
+            const missing = (["source", "target"] as const)
+                .map((end) => ({ end, id: row[m[end]] }))
+                .filter(({ id }) => usableId(id) && !ids.has(String(id)));
+            if (missing.length === 0) {
+                return;
+            }
+            tally.unmatchedRows++;
+            for (const { id } of missing) {
+                tally.unmatchedValues.add(id);
+            }
+            keepUnmatchedRow(tally, at + 1, row, missing);
+        });
+    }
+    const ends = lastEnds(after);
+    const sealed = sealImportReport(tally, {
+        format: src.type ?? "records",
+        endpoints:
+            ends === undefined
+                ? {
+                      source: known?.edgeSrcIdPath ?? "source",
+                      target: known?.edgeDstIdPath ?? "target",
+                      resolvedFrom: "source/target",
+                  }
+                : { source: ends.source, target: ends.target, resolvedFrom: "declared" },
+        policy: known?.repeatedEdges ?? "keep",
+        idPath: known?.edgeIdPath ?? null,
+        nodes: after.nodes.size,
+        edges: after.edges.size,
+    });
+    if (edges === undefined) {
+        return sealed;
+    }
+    const rejected = [...(edges.rows?.rejected ?? []), ...(sealed.rows?.rejected ?? [])];
+    const unmatched = sealed.rows?.unmatched ?? [];
+    const { rows: _rows, ...edgeFacts } = edges;
+    return Object.freeze({
+        ...edgeFacts,
+        format: sealed.format,
+        endpoints: sealed.endpoints,
+        counts: Object.freeze({ ...sealed.counts, rejected: edges.counts.rejected + sealed.counts.rejected }),
+        unmatched: sealed.unmatched,
+        tooLarge: null,
+        ...(rejected.length + unmatched.length === 0
+            ? {}
+            : { rows: Object.freeze({ rejected: Object.freeze(rejected), unmatched }) }),
+    });
+}
+
+/**
+ * The report an edit leaves: a load's whole report for an add, else the held one with its ends as
+ * the build leaves them.
+ * @param ctx - The command's context.
+ * @param adds - The add the edit makes, or null.
+ * @param copies - Every copy the edit's value reads.
+ * @param graphs - The graph before and after the edit, and the diff between them.
+ * @param graphs.before - The graph before.
+ * @param graphs.after - The graph after.
+ * @param graphs.diff - The diff.
+ * @param known - The configured paths and repeat policy.
+ * @returns The report to write, or null when there is nothing to write.
+ */
+function reportOf(
+    ctx: UndoableContext,
+    adds: Extract<StepsEdit, { kind: "add" }> | null,
+    copies: Copies,
+    graphs: { readonly before: ProjectedGraph; readonly after: ProjectedGraph; readonly diff: GraphDiff },
+    known: KnownFieldsRead | undefined,
+): LoadReport | null {
+    const held = ctx.state.graph.values.get("importReport") as LoadReport | undefined;
+    if (adds === null) {
+        return reportOfBuild(held, graphs.after);
+    }
+    return reportOfAdd(
+        adds.source,
+        copies[copyKey(adds.source)] ?? {},
+        adds.replace === true ? EMPTY_GRAPH : graphs.before,
+        graphs.after,
+        graphs.diff.addEdges.length > 0 ? held : undefined,
+        known,
+    );
 }
 
 /**
@@ -655,7 +814,7 @@ const dataStepsSet: UndoableDefinition<DataStepsSetCommand> = {
         const added = adds?.source ?? null;
         // A removal names the source left, as the off path does; an add names the one it adds.
         const named = edit.kind === "remove-source" ? newestLoaded(next) : added;
-        const report = reportOfBuild(ctx.state.graph.values.get("importReport") as LoadReport | undefined, after);
+        const report = reportOf(ctx, adds, copies, { before, after, diff }, known);
         service.values?.(
             {
                 [SOURCE_STEPS_VALUE]: next,

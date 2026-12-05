@@ -272,6 +272,11 @@ export interface LinkRead {
     readonly as?: "nodes";
     readonly maxShared: number;
     readonly minShared: number;
+    /**
+     * A `kind` column, as a join's `JoinLink.kind` writes it: `name` on the new edges, and on the
+     * new nodes (`as`) `name` or, absent, the value's column. Absent, no `kind` column.
+     */
+    readonly kind?: { readonly name?: string };
 }
 
 /**

@@ -205,6 +205,7 @@ import type { SetsApi, SetUser } from "./sets/types";
 import { bindShadersController, createSessionShaders, type SessionShaders, type ShadersController } from "./shaders";
 import type { ProgressChange } from "./shared";
 import { type Provenance, PROVENANCE_VALUE, suppliedBy } from "./sources/provenance";
+import { compileCommand } from "./sources/steps/compile";
 import { DRAFT_PATH, RECORD_PATHS } from "./sources/steps/paths";
 import type { StepsEdit } from "./sources/steps/project";
 import {
@@ -4112,24 +4113,39 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 // Held to the ceilings in force, so the report's tooLarge agrees with the load (#10365).
                 // Read without settling, like the other experiment checks here: measuring a draft must
                 // not fix the session's experiments before its first load does.
-                const scratch = scratchSessionOf(settledFeatures ?? resolveFeatures(requested()), {
-                    data: config,
-                    limits: ceilings.effective,
-                });
-                try {
-                    await dispatcherOf(scratch).dispatch(command);
-                    const report = scratch.data.lastImport();
-                    if (report === null) {
-                        throw new GraphtyError({
-                            code: "E_INTERNAL",
-                            source: "data",
-                            message: "A measured load finished without a report.",
-                        });
+                const features = settledFeatures ?? resolveFeatures(requested());
+                const measured = async (load: SessionCommand): Promise<LoadReport> => {
+                    const scratch = scratchSessionOf(features, { data: config, limits: ceilings.effective });
+                    try {
+                        await dispatcherOf(scratch).dispatch(load);
+                        const report = scratch.data.lastImport();
+                        if (report === null) {
+                            throw new GraphtyError({
+                                code: "E_INTERNAL",
+                                source: "data",
+                                message: "A measured load finished without a report.",
+                            });
+                        }
+                        return report;
+                    } finally {
+                        scratch.dispose();
                     }
-
-                    return report;
-                } finally {
-                    scratch.dispose();
+                };
+                // Under source-steps a replacing load is measured by the step the load dispatches, so
+                // the draft's report is the one the load leaves (#10905). A load that step refuses as
+                // too large leaves no report; the ingest's dry run says what the refusal carries.
+                // ponytail: a merge keeps the ingest's dry run against the parent's graph (`measure`);
+                // measuring it as a step needs the parent's sources and copies in the scratch session.
+                if (!features.enabled.includes("source-steps") || command.mode === "merge") {
+                    return measured(command);
+                }
+                try {
+                    return await measured(compileCommand(command, {}, config.knownFields));
+                } catch (error) {
+                    if (error instanceof GraphtyError && error.code === "E_TOO_LARGE") {
+                        return measured(command);
+                    }
+                    throw error;
                 }
             },
             declare: (column, declaration) => dispatcher.dispatch({ op: "data.declare", column, declaration }),

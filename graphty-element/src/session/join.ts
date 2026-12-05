@@ -1807,7 +1807,8 @@ function linkOf(table: JoinTable, graph: JoinGraph, choices: JoinChoices): Link 
     const linked = [...pairs.values()].filter((pair) => pair.count >= min);
     const inPair = new Set(linked.flatMap((pair) => [pair.a, pair.b]));
     const asNodes = link.as === "nodes";
-    const kind = link.kind === undefined ? {} : { kind: link.kind };
+    // a link has no direction of its own, as the source-steps link says
+    const kind = { directed: false, ...(link.kind === undefined ? {} : { kind: link.kind }) };
     const nodes: Record<string, unknown>[] = [];
     const edges: Record<string, unknown>[] = [];
     if (asNodes) {

@@ -1397,7 +1397,6 @@ export class UpdateManager implements Manager {
             },
             selection: () => {
                 this.applyNodeSelection(nodeSelection);
-                return true;
             },
             walk: () => {
                 this.applyNodeMasks(nodeVisibility, nodeSelection, showContext);
@@ -1409,7 +1408,6 @@ export class UpdateManager implements Manager {
             },
             selection: () => {
                 this.applyEdgeSelection(edgeSelection);
-                return false;
             },
             walk: () => {
                 this.applyEdgeMasks(edgeVisibility, edgeSelection);
@@ -1442,23 +1440,22 @@ export class UpdateManager implements Manager {
         moved: boolean,
         selectionOnly: boolean,
         selectionMoved: boolean,
-        apply: { rows(rows: Rows): void; selection(): boolean; walk(): void },
+        apply: { rows(rows: Rows): void; selection(): void; walk(): void },
     ): void {
         // A selection or a walk may enable, disable or rebuild meshes anywhere, so the cached list
         // of what is drawn is out of date (see `settleActiveMeshFreeze`). Rows say for themselves
         // whether they reached a mesh: a time window that only moves edges drawn from shared
         // batches writes slots, and leaves the list -- a hundred thousand node instances -- frozen.
         // A node selection only shows, hides or builds halos, which report themselves (`haloTouched`), and the frame
-        // draws them into the list; a node whose selection reaches more says so (`Node.setSelected`).
+        // draws them into the list; a node whose selection reaches more says so (`Node.setSelected`), and so does an
+        // edge whose mark reaches a mesh of its own (`applyEdgeSelection`).
         if (rows !== null) {
             apply.rows(rows);
-            if (selectionMoved && !apply.selection()) {
-                this.sceneChanged = true;
+            if (selectionMoved) {
+                apply.selection();
             }
         } else if (moved && selectionOnly) {
-            if (!apply.selection()) {
-                this.sceneChanged = true;
-            }
+            apply.selection();
         } else if (moved) {
             apply.walk();
             this.sceneChanged = true;
@@ -1717,16 +1714,26 @@ export class UpdateManager implements Manager {
         });
 
         const changed: Edge[] = [];
-        for (const edge of this.drawnSelectedEdges) {
-            if (!next.has(edge) && edge.setSelected(false)) {
+        // Whether a changed edge shows, hides or rebuilds a mesh of its own (a line of its own, a text), which the
+        // frozen list of what is drawn must read again. The band is a slot of a shared batch, written in place; a
+        // batch built or disposed for it moves the scene's count of meshes, which thaws the list by itself
+        // (`settleActiveMeshFreeze`). Thawing on every mark cost a click about 100 ms on 10,000 nodes (#11330).
+        let own = false;
+        const mark = (edge: Edge, selected: boolean): void => {
+            const before = edge.togglesOwnMeshes();
+            if (edge.setSelected(selected)) {
                 changed.push(edge);
+                own ||= before || edge.togglesOwnMeshes();
+            }
+        };
+        for (const edge of this.drawnSelectedEdges) {
+            if (!next.has(edge)) {
+                mark(edge, false);
             }
         }
 
         for (const edge of next) {
-            if (edge.setSelected(true)) {
-                changed.push(edge);
-            }
+            mark(edge, true);
         }
 
         this.drawnSelectedEdges = next;
@@ -1735,6 +1742,7 @@ export class UpdateManager implements Manager {
         // draws: with nothing moving no edge is placed, and the band was never drawn. The edges whose
         // mark changed are placed, not every edge (an undo or redo selects what it touched; issue #9164).
         this.placeMarkedEdges(changed);
+        this.sceneChanged ||= own;
     }
 
     /**
@@ -1742,10 +1750,6 @@ export class UpdateManager implements Manager {
      * @param changed - The edges.
      */
     private placeMarkedEdges(changed: readonly Edge[]): void {
-        if (changed.length === 0) {
-            return;
-        }
-
         for (const edge of changed) {
             if (this.hasSupportPoint(edge)) {
                 // An edge drawn through a support point is placed by the walk that settles them all.
@@ -1756,8 +1760,6 @@ export class UpdateManager implements Manager {
             edge.invalidatePositionCache();
             this.edgesToPlace.push(edge);
         }
-
-        this.sceneChanged = true;
     }
 
     /**
@@ -2136,8 +2138,11 @@ export class UpdateManager implements Manager {
         // frame that finishes the repaint visits every edge. A frame paints at least a
         // REPAINT_FRAMES-th of the graph's edges, whatever the budget. A time window's slide says for
         // itself: only an edge's own meshes shown, hidden or rebuilt reach the list of what is drawn,
-        // as a mask's rows do (`applyEdgeRows`); a batch's slot is written in place.
-        this.sceneChanged ||= !painter.edgesFromRowsOnly;
+        // as a mask's rows do (`applyEdgeRows`); a batch's slot is written in place. So does a repaint of a few
+        // edges (a selection drawn by the Selected row, an edit's own): each painted edge says whether it reached a
+        // mesh of its own (`paintEdgeBatch`), and a batch built or disposed moves the scene's count of meshes. Only
+        // a repaint of most edges thaws the list outright (issue #11330: a shift-click that added an edge to the
+        // selection thawed it, about 100 ms on 10,000 nodes).
         let painted = 0;
         const least = minimumWorkPerFrame() ? 0 : Math.ceil(this.dataManager.edges.size / REPAINT_FRAMES);
         // A paint run's first frame tells the edge pools how many edges it will paint, so a pool that
@@ -2153,6 +2158,7 @@ export class UpdateManager implements Manager {
         const walkComing =
             !painter.edgesFromRowsOnly &&
             this.edgesPaintedInRun + painter.pendingEdgeCount > this.dataManager.edges.size * MOST_MOVED_SHARE;
+        this.sceneChanged ||= walkComing;
         // The share a frame paints whatever the clock says counts every row it took, a row line's too: counting only
         // the rows that came back with an `Edge` never reached it on the "batched" path, so showing a layer painted all
         // 100,000 row lines of the 50k staff file in its first frame, about 290 ms of it (issue #11470). While a load

@@ -131,18 +131,10 @@ function everyNode(element: Graphty): Node[] {
     return [...element.graph.getDataManager().nodes.values()];
 }
 
-/**
- * The issue recording that one call still costs the size of the scene: disposing a node's instance
- * takes it out of `scene.meshes` and graph-root's children by Babylon's `indexOf` (#2894 removed
- * the rest).
- */
-const ONE_ELEMENT_WALKS_THE_SCENE = 2938;
-
 const CASES: readonly Case[] = [
     {
         methods: ["Node.applySessionPaint"],
         growth: "constant",
-        superlinear: ONE_ELEMENT_WALKS_THE_SCENE,
         prepare: (element) => {
             const node = middleNode(element);
             const paint = element.graph.getStylePainter().nodePaint(node.index);
@@ -221,7 +213,6 @@ const CASES: readonly Case[] = [
     {
         methods: ["Node.dispose"],
         growth: "constant",
-        superlinear: ONE_ELEMENT_WALKS_THE_SCENE,
         prepare: (element) => {
             const node = middleNode(element);
             return {
@@ -230,6 +221,9 @@ const CASES: readonly Case[] = [
                 },
                 check: () => {
                     assert.isTrue(node.isDisposed());
+                    // hidden at once, freed by the next frame (#2938)
+                    assert.isFalse(node.mesh.isEnabled(), "the node's mesh is hidden");
+                    element.graph.scene.render();
                     assert.isTrue(node.mesh.isDisposed(), "the node's mesh was freed");
                 },
             };

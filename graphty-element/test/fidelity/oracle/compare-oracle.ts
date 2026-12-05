@@ -159,6 +159,13 @@ export const ORACLE_TOLERANCES = {
      * 0.66 to 2.3) let every node drawn 2.5 times, or 0.4 times, the program's size beside the spacing pass.
      */
     layoutSizeRatio: [0.5, 2],
+    /**
+     * A node's size against the whole drawing's extent where each program lays the file out itself (`ownLayouts`):
+     * where a node sits is each layout's own, but how large the nodes are beside the whole drawing is what a reader
+     * sees at one frame size, and an element laid out 1.6 times wider than the program's draws every node too small
+     * to read (issue #11110). Narrower than `layoutSizeRatio`, which a drawing at 0.57 of the program's passed.
+     */
+    ownExtentRatio: [2 / 3, 1.5],
     colorDeltaE: 3,
     /**
      * A whole canvas is told apart at a smaller difference than one small mark: white against
@@ -1670,7 +1677,7 @@ const TOLERANCE_TEXT: Record<OracleProperty, string> = {
     "node.width": `ratio in [${ORACLE_TOLERANCES.sizeRatio.join(", ")}]`,
     "node.height": `ratio in [${ORACLE_TOLERANCES.sizeRatio.join(", ")}]`,
     "node.sizeToSpacing": `size over the drawing's median nearest-node spacing, ratio in [${ORACLE_TOLERANCES.layoutSizeRatio.join(", ")}]`,
-    "node.sizeToExtent": `size over the diagonal of the drawing's extent, ratio in [${ORACLE_TOLERANCES.layoutSizeRatio.join(", ")}]`,
+    "node.sizeToExtent": `size over the diagonal of the drawing's extent, ratio in [${ORACLE_TOLERANCES.layoutSizeRatio.join(", ")}], or [${ORACLE_TOLERANCES.ownExtentRatio.map((r) => r.toFixed(2)).join(", ")}] where each program lays out a file that stores no positions`,
     "node.shape": "same shape class, where the oracle's can be told",
     "node.fill": `both unfilled, or both filled within deltaE ${String(ORACLE_TOLERANCES.colorDeltaE)}`,
     "node.fillOpacity": `within ${String(ORACLE_TOLERANCES.opacity)}, and a ratio in [${ORACLE_TOLERANCES.opacityRatio.join(", ")}] where either is over 0.05`,
@@ -2139,13 +2146,17 @@ const fillOf = (b: PBox, width: number, height: number): number =>
  * @param options.standIn - the oracle is another program's drawing standing in for the file's own
  * @param options.ownLayouts - the file stores no positions and each side laid it out by its own algorithm (Gephi's
  *     random placement, Cytoscape desktop's load layout, vis-network's physics against graphty's force layout): where
- *     those layouts are unrelated, where a node sits and how large the nodes are beside the spacing are each
- *     program's layout and not the file's, and are not judged
+ *     those layouts are unrelated, where a node sits and how large an arrowhead is beside the spacing are each
+ *     program's layout and not the file's, and are not judged; how large the nodes are beside the whole drawing is
+ *     judged, in `ownExtentRatio`
  * @param options.labelsAvoidOverlap - the program hides a node's label where it would overlap another (Gephi's
  *     Preview `node.label.avoidOverlap`, on by default): which labels it hides follows its own layout, so where each
  *     side laid the file out itself (`ownLayouts`, unrelated layouts) a label the oracle does not show and graphty
  *     does is not counted missing (gexf-hsk-chars, #8013: Gephi hides 38 to 50 of 868 labels on its own random
  *     placement, different ones each run). A label the oracle shows and graphty does not still fails.
+ * @param options.loopOrderUnknown - the program nests a node's loops in an order the file does not hold (Cytoscape
+ *     desktop's hash order of its session ids): each loop's route is judged against graphty's loop on that node nearest
+ *     it, one to one, not against the loop it pairs with by paint
  * @param options.judges - which judgments to keep (default: all): a sheet judged per setting keeps, against each
  *     reference, only the properties of the settings that reference draws (`judges.ts`)
  * @returns the report, rounded
@@ -2160,6 +2171,7 @@ export function compareOracle(
         standIn?: boolean;
         ownLayouts?: boolean;
         labelsAvoidOverlap?: boolean;
+        loopOrderUnknown?: boolean;
         judges?: OracleJudges;
     } = {},
 ): OracleReport {
@@ -2294,17 +2306,18 @@ export function compareOracle(
     const centersG = boxOfPoints(pairs.map(([, g]): Pt => [g.cx, g.cy]));
     const extentDiagO = Math.hypot(boxW(centersO), boxH(centersO));
     const extentDiagG = Math.hypot(boxW(centersG), boxH(centersG));
-    // Two layouts of a file that stores no positions, each its program's own and unrelated: neither where a node sits
-    // nor its size beside the spacing is the file's
+    // Two layouts of a file that stores no positions, each its program's own and unrelated: where a node sits is not the
+    // file's
     const layoutJudged = !(options.ownLayouts === true && (transform?.unrelatedLayout ?? false));
     // which node labels a program that avoids label overlap hides is its own layout's, not the file's
     const oracleMayHideLabels = options.labelsAvoidOverlap === true && !layoutJudged;
     /** A size judged against each side's own spacing and extent, which the fitted scale cannot hide. */
     const layoutRelative = (p: "node.sizeToSpacing" | "node.sizeToExtent" | "edge.arrowToSpacing"): number | null => {
-        // each program's own layout settles at its own spacing, so the extent and an arrowhead beside the spacing are
-        // its layout's; a node's size beside the spacing is still judged, in the same band (`layoutSizeRatio`): the
-        // size-fitted scale absorbs any size the whole drawing is drawn at
-        if (!layoutJudged && p !== "node.sizeToSpacing") {
+        // each program's own layout settles at its own spacing, so an arrowhead beside the spacing is its layout's; a
+        // node's size beside the spacing is still judged, in the same band (`layoutSizeRatio`), and beside the whole
+        // drawing's extent in a narrower one (`ownExtentRatio`): the size-fitted scale absorbs any size the whole
+        // drawing is drawn at, but not a drawing spread so wide that its nodes are too small to read
+        if (!layoutJudged && p === "edge.arrowToSpacing") {
             return null;
         }
         if (p === "node.sizeToExtent") {
@@ -2347,7 +2360,8 @@ export function compareOracle(
             ] as const) {
                 if (scale !== null) {
                     const gSize = Math.max(gw0, gh0) * scale;
-                    j.add(p, "node", id, ratioMiss(gSize / oSize, T.layoutSizeRatio), R(oSize), R(gSize));
+                    const band = !layoutJudged && p === "node.sizeToExtent" ? T.ownExtentRatio : T.layoutSizeRatio;
+                    j.add(p, "node", id, ratioMiss(gSize / oSize, band), R(oSize), R(gSize));
                 }
             }
         }
@@ -2915,6 +2929,51 @@ export function compareOracle(
             `${e.source}->${e.target}`,
         );
     }
+    // Where the program nests a node's loops in an order no file holds, which loop is drawn innermost says nothing of
+    // graphty: each loop's route is judged against graphty's loop on that node that the best one-to-one assignment of
+    // routes gives it, while its paint and heads stay judged against the loop it pairs with (cx2-signor-aml's five loops
+    // on 38: Cytoscape desktop nests them in its session ids' hash order, graphty in the file's)
+    const routeMate = new Map<PEdge, PEdge>();
+    if (options.loopOrderUnknown === true && fit !== null && !(transform?.unrelatedLayout ?? false)) {
+        const loopsAt = new Map<string, [PEdge, PEdge][]>();
+        for (const [o, g] of edgePairs) {
+            if (o.source === o.target && g.source === g.target) {
+                loopsAt.set(o.source, [...(loopsAt.get(o.source) ?? []), [o, g]]);
+            }
+        }
+        for (const loops of loopsAt.values()) {
+            if (loops.length < 2 || loops.length > 6) {
+                continue;
+            }
+            const cost = loops.map(([o]) =>
+                loops.map(([, g]) => {
+                    const { gap, near } = routeGap(o, g);
+                    return Math.max(0, gap / near - 1);
+                }),
+            );
+            let best: { total: number; pick: number[] } = { total: Infinity, pick: [] };
+            const search = (pick: number[], total: number): void => {
+                if (total >= best.total) {
+                    return;
+                }
+                if (pick.length === loops.length) {
+                    best = { total, pick };
+                    return;
+                }
+                for (let k = 0; k < loops.length; k++) {
+                    if (!pick.includes(k)) {
+                        search([...pick, k], total + cost[pick.length][k]);
+                    }
+                }
+            };
+            search([], 0);
+            // the loops as paired, unless another assignment fits better
+            const kept = loops.reduce((sum, _, i) => sum + cost[i][i], 0);
+            if (best.total < kept) {
+                best.pick.forEach((k, i) => routeMate.set(loops[i][0], loops[k][1]));
+            }
+        }
+    }
     for (const [drawn, g] of edgePairs) {
         const flipped = flips(drawn, g);
         const swap = { source: "target", target: "source", middle: "middle" } as const;
@@ -2927,7 +2986,7 @@ export function compareOracle(
         // a route of no length is no route: a raster oracle records a self-loop by its one node, not the loop it drew
         const routed = pathLength(o.points) > 0;
         if (framed && routed) {
-            const { gap, near } = routeGap(o, g);
+            const { gap, near } = routeGap(o, routeMate.get(drawn) ?? g);
             j.add("edge.route", "edge", id, Math.max(0, gap / near - 1), R(near), R(gap));
         }
         // how far each route bends between its own nodes, a ratio no frame changes

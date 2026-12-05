@@ -1,7 +1,7 @@
 /**
  * The SPARQL the source sends: the caller's CONSTRUCT or DESCRIBE with the paging the source
  * adds (`ORDER BY` the template's variables, `LIMIT` and `OFFSET`), and the generated queries of
- * "all", "neighborhood" and expand (`VALUES ?s { ... }`).
+ * "all", "neighborhood" and expand (`VALUES ?s { ... }`), and the degree query.
  */
 
 /** Characters an IRIREF may not hold. */
@@ -240,5 +240,26 @@ export function aroundQuery(
         { form: "construct", ownLimit: false, ordered: false, templateVars: ["?s", "?p", "?o"] },
         limit,
         offset,
+    );
+}
+
+/** The predicate the degree query answers with: `<iri> <urn:graphty:degree> "n"`. */
+export const DEGREE_PREDICATE = "urn:graphty:degree";
+
+/**
+ * How many distinct resources each IRI links to, out or in, along the same predicates as
+ * `aroundQuery` (literals are attributes, not neighbors): a CONSTRUCT around an aggregate
+ * subquery, so it is read as N-Triples like every other query.
+ * @param iris - the IRIs as terms
+ * @param predicates - the predicate prefixes; empty means every predicate
+ * @returns the query
+ */
+export function degreeQuery(iris: readonly string[], predicates: readonly string[]): string {
+    const along = predicates.map((p) => `STRSTARTS(STR(?p), "${p}")`).join(" || ");
+    const filter = predicates.length === 0 ? "" : ` FILTER(${along})`;
+    return (
+        `CONSTRUCT { ?s <${DEGREE_PREDICATE}> ?d } WHERE { SELECT ?s (COUNT(DISTINCT ?n) AS ?d) WHERE { ` +
+        `VALUES ?s { ${iris.join(" ")} } { ?s ?p ?n FILTER(isIRI(?n) || isBlank(?n)) } UNION { ?n ?p ?s }${filter} ` +
+        `} GROUP BY ?s }`
     );
 }

@@ -79,6 +79,7 @@ const SHARD_CACHE_DIR = shardCacheDir();
  */
 const MINIMUM_WORK_TESTS = [
     "test/browser/bundle-build-order.test.ts",
+    "test/browser/in-view-first-keeps-depth-order.test.ts",
     "test/browser/batched-layout-node-sizes.test.ts",
     "test/browser/pending-work-split-across-frames.test.ts",
     "test/browser/stable-frame-waits-for-framing.test.ts",
@@ -1272,7 +1273,7 @@ const config = defineConfig({
                     fileParallelism: false,
                     browser: {
                         enabled: true,
-                        commands: mapTileCommands,
+                        commands: { ...mapTileCommands, ...samplePictureCommands },
                         headless: true,
                         screenshotDirectory: FAILURE_SCREENSHOT_DIR,
                         // GRAPHTY_PARITY_BROWSER=webkit draws in WebKit's WebGL2 instead (the iPad path); the

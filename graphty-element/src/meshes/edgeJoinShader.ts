@@ -74,7 +74,7 @@ import {
     ROW_EXTENT_SEEN_THROUGH,
     rowTexelGlsl,
 } from "./edgeTrim";
-import { CURVE_STRIDE, curvePointGlsl, PULLED_CURVE_GLSL } from "./pulledCurve";
+import { CURVE_RUN_COPIES, CURVE_STRIDE, curvePointGlsl, PULLED_CURVE_GLSL } from "./pulledCurve";
 
 /** The longest miter drawn, as a multiple of half the line's width (SVG's and Canvas's limit). */
 export const EDGE_MITER_LIMIT = 4;
@@ -111,12 +111,14 @@ export const CURVE_RUN_SLOT_NAMES = ["slotPrev", "slotA", "slotB", "slotNext", "
 
 /**
  * A CURVE RUN (`EDGE_CURVE_RUN`, issue #10046): a curve drawn from ONE slot of a plain line batch, not a slot per
- * piece. The batch's template is then `MAX_PIECES` (64) copies of the join template, each vertex carrying its copy's
- * number (`curvePiece`), and the vertex shader draws piece `curvePiece` of the slot's curve: its six points are points
+ * piece. The batch's template is then `CURVE_RUN_COPIES` (8) copies of the join template, each vertex carrying its
+ * copy's number (`curvePiece`); a curve takes a slot for each 8 of its pieces, the part number at float 15
+ * (`slotPrev2.y`), and the vertex shader draws piece part * 8 + `curvePiece` of the slot's curve (#10423): its six
+ * points are points
  * of the curve's cut path, from the slot's two centers and its span, by the very `pulledCurvePoint` a pulled curve
  * batch runs (`meshes/pulledCurve.ts`), so both render paths draw the same float32 points. A curve slot is marked by
  * a run spacing of -1 (a solid line's is 0): (source center, target center, (samples, first, pieces), (startAt,
- * endAt, shape 0), (shape 1, -1), (shape 2, 0, 0)), `curveShape`'s numbers. A straight slot draws as it always did
+ * endAt, shape 0), (shape 1, -1), (shape 2, part, 0)), `curveShape`'s numbers. A straight slot draws as it always did
  * from copy 0, and its other copies draw nothing; a batch with no curve keeps the one-piece template.
  */
 const CURVE_RUN_GLSL = `
@@ -145,6 +147,8 @@ bool readSlot() {
         run = slotRun;
         return j == 0;
     }
+    // the slot draws its curve's part slotPrev2.y: CURVE_RUN_COPIES pieces from part * CURVE_RUN_COPIES (#10423)
+    j += int(slotPrev2.y + 0.5) * ${String(CURVE_RUN_COPIES)};
     vec4 counts = vec4(slotB, slotPrev2.x);
     vec4 cut = vec4(slotNext, slotRun.x);
     int pieces = int(counts.z + 0.5);
@@ -333,7 +337,7 @@ float pulledOutlineReach(float code, vec2 u) {
     return far;
 }
 
-// How far from a row's center a line leaving it along dir starts: Edge.reachOf for a seen-through row, else 0.
+// How far from a row's center a line leaving it along dir starts: outlineReach (edgeTrim.ts) for a seen-through row, else 0.
 float pulledReach(int row, float w, vec3 dir) {
     vec4 a = pulledExtent(row * 3);
     int flags = int(a.w + 0.5);
@@ -1271,7 +1275,10 @@ void main() {
     // both its corners (a U whose middle is short, say).
     bool clearPrev2 = cornerA > 1.5;
     bool clearNext2 = cornerB > 1.5;
-    for (int attempt = 0; attempt < 2; attempt++) {
+    // A piece that meets no neighbor (both lengths 0, exactly, in every vertex and so every fragment) is in no join and
+    // no other piece: every test below is false, nothing is discarded, and the coverage is the rasterizer's, as the
+    // lean program draws it. Skipped then, so 9,228 straight edges do not run it in every fragment (issue #10725).
+    for (int attempt = 0; attempt < ((vNbA.z > 0.0 || vNbB.z > 0.0) ? 2 : 0); attempt++) {
         float mm = attempt == 0 ? m : 0.0;
         bool joinPrev = inJoin(u2, -back2, -vNbA.xy, vPrev2.w, vNbA.z, vEndB.z, mm);
         bool joinA = inJoin(uA, -vNbA.xy, vOwn.zw, vNbA.z, lenOwn, vWidth.x, mm);

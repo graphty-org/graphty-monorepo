@@ -93,7 +93,7 @@
         "benchmarks": {
             "label": "Benchmark results (CI's benchmark jobs)",
             "yellowAfterMs": 172800000,
-            "idle": "writes when a full run's Performance Benchmarks job, the T4 lane or a recorded input latency run posts its numbers"
+            "idle": "writes when a full run's Load Time Benchmarks job, the T4 lane or a recorded input latency run posts its numbers"
         },
         "flaky-feed": {
             "label": "Feed of CI's flaky detections",
@@ -127,7 +127,7 @@
         }
     },
     "runnerLimits": {
-        "linux_windows": 300,
+        "linux_windows": 180,
         "macos": 50
     },
     "prBudgetsMin": {

@@ -153,7 +153,7 @@ export function trend(all: BenchPoint[]): BenchTrend {
  * @returns the live benchmark items
  */
 export async function readBenches(store: Store, now: number): Promise<BenchItem[]> {
-    return ((await store.query(BENCH_PK)) as BenchItem[]).filter((b) => isLive(b, now));
+    return ((await store.query(BENCH_PK, { eventual: true })) as BenchItem[]).filter((b) => isLive(b, now));
 }
 
 /** The input latency suite's benchmarks (tools/interaction-latency.mjs): `interaction-latency: <tier> | <input>`. */

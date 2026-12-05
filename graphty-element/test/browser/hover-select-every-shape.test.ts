@@ -48,56 +48,11 @@ const SIZES: readonly { name: string; set: Record<string, unknown> }[] = [
     { name: "screen-sized", set: { "node.size": 1, "node.sizeSpace": "screen" } },
 ];
 
-/** #11215: in 3D, a node a few pixels wide picks only near its center, not on all its drawn pixels. */
-const TINY_PICK = "#11215: in 3D a node a few pixels wide picks only near its center";
-/** #11216: on the batched path in 3D, a tiny thin node is found by `elementAt` but not hovered. */
-const TINY_HOVER = "#11216: on the batched path in 3D a tiny thin node is found by elementAt but not hovered";
-const TINY_POINTED_OBJECTS = [
-    "cross",
-    "diamond",
-    "hexagon",
-    "man",
-    "parallelogram",
-    "pentagon",
-    "round-diamond",
-    "round-hexagon",
-    "round-pentagon",
-    "round-triangle",
-    "star",
-    "triangle",
-    "vee",
-    "woman",
-];
-const TINY_POINTED_BATCHED = [
-    "diamond",
-    "hexagon",
-    "man",
-    "parallelogram",
-    "pentagon",
-    "round-diamond",
-    "round-hexagon",
-    "round-pentagon",
-    "round-triangle",
-    "star",
-    "triangle",
-];
-const TINY_THIN = ["cross", "vee", "woman"];
-
 /**
  * Cases known to fail, keyed by path, view and case, each naming its issue. Such a case runs as `it.fails`: it passes
  * while the defect stands and fails once it is fixed, which tells the fix to take its entry out.
  */
-const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
-    ...TINY_POINTED_OBJECTS.map((shape) => [`objects 3d ${shape}, size 0.2`, TINY_PICK] as const),
-    ...TINY_POINTED_BATCHED.map((shape) => [`batched 3d ${shape}, size 0.2`, TINY_PICK] as const),
-    ...TINY_THIN.map((shape) => [`batched 3d ${shape}, size 0.2`, TINY_HOVER] as const),
-    ["objects 2d overlap", "#11209: in 2D a pick on two overlapping nodes names the one drawn behind"],
-    ["batched 2d overlap", "#11209: in 2D a pick on two overlapping nodes names the one drawn behind"],
-    ["objects one move", "#11210: a move from one node onto another reports a hover of nothing between"],
-    ["batched one move", "#11210: a move from one node onto another reports a hover of nothing between"],
-    ["objects wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
-    ["batched wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
-]);
+const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([]);
 
 /**
  * A mounted element on a render path and view, with nothing in it.
@@ -176,14 +131,17 @@ async function drawnRow(element: Graphty, id: string): Promise<DrawnRow> {
     }
 
     // The inside point is taken on the rightmost run of solidly drawn pixels, never on an antialiased fringe the
-    // shape's geometry only grazes.
+    // shape's geometry only grazes. A node a pixel or two across whose center falls between pixels may draw no pixel
+    // solidly: then its whole drawn run is what a reader sees of it.
     let solid = last;
-    while (solid > 0 && !isDrawn(row[solid], background, SOLID)) {
+    while (solid >= 0 && !isDrawn(row[solid], background, SOLID)) {
         solid--;
     }
 
+    const bar = solid < 0 ? DRAWN : SOLID;
+    solid = solid < 0 ? last : solid;
     let first = solid;
-    while (first > 0 && isDrawn(row[first - 1], background, SOLID)) {
+    while (first > 0 && isDrawn(row[first - 1], background, bar)) {
         first--;
     }
 
@@ -494,6 +452,26 @@ describe("hover follows what is under the pointer", () => {
                 }
             },
         );
+
+        it(`drops the hover when a camera call moves the node out from under a still pointer, ${path} path`, async () => {
+            const element = await twoApart(path, "2d");
+            try {
+                const point = centerOf(element, "a");
+                assert.strictEqual(await hovered(element, point), "a", "the pointer starts on a");
+                await element.zoomToNodes(["b"]);
+                await drawn(element);
+                await element.waitForStableFrame();
+                const under = element.elementAt(point);
+                assert.notDeepEqual(under, { kind: "node", id: "a" }, "the camera moved a out from under the pointer");
+                assert.strictEqual(
+                    element.session.selection.hovered,
+                    under?.kind === "node" ? under.id : null,
+                    "hovered names what is under the still pointer",
+                );
+            } finally {
+                element.remove();
+            }
+        });
 
         for (const view of VIEWS) {
             (known(`${view} halo`) === undefined ? it : it.fails)(

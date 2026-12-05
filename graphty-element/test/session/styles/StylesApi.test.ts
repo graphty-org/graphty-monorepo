@@ -336,6 +336,14 @@ function namesOf(styles: StylesApi): string[] {
     return styles.list().map((layer) => layer.name);
 }
 
+/** The names of the layers a run made, bottom first. */
+function runLayerNames(styles: StylesApi): string[] {
+    return styles
+        .list()
+        .filter((layer) => layer.source.by === "run")
+        .map((layer) => layer.name);
+}
+
 /** The code a rejected run rejected with, or what it did instead. */
 async function codeOfRejection(awaitable: PromiseLike<unknown>): Promise<string> {
     try {
@@ -1044,6 +1052,17 @@ describe("encode(), the one path an analysis layer takes", () => {
         assert.strictEqual(rebound !== undefined && "by" in rebound ? rebound.palette : null, "inferno");
     });
 
+    it("replaces its own layer whatever kind it carries, as a migrated file opens it", async () => {
+        const { styles } = makeStyles();
+        const first = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
+        await styles.update(first.id, { kind: "custom" });
+
+        const second = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
+
+        assert.strictEqual(second.id, first.id);
+        assert.deepStrictEqual(runLayerNames(styles), ["By betweenness"]);
+    });
+
     it("refuses a palette nothing registered, at the call rather than at the repaint", async () => {
         // The palette used to be written onto the layer unchecked, so a misspelling became a
         // layer that painted nothing one frame later, with the failure arriving somewhere a
@@ -1274,6 +1293,27 @@ describe("highlight(), which is exclusive", () => {
         assert.deepStrictEqual(namesOf(styles), ["Default", "Mine", "Influencers"]);
         assert.isUndefined(styles.get(route[0]?.id ?? ""));
         assert.strictEqual(styles.get(chosen[0]?.id ?? "")?.kind, "highlight");
+    });
+
+    it("replaces a highlight whatever kind it carries, as a migrated file opens it", async () => {
+        const { styles } = makeStyles();
+        const first = await styles.highlight({ run: "route" });
+        await styles.update(first[0]?.id ?? "", { kind: "custom" });
+
+        const again = await styles.highlight({ run: "route" });
+
+        assert.strictEqual(styles.list().filter((layer) => layer.source.by === "run").length, again.length);
+        assert.isUndefined(styles.get(first[0]?.id ?? ""));
+        assert.isTrue(styles.list().every((layer) => layer.source.by !== "run" || layer.source.exclusive === true));
+    });
+
+    it("keeps a mark when a highlight lands, and a highlight when a mark lands", async () => {
+        const { styles } = makeStyles();
+        await styles.mark({ run: "route", set: { "node.color": "#00ff00" }, name: "Marked" });
+        await styles.highlight({ run: "influencers" });
+        await styles.mark({ run: "route", set: { "node.color": "#0000ff" }, name: "Marked" });
+
+        assert.deepStrictEqual(runLayerNames(styles), ["Influencers", "Marked"]);
     });
 
     it("refuses a run that measured every element, and names the verb that paints one", async () => {
@@ -1587,6 +1627,26 @@ describe("a style document, out and back in", () => {
         });
         assert.isFalse(waiting?.enabled);
         assert.isTrue(styles.get(applied[0] ?? "")?.enabled);
+    });
+
+    it("keeps a layer on every element enabled when only its encodings wait (issue #11011)", async () => {
+        const { styles } = makeStyles();
+
+        const report = await styles.applyTemplate({
+            version: 1,
+            layers: [
+                {
+                    name: "Wide",
+                    target: "edge",
+                    selector: { match: "everything" },
+                    set: { "edge.width": 12 },
+                    encode: { "edge.label": { by: "data.shared_chapters", scale: "passthrough" } },
+                },
+            ],
+        });
+
+        assert.deepStrictEqual(report.unbound, []);
+        assert.isTrue(styles.get(report.applied[0] ?? "")?.enabled);
     });
 
     it("files a layer that named no source under the template it arrived in", async () => {

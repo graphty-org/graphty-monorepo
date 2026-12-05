@@ -67,8 +67,6 @@ function standIn(facts: StandInFacts = {}): {
             counts: () => ({ covers: {} }),
             groups: () => [],
         },
-        // No step pending: each read decides the key.
-        history: { pending: [] },
         catalog: { algorithms: () => [{ key: "pagerank", technicalName: "PageRank" }] },
         runs: {
             // No catalog entry, so the app names the run by its algorithm: the fact's name.
@@ -112,6 +110,9 @@ function standIn(facts: StandInFacts = {}): {
         },
         status: { directed: true },
         selection: { nodes: [], edges: [] },
+        // The navigation pad reads the view and whether a headset presents it.
+        layout: { dimension: "3d" },
+        capabilities: { xr: { active: null } },
     } as unknown as GraphSession;
     const emit = (event: string, payload: unknown): void => {
         listeners.get(event)?.forEach((listener) => {

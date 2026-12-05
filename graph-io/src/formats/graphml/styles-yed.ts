@@ -1251,6 +1251,10 @@ function readLabelLook(label: unknown, node: boolean, put: PutValue, at: SiteOf,
     }
     readRotation(label, put, at);
     if (node) {
+        // yEd turns a label first and places the box it is drawn in (graphml-synthetic-nodes label-corners-ne)
+        if (Number(treeAttr(label, "rotationAngle") ?? 0) % 360 !== 0) {
+            put("labelTurnFirst", true);
+        }
         const position = sizedLabelPosition(label, nodeLabelPosition(label, geometry, at));
         put("labelPosition", position);
         readInsideInset(label, geometry, position, put);
@@ -1380,10 +1384,12 @@ function hasStoredBox(label: unknown): boolean {
  * @param put - receives the values
  */
 function readLabelBoxSize(label: unknown, position: string | null, put: PutValue): void {
-    if (!hasStoredBox(label)) {
+    const policy = treeAttr(label, "autoSizePolicy");
+    // a header band sized to its node's width says so by its policy, stored width or not (graphml-synthetic-nodes "Nested group")
+    if (!hasStoredBox(label) && !yedLabelFillsNodeWidth(policy)) {
         return;
     }
-    put("labelBox", yedLabelBox(treeAttr(label, "autoSizePolicy"), position));
+    put("labelBox", yedLabelBox(policy, position));
     put("labelTextAlign", treeAttr(label, "alignment") ?? null);
 }
 

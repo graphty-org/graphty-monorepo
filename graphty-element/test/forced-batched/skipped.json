@@ -16,6 +16,10 @@
         "reason": "Reads a node object's label mesh to find the label's rectangle on the canvas"
     },
     {
+        "file": "test/browser/label-turned-beside.test.ts",
+        "reason": "Measures a node object's turned label mesh against its node mesh in the world"
+    },
+    {
         "file": "test/browser/label-size-under-view-scale.test.ts",
         "reason": "Measures a node object's label mesh in the world"
     },

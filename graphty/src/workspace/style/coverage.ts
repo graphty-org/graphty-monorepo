@@ -184,6 +184,7 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "node.labelShiftY": NOT_PLACED,
     "node.labelShiftOf": NOT_PLACED,
     "node.labelGapOf": NOT_PLACED,
+    "node.labelTurnFirst": NOT_PLACED,
     "node.labelBox": NOT_PLACED,
     "node.borderScreenWidth": NOT_PLACED,
     "node.borderOpacity": NOT_PLACED,
@@ -426,6 +427,7 @@ export const CHANNEL_HOMES: Readonly<Record<Channel, Home>> = {
     "edge.labelShiftY": NOT_PLACED,
     "edge.labelShiftOf": NOT_PLACED,
     "edge.labelGapOf": NOT_PLACED,
+    "edge.labelTurnFirst": NOT_PLACED,
     "edge.labelBox": NOT_PLACED,
     "node.groupPadding": NOT_PLACED,
     "node.groupPaddingRatio": NOT_PLACED,
@@ -552,6 +554,7 @@ export const LABEL_FIELD_HOMES: Readonly<Record<keyof LabelStyle, Home>> = {
     shiftY: NOT_PLACED,
     shiftOf: NOT_PLACED,
     gapOf: NOT_PLACED,
+    turnFirst: NOT_PLACED,
     box: NOT_PLACED,
     outlineOpacity: NOT_PLACED,
 };

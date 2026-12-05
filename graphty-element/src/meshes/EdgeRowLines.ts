@@ -316,6 +316,11 @@ export interface EdgeRowLinesHost {
     readonly edgesJoining?: (source: number, target: number) => number;
     /** A curve the card cannot hold more of: the row is painted again, and its `Edge` draws it and reports it. */
     readonly refused?: (row: number) => void;
+    /**
+     * Whether arrowheads are sized on screen (`layoutBehavior.edge.arrowMinPixels`): a head is then placed by an
+     * `Edge` from the camera, never drawn here. Unset, never.
+     */
+    readonly sizesArrowsOnScreen?: () => boolean;
 }
 
 /**
@@ -608,7 +613,21 @@ export class EdgeRowLines implements StraightPieceHolder {
      * @returns True when no `Edge` is needed.
      */
     draws(style: EdgeStyleConfig): boolean {
-        return this.drawsStyle(style) && !batchUploadFrames.edgeAges(this.host.scene).on;
+        return (
+            this.drawsStyle(style) &&
+            !batchUploadFrames.edgeAges(this.host.scene).on &&
+            (EdgeMesh.drawsNoCap(style.arrowHead) || this.host.sizesArrowsOnScreen?.() !== true)
+        );
+    }
+
+    /**
+     * The rows drawn here with a head, which an `Edge` draws instead once heads are sized on screen
+     * ({@link EdgeRowLinesHost.sizesArrowsOnScreen}).
+     * @returns The edge rows.
+     */
+    headRows(): number[] {
+        const { lines } = this;
+        return this.drawnRows(lines).filter((row) => (lines.capBatchOf[row] ?? NO_LINE) !== NO_LINE);
     }
 
     /**
@@ -1122,7 +1141,8 @@ export class EdgeRowLines implements StraightPieceHolder {
         return (
             look.draws &&
             !batchUploadFrames.edgeAges(this.host.scene).on &&
-            (head === null || (this.headRow(source) && this.headRow(target))) &&
+            (head === null ||
+                (this.host.sizesArrowsOnScreen?.() !== true && this.headRow(source) && this.headRow(target))) &&
             (!look.curve || this.curveRow(row, source, target, look.style))
         );
     }

@@ -8210,6 +8210,10 @@ export class Graph implements GraphContext {
         for (const mesh of this.scene.meshes) {
             for (const subMesh of mesh.subMeshes ?? []) {
                 keep(subMesh.effect);
+                // and the shader of every other pass that draws it (the fast pass's own target)
+                for (const wrapper of subMesh._drawWrappers) {
+                    keep(wrapper?.effect);
+                }
             }
         }
     }

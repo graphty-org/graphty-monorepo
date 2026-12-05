@@ -19,6 +19,7 @@ import {
 import { drawnText, labelTextOf, richTextLabelOptions } from "./config/RichTextStyle";
 import { EDGE_CONSTANTS } from "./constants/meshConstants";
 import { edgeIdOf } from "./data/edgeIdentity";
+import { type EdgeEnd, endBehindEdges, endForcesObjects, endHiddenByStyle, endInvisible } from "./edgeEnds";
 import { GraphtyError } from "./errors/GraphtyError";
 import type { Graph } from "./Graph";
 import { type EdgePosition, layoutEngineInternals, laysEdgeRoutes } from "./layout/LayoutEngine";
@@ -1053,48 +1054,37 @@ export class Edge {
     }
 
     /**
-     * Whether one end is drawn behind every edge (`Node.isDrawnBehindEdges`). An end drawn with no
-     * `Node` is never a group, so it is behind only as a 2D node below z-index 0, read from its paint.
+     * One end as the shared end rules read it (`edgeEnds.ts`): its row while no `Node` draws it, so asking never
+     * builds one, else its `Node`.
+     * @param end - Which end.
+     * @returns The row or the node.
+     */
+    private endOf(end: "source" | "target"): EdgeEnd {
+        const row = this.columnEnd(end)?.index ?? this.unbuiltEnd(end);
+        if (row !== INVALID_INDEX) {
+            return row;
+        }
+
+        return end === "source" ? this.srcNode : this.dstNode;
+    }
+
+    /**
+     * Whether one end is drawn behind every edge (`edgeEnds.endBehindEdges`).
      * @param end - Which end.
      * @returns True while it is.
      */
     private endBehindEdges(end: "source" | "target"): boolean {
-        const row = this.columnEnd(end);
-        if (row !== undefined) {
-            return this.context.is2D() && (row.paint.style.shape?.zIndex ?? 0) < 0;
-        }
-
-        // A row stored with no `Node` and not painted yet holds the bootstrap paint, as its `Node`
-        // would, which is never behind edges. Asking its `Node` would build one.
-        if (this.unbuiltEnd(end) !== INVALID_INDEX) {
-            return false;
-        }
-
-        return (end === "source" ? this.srcNode : this.dstNode).isDrawnBehindEdges;
+        return endBehindEdges(this.endOf(end), this.context);
     }
 
     /**
-     * Whether one end is drawn at opacity 0, so the line ends at its outline (`Edge.bareEnd`). An end drawn with no
-     * `Node` reads its batch's opacity, so none is built.
+     * Whether one end is drawn at opacity 0 or hidden by its style, so the line ends at its outline (`Edge.bareEnd`,
+     * `edgeEnds.endInvisible`).
      * @param end - Which end.
      * @returns True while it is.
      */
     private endInvisible(end: "source" | "target"): boolean {
-        const row = this.columnEnd(end);
-        if (row !== undefined) {
-            return (this.context.getNodeBatches?.()?.columnOpacityOf(row) ?? 1) <= 0;
-        }
-
-        // a row its style hides is drawn at w = 0, which a pulled line reads as no end (`UpdateManager.endInvisible`)
-        if (this.endHiddenByStyle(end)) {
-            return true;
-        }
-
-        if (this.unbuiltEnd(end) !== INVALID_INDEX) {
-            return false;
-        }
-
-        return (end === "source" ? this.srcNode : this.dstNode).drawnOpacity <= 0;
+        return endInvisible(this.endOf(end), this.context, this.context.getUpdateManager?.());
     }
 
     /**
@@ -3689,12 +3679,10 @@ export class Edge {
             pulledLook(style) &&
             // a route the layout lays itself (Graphviz's splines) is followed by a placed line, never a pulled one
             !laysEdgeRoutes(this.context.getLayoutManager().layoutEngine) &&
-            // a group, or a 2D node below z-index 0, ends the line at its outline (`Edge.groupEnd`), not its center
-            !this.endBehindEdges("source") &&
-            !this.endBehindEdges("target") &&
-            // a node drawn at opacity 0 ends the line at its outline too (`Edge.bareEnd`)
-            !this.endInvisible("source") &&
-            !this.endInvisible("target") &&
+            // a group, a 2D node below z-index 0 or a node drawn at opacity 0 ends the line at its outline
+            // (`Edge.groupEnd`, `Edge.bareEnd`), not its center
+            !endForcesObjects(this.endOf("source"), this.context, this.context.getUpdateManager?.()) &&
+            !endForcesObjects(this.endOf("target"), this.context, this.context.getUpdateManager?.()) &&
             (this.pullsCurve(style) || !(line.nodeGap || line.sourceNodeGap || line.targetNodeGap)) &&
             (!line.animationSpeed || this.pullsAnimated(style)) &&
             // a pattern is drawn by a straight line's shader only, never an animated one's
@@ -3747,31 +3735,14 @@ export class Edge {
         if (
             !headGone &&
             !this.straightOffCurves() &&
-            !this.endHiddenByStyle("source") &&
-            !this.endHiddenByStyle("target")
+            !endHiddenByStyle(this.endOf("source"), this.context.getUpdateManager?.()) &&
+            !endHiddenByStyle(this.endOf("target"), this.context.getUpdateManager?.())
         ) {
             return false;
         }
 
         this.updateStyle();
         return true;
-    }
-
-    /**
-     * Whether one end's own style hides it (`node.visible` false), not a filter: drawn at w = 0, which a pulled line
-     * reads as no end, while the object path still draws the edge.
-     * @param end - Which end.
-     * @returns True when it does.
-     */
-    private endHiddenByStyle(end: "source" | "target"): boolean {
-        if (this.columnEnd(end) !== undefined) {
-            return false;
-        }
-
-        const unbuilt = this.unbuiltEnd(end);
-        return unbuilt === INVALID_INDEX
-            ? (end === "source" ? this.srcNode : this.dstNode).hiddenByStyle
-            : this.context.getUpdateManager?.()?.rowHiddenByStyle(unbuilt) === true;
     }
 
     /**

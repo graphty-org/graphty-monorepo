@@ -1128,6 +1128,23 @@ function positionsIn(r: Reader, positions: JsonObject, pointer: string): SavedVi
 }
 
 /**
+ * Save the file's views one at a time, so a view the session refuses is reported alone and the
+ * others open.
+ * @param r - The reader.
+ * @param views - The `views` member.
+ */
+async function readViews(r: Reader, views: readonly unknown[]): Promise<void> {
+    for (const [n, view] of views.entries()) {
+        for (const saved of isObject(view) ? savedViewIn(r, view, `${r.section.pointer}/views/${n}`) : []) {
+            await attempt(r, `views/${n}`, async () => {
+                await r.context.tx.views.save([saved]);
+                r.context.restored.add("views");
+            });
+        }
+    }
+}
+
+/**
  * Apply the camera, the saved views and the view settings.
  * @param r - The reader.
  * @param body - The body.
@@ -1135,13 +1152,7 @@ function positionsIn(r: Reader, positions: JsonObject, pointer: string): SavedVi
 async function readCameraAndSettings(r: Reader, body: Readonly<JsonObject>): Promise<void> {
     const { tx } = r.context;
     if (Array.isArray(body.views)) {
-        const views = body.views.flatMap((view: unknown, n) =>
-            isObject(view) ? savedViewIn(r, view, `${r.section.pointer}/views/${n}`) : [],
-        );
-        await attempt(r, "views", async () => {
-            await tx.views.save(views);
-            r.context.restored.add("views");
-        });
+        await readViews(r, body.views);
     }
 
     // After the views their stops name.

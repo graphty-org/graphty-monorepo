@@ -34,6 +34,7 @@ import { afterAll, assert, beforeAll, describe, it, vi } from "vitest";
 
 import { createGraphSession, defineSource, type GraphSession, registerSource } from "../../../session";
 import type { RunId } from "../../../src/catalog/types";
+import { migrateDocument1 } from "../../../src/session/document2/migration";
 import { dispatcherOf } from "../../../src/session/GraphSession";
 import { stateDigest } from "../../../src/session/project/digest";
 import { createProjectState, type ProjectState, type RunEntry } from "../../../src/session/project/state";
@@ -410,5 +411,87 @@ describe("a version 1 file", () => {
         );
         const firsts = await open(file("reader rows first"));
         assert.deepEqual([...firsts.state.graph.nodes.keys()].slice(0, 2), ["Z", "Y"], "the reader's rows stay first");
+    });
+});
+
+/**
+ * A corpus file with its members changed.
+ * @param name - The corpus file.
+ * @param change - What to change in each member.
+ * @returns The changed file's text.
+ */
+function changed(name: string, change: (member: Record<string, unknown>) => void): string {
+    const value = JSON.parse(file(name)) as { members: Record<string, unknown>[] };
+    value.members.forEach(change);
+    return JSON.stringify(value);
+}
+
+describe("a version 1 file, edge cases the version 1 reader was not recorded on", () => {
+    it("opens every saved view the session takes, reporting the one it refuses alone", async () => {
+        const text = changed("views to keep and skip", (member) => {
+            if (member.kind === "graphty-session") {
+                member.views = [
+                    { name: "Overview", camera: { zoom: 3 } },
+                    { name: "", camera: { zoom: 2 } },
+                    { name: "Later", camera: { zoom: 4 } },
+                ];
+            }
+        });
+        const session = createGraphSession(V2);
+        const report = await session.project.open(text);
+        assert.deepEqual([...session.views.keys()], ["Overview", "Later"], "the refused view alone is left out");
+        assert.include(report.restored, "views");
+        assert.deepInclude(report.problems, {
+            code: "E_BAD_DOCUMENT",
+            params: { section: "view", pointer: "/sections/view/views/1" },
+        });
+        session.dispose();
+    });
+
+    it("keeps a model's own settings when it is migrated outside a project open", async () => {
+        const migrated = migrateDocument1(JSON.parse(file("model defaults")) as Record<string, unknown>, []) as {
+            sections: { style: { assets: { id: string; defaults?: unknown }[] } };
+        };
+        const defaults = { style: { "node.modelTurn": 90 }, hiddenTextures: ["a.png"] };
+        assert.deepEqual(
+            migrated.sections.style.assets.find((asset) => asset.id === "asset:crate")?.defaults,
+            defaults,
+        );
+
+        const session = createGraphSession(V2);
+        await session.project.open(JSON.stringify(migrated));
+        assert.deepEqual(session.assets.get("asset:crate")?.defaults, defaults, "and opens with them");
+        session.dispose();
+    });
+
+    it("binds an edge a layer names by id to the link the open numbered so, whatever ids the links carry", async () => {
+        // The first link carries the id "1" of its own; the session numbered it 0 all the same.
+        const text = changed("edges by id", (member) => {
+            if (member.kind === "graphty-data") {
+                (member.graph as { links: Record<string, unknown>[] }).links = [
+                    { source: "n1", target: "n2", eid: "1" },
+                    { source: "n2", target: "n3" },
+                ];
+            }
+
+            if (member.kind === "graphty-session") {
+                const { data } = member.config as { data: { knownFields: Record<string, unknown> } };
+                data.knownFields.edgeIdPath = "eid";
+            }
+
+            if (member.kind === "graphty-style") {
+                (member.layers as { selector: unknown }[])[0].selector = { match: "ids", edges: ["1"] };
+            }
+        });
+        const session = createGraphSession(V2);
+        await session.project.open(text);
+        const layer = session.styles.list().find((each) => each.name === "Two edges");
+        const named = (layer?.selector as { edges?: string[] } | undefined)?.edges ?? [];
+        const edges = session.data.edges({ scope: "graph" }).filter((edge) => named.includes(edge.id));
+        assert.deepEqual(
+            edges.map((edge) => [edge.source, edge.target]),
+            [["n2", "n3"]],
+        );
+        session.dispose();
     });
 });

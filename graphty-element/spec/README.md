@@ -206,7 +206,8 @@ published at `spec/schemas/<kind>/v<version>.json` in the `@graphty/graphty-elem
 A section that draws a 3D model or an image carries it in its own `assets` list, each entry the
 files themselves (base64) or a URL it is kept by (`stored: "url"` with `source`). An entry's `id`
 (`asset:<sha256>` or `asset:<name>`) is what the section's layers name; `asset:sample/...` is never
-written.
+written. An entry MAY carry the model's own settings as `defaults` (`{ "style", "hiddenTextures" }`, as
+`assets.setDefaults` sets them), put back when it opens.
 
 ### 3.5 Times
 

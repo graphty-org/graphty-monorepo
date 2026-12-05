@@ -1155,6 +1155,7 @@ export interface DraftTable {
 
 // @beta
 export interface DraftView {
+    readonly changes?: boolean;
     readonly focus?: {
         readonly steps: readonly number[];
         readonly ring: number;
@@ -7893,7 +7894,9 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
     columns(space: SourceSpaceName, options?: {
         readonly before?: number;
     }): readonly SourceDraftColumn[];
-    commit(): Promise<void>;
+    commit(options?: {
+        readonly relayout?: boolean;
+    }): Promise<void>;
     connect(options: SourceConnectOptions): number;
     declareType(entry: SourceTypeEntry): void;
     display(on: boolean, options?: {
@@ -9692,6 +9695,9 @@ export interface TimeApi {
     readonly atEnd: boolean;
     readonly atStart: boolean;
     bins(options?: TimeBinsOptions): readonly TimeBin[] | null;
+    calendarOf(at: number, options?: {
+        readonly timeZone?: string;
+    }): TimeCalendar;
     candidates(): readonly TimeCandidate[];
     changes(): TimeChanges;
     commit(): Promise<TimeStepEvent | null>;
@@ -9761,6 +9767,21 @@ export interface TimeBinsOptions {
     readonly timeZone?: string;
     readonly to?: number;
 }
+
+// @public
+export interface TimeCalendar {
+    readonly day: number;
+    readonly hour: number;
+    readonly millisecond: number;
+    readonly minute: number;
+    readonly month: number;
+    readonly second: number;
+    readonly startOf: TimeCalendarStart | null;
+    readonly year: number;
+}
+
+// @public
+export type TimeCalendarStart = "year" | "month" | "day" | "minute" | "second";
 
 // @beta
 export interface TimeCandidate {

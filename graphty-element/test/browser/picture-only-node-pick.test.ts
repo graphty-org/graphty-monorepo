@@ -12,7 +12,7 @@ import { afterEach, assert, describe, it } from "vitest";
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { drawnFrames } from "../helpers/drawn-frames";
-import { click, hover, type Point } from "../helpers/real-input";
+import { click, hover, type Point, wheel } from "../helpers/real-input";
 
 /** No wider than the test page's frame (414 px). */
 const WIDTH = 400;
@@ -103,6 +103,21 @@ async function picksNode(element: Graphty, point: Point, id: string): Promise<vo
     assert.deepEqual([...element.session.selection.edges], [], "and no edge");
 }
 
+/**
+ * Lay the nodes out where they were placed, draw s as only its picture, and wait until it is drawn.
+ * @param element - The element.
+ * @param set - The picture's style.
+ */
+async function drawnAsPicture(element: Graphty, set: Record<string, unknown>): Promise<void> {
+    await element.graph.setLayout("fixed", { dim: 3 });
+    await element.session.styles.add({
+        name: "picture only",
+        selector: { match: "ids", nodes: ["s"] },
+        set: { "node.shape": "none", "node.size": 3, ...set },
+    });
+    await settled(element);
+}
+
 /** A solid square picture. */
 const PICTURE = `data:image/svg+xml;utf8,${encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>',
@@ -125,15 +140,31 @@ describe("a node drawn only as a picture", () => {
                 ]);
                 // the edge runs straight through s's center, behind its picture
                 await element.session.data.addEdges([{ src: "a", dst: "b" }]);
-                await element.graph.setLayout("fixed", { dim: 3 });
-                await element.session.styles.add({
-                    name: "picture only",
-                    selector: { match: "ids", nodes: ["s"] },
-                    set: { "node.shape": "none", "node.size": 3, ...set },
-                });
-                await settled(element);
+                await drawnAsPicture(element, set);
 
                 await picksNode(element, pictureCenter(element, "s"), "s");
+            });
+
+            it(`keeps the hover on ${what} while the camera moves under a still pointer, ${path} ${view}`, async () => {
+                const element = await mounted(path, view);
+                await element.session.data.addNodes([{ id: "s", position: { x: 0, y: 0, z: 0 } }]);
+                await drawnAsPicture(element, set);
+
+                const point = pictureCenter(element, "s");
+                await hover(element, point);
+                await drawnFrames(element.graph.getScene(), 3);
+                assert.strictEqual(
+                    String(element.session.selection.hovered),
+                    "s",
+                    "the pointer on the picture hovers s",
+                );
+
+                // A small zoom in on the picture, which stays under the pointer: the still-pointer check runs.
+                await wheel(element, point, -100);
+                await settled(element);
+                await drawnFrames(element.graph.getScene(), 3);
+                assert.deepEqual(element.elementAt(point), { kind: "node", id: "s" }, "the picture is still there");
+                assert.strictEqual(String(element.session.selection.hovered), "s", "the hover stays on s");
             });
         }
     }

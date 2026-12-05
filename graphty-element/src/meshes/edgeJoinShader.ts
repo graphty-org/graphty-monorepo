@@ -337,7 +337,7 @@ float pulledOutlineReach(float code, vec2 u) {
     return far;
 }
 
-// How far from a row's center a line leaving it along dir starts: Edge.reachOf for a seen-through row, else 0.
+// How far from a row's center a line leaving it along dir starts: outlineReach (edgeTrim.ts) for a seen-through row, else 0.
 float pulledReach(int row, float w, vec3 dir) {
     vec4 a = pulledExtent(row * 3);
     int flags = int(a.w + 0.5);
@@ -1275,7 +1275,10 @@ void main() {
     // both its corners (a U whose middle is short, say).
     bool clearPrev2 = cornerA > 1.5;
     bool clearNext2 = cornerB > 1.5;
-    for (int attempt = 0; attempt < 2; attempt++) {
+    // A piece that meets no neighbor (both lengths 0, exactly, in every vertex and so every fragment) is in no join and
+    // no other piece: every test below is false, nothing is discarded, and the coverage is the rasterizer's, as the
+    // lean program draws it. Skipped then, so 9,228 straight edges do not run it in every fragment (issue #10725).
+    for (int attempt = 0; attempt < ((vNbA.z > 0.0 || vNbB.z > 0.0) ? 2 : 0); attempt++) {
         float mm = attempt == 0 ? m : 0.0;
         bool joinPrev = inJoin(u2, -back2, -vNbA.xy, vPrev2.w, vNbA.z, vEndB.z, mm);
         bool joinA = inJoin(uA, -vNbA.xy, vOwn.zw, vNbA.z, lenOwn, vWidth.x, mm);

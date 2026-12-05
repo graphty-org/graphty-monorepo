@@ -99,3 +99,56 @@ describe("session.time.parseSpan", () => {
         session.dispose();
     });
 });
+
+describe("session.time.calendarOf", () => {
+    it("reads an instant's calendar in the field's zone, the inverse of parseSpan, across a daylight-saving change", async () => {
+        const session = createGraphSession();
+        await session.data.import({
+            type: "json",
+            config: { data: JSON.stringify({ edges: [{ source: "a", target: "b", at: "2025-03-09T08:00Z" }] }) },
+        });
+        await session.time.setField({ edges: { start: "at", parseZone: NEW_YORK } });
+        const year = session.time.parseSpan("2005", { asDate: true });
+        assert.deepEqual(session.time.calendarOf(year?.from ?? 0), {
+            year: 2005,
+            month: 1,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            millisecond: 0,
+            startOf: "year",
+        });
+        assert.strictEqual(session.time.calendarOf(year?.to ?? 0).year, 2006);
+        // The day the clocks go forward is 23 hours: its end starts the next day, and the instant
+        // before the end is still that day.
+        const day = session.time.parseSpan("2025-03-09", { asDate: true });
+        assert.deepEqual(day, { from: Date.UTC(2025, 2, 9, 5), to: Date.UTC(2025, 2, 10, 4) });
+        assert.include(session.time.calendarOf(day?.to ?? 0), { month: 3, day: 10, hour: 0, startOf: "day" });
+        assert.include(session.time.calendarOf((day?.to ?? 0) - 1), {
+            day: 9,
+            hour: 23,
+            millisecond: 999,
+            startOf: null,
+        });
+        assert.include(session.time.calendarOf(Date.UTC(2025, 2, 1, 5)), { day: 1, startOf: "month" });
+        assert.include(session.time.calendarOf(Date.UTC(2025, 2, 9, 13, 59)), { hour: 9, startOf: "minute" });
+        assert.include(session.time.calendarOf(Date.UTC(2025, 2, 9, 13, 59, 30)), { startOf: "second" });
+        assert.include(session.time.calendarOf(Date.UTC(2005, 0, 1), { timeZone: "UTC" }), { startOf: "year" });
+        assert.include(session.time.calendarOf(Date.UTC(2005, 0, 1)), { year: 2004, hour: 19, startOf: "minute" });
+        session.dispose();
+    });
+
+    it("finds a day that starts after a midnight the clocks skipped", () => {
+        const session = createGraphSession();
+        // Sao Paulo moved its clocks forward at midnight on 2018-11-04, so that day began at 01:00.
+        const day = session.time.parseSpan("2018-11-04", { asDate: true, timeZone: "America/Sao_Paulo" });
+        assert.include(session.time.calendarOf(day?.from ?? 0, { timeZone: "America/Sao_Paulo" }), {
+            day: 4,
+            hour: 1,
+            startOf: "day",
+        });
+        assert.throws(() => session.time.calendarOf(0, { timeZone: "Not/AZone" }));
+        session.dispose();
+    });
+});

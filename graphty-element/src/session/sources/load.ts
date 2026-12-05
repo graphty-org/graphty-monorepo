@@ -44,7 +44,6 @@ import type { SourceHost } from "./host";
 import { isSourceFactKey, SOURCE_ATTR, sourceLoadsOf } from "./ids";
 import { descriptorOf } from "./pending";
 import { refreshReport } from "./refreshReport";
-import type { Row } from "./steps/types";
 import type {
     SourceCheck,
     SourceInput,
@@ -860,7 +859,10 @@ export async function previewSource(
     input: SourceInput,
     options: SourcePreviewOptions,
 ): Promise<SourcePreview> {
-    const { maxNodes = PREVIEW_NODES, ...rest } = options;
+    const { maxNodes: asked = PREVIEW_NODES, ...rest } = options;
+    // The caller's own cap holds here as it would on a load: the preview reads no more than either.
+    const callerCap = rest.limits?.maxNodes;
+    const maxNodes = callerCap === undefined ? asked : Math.min(asked, callerCap);
     const access = await accessFor(host, input.source, rest, input.config);
     const readUpTo = (cap: number): Promise<Read> =>
         readRows(input.source, input.config, access, {
@@ -892,8 +894,20 @@ export async function previewSource(
         serverFacts: Object.freeze(
             Object.entries(facts).map(([name, value]) => Object.freeze({ code: `source.${name}`, params: { value } })),
         ),
-        issues: Object.freeze(read.issues),
+        // A cap the preview set for itself is `more`, not the caller's cap: only the caller's warns.
+        issues: Object.freeze(
+            maxNodes === callerCap ? read.issues : read.issues.filter((issue) => !isNodeCapWarning(issue)),
+        ),
     });
+}
+
+/**
+ * Whether an issue is graph-io's warning that the node cap was reached.
+ * @param issue - the issue
+ * @returns true for `W_SOURCE_LIMIT` on `maxNodes`
+ */
+function isNodeCapWarning(issue: CodedFact): boolean {
+    return issue.code === "W_SOURCE_LIMIT" && issue.params.limit === "maxNodes";
 }
 
 /**
@@ -989,12 +1003,8 @@ export async function refreshSource(
 
     if (host.refreshSteps !== undefined) {
         // Stamped as a load's rows are, so the copy matches the one the load kept.
-        const { held } = importCommand(host, loadKey, { source: record.source, config }, read, { mode: "merge" });
-        const tables = {
-            ...(held.nodes.length > 0 ? { nodes: held.nodes as readonly Row[] } : {}),
-            ...(held.edges.length > 0 ? { edges: held.edges as readonly Row[] } : {}),
-        };
-        const stepsReport = await host.refreshSteps(loadKey, tables);
+        const command = importCommand(host, loadKey, { source: record.source, config }, read, { mode: "merge" });
+        const stepsReport = await host.refreshSteps(loadKey, command);
         if (stepsReport !== undefined) {
             settleRefresh(host, record, read, access);
             return stepsReport;
@@ -1257,11 +1267,8 @@ async function readPending(host: SourceHost, id: string, options: SourceLoadOpti
     // reads (a file saved without the experiment) is merged as before.
     let swapped = false;
     if (host.refreshSteps !== undefined) {
-        const { held } = importCommand(host, record.key, { source: record.source, config }, read, { mode: "merge" });
-        const report = await host.refreshSteps(record.key, {
-            ...(held.nodes.length > 0 ? { nodes: held.nodes as readonly Row[] } : {}),
-            ...(held.edges.length > 0 ? { edges: held.edges as readonly Row[] } : {}),
-        });
+        const command = importCommand(host, record.key, { source: record.source, config }, read, { mode: "merge" });
+        const report = await host.refreshSteps(record.key, command);
         swapped = report !== undefined;
     }
     if (!swapped) {

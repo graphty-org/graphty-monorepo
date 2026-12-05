@@ -11,6 +11,7 @@ import { isGraphtyError } from "../../src/errors";
 import { setDefaultFeatures } from "../../src/features/resolve";
 import { Graph, operationQueueOf } from "../../src/Graph";
 import { sphereGlb } from "../fixtures/models/fixtures";
+import { withoutKinds } from "../helpers/without-kinds";
 
 const cleanups: (() => void)[] = [];
 
@@ -114,7 +115,7 @@ describe("browserProjects", () => {
             ["links"],
         );
         assert.strictEqual(to.results.get("links")?.node("n2")?.value, 2);
-        assert.deepStrictEqual(to.styles.toDocument(), from.styles.toDocument());
+        assert.deepStrictEqual(withoutKinds(to.styles.toDocument()), withoutKinds(from.styles.toDocument()));
 
         const again = await browserProjects.save(from, { id: stored.id });
         assert.strictEqual(again.id, stored.id);

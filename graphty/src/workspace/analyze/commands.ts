@@ -52,8 +52,11 @@ function algorithmRows(ctx: CommandContext): PaletteRow[] {
                     disabled: () => unavailable(session, descriptor),
                     run: ({ workspace }) => {
                         if (runsAsPicked(descriptor)) {
-                            startAlgorithm(session, descriptor, {});
-                            workspace.set({ announcement: `${words.name} added, running` });
+                            const run = startAlgorithm(session, descriptor, {});
+                            workspace.set({
+                                inspected: { kind: "run-row", id: run.id },
+                                announcement: `${words.name} added, running`,
+                            });
                             return;
                         }
                         workspace.set({ dialog: "analyze", analyzeOn: descriptor.key });

@@ -81,10 +81,6 @@ const NO_RINGS: readonly DraftRing[] = [];
 const NO_STEPS: JoinCardView["steps"] = [];
 /** The ring on what the open card merges, wider than the merged ring (1.4), so it reads apart framed whole. */
 const FOCUS_RING = 2.6;
-/** A new node's size on screen in the preview: a node of size 1 covers 1/50 of the canvas's height. */
-const NEW_SIZE = 1;
-/** The most new and removed nodes held at NEW_SIZE: more, drawn that large, would cover the graph they change. */
-const NEW_SIZE_UP_TO = 12;
 
 /**
  * Whether a key press lands in a field text is typed into: a list's own box, which only picks, is not one.
@@ -142,7 +138,7 @@ function useModalFocus(live: boolean, box: RefObject<HTMLElement | null>): void 
  * @param draft - the open draft
  * @param joins - the cards, and the open one, whose step's merges are ringed apart
  * @param colorOf - a card's color, by its place
- * @param colors - whether each card has a color
+ * @param colors - whether each card has a color; Styled (false) draws the graph's own style and the rows picked
  * @param marked - the rows picked
  * @param version - counts the draft's changes
  * @returns the rings the preview draws wider than the merged ring, for the key
@@ -162,22 +158,31 @@ function useCardColors(
     const { cards } = joins;
     const openKey = open.map((step) => step.index).join();
     useEffect(() => {
-        // Styled draws the reader's own look; what the join changes is marked in both.
+        const mark = marked.length > 0 ? { mark: { refs: marked } } : {};
+        // Styled draws the graph's own style, and the rows picked at full strength over it: the change marks are Card
+        // colors' job (#11630).
+        if (!colors) {
+            setRings(NO_RINGS);
+            if (marked.length === 0) {
+                return undefined;
+            }
+            const picked = session.styles.showDraft({ merged: MERGED_COLOR, new: NEW_COLOR, changes: false, ...mark });
+            return () => {
+                picked.end();
+            };
+        }
         const all = draft.steps();
         const steps = cards.flatMap((card, at) =>
             stepsOf(all, card.steps).map((step) => ({ step, color: colorOf(at) })),
         );
-        const added = draft.preview().marks.nodes;
         const shown = session.styles.showDraft({
             merged: MERGED_COLOR,
             new: NEW_COLOR,
             removed: REMOVED_COLOR,
-            // What the open card merges reads apart from what earlier cards merged; a few new nodes stay in sight
-            // framed whole, and many keep their own size, so they never bury the reader's graph.
+            // What the open card merges reads apart from what earlier cards merged; new nodes keep their own size.
             focus: { steps: stepsOf(all, open), ring: FOCUS_RING },
-            ...(added.new + added.removed <= NEW_SIZE_UP_TO ? { newSize: NEW_SIZE } : {}),
-            ...(colors ? { steps } : {}),
-            ...(marked.length > 0 ? { mark: { refs: marked } } : {}),
+            steps,
+            ...mark,
         });
         setRings(shown.rings);
         return () => {
@@ -902,7 +907,7 @@ function WorkspaceBody({
         }
         // Said before the commit: the draft it ends closes the workspace by itself.
         onCommitted(changesOf(marks) > 0);
-        void commitWorkspace(store, session, draft, joins.refuse("")).then((ok) => {
+        void commitWorkspace(store, session, draft, { onError: joins.refuse(""), relayout: true }).then((ok) => {
             if (ok) {
                 onClose();
             } else {

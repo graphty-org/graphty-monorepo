@@ -97,6 +97,11 @@
                             "default": null,
                             "min": 0,
                             "step": 100
+                        },
+                        {
+                            "name": "packComponents",
+                            "type": "boolean",
+                            "default": false
                         }
                     ]
                 },

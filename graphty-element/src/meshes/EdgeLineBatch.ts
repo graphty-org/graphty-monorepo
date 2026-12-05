@@ -212,12 +212,13 @@ export function segmentMatrixToRef(srcPoint: Vector3, dstPoint: Vector3, out: Ma
  *
  * ponytail: a scan of the free list per number taken; keep it sorted if a profile shows the scan.
  * @param free - The list.
- * @returns The number, or undefined when the list is empty.
+ * @param above - Take only a number above this one.
+ * @returns The number, or undefined when the list holds none above it.
  */
-export function takeLowest(free: number[]): number | undefined {
+export function takeLowest(free: number[], above = -1): number | undefined {
     let at = -1;
     for (let i = 0; i < free.length; i++) {
-        if (at < 0 || free[i] < free[at]) {
+        if (free[i] > above && (at < 0 || free[i] < free[at])) {
             at = i;
         }
     }
@@ -550,12 +551,14 @@ export class EdgeLineBatch {
      * @param owner - The edge it draws, whose row says how old it is when lines fade by age; a slot
      *     with none draws as the newest.
      * @param lowest - Take the lowest free slot rather than the last freed ({@link EdgeLineBatch.takeHeld}).
+     * @param above - With `lowest`, take the lowest free slot above this one, or a new slot: a curve's next part, drawn
+     *     right after the part before it.
      * @returns The slot's index, which the caller keeps until it releases it.
      */
-    acquire(owner?: SlotOwner, lowest = false): number {
+    acquire(owner?: SlotOwner, lowest = false, above = -1): number {
         this.live++;
 
-        let index = lowest ? takeLowest(this.free) : this.free.pop();
+        let index = lowest ? takeLowest(this.free, above) : this.free.pop();
         if (index === undefined) {
             if (this.highWater === this.slots.length / this.stride) {
                 this.grow();

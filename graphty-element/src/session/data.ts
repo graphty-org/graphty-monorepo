@@ -129,6 +129,7 @@ import {
     scoreExpression,
     type ValuesWhere,
 } from "./commands/derive";
+import type { DataImportSourceCommand } from "./commands/source-load";
 import { type DataStepsSetCommand, stepsSetFact } from "./commands/source-steps";
 import {
     byTableId,
@@ -242,6 +243,7 @@ import {
     compileCommand,
     compileImport,
     compileJoin,
+    mappingOf,
     readerOps,
     withDigest,
     withoutJoin,
@@ -2773,9 +2775,13 @@ export class SessionData implements SessionDataApi {
             loads: () => this.loads(),
             sourceKeyOf: (load) => this.listed().find((each) => each.loadKey === load)?.key,
             ...(this.stepsOn()
-                ? { refreshSteps: (load: string, tables: CopyTables) => this.refreshStepsSource(load, tables) }
+                ? {
+                      refreshSteps: (load: string, command: DataImportSourceCommand) =>
+                          this.refreshStepsSource(load, command),
+                  }
                 : {}),
             labelPath: () => this.readConfig().knownFields.nodeLabelPath,
+            repeatedEdges: () => this.readConfig().knownFields.repeatedEdges,
             credentialSlotOf: (load) => {
                 const key = this.listed().find((each) => each.loadKey === load)?.key;
                 return key === undefined ? undefined : this.loadFacts.get(key)?.credentialSlot;
@@ -3506,11 +3512,20 @@ export class SessionData implements SessionDataApi {
         const scope =
             options.scope === undefined || options.scope === "graph" ? null : this.pages.resolve(options.scope);
         const distance = measuredBy?.meaning === "distance";
+        // A scope's edges are those between its nodes that it keeps (a filter can hide one): when
+        // the node is in the scope, a neighbor reached only over an edge the scope leaves out is
+        // no neighbor in it.
+        const space = scope === null ? null : edgeSpaceOf(snapshot);
+        const nodeInScope = scope?.nodes.has(snapshot.ids.idOf(node)) === true;
         // Keyed by the neighbor's row, never by its id: ids 1 and "1" stay apart.
         const byRow = new Map<number, NeighborListRow>();
         let missing = 0;
         eachAdjacentArc(snapshot, node, options.direction ?? "all", (other, edge) => {
-            if (other === node || (scope !== null && !scope.nodes.has(snapshot.ids.idOf(other)))) {
+            if (
+                other === node ||
+                (scope !== null && !scope.nodes.has(snapshot.ids.idOf(other))) ||
+                (nodeInScope && space !== null && !scope.edges.has(space.idOf(edge)))
+            ) {
                 return;
             }
 
@@ -5895,6 +5910,7 @@ export class SessionData implements SessionDataApi {
      * @param about.tables - Its tables.
      * @param about.digest - The SHA-256 of the bytes the rows were read from, which names the copy.
      * @param about.numbered - The column the rows were numbered under, null for none; absent leaves it.
+     * @param about.mapping - How to read a table the source had no rows of until now.
      * @returns What changed and the issues.
      */
     private async swapStepsCopy(
@@ -5906,6 +5922,7 @@ export class SessionData implements SessionDataApi {
             readonly tables?: readonly string[];
             readonly digest?: string;
             readonly numbered?: string | null;
+            readonly mapping?: StepsSource["mapping"];
         },
     ): Promise<
         ChangeCounts & {
@@ -6017,18 +6034,31 @@ export class SessionData implements SessionDataApi {
 
     /**
      * A network refresh under the source-steps experiment: the rows read again swapped in as the
-     * source's new copy.
+     * source's new copy. A table the source had no rows of until now (a load that read no edge) is
+     * read as a load of these rows would read it.
      * @param load - The load's key, from `loads()`.
-     * @param tables - The rows read, stamped with the load.
+     * @param command - The import of the rows read, stamped with the load.
      * @returns What changed, or `undefined` when no step reads the load (a file saved without the
      *   experiment, or one whose steps were set aside on open), so the caller merges it as before.
      */
-    private async refreshStepsSource(load: string, tables: CopyTables): Promise<SourceRefreshReport | undefined> {
+    private async refreshStepsSource(
+        load: string,
+        command: DataImportSourceCommand,
+    ): Promise<SourceRefreshReport | undefined> {
         const key = this.listed().find((each) => each.loadKey === load)?.key;
-        if (key === undefined || this.stepsValue().sources[key] === undefined) {
+        const src = key === undefined ? undefined : this.stepsValue().sources[key];
+        if (key === undefined || src === undefined) {
             return undefined;
         }
-        const { nodes, edges, issues } = await this.swapStepsCopy(key, tables, {});
+        const { held } = command;
+        const tables: CopyTables = {
+            ...(held.nodes.length > 0 ? { nodes: held.nodes as readonly Row[] } : {}),
+            ...(held.edges.length > 0 ? { edges: held.edges as readonly Row[] } : {}),
+        };
+        const read = mappingOf({ ...command, op: "data.import" }, readChoicesOf(src), this.readConfig().knownFields);
+        // The source's own mapping wins where it has one (replaceCopy).
+        const lacks = (["nodes", "edges"] as const).some((t) => read[t] !== undefined && src.mapping[t] === undefined);
+        const { nodes, edges, issues } = await this.swapStepsCopy(key, tables, lacks ? { mapping: read } : {});
         return refreshReport(
             {
                 added: { nodes: nodes.added, edges: edges.added },
@@ -7959,6 +7989,82 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * Whether the records carry a column of this name: what {@link columns} answers for one name,
+     * without describing every column. The walk ends at the first record carrying it, so a column
+     * the data has costs a record or a few rather than every node and edge (issue #11585); once
+     * the columns are described, it reads them instead.
+     * @param kind - Nodes or edges.
+     * @param name - The column's name, its path less `data.`.
+     * @returns True when {@link columns} lists that column.
+     */
+    hasColumn(kind: "node" | "edge", name: string): boolean {
+        if (this.attributeCache.has(this.describedKey())) {
+            return this.describedColumns().columns.some((each) => each.kind === kind && each.name === name);
+        }
+
+        const { records } = this;
+        if (records === null || !this.isColumnKey(kind, name)) {
+            return false;
+        }
+
+        const snapshot = this.current();
+        const carries = (record: SessionAttributes | undefined): boolean =>
+            record !== undefined && Object.prototype.propertyIsEnumerable.call(record, name);
+        if (kind === "node") {
+            for (let index = 0; index < snapshot.nodeCount; index++) {
+                if (carries(records.nodeAttributes(index, snapshot.ids.idOf(index)))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        for (let index = 0; index < snapshot.edgeCount; index++) {
+            if (carries(records.edgeAttributes(index))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a record key is a column rather than the element's bookkeeping: the `_source.`
+     * facts of network loads, what a collapsed group keeps for its expand, the direction of an
+     * edge linking nodes that share a value (which no source's rows hold), and under source-steps
+     * the readable paths its build writes on each record.
+     * @param kind - Nodes or edges.
+     * @param name - The key.
+     * @returns True for a column.
+     */
+    private isColumnKey(kind: "node" | "edge", name: string): boolean {
+        if (isSourceFactKey(name) || name === GROUP_RESTORE) {
+            return false;
+        }
+
+        if (!this.stepsOn()) {
+            return true;
+        }
+
+        return (
+            !RECORD_PATHS.includes(name) &&
+            !(
+                kind === "edge" &&
+                name === "directed" &&
+                ![...this.stepsBuild().result.edges.values()].some((e) => "directed" in e.values)
+            )
+        );
+    }
+
+    /**
+     * The key the described columns are cached under: the source-steps sources' ids and labels.
+     * @returns The key.
+     */
+    private describedKey(): string {
+        const sources = this.stepsOn() ? Object.values(this.stepsValue().sources) : [];
+        return JSON.stringify(sources.map((src) => [src.id, src.label]));
+    }
+
+    /**
      * Every column the records carry, described once per data revision: the data's columns, and
      * apart from them the readable paths the source-steps build writes on each record.
      * @returns The two lists.
@@ -7969,7 +8075,7 @@ export class SessionData implements SessionDataApi {
     } {
         const snapshot = this.current();
         const sources = this.stepsOn() ? Object.values(this.stepsValue().sources) : [];
-        return this.attributeCache.get(JSON.stringify(sources.map((src) => [src.id, src.label])), () => {
+        return this.attributeCache.get(this.describedKey(), () => {
             // A Both column is named by its source's id, and shown by the source's name.
             const named = (each: AttributeDescriptor): AttributeDescriptor => {
                 const src = sources.find(({ id }) => each.name.endsWith(` (${id})`));

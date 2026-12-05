@@ -420,8 +420,8 @@ Each: signal, meaning, action. Add to this list (see the next section).
   spender (a per-pull-request REST loop, a tight poll) and file or fix it.
 - **Worktrees git refuses to remove** because of untracked build output: leave them; a fix belongs in
   `tools/worktree-cleanup.mjs`, not a forced removal.
-- **The loop stopped running.** CronCreate jobs expire 7 days after they are created (the 2026-11-04 loop ran its last
-  round 2026-11-11 and nobody noticed for a day). Start it again and follow "Renewing the loop" in `shared.md`.
+- **The loop stopped running.** CronCreate jobs expire after their `maxAgeMs`, 30 days as of 2026-11 (the 2026-11-04
+  loop ran its last round 2026-11-11 and nobody noticed for a day). Start it again and follow "Renewing the loop" in `shared.md`.
 - **A full run canceled with every lane green.** An advisory `continue-on-error` job that hits its timeout (ci.yml's
   Performance Benchmarks, #7507) leaves a full run's GitHub conclusion `cancelled` (or `failure`) although every lane
   passed and the Verdict job recorded `green-clean` or `green-images` (runs 43389691481 and 43421576817 on
@@ -444,8 +444,8 @@ own.
 ## Running it
 
 One session runs each skill at a time; other sessions may still work by hand and are coordinated only through the
-`in-progress` label and markers. A /loop expires after seven days; each round renews it (`shared.md`, "Renewing the
-loop"). To pause, stop the loop.
+`in-progress` label and markers. A /loop expires after its job's `maxAgeMs` (30 days as of 2026-11); each round renews
+it (`shared.md`, "Renewing the loop"). To pause, stop the loop.
 
 - **Normal:** both skills. Two clients, `/loop 30m /pipeline-round` in one and `/loop 30m /issue-round` in the other;
   or one client, `/loop 30m run /pipeline-round, then /issue-round` (issue-round always after pipeline-round).

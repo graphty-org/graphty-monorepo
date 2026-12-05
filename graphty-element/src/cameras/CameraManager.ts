@@ -42,7 +42,13 @@ export function glideTowards(from: Vector3, to: Vector3, frames = 1): boolean {
 
 export interface CameraController {
     camera: Camera;
-    zoomToBoundingBox(min: Vector3, max: Vector3, spots?: readonly FramingSpot[], moving?: boolean): void;
+    zoomToBoundingBox(
+        min: Vector3,
+        max: Vector3,
+        spots?: readonly FramingSpot[],
+        moving?: boolean,
+        points?: ArrayLike<number>,
+    ): void;
     /** Margins of the canvas something else covers, in CSS pixels, that every fit keeps clear. */
     viewInsets?: ViewInsets;
     /**
@@ -234,10 +240,17 @@ export class CameraManager {
      * @param max - The maximum corner of the bounding box
      * @param spots - What the box holds, for a fit that frames the nodes rather than the box.
      * @param moving - Whether the graph is still moving and will be framed again next frame.
+     * @param points - More of what the box holds, half 0 each, as flat x, y, z: the curves' points.
      */
-    public zoomToBoundingBox(min: Vector3, max: Vector3, spots?: readonly FramingSpot[], moving?: boolean): void {
+    public zoomToBoundingBox(
+        min: Vector3,
+        max: Vector3,
+        spots?: readonly FramingSpot[],
+        moving?: boolean,
+        points?: ArrayLike<number>,
+    ): void {
         if (this.activeCameraController) {
-            this.activeCameraController.zoomToBoundingBox(min, max, spots, moving);
+            this.activeCameraController.zoomToBoundingBox(min, max, spots, moving, points);
         }
     }
 

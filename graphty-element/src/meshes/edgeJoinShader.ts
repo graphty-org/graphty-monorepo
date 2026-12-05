@@ -337,7 +337,7 @@ float pulledOutlineReach(float code, vec2 u) {
     return far;
 }
 
-// How far from a row's center a line leaving it along dir starts: Edge.reachOf for a seen-through row, else 0.
+// How far from a row's center a line leaving it along dir starts: outlineReach (edgeTrim.ts) for a seen-through row, else 0.
 float pulledReach(int row, float w, vec3 dir) {
     vec4 a = pulledExtent(row * 3);
     int flags = int(a.w + 0.5);

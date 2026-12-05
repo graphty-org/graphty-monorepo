@@ -1639,15 +1639,33 @@ const readyLanded = (g, facts) => {
     return { group: g.id, kind: "branch-merged", detail, fix: { op: "close", merged: true } };
 };
 
-// Waits on a pull request that merged or closed end: nothing is left to wait for. So does a wait on a branch with a
-// commit newer than the wait that reached master another way.
+// The issue a branch belongs to, from its name (`fix/11211-hover-after-zoom` -> 11211), or null.
+const branchIssue = (branch) => Number(/^[\w.-]+\/(\d+)-/.exec(branch ?? "")?.[1]) || null;
+
+// Whether the branch's job was released after `since`: the newest marker on its issue is a `released` written then.
+const branchReleased = (facts, branch, since) => {
+    const comments = facts.issues.get(branchIssue(branch))?.comments ?? [];
+    const m = newestMarker(comments);
+    if (m?.kind !== "released") return false;
+    return Date.parse(comments.find((c) => c.databaseId === m.id)?.createdAt) > since;
+};
+
+// Waits on a pull request that merged or closed end: nothing is left to wait for. A wait on a branch ends only on what
+// happened after it began -- its newest pull request merging or closing, a commit reaching master another way, or its
+// job being released -- since an older closed pull request of the branch says nothing about the job now on it (#11582:
+// #11503's wait on fix/11211-hover-after-zoom ended twice on #11363, closed hours before the wait, while a new job ran).
 const prWaitDrift = (ledger, facts) =>
     liveWaits(ledger).flatMap((w) => {
         const ref = waitPrRef(ledger, w);
-        const pr = ref?.pr ? facts.prs.get(ref.pr) : ref?.branch && facts.branchPrs?.get(ref.branch);
-        const landed = ref?.branch && facts.branchLanded?.(ref.branch, Date.parse(w.since));
-        if (pr?.state !== "MERGED" && pr?.state !== "CLOSED" && !landed) return [];
-        let why = `${ref.branch} landed on master`;
+        const since = Date.parse(w.since);
+        let pr = ref?.pr ? facts.prs.get(ref.pr) : ref?.branch && facts.branchPrs?.get(ref.branch);
+        // a missing closedAt parses to NaN, which is never after the wait
+        const closedAfter = Date.parse(pr?.closedAt) > since;
+        if (ref?.branch && !closedAfter) pr = null;
+        const landed = ref?.branch && facts.branchLanded?.(ref.branch, since);
+        const released = ref?.branch && branchReleased(facts, ref.branch, since);
+        if (pr?.state !== "MERGED" && pr?.state !== "CLOSED" && !landed && !released) return [];
+        let why = landed ? `${ref.branch} landed on master` : `${ref.branch} job released`;
         if (pr?.state === "MERGED" || pr?.state === "CLOSED")
             why = `#${pr.number ?? ref.pr} ${pr.state === "MERGED" ? "merged" : "closed unmerged"}`;
         return [
@@ -2298,7 +2316,7 @@ const storeFact = (out, key, v, branchList) => {
  * @param run `(query) => data`
  * @param comments whether to read each issue's last 30 comments (for markers)
  * @param branches branch names whose newest pull request (any state) to read
- * @returns `{ issues: Map, prs: Map, branchPrs: Map branch -> { number, state } }`
+ * @returns `{ issues: Map, prs: Map, branchPrs: Map branch -> { number, state, closedAt } }`
  */
 export function fetchFacts(numbers, prNumbers, run = graphql, comments = false, branches = []) {
     const out = { issues: new Map(), prs: new Map(), branchPrs: new Map() };
@@ -2316,7 +2334,7 @@ export function fetchFacts(numbers, prNumbers, run = graphql, comments = false, 
         ),
         ...branchList.map(
             (b, i) =>
-                `h${i}: pullRequests(headRefName: "${b}", first: 1, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { number state } }`,
+                `h${i}: pullRequests(headRefName: "${b}", first: 1, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { number state closedAt } }`,
         ),
     ];
     for (let k = 0; k < items.length; k += 40) {
@@ -3540,6 +3558,8 @@ function check(ledgerPath, o, ctx, now, isAncestor) {
     const prs = live.filter((g) => g.state === "frozen" && g.pr).map((g) => g.pr);
     prs.push(...refs.filter((r) => r?.pr).map((r) => r.pr));
     const branches = refs.filter((r) => r?.branch).map((r) => r.branch);
+    // each waited branch's issue, whose markers say whether its job was released
+    numbers.push(...branches.map((b) => branchIssue(b)).filter(Boolean));
     const facts = fetchFacts(numbers, prs, ctx.run, true, branches);
     const readyBranches = live.filter((g) => g.state === "ready" && g.branch).map((g) => g.branch);
     facts.diffs = new Map(readyBranches.map((b) => [b, ctx.git.diff(b)]));

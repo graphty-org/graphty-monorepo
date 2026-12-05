@@ -2776,6 +2776,7 @@ export class SessionData implements SessionDataApi {
                 ? { refreshSteps: (load: string, tables: CopyTables) => this.refreshStepsSource(load, tables) }
                 : {}),
             labelPath: () => this.readConfig().knownFields.nodeLabelPath,
+            repeatedEdges: () => this.readConfig().knownFields.repeatedEdges,
             credentialSlotOf: (load) => {
                 const key = this.listed().find((each) => each.loadKey === load)?.key;
                 return key === undefined ? undefined : this.loadFacts.get(key)?.credentialSlot;
@@ -3506,11 +3507,20 @@ export class SessionData implements SessionDataApi {
         const scope =
             options.scope === undefined || options.scope === "graph" ? null : this.pages.resolve(options.scope);
         const distance = measuredBy?.meaning === "distance";
+        // A scope's edges are those between its nodes that it keeps (a filter can hide one): when
+        // the node is in the scope, a neighbor reached only over an edge the scope leaves out is
+        // no neighbor in it.
+        const space = scope === null ? null : edgeSpaceOf(snapshot);
+        const nodeInScope = scope?.nodes.has(snapshot.ids.idOf(node)) === true;
         // Keyed by the neighbor's row, never by its id: ids 1 and "1" stay apart.
         const byRow = new Map<number, NeighborListRow>();
         let missing = 0;
         eachAdjacentArc(snapshot, node, options.direction ?? "all", (other, edge) => {
-            if (other === node || (scope !== null && !scope.nodes.has(snapshot.ids.idOf(other)))) {
+            if (
+                other === node ||
+                (scope !== null && !scope.nodes.has(snapshot.ids.idOf(other))) ||
+                (nodeInScope && space !== null && !scope.edges.has(space.idOf(edge)))
+            ) {
                 return;
             }
 

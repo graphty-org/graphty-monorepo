@@ -829,6 +829,26 @@ export class ColumnRow implements RowMeasure {
      * @returns True when it can.
      */
     static drawable(paint: NodePaint, view: BatchView): boolean {
+        // Asked twice for every row painted, and rows share their paint: showing a layer over 40,000 rows answered it
+        // 80,000 times, about 20 ms of one frame (issue #11470). A paint is never written after it is built, and a
+        // view is replaced, never changed, so one answer per paint and view holds.
+        const known = drawableOf.get(paint);
+        if (known?.view === view) {
+            return known.drawable;
+        }
+
+        const drawable = ColumnRow.drawableNow(paint, view);
+        drawableOf.set(paint, { view, drawable });
+        return drawable;
+    }
+
+    /**
+     * {@link ColumnRow.drawable}, worked out.
+     * @param paint - The paint.
+     * @param view - The scene state it is drawn in.
+     * @returns True when it can.
+     */
+    private static drawableNow(paint: NodePaint, view: BatchView): boolean {
         const { shape, texture, label, visible } = paint.style;
         // A label hangs from a `Node` (`Node.labelTarget`): a row with no `Node` would draw none.
         // A style that hides the row is honored by a `Node` (`Node.styleHidden`), which hides its row.
@@ -980,6 +1000,9 @@ export class ColumnRow implements RowMeasure {
         // Nothing to hand over: the batch is all that draws the row.
     }
 }
+
+/** What {@link ColumnRow.drawable} answered for a paint, and in which view. */
+const drawableOf = new WeakMap<NodePaint, { view: BatchView; drawable: boolean }>();
 
 /** A row a batch can hold: a `Node`, or a row with none ({@link ColumnRow}). */
 export type BatchRow = Node | ColumnRow;
@@ -1606,10 +1629,24 @@ export class NodeBatches {
      * @returns The source and the paint it was made for.
      */
     private sourceFor(drawn: RowLook | null, paint: NodePaint): { source: Mesh; sourcePaint: NodePaint } {
-        return drawn !== null && this.keeps(drawn, paint)
-            ? drawn
-            : { source: this.host.sourceOf(paint), sourcePaint: paint };
+        if (drawn !== null && this.keeps(drawn, paint)) {
+            return drawn;
+        }
+
+        // Rows share their paint, and finding a paint's source builds its cache key: one find per paint while the
+        // source lives (showing a layer over 40,000 rows found it 40,000 times, about 22 ms, issue #11470).
+        const known = this.sources.get(paint);
+        if (known?.view === this.view && !known.source.isDisposed()) {
+            return { source: known.source, sourcePaint: paint };
+        }
+
+        const source = this.host.sourceOf(paint);
+        this.sources.set(paint, { view: this.view, source });
+        return { source, sourcePaint: paint };
     }
+
+    /** The source each paint drew from when last asked, and in which view ({@link NodeBatches.sourceFor}). */
+    private readonly sources = new WeakMap<NodePaint, { view: BatchView; source: Mesh }>();
 
     /**
      * Draw a row that has no `Node` from its paint alone, in place of any paint it had.

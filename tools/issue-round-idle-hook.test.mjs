@@ -97,6 +97,18 @@ describe("issue-round-idle-hook", () => {
         assert.equal(respond({ session_id: "loop-s" }, root, Date.now() + 22 * MIN), "", "a deleted loop is a pause");
     });
 
+    it("warns a day before a structured record's maxAgeMs, with the real expiry, and not before", () => {
+        const root = checkout({ verdict: { idle: false } });
+        const createdAt = new Date(Date.now() - 28 * DAY).toISOString();
+        const rec = { id: "ac0c7f14", session_id: "loop-s", cron: "7,37 * * * *", prompt: "/pipeline-round" };
+        loopRecord(root, "pipeline-round", { ...rec, createdAt, maxAgeMs: 2592000000 });
+        assert.equal(respond({ session_id: "loop-s" }, root), "", "28 days of 30: not yet");
+        const out = JSON.parse(respond({ session_id: "loop-s" }, root, Date.now() + DAY + MIN));
+        const expires = new Date(Date.parse(createdAt) + 30 * DAY).toISOString();
+        assert.match(out.reason, new RegExp(`expires at ${expires.replaceAll(".", "\\.")}`));
+        assert.match(out.reason, /then CronDelete ac0c7f14/);
+    });
+
     it("logs an error and blocks the round session with it, and allows bad input", () => {
         const root = checkout();
         rmSync(join(root, "tmp", "issue-round", "idle.json"));

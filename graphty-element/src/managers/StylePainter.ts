@@ -2350,6 +2350,24 @@ export class StylePainter {
     }
 
     /**
+     * What one edge is painted, for a reader that applies it to an `Edge` outside the pass's own
+     * drain: null while a pass is painting, with the edge queued so the frame after the pass draws it.
+     *
+     * NOT WHILE A PASS IS PAINTING, for the reason {@link StylePainter.settledNodePaint} gives: the
+     * paint is then the mesh key from before the pass with a style from the middle of it (#10885).
+     * @param index - Its dense index.
+     * @returns The paint, or null while a pass is painting, when nothing is bound or the index is not an element's.
+     */
+    settledEdgePaint(index: number): EdgePaint | null {
+        if (this.isPainting) {
+            this.queue("edge", index);
+            return null;
+        }
+
+        return this.edgePaint(index);
+    }
+
+    /**
      * How many distinct source meshes one kind of element needs.
      *
      * The number the structural hash exists to keep small, read straight from the interner: it

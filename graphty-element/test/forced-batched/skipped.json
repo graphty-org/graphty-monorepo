@@ -1,5 +1,9 @@
 [
     {
+        "file": "test/browser/an-edge-built-during-a-repaint.test.ts",
+        "reason": "Sets renderPath batched itself and builds Edge objects for stored edge rows mid style pass on purpose"
+    },
+    {
         "file": "test/browser/arrow-caption-same-place.test.ts",
         "reason": "Measures each Edge object's end caption plane against its Node object's mesh"
     },
@@ -189,5 +193,9 @@
     {
         "file": "test/browser/curves-placed-without-point-objects.test.ts",
         "reason": "Counts the point objects each Edge object's curve placement makes and hashes each Edge object's drawn curve, so it names renderPath objects by hand (issue #11330)"
+    },
+    {
+        "file": "test/browser/edge-ends-one-rule.test.ts",
+        "reason": "Sets renderPath itself and compares each Edge object's ends on the objects path with the same edge's ends on the batched path"
     }
 ]

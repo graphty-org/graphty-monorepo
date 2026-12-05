@@ -439,7 +439,10 @@ function focusLayers(view: DraftView, ids: DraftIds): LayerSpec[] {
     const { focused, reached } = focusReach(view, ids);
     return focused.flatMap(({ step, merged }) => {
         const color = view.steps?.find((each) => each.step === step)?.color ?? view.merged;
-        const ring = { ...mergedLook(color), "node.outerBorderWidth": ringWidth(view.focus?.ring ?? MERGED_AGAIN_SCALE) };
+        const ring = {
+            ...mergedLook(color),
+            "node.outerBorderWidth": ringWidth(view.focus?.ring ?? MERGED_AGAIN_SCALE),
+        };
         return idLayers("Focus", { nodes: merged.filter((node) => reached.has(node)), edges: [] }, ring);
     });
 }

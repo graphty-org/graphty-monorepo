@@ -137,7 +137,10 @@ describe("custom and built-in shaders are one list", () => {
         // The menu narrowed to a name: what its options say once it settles.
         const found = async (name: string): Promise<string[]> => {
             await userEvent.clear(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }));
-            await userEvent.type(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }), name);
+            await userEvent.type(
+                page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }),
+                name,
+            );
             return waitFor(() => {
                 const shown = within(menu)
                     .queryAllByRole("option")
@@ -154,7 +157,10 @@ describe("custom and built-in shaders are one list", () => {
         await found("Sticker");
         // A shader drawn around or over the node is the Shaders list's only (E368): searched, it lists nothing.
         await userEvent.clear(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }));
-        await userEvent.type(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }), "Test node around");
+        await userEvent.type(
+            page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }),
+            "Test node around",
+        );
         await waitFor(() => {
             assert.deepEqual(within(menu).queryAllByRole("option"), [], "an around shader is not a shape");
         });
@@ -163,7 +169,9 @@ describe("custom and built-in shaders are one list", () => {
         await session.styles.settled();
         const plain = await picture(element);
         // Picked from the Shape menu, the custom shader draws in the node's place, as a built-in one does.
-        await userEvent.click(page.elementLocator(menu).getByRole("option", { name: /^Test node replace/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(menu).getByRole("option", { name: /^Test node replace/, exact: true }),
+        );
         await waitFor(() => {
             const layer = session.styles.list().find((each) => each.name === "Key people" && each.target === "node");
             const uses = session.styles.get(layer?.id ?? "")?.set?.["node.shaders"];
@@ -200,7 +208,10 @@ describe("custom and built-in shaders are one list", () => {
         await userEvent.keyboard("{Escape}");
         await openShapeList();
         const menu = await screen.findByRole("group", { name: /values$/ });
-        await userEvent.type(page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }), "Test node over around");
+        await userEvent.type(
+            page.elementLocator(menu).getByRole("combobox", { name: "Search", exact: true }),
+            "Test node over around",
+        );
         await waitFor(() => {
             assert.deepEqual(within(menu).queryAllByRole("option"), [], "no Shape menu option for it");
         });

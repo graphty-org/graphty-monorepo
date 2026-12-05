@@ -134,7 +134,9 @@ function rowNames(list: HTMLElement): string[] {
  * @returns the line.
  */
 async function settingsLine(row: HTMLElement, title: string, selector: string): Promise<HTMLElement> {
-    await userEvent.click(page.elementLocator(row).getByRole("button", { name: new RegExp(`^${title} settings`), exact: true }));
+    await userEvent.click(
+        page.elementLocator(row).getByRole("button", { name: new RegExp(`^${title} settings`), exact: true }),
+    );
     const pop = await found(document, "[data-thing-popover]");
     return popoverLine(pop, selector);
 }
@@ -193,7 +195,9 @@ describe("Style panel v2's edge things", () => {
         const { session, id, tab } = await openEdges();
         // Arrows holds one item, Arrow (C6): its "+" adds it at once, the first free end being the target.
         const arrows = sectionOf(tab, "edge-arrows");
-        await userEvent.click(page.elementLocator(arrows).getByRole("button", { name: /^Add to edge arrows/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(arrows).getByRole("button", { name: /^Add to edge arrows/, exact: true }),
+        );
         const row = await found(arrows, '[data-thing="arrow"]');
         await waitFor(() => {
             assert.isDefined(written(session, id, "edge.arrowHead"), "the end starts with its arrow");
@@ -253,7 +257,9 @@ describe("Style panel v2's edge things", () => {
         });
 
         // Pattern is the Line section's own item (ia-design 2): its "+" starts a dashed line.
-        await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Add to edge line/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(line).getByRole("button", { name: /^Add to edge line/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Pattern", exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "edge.style"), "dash", "'+' Pattern starts a pattern that shows");
@@ -266,7 +272,9 @@ describe("Style panel v2's edge things", () => {
             assert.equal(written(session, id, "edge.style"), "dot", "the row's list picks the pattern");
         });
 
-        await userEvent.click(page.elementLocator(patternRow).getByRole("button", { name: /^Edge pattern settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(patternRow).getByRole("button", { name: /^Edge pattern settings/, exact: true }),
+        );
         const pop = await found(document, "[data-thing-popover]");
         // A dot pattern draws its dash and gap, so the line is the pop-over's own (design "Input rules").
         const dash = await found(pop, '.ws-row[data-line="edge.dashLength"]');
@@ -295,7 +303,9 @@ describe("Style panel v2's edge things", () => {
         await waitFor(() => {
             assert.deepEqual(written(session, id, "edge.arrowHeadTextStyle"), { size: 12 });
         });
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Edge target settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Edge target settings/, exact: true }),
+        );
         const pop = await found(document, "[data-thing-popover]");
         // A caption's label groups are its "..." menu's, as a label's are (design "Input rules"): no "+".
         assert.isNull(within(pop).queryByRole("button", { name: "Add to edge target settings" }));
@@ -306,7 +316,9 @@ describe("Style panel v2's edge things", () => {
             assert.equal(written(session, id, "edge.arrowHeadTextDistance"), 0.5);
         });
 
-        await userEvent.click(page.elementLocator(position).getByRole("button", { name: "Remove position", exact: true }));
+        await userEvent.click(
+            page.elementLocator(position).getByRole("button", { name: "Remove position", exact: true }),
+        );
         await waitFor(() => {
             assert.isUndefined(written(session, id, "edge.arrowHeadTextDistance"), "the distance goes");
         });
@@ -446,14 +458,18 @@ describe("Style panel v2's edge things", () => {
         const { session, id, tab } = await openEdges();
         const element = await stillEdge(session);
         const line = sectionOf(tab, "edge-line");
-        await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Add to edge line/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(line).getByRole("button", { name: /^Add to edge line/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Pattern", exact: true }));
         await waitFor(() => {
             assert.equal(written(session, id, "edge.style"), "dash");
         });
         const before = await settledPicture(session, element);
         const patternRow = await found(line, '[data-thing="pattern"]');
-        await userEvent.click(page.elementLocator(patternRow).getByRole("button", { name: /^Edge pattern settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(patternRow).getByRole("button", { name: /^Edge pattern settings/, exact: true }),
+        );
         const pop = await found(document, "[data-thing-popover]");
         await typeInto(await found(pop, '.ws-row[data-line="edge.dashArray"]'), "8 1 2 1");
         await waitFor(() => {

@@ -433,7 +433,13 @@ export function GroupList({
         detail: detailOf(session, layer, path, source),
     };
     return (
-        <GroupRows descriptor={descriptor} from={from} keptAs={keptAs} onDetailChange={onDetailChange} beside={beside} />
+        <GroupRows
+            descriptor={descriptor}
+            from={from}
+            keptAs={keptAs}
+            onDetailChange={onDetailChange}
+            beside={beside}
+        />
     );
 }
 

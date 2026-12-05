@@ -45,7 +45,9 @@ function linesIn(scope: Element): string[] {
 async function addEffect(tab: HTMLElement, side: "node" | "edge", item: string): Promise<HTMLElement> {
     const effects = sectionOf(tab, `${side}-effects`);
     const before = new Set(effects.querySelectorAll("[data-thing]"));
-    await userEvent.click(page.elementLocator(effects).getByRole("button", { name: new RegExp(`^Add to ${side} effects`), exact: true }));
+    await userEvent.click(
+        page.elementLocator(effects).getByRole("button", { name: new RegExp(`^Add to ${side} effects`), exact: true }),
+    );
     await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
     const row = await waitFor(() => {
         const found = [...effects.querySelectorAll<HTMLElement>("[data-thing]")].find((each) => !before.has(each));
@@ -91,7 +93,9 @@ describe("Style panel v2's '...' only where there is more", () => {
                     if (settings === null) {
                         continue;
                     }
-                    await userEvent.click(page.elementLocator(row).getByRole("button", { name: /settings/i, exact: true }));
+                    await userEvent.click(
+                        page.elementLocator(row).getByRole("button", { name: /settings/i, exact: true }),
+                    );
                     const pop = await waitFor(() => {
                         const found = document.querySelector<HTMLElement>("[data-thing-popover]");
                         assert.isNotNull(found);

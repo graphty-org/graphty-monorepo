@@ -76,7 +76,9 @@ function idOf(session: GraphSession, name: string): string {
  */
 async function openStyle(name: string): Promise<HTMLElement> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${name}, `), exact: true }));
+    await userEvent.click(
+        page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${name}, `), exact: true }),
+    );
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
@@ -105,7 +107,9 @@ function section(id: string): HTMLElement {
  * @returns the gallery.
  */
 async function openGallery(): Promise<HTMLElement> {
-    await userEvent.click(page.elementLocator(section("shaders")).getByRole("button", { name: "Add to node shaders", exact: true }));
+    await userEvent.click(
+        page.elementLocator(section("shaders")).getByRole("button", { name: "Add to node shaders", exact: true }),
+    );
     return screen.findByTestId("shader-gallery", {});
 }
 

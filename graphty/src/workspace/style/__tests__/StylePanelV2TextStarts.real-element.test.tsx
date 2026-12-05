@@ -34,7 +34,11 @@ import {
  * @returns the menu.
  */
 async function openPlus(tab: HTMLElement, kind: "node" | "edge"): Promise<HTMLElement> {
-    await userEvent.click(page.elementLocator(sectionOf(tab, `${kind}-text`)).getByRole("button", { name: `Add to ${kind} text`, exact: true }));
+    await userEvent.click(
+        page
+            .elementLocator(sectionOf(tab, `${kind}-text`))
+            .getByRole("button", { name: `Add to ${kind} text`, exact: true }),
+    );
     return screen.findByRole("menu");
 }
 
@@ -45,7 +49,9 @@ async function openPlus(tab: HTMLElement, kind: "node" | "edge"): Promise<HTMLEl
  * @param item - the item.
  */
 async function plus(tab: HTMLElement, kind: "node" | "edge", item: string): Promise<void> {
-    await userEvent.click(page.elementLocator(await openPlus(tab, kind)).getByRole("menuitem", { name: item, exact: true }));
+    await userEvent.click(
+        page.elementLocator(await openPlus(tab, kind)).getByRole("menuitem", { name: item, exact: true }),
+    );
 }
 
 /**
@@ -212,7 +218,9 @@ describe("the Text section's '+' Label, its link, and the Tooltip preset", () =>
         await waitFor(() => {
             assert.isNotNull(within(text).queryByRole("button", { name: settingsName("node tooltip") }));
         });
-        await userEvent.click(page.elementLocator(text).getByRole("button", { name: settingsName("node tooltip"), exact: true }));
+        await userEvent.click(
+            page.elementLocator(text).getByRole("button", { name: settingsName("node tooltip"), exact: true }),
+        );
         await waitFor(() => {
             const box = document.querySelector<HTMLInputElement>('[data-look-menu] input[role="combobox"]');
             assert.strictEqual(box?.value, "Tooltip");

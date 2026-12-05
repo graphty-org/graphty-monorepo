@@ -30,7 +30,9 @@ describe("an uploaded font is saved inside the project file", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }),
+        );
         await userEvent.click(page.getByRole("combobox", { name: "Node label font", exact: true }));
 
         const bytes = await (await fetch(fontUrl)).arrayBuffer();

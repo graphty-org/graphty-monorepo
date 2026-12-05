@@ -277,7 +277,9 @@ describe("models in the Shape field, on the real element", () => {
             assert.equal(written(session, "node.model"), "asset:sample/box");
         });
         const open = async (): Promise<HTMLElement> => {
-            await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }));
+            await userEvent.click(
+                page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }),
+            );
             return screen.findByRole("dialog", { name: "Model settings" });
         };
         const close = async (): Promise<void> => {

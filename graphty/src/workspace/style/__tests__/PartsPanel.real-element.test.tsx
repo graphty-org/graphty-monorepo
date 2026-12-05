@@ -189,7 +189,9 @@ describe("the node tab by part of the drawing", () => {
         const tab = await openStyle("Key");
         // Border's "+" has one thing to add, the border itself: it adds it and hands focus to its color.
         const border = section(tab, "border");
-        await userEvent.click(page.elementLocator(border).getByRole("button", { name: "Add to node border", exact: true }));
+        await userEvent.click(
+            page.elementLocator(border).getByRole("button", { name: "Add to node border", exact: true }),
+        );
         const field = await waitFor(() => {
             const line = border.querySelector<HTMLElement>('[data-line="node.borderColor"]');
             assert.isTrue(line?.contains(document.activeElement) === true, "focus is in the new line");

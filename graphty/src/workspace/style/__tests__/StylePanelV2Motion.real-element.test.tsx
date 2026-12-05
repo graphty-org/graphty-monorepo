@@ -132,7 +132,9 @@ describe("Style panel v2's Animation, Force curves and Glow strength", () => {
             return found;
         });
         await userEvent.keyboard("{Escape}");
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node glow settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node glow settings/, exact: true }),
+        );
         const strength = await waitFor(() => {
             const found = document.querySelector<HTMLInputElement>(
                 '[data-thing-popover] .ws-row[data-line="node.glowStrength"] input',

@@ -88,7 +88,9 @@ describe("Style panel v2 on several layers", () => {
         });
         const row = shape.querySelector<HTMLElement>('[data-thing="shape"]');
         assert.isNotNull(row);
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Remove node shape/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Remove node shape/, exact: true }),
+        );
         await waitFor(() => {
             assert.deepEqual(
                 ids.map((id) => [valueOf(session, id, "node.shape"), valueOf(session, id, "node.size")]),
@@ -129,7 +131,9 @@ describe("Style panel v2 on several layers", () => {
         await showKind("node");
         const tab = await screen.findByTestId("style-tab");
         const shape = await waitFor(() => sectionOf(tab, "node-shape"));
-        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
+        await userEvent.click(
+            page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }),
+        );
         // Shape's "+" lists Size and Shape (ia-design 2).
         await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         await waitFor(() => {

@@ -151,7 +151,9 @@ describe('Style panel v2\'s "+" writes what a style needs to draw', () => {
         const tab = await openStyle("Key people");
         const effects = sectionOf(tab, "node-effects");
         const steps = session.history.position;
-        await userEvent.click(page.elementLocator(effects).getByRole("button", { name: /^Add to node effects/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(effects).getByRole("button", { name: /^Add to node effects/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Wireframe", exact: true }));
         await waitFor(() => {
             assert.strictEqual(written(session, nodes, "node.wireframe"), true);

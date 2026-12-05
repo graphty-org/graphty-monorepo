@@ -170,7 +170,9 @@ describe("Style panel v2's Text section", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const row = await addLabel(tab);
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -185,7 +187,9 @@ describe("Style panel v2's Text section", () => {
             assert.equal(labelStyle(session, id).cornerRadius, 4);
         });
 
-        await userEvent.click(page.elementLocator(corners).getByRole("button", { name: "Remove corners", exact: true }));
+        await userEvent.click(
+            page.elementLocator(corners).getByRole("button", { name: "Remove corners", exact: true }),
+        );
         await waitFor(() => {
             assert.notProperty(labelStyle(session, id), "cornerRadius", "the minus takes the key off");
         });
@@ -196,7 +200,9 @@ describe("Style panel v2's Text section", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const row = await addLabel(tab);
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -214,7 +220,9 @@ describe("Style panel v2's Text section", () => {
         assertNamedUncut(shadow);
         // Its Color, Blur and Offset are left out while its switch, beside them, is off; ticking it shows them.
         assert.isNull(shadow.querySelector('[data-line="node.labelStyle.shadowColor"]'), "no color while off");
-        await userEvent.click(page.elementLocator(await lineOf(shadow, "node.labelStyle.shadow")).getByRole("checkbox"));
+        await userEvent.click(
+            page.elementLocator(await lineOf(shadow, "node.labelStyle.shadow")).getByRole("checkbox"),
+        );
         await waitFor(() => {
             assert.isTrue(labelStyle(session, id).shadow, "the switch turns the text shadow on");
         });
@@ -229,7 +237,9 @@ describe("Style panel v2's Text section", () => {
             .closest<HTMLElement>("[data-popout-id]")
             ?.querySelector<HTMLElement>('[data-testid="popout-header"]');
         assert.isDefined(header ?? undefined, "the group pop-over's header");
-        await userEvent.click(page.elementLocator(header ?? shadow).getByRole("button", { name: "Remove text shadow", exact: true }));
+        await userEvent.click(
+            page.elementLocator(header ?? shadow).getByRole("button", { name: "Remove text shadow", exact: true }),
+        );
         await waitFor(() => {
             assert.notProperty(labelStyle(session, id), "shadow", "the minus unsets the group");
         });

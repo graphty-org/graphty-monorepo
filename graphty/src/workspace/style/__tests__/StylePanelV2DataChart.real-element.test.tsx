@@ -35,7 +35,11 @@ async function withExpression(): Promise<{ session: GraphSession; layer: string 
  * @param tab - the Style tab.
  */
 async function addChart(tab: HTMLElement): Promise<void> {
-    await userEvent.click(page.elementLocator(sectionOf(tab, "node-fill")).getByRole("button", { name: /^Add to node fill/, exact: true }));
+    await userEvent.click(
+        page
+            .elementLocator(sectionOf(tab, "node-fill"))
+            .getByRole("button", { name: /^Add to node fill/, exact: true }),
+    );
     await userEvent.click(page.getByRole("menuitem", { name: "Chart", exact: true }));
 }
 
@@ -58,7 +62,11 @@ async function pickMatching(query: string): Promise<void> {
 async function openChartSettings(tab: HTMLElement): Promise<HTMLElement> {
     const button = within(sectionOf(tab, "node-fill")).getByRole("button", { name: settingsName("Node chart") });
     if (button.getAttribute("aria-expanded") !== "true") {
-        await userEvent.click(page.elementLocator(sectionOf(tab, "node-fill")).getByRole("button", { name: settingsName("Node chart"), exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(sectionOf(tab, "node-fill"))
+                .getByRole("button", { name: settingsName("Node chart"), exact: true }),
+        );
     }
     return waitFor(() => {
         const found = document.getElementById(button.getAttribute("aria-controls") ?? "");
@@ -102,7 +110,12 @@ describe("Style panel v2's chart from data", () => {
             `label[for="${within(kind).getByRole("radio", { name: "Line" }).id}"]`,
         );
         assert.isNotNull(line);
-        await userEvent.click(page.elementLocator(pop).getByCss(`label[for="${within(kind).getByRole("radio", { name: "Line" }).id}"]`,).first());
+        await userEvent.click(
+            page
+                .elementLocator(pop)
+                .getByCss(`label[for="${within(kind).getByRole("radio", { name: "Line" }).id}"]`)
+                .first(),
+        );
         await waitFor(() => {
             assert.strictEqual(written(session, layer, "node.chartKind"), "line");
         });
@@ -154,12 +167,18 @@ describe("Style panel v2's chart from data", () => {
             assert.isNotNull(found, "Calculate is open");
             return found;
         };
-        await userEvent.click(page.elementLocator(await waitFor(calculate)).getByRole("combobox", { name: "Measure", exact: true }));
+        await userEvent.click(
+            page.elementLocator(await waitFor(calculate)).getByRole("combobox", { name: "Measure", exact: true }),
+        );
         await userEvent.click(page.getByRole("option", { name: "Sum", exact: true }));
-        await userEvent.click(page.elementLocator(await waitFor(calculate)).getByRole("combobox", { name: "Group by", exact: true }));
+        await userEvent.click(
+            page.elementLocator(await waitFor(calculate)).getByRole("combobox", { name: "Group by", exact: true }),
+        );
         const fields = await screen.findByRole("listbox", { name: "Group by" });
         await userEvent.click(page.elementLocator(fields).getByRole("option", { name: /^when\b/, exact: true }));
-        await userEvent.click(page.elementLocator(await waitFor(calculate)).getByRole("button", { name: "Done", exact: true }));
+        await userEvent.click(
+            page.elementLocator(await waitFor(calculate)).getByRole("button", { name: "Done", exact: true }),
+        );
         const graphOf = (): { groupBy?: { by?: string; period?: string }; measure?: string } =>
             (written(session, layer, "node.chartData") as { entries: { graph?: object }[] }).entries[0].graph ?? {};
         await waitFor(() => {
@@ -170,7 +189,9 @@ describe("Style panel v2's chart from data", () => {
         assert.strictEqual(merged["node.chartValues"], "3 5", "January 3, February 5");
         // Once written, the entry's own Graph value opens its Calculate, which writes each change.
         await userEvent.click(page.getByRole("button", { name: /^Graph value/, exact: true }));
-        await userEvent.click(page.elementLocator(await waitFor(calculate)).getByRole("combobox", { name: "Period", exact: true }));
+        await userEvent.click(
+            page.elementLocator(await waitFor(calculate)).getByRole("combobox", { name: "Period", exact: true }),
+        );
         await userEvent.click(page.getByRole("option", { name: "Year", exact: true }));
         await waitFor(() => {
             assert.strictEqual(graphOf().groupBy?.period, "year");

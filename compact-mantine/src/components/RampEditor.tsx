@@ -934,7 +934,10 @@ export function RampEditor({
             )}
 
             {compactRange ? (
-                <Box data-testid="ramp-editor-range" style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <Box
+                    data-testid="ramp-editor-range"
+                    style={{ display: "flex", justifyContent: "space-between", gap: 8 }}
+                >
                     {compactField(labels.from, "ramp-editor-from", low, (value) => onDomainChange?.([value, high]))}
                     {midpoint !== undefined &&
                         compactField(labels.midpoint, "ramp-editor-midpoint-field", midpoint, (value) =>

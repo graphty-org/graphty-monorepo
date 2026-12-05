@@ -350,7 +350,9 @@ describe("the Style tab's sections", () => {
         });
         // Size in Shape, set and then removed: the line the Undo brings back.
         const shape = section("node", "shape");
-        await userEvent.click(page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }));
+        await userEvent.click(
+            page.elementLocator(shape).getByRole("button", { name: "Add to node shape", exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
         await waitFor(() => {
             assert.isTrue(shape.querySelector('.ws-row[data-line="node.size"]')?.contains(document.activeElement));

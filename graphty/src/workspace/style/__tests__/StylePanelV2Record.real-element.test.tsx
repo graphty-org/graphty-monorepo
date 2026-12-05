@@ -58,7 +58,9 @@ describe("Style panel v2's Record", () => {
         element.zoomToFit();
         const tab = await openStyle("Key people");
         const text = sectionOf(tab, "node-text");
-        await userEvent.click(page.elementLocator(text).getByRole("button", { name: /^Add to node text/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(text).getByRole("button", { name: /^Add to node text/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Record", exact: true }));
         // "+" opens the record's data picker (design 5.1); Escape keeps its fixed fields, one line of its pop-over that
         // opens the list beside (design "Lists in pop-overs").
@@ -68,7 +70,9 @@ describe("Style panel v2's Record", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(page.elementLocator(record).getByRole("button", { name: /^Node record settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(record).getByRole("button", { name: /^Node record settings/, exact: true }),
+        );
         await userEvent.click(page.getByRole("button", { name: /^Edit fields/, exact: true }));
         for (const [at, words] of ["AAAA", "BBBB", "CCCC"].entries()) {
             if (at > 0) {

@@ -44,8 +44,12 @@ async function withShape(
  */
 async function openModelSettings(row: HTMLElement): Promise<HTMLElement> {
     const more = within(row).getByRole("button", { name: settingsName("Node shape") });
-    await userEvent.hover(page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }));
-    await userEvent.click(page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }));
+    await userEvent.hover(
+        page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }),
+    );
+    await userEvent.click(
+        page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }),
+    );
     return waitFor(() => {
         const found = document.getElementById(more.getAttribute("aria-controls") ?? "");
         assert.isNotNull(found);
@@ -167,8 +171,12 @@ describe("Style panel v2's Shape, one path to each value", () => {
         // The link is the pop-over's Fallback shape line's: the panel draws no line for it.
         const fallback = (await openModelSettings(fixed)).querySelector<HTMLElement>('[data-line="node.shape"]');
         assert.isNotNull(fallback, "the Fallback shape line");
-        await userEvent.hover(page.elementLocator(fallback).getByRole("button", { name: "Node shape by attribute", exact: true }));
-        await userEvent.click(page.elementLocator(fallback).getByRole("button", { name: "Node shape by attribute", exact: true }));
+        await userEvent.hover(
+            page.elementLocator(fallback).getByRole("button", { name: "Node shape by attribute", exact: true }),
+        );
+        await userEvent.click(
+            page.elementLocator(fallback).getByRole("button", { name: "Node shape by attribute", exact: true }),
+        );
         // Which value is a drop-down: its options are words, never word buttons (layout rule 10).
         await userEvent.click(page.getByRole("combobox", { name: "Which value", exact: true }));
         await userEvent.click(page.getByRole("option", { name: "Model", exact: true }));
@@ -198,7 +206,9 @@ describe("Style panel v2's Shape, one path to each value", () => {
         await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node model: kind/, exact: true }));
         await userEvent.click(page.getByRole("button", { name: /^kind server model/, exact: true }));
         await userEvent.click(
-            page.elementLocator(await screen.findByRole("dialog", { name: "Models" })).getByRole("button", { name: "Server", exact: true }),
+            page
+                .elementLocator(await screen.findByRole("dialog", { name: "Models" }))
+                .getByRole("button", { name: "Server", exact: true }),
         );
         await waitFor(() => {
             const binding = session.styles.get(layer)?.encode?.["node.model"] as

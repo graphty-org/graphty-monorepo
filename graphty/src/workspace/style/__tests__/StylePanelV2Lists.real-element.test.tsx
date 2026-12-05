@@ -80,7 +80,9 @@ describe("Style panel v2's list things", () => {
             const tab = await openStyle("Key people");
             await session.layout.setDimension("3d");
             const fill = sectionOf(tab, "node-fill");
-            await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+            await userEvent.click(
+                page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }),
+            );
             await userEvent.click(page.getByRole("menuitem", { name, exact: true }));
             const colors = await waitFor(() => {
                 const found = readChannelList(channel, written(session, nodes, channel)).map(String);
@@ -112,7 +114,9 @@ describe("Style panel v2's list things", () => {
         const tab = await openStyle("Key people");
         await session.layout.setDimension("2d");
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Stripes", exact: true }));
         const colors = await waitFor(() => {
             const found = readChannelList("node.stripeColors", written(session, nodes, "node.stripeColors")).map(
@@ -127,7 +131,9 @@ describe("Style panel v2's list things", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node stripes settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node stripes settings/, exact: true }),
+        );
         // The stripes are one line of the pop-over, opening their list beside (design "Lists in pop-overs").
         await userEvent.click(page.getByRole("button", { name: /^Edit stripes/, exact: true }));
         // A number showing a value is a spin button.
@@ -155,7 +161,9 @@ describe("Style panel v2's list things", () => {
         const { session, nodes } = await openGraph();
         const tab = await openStyle("Key people");
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Stripes", exact: true }));
         await waitFor(() => {
             assert.isDefined(written(session, nodes, "node.stripeColors"));
@@ -166,7 +174,9 @@ describe("Style panel v2's list things", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node stripes settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node stripes settings/, exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -180,7 +190,9 @@ describe("Style panel v2's list things", () => {
             assert.strictEqual(written(session, nodes, "node.stripeFrame"), "0.1 0.1 0.1 0.1", "a rim shows at once");
         });
         await within(area).findByRole("spinbutton", { name: "Band frame top" });
-        await userEvent.click(page.elementLocator(area).getByRole("spinbutton", { name: "Band frame top", exact: true }));
+        await userEvent.click(
+            page.elementLocator(area).getByRole("spinbutton", { name: "Band frame top", exact: true }),
+        );
         await userEvent.keyboard("{Control>}a{/Control}20{Enter}");
         await waitFor(() => {
             assert.strictEqual(written(session, nodes, "node.stripeFrame"), "0.2 0.1 0.1 0.1", "the other sides stay");
@@ -196,7 +208,9 @@ describe("Style panel v2's list things", () => {
         const tab = await openStyle("Key people");
         const before = await picture(element);
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Chart", exact: true }));
         await waitFor(() => {
             assert.isDefined(written(session, nodes, "node.chartValues"), "values");
@@ -218,7 +232,9 @@ describe("Style panel v2's list things", () => {
         await session.styles.settled();
         const tab = await openStyle("Hubs");
         const fill = sectionOf(tab, "node-fill");
-        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(fill).getByRole("button", { name: /^Add to node fill/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Pie", exact: true }));
         // "+" opens the data picker (design 5.1): Escape keeps the pie beneath, whose slices open beside its pop-over.
         await userEvent.keyboard("{Escape}");
@@ -227,7 +243,9 @@ describe("Style panel v2's list things", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(page.elementLocator(pie).getByRole("button", { name: /^Node pie settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(pie).getByRole("button", { name: /^Node pie settings/, exact: true }),
+        );
         await userEvent.click(page.getByRole("button", { name: /^Edit slices/, exact: true }));
         // The pie beneath shows: three slices, nothing written yet.
         const chip = await waitFor(() => {

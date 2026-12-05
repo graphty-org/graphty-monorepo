@@ -264,7 +264,9 @@ describe("each part's settings page", () => {
         const tab = await openStyle("Everything");
         const textPage = await openPage(tab, "Node text settings");
         const unset = (): string[] =>
-            [...textPage.querySelectorAll<HTMLElement>("[data-unset-line]")].map((line) => line.dataset.unsetLine ?? "");
+            [...textPage.querySelectorAll<HTMLElement>("[data-unset-line]")].map(
+                (line) => line.dataset.unsetLine ?? "",
+            );
         const names = await waitFor(() => {
             const now = unset();
             assert.isNotEmpty(now);

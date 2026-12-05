@@ -42,12 +42,18 @@ async function withGenes(): Promise<{ session: GraphSession; layer: string }> {
  * @param fields - the fields, in pick order.
  */
 async function recordOf(tab: HTMLElement, fields: readonly string[]): Promise<void> {
-    await userEvent.click(page.elementLocator(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/, exact: true }));
+    await userEvent.click(
+        page
+            .elementLocator(sectionOf(tab, "node-text"))
+            .getByRole("button", { name: /^Add to node text/, exact: true }),
+    );
     // "+" opens the entries picker at once (design 5.1).
     await userEvent.click(page.getByRole("menuitem", { name: "Record", exact: true }));
     const list = await screen.findByRole("listbox", { name: "Node record data" });
     for (const field of fields) {
-        await userEvent.click(page.elementLocator(list).getByRole("option", { name: new RegExp(`^${field}\\b`), exact: true }));
+        await userEvent.click(
+            page.elementLocator(list).getByRole("option", { name: new RegExp(`^${field}\\b`), exact: true }),
+        );
     }
     await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
 }
@@ -106,7 +112,9 @@ describe("Style panel v2's record from data", () => {
         const pop = await openFrom("logFC settings");
         // The Format line's button is the one way to the Format pop-over (one path to any control).
         assert.isNull(within(pop).queryByRole("combobox", { name: "Format" }), "no preset drop-down beside it");
-        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^logFC format, -2\.31$/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(pop).getByRole("button", { name: /^logFC format, -2\.31$/, exact: true }),
+        );
         const format = await openFrom("logFC format");
         await clickOption(format, "Always");
         await waitFor(() => {
@@ -205,7 +213,10 @@ describe("Style panel v2's record from data", () => {
         const size = text.querySelector<HTMLInputElement>('[data-line="node.labelLetterSize"] input');
         assert.isNotNull(size);
         await userEvent.clear(page.elementLocator(text).getByCss('[data-line="node.labelLetterSize"] input').first());
-        await userEvent.type(page.elementLocator(text).getByCss('[data-line="node.labelLetterSize"] input').first(), "2{Enter}");
+        await userEvent.type(
+            page.elementLocator(text).getByCss('[data-line="node.labelLetterSize"] input').first(),
+            "2{Enter}",
+        );
         await waitFor(() => {
             assert.strictEqual(written(session, layer, "node.labelLetterSize"), 2);
         });

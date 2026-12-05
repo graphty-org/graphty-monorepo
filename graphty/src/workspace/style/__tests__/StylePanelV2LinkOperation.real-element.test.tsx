@@ -23,8 +23,12 @@ describe("Style panel v2's link dialog on a number", () => {
         await session.styles.update(nodes, { set: { "node.borderColor": "#111111", "node.borderWidth": 0.1 } });
         await session.styles.settled();
         const tab = await openStyle("Key people");
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Node border width by attribute", exact: true }));
-        await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(tab).getByRole("button", { name: "Node border width by attribute", exact: true }),
+        );
+        await userEvent.click(
+            page.elementLocator(await findValuePicker()).getByRole("option", { name: /^Degree(,|$)/, exact: true }),
+        );
         const bound = (): Record<string, unknown> | undefined =>
             session.styles.get(nodes)?.encode?.["node.borderWidth"];
         await waitFor(() => {

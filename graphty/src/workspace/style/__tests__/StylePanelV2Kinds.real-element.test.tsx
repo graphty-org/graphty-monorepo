@@ -343,7 +343,9 @@ describe("Style panel v2's collapsed kinds", () => {
         const tab = await openStyle("Links");
         await showKind("edge");
         const section = sectionOf(tab, "edge-arrows");
-        await userEvent.click(page.elementLocator(section).getByRole("button", { name: /^Add to edge arrows/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(section).getByRole("button", { name: /^Add to edge arrows/, exact: true }),
+        );
         await waitFor(() => {
             assert.isDefined(written(session, edges, "edge.arrowHead"), "the first '+' adds the target arrow");
             assert.equal(
@@ -355,7 +357,9 @@ describe("Style panel v2's collapsed kinds", () => {
             assert.isNotNull(row.querySelector('[data-line="edge.arrowHeadSize"]'), "a Size line under the row");
             assert.lengthOf(rowsOf(section, "arrow"), 1);
         });
-        await userEvent.click(page.elementLocator(section).getByRole("button", { name: /^Add to edge arrows/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(section).getByRole("button", { name: /^Add to edge arrows/, exact: true }),
+        );
         await waitFor(() => {
             assert.isDefined(written(session, edges, "edge.arrowTail"), "the second adds the source arrow");
             assert.lengthOf(rowsOf(section, "arrow"), 2);

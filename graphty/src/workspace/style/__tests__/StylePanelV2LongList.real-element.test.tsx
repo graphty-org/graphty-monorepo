@@ -24,7 +24,9 @@ import { addIdLabel, openGraph, openStyle, sectionOf } from "./v2Harness";
  */
 async function plus(text: HTMLElement, item: string, list: string): Promise<void> {
     await userEvent.click(page.elementLocator(text).getByRole("button", { name: "Add to node text", exact: true }));
-    await userEvent.click(page.elementLocator(await screen.findByRole("menu")).getByRole("menuitem", { name: item, exact: true }));
+    await userEvent.click(
+        page.elementLocator(await screen.findByRole("menu")).getByRole("menuitem", { name: item, exact: true }),
+    );
     const [options] = await screen.findAllByRole("group", { name: list });
     await userEvent.click(page.elementLocator(options).getByRole("option", { name: /^Node id/, exact: true }));
 }

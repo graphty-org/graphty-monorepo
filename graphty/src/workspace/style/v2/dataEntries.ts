@@ -10,7 +10,6 @@ import {
     DATA_FIXED_CHANNELS,
     type DataChannel,
     type DataEntry,
-    type DataEntryFact,
     type DataFacts,
     dataFit,
     type ReadableValue,
@@ -197,30 +196,6 @@ export function entryName(session: GraphSession, entry: DataEntry): string {
         return graphValueWords(entry.graph);
     }
     return "text" in entry ? entry.text : String(entry.value);
-}
-
-/**
- * What an entry line reads for the sample node: the value in its format, a spread's parts ("dog 2, cat 1"), or "-"
- * for a missing value. The words are graphty-element's (`dataFacts`); only the joining is the panel's.
- * @param fact - the entry's facts on the sample, or undefined before there is one.
- * @returns the words.
- */
-function entryWords(fact: DataEntryFact | undefined): string {
-    if (fact === undefined) {
-        return "-";
-    }
-    const parts = fact.parts ?? [];
-    // A pattern's parts are its columns: their values alone, joined, "-" in a missing one's place.
-    if (parts.length > 0 && parts.every((part) => part.column === true)) {
-        return parts.map((part) => (part.text === "" ? "-" : part.text)).join(", ");
-    }
-    if (parts.length > 0) {
-        // The Other slice unnamed by the spec is called "Other" here (graphty-element leaves its name empty).
-        return parts
-            .map((part) => `${part.role === "other" && part.name === "" ? "Other" : part.name} ${part.text}`)
-            .join(", ");
-    }
-    return fact.text ?? "-";
 }
 
 /** A readable value's type in the field list. */

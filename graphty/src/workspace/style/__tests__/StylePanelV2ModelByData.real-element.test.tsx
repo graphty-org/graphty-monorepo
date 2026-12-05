@@ -28,8 +28,12 @@ async function openShapeSettings(shape: () => HTMLElement): Promise<HTMLElement>
         return found;
     });
     const more = within(row).getByRole("button", { name: settingsName("Node shape") });
-    await userEvent.hover(page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }));
-    await userEvent.click(page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }));
+    await userEvent.hover(
+        page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }),
+    );
+    await userEvent.click(
+        page.elementLocator(row).getByRole("button", { name: settingsName("Node shape"), exact: true }),
+    );
     return waitFor(() => {
         const pop = document.getElementById(more.getAttribute("aria-controls") ?? "");
         assert.isNotNull(pop, "the Shape's pop-over");

@@ -181,7 +181,9 @@ describe("Style panel v2: options that would change nothing", () => {
         await openStyle("Links");
         await showKind("edge");
         const tab = await screen.findByTestId("style-tab");
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Edge force curves settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(tab).getByRole("button", { name: /^Edge force curves settings/, exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);

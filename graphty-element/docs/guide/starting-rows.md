@@ -26,13 +26,13 @@ console.log(session.styles.counts(hovered.id).matched); // 1
 
 ## The five rows
 
-| Row          | Paints                       | Pinned | Starts out writing                                  |
-| ------------ | ---------------------------- | ------ | --------------------------------------------------- |
-| Everything   | every node and edge          | bottom | nothing                                             |
-| Filtered Out | what the filters leave out   | top    | `visible: false` on nodes and edges (below)         |
-| Selected     | the selected nodes and edges | top    | a ring on nodes and an outline on edges (below)     |
-| Hovered      | the node under the pointer   | top    | nothing                                             |
-| Peeked       | what `selection.peek` shows  | top    | a slate ring on nodes and a slate outline on edges  |
+| Row          | Paints                       | Pinned | Starts out writing                                 |
+| ------------ | ---------------------------- | ------ | -------------------------------------------------- |
+| Everything   | every node and edge          | bottom | nothing                                            |
+| Filtered Out | what the filters leave out   | top    | `visible: false` on nodes and edges (below)        |
+| Selected     | the selected nodes and edges | top    | a ring on nodes and an outline on edges (below)    |
+| Hovered      | the node under the pointer   | top    | nothing                                            |
+| Peeked       | what `selection.peek` shows  | top    | a slate ring on nodes and a slate outline on edges |
 
 The Selected ring is a solid ring outside the node's border (`node.outerBorderColor`,
 `node.outerBorderWidth`, `node.outerBorderOpacity`) and the band a solid band, both in the

@@ -68,7 +68,9 @@ function lineField(pop: HTMLElement, n: number): Promise<HTMLInputElement> {
  * @param name - the value's name.
  */
 async function insert(pop: HTMLElement, name: RegExp): Promise<void> {
-    await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^Node label insert value/, exact: true }));
+    await userEvent.click(
+        page.elementLocator(pop).getByRole("button", { name: /^Node label insert value/, exact: true }),
+    );
     const [values] = await screen.findAllByRole("group", { name: "Insert value" });
     await userEvent.click(page.elementLocator(values).getByRole("option", { name, exact: true }));
 }
@@ -176,7 +178,10 @@ describe("Style panel v2's formatted string", () => {
         await userEvent.click(page.getByRole("option", { name: "Text", exact: true }));
         await within(format).findByRole("textbox", { name: "Missing text" });
         await userEvent.clear(page.elementLocator(format).getByRole("textbox", { name: "Missing text", exact: true }));
-        await userEvent.type(page.elementLocator(format).getByRole("textbox", { name: "Missing text", exact: true }), "none yet{Enter}");
+        await userEvent.type(
+            page.elementLocator(format).getByRole("textbox", { name: "Missing text", exact: true }),
+            "none yet{Enter}",
+        );
         await waitFor(() => {
             const merged = session.styles.explain({ node: "c" }).merged as Record<string, unknown>;
             assert.match(String(merged["node.label"]), /none yet$/, "c has no score");

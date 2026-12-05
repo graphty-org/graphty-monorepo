@@ -37,7 +37,9 @@ describe("Style panel v2 docks a group pop-over against its settings pop-over", 
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node label settings/, exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);

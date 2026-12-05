@@ -254,9 +254,17 @@ describe("source-steps drafts: the join workspace's reads", () => {
             focus: { steps: [second], ring: 2.6 },
         });
         await session.styles.settled();
-        assert.strictEqual(look("B1")["node.outerBorderWidth"], 0.8, "B1, which the focused step merges, gets the focus ring");
+        assert.strictEqual(
+            look("B1")["node.outerBorderWidth"],
+            0.8,
+            "B1, which the focused step merges, gets the focus ring",
+        );
         assert.strictEqual(color("B1"), "#009e73", "in the merged color, with no step colors");
-        assert.notStrictEqual(look("B2")["node.outerBorderWidth"], 0.8, "B2, merged only by the earlier step, does not");
+        assert.notStrictEqual(
+            look("B2")["node.outerBorderWidth"],
+            0.8,
+            "B2, merged only by the earlier step, does not",
+        );
         assert.strictEqual(look("B2")["node.outerBorderOpacity"], 1, "and keeps its ring");
         plain.end();
         const colored = session.styles.showDraft({

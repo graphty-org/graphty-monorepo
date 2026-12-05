@@ -106,7 +106,9 @@ describe("Style panel v2's custom shader parameters", () => {
         const input = theirs.pop.querySelector<HTMLInputElement>('.ws-field input[aria-valuemin="0.02"]');
         assert.isDefined(input ?? undefined, "Thickness has a field");
         if (input !== null && input !== undefined) {
-            await userEvent.click(page.elementLocator(theirs.pop).getByCss('.ws-field input[aria-valuemin="0.02"]').first());
+            await userEvent.click(
+                page.elementLocator(theirs.pop).getByCss('.ws-field input[aria-valuemin="0.02"]').first(),
+            );
             await userEvent.keyboard("{Control>}a{/Control}0.3{Enter}");
         }
         await waitFor(() => {

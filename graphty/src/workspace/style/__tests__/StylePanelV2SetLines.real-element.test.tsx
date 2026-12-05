@@ -22,7 +22,9 @@ describe("Style panel v2's set lines under a row", () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const effects = sectionOf(tab, "node-effects");
-        await userEvent.click(page.elementLocator(effects).getByRole("button", { name: /^Add to node effects/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(effects).getByRole("button", { name: /^Add to node effects/, exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Drop shadow", exact: true }));
         const row = await waitFor(() => {
             const found = effects.querySelector<HTMLElement>('[data-thing="shadow"]');
@@ -39,7 +41,9 @@ describe("Style panel v2's set lines under a row", () => {
             assert.isTrue(name !== "" || checkbox !== null, `${line.getAttribute("data-line") ?? ""} is named`);
         }
 
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node drop shadow settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node drop shadow settings/, exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -70,7 +74,9 @@ describe("Style panel v2's set lines under a row", () => {
             assert.isUndefined(written(session, id, "node.shadowBlur"), "the minus takes it off");
             assert.isNull(sidebarLine("node.shadowBlur"), "and out of the sidebar");
         });
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node drop shadow settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node drop shadow settings/, exact: true }),
+        );
         await waitFor(() => {
             const again = document.querySelector('[data-thing-popover] .ws-row[data-line="node.shadowBlur"]');
             assert.isNotNull(again, "the pop-over still offers Blur");

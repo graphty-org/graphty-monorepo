@@ -50,7 +50,9 @@ describe("Style panel v2's edge Tooltip", () => {
             const tab = await openStyle(layer);
             await showKind(kind);
             const text = sectionOf(tab, `${kind}-text`);
-            await userEvent.click(page.elementLocator(text).getByRole("button", { name: `Add to ${kind} text`, exact: true }));
+            await userEvent.click(
+                page.elementLocator(text).getByRole("button", { name: `Add to ${kind} text`, exact: true }),
+            );
             const menu = await screen.findByRole("menu");
             assert.deepEqual(menuItems(menu), [...TEXT_ITEMS[kind]], `the ${kind} tab's Text "+"`);
             await userEvent.keyboard("{Escape}");

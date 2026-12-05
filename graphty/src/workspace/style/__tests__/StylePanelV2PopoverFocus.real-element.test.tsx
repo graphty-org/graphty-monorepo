@@ -123,7 +123,9 @@ describe("Style panel v2: a pop-over field tabbed past keeps focus in the pop-ov
             await openStyle("Links");
             await showKind("edge");
             const tab = await screen.findByTestId("style-tab");
-            await userEvent.click(page.elementLocator(tab).getByRole("button", { name: new RegExp(`^${each.settings}`) }));
+            await userEvent.click(
+                page.elementLocator(tab).getByRole("button", { name: new RegExp(`^${each.settings}`) }),
+            );
             const pop = await popover();
             let root = pop;
             if (each.advanced === true) {

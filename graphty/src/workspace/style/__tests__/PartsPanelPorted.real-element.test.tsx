@@ -107,9 +107,7 @@ async function addFrom(kind: "node" | "edge", id: string, item: string): Promise
     }
     // A "+" of one item adds it at once; a menu opens only where there is a choice.
     const menu = plus.hasAttribute("aria-haspopup");
-    await userEvent.click(
-        page.elementLocator(section(kind, id)).getByCss('button[aria-label^="Add to "]').first(),
-    );
+    await userEvent.click(page.elementLocator(section(kind, id)).getByCss('button[aria-label^="Add to "]').first());
     if (menu) {
         await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
     }

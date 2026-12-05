@@ -83,7 +83,9 @@ describe.each<ReloadOptions>([{ lostSession: false }, { lostSession: true }, { r
             const before = await openAutosaved("Les Miserables");
             await addTestLayer();
             const tab = await nodeStyleTab();
-            await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Select nodes\.\.\./, exact: true }));
+            await userEvent.click(
+                page.elementLocator(tab).getByRole("button", { name: /^Select nodes\.\.\./, exact: true }),
+            );
             await workspaceOnTest();
 
             const after = await reload(before, how);
@@ -96,7 +98,10 @@ describe.each<ReloadOptions>([{ lostSession: false }, { lostSession: true }, { r
             const before = await openAutosaved("Les Miserables");
             await addTestLayer();
             const tab = await nodeStyleTab();
-            await userEvent.type(page.elementLocator(tab).getByRole("searchbox", { name: "Find a setting", exact: true }), "color");
+            await userEvent.type(
+                page.elementLocator(tab).getByRole("searchbox", { name: "Find a setting", exact: true }),
+                "color",
+            );
 
             const after = await reload(before, how);
             await picked("test");

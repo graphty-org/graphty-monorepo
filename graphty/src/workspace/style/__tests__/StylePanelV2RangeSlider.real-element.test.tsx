@@ -24,7 +24,9 @@ describe("Style panel v2 draws a fixed range as a slider", () => {
         await openStyle("Links");
         await showKind("edge");
         const line = sectionOf(await screen.findByTestId("style-tab"), "edge-line");
-        await userEvent.click(page.elementLocator(line).getByRole("button", { name: "Edge line settings", exact: true }));
+        await userEvent.click(
+            page.elementLocator(line).getByRole("button", { name: "Edge line settings", exact: true }),
+        );
         const shape = await openGroup(
             await waitFor(() => {
                 const found = document.querySelector<HTMLElement>("[data-thing-popover]");

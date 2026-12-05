@@ -184,7 +184,9 @@ describe("several labels per node", () => {
         assert.isNotNull(within(row).queryByRole("button", { name: "Node label 2 settings" }), "nothing set yet");
 
         // Below the node, from its own settings.
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Node label 2 settings/, exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: /^Node label 2 settings/, exact: true }),
+        );
         const pop = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-thing-popover]");
             assert.isNotNull(found);
@@ -232,7 +234,9 @@ describe("several labels per node", () => {
         const hubTab = await openStyle("Hubs");
         assert.isNull(sectionOf(hubTab, "node-text").querySelector(`[data-label-entry="${expected}"]`));
         await userEvent.click(
-            page.elementLocator(sectionOf(hubTab, "node-text")).getByRole("button", { name: /^Add to node text/, exact: true }),
+            page
+                .elementLocator(sectionOf(hubTab, "node-text"))
+                .getByRole("button", { name: /^Add to node text/, exact: true }),
         );
         // Named by number, after a pencil, as picking it edits a label already drawn; what it draws, as its row
         // reads it, is the item's tooltip, never words in the bar.

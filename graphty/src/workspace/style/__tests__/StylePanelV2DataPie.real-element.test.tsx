@@ -39,7 +39,9 @@ async function withAnimals(): Promise<{ session: GraphSession; layer: string }> 
  * @param thing - the menu item.
  */
 async function plus(section: HTMLElement, kind: "fill" | "text", thing: string): Promise<void> {
-    await userEvent.click(page.elementLocator(section).getByRole("button", { name: new RegExp(`^Add to node ${kind}`), exact: true }));
+    await userEvent.click(
+        page.elementLocator(section).getByRole("button", { name: new RegExp(`^Add to node ${kind}`), exact: true }),
+    );
     await userEvent.click(page.getByRole("menuitem", { name: thing, exact: true }));
     // "+" opens the entries picker at once (design 5.1); Escape keeps the fixed values, for the steps that follow.
     await screen.findByRole("listbox", { name: `Node ${thing.toLowerCase()} data` });
@@ -68,7 +70,9 @@ async function pick(name: string, fields: readonly string[]): Promise<void> {
     await userEvent.click(page.getByRole("combobox", { name, exact: true }));
     const list = await screen.findByRole("listbox", { name });
     for (const field of rest) {
-        await userEvent.click(page.elementLocator(list).getByRole("option", { name: new RegExp(`^${field}\\b`), exact: true }));
+        await userEvent.click(
+            page.elementLocator(list).getByRole("option", { name: new RegExp(`^${field}\\b`), exact: true }),
+        );
     }
     await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
 }
@@ -235,13 +239,17 @@ describe("Style panel v2's data entries", () => {
         const steps = session.history.position;
         const calculate = await beside("Calculate");
         await userEvent.click(page.elementLocator(calculate).getByText("Neighbors", { exact: true }));
-        await userEvent.click(page.elementLocator(await beside("Calculate")).getByRole("combobox", { name: "Group by", exact: true }));
+        await userEvent.click(
+            page.elementLocator(await beside("Calculate")).getByRole("combobox", { name: "Group by", exact: true }),
+        );
         const fields = await screen.findByRole("listbox", { name: "Group by" });
         await userEvent.click(page.elementLocator(fields).getByRole("option", { name: /^community\b/, exact: true }));
         await session.styles.settled();
         assert.isUndefined(written(session, layer, "node.pieData"), "nothing is written before Done");
         assert.strictEqual(session.history.position, steps, "no undo step before Done");
-        await userEvent.click(page.elementLocator(await beside("Calculate")).getByRole("button", { name: "Done", exact: true }));
+        await userEvent.click(
+            page.elementLocator(await beside("Calculate")).getByRole("button", { name: "Done", exact: true }),
+        );
         await waitFor(() => {
             assert.deepEqual(written(session, layer, "node.pieData"), {
                 entries: [
@@ -309,7 +317,10 @@ describe("Style panel v2's data entries", () => {
         const name = within(colors).getByRole("textbox", { name: "Name" });
         assert.strictEqual((name as HTMLInputElement).value, "dog", "unset, the name shows the category's name");
         await userEvent.clear(page.elementLocator(colors).getByRole("textbox", { name: "Name", exact: true }));
-        await userEvent.type(page.elementLocator(colors).getByRole("textbox", { name: "Name", exact: true }), "Dogs{Enter}");
+        await userEvent.type(
+            page.elementLocator(colors).getByRole("textbox", { name: "Name", exact: true }),
+            "Dogs{Enter}",
+        );
         await waitFor(() => {
             const spec = written(session, layer, "node.pieData") as { categories?: unknown };
             assert.deepEqual(spec.categories, { dog: { label: "Dogs" } });

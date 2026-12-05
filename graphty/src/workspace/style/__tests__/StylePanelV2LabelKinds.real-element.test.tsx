@@ -76,7 +76,11 @@ describe("a node's Label is Text or Glyph", () => {
     it("the Text '+' offers no Glyph of its own", async () => {
         await openProject();
         const tab = await openStyle("Key people");
-        await userEvent.click(page.elementLocator(sectionOf(tab, "node-text")).getByRole("button", { name: /^Add to node text/, exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(sectionOf(tab, "node-text"))
+                .getByRole("button", { name: /^Add to node text/, exact: true }),
+        );
         const menu = await screen.findByRole("menu");
         const items = within(menu)
             .getAllByRole("menuitem")
@@ -96,7 +100,9 @@ describe("a node's Label is Text or Glyph", () => {
                 await switchTo(await labelRow(tab), kind);
             }
             await userEvent.click(
-                page.elementLocator(await labelRow(tab)).getByRole("button", { name: /^Node (label|glyph) settings/, exact: true }),
+                page
+                    .elementLocator(await labelRow(tab))
+                    .getByRole("button", { name: /^Node (label|glyph) settings/, exact: true }),
             );
             const pop = await screen.findByRole("dialog");
             const lines = [...pop.querySelectorAll<HTMLElement>(".ws-row[data-line]")].filter((line) =>
@@ -192,7 +198,9 @@ describe("a node's Label is Text or Glyph", () => {
         await session.styles.update(nodes, { set: { ...session.styles.get(nodes)?.set, "node.label": "Hi" } });
         await session.styles.settled();
         const tab = await openStyle("Key people");
-        await userEvent.click(page.elementLocator(await labelRow(tab)).getByRole("button", { name: LABEL_SETTINGS, exact: true }));
+        await userEvent.click(
+            page.elementLocator(await labelRow(tab)).getByRole("button", { name: LABEL_SETTINGS, exact: true }),
+        );
         const panelOf = async (): Promise<HTMLElement> =>
             waitFor(() => {
                 const found = document.querySelector<HTMLElement>("[data-thing-popover]");
@@ -201,8 +209,14 @@ describe("a node's Label is Text or Glyph", () => {
             });
         // A text's presets are its Preset line, under the Text and Glyph tabs (design "Input rules", "Tabs").
         for (const look of ["Card", "Pill"]) {
-            await userEvent.click(page.elementLocator(await panelOf()).getByRole("combobox", { name: "Preset", exact: true }));
-            await userEvent.click(page.elementLocator(await screen.findByRole("listbox")).getByRole("option", { name: look, exact: true }));
+            await userEvent.click(
+                page.elementLocator(await panelOf()).getByRole("combobox", { name: "Preset", exact: true }),
+            );
+            await userEvent.click(
+                page
+                    .elementLocator(await screen.findByRole("listbox"))
+                    .getByRole("option", { name: look, exact: true }),
+            );
             await waitFor(async () => {
                 const box = await within(await panelOf()).findByRole<HTMLInputElement>("combobox", { name: "Preset" });
                 assert.equal(box.value, look, `the pop-over stays open, on ${look}`);

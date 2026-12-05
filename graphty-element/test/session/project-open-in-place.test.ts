@@ -5,6 +5,7 @@
  */
 import { assert, describe, it } from "vitest";
 
+import type { StyleDocument } from "../../src/catalog/types";
 import type { GraphStore } from "../../src/data/GraphStore";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
@@ -70,6 +71,17 @@ async function built(): Promise<Harness["session"]> {
     return session;
 }
 
+/**
+ * A style document with each layer's `kind` left out: a version 1 file opens through its migration
+ * to version 2, which has no layer kind (no special layers), so the kind is the one intended
+ * difference between the saved session's layers and the opened ones.
+ * @param document - The document.
+ * @returns The document without kinds.
+ */
+function withoutKinds(document: StyleDocument): StyleDocument {
+    return { ...document, layers: document.layers.map(({ kind: _kind, ...layer }) => layer) };
+}
+
 describe("a project opened in place", () => {
     it("holds the file's layers, without the run's suggested layer painted again", async () => {
         const session = await built();
@@ -79,7 +91,7 @@ describe("a project opened in place", () => {
 
         await session.project.open(text, { discard: true });
         await session.styles.settled();
-        assert.deepStrictEqual(session.styles.toDocument(), saved);
+        assert.deepStrictEqual(withoutKinds(session.styles.toDocument()), withoutKinds(saved));
 
         // The same as a session that opens the file afresh.
         const { session: fresh } = withDegree();

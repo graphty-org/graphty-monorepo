@@ -51,8 +51,11 @@ export default {
         profile = await p.session(async (s) => {
             // declare-a-field-role and move-the-timeline-window: the year, one year at a time, growing
             await s.time.setField({ nodes: { start: "data.year", unit: "year" } });
-            await s.time.setSettings({ step: 1, mode: "cumulative" });
-            await s.time.window({ from: 1995, to: 1996 });
+            // a year column reads as calendar years, so the window's bounds are instants (epoch
+            // milliseconds, or text Date.parse reads) and a step of one year is the calendar step
+            // "year", never the number 1 (one millisecond)
+            await s.time.setSettings({ step: "year", mode: "cumulative" });
+            await s.time.window({ from: "1995", to: "1996", step: "year", mode: "cumulative" });
             // add-a-filter-card: papers cited 3 or more times
             await s.visibility.addCondition({
                 effect: "keep",
@@ -169,7 +172,7 @@ export default {
             g,
         ) => {
             const steps = await g.session(async (s) => {
-                await s.time.window({ from: 1995, to: 1996 });
+                await s.time.window({ from: "1995", to: "1996", step: "year", mode: "cumulative" });
                 const byYear = {};
                 for (const n of s.data.nodes()) byYear[n.year] = (byYear[n.year] ?? 0) + 1;
                 const out = [];
@@ -180,11 +183,19 @@ export default {
                 return { field: s.time.field, steps: out, byYear };
             });
             assert.equal(steps.field.nodes.start.replace(/^data\./, ""), "year");
+            // the window's bounds are instants (epoch milliseconds, or text Date.parse reads): a year
+            // is read back from its first millisecond
+            const yearOf = (instant) => new Date(instant).getUTCFullYear();
             for (let k = 1; k < steps.steps.length; k++) {
                 const [a, b] = [steps.steps[k - 1], steps.steps[k]];
-                assert.equal(b.from, 1995, `the window grows from 1995: ${JSON.stringify(steps.steps)}`);
-                const added = steps.byYear[a.to] ?? 0;
-                assert.equal(b.inside - a.inside, added, `the step to ${b.to} takes in the ${added} papers of ${a.to}`);
+                assert.equal(yearOf(b.from), 1995, `the window grows from 1995: ${JSON.stringify(steps.steps)}`);
+                assert.equal(yearOf(b.to), yearOf(a.to) + 1, `each step adds one year: ${JSON.stringify(steps.steps)}`);
+                const added = steps.byYear[yearOf(a.to)] ?? 0;
+                assert.equal(
+                    b.inside - a.inside,
+                    added,
+                    `the step to ${yearOf(b.to)} takes in the ${added} papers of ${yearOf(a.to)}`,
+                );
             }
         },
         "every shown paper is cited 3 or more times and has a Louvain group and a Betweenness value": async (g) => {

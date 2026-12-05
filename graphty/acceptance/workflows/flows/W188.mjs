@@ -22,6 +22,7 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import {
     applyLayout,
     bindStyle,
@@ -70,6 +71,8 @@ export default {
             { degree, betweenness },
         );
         await applyLayout(p, "force", { options: { seed: 1 } });
+        // each run adds its own layers above Everything, which paint over the bindings below
+        await hideRunLayers(p, [leiden, betweenness, degree]);
         await bindStyle(p, "node.color", { run: leiden, field: "group" });
         await bindStyle(p, "edge.width", "count");
         await p.session((s) => s.time.setField({ edges: { start: "data.date" } }, { asDates: true }));

@@ -6,9 +6,8 @@
  * through graphty-element.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W111.
  * Corrections to the plan, from the source: the time window never hides anything
- * (graphty-element/src/session/visibility/VisibilityApi.ts), so the window checks read which events
- * fall outside it; a check never changes the prepared state, so the wider window is read through
- * the events' times rather than set.
+ * (graphty-element/src/session/visibility/VisibilityApi.ts), so the window check reads each event's
+ * span (session.time.spanOf) against the window in force; a check never changes the prepared state.
  * The Tree is laid out as the app's Tree form passes it, with the default align "vertical"; the
  * plan reads it top-down, so each parent is checked to be drawn above its child on the screen
  * (graphty-element's nodeScreenPosition, where a smaller y is higher). graphty-element's Tree
@@ -132,15 +131,35 @@ export default {
             assert.equal(c[0], c[1]);
             assert.notEqual(c[0], c[2]);
         },
+        // the window's "outsideWindow" state holds only what every filter keeps but the window
+        // does not (graphty-element's VisibilityApi), and 'Process events' already hides the
+        // network event p4->p6, so the window is read against each event's own span instead
         "the window ending 09:00:10 leaves out p4->p6 (09:00:12) and holds p4->p5 (09:00:09)": async (g) => {
-            const outside = await g.session(async (s) => {
-                const r = await s.scope.resolve({
+            const facts = await g.session(async (s) => {
+                const outside = await s.scope.resolve({
                     define: { kind: "rule", where: { kind: "state", state: "outsideWindow" }, reading: "clipped" },
                 });
-                return [...r.edges].map((id) => s.data.edge(id)).map((e) => `${e.source}->${e.target}`);
+                const at = (x) => (typeof x === "number" ? x : s.time.parse(x));
+                const span = (a, b) => {
+                    const e = s.data
+                        .edges({ scope: "graph" })
+                        .find((x) => String(x.source) === a && String(x.target) === b);
+                    return s.time.spanOf({ edges: [e.id] });
+                };
+                const w = s.time.current;
+                return {
+                    // every process event, 08:59:00 to 09:00:09, is inside the window
+                    outside: [...outside.edges].map((id) => s.data.edge(id)).map((e) => `${e.source}->${e.target}`),
+                    window: w && { from: at(w.from), to: at(w.to) },
+                    p45: span("p4", "p5"),
+                    p46: span("p4", "p6"),
+                };
             });
-            assert.ok(outside.includes("p4->p6"), JSON.stringify(outside));
-            assert.ok(!outside.includes("p4->p5"), JSON.stringify(outside));
+            const { outside, window: w, p45, p46 } = facts;
+            assert.deepEqual(outside, [], JSON.stringify(facts));
+            assert.ok(w && p45 && p46, JSON.stringify(facts));
+            assert.ok(p45.from >= w.from && p45.from < w.to, JSON.stringify(facts));
+            assert.ok(p46.from >= w.to, JSON.stringify(facts));
         },
         "the selection is p4 and its neighbors p3, p5 and p6": async (g) =>
             assert.deepEqual(await g.session((s) => s.selection.nodes.map(String).sort()), ["p3", "p4", "p5", "p6"]),

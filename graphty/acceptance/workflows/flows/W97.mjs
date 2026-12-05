@@ -70,21 +70,22 @@ export default {
     async walk() {},
 
     checks: {
-        "the one data issue is carrier B's new number, both carriers' files are sources, and the numbers are 10":
-            async (g) => {
-                const facts = await g.session((s) => ({
-                    issues: s.data.issues().map((issue) => ({ code: issue.code, nodes: issue.params.examples })),
-                    sources: s.data.sources().map((x) => x.name),
-                    nodes: s.data.nodes().length,
-                }));
-                // carrier B's edges name +15550201, which carrier A's graph does not hold, so graphty-element
-                // reports it as an unknown end of a merge (graphty-element/src/session/project/ingest.ts,
-                // isUnmatched); the analyst keeps it, and no other issue is raised
-                assert.deepEqual(facts.issues, [{ code: "unknown-end", nodes: ["+15550201"] }]);
-                for (const name of ["cdr-carrier-a.csv", "cdr-carrier-b.csv"])
-                    assert.ok(facts.sources.includes(name), JSON.stringify(facts.sources));
-                assert.equal(facts.nodes, 10, "carrier A's 9 numbers and +15550201, the shared ones not repeated");
-            },
+        "the one data issue is carrier B's new number, and the numbers are 10": async (g) => {
+            const facts = await g.session((s) => ({
+                issues: s.data.issues().map((issue) => ({ code: issue.code, nodes: issue.params.examples })),
+                nodes: s.data.nodes({ scope: "graph" }).length,
+            }));
+            // carrier B's edges name +15550201, which carrier A's graph does not hold, so graphty-element
+            // reports it as an unknown end of a merge (graphty-element/src/session/project/ingest.ts,
+            // isUnmatched); the analyst keeps it, and no other issue is raised
+            assert.deepEqual(facts.issues, [{ code: "unknown-end", nodes: ["+15550201"] }]);
+            assert.equal(facts.nodes, 10, "carrier A's 9 numbers and +15550201, the shared ones not repeated");
+        },
+        "both carriers' files are sources": async (g) => {
+            const sources = await g.session((s) => s.data.sources().map((x) => x.name));
+            for (const name of ["cdr-carrier-a.csv", "cdr-carrier-b.csv"])
+                assert.ok(sources.includes(name), JSON.stringify(sources));
+        },
         "S1's folded link to +15550101 counts 4 calls and 155 seconds": async (g) => {
             const link = await g.session(
                 (s, [from, to]) => {
@@ -130,5 +131,7 @@ export default {
             reason: "missing capability identifier-normalization: no app or package feature: phone number normalization and per-column time zone at import",
         },
     ],
-    knownBugs: [],
+    // the fixture's only load is carrier A folded per pair, and a project like that reopens with no
+    // entry for it in data.sources()
+    knownBugs: [{ check: "both carriers' files are sources", bug: 11522 }],
 };

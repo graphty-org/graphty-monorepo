@@ -68,7 +68,9 @@ export default {
             ])
                 await s.runs.start(key, {}, { style: style(name) });
             await s.time.setField({ edges: { start: "data.period" } }, { asDates: false });
-            await s.time.window({ from: 1100, to: 1101 });
+            // whole numbers from 1000 to 2999 read as years, so each bound is the year's first
+            // instant in epoch milliseconds, read the way the field reads its values
+            await s.time.window({ from: s.time.parse("1100"), to: s.time.parse("1101") });
             await s.layout.set("location-map", { options: { seed: 1, mapScale: 6, flatNodeScale: 2 } });
             await s.layout.settle();
             const own = s.styles.list().find((l) => l.name === "Everything" && l.target === "edge");
@@ -166,7 +168,7 @@ export default {
         "moved to the 1200 period, the window holds that period's 4 ties above 0.6": async (g) =>
             assert.equal(
                 await g.session(async (s) => {
-                    await s.time.window({ from: 1200, to: 1201 });
+                    await s.time.window({ from: s.time.parse("1200"), to: s.time.parse("1201") });
                     return s.time.inside?.edges;
                 }),
                 4,

@@ -24,14 +24,16 @@ const ENDPOINT = "https://bank.example:7473";
 const QUERY = 'MATCH (p:Person {name: "Dana Reyes"})-[r*1..2]-(m) RETURN p, r, m';
 const BANK = JSON.parse(readFileSync(fileOf("mock-neo4j-bank.json"), "utf8"));
 /**
- * Every time window a saved project holds: each object with an attribute, a from and a to.
+ * The project's own time window in a saved project: the `graphty-session` member's
+ * `visibility.window`. A run's saved scope also records the window it ran under, so that copy is
+ * left out.
  * @param value the parsed project, or a part of it
- * @returns the windows found
+ * @returns the session members' windows found
  */
 function windowsIn(value) {
     if (value === null || typeof value !== "object") return [];
-    const own = "attribute" in value && "from" in value && "to" in value ? [value] : [];
-    return [...own, ...Object.values(value).flatMap((part) => windowsIn(part))];
+    if (value.kind === "graphty-session") return value.visibility?.window ? [value.visibility.window] : [];
+    return Object.values(value).flatMap((part) => windowsIn(part));
 }
 
 /** Each pair's summed amount in neo4j-transfers.csv. */

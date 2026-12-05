@@ -140,24 +140,33 @@ export default {
             }, ADS);
             assert.equal(top, "ad3");
         },
-        "'Key accounts' shows exactly the three highest-Betweenness nodes": async (g) => {
-            const { shown, top } = await g.session((s) => {
+        // a top-3 keep takes a group of tied values whole and only when it fits inside 3
+        // (graphty-element's "fewer" tie policy), so the shown nodes are at most three, ad3 among
+        // them, and every one outranks every hidden node: no tie is split by the cut
+        "'Key accounts' shows the highest-Betweenness nodes, at most three, splitting no tie": async (g) => {
+            const { shown, hidden } = await g.session((s) => {
                 const r = s.results.get(s.runs.list().find((run) => run.algorithm === "betweenness").id);
+                const visible = new Set(s.data.nodes({ scope: "visible" }).map((n) => String(n.id)));
+                const scored = s.data.nodes({ scope: "graph" }).map((n) => [String(n.id), r.node(n.id)?.value ?? -1]);
                 return {
-                    shown: s.data
-                        .nodes({ scope: "visible" })
-                        .map((n) => String(n.id))
-                        .sort(),
-                    top: s.data
-                        .nodes({ scope: "graph" })
-                        .map((n) => [String(n.id), r.node(n.id)?.value ?? -1])
-                        .sort((a, b) => b[1] - a[1])
-                        .slice(0, 3)
-                        .map(([id]) => id)
-                        .sort(),
+                    shown: scored.filter(([id]) => visible.has(id)),
+                    hidden: scored.filter(([id]) => !visible.has(id)),
                 };
             });
-            assert.deepEqual(shown, top);
+            const facts = JSON.stringify({ shown, hidden });
+            assert.ok(shown.length > 0 && shown.length <= 3, facts);
+            assert.ok(
+                shown.some(([id]) => id === "ad3"),
+                facts,
+            );
+            const lowestShown = Math.min(...shown.map(([, v]) => v));
+            assert.ok(
+                hidden.every(([, v]) => v < lowestShown),
+                facts,
+            );
+            // and the cut is as late as the tie rule allows: the best hidden tie group would not fit
+            const nextBest = Math.max(...hidden.map(([, v]) => v));
+            assert.ok(shown.length + hidden.filter(([, v]) => v === nextBest).length > 3, facts);
         },
         "the find for ad3 names ad3, and the selection is what w107-links.csv supplied": async (g) => {
             const facts = await g.session((s) => ({

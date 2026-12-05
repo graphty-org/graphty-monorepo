@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { addFile, bind, fileOf, oneLookPerValue, run } from "../fixtures/prepared-state.mjs";
+import { hideRunLayers } from "../prepare-analysis.mjs";
 
 /**
  * How many patients each pair of providers shares, from the patient table, and the most providers
@@ -100,6 +101,10 @@ export default {
         );
         await bind(p, { channel: "node.color", column: "type" });
         await bind(p, { channel: "node.size", column: "Score" });
+        // The Degree, Betweenness and components runs' layers paint color and size over the
+        // Everything layer's bindings (each value's rank, orange to red): the analyst switches them
+        // off to read type by color and Score by size, as the Style tree's switch does.
+        await hideRunLayers(p, await p.session((s) => s.runs.list().map((r) => r.id)));
     },
 
     // every step of the workflow's own is pending

@@ -161,11 +161,17 @@ export default {
             assert.match(langs, /"ru"/);
             assert.match(langs, /"en"/);
         },
-        "ch5 is drawn larger than ch8": async (g) => {
+        // Node size follows each channel's degree over the whole graph. The plan expected ch5 above
+        // ch8, but the co-share projection links ch4 and ch8 (both send to #topic and to ch5, two
+        // shared values), so ch8's degree is 4 like ch5's (ch4, ch6, ch8 and #topic); ch6 and ch7
+        // have 3 each (their two group B neighbors and #topic), so ch5 is drawn larger than both.
+        "ch5 (degree 4) is drawn larger than ch6 and ch7 (degree 3)": async (g) => {
             const size = await g.session((s) =>
-                ["ch5", "ch8"].map((id) => s.styles.explain({ node: id }).merged["node.size"]),
+                Object.fromEntries(
+                    ["ch5", "ch6", "ch7"].map((id) => [id, s.styles.explain({ node: id }).merged["node.size"]]),
+                ),
             );
-            assert.ok(size[0] > size[1], JSON.stringify(size));
+            assert.ok(size.ch5 > size.ch6 && size.ch5 > size.ch7, JSON.stringify(size));
         },
         "forward and retweet edges get different colors": async (g) => {
             const colors = await g.session((s) => {

@@ -37,6 +37,9 @@ export default {
             const proposal = s.styles.proposeEncoding({
                 column: { kind: "node", name: "name" },
                 channel: "node.color",
+                // 15 families: the default overflow ("other") colors the 8 largest groups and paints
+                // the rest one gray, so each family gets a color of its own only with "extend"
+                overflow: "extend",
             });
             if (!proposal.ok) throw new Error(`no color binding: ${JSON.stringify(proposal)}`);
             const set = Object.fromEntries(Object.entries(own.set ?? {}).filter(([c]) => c !== "node.color"));

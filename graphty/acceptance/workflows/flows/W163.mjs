@@ -151,7 +151,8 @@ export default {
                 const v = s.data.statistics({ scope: "visible" });
                 return [v.nodeCount, v.edgeCount, v.density > 0];
             });
-            assert.deepEqual(st, [9, 7, true]);
+            // the 8 species with a visit at S1 (A5 was seen only at S2) and their 7 visits
+            assert.deepEqual(st, [8, 7, true]);
         },
     },
 

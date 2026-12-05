@@ -167,8 +167,11 @@ export default {
             for (const id of shown) assert.ok(near.includes(id), `${id} is within 2 hops of CLM-0042`);
             for (const id of RING) assert.ok(shown.includes(id), `${id} is shown`);
         },
-        "the 2024 window is set, and every shown node is dated in 2024 or undated": async (g) => {
-            const r = await g.session((s) => {
+        // A time window never hides anything (graphty-element VisibilityApi.setWindow): what lies
+        // outside it is in the element state outsideWindow, which style layers draw, while
+        // s.visibility.nodes stays what the filters keep. So the check reads that state.
+        "the 2024 window is set, and every shown node inside it is dated in 2024 or undated": async (g) => {
+            const r = await g.session(async (s) => {
                 const current = s.time.current;
                 const from = s.time.parse("2024-01-01");
                 const to = s.time.parse("2024-12-31");
@@ -179,22 +182,26 @@ export default {
                     const t = typeof v === "number" ? v : s.time.parse(String(v));
                     return t >= from && t <= to ? "inside" : "outside";
                 };
+                const outside = await s.scope.resolve({
+                    define: { kind: "rule", where: { kind: "state", state: "outsideWindow" }, reading: "clipped" },
+                });
+                const out = new Set([...outside.nodes].map(String));
                 return {
                     window: [current?.from, current?.to, current?.missing],
                     expected: [from, to, "inside"],
-                    shown: [...s.visibility.nodes].map((id) => [String(id), when(id)]),
+                    shown: [...s.visibility.nodes].map((id) => [String(id), when(id), out.has(String(id))]),
                     datedOutside: s.data.nodes({ scope: "graph" }).filter((n) => when(n.id) === "outside").length,
                 };
             });
             assert.deepEqual(r.window, r.expected);
             assert.deepEqual(
-                r.shown.filter(([, w]) => w === "outside"),
+                r.shown.filter(([, w, out]) => (w === "outside") !== out),
                 [],
-                "no shown node is dated outside 2024",
+                "the window holds exactly the shown nodes dated in 2024 or undated",
             );
-            assert.ok(r.datedOutside > 0, "the data holds claims dated outside 2024 for the window to hide");
+            assert.ok(r.datedOutside > 0, "the data holds claims dated outside 2024 for the window to leave out");
             assert.ok(
-                r.shown.some(([, w]) => w === "undated"),
+                r.shown.some(([, w, out]) => w === "undated" && !out),
                 "undated parties stay inside the window",
             );
         },

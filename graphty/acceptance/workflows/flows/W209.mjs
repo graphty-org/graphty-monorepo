@@ -10,8 +10,9 @@
  * Differences from the plan, found in the source: "Open a file" on the one-column account table reads
  * it as edges with no ends and draws no graph (issue #11090), so another file is the base open and
  * the account table is loaded over it with its role set (each row a node, keyed by id); the shares
- * are joined onto the accounts as a link join (shape "link", linked by item), without
- * staging them: staging needs the source-steps experiment and adds nothing to the projection.
+ * are joined onto the accounts as a link join (shape "link", linked by item, its derived "shared"
+ * count column named "weight"), without staging them: staging needs the source-steps experiment
+ * and adds nothing to the projection.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W209.
  */
 import assert from "node:assert/strict";
@@ -83,6 +84,8 @@ export default {
                         keys: [{ file: "account", graph: "id" }],
                         shape: "link",
                         link: { columns: ["item"], as: "edges", minShared: 1 },
+                        // a link edge's count column is derived as "shared"; the reader names it weight
+                        names: { shared: "weight" },
                     },
                 });
                 await s.visibility.addCondition({

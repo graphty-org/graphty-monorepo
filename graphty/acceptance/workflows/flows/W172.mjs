@@ -150,6 +150,7 @@ export default {
             assert.notEqual(by.F[0], by.M[0]);
         },
         "dolphins are larger as their Degree rises": async (g) => {
+            // dolphin-associations.csv is not regular: D05 has 3 associations, D06 has 5, the rest 4
             const rows = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "degree");
                 const result = s.results.get(run.id);

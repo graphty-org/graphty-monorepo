@@ -14,7 +14,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { canvasTool, graphValues, place, useFilter } from "../steps.mjs";
+import { showLegend } from "../prepare-analysis.mjs";
+import { graphValues, place, useFilter } from "../steps.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -79,41 +80,52 @@ export default {
     },
 
     async walk(u) {
-        await u.step("6. Compare the overview with and without the non-respondent filter", async () => {
+        const overview = u.page.getByRole("group", { name: "Overview" });
+        /**
+         * Switch the 'Respondents only' card in the Data place, then read the Overview again in the
+         * Graph place (the Data place replaced its "Graph <name>" button).
+         * @param on the card's new state
+         */
+        const respondentsOnly = async (on) => {
+            await place(u, "Data");
+            await useFilter(u, "Respondents only", on);
+            await place(u, "Graph");
             await graphValues(u);
-            const overview = u.page.getByRole("group", { name: "Overview" });
             // while a filter is on, the Overview counts what is showing, "10 of 13"
             // (graphty/src/workspace/inspector/GraphValues.tsx). hasText reads the row's text content,
             // where the name and the value run together ("Nodes showing10 of 13"), so the number is
             // bounded by "not a digit" rather than a word boundary.
+            await (
+                on
+                    ? overview
+                          .getByRole("group", { name: "Nodes showing", exact: true })
+                          .filter({ hasText: /(?<!\d)10 of 13(?!\d)/ })
+                    : overview.getByRole("group", { name: "Nodes", exact: true }).filter({ hasText: /(?<!\d)13(?!\d)/ })
+            ).waitFor();
+        };
+        await u.step("6. Compare the overview with and without the non-respondent filter", async () => {
+            await graphValues(u);
             await overview
                 .getByRole("group", { name: "Nodes showing", exact: true })
                 .filter({ hasText: /(?<!\d)10 of 13(?!\d)/ })
                 .waitFor();
             // the card off: the Overview reads the whole graph, its density included
-            await place(u, "Data");
-            await useFilter(u, "Respondents only", false);
-            // the Graph place holds the "Graph <name>" button graphValues clicks; the Data place replaced it
-            await place(u, "Graph");
-            await graphValues(u);
-            await overview
-                .getByRole("group", { name: "Nodes", exact: true })
-                .filter({ hasText: /(?<!\d)13(?!\d)/ })
-                .waitFor();
+            await respondentsOnly(false);
             await overview.getByRole("group", { name: "Density", exact: true }).waitFor();
             // and on again, so the checks read the Overview with the treatment applied
-            await place(u, "Data");
-            await useFilter(u, "Respondents only", true);
-            await place(u, "Graph");
-            await graphValues(u);
-            await overview
-                .getByRole("group", { name: "Nodes showing", exact: true })
-                .filter({ hasText: /(?<!\d)10 of 13(?!\d)/ })
-                .waitFor();
+            await respondentsOnly(true);
         });
-        await u.step("8. Show the legend", async () => {
-            const legend = canvasTool(u, "Legend");
-            if ((await legend.getAttribute("aria-pressed")) !== "true") await u.click(legend);
+        await u.step("8. Show the legend, with the non-respondents drawn while the card is off", async () => {
+            // the legend lists only rows that are drawn: the card hides every non-respondent, so the
+            // 'Non-respondents' row shows in the legend only while the card is off
+            await respondentsOnly(false);
+            await showLegend(u, ["Non-respondents"]);
+            await respondentsOnly(true);
+            await u.page
+                .getByRole("region", { name: "Legend" })
+                .getByText("Non-respondents")
+                .first()
+                .waitFor({ state: "detached" });
         });
     },
 
@@ -169,10 +181,10 @@ export default {
                 ),
                 0,
             ),
-        "the Legend region lists the 'Non-respondents' layer": async (g) => {
+        "with the card on, the Legend region is shown and no longer lists the hidden non-respondents": async (g) => {
             const legend = g.page.getByRole("region", { name: "Legend" });
             assert.ok(await legend.isVisible());
-            assert.match(await legend.innerText(), /Non-respondents/);
+            assert.doesNotMatch(await legend.innerText(), /Non-respondents/);
         },
     },
 

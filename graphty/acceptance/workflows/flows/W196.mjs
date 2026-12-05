@@ -198,7 +198,8 @@ export default {
         "the rationale note is on the Skills -> Job offers arrow": async (g) => {
             const notes = await g.session((s) =>
                 s.notes.list().map((n) => {
-                    const e = s.data.edge(n.targets[0]?.edge);
+                    // a note saves an edge by its ends (an EdgeMember), not by its session id
+                    const e = n.targets[0]?.edge;
                     return { text: n.text, tags: n.tags, edge: e && [e.source, e.target] };
                 }),
             );

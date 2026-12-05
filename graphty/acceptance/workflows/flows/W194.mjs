@@ -148,7 +148,7 @@ export default {
                 const result = s.results.get(run.id);
                 const by = {};
                 for (const id of ids) {
-                    const key = result.node(id)?.value;
+                    const key = result.node(id)?.group;
                     by[key] ??= [];
                     by[key].push(id);
                 }

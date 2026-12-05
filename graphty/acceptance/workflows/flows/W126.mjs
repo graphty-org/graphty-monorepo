@@ -136,13 +136,29 @@ export default {
                 JSON.stringify(rows.filter((r) => !r.file)),
             );
         },
-        "ACC99 is a node and the repeated row is settled": async (g) => {
-            const { acc99, issues } = await g.session((s) => ({
-                acc99: s.data.node("ACC99") !== undefined,
-                issues: s.data.issues().map((i) => i.code),
-            }));
+        // The fold adds one funds-flows edge beside each pair's bank rows, and graphty-element's
+        // repeated-edge issue names every edge after the first between a pair (session/issues.ts), so
+        // the issue is open again after the fold by design: the check reads the duplicate row itself.
+        "ACC99 is a node and the exactly repeated bank row is gone": async (g) => {
+            const { acc99, rows } = await g.session((s) => {
+                const banks = new Set(
+                    s.data
+                        .sources()
+                        .filter((x) => x.name !== "funds-flows.csv")
+                        .map((x) => x.key),
+                );
+                return {
+                    acc99: s.data.node("ACC99") !== undefined,
+                    rows: s.data
+                        .edges({ scope: "graph" })
+                        .filter((e) => s.data.sourcesOf(e.id, { kind: "edge" }).some((k) => banks.has(k)))
+                        .map((e) =>
+                            JSON.stringify([e.source, e.target, e.amount, e.date, e.source_file, e.source_page]),
+                        ),
+                };
+            });
             assert.ok(acc99, "the unmatched end ACC99 was added");
-            assert.ok(!issues.includes("repeated-edge"), JSON.stringify(issues));
+            assert.equal(new Set(rows).size, rows.length, "no two bank rows are the same row");
         },
         "each flow's summed amount and row count equal its pair's rows": async (g) => {
             const flows = await g.session((s) => {

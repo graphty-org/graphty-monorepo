@@ -55,12 +55,12 @@ export default {
             await u.page.getByRole("tab", { name: "Nodes", exact: true }).click();
             await u.page.getByRole("button", { name: "Options for name", exact: true }).click();
             await u.page.getByRole("menuitem", { name: /^Rename/ }).click();
+            // The pop-over focuses the field with the old name selected once the menu has handed focus
+            // back (graphty/src/workspace/table/HeaderCell.tsx, RenamePopover), so typing replaces it.
+            // Not Ctrl+A: the pop-over sits inside the table's grid, whose Select all rows takes Ctrl+A
+            // from the field (bug #11606).
             const field = u.page.getByRole("textbox", { name: "Column name" });
-            await u.click(field);
-            // the closed menu hands focus back to its header button a moment after it closes; Ctrl+A
-            // pressed there is the graph's Select all, so press it once the field holds the caret
             await field.and(u.page.locator(":focus")).waitFor();
-            await u.key("ControlOrMeta+A");
             await u.type("Title");
             await u.key("Enter");
             await u.page.getByRole("button", { name: /^Columns: \d+ of \d+/ }).click();

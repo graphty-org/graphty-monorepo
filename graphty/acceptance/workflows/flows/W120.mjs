@@ -8,7 +8,8 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W120.
  * The Tree's align names how its layers stand (layout/src/indexed/multipartite.ts): "vertical" layers
  * are columns, laid left to right from the start node, so the plan's left-to-right Tree is
- * align "vertical" (its "horizontal" stacks the layers as rows).
+ * align "vertical" (its "horizontal" stacks the layers as rows). The plan's "S1 left of M3 left of D1"
+ * missed the round-trip D1->S1 flow: hops are counted along edges either way, so D1 is one hop from S1.
  */
 import assert from "node:assert/strict";
 
@@ -116,9 +117,13 @@ export default {
             });
             assert.ok(width[0] > width[1], JSON.stringify(width));
         },
-        "the Tree puts S1 left of M3 and M3 left of D1": async (g) => {
-            const x = await g.session((s) => ["S1", "M3", "D1"].map((id) => s.positions.get(id)?.x));
-            assert.ok(x[0] < x[1] && x[1] < x[2], JSON.stringify(x));
+        // The Tree layers nodes by hops from S1 with edges taken either way (layout/src/indexed/bfs.ts),
+        // so the round trip D1->S1 puts D1 one hop from S1, in M1 and M2's column, with M3 two hops out.
+        "the Tree puts S1 left of the column of M1, M2 and D1, and that column left of M3": async (g) => {
+            const x = await g.session((s) => ["S1", "M1", "M2", "D1", "M3"].map((id) => s.positions.get(id)?.x));
+            const [s1, m1, m2, d1, m3] = x;
+            const same = (a, b) => Math.abs(a - b) < 1e-6;
+            assert.ok(s1 < m1 && same(m1, m2) && same(m1, d1) && m1 < m3, JSON.stringify(x));
         },
         "the layering note is on M3": async (g) => {
             const note = await g.session((s) =>

@@ -18,7 +18,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { canvasTool } from "../steps.mjs";
+import { hideRunLayers, showLegend } from "../prepare-analysis.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -140,13 +140,13 @@ export default {
             // a map layout places each site at its coordinates: there is no simulation to settle
             await s.layout.set("location-map", { options: { seed: 1, mapScale: 6, flatNodeScale: 2 } });
         }, SHARED_UPSTREAM);
+        // The Degree and Removal impact runs each add a color layer above the Everything layer, so
+        // the color by Exposure would be painted over: the reader switches the runs' layers off.
+        await hideRunLayers(p, await p.session((s) => s.runs.list().map((r) => r.id)));
     },
 
     async walk(u) {
-        await u.step("13. Show the legend", async () => {
-            const legend = canvasTool(u, "Legend");
-            if ((await legend.getAttribute("aria-pressed")) !== "true") await u.click(legend);
-        });
+        await u.step("13. Show the legend", () => showLegend(u, ["Exposure"]));
     },
 
     // The app turns graphty-element's workingGraph on, so data.nodes() with no scope lists only what

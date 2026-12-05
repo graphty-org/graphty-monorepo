@@ -291,5 +291,15 @@ export default {
             reason: "pending shared step export-a-vector-image (element-only): graphty-element can write SVG and PDF (screenshot/figure.ts); the app's Export offers PNG, JPEG and WebP only and no mm/dpi sizing (graphty/src/workspace/export/choices.ts)",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // the reopened project starts its force layout again, which moves the restored positions
+        {
+            check: "the reopened figure has the positions, layers and colors it was saved with",
+            bug: 11605,
+        },
+        {
+            check: "the 'Works with' card is on, and with it on every node is where the saved figure put it",
+            bug: 11605,
+        },
+    ],
 };

@@ -114,8 +114,9 @@ export default {
             assert.ok(shown.every((c) => c >= 0.5));
         },
         "exactly the 5 ties the language model inferred are dashed": async (g) => {
+            // every tie, shown or not: the Confident card hides three of the five inferred ones
             const rows = await g.session((s) =>
-                s.data.edges().map((e) => ({
+                s.data.edges({ scope: "graph" }).map((e) => ({
                     method: e.method,
                     style: s.styles.explain({ edge: e.id }).merged["edge.style"] ?? "solid",
                 })),

@@ -39,10 +39,12 @@ export default {
 
     async walk(u) {
         await u.step("9. Show the legend of GraphRAG communities", async () => {
-            // the Leiden and Connected components group layers sit above the community colors and
-            // paint over every node, so the key lists only what is drawn: the reader hides them first
+            // the Degree run's layer (its own color and size by degree) and the Leiden and Connected
+            // components group layers sit above the community colors and paint over every node, so
+            // the key lists only what is drawn: the reader hides all three first
             await u.click(u.page.getByRole("button", { name: "Hide Connected components", exact: true }));
             await u.click(u.page.getByRole("button", { name: "Hide Leiden", exact: true }));
+            await u.click(u.page.getByRole("button", { name: "Hide Degree", exact: true }));
             const legend = canvasTool(u, "Legend");
             if ((await legend.getAttribute("aria-pressed")) !== "true") await u.click(legend);
         });

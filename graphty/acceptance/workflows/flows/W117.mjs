@@ -8,7 +8,8 @@
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-04.json, W117.
  * The plan's route is a right-click on the canvas; the walk takes the same command from the
  * inspector's actions menu for the selection (graphty/src/workspace/inspector/kindMenus.ts lists
- * "New layer from selection" there too), with the three elements selected from the Find box, so
+ * "New layer from selection" there too), with the three elements selected from the Find box (the
+ * first found, the other two Shift-clicked in its list), so
  * the walk never needs a node's place on the screen.
  * The Tree is set before the queue filter, which then lays the shown graph out again: the hidden
  * amqp flows are the Queue's only ones, and graphty-element's Tree refuses a graph with a node its
@@ -18,7 +19,7 @@
  */
 import assert from "node:assert/strict";
 
-import { findNode, slashToFind } from "../steps.mjs";
+import { findAlso, findNode } from "../steps.mjs";
 
 export default {
     id: "W117",
@@ -75,11 +76,9 @@ export default {
     async walk(u) {
         await u.step("3. Group the internal elements into a trust boundary layer", async () => {
             await findNode(u, "API");
-            for (const name of ["Orders DB", "Queue"]) {
-                await slashToFind(u);
-                await u.type(name);
-                await u.key("Shift+Enter");
-            }
+            // Enter in the Find box replaces the selection whatever the modifier (FindBox.tsx); a
+            // Shift-click on a result's row adds it
+            for (const name of ["Orders DB", "Queue"]) await findAlso(u, name);
             await u.page.getByRole("treeitem", { name: /^Selected, .*\b3 nodes\b/ }).waitFor();
             await u.page
                 .getByRole("complementary", { name: "Inspector" })

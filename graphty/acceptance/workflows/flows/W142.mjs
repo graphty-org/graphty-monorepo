@@ -166,10 +166,13 @@ export default {
             const found = windowsIn(JSON.parse(saved));
             const windows = found.map((w) => [w.from, w.to]);
             assert.ok(current !== null, "a time window is set");
-            // exactly one is the scene's own window; a run's record of the window it ran in also
-            // counts the nodes it saw (graphty-element RunWindow), and PageRank ran after the step
-            const scene = found.filter((w) => typeof w.nodes !== "number");
-            assert.equal(scene.length, 1, `the saved scene holds one window of its own: ${JSON.stringify(found)}`);
+            // the scene's own window is its session member's visibility.window; the PageRank run's
+            // record keeps the window in force when it ran too (graphty-element RunScopeRecord's
+            // live.window), and PageRank ran after the step, so every window found is the same one
+            const member = JSON.parse(saved).members?.find((m) => m.kind === "graphty-session");
+            const scene = member?.visibility?.window;
+            assert.ok(scene, `the saved scene holds a window of its own: ${JSON.stringify(member?.visibility)}`);
+            assert.deepEqual([scene.from, scene.to], [current.from, current.to]);
             for (const w of windows) assert.deepEqual(w, [current.from, current.to], JSON.stringify(windows));
         },
     },

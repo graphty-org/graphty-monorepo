@@ -12,7 +12,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const PHONE_RULE = { kind: "edges", where: "data.source == '+1555A'" };
+// the phone's events, not the "same-towers" edges the link join draws from it (those have no time)
+const PHONE_RULE = { kind: "edges", where: "data.source == '+1555A' && data.time != null" };
 
 export default {
     id: "W100",

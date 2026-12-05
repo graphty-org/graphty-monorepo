@@ -356,8 +356,9 @@ export default {
             });
         },
         "the dust load stopped at its cap, with at most 10 dust addresses": async (g) => {
+            // 'Material hops' hides the 0.001 dust transfers, so the dust is counted in the whole graph
             const dust = await g.session((s) => ({
-                nodes: s.data.nodes().filter((n) => /^d\d+$/.test(String(n.id))).length,
+                nodes: s.data.nodes({ scope: "graph" }).filter((n) => /^d\d+$/.test(String(n.id))).length,
                 more: s.data.sources().find((x) => x.name === "Dust")?.features?.more,
             }));
             assert.ok(dust.nodes > 0 && dust.nodes <= 10, JSON.stringify(dust));

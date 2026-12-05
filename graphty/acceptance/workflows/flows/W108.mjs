@@ -93,7 +93,18 @@ export default {
     async walk() {},
 
     checks: {
-        "the fixture raised no data issue": async (g) => assert.deepEqual(await g.session((s) => s.data.issues()), []),
+        // tier0 and owned hold only yes and no, which graphty-element offers to read as yes/no;
+        // the steps match them as text, so those two offers are the only issues the data raises
+        "the fixture raised no data issue but the two yes/no offers": async (g) =>
+            assert.deepEqual(
+                await g.session((s) =>
+                    s.data
+                        .issues()
+                        .map((issue) => `${issue.code}:${issue.column?.kind}.${issue.column?.name}`)
+                        .sort(),
+                ),
+                ["could-be-yes-no:node.owned", "could-be-yes-no:node.tier0"],
+            ),
         "the shortest path from alice to domain-admins runs through svc-sql": async (g) => {
             const path = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "shortest-path");

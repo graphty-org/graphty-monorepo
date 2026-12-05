@@ -118,12 +118,21 @@ export default {
                 JSON.stringify(c),
             );
         },
-        "each user's Ring risk is its Degree result": async (g) => {
+        // a score rescales each term to 0..1 before weighting it (session.data.deriveScore), so a
+        // one-term score ranks the users exactly as their Degree does
+        "each user's Ring risk ranks the users as their Degree result does": async (g) => {
             const rows = await g.session((s, users) => {
                 const dg = s.results.get(s.runs.list().find((x) => x.algorithm === "degree").id);
                 return users.map((id) => [id, s.data.node(id)?.["Ring risk"], dg.node(id)?.value]);
             }, USERS);
-            for (const [id, risk, degree] of rows) assert.equal(risk, degree, `${id}: ${risk} is ${degree}`);
+            const facts = JSON.stringify(rows);
+            assert.ok(new Set(rows.map(([, , degree]) => degree)).size > 1, facts);
+            for (const [, risk, degree] of rows) {
+                assert.ok(typeof risk === "number" && risk >= 0 && risk <= 1, facts);
+                assert.equal(typeof degree, "number", facts);
+            }
+            for (const [, ra, da] of rows)
+                for (const [, rb, db] of rows) assert.equal(Math.sign(ra - rb), Math.sign(da - db), facts);
         },
         // the runs' group layers paint the nodes above the Everything layer: read the color the
         // reader's own layers give, which is the flagged binding's

@@ -67,11 +67,25 @@ export default {
 
     checks: {
         "the table lists facts by valid time, Acme's before Globex's": async (g) => {
-            const rows = await g.page.getByRole("grid", { name: "Edges" }).getByRole("row").allInnerTexts();
-            const dates = rows.map((r) => /\b(\d{4}-\d{2}-\d{2})/.exec(r)?.[1]).filter(Boolean);
-            assert.ok(dates.length > 1, `rows with dates: ${rows.slice(0, 3).join(" | ")}`);
+            const grid = g.page.getByRole("grid", { name: "Edges" });
+            const rows = await grid.getByRole("row").allInnerTexts();
+            // the valid_at cells: a time column is drawn as a date ("Jan 10, 2024"), while the text
+            // columns beside it (invalid_at, created_at) keep their ISO text, so read that column only
+            const headers = await grid.getByRole("columnheader").allInnerTexts();
+            const column = headers.findIndex((h) => h.trim().split(/\s+/).includes("valid_at"));
+            assert.ok(column >= 0, `a valid_at column in ${JSON.stringify(headers)}`);
+            const cells = [];
+            for (const row of await grid.getByRole("row").all()) {
+                const texts = await row.locator('[role="rowheader"], [role="gridcell"]').allInnerTexts();
+                if (texts.length > column) cells.push(texts[column]);
+            }
+            const dates = cells.map((c) => Date.parse(c));
+            assert.ok(
+                dates.length > 1 && dates.every((d) => Number.isFinite(d)),
+                `valid_at cells: ${JSON.stringify(cells)}`,
+            );
             for (let i = 1; i < dates.length; i++)
-                assert.ok(dates[i] >= dates[i - 1], `${dates[i - 1]} then ${dates[i]}`);
+                assert.ok(dates[i] >= dates[i - 1], `${cells[i - 1]} then ${cells[i]}`);
             const acme = rows.findIndex((r) => r.includes("Alice WORKS_AT Acme"));
             const globex = rows.findIndex((r) => r.includes("Alice WORKS_AT Globex"));
             assert.ok(acme >= 0 && globex >= 0 && acme < globex, `Acme at ${acme}, Globex at ${globex}`);

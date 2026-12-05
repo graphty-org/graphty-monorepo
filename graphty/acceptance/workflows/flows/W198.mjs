@@ -226,7 +226,8 @@ const plain = {
             assert.deepEqual(
                 await g.session((s) =>
                     s.notes.list().map((n) => {
-                        const e = s.data.edge(n.targets[0]?.edge);
+                        // a note saves an edge by its ends (an EdgeMember), not by its session id
+                        const e = n.targets[0]?.edge;
                         return { text: n.text, edge: e && `${e.source} -> ${e.target}` };
                     }),
                 ),

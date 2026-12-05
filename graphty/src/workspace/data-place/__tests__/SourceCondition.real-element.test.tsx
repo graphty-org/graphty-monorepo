@@ -67,12 +67,12 @@ async function openWithGraph(): Promise<GraphSession> {
 async function newCard(load?: LoadedSource): Promise<void> {
     let scope: Pick<typeof page, "getByRole"> = page;
     if (load !== undefined) {
-        const entry = await screen.findByRole("group", { name: sourceName(load) });
-        const toggle = within(entry).queryByRole("button", { name: /^Expand / });
-        if (toggle !== null) {
-            await userEvent.click(page.elementLocator(toggle));
+        const entry = page.elementLocator(await screen.findByRole("group", { name: sourceName(load) }));
+        const toggle = entry.getByRole("button", { name: /^Expand / });
+        if (toggle.query() !== null) {
+            await userEvent.click(toggle);
         }
-        scope = page.elementLocator(entry);
+        scope = entry;
     }
     await userEvent.click(scope.getByRole("button", { name: "Add filter", exact: true }).last());
     await userEvent.click(page.getByRole("button", { name: "Value", exact: true }));

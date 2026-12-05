@@ -203,13 +203,11 @@ export const TwoSources: Story = {
         const element = await loadLog(canvasElement);
         await element.session.data.import({ config: { file: new File([HOSTS_CSV], "hosts.csv") } }, { mode: "merge" });
         await element.waitForStableFrame();
-        // The second load's "+" (its entry's) comes after the first load's, which is closing: wait for it
-        // before openPicker takes the last.
+        // The second load's entry opens with its own "+" as the first load's closes: wait for it before
+        // openPicker takes the last.
         const place = within(within(canvasElement).getByRole("region", { name: "Data place" }));
-        await waitFor(() => {
-            if (place.queryAllByRole("button", { name: "Add filter" }).length < 2) {
-                throw new Error("waiting for the second load's Add filter");
-            }
+        await within(await place.findByRole("group", { name: "hosts.csv" })).findByRole("button", {
+            name: "Add filter",
         });
         await openPicker(canvasElement);
         await within(document.body).findByRole("option", { name: "Data source" });

@@ -6127,19 +6127,36 @@ export class Graph implements GraphContext {
                         sizeSpace: this.styles.config.behavior.node.sizeSpace ?? "scene",
                     }),
                     nodes: () => dataManagerInternals.builtNodes(this.dataManager),
-                    sourceOf: ({ meshKey, style }) =>
-                        NodeMesh.source(
+                    sourceOf: ({ meshKey, style }) => {
+                        const options = {
+                            styleId: meshKey,
+                            is2D: this.getViewMode() === "2d",
+                            size: style.shape?.size ?? 0,
+                        };
+                        const { shape, border } = style;
+                        const source = NodeMesh.source(
                             this.dataManager.meshCache,
-                            { styleId: meshKey, is2D: this.getViewMode() === "2d", size: style.shape?.size ?? 0 },
-                            {
-                                shape: style.shape,
-                                texture: style.texture,
-                                effect: style.effect,
-                                border: style.border,
-                                picture: null,
-                            },
+                            options,
+                            { shape, texture: style.texture, effect: style.effect, border, picture: null },
                             this.scene,
-                        ),
+                        );
+                        // Its ring is built right after its fill, as a `Node` builds its border, so it draws between
+                        // this look's fill and the next look's as on the objects path (issue #10928).
+                        if (border !== undefined) {
+                            const { meshCache } = this.dataManager;
+                            const ring = NodeMesh.borderSourceOf(
+                                meshCache,
+                                options,
+                                { shape, border },
+                                source,
+                                this.scene,
+                            );
+                            if (ring !== null) {
+                                meshCache.ringOf.set(source, ring.source);
+                            }
+                        }
+                        return source;
+                    },
                     meshesChanged: () => {
                         this.updateManager.thawActiveMeshes();
                         this.updateManager.meshesShownOrHidden();
@@ -6169,7 +6186,20 @@ export class Graph implements GraphContext {
                             row.paint.style.effect?.halo,
                             this.styles.config.graph.selection ?? DEFAULT_SELECTION_STYLE,
                             this.getViewMode() === "2d",
+                            row.borderReach,
                         ),
+                    borderOf: ({ sourcePaint: paint, paintedSourceMesh }) =>
+                        NodeMesh.borderSourceOf(
+                            this.dataManager.meshCache,
+                            {
+                                styleId: paint.meshKey,
+                                is2D: this.getViewMode() === "2d",
+                                size: paint.style.shape?.size ?? 0,
+                            },
+                            { shape: paint.style.shape, border: paint.style.border },
+                            paintedSourceMesh,
+                            this.scene,
+                        )?.source ?? null,
                 },
                 this.scene,
             );

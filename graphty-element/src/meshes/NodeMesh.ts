@@ -1390,6 +1390,41 @@ export class NodeMesh {
         fill: AbstractMesh,
         scene?: Scene,
     ): InstancedMesh | null {
+        const ring = this.borderSourceOf(cache, options, createOptions, fill, scene);
+        if (ring === null) {
+            return null;
+        }
+
+        const instance = ring.source.createInstance(ring.key);
+        instance.isPickable = false;
+
+        // A solid's outline is the one it shows from the front, so in a 3D view the ring turns
+        // with the camera to stay round the node; a flat shape's ring is part of its slab.
+        if (!isFlatShape(createOptions.shape?.type ?? "") && !options.is2D) {
+            instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
+        }
+
+        return instance;
+    }
+
+    /**
+     * The source mesh a node's border is an instance of ({@link NodeMesh.createBorder}), with no instance of it: what a
+     * node batch draws the border of a row with no `Node` from.
+     * @param cache - The mesh cache.
+     * @param options - The node's mesh options.
+     * @param createOptions - The node's shape and border.
+     * @param fill - The node's own mesh, or the source a row is drawn from.
+     * @param scene - The scene.
+     * @returns The source and its cache key, or null when the node draws no border.
+     * @internal
+     */
+    static borderSourceOf(
+        cache: MeshCache,
+        options: NodeMeshOptions,
+        createOptions: NodeMeshCreateOptions,
+        fill: AbstractMesh,
+        scene?: Scene,
+    ): { source: Mesh; key: string } | null {
         const { border, shape } = createOptions;
         const opacity = border?.opacity ?? 1;
 
@@ -1411,7 +1446,7 @@ export class NodeMesh {
         // ring shared by the style is built round the nearest node's, and a node seen from another direction showed
         // its fill past it. So each node gets its own.
         const key = this.ringKey("node-border", options, shape, fill) + (over ? `-node-${String(fill.uniqueId)}` : "");
-        const instance = cache.get(key, () => {
+        const source = cache.sourceFor(key, () => {
             const extents = this.fillExtents(sized, inset);
             const depth = flat ? (extents.z ?? extents.across) : THIN_DEPTH_RATIO * extents.across;
             const wave = NodeMesh.waveOf(border, this.extentPerSize(shape));
@@ -1464,17 +1499,9 @@ export class NodeMesh {
             return this.borderSlab("node-border", ring, shape, options, fill, scene);
         });
 
-        placeDecoration(instance.sourceMesh, "border", [options.is2D, shape, border]);
-        instance.sourceMesh.isPickable = false;
-        instance.isPickable = false;
-
-        // A solid's outline is the one it shows from the front, so in a 3D view the ring turns
-        // with the camera to stay round the node; a flat shape's ring is part of its slab.
-        if (!flat && !options.is2D) {
-            instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
-        }
-
-        return instance;
+        placeDecoration(source, "border", [options.is2D, shape, border]);
+        source.isPickable = false;
+        return { source, key };
     }
 
     /**

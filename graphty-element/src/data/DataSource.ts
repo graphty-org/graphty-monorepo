@@ -28,7 +28,6 @@ import type { FileStylesRead } from "../session/styles/fileStyles/apply";
 import type { TimeField } from "../session/time/TimeApi";
 import { ErrorAggregator } from "./ErrorAggregator.js";
 import { filePositionsOf } from "./filePositions.js";
-import { noteNodesAhead } from "./lateRecords.js";
 import {
     aggregateErrors,
     columnsMapping,
@@ -39,6 +38,7 @@ import {
     sourceGraph,
     toRecords,
 } from "./graph-io-import.js";
+import { noteNodesAhead } from "./lateRecords.js";
 import { keepFetched, readOrRefuse, type SourceData, type SourceInput, toSourceInput } from "./source-bytes.js";
 
 /** What every reader is configured with, whatever its format. */

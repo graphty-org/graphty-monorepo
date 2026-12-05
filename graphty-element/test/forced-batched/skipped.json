@@ -1,5 +1,13 @@
 [
     {
+        "file": "test/browser/arrow-caption-same-place.test.ts",
+        "reason": "Measures each Edge object's end caption plane against its Node object's mesh"
+    },
+    {
+        "file": "test/browser/edge-label-restyle-reads-once.test.ts",
+        "reason": "Sets renderPath itself and runs on both render paths, reading each Edge object's label to check every edge is labelled"
+    },
+    {
         "file": "test/browser/edge-grid-stories-name-alike.test.ts",
         "reason": "Measures each Edge object's caption plane and arrow head, which are the same on either render path"
     },
@@ -154,6 +162,10 @@
         "reason": "Its nodes have a chart and a border, which no batch draws, so they are objects on either path"
     },
     {
+        "file": "test/browser/models/model-plates-follow-model.test.ts",
+        "reason": "Measures a model node's mesh and its plate meshes, which only the mesh path builds"
+    },
+    {
         "file": "test/browser/label-fit-solid-size.test.ts",
         "reason": "Reads a node object's drawn half extents, its mesh path's size"
     },
@@ -185,5 +197,9 @@
     {
         "file": "test/browser/models/model-edge-ends.test.ts",
         "reason": "Measures each part of a node object's drawn model in the world, which a batched row does not have"
+    },
+    {
+        "file": "test/browser/dimension-switch-glide.test.ts",
+        "reason": "Reads each Node object's drawn position part way through a 2D/3D transition, so it names renderPath objects by hand"
     }
 ]

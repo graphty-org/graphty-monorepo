@@ -4,7 +4,7 @@
  * proportion to the graph; and the edge weight meaning setting.
  */
 
-import { assert, describe, it } from "vitest";
+import { afterEach, assert, describe, it, vi } from "vitest";
 
 import { createGraphSession, defineSource, registerSource } from "../../session";
 import type { GraphSession } from "../../src/session/types";
@@ -236,5 +236,36 @@ describe("a load's network key and a rename by key", () => {
         } catch (error) {
             assert.strictEqual((error as { code?: string }).code, "E_SOURCE_UNKNOWN");
         }
+    });
+});
+
+describe("data.reloadSource on a web address", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("fetches the address again, so a changed file's new rows arrive", async () => {
+        const url = "https://data.example.com/links.csv";
+        let body = ["from,to", "a,b", "b,c"].join("\n");
+        let fetches = 0;
+        vi.stubGlobal("fetch", () => {
+            fetches++;
+            return Promise.resolve(new Response(body, { status: 200 }));
+        });
+        const session = createGraphSession();
+        session.network.setPolicy("allow");
+        const choices = {
+            mode: "merge" as const,
+            mapping: { rowsAre: "edges" as const, source: "from", target: "to" },
+        };
+        await session.data.import({ type: "csv", config: { url }, name: "links.csv" }, choices);
+        assert.strictEqual(session.data.edges().length, 2);
+
+        body = ["from,to", "a,b", "b,c", "c,d"].join("\n");
+        const before = fetches;
+        await session.data.reloadSource(session.data.sources()[0].key, choices);
+        assert.isAbove(fetches, before);
+        assert.strictEqual(session.data.edges().length, 3);
+        assert.deepEqual(ids(session), ["a", "b", "c", "d"]);
     });
 });

@@ -727,7 +727,7 @@
                         "properties": {
                             "kind": true,
                             "state": {
-                                "enum": ["selected", "hovered", "ghosted", "outsideWindow", "pinned"]
+                                "enum": ["selected", "hovered", "ghosted", "outsideWindow", "pinned", "peeked"]
                             }
                         },
                         "required": ["state"],
@@ -1689,6 +1689,10 @@
                             },
                             "params": {
                                 "type": "object"
+                            },
+                            "exclusive": {
+                                "const": true,
+                                "description": "The layer is a highlight: the next highlight of any run replaces it."
                             }
                         }
                     }

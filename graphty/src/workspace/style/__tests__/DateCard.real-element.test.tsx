@@ -319,6 +319,15 @@ describe("the date condition card", () => {
         });
         await session.styles.settled();
         assert.strictEqual(session.styles.counts(layer.id).matched, 3, "2003, 2004 and 2005");
+        // A typed time is the minute it names: "to 08:59" takes in 08:59 itself.
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "installed to, a date or a year", exact: true }),
+        );
+        await userEvent.keyboard("{Control>}a{/Control}2005-01-01 08:59{Enter}");
+        await waitFor(() => {
+            const rule = step()?.rule as { min?: number; max?: number };
+            assert.deepEqual([rule.min, rule.max], [Date.UTC(2000, 0, 1), Date.UTC(2005, 0, 1, 9) - 1]);
+        });
         // Back to After: Between's "from" is After's date.
         await pick("After");
         await waitFor(() => {

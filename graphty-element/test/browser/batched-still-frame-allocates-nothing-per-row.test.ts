@@ -6,6 +6,12 @@
  * 100,000 rows that was measured as milliseconds of collection per frame (issue #6389). The test
  * counts the bytes the page allocates over a run of still frames, through the DevTools protocol's
  * sampling heap profiler with collected objects kept, at two sizes, and compares them per frame.
+ *
+ * A still frame has no pointer over the canvas. The mouse is wherever the test file before this one left it, often over
+ * where every test draws its canvas, and Chromium sends a resting mouse synthetic moves when the content under it
+ * changes. A move over the canvas picks the hover, and the first picks walk every row before V8 optimizes the walk,
+ * boxing numbers as they go: about 1.1 MB at 6,000 rows, which landing in the counted frames failed the test at
+ * 70,326 bytes a frame (issue #11379). The pointer is parked off the element before it is drawn.
  */
 import "../../src/graphty-element";
 
@@ -14,6 +20,10 @@ import { cdp } from "vitest/browser";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
+import { dispatcherOf } from "../../src/session/GraphSession";
+import { whenIdle } from "../../src/session/nextTask";
+import { hasDataDigest } from "../../src/session/project/digest";
+import { hover } from "../helpers/real-input";
 
 /** One node of the sampling heap profile. */
 interface ProfileNode {
@@ -53,6 +63,9 @@ const LARGE = 6000;
  * @returns The element, drawn and settled.
  */
 async function mounted(count: number): Promise<Graphty> {
+    // Below the element (400 x 300 at the page's top-left), so no move, real or synthetic, reaches its canvas.
+    const parkedY = window.innerHeight - 10;
+    await hover(document.documentElement, { x: 10, y: parkedY });
     const element = document.createElement("graphty-element");
     // Drawing every frame, as a consumer that never set renderOnDemand does: a still graph still draws.
     element.renderOnDemand = false;
@@ -60,6 +73,7 @@ async function mounted(count: number): Promise<Graphty> {
     element.style.width = "400px";
     element.style.height = "300px";
     document.body.appendChild(element);
+    assert.isAbove(parkedY, element.getBoundingClientRect().bottom, "the parked pointer is off the element");
     cleanups.push(() => {
         element.remove();
     });
@@ -75,6 +89,14 @@ async function mounted(count: number): Promise<Graphty> {
     await element.graph.setLayout("fixed", { dim: 2 });
     await operationQueueOf(element.graph).waitForCompletion();
     await element.waitForStableFrame();
+    // The session makes the data's digest while idle after the data moves, a slice at a time: a
+    // pass over every row, once per data change, not per frame. Wait it out so the frames counted
+    // are still ones.
+    while (!hasDataDigest(dispatcherOf(element.session).state.graph)) {
+        await new Promise<void>((done) => {
+            whenIdle(done);
+        });
+    }
     return element;
 }
 

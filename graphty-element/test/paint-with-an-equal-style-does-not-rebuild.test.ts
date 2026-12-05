@@ -127,6 +127,10 @@ describe("a paint with an equal style adopts the key and rebuilds nothing", () =
         node.applySessionPaint({ meshKey: "s1", style, color: bootstrapNodePaint().color });
 
         assert.isFalse(node.mesh === before, "a different mesh");
+        // the old one is hidden at once and freed by the next frame (#2938)
+        assert.isFalse(before.isEnabled());
+        // the start of the next frame (this harness has no camera to draw one)
+        before.getScene().onBeforeRenderObservable.notifyObservers(before.getScene());
         assert.isTrue(before.isDisposed());
     });
 

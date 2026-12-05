@@ -162,7 +162,7 @@ function draftChanges(
     if (edit.kind !== "set" || edit.draftBase === undefined) {
         return { joinsAdded: null, joinsRemoved: null, sourcesAdded: null, sourcesRemoved: null };
     }
-    const before = edit.draftBase.value;
+    const before = edit.draftBase.adopted ?? edit.draftBase.value;
     const after = edit.value;
     const joins = (value: SourceSteps): readonly unknown[] => value.steps.filter((step) => step.op !== "join.add");
     const sources = (value: SourceSteps): readonly string[] => Object.keys(value.sources);
@@ -624,15 +624,12 @@ const dataStepsSet: UndoableDefinition<DataStepsSetCommand> = {
         const idPath = known?.nodeIdPath ?? "id";
         const after = projectBuild(refusingDuplicates(buildOf(edited, copies)), edited, idPath);
         const { edit } = command;
-        // A restore starts from the graph a project file embedded, matched to the build; every
-        // other edit from the build of the value it found.
-        const opened =
-            edit.kind === "restore" ? openedAsBuilt(after, ctx.state.graph.nodes, ctx.state.graph.edges) : null;
+        const opened = openedFrom(ctx, edit, after, all, idPath);
         const before = opened?.before ?? projectBuild(buildOf(prior, priorCopies), prior, idPath);
         const diff = diffGraph(before, after, opened?.edgeIds ?? edgeIds);
         // A build that changes the graph is stamped anew, so a run made over an earlier one reads stale
         // (8.6); a restore keeps the stamp the file saved.
-        const next = opened === null && changesGraph(diff) ? counted(edited, copies) : edited;
+        const next = edit.kind !== "restore" && changesGraph(diff) ? counted(edited, copies) : edited;
         const apply = (mutation: Parameters<typeof service.apply>[0]): void => {
             service.apply(mutation, ctx.draft, ctx.after);
         };
@@ -674,6 +671,34 @@ const dataStepsSet: UndoableDefinition<DataStepsSetCommand> = {
         refreshDerivedAfter(ctx);
     },
 };
+
+/**
+ * The graph an edit starts from when it is not the build of the value it found: a restore's, the
+ * graph a project file embedded, matched to the build; a draft's commit that adopted an older
+ * file's loads (issue #11459), the graph matched to their build.
+ * @param ctx - The command's context.
+ * @param edit - The edit.
+ * @param after - The build the edit makes.
+ * @param copies - Every copy, the edit's included.
+ * @param idPath - Where a node record holds its id.
+ * @returns The graph and its edge ids, or null when the edit starts from the build it found.
+ */
+function openedFrom(
+    ctx: UndoableContext,
+    edit: StepsEdit,
+    after: ProjectedGraph,
+    copies: Copies,
+    idPath: string,
+): ReturnType<typeof openedAsBuilt> | null {
+    const { nodes, edges } = ctx.state.graph;
+    if (edit.kind === "restore") {
+        return openedAsBuilt(after, nodes, edges);
+    }
+    const adopted = edit.kind === "set" ? edit.draftBase?.adopted : undefined;
+    return adopted === undefined
+        ? null
+        : openedAsBuilt(projectBuild(buildOf(adopted, copies), adopted, idPath), nodes, edges);
+}
 
 /**
  * The edited value with its NodeIds settled: after the value before it, unless the edit begins anew.

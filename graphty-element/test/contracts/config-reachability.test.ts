@@ -249,7 +249,9 @@ function reachedBy(descriptor: ChannelDescriptor): Set<string> {
         assert.isNotNull(paint, `the painter returned no paint for ${descriptor.channel}`);
 
         const leaves = new Map<string, string>();
-        paintedLeaves(paint.style, "", leaves);
+        // A node's tooltip is no part of its paint: the painter answers it on hover (issue #11206).
+        const style = descriptor.target === "node" ? { ...paint.style, tooltip: painter.nodeTooltip(0) } : paint.style;
+        paintedLeaves(style, "", leaves);
 
         return { leaves, beside: JSON.stringify("color" in paint ? paint.color : null) };
     });

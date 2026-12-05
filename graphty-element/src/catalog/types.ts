@@ -1663,6 +1663,12 @@ export type LayerSource =
           algorithm: AlgorithmKey;
           /** The options the run ran with. */
           params: Record<string, unknown>;
+          /**
+           * True when `styles.highlight()` made the layer: the next highlight of any run replaces
+           * it. A `mark()` or `encode()` layer has none.
+           * @since 3.40.0
+           */
+          exclusive?: true;
       }
     | {
           /** A reader or the application added it. */
@@ -2877,6 +2883,12 @@ export type RuleTree =
           readonly seeds: readonly NodeId[];
           /** The most hops from a seed. */
           readonly depth: number;
+          /**
+           * Which edges a hop follows on a directed graph: `out` from source to target, `in` from
+           * target to source, `all` either way. Default `all`; an undirected graph always walks
+           * every edge.
+           */
+          readonly direction?: SelectionDirection;
       }
     /**
      * The nodes with no edge to another node: each is a component of its own, so these are exactly
@@ -3045,10 +3057,11 @@ export type RuleTree =
  * What a reader is doing to an element now: selected, under the pointer, drawn while a held filter
  * condition would remove it (`"ghosted"`), left out by a filter but drawn because a layer selects
  * this state (`"filteredOut"`: that layer hides it, ghosts it, or draws it as any other), outside
- * the time window (`"outsideWindow"`), or pinned in place.
+ * the time window (`"outsideWindow"`), pinned in place, or shown by a `session.selection.peek`
+ * (`"peeked"`, since 3.40.0).
  * @since 3.36.0
  */
-export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
 
 /**
  * The elements in a state now, as a calculated value: what `{ match: "state", state }` paints,

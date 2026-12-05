@@ -5348,7 +5348,9 @@ const APP_LATE = [
                 ? list.getByRole("option", { name: /^name\b/ }).first()
                 : list.getByRole("option", { name: "Node id" });
             // Close on the node first, untimed: at the whole-graph view of 10,000 nodes a label is smaller than
-            // a pixel, so no frame could show it.
+            // a pixel, so no frame could show it. The camera before it is kept and put back before the undo, whose
+            // click on empty canvas aims at a point found at that camera (zoomed in, it lands on a node: #11461).
+            const cam0 = await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
             await page.evaluate((id) => document.querySelector("graphty-element").zoomToNodes?.([id]), ctx.nodes[0].id);
             await stable(page);
             await camStill(page);
@@ -5359,6 +5361,9 @@ const APP_LATE = [
                 pix: { x: t.x, y: t.y, w: 200, h: 120 },
                 mustDraw: true,
             });
+            await camStill(page);
+            await page.evaluate((c) => document.querySelector("graphty-element").setCameraState(c), cam0);
+            await camStill(page);
             await undoUntimed(page, ctx);
             await ctx.refit?.();
             ctx.dirty = true;

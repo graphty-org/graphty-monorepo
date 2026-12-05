@@ -466,6 +466,32 @@ export class EdgeMesh {
     }
 
     /**
+     * The width a joined line program is handed for an edge's line, and whether it is in world units -- the one rule
+     * for every joined line drawn for an edge: its 3D static line, its pulled piece, a row line, and a shader surface
+     * or effect drawn along it. In 2D, or with a joined pattern ({@link EdgeMesh.pulledPattern}), the width is
+     * `width / 40` world units; otherwise it is the 3D line's screen width, `width * 20`. An animated greased line is
+     * no joined line: it takes `width / 40` in its own units (`createAnimatedLine`). A shader surface replaces the
+     * line, pattern and all, so it passes `patterned: false` and keeps the solid line's width whatever `line.type` is.
+     * @param style - The resolved style.
+     * @param scene - The scene.
+     * @param width - The line's width, as `EdgeMeshOptions` has it.
+     * @param options - Options.
+     * @param options.patterned - False when the program draws no pattern of the line's own (a shader surface).
+     * @returns The width handed to the program, and whether it is in world units.
+     */
+    static drawnLineWidth(
+        style: EdgeStyleConfig,
+        scene: Scene,
+        width: number,
+        { patterned = true }: { patterned?: boolean } = {},
+    ): { width: number; worldWidth: boolean } {
+        // a pattern no joined line draws (null) is drawn as pattern elements, never by a joined line
+        const pattern = patterned ? this.pulledPattern(style, width) : null;
+        const worldWidth = this.drawsFlat(scene) || (pattern !== null && pattern !== undefined);
+        return { width: worldWidth ? width / 40 : width * 20, worldWidth };
+    }
+
+    /**
      * The thin-instance batch that draws one edge appearance, or null for a patterned line.
      *
      * EVERY LINE BUT A PATTERNED ONE IS A SLOT HERE (issues #419 and #444), so a style draws what
@@ -1304,8 +1330,7 @@ export class EdgeMesh {
         return CustomLineRenderer.createJoinedLineMesh(
             {
                 // a pattern's width is in world units, as `lineBatch` gives the object path's patterned line
-                width: pattern === undefined ? options.width * 20 : options.width / 40, // Scale factor to match GreasedLine sizing
-                worldWidth: pattern !== undefined,
+                ...this.drawnLineWidth(style, scene, options.width),
                 pattern,
                 color: options.color,
                 opacity: this.opacityOf(style),
@@ -1816,13 +1841,25 @@ export class EdgeMesh {
             Math.max(10, Math.ceil(estimatedLength * EDGE_CONSTANTS.BEZIER_POINT_DENSITY)),
         );
 
+        // The cubic Bezier's points, written as plain numbers: a vector per term per point was seven objects a point,
+        // about 450 a curved edge, on every placement (issue #11330). The sums run in the same order, so the points
+        // are the same to the bit.
+        const [p1, p2] = controls;
         const points: number[] = [];
-
-        // Generate cubic Bezier curve points
         for (let i = 0; i <= numPoints; i++) {
             const t = i / numPoints;
-            const point = this.cubicBezier(t, srcPoint, controls[0], controls[1], dstPoint);
-            points.push(point.x, point.y, point.z);
+            const u = 1 - t;
+            const tt = t * t;
+            const uu = u * u;
+            const uuu = uu * u;
+            const ttt = tt * t;
+            const b = 3 * uu * t;
+            const c = 3 * u * tt;
+            points.push(
+                srcPoint.x * uuu + p1.x * b + p2.x * c + dstPoint.x * ttt,
+                srcPoint.y * uuu + p1.y * b + p2.y * c + dstPoint.y * ttt,
+                srcPoint.z * uuu + p1.z * b + p2.z * c + dstPoint.z * ttt,
+            );
         }
 
         return points;
@@ -1860,29 +1897,6 @@ export class EdgeMesh {
         const control2 = Vector3.Lerp(midPoint, dst, 0.5).add(perpendicular.scale(offset));
 
         return [control1, control2];
-    }
-
-    /**
-     * Cubic Bezier formula: B(t) = (1-t)³P₀ + 3(1-t)²tP₁ + 3(1-t)t²P₂ + t³P₃
-     * @param t - Interpolation parameter (0-1)
-     * @param p0 - Start point
-     * @param p1 - First control point
-     * @param p2 - Second control point
-     * @param p3 - End point
-     * @returns Interpolated point on the bezier curve
-     */
-    private static cubicBezier(t: number, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3): Vector3 {
-        const u = 1 - t;
-        const tt = t * t;
-        const uu = u * u;
-        const uuu = uu * u;
-        const ttt = tt * t;
-
-        return p0
-            .scale(uuu)
-            .add(p1.scale(3 * uu * t))
-            .add(p2.scale(3 * u * tt))
-            .add(p3.scale(ttt));
     }
 
     /**

@@ -1296,7 +1296,7 @@
                     "plainName": "Alignment",
                     "technicalName": "align",
                     "type": "enum",
-                    "description": "Direction of BFS tree expansion",
+                    "description": "vertical: each layer is a column, the start node's on the left; horizontal: a row, the start node's on top",
                     "default": "vertical",
                     "values": [
                         {
@@ -1349,7 +1349,7 @@
                     "plainName": "Alignment",
                     "technicalName": "align",
                     "type": "enum",
-                    "description": "Direction of bipartite partitions",
+                    "description": "vertical: the two sets are columns, the first on the left; horizontal: rows, the first on top",
                     "default": "vertical",
                     "values": [
                         {
@@ -2206,7 +2206,7 @@
                     "plainName": "Alignment",
                     "technicalName": "align",
                     "type": "enum",
-                    "description": "Direction of multipartite partitions",
+                    "description": "vertical: each group is a column, the first on the left; horizontal: a row, the first on top",
                     "default": "vertical",
                     "values": [
                         {
@@ -2336,6 +2336,17 @@
                     "advanced": true
                 },
                 {
+                    "name": "coolingIterations",
+                    "plainName": "Cooling Iterations",
+                    "technicalName": "coolingIterations",
+                    "type": "integer",
+                    "description": "Shorten the time step to a thousandth of Time Step over this many iterations, so a large Time Step still settles. Unset (null), the step never shortens",
+                    "default": null,
+                    "min": 0,
+                    "step": 100,
+                    "advanced": true
+                },
+                {
                     "name": "nodeGap",
                     "plainName": "Node Gap",
                     "technicalName": "nodeGap",
@@ -2352,6 +2363,15 @@
                     "technicalName": "nodeGapFront",
                     "type": "boolean",
                     "description": "In 3D, measure Node Gap as seen from the front (across x and y, not depth), so no node is drawn over another in the starting view even when one is behind the other",
+                    "default": false,
+                    "advanced": true
+                },
+                {
+                    "name": "packComponents",
+                    "plainName": "Pack Components",
+                    "technicalName": "packComponents",
+                    "type": "boolean",
+                    "description": "Once the layout settles, set each separate piece of the graph (nodes joined to nothing else) in rows, largest first, instead of where the forces left it. Off, pieces drift as far apart as the forces push them",
                     "default": false,
                     "advanced": true
                 },
@@ -2715,6 +2735,17 @@
                     "default": 0.5,
                     "min": 0,
                     "step": 0.1,
+                    "advanced": true
+                },
+                {
+                    "name": "coolingIterations",
+                    "plainName": "Cooling Iterations",
+                    "technicalName": "coolingIterations",
+                    "type": "integer",
+                    "description": "Shorten the time step to a thousandth of Time Step over this many iterations, so a large Time Step still settles. Unset (null), the step never shortens",
+                    "default": null,
+                    "min": 0,
+                    "step": 100,
                     "advanced": true
                 },
                 {

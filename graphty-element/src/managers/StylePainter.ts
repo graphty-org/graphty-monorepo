@@ -1084,18 +1084,45 @@ function haloToken(value: unknown): string {
 }
 
 /**
+ * A channel's plain value as part of a shared paint's identity, or null when it is not plain.
+ *
+ * A word, a number or a flag that every row of a layer carries alike (a tooltip layer's text over the whole graph)
+ * paints every such row the same, so it goes in the identity. Before, any such channel made every row build its own
+ * style, and each built `Node` and `Edge` deep-compared that style with the one it drew: with a tooltip layer on a
+ * 10,000-node graph, hiding a layer took several 60 ms frames to reach a node a third of the way down (issue #10323).
+ * @param channel - The channel.
+ * @param value - Its resolved value.
+ * @param plainText - Whether its words are drawn as plain text.
+ * @returns The token, or null for a value that is an object.
+ */
+function plainToken(channel: string, value: unknown, plainText: boolean): string | null {
+    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+        return null;
+    }
+
+    return `|${channel}=${JSON.stringify(value)}${plainText ? "~" : ""}`;
+}
+
+/**
  * The look a node row shares with every row of the same mesh key, or null when its paint does not
  * follow from the key: every channel it carries keys its mesh, or is the color, the opacity, the
  * visible flag or the halo, whose values are in the identity. The color's alpha (an opacity) and, under a gradient, its hex (the ramp's start)
  * are folded into the mesh key by {@link nodePaintOf}, so they are in the identity too; the rest of
  * the color is only the instance's and is not.
+ * Any other channel with a plain value ({@link plainToken}) is in the identity as well.
  * @param resolved - Everything the stack painted this node.
  * @param meshKey - The key the interner gave this node's geometry.
+ * @param plainText - Whether a text channel's words are drawn as plain text.
  * @returns The identity, or null when two rows with the same key may be painted differently.
  */
-function nodeIdentity(resolved: ResolvedStyle, meshKey: number): string | null {
+function nodeIdentity(
+    resolved: ResolvedStyle,
+    meshKey: number,
+    plainText: (channel: Channel) => boolean,
+): string | null {
     let gradient = false;
     let halo = "";
+    let words = "";
     for (const name in resolved) {
         const channel = name as Channel;
         if (NODE_TOOLTIP_CHANNELS.has(channel)) {
@@ -1111,14 +1138,19 @@ function nodeIdentity(resolved: ResolvedStyle, meshKey: number): string | null {
             // 3.6 s, a third of it building one style per row).
             halo += `|${channel}=${haloToken(resolved[channel])}`;
         } else if (channel !== "node.color" && channel !== "node.opacity" && channel !== "node.visible") {
-            return null;
+            const token = plainToken(channel, resolved[channel], plainText(channel));
+            if (token === null) {
+                return null;
+            }
+
+            words += token;
         }
     }
 
     const color = asColorValue(resolved["node.color"]);
     const alpha = color !== null && color.a < 1 ? String(color.a) : "";
     const hex = gradient ? (color?.hex ?? "") : "";
-    return `s${String(meshKey)}|${String(resolved["node.opacity"])}|${String(resolved["node.visible"])}|${alpha}|${hex}${halo}`;
+    return `s${String(meshKey)}|${String(resolved["node.opacity"])}|${String(resolved["node.visible"])}|${alpha}|${hex}${halo}${words}`;
 }
 
 /**
@@ -1156,10 +1188,14 @@ function sameStyle(a: ResolvedStyle, b: ResolvedStyle): boolean {
  * identity adds ({@link StylePainter.edgePaint}). Content (a label, a bend) is per edge and not in
  * the key. A hidden edge shares its paint too: one style per hidden edge made showing a layer
  * again compare every edge's whole style with the shown one (issue #10748).
+ * Any other channel with a plain value ({@link plainToken}) joins the identity, which this returns the part of.
  * @param resolved - Everything the stack painted this edge.
- * @returns True when two edges with the same key are painted the same.
+ * @param plainText - Whether a text channel's words are drawn as plain text.
+ * @returns The plain channels' part of the identity ("" for none), or null when two edges with the same key may be
+ *     painted differently.
  */
-function paintedByKeyAlone(resolved: ResolvedStyle): boolean {
+function paintedByKeyAlone(resolved: ResolvedStyle, plainText: (channel: Channel) => boolean): string | null {
+    let words = "";
     for (const channel in resolved) {
         if (
             channel !== "edge.color" &&
@@ -1167,11 +1203,16 @@ function paintedByKeyAlone(resolved: ResolvedStyle): boolean {
             channel !== "edge.visible" &&
             channelRole(channel as Channel) !== "mesh"
         ) {
-            return false;
+            const token = plainToken(channel, resolved[channel as Channel], plainText(channel as Channel));
+            if (token === null) {
+                return null;
+            }
+
+            words += token;
         }
     }
 
-    return true;
+    return words;
 }
 
 /**
@@ -2059,7 +2100,7 @@ export class StylePainter {
         }
 
         const { resolved, meshKey, tag, make } = this.nodePaintMaker(paint, index);
-        const bare = nodeIdentity(resolved, meshKey);
+        const bare = nodeIdentity(resolved, meshKey, (channel) => paint.plainText("node", index, channel));
         const shared = bare === null ? null : bare + tag;
         if (shared === null) {
             return make();
@@ -2160,7 +2201,8 @@ export class StylePainter {
                 floor,
             );
 
-        if (!paintedByKeyAlone(resolved)) {
+        const words = paintedByKeyAlone(resolved, (channel) => paint.plainText("edge", index, channel));
+        if (words === null) {
             return make();
         }
 
@@ -2171,12 +2213,14 @@ export class StylePainter {
         // for another style.
         // The visible flag is not in the paint's mesh key (hiding an edge keeps its mesh), so it joins the shared
         // identity here: hiding a layer over 20,000 edges built one paint per edge (issue #10323).
-        const identity = `${edgeIdentity(resolved, meshKey, directed)}|${String(resolved["edge.visible"])}`;
+        const identity = `${edgeIdentity(resolved, meshKey, directed)}|${String(resolved["edge.visible"])}${words}`;
         const mesh = paint.meshStyleOf("edge", meshKey);
         const known = this.edgePaints.get(identity);
 
+        // The last paint is reused by its resolved style alone, which says nothing of whose words are plain text.
+        const reusable = words === "";
         if (known !== undefined && known.mesh === mesh) {
-            this.lastEdgePaint = { resolved, meshKey, directed, mesh, paint: known.paint };
+            this.lastEdgePaint = reusable ? { resolved, meshKey, directed, mesh, paint: known.paint } : null;
             return known.paint;
         }
 
@@ -2186,9 +2230,27 @@ export class StylePainter {
 
         const made = make();
         this.edgePaints.set(identity, { mesh, paint: made });
-        this.lastEdgePaint = { resolved, meshKey, directed, mesh, paint: made };
+        this.lastEdgePaint = reusable ? { resolved, meshKey, directed, mesh, paint: made } : null;
 
         return made;
+    }
+
+    /**
+     * What one edge is painted, for a reader that applies it to an `Edge` outside the pass's own
+     * drain: null while a pass is painting, with the edge queued so the frame after the pass draws it.
+     *
+     * NOT WHILE A PASS IS PAINTING, for the reason {@link StylePainter.settledNodePaint} gives: the
+     * paint is then the mesh key from before the pass with a style from the middle of it (#10885).
+     * @param index - Its dense index.
+     * @returns The paint, or null while a pass is painting, when nothing is bound or the index is not an element's.
+     */
+    settledEdgePaint(index: number): EdgePaint | null {
+        if (this.isPainting) {
+            this.queue("edge", index);
+            return null;
+        }
+
+        return this.edgePaint(index);
     }
 
     /**

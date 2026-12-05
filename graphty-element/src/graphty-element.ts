@@ -17,6 +17,7 @@ import type {
 import type { GraphOverview, OverviewOptions } from "./camera/overview";
 import type { SkippedPreset } from "./camera/presets";
 import type { CameraViewExtent, ViewInsets } from "./camera/types";
+import type { CanvasKeyAction } from "./catalog/canvasKeys";
 import { layoutDescriptor, layoutIdForEngine } from "./catalog/layouts";
 import type {
     AlgorithmKey,
@@ -5160,6 +5161,29 @@ export class Graphty extends LitElement {
         options?: import("./screenshot/types.js").CameraAnimationOptions,
     ): Promise<void> {
         return this.#graph.zoomStep(direction, options);
+    }
+
+    /**
+     * Move the camera one step of a canvas key's action, as one tap of that key on the focused
+     * canvas does, so an on-screen navigation button moves the camera the way its key does.
+     * The actions and their keys are `CANVAS_KEY_DESCRIPTORS` (`@graphty/graphty-element/catalog`);
+     * one the drawing's camera has no key for (a turn in 2D, a pan in 3D) does nothing. Not an
+     * undoable step: the camera is view state.
+     * @param action - The action, such as `"turn-left"` or `"roll-right"`.
+     * @since 3.40.0
+     * @example
+     * ```typescript
+     * import { CANVAS_KEY_DESCRIPTORS } from "@graphty/graphty-element/catalog";
+     * for (const key of CANVAS_KEY_DESCRIPTORS.filter((entry) => entry.view === "3d")) {
+     *     const button = document.createElement("button");
+     *     button.textContent = key.plainName;
+     *     button.onclick = () => element.cameraStep(key.action);
+     *     document.body.append(button);
+     * }
+     * ```
+     */
+    cameraStep(action: CanvasKeyAction): void {
+        this.#graph.cameraStep(action);
     }
 
     /**

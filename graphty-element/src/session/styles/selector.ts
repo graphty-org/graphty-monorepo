@@ -126,8 +126,9 @@ export type Selector =
      * the selection holds them), or under the pointer (`"hovered"`, one node at most; no edge is
      * ever hovered), drawn while a held filter condition would remove it (`"ghosted"`), left out
      * by a filter (`"filteredOut"`, drawn for the layer to hide or ghost), outside
-     * the time window (`"outsideWindow"`), or pinned in place (`"pinned"`, nodes only, as
-     * `session.positions.pinned` holds them). View state, never data: the layer follows each
+     * the time window (`"outsideWindow"`), pinned in place (`"pinned"`, nodes only, as
+     * `session.positions.pinned` holds them), or shown by a peek (`"peeked"`, what
+     * `session.selection.peek` names). View state, never data: the layer follows each
      * change without a step.
      * @since 3.26.0
      */
@@ -158,6 +159,7 @@ const ELEMENT_STATES: readonly ElementState[] = [
     "filteredOut",
     "outsideWindow",
     "pinned",
+    "peeked",
 ];
 
 /** The path list every selector that reads no column shares. */

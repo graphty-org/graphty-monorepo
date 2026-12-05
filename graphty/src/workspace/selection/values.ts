@@ -63,6 +63,7 @@ export const STATE_WORDS: Readonly<Record<ElementState, string>> = {
     ghosted: "Held out by the condition being edited",
     filteredOut: "Filtered out",
     outsideWindow: "Outside the time window",
+    peeked: "Peeked",
 };
 
 /** The hosts a selection is edited in: a style layer's selector, or an import filter card. */

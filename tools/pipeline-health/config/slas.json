@@ -127,7 +127,7 @@
         }
     },
     "runnerLimits": {
-        "linux_windows": 300,
+        "linux_windows": 180,
         "macos": 50
     },
     "prBudgetsMin": {

@@ -61,8 +61,10 @@
  *    once (#11288). `status` names a waiter that runs under the holder of the slot it waits for as
  *    deadlocked (an older checkout's copy of this file, which other worktrees run, may still queue).
  *  - A run that needs the GPU slot and a browser slot takes the GPU slot first: tools/with-browser.sh
- *    runs a `test-slots.mjs --gpu` command as `test-slots.mjs --gpu with-browser.sh ...`, so nothing holding
- *    a browser slot waits for the GPU slot (#10979).
+ *    runs a `test-slots.mjs --gpu` command as `test-slots.mjs --gpu with-browser.sh ...` (#10979). A `--gpu`
+ *    run that starts deeper inside a browser slot (graphty/acceptance/run.mjs under with-browser.sh) lends that
+ *    slot while it waits: it writes its pid to <browser slot>.gpuwait, and the GPU slot's holder may run its
+ *    browser on the loan, so the holder never waits on a slot whose holder waits for it (#11579).
  *  - Liveness is a signal-0 check of the pid plus its start time from /proc, never pgrep (whose
  *    pattern matches its own command line).
  *
@@ -709,6 +711,34 @@ export function statusLines(dir = slotDir(), slots = slotCount()) {
     ];
 }
 
+/**
+ * Waits for a slot; a GPU slot wait inside a browser slot held by an ancestor (BROWSER_SLOT_FILE, tools/with-browser.sh)
+ * lends that browser slot to the GPU slot's holder while it waits, by writing its pid to <slot>.gpuwait (#11579).
+ * @param gpu whether the wait is for the GPU slot
+ * @param take waits for the slot
+ * @returns what take returns
+ */
+async function lendingBrowserSlot(gpu, take) {
+    const slot = process.env.BROWSER_SLOT_FILE;
+    let holder = Number.NaN;
+    try {
+        holder = Number(readFileSync(`${slot}.holder`, "utf8").split(" ")[0]);
+    } catch {
+        // no browser slot holder: nothing to lend
+    }
+    if (!gpu || process.env[heldVar("gpu")] || !ancestors(process.pid).has(holder)) return take();
+    const mark = `${slot}.gpuwait`;
+    const unmark = () => rmSync(mark, { force: true });
+    writeFileSync(mark, String(process.pid));
+    process.on("exit", unmark);
+    try {
+        return await take();
+    } finally {
+        unmark();
+        process.off("exit", unmark);
+    }
+}
+
 // The command wrapper: node tools/test-slots.mjs [--gpu | --lint] <command...>, or `status`
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (process.argv[2] === "status") {
@@ -750,7 +780,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
                   what: commandWhat([cmd, ...args]),
               })
         : () => acquire({ label, what: commandWhat([cmd, ...args]) });
-    const release = off() ? () => {} : await take();
+    const release = off() ? () => {} : await lendingBrowserSlot(single === "gpu", take);
     process.on("exit", release);
     // A nested run that took no slot passes on the holder it runs under, so the variable always names the holder.
     const outer = single && !off() && process.env[heldVar(single)];

@@ -604,13 +604,14 @@ const pointRays = { world: Ray.Zero(), local: Ray.Zero(), inverse: Matrix.Identi
  * distance in if 3D scenes with labels behind nodes need it.
  * @param scene - The scene.
  * @param ray - The point's world ray.
+ * @param planes - The meshes to test: the scene's label planes, or its picture-only nodes' pictures.
  * @returns The plane, or null.
  */
-function labelUnderPoint(scene: Scene, ray: Ray): AbstractMesh | null {
+function labelUnderPoint(scene: Scene, ray: Ray, planes: Iterable<AbstractMesh> | undefined): AbstractMesh | null {
     let best: AbstractMesh | null = null;
     let bestOnTop = false;
     let bestAlong = Infinity;
-    for (const mesh of labelPlanesOf(scene) ?? []) {
+    for (const mesh of planes ?? []) {
         const onTop = mesh.renderingGroupId >= ON_TOP_RENDERING_GROUP;
         if ((bestOnTop && !onTop) || !drawnPickable(mesh)) {
             continue;
@@ -635,9 +636,31 @@ function labelUnderPoint(scene: Scene, ray: Ray): AbstractMesh | null {
     return best;
 }
 
+/** Each scene's pictures of nodes drawn only as a picture (shape "none"), which {@link rowUnderPoint} tests as a label. */
+const pictureMeshes = new WeakMap<Scene, Set<AbstractMesh>>();
+
+/**
+ * Let {@link rowUnderPoint} find a picture-only node by its picture, as `pickNodeId` does (issue #11502): the mesh
+ * carries `metadata.nodeId` and is tested until it is disposed. A node restyled with a body builds new pictures, which
+ * are not kept, and disposes these.
+ * @param mesh - The node's picture (image, glyph or pie).
+ */
+export function keepPicturePick(mesh: AbstractMesh): void {
+    const scene = mesh.getScene();
+    let meshes = pictureMeshes.get(scene);
+    if (meshes === undefined) {
+        meshes = new Set();
+        pictureMeshes.set(scene, meshes);
+    }
+
+    meshes.add(mesh);
+    mesh.onDisposeObservable.addOnce(() => pictureMeshes.get(scene)?.delete(mesh));
+}
+
 /**
  * What a click at a canvas point lands on, found from the rows' bounds and the label planes alone: no Babylon pick over
- * `scene.meshes`, no frame and no GPU. A label that takes the pointer answers first ({@link labelUnderPoint}); then, on
+ * `scene.meshes`, no frame and no GPU. A label that takes the pointer answers first ({@link labelUnderPoint}), then the
+ * picture of a node drawn only as one ({@link keepPicturePick}); then, on
  * the `"batched"` path, the row table, and then the few rows drawn as objects of their own, which the batches leave
  * out of it; on the `"objects"` path, a table of the built nodes near the point (or the frozen scene's, while nothing
  * moves).
@@ -654,7 +677,9 @@ export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint
     }
 
     scene.createPickingRayToRef(x, y, null, pointRays.world, null, false);
-    const label = labelUnderPoint(scene, pointRays.world);
+    const label =
+        labelUnderPoint(scene, pointRays.world, labelPlanesOf(scene)) ??
+        labelUnderPoint(scene, pointRays.world, pictureMeshes.get(scene));
     if (label !== null) {
         return { id: (label.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId };
     }
@@ -665,13 +690,18 @@ export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint
         return { id: held?.rows.idAt(batched.row) };
     }
 
-    if (held === undefined) {
-        return {};
+    let id: NodeIdType | undefined;
+    if (held !== undefined) {
+        const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
+        const hit = scan.shapeRayHit(x, y)?.row;
+        id = hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id;
     }
 
-    const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
-    const hit = scan.shapeRayHit(x, y)?.row;
-    return { id: hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id };
+    // A node drawn smaller than the pointer can land on is found within NODE_PICK_MIN_RADIUS_PX, as a click finds it
+    // (pickAsDrawn): a camera move under a still pointer re-picks here, and must not drop that hover.
+    return {
+        id: id ?? (smallNodeAnchorNear(scene, x, y)?.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId,
+    };
 }
 
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */

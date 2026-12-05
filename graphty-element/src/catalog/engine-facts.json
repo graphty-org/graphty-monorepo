@@ -2367,6 +2367,15 @@
                     "advanced": true
                 },
                 {
+                    "name": "packComponents",
+                    "plainName": "Pack Components",
+                    "technicalName": "packComponents",
+                    "type": "boolean",
+                    "description": "Once the layout settles, set each separate piece of the graph (nodes joined to nothing else) in rows, largest first, instead of where the forces left it. Off, pieces drift as far apart as the forces push them",
+                    "default": false,
+                    "advanced": true
+                },
+                {
                     "name": "seed",
                     "plainName": "Random Seed",
                     "technicalName": "seed",

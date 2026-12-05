@@ -16,6 +16,7 @@ import { Engine } from "@babylonjs/core/Engines/engine.js";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 import { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine.js";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
+import type { Effect } from "@babylonjs/core/Materials/effect.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
@@ -1093,6 +1094,9 @@ export class Graph implements GraphContext {
      * framing waits for a style pass on its way, so it can land any number of frames later.
      */
     #initialCameraStateOwed = false;
+
+    /** The shaders {@link Graph.keepCompiledEffects} holds compiled. */
+    readonly #keptEffects = new Set<Effect>();
 
     /**
      * Whether the camera was placed -- by the reader's own zoom, turn or pan, or explicitly
@@ -2676,6 +2680,11 @@ export class Graph implements GraphContext {
         // First, so a repaint queued behind a load or a run -- or one already painting -- stops
         // rather than running against the store and session this is about to dispose.
         this.#teardown.abort(new DOMException("The graph was disposed.", "AbortError"));
+        for (const effect of this.#keptEffects) {
+            effect.dispose();
+        }
+
+        this.#keptEffects.clear();
 
         // A tour's holds and an untimed recording count drawn frames, which stop now: end both.
         this.#endTour("canceled");
@@ -8094,6 +8103,11 @@ export class Graph implements GraphContext {
      * @param twoD - Whether the scene becomes 2D.
      */
     private enterDimension(twoD: boolean): void {
+        // The shaders of everything this switch disposes stay compiled: the next switch back draws the
+        // same looks with them. Released here, every switch compiled and linked each look's shaders
+        // again, in both directions (issue #10226).
+        this.keepCompiledEffects();
+
         // The meshes of nodes just removed go first: the cache disposes the source meshes they
         // are instances of.
         dataManagerInternals.flushReleasing(this.dataManager);
@@ -8136,6 +8150,7 @@ export class Graph implements GraphContext {
             },
             kept,
         );
+
         this.writeSceneDimension(twoD);
 
         // Activate camera BEFORE mesh recreation so that is2DMode() checks
@@ -8174,6 +8189,29 @@ export class Graph implements GraphContext {
         }
 
         this.updateManager.meshesAdded();
+    }
+
+    /**
+     * Hold every shader the scene draws with now, so a teardown that disposes its materials does not release it: a
+     * look drawn again later (the other dimension's, after a switch back) finds it compiled. Each shader is held
+     * once, until the graph shuts down; what is held is the looks drawn at a switch, both dimensions' worth.
+     */
+    private keepCompiledEffects(): void {
+        const keep = (effect: Effect | null | undefined): void => {
+            if (effect && !this.#keptEffects.has(effect)) {
+                effect._refCount++;
+                this.#keptEffects.add(effect);
+            }
+        };
+        for (const material of this.scene.materials) {
+            keep(material.getEffect());
+        }
+
+        for (const mesh of this.scene.meshes) {
+            for (const subMesh of mesh.subMeshes ?? []) {
+                keep(subMesh.effect);
+            }
+        }
     }
 
     /**

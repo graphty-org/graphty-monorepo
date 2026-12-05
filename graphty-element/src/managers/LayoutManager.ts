@@ -28,7 +28,7 @@ import { WRITABLE_LANE } from "../data/lane";
 import type { Edge } from "../Edge";
 import { GraphtyError, isGraphtyError } from "../errors";
 import type { GraphSnapshotReplacedEvent, LayoutChangedEvent, LayoutWarningEvent } from "../events";
-import { D3GraphEngine, type D3RowSource, type RowExtent, spacingOf } from "../layout/D3GraphLayoutEngine";
+import { type D3RowSource, type RowExtent, spacingOf } from "../layout/D3GraphLayoutEngine";
 import { FixedLayout } from "../layout/FixedLayoutEngine";
 import { ForceAtlas2Layout } from "../layout/ForceAtlas2LayoutEngine";
 import { laidGroupMargins } from "../layout/groupMargins";
@@ -2183,9 +2183,10 @@ export class LayoutManager implements Manager {
      * @returns The hand-over, or null.
      */
     private lateRowsOf(engine: LayoutEngine | undefined): ((ids: readonly NodeIdType[]) => void) | null {
-        if (engine instanceof D3GraphEngine || engine instanceof NGraphEngine) {
+        const bodies = layoutEngineInternals.rowTaker(engine);
+        if (bodies) {
             return (ids) => {
-                engine.addRows(ids, {
+                bodies.addRows(ids, {
                     getSnapshot: () => wholeGraph(this.dataManager),
                     positions: this.dataManager[WRITABLE_LANE],
                     extentOf: (id) => this.rowExtent(wholeGraph(this.dataManager).ids.indexOf(id)),
@@ -2204,15 +2205,16 @@ export class LayoutManager implements Manager {
      * @returns The hand-over, or null.
      */
     private edgeRowsOf(engine: LayoutEngine | undefined): LayoutEdgeRows | null {
-        if (engine instanceof D3GraphEngine || engine instanceof NGraphEngine) {
+        const bodies = layoutEngineInternals.rowTaker(engine);
+        if (bodies) {
             return {
                 add: (rows) => {
-                    engine.addEdgeRows(rows);
+                    bodies.addEdgeRows(rows);
                 },
                 remove: (keys) => {
-                    engine.removeEdgeRows(keys);
+                    bodies.removeEdgeRows(keys);
                 },
-                adopt: (key, e) => engine.adoptEdgeRow(key, e),
+                adopt: (key, e) => bodies.adoptEdgeRow(key, e),
             };
         }
 
@@ -2250,7 +2252,7 @@ export class LayoutManager implements Manager {
      * @returns The rows; none for any other engine.
      */
     private unbuiltEdgeRowsFor(engine: LayoutEngine): EdgeRow[] {
-        if (!(engine instanceof D3GraphEngine || engine instanceof NGraphEngine)) {
+        if (layoutEngineInternals.rowTaker(engine) === null) {
             return [];
         }
 
@@ -2282,7 +2284,7 @@ export class LayoutManager implements Manager {
      * @returns The nodes.
      */
     private candidateNodes(engine: LayoutEngine): Node[] {
-        const byRow = engine instanceof D3GraphEngine || engine instanceof NGraphEngine || placesLateRows(engine);
+        const byRow = layoutEngineInternals.rowTaker(engine) !== null || placesLateRows(engine);
         const nodes = byRow
             ? [...dataManagerInternals.builtNodes(this.dataManager)]
             : [...this.dataManager.nodes.values()];
@@ -2301,7 +2303,8 @@ export class LayoutManager implements Manager {
      */
     private addBodies(engine: LayoutEngine, nodes: Node[]): void {
         const rows = this.columnRows();
-        if (!(engine instanceof D3GraphEngine || engine instanceof NGraphEngine) || rows === null) {
+        const bodies = layoutEngineInternals.rowTaker(engine);
+        if (!bodies || rows === null) {
             layoutEngineInternals.addNodes(engine, nodes);
             return;
         }
@@ -2331,7 +2334,7 @@ export class LayoutManager implements Manager {
             const n = byRow.get(row);
             if (n !== undefined) {
                 if (ids.length > 0) {
-                    engine.addRows(ids, source);
+                    bodies.addRows(ids, source);
                     ids = [];
                 }
 
@@ -2342,7 +2345,7 @@ export class LayoutManager implements Manager {
         }
 
         if (ids.length > 0) {
-            engine.addRows(ids, source);
+            bodies.addRows(ids, source);
         }
 
         layoutEngineInternals.addNodes(engine, later);
@@ -2467,7 +2470,7 @@ export class LayoutManager implements Manager {
      * @returns True to load the arrangement and skip the pre-steps.
      */
     private flattens(engine: LayoutEngine, how: BuildOptions): boolean {
-        return how.flatten === true && (engine instanceof NGraphEngine || engine instanceof D3GraphEngine);
+        return how.flatten === true && engine.startsFromArrangement;
     }
 
     /**
@@ -2816,6 +2819,7 @@ export class LayoutManager implements Manager {
     loadArrangement(restoring: boolean, wrote = false, byReader = restoring): boolean {
         // Coordinates written over a drawing rising into 3D end the rise where they put it.
         this.#rise = null;
+        this.#tookRows = false;
         if (restoring) {
             this.#generation++;
             this.#restoredByReader = byReader;
@@ -2848,10 +2852,68 @@ export class LayoutManager implements Manager {
             return false;
         }
 
-        engine.loadArrangement();
-        this.putOnPlane(engine);
+        if (!restoring && wrote && engine instanceof StaticLayoutEngine && this.takeRows(engine)) {
+            this.#tookRows = true;
+        } else {
+            engine.loadArrangement();
+            this.putOnPlane(engine);
+        }
+
         this.#agreed = { engine, changes: lane.changes, rows: this.#rowSets };
         return true;
+    }
+
+    /**
+     * A forward write of a few rows (a dropped node, a script's `positions.set` of some nodes) over a static engine
+     * that held the lane before it: the engine takes only the rows changed since it last held it, each through its
+     * `Node`, rather than every node. Taking every one was a walk of the whole graph for one drop (issue #10729).
+     * @param engine - The current engine.
+     * @returns False, taking nothing, when every row has to be taken: the engine has not held the lane since its
+     *     graph last changed, the lane cannot name the rows changed since, a row has no `Node` (a removed row, or
+     *     one drawn with none under renderPath "batched"), or the layout has a scope.
+     */
+    private takeRows(engine: StaticLayoutEngine): boolean {
+        const lane = this.dataManager[WRITABLE_LANE];
+        if (
+            engine.stale ||
+            engine.heldAt < 0 ||
+            layoutEngineInternals.positions(engine) !== lane ||
+            this.carriedScope !== undefined
+        ) {
+            return false;
+        }
+
+        const rows = lane.rowsChangedSince(engine.heldAt);
+        const nodes = rows?.map((row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row));
+        if (nodes === undefined || nodes.includes(undefined)) {
+            return false;
+        }
+
+        engine.keepArrangement();
+        const at = { x: 0, y: 0, z: 0 };
+        for (const node of nodes as Node[]) {
+            if (engine.readNodePosition(node, at)) {
+                layoutEngineInternals.setNodePosition(engine, node, this.onEnginePlane(at));
+            }
+        }
+
+        engine.holdArray();
+        return true;
+    }
+
+    /** Whether the last {@link loadArrangement} took only the rows a forward write changed; see {@link takeRows}. */
+    #tookRows = false;
+
+    /**
+     * Whether the last {@link loadArrangement} took only the rows a forward write changed, so a redraw need place only
+     * their nodes; read once, by the redraw that follows it.
+     * @returns True once after such a load.
+     * @internal
+     */
+    tookRowsOnly(): boolean {
+        const took = this.#tookRows;
+        this.#tookRows = false;
+        return took;
     }
 
     /** The engine, the lane's `changes` and the row set when the engine last took the lane; see {@link loadArrangement}. */
@@ -4213,8 +4275,7 @@ export class LayoutManager implements Manager {
         // "implemented it as a deliberate no-op" by looking for a property.
         // Reported, not thrown. This runs inside the derivation pass of the add, and a throw there
         // would abort the rest of that pass -- its repaint -- over a layout that cannot place the
-        // graph as it stands: bfs over nodes whose edges have not arrived yet is disconnected
-        // until they do. A frame that cannot step is reported the same way.
+        // graph as it stands: planar over the edges of K5. A frame that cannot step is reported the same way.
         // A layout built over an empty graph still owes its pre-steps, and the first frame spends
         // them over every node and edge there is by then. Blind steps here would run first, over
         // whatever part of the graph has arrived -- the nodes without their edges, when the edges
@@ -4222,7 +4283,7 @@ export class LayoutManager implements Manager {
         // data and seed then settled somewhere else than when the layout was built over it.
         // Batched: a row drawn with no `Node` reaches a static engine only through the freeze, which
         // marks it stale; with no freeze here the engine published its old answer and the add's
-        // placement -- and a refusal of it, such as bfs over a disconnected graph -- fell to a later
+        // placement -- and a refusal of it, such as planar over K5 -- fell to a later
         // frame, after the awaited add had resolved. Objects told it by `addNode` and keeps master's path.
         if (this.dataManager.renderLimits?.batched() === true) {
             wholeGraph(this.dataManager);

@@ -341,6 +341,34 @@ describe("data.fix", () => {
         session.dispose();
     });
 
+    it("tells an exact repeated edge from a parallel edge, and remove-exact removes only the exact ones", async () => {
+        const session = createGraphSession();
+        const csv = [
+            "from,to,amount,date",
+            "a,b,15000,2024-01-15",
+            "a,b,15000,2024-01-15",
+            "a,b,900,2024-02-01",
+            "c,d,10,2024-03-01",
+            "c,d,20,2024-03-02",
+        ].join("\n");
+        await session.data.import(
+            { type: "csv", config: { data: csv } },
+            { mapping: { rowsAre: "edges", source: "from", target: "to" } },
+        );
+        const found = issue(session, "repeated-edge:edge");
+        assert.strictEqual(found?.count, 3);
+        assert.deepEqual(found?.params, { pairs: 2, exact: 1 });
+        assert.deepEqual(found?.fixes, ["remove-exact", "merge"]);
+
+        assert.deepEqual(await session.data.fix("repeated-edge:edge", "remove-exact"), { nodes: 0, edges: 1 });
+        assert.sameMembers(edgeValues(session, "amount"), [15000, 900, 10, 20]);
+        // The parallel edges are still repeats of their pair, and merge is the fix left.
+        const left = issue(session, "repeated-edge:edge");
+        assert.strictEqual(left?.count, 2);
+        assert.deepEqual(left?.fixes, ["merge"]);
+        session.dispose();
+    });
+
     it("refuses an issue the data does not have and a fix the issue does not take", async () => {
         const session = await fraud();
         const refusal = async (work: () => Promise<unknown>): Promise<unknown> =>

@@ -132,11 +132,13 @@ export function wellFormed(condition: unknown): condition is FilterCondition {
  * changed.
  * @param rule - The rule.
  * @param reading - The reading to give, or a function of the reading written.
+ * @param markDefault - Mark a leaf given `"ends"` where it named none ({@link isDefaultEnds}).
  * @returns The rule.
  */
 function withReading(
     rule: RuleTree,
     reading: (nodes: AttributeLeafNodes | undefined) => AttributeLeafNodes | undefined,
+    markDefault = false,
 ): RuleTree {
     switch (rule.kind) {
         case "range":
@@ -152,11 +154,20 @@ function withReading(
             }
 
             const { nodes: _nodes, ...rest } = rule;
-            return nodes === undefined ? rest : { ...rest, nodes };
+            if (nodes === undefined) {
+                return rest;
+            }
+
+            const read: RuleTree = { ...rest, nodes };
+            if (markDefault && rule.nodes === undefined && nodes === "ends") {
+                defaultEnds.add(read);
+            }
+
+            return read;
         }
         case "all":
         case "any": {
-            const of = rule.of.map((member) => withReading(member, reading));
+            const of = rule.of.map((member) => withReading(member, reading, markDefault));
             return of.every((member, at) => member === rule.of[at]) ? rule : { kind: rule.kind, of };
         }
         default:
@@ -165,13 +176,32 @@ function withReading(
 }
 
 /**
+ * The value leaves whose `"ends"` reading a keep condition gave them, because their rule named
+ * none. The compiler reads such a leaf as `"ends"` only when the nodes do not carry its value, so
+ * "kind is note" keeps the notes even when the edges carry a kind of their own
+ * (`compileValueLeaf` in `./filter`). Held aside rather than written on the leaf, so the leaf stays
+ * a rule a consumer could have written.
+ */
+const defaultEnds = new WeakSet<RuleTree>();
+
+/**
+ * Whether a leaf's `"ends"` reading is a keep condition's default.
+ * @param leaf - The leaf.
+ * @returns True when it is.
+ */
+export function isDefaultEnds(leaf: RuleTree): boolean {
+    return defaultEnds.has(leaf);
+}
+
+/**
  * The rule a condition's effect evaluates: for keep, a value leaf with no reading keeps the nodes
- * at the ends of its edges (`"ends"`); exclude and select read the rule as written.
+ * at the ends of its edges (`"ends"`, marked as the default, {@link isDefaultEnds}); exclude and select read the rule as
+ * written.
  * @param condition - The condition.
  * @returns The rule.
  */
 function effectiveRule(condition: Pick<FilterCondition, "effect" | "rule">): RuleTree {
-    return condition.effect === "keep" ? withReading(condition.rule, (nodes) => nodes ?? "ends") : condition.rule;
+    return condition.effect === "keep" ? withReading(condition.rule, (nodes) => nodes ?? "ends", true) : condition.rule;
 }
 
 /**
@@ -346,7 +376,7 @@ export function stepsOf(conditions: readonly FilterCondition[]): readonly Filter
             .filter((each) => each.effect === "keep" || each.effect === "exclude")
             .map((each): FilterStep => {
                 const rule: RuleTree =
-                    each.effect === "exclude" ? { kind: "not", of: each.rule } : withReading(each.rule, asStep);
+                    each.effect === "exclude" ? { kind: "not", of: each.rule } : withReading(each.rule, asStep, true);
                 return Object.freeze({ id: each.id, on: each.on, rule });
             }),
     );

@@ -1,4 +1,4 @@
-import { type GraphSnapshot, INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
+import { INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
 import {
     Edge as D3Edge,
     forceCenter,
@@ -14,7 +14,6 @@ import {
 import { z } from "zod";
 
 import { defineOptions, type OptionsSchema } from "../config";
-import type { ElementPositions } from "../data/positions";
 import type { Edge } from "../Edge";
 import type { Node, NodeIdType } from "../Node";
 import { wholeGraph } from "../session/working/graphs";
@@ -26,12 +25,15 @@ import {
     sameCommunities,
 } from "./clusterForce";
 import {
+    type D3RowSource,
     edgeEndsFollowNodes,
     EdgePosition,
     type EdgeRow,
     heldEdgeProblems,
     LayoutEngine,
     Position,
+    type RowBodies,
+    type RowExtent,
 } from "./LayoutEngine";
 import { nodeGapOption } from "./nodeGapOptions";
 
@@ -86,22 +88,7 @@ const d3LayoutOptionsSchema = defineOptions({
     },
 });
 
-/**
- * How far a node reaches, for `nodeGap`: its radius (`Node.layoutRadius`), and its drawn half extents when it is not
- * round (null for a sphere).
- */
-export interface RowExtent {
-    readonly radius: number;
-    readonly half: Readonly<{ x: number; y: number; z: number }> | null;
-}
-
-/** Where a row drawn with no `Node` finds its row, and the element's array its body publishes into. */
-export interface D3RowSource {
-    getSnapshot(): GraphSnapshot;
-    readonly positions: ElementPositions;
-    /** How far a node's row reaches as the row table measured it; null for no row, or before it is measured. */
-    extentOf?(id: NodeIdType): RowExtent | null;
-}
+export type { D3RowSource, RowExtent } from "./LayoutEngine";
 
 /**
  * The radius of a sphere holding the whole node, as `Node.spacingRadius` answers it.
@@ -206,7 +193,7 @@ function fixAt(d3node: D3Node): void {
 /**
  * D3 force-directed layout engine using d3-force-3d simulation
  */
-export class D3GraphEngine extends LayoutEngine {
+export class D3GraphEngine extends LayoutEngine implements RowBodies {
     static readonly type: string = "d3";
     static readonly maxDimensions: number = 3;
     static readonly zodOptionsSchema: OptionsSchema = d3LayoutOptionsSchema;
@@ -425,6 +412,23 @@ export class D3GraphEngine extends LayoutEngine {
      */
     override get spacesBySize(): boolean {
         return this.nodeGap !== null;
+    }
+
+    /**
+     * This engine holds a body for each row stored with no `Node`, and a link for each edge row.
+     * @returns The engine itself.
+     */
+    protected override get rowTaker(): RowBodies {
+        return this;
+    }
+
+    /**
+     * A 2D/3D switch starts the simulation from the arrangement it replaces.
+     * @returns True.
+     * @internal
+     */
+    override get startsFromArrangement(): boolean {
+        return true;
     }
 
     /**

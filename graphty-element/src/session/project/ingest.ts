@@ -39,7 +39,7 @@ import { keepSourceMetaExtra, readerMetaExtra } from "../../data/graph-io-import
 import type { GraphStore } from "../../data/GraphStore";
 import { containersOf, GROUPS_VALUE, RANK_SETS_VALUE, readGroups, readRankSets, withMembers } from "../../data/groups";
 import { JsonDataSource, setKnownEnds } from "../../data/JsonDataSource";
-import { allowEarlyRecords, lateRecordsOf } from "../../data/lateRecords";
+import { allowEarlyRecords, lateRecordsOf, noteNodesAhead, takeNodesAhead } from "../../data/lateRecords";
 import { otherIdSpelling } from "../../data/nodeIdSpelling";
 import {
     type ImportReport,
@@ -67,6 +67,7 @@ import {
     SOURCE_VALUE,
     SOURCES_VALUE,
 } from "../commands/data";
+import { emptyLoadRefusal } from "../emptyLoad";
 import { ISSUES_VALUE, type IssueState, loadFactsOf, withLoadFacts } from "../issues";
 import { DEFAULT_LIMITS, type DefaultableLimits, tooLargeError } from "../limits";
 import type { ProgressChange } from "../shared";
@@ -884,8 +885,8 @@ export class Ingest<K extends KnownEdge> {
 
     /** What the load in progress does with a node record repeating an id an earlier one gave. */
     private duplicateIds: NonNullable<DataImportCommand["duplicateIds"]> = "first";
-    /** For a merge: whether a node already in the graph takes the incoming attributes. */
-    private updateExisting = false;
+    /** For a merge: whether a node already in the graph takes the incoming attributes; null outside one. */
+    private updateExisting: boolean | null = null;
 
     /** The graph held nodes when the load in progress began, so its edges can name them. */
     private loadBeganWithNodes = false;
@@ -1067,8 +1068,12 @@ export class Ingest<K extends KnownEdge> {
         const earlier = command.mode === "merge" ? listed : [];
         const earlierProvenance =
             command.mode === "merge" ? (writer.graphValue(PROVENANCE_VALUE) as Provenance | undefined) : undefined;
-        // Read before a replacing load empties the list, so a key is never reused.
-        this.sourceSerial = Math.max(this.sourceSerial, ...listed.map((each) => serialOf(each.key)));
+        // Read before a replacing load empties the list, so a key is never reused. An entry saved
+        // before loads had keys has its place in the list as its key, as `sources()` reads it (#11099).
+        this.sourceSerial = Math.max(
+            this.sourceSerial,
+            ...listed.map((each, at) => serialOf(each.key ?? `s${String(at + 1)}`)),
+        );
         if (loads && command.mode !== "merge") {
             this.apply({ kind: "clear" }, writer);
         }
@@ -1141,7 +1146,7 @@ export class Ingest<K extends KnownEdge> {
             this.loadNodeLines = null;
             this.loadNodeRows = null;
             this.duplicateIds = "first";
-            this.updateExisting = false;
+            this.updateExisting = null;
             this.measure = null;
         }
     }
@@ -1160,7 +1165,7 @@ export class Ingest<K extends KnownEdge> {
         this.loadNodeLines = command.held === undefined ? null : (command.held.nodeLines ?? []);
         this.loadNodeRows = command.held?.nodeLines?.length ?? null;
         this.duplicateIds = command.duplicateIds ?? "first";
-        this.updateExisting = command.mode === "merge" && command.existing === "update";
+        this.updateExisting = command.mode === "merge" ? command.existing === "update" : null;
         // A replacing load is measured against an empty graph, which is what it leaves. Set before
         // the graph is counted, so a measured merge matches its edges against the graph it counts
         // as there, as the real merge does (#935).
@@ -1437,7 +1442,7 @@ export class Ingest<K extends KnownEdge> {
         this.loadEdgeLines = null;
         this.loadNodeLines = null;
         this.duplicateIds = "first";
-        this.updateExisting = false;
+        this.updateExisting = null;
         this.loadBeganWithNodes = false;
         this.measure = null;
         this.supplied = null;
@@ -1511,14 +1516,7 @@ export class Ingest<K extends KnownEdge> {
         // A node an earlier edge created is in the builder, and so in `heldCounts`, without a
         // render object yet: its row is not fresh, or the ceiling counts it twice.
         // Read without bringing a let-go builder back: a batch refused here writes nothing.
-        const { reads } = this.host.store();
-        const ids = nodes.map(
-            (node) =>
-                (this.loadTally === null
-                    ? searchRecord(node, query)
-                    : loadedKey(searchRecord(node, query))) as NodeIdType,
-        );
-        const fresh = new Set(ids.filter((id) => !this.hasNode(id) && !(isStorableId(id) && reads.hasNode(id))));
+        const { ids, fresh } = this.freshNodeIds(nodes, query);
         this.refuseNodesAboveCeiling(this.heldCounts().nodes, fresh.size);
         this.host.nodesArriving?.(fresh.size);
 
@@ -1536,12 +1534,10 @@ export class Ingest<K extends KnownEdge> {
                     // A node an edge made holds only its id: the first record that names it is
                     // its own record, whatever the repeat policy says about a declared one.
                     writer.setAttributes("node", nodeId, frozenRecord(node), true);
-                } else if (this.updateExisting && this.host.hasNode(nodeId)) {
+                } else if (this.updateExisting === true && this.host.hasNode(nodeId)) {
                     writer.setAttributes("node", nodeId, frozenRecord(withHeldLoads(node, writer.nodeRecord(nodeId))));
-                } else if (SOURCE_ATTR.loads in node) {
-                    // A kept node still answers to every load that brought it (issue #9705).
-                    const loads = withHeldLoads(node, writer.nodeRecord(nodeId))[SOURCE_ATTR.loads];
-                    writer.setAttributes("node", nodeId, { [SOURCE_ATTR.loads]: loads });
+                } else {
+                    this.keepHeld(nodeId, node, writer);
                 }
 
                 continue;
@@ -1560,6 +1556,29 @@ export class Ingest<K extends KnownEdge> {
         writer.announce();
         if (nodes.length > 0) {
             this.host.nodesArrived(nodes.length);
+        }
+    }
+
+    /**
+     * A merge keeping a held node (`existing: "keep"`): its values stand, and the row fills only the
+     * columns it lacks, as the steps build's `keep` clash rule does (#10898). A kept node still
+     * answers to every load that brought it (issue #9705).
+     * @param nodeId - The node.
+     * @param node - The incoming row.
+     * @param writer - The writer.
+     */
+    private keepHeld(nodeId: NodeIdType, node: Record<string, unknown>, writer: GraphWriter): void {
+        const held = writer.nodeRecord(nodeId) ?? {};
+        const fill =
+            this.updateExisting !== null && this.host.hasNode(nodeId)
+                ? Object.entries(node).filter(([name]) => held[name] === undefined || held[name] === null)
+                : [];
+        const values: Record<string, unknown> = Object.fromEntries(fill);
+        if (SOURCE_ATTR.loads in node) {
+            values[SOURCE_ATTR.loads] = withHeldLoads(node, held)[SOURCE_ATTR.loads];
+        }
+        if (Object.keys(values).length > 0) {
+            writer.setAttributes("node", nodeId, frozenRecord(values));
         }
     }
 
@@ -1908,7 +1927,7 @@ export class Ingest<K extends KnownEdge> {
         if (known !== null) {
             tally.repeatedSeen++;
             const own = batch.ownEdges?.has(known.edgeIndex) === true;
-            if (this.mergeRepeat(known, repeat, own ? batch.ownPolicy : policy, tally, writer)) {
+            if (this.mergeRepeat(known, repeat, own ? batch.ownPolicy : policy, batch, writer)) {
                 // The edge it repeats is one this load supplied too.
                 this.noteSupplied(edgeIdOf(writer.store.edgeIdAt(known.edgeIndex)), repeat.sourceId, repeat.targetId);
                 tally.edgeIds.push(null);
@@ -2022,6 +2041,27 @@ export class Ingest<K extends KnownEdge> {
         }
 
         return fresh.size;
+    }
+
+    /**
+     * The ids of some node records, and those of them the graph does not hold yet.
+     * @param nodes - The records.
+     * @param query - Where a record holds its id.
+     * @returns Each record's id, in order, and the set of ids a write of them would add.
+     */
+    private freshNodeIds(
+        nodes: readonly Record<string | number, unknown>[],
+        query: string,
+    ): { ids: NodeIdType[]; fresh: Set<NodeIdType> } {
+        const { reads } = this.host.store();
+        const ids = nodes.map(
+            (node) =>
+                (this.loadTally === null
+                    ? searchRecord(node, query)
+                    : loadedKey(searchRecord(node, query))) as NodeIdType,
+        );
+        const fresh = new Set(ids.filter((id) => !this.hasNode(id) && !(isStorableId(id) && reads.hasNode(id))));
+        return { ids, fresh };
     }
 
     /**
@@ -2316,6 +2356,37 @@ export class Ingest<K extends KnownEdge> {
     }
 
     /**
+     * The survivor's record with a combined weight in the attribute its weight is read from (the
+     * survivor's own, else the repeat's), or null when neither record carries a weight attribute.
+     * @param held - the survivor's record
+     * @param repeat - the repeating record
+     * @param weight - the combined weight
+     * @param batch - where the batch's records keep their weight
+     * @returns the record to store, or null to leave the survivor's as it is
+     */
+    private reweighed(
+        held: GraphRecord | undefined,
+        repeat: Record<string | number, unknown>,
+        weight: number,
+        batch: EdgeBatch,
+    ): GraphRecord | null {
+        if (held === undefined) {
+            return null;
+        }
+
+        const keyOf = (record: Record<string | number, unknown>): string | null => {
+            const { source } = resolveEdgeWeight(record, batch.weightPath, batch.legacyFallback);
+            if (source === "default") {
+                return null;
+            }
+
+            return source === "path" ? batch.weightPath : "value";
+        };
+        const key = keyOf(held) ?? keyOf(repeat);
+        return key === null ? null : { ...held, [key]: weight };
+    }
+
+    /**
      * Apply the repeat policy to one record that names an edge the graph already holds.
      * @param known - the edge already present
      * @param repeat - the repeating record
@@ -2324,7 +2395,7 @@ export class Ingest<K extends KnownEdge> {
      * @param repeat.sourceId - the source endpoint id, for the error message
      * @param repeat.targetId - the target endpoint id, for the error message
      * @param policy - what to do about it
-     * @param tally - the load's counters
+     * @param batch - the batch it belongs to: its counters and where its records keep their weight
      * @param writer - the graph primitives to write through
      * @returns true when the repeat has been dealt with and must not become an edge of its own
      * @throws A `GraphtyError` with `E_DUPLICATE_EDGE` under the `"error"` policy.
@@ -2338,9 +2409,10 @@ export class Ingest<K extends KnownEdge> {
             readonly targetId: NodeIdType;
         },
         policy: DuplicatePolicy,
-        tally: ImportTally,
+        batch: EdgeBatch,
         writer: GraphWriter,
     ): boolean {
+        const { tally } = batch;
         const { record, weight, sourceId, targetId } = repeat;
         const decision = decideRepeat(policy, writer.store.builder.edgeWeight(known.edgeIndex), weight);
         if (decision.kind === "add") {
@@ -2360,9 +2432,14 @@ export class Ingest<K extends KnownEdge> {
         // "the repeat's weight and attributes replace the existing edge's" under `last`. The other
         // three reducers keep the survivor's attributes, because there is no reading of `sum`
         // under which the last record's color is the group's color.
-        writer.mergeEdge(known.edgeIndex, decision.weight, decision.replaceRecord ? record : null);
-        if (decision.replaceRecord) {
-            this.host.replaceEdgeRecord(known, record);
+        // The other three write their combined weight into the survivor's weight attribute too, or
+        // every reader of that attribute (data.edges, the table, a binding) sees the first row's.
+        const next = decision.replaceRecord
+            ? record
+            : this.reweighed(writer.edgeRecord(known.edgeIndex), record, decision.weight, batch);
+        writer.mergeEdge(known.edgeIndex, decision.weight, next);
+        if (next !== null) {
+            this.host.replaceEdgeRecord(known, next);
         }
 
         tally.repeatedMerged++;
@@ -2589,6 +2666,7 @@ export class Ingest<K extends KnownEdge> {
                 directionSettled = this.applyDeclaredDirection(type, reader.declaredDirection, writer);
             }
 
+            this.announceNodesAhead(reader, load.nodeIdPath);
             this.addNodeRows(chunk.nodes, load.nodeIdPath, writer);
             // The endpoint names a caller passed to the SOURCE are honored here rather
             // than inside each of the seven importers: whatever shape a source produces,
@@ -2614,6 +2692,24 @@ export class Ingest<K extends KnownEdge> {
                 paused = true;
             }
         }
+    }
+
+    /**
+     * Once a reader has read every node record it is about to yield, tell the host how many nodes the graph
+     * ends with, before the first of them is stored: a host that stores rows another way past a size (the
+     * element's `batchedAboveNodes`) decides once for all of them, rather than after the chunks under its
+     * threshold were stored the first way (issue #11470).
+     * @param reader - The source.
+     * @param idPath - Where a node record holds its id, or undefined for the default.
+     */
+    private announceNodesAhead(reader: ChunkReader, idPath: string | undefined): void {
+        const ahead = takeNodesAhead(reader);
+        if (ahead === undefined) {
+            return;
+        }
+
+        const query = idPath ?? this.host.dataConfig().knownFields.nodeIdPath;
+        this.host.nodesComing?.(this.heldCounts().nodes + this.freshNodeIds(ahead, query).fresh.size);
     }
 
     /**
@@ -3104,18 +3200,13 @@ function refuseEmptyOrPartial(
         throw unreadable;
     }
 
-    if (empty) {
-        throw new GraphtyError({
-            code: "E_EMPTY_LOAD",
-            source: "data",
-            message:
-                rowErrors > 0
-                    ? `Every row of the ${type} source was rejected (${rowErrors} errors by category: ` +
-                      `${JSON.stringify(errors.getSummary().byCategory)}), so there was nothing to load.`
-                    : `The ${type} source held no nodes and no edges, so there was nothing to load. ` +
-                      "Check the file, or the format it was read as.",
-            details: { format: type, rowErrors },
-        });
+    const refusal = emptyLoadRefusal(
+        type,
+        { nodes: progress.nodeRecords, edges: progress.edgeRecords },
+        { count: rowErrors, byCategory: empty ? errors.getSummary().byCategory : {} },
+    );
+    if (refusal !== null) {
+        throw refusal;
     }
 
     if (replacing && errors.hasReachedLimit()) {
@@ -3136,7 +3227,7 @@ function refuseEmptyOrPartial(
  * @returns The reader.
  */
 function heldReader(held: HeldRows): ChunkReader {
-    return {
+    const reader: ChunkReader = {
         declaredDirection: held.declaredDirection,
         // The layout the rows ask for, from the source that read them, so a draft's load keeps it
         // as `data.import` of the same file does.
@@ -3151,6 +3242,8 @@ function heldReader(held: HeldRows): ChunkReader {
         },
         getData: () => heldChunks(held),
     };
+    noteNodesAhead(reader, held.nodes);
+    return reader;
 }
 
 /** How many held rows go in one chunk, so a frame can draw the first ones before the rest are in. */

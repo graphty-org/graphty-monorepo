@@ -6,7 +6,7 @@
  */
 
 import { GraphtyError } from "../../../errors/GraphtyError";
-import { isSourceFactKey } from "../ids";
+import { isColumnEntry } from "../ids";
 import { type JoinInto, nodeOne, sourceOf, withoutStepAndAdds } from "./acts";
 import {
     cellValues,
@@ -236,7 +236,7 @@ function carried(nodes: Iterable<BuiltNode>): Map<string, string> {
     for (const n of nodes) {
         for (const [name, v] of Object.entries(n.values)) {
             // a source's own value of a clash is no column of its own
-            if (!out.has(name) && !isEmpty(v) && !isSourceFactKey(name) && n.clashColumns?.[name] === undefined) {
+            if (!out.has(name) && !isEmpty(v) && isColumnEntry(name, v) && n.clashColumns?.[name] === undefined) {
                 out.set(name, n.origin[name] ?? Object.keys(n.own[name] ?? {})[0] ?? n.loads[0] ?? "");
             }
         }

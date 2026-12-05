@@ -22,6 +22,14 @@ export interface Safari {
      * does not end it in Safari: the back-forward cache keeps it, with its storage connections open.
      */
     replaceTab(): Promise<void>;
+    /** The current tab's window handle. */
+    windowHandle(): Promise<string>;
+    /** Open a new tab, without switching to it; returns its handle. */
+    newTab(): Promise<string>;
+    /** Switch to the tab with this handle, bringing it to the front. */
+    switchTo(handle: string): Promise<void>;
+    /** Close the current tab; switch to another one before the next command. */
+    closeTab(): Promise<void>;
     /** Run a script in the page; `arguments` holds `args`, and a returned promise is awaited. */
     execute<T>(script: string, args?: unknown[]): Promise<T>;
     /** Hide the window: WebDriver's minimize, else the Dock through AppleScript. */
@@ -34,8 +42,11 @@ export interface Safari {
 
 /** A running safaridriver. */
 export interface SafariDriver {
-    /** Start a session. */
-    session(): Promise<Safari>;
+    /**
+     * Start a session.
+     * @param options - scriptTimeout: how long `execute` may wait, in ms (WebDriver's default is 30 s)
+     */
+    session(options?: { scriptTimeout?: number }): Promise<Safari>;
     /** Stop the driver. */
     close(): Promise<void>;
 }
@@ -293,10 +304,11 @@ export async function startSafariDriver(): Promise<SafariDriver> {
     };
 
     return {
-        async session() {
+        async session(options = {}) {
             step("starting a session");
+            const timeouts = options.scriptTimeout === undefined ? {} : { timeouts: { script: options.scriptTimeout } };
             const { sessionId } = await call<{ sessionId: string }>("POST", "/session", {
-                capabilities: { alwaysMatch: { browserName: "safari" } },
+                capabilities: { alwaysMatch: { browserName: "safari", ...timeouts } },
             }).catch((error: unknown) => {
                 throw new Error(`${String(error)}\nrunning: ${safariProcesses()}`, { cause: error });
             });
@@ -309,6 +321,15 @@ export async function startSafariDriver(): Promise<SafariDriver> {
                     const { handle } = await call<{ handle: string }>("POST", `${at}/window/new`, { type: "tab" });
                     await call("DELETE", `${at}/window`);
                     await call("POST", `${at}/window`, { handle });
+                },
+                windowHandle: () => call<string>("GET", `${at}/window`),
+                newTab: async () =>
+                    (await call<{ handle: string }>("POST", `${at}/window/new`, { type: "tab" })).handle,
+                switchTo: async (handle) => {
+                    await call("POST", `${at}/window`, { handle });
+                },
+                closeTab: async () => {
+                    await call("DELETE", `${at}/window`);
                 },
                 async execute<T>(script: string, args: unknown[] = []): Promise<T> {
                     // The async form, so a returned promise is awaited the same way in every case; the body

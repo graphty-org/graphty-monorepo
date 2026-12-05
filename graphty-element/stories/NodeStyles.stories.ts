@@ -34,7 +34,7 @@ const meta: Meta = {
     render: renderFn,
     decorators: [eventWaitingDecorator],
     argTypes: {
-        nodeColor: { control: "color", table: { category: "Colour" }, name: "node.color" },
+        nodeColor: { control: "color", table: { category: "Color" }, name: "node.color" },
         nodeShape: { control: "select", options: nodeShapes, table: { category: "Shape" }, name: "node.shape" },
         nodeSize: {
             control: { type: "range", min: 0.1, max: 10, step: 0.1 },
@@ -45,7 +45,7 @@ const meta: Meta = {
         nodeLabel: { control: "text", table: { category: "Label" }, name: "node.label" },
         nodeOpacity: {
             control: { type: "range", min: 0.1, max: 1, step: 0.1 },
-            table: { category: "Colour" },
+            table: { category: "Color" },
             name: "node.opacity",
         },
     },
@@ -319,7 +319,7 @@ export const Halo: Story = {
         );
         await holds(
             halos.get("teal")?.name.toLowerCase().includes("#00bcd4") === true,
-            "Styles/Node Halo: one highlight is drawn in the layer's own colour",
+            "Styles/Node Halo: one highlight is drawn in the layer's own color",
         );
         await assertDistinctPicture(scene, "Styles/Node");
     },

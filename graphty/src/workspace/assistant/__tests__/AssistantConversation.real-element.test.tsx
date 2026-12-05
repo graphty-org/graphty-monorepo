@@ -439,25 +439,19 @@ describe("talking to the Assistant", () => {
         });
         // With no words of the model's own, each step is what it came to.
         assert.match(lines[0] ?? "", /^Found 2 nodes with \S.*even/);
-        assert.strictEqual(lines[1], "Colored 3 nodes, in assistant node style");
+        assert.strictEqual(lines[1], "Colored 3 nodes, in all");
         assert.strictEqual(lines[2], "Used Catalog");
         // The colored step opens to what it asked for and what came of it, in words.
-        const colored = within(turn).getByRole("button", { name: "Colored 3 nodes, in assistant node style" });
+        const colored = within(turn).getByRole("button", { name: "Colored 3 nodes, in all" });
         await userEvent.click(
-            page
-                .elementLocator(turn)
-                .getByRole("button", { name: "Colored 3 nodes, in assistant node style", exact: true }),
+            page.elementLocator(turn).getByRole("button", { name: "Colored 3 nodes, in all", exact: true }),
         );
         const item = colored.closest<HTMLElement>("li");
         assert.isNotNull(item);
         await within(item).findByText("Asked for");
         within(item).getByText("Set: color red");
         within(item).getByText("Result");
-        assert.lengthOf(
-            within(item).getAllByText("Colored 3 nodes, in assistant node style"),
-            2,
-            "the line and its result",
-        );
+        assert.lengthOf(within(item).getAllByText("Colored 3 nodes, in all"), 2, "the line and its result");
         assert.notInclude(item.textContent, "#ff0000");
     });
 

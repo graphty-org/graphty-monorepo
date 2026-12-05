@@ -8,7 +8,7 @@
  * publishes, so there is one derivation rather than twenty-four, and no per-algorithm branch that
  * can get it wrong.
  *
- * The coverage moves here and gets wider in the process. This walks the CATALOGUE, so an
+ * The coverage moves here and gets wider in the process. This walks the CATALOG, so an
  * algorithm added tomorrow is asserted about the moment it is declared, and the table below has
  * to be extended deliberately rather than a new algorithm quietly suggesting nothing.
  */

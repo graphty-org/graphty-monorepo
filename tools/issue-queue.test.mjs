@@ -1,12 +1,25 @@
 // Tests of tools/issue-queue.mjs on GraphQL answers shaped like GitHub's (the fields its queries ask for).
 // Run: node tools/issue-queue.test.mjs
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { claimsCommand, fetchLabeled, heldBy, heldEntry, main, namedIssues, sweepClaims } from "./issue-queue.mjs";
+import {
+    claimsCommand,
+    fetchLabeled,
+    heldBy,
+    heldEntry,
+    machineFacts,
+    main,
+    namedIssues,
+    sweepClaims,
+} from "./issue-queue.mjs";
+import { isolateGit } from "./isolated-git-env.mjs";
+
+isolateGit();
 
 const NOW = Date.parse("2026-11-02T12:00:00Z");
 const user = (login) => ({ __typename: "User", login });
@@ -416,55 +429,58 @@ describe("jobs", () => {
         assert.deepEqual(r.rescan, []);
     });
 
-    it("keeps a critical issue's job led by it when a lower multi-issue job joins it, at most four issues", () => {
-        const joined = JSON.parse(
+    it("keeps jobs that share only a file apart, the later one waiting on the earlier (#11475)", () => {
+        const r = JSON.parse(
             run(cache([{ issues: [3, 2], files: ["a.ts"] }, { issues: [1], files: ["a.ts"] }, { issues: [4, 5] }])).out,
         );
         assert.deepEqual(
-            joined.jobs.map((j) => [j.lead, j.priority, j.issues]),
+            r.jobs.map((j) => [j.lead, j.priority, j.issues, j.after ?? null, j.shares ?? null]),
             [
-                [1, "critical", [1, 2, 3]],
-                [4, "low", [4, 5]],
+                [1, "critical", [1], null, null],
+                [2, "medium", [2, 3], 1, "a.ts"],
+                [4, "low", [4, 5], null, null],
             ],
         );
-        const tooBig = JSON.parse(
-            run(
-                cache([
-                    { issues: [2, 3, 4, 5], files: ["a.ts"] },
-                    { issues: [1], files: ["a.ts"] },
-                ]),
-            ).out,
-        );
-        assert.deepEqual(
-            tooBig.jobs.map((j) => [j.lead, j.priority, j.issues]),
-            [
-                [1, "critical", [1]],
-                [2, "medium", [2, 3, 4, 5]],
-            ],
+        const out = run(
+            cache([
+                { issues: [1], files: ["a.ts"] },
+                { issues: [2], files: ["a.ts"] },
+            ]),
+            ["jobs"],
+        ).out;
+        assert.match(
+            out.split("\n")[1],
+            /^job #2 medium -- no reason given; files a\.ts; waits on #1 \(shares a\.ts\)$/,
         );
     });
 
-    it("merges jobs that share a file or a family, leader first in queue order, at most four issues", () => {
+    it("merges jobs that share a family, leader first in queue order, at most four issues", () => {
         const r = JSON.parse(
             run(
                 cache([
                     { issues: [3, 99], files: ["a.ts", "pnpm-lock.yaml"], why: "x" },
                     { issues: [1], files: ["a.ts"], why: "y" },
                     { issues: [2], files: ["pnpm-lock.yaml", "b.ts"] },
-                    { issues: [4], files: ["c.ts"] },
-                    { issues: [5, 1], files: ["d.ts"] },
+                    { issues: [4], files: ["c.ts"], why: "z" },
+                    { issues: [5, 1], files: ["d.ts"], why: "w" },
                 ]),
             ).out,
         );
         assert.deepEqual(
-            r.jobs.map((j) => [j.lead, j.priority, j.issues]),
+            r.jobs.map((j) => [j.lead, j.issues, j.after ?? null]),
             [
-                [1, "critical", [1, 3]],
-                [2, "medium", [2]],
-                [4, "low", [4, 5]],
+                [1, [1], null],
+                [2, [2], null],
+                [3, [3], 1],
+                [4, [4, 5], null],
             ],
         );
-        assert.equal(r.jobs[0].why, "y; x");
+        assert.equal(r.jobs[3].why, "z; w");
+        const tooBig = JSON.parse(run(cache([{ issues: [1, 2, 3, 4] }, { issues: [5] }])).out);
+        assert.deepEqual(
+            tooBig.jobs.map((j) => j.issues),
+            [[1, 2, 3, 4], [5]],
+        );
     });
 
     it("prints one line per job and the grouping count", () => {
@@ -581,6 +597,46 @@ describe("sweepClaims", () => {
         assert.equal(judge(issue, facts({ transcriptAt: (s, b) => (b === "fix/1-a" ? NOW - 5 * MIN : 0) })).live, true);
         assert.equal(judge(issue, facts({ openPrBranches: new Set(["fix/1-a"]) })).why, "open pull request");
         assert.equal(judge(issue, facts({ worktreeChangedAt: () => NOW - 10 * MIN })).live, true);
+    });
+
+    it("keeps a claim whose worktree has uncommitted edits newer than the claim, releases a clean idle one", () => {
+        const at = NOW - 89 * MIN;
+        const issue = claimed(1, [marker(1, takenBody("round", "fix/1-a"), at)]);
+        const dirty = (t) => facts({ worktreeDirtyAt: (wt) => (wt === ".worktrees/w7" ? t : 0) });
+        const c = judge(issue, dirty(at + 30 * MIN));
+        assert.equal(c.live, true);
+        assert.equal(c.why, "uncommitted edits since the claim");
+        assert.equal(judge(issue, dirty(at - MIN)).action, "release"); // edits older than the claim are not its work
+        assert.equal(judge(issue).action, "release");
+    });
+
+    it("reads one unstaged edit and an untracked file as uncommitted edits in a real worktree", () => {
+        const dir = mkdtempSync(join(tmpdir(), "claims-dirty-"));
+        const run = (...args) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+        run("init", "-q");
+        writeFileSync(join(dir, "a.ts"), "1\n");
+        run("add", "a.ts");
+        run("commit", "-qm", "init");
+        // machineFacts reads the slot tickets and removes dead ones: its own empty slot directories, never the main
+        // checkout's shared tmp/test-slots, whose dead tickets it deleted and the test guard refused (#11486)
+        const kinds = ["TEST", "GPU", "LINT"].map((k) => `GRAPHTY_${k}_SLOTS_DIR`);
+        const saved = kinds.map((k) => process.env[k]);
+        for (const k of kinds) process.env[k] = mkdtempSync(join(tmpdir(), "claims-slots-"));
+        let f;
+        try {
+            f = machineFacts(dir, new Set());
+        } finally {
+            kinds.forEach((k, i) => (saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i])));
+        }
+        assert.equal(f.worktreeDirtyAt("."), 0);
+        // one unstaged edit: `git status --porcelain` printed ` M a.ts`, whose leading space trim() removed
+        writeFileSync(join(dir, "a.ts"), "2\n");
+        const edited = statSync(join(dir, "a.ts")).mtimeMs;
+        assert.equal(f.worktreeDirtyAt("."), edited);
+        assert.ok(f.worktreeChangedAt(".") >= edited);
+        writeFileSync(join(dir, "b.ts"), "new\n");
+        assert.equal(f.worktreeDirtyAt("."), Math.max(edited, statSync(join(dir, "b.ts")).mtimeMs));
+        assert.equal(f.worktreeDirtyAt("missing"), 0);
     });
 
     it("keeps another live session's claim for 24 h of branch activity, never the round's own", () => {

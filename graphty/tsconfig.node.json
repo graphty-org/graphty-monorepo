@@ -21,7 +21,11 @@
         "vite.boot-files.ts",
         "vite.sample-data.ts",
         "vite.workspace-source.ts",
+        "vite.keep-page.ts",
         "test/**/*.ts",
+        // the safaridriver harness test/safari-tab-return.ts drives Safari with
+        "../graphty-element/test/lifecycle/safaridriver.ts",
+        "../graphty-element/test/lifecycle/processes.ts",
         "bench/**/*.ts"
     ]
 }

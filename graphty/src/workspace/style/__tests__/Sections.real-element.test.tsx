@@ -699,15 +699,19 @@ describe("the Style tab's sections", () => {
         });
     });
 
-    it("shows every eye at rest, names a hidden row's eye 'Show', and deletes Everything like any row", async () => {
+    it("hides a shown row's eye at rest, names a hidden row's eye 'Show', and deletes Everything like any row", async () => {
         const { session } = await openScene();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
         await userEvent.unhover(page.getByRole("tree", { name: "Style layers", exact: true }));
         const eyes = within(tree).getAllByRole("button", { name: /^(Hide|Show) / });
         assert.isAbove(eyes.length, 3);
-        for (const eye of eyes) {
-            assert.equal(getComputedStyle(eye).opacity, "1", `${eye.getAttribute("aria-label") ?? ""} shows at rest`);
-        }
+        // As Figma's eye (owner, 2026-11-27): drawn on a hovered or focused row, or while the layer is hidden.
+        await waitFor(() => {
+            for (const eye of eyes) {
+                const name = eye.getAttribute("aria-label") ?? "";
+                assert.equal(getComputedStyle(eye).opacity, name.startsWith("Show") ? "1" : "0", `${name} at rest`);
+            }
+        });
         const key = within(tree).getByRole("treeitem", { name: /^Key people, / });
         await userEvent.click(page.elementLocator(key).getByRole("button", { name: "Hide Key people", exact: true }));
         await within(key).findByRole("button", { name: "Show Key people" });

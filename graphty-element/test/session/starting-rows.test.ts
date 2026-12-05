@@ -1,5 +1,5 @@
 /**
- * @file The starting rows (Everything, Selected and Hovered) behind the `startingRows` project
+ * @file The starting rows (Everything, Selected, Hovered and Peeked) behind the `startingRows` project
  * setting, the `{ match: "state" }` selector they read, that they are ordinary rows, and the
  * `runPlacement` setting that puts a run's layer on top of the reader's rows.
  */
@@ -96,7 +96,7 @@ describe("the starting rows", () => {
         assert.deepStrictEqual(session.styles.tree(), []);
     });
 
-    it("arrive with the setting in one step: Everything pinned to the bottom, Selected and Hovered to the top", async () => {
+    it("arrive with the setting in one step: Everything pinned to the bottom, Selected, Hovered and Peeked to the top", async () => {
         const session = await lesMis();
 
         await session.config.set({ startingRows: true });
@@ -106,8 +106,10 @@ describe("the starting rows", () => {
             session.styles.tree().map((each) => [each.name, each.pin]),
             [
                 ["Everything", "bottom"],
+                ["Filtered Out", "top"],
                 ["Selected", "top"],
                 ["Hovered", "top"],
+                ["Peeked", "top"],
             ],
             "bottom first",
         );
@@ -126,7 +128,7 @@ describe("the starting rows", () => {
         });
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Mine", "Selected", "Hovered"],
+            ["Everything", "Mine", "Filtered Out", "Selected", "Hovered", "Peeked"],
         );
 
         await session.undo();
@@ -149,7 +151,7 @@ describe("the starting rows", () => {
         assert.strictEqual(session.styles.counts(node).matched, 1);
         assert.strictEqual(session.styles.counts(node).painted["node.haloColor"], 1);
         assert.deepStrictEqual(session.styles.get(node)?.set, {
-            "node.haloColor": "#0077BB",
+            "node.haloColor": "#A67C00",
             "node.haloScale": 1.45,
             "node.haloOpacity": 1,
         });
@@ -196,7 +198,9 @@ describe("the starting rows", () => {
             session.styles.tree().map((each) => [each.name, each.pin]),
             [
                 ["Everything", "bottom"],
+                ["Filtered Out", "top"],
                 ["Pointer", "top"],
+                ["Peeked", "top"],
             ],
         );
         assert.strictEqual(session.styles.get(part(session, "Everything", "node"))?.set?.["node.color"], "#00ff00");
@@ -207,7 +211,7 @@ describe("the starting rows", () => {
         await session.undo();
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Selected", "Hovered"],
+            ["Everything", "Filtered Out", "Selected", "Hovered", "Peeked"],
         );
     });
 });

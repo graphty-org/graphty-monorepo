@@ -54,6 +54,7 @@ import {
 import { nextShared } from "../../src/collector/snapshots.js";
 import { DAY, MIN } from "../../src/model/items.js";
 import type { ReleaseSeen } from "../../src/model/snapshots.js";
+import { SLAS } from "../../src/sla/config.js";
 import { fixture, masterRuns, NOW } from "./fake-github.js";
 
 /** A GitHub Actions expression, `${{ body }}`, as a workflow file spells it. */
@@ -311,6 +312,25 @@ describe("runner use", () => {
             saturated: true,
             unassigned: false,
         });
+    });
+
+    it("a pool full at GitHub's measured ceiling for this repository is saturated, not unassigned", () => {
+        // issue #11448 (2026-12-04): ci.jobs_running sat at 174-182 with 1,500 jobs waiting while the limit read
+        // 300, so ci.saturated never fired and the backlog showed as ci.not_assigned
+        const use = runnerUse(
+            [
+                {
+                    ...jobs("jobs-pr-40238975833.json")[0],
+                    status: "queued",
+                    labels: ["ubuntu-24.04"],
+                    created_at: new Date(NOW - 10 * MIN).toISOString(),
+                },
+            ],
+            [],
+            NOW,
+        );
+        const full = { ...use, running: { linux_windows: 179, macos: 0, other: 0 } };
+        expect(runnerFlags(full, SLAS.runnerLimits.linux_windows)).toEqual({ saturated: true, unassigned: false });
     });
 });
 

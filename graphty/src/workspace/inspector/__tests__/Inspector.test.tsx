@@ -19,6 +19,7 @@ import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { makeWorkspaceValue, WorkspaceContext } from "../../state/WorkspaceContext";
 import { Inspector } from "../Inspector";
+import { formatNumber } from "../words";
 
 /** Two rings of six joined by one bridge; each node labeled, each edge weighted by `shared`. */
 const NODES = Array.from({ length: 12 }, (_, i) => ({ id: `n${String(i)}`, label: `Node ${String(i)}` }));
@@ -119,6 +120,16 @@ describe("the inspector", () => {
         const overviewSection = screen.getByRole("group", { name: "Overview" });
         assert.isNotNull(within(overviewSection).getByRole("group", { name: "Nodes showing" }));
         assert.isNull(within(overviewSection).queryByRole("group", { name: "Nodes" }));
+        // The Overview measures what is showing (#11398): the element's visible density and components.
+        const shown = on.data.statistics({ scope: "visible" });
+        assert.include(
+            within(overviewSection).getByRole("group", { name: "Density" }).textContent,
+            formatNumber(shown.density),
+        );
+        assert.include(
+            within(overviewSection).getByRole("group", { name: "Components" }).textContent,
+            String(shown.components.count),
+        );
         const fullGraph = screen.getByRole("group", { name: "Full graph" });
         assert.equal(fullGraph.getAttribute("data-testid"), "control-section");
         assert.isNotNull(within(fullGraph).getByRole("heading", { name: /Full graph/ }));
@@ -492,6 +503,7 @@ describe("the inspector", () => {
         });
         const statistics = on.data.statistics();
 
+        await userEvent.click(page.getByRole("button", { name: "More statistics" }));
         await waitFor(() => {
             assert.isNotNull(
                 screen.getByText(`${String(statistics.components.isolatedCount)} nodes joined to no other node`),
@@ -533,6 +545,41 @@ describe("the inspector", () => {
             assert.equal(on.runs.get(first.id)?.status, "canceled");
         });
         second.cancel();
+    });
+
+    it("shows a running run's progress beside Running, rising as the run reports it", async () => {
+        const working: { context?: RunExecutionContext } = {};
+        const execute = (context: RunExecutionContext): Promise<RunOutcome> =>
+            new Promise((_resolve, reject) => {
+                working.context = context;
+                context.report({ phase: "iterating", completed: 1, total: 4 });
+                context.signal.addEventListener("abort", () => {
+                    reject(new Error("canceled"));
+                });
+            });
+        const { session: on, store } = await renderInspector(execute);
+        const run = on.runs.start("pagerank");
+        run.then(undefined, () => undefined);
+
+        act(() => {
+            store.set({ inspected: { kind: "measure-row", id: run.id } });
+        });
+        await screen.findByText("Running");
+        const bar = await screen.findByRole("progressbar", { name: "Progress" });
+        await waitFor(() => {
+            assert.equal(bar.getAttribute("aria-valuenow"), "25");
+        });
+
+        act(() => {
+            working.context?.report({ completed: 3 });
+        });
+        await waitFor(() => {
+            assert.equal(screen.getByRole("progressbar", { name: "Progress" }).getAttribute("aria-valuenow"), "75");
+        });
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("progressbar", { name: "Progress" }));
+        });
     });
 
     it("says why a run failed in the app's words, never the element's code", async () => {

@@ -141,7 +141,6 @@ const OPEN: Readonly<Record<string, string>> = {
         ["reload"],
         "#10899: reloadSource with source-steps off keeps a held pair's first row instead of reducing its repeats",
     ),
-    "join link / prepare then load": "#10900: a link join is refused under source-steps",
 };
 
 /**
@@ -267,6 +266,29 @@ const JOINS: Readonly<Record<string, readonly [base: string, table: string, join
     link: [
         "id,score\na,5\nb,6\nc,7",
         "id,phone\na,1\nb,1\nc,2",
+        { shape: "link", keys: [{ file: "id", graph: "id" }], link: { columns: ["phone"] } },
+    ],
+    "link as nodes": [
+        "id,score\na,5\nb,6\nc,7",
+        "id,phone\na,1\nb,1\nc,2",
+        {
+            shape: "link",
+            keys: [{ file: "id", graph: "id" }],
+            link: { columns: ["phone"], as: "nodes", kind: "phone" },
+        },
+    ],
+    "link sharing two": [
+        "id,score\na,5\nb,6\nc,7",
+        "id,phone,mail\na,1,x\nb,1,x\nc,1,y",
+        {
+            shape: "link",
+            keys: [{ file: "id", graph: "id" }],
+            link: { columns: ["phone", "mail"], minShared: 2, kind: "same" },
+        },
+    ],
+    "link sharing none": [
+        "id,score\na,5\nb,6",
+        "id,phone\na,1\nb,2",
         { shape: "link", keys: [{ file: "id", graph: "id" }], link: { columns: ["phone"] } },
     ],
     rows: ["id,score\na,5\nb,6", "id,score\nc,7", { shape: "rows", keys: [{ file: "id", graph: "id" }] }],

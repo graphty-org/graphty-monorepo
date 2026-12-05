@@ -167,6 +167,7 @@ import {
     type JoinPlan,
     joinReport,
     type JoinTable,
+    type LinkFacts,
     planJoin,
 } from "./join";
 import type { RenderLimits } from "./limits";
@@ -235,6 +236,7 @@ import {
 import { type LoadHow, type NetworkRecord, refusalOf } from "./sources/references";
 import { refreshReport } from "./sources/refreshReport";
 import { rowsCopies, type StepsAct } from "./sources/steps/acts";
+import { adoptListed } from "./sources/steps/adopt";
 import { copyKey, resolveNode } from "./sources/steps/build";
 import {
     compileCommand,
@@ -263,6 +265,7 @@ import {
     mintSourceId,
     nodeIdsOf,
     nodeOfId,
+    openedAsBuilt,
     projectBuild,
     type ProjectedGraph,
     refOf,
@@ -4388,6 +4391,24 @@ export class SessionData implements SessionDataApi {
         if (this.sourceDraft !== null) {
             throw draftOpenError(this.sourceDraft.id);
         }
+        const committed = this.stepsValue();
+        // A graph an older project file brought in is records no step builds: the draft adopts its
+        // loads as sources and steps, so a staged file can be matched and joined onto it (#11459).
+        const { knownFields } = this.readConfig();
+        const slice = this.writes.slice();
+        const adopted = adoptListed({
+            value: committed,
+            copies: this.stepsCopies(),
+            listed: this.storedSources(),
+            provenance: (slice.values.get(PROVENANCE_VALUE) as Provenance | undefined) ?? {},
+            nodes: slice.nodes,
+            edges: slice.edges,
+            known: {
+                nodeIdPath: knownFields.nodeIdPath,
+                source: knownFields.edgeSrcIdPath ?? "source",
+                target: knownFields.edgeDstIdPath ?? "target",
+            },
+        });
         const draft = new SourceDraftHandle(
             {
                 read: (source, options) => this.readStaged(source, options),
@@ -4416,8 +4437,9 @@ export class SessionData implements SessionDataApi {
                 redraw: () => this.writes.drawing?.resume(),
                 edgeIds: (side) => (side === "after" ? this.afterEdgeIds : null) ?? this.stepsEdgeIds(),
             },
-            { value: this.stepsValue(), copies: this.stepsCopies() },
+            adopted ?? { value: committed, copies: this.stepsCopies() },
             { ...(options.askOverlap === undefined ? {} : { askOverlap: options.askOverlap }) },
+            adopted === null ? null : { committed, sources: adopted.sources },
         );
         this.sourceDraft = draft;
         this.writes.emit?.("data:draft-changed", { draft: draft.id, reason: "opened" });
@@ -4718,11 +4740,22 @@ export class SessionData implements SessionDataApi {
         const value = this.stepsValue();
         const idPath = this.readConfig().knownFields.nodeIdPath;
         const after = projectBuild(buildOf(drawn.value, drawn.copies), drawn.value, idPath);
-        const diff = diffGraph(
-            projectBuild(buildOf(value, this.stepsCopies()), value, idPath),
-            after,
-            this.stepsEdgeIds(),
-        );
+        // Over an older file's loads the draft adopted, the graph is read as their build, as its
+        // commit reads it (issue #11459), so what they build already is no addition.
+        const adopted = this.sourceDraft?.adoptedBase() ?? null;
+        const { nodes, edges } = this.writes.slice();
+        const { before, edgeIds } =
+            adopted === null
+                ? {
+                      before: projectBuild(buildOf(value, this.stepsCopies()), value, idPath),
+                      edgeIds: this.stepsEdgeIds(),
+                  }
+                : openedAsBuilt(
+                      projectBuild(buildOf(adopted.value, adopted.copies), adopted.value, idPath),
+                      nodes,
+                      edges,
+                  );
+        const diff = diffGraph(before, after, edgeIds);
         return { diff, idPath, after };
     }
 
@@ -9658,6 +9691,7 @@ interface TableJoin {
     readonly shape: JoinShape;
     readonly plan: Exclude<JoinPlan, { kind: "rows" }>;
     readonly matched: number;
+    readonly linked?: LinkFacts;
 }
 
 /**
@@ -9667,7 +9701,8 @@ interface TableJoin {
  * @param choices - The join.
  * @param shape - The shape when the choices give none.
  * @returns The plan, its shape and how many rows matched.
- * @throws A `GraphtyError` with `E_BAD_COMMAND` when the rows read as a load.
+ * @throws A `GraphtyError` with `E_BAD_COMMAND` when the rows read as a load, or `E_JOIN_NO_LINKS` when a
+ *   link join links no pair.
  */
 function planTableJoin(table: JoinedTable, graph: JoinGraph, choices: JoinChoices, shape: JoinShape): TableJoin {
     const planned = planJoin(table, graph, choices, shape);
@@ -9678,6 +9713,14 @@ function planTableJoin(table: JoinedTable, graph: JoinGraph, choices: JoinChoice
             message: `Rows read as ${planned.shape} are a load, not a join: load the draft with a mode instead.`,
             source: "data",
             details: { reason: "not-a-join", shape: planned.shape },
+        });
+    }
+    if (planned.linked && plan.kind === "edges" && plan.edges.length === 0 && plan.nodes.length === 0) {
+        throw new GraphtyError({
+            code: "E_JOIN_NO_LINKS",
+            message: "The link join linked no pair of nodes.",
+            source: "data",
+            details: { shape: planned.shape, ...planned.linked },
         });
     }
     return { ...planned, plan };

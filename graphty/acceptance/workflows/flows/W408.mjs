@@ -10,7 +10,7 @@
  */
 import assert from "node:assert/strict";
 
-import { runFor } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, look, rises } from "../prepare-data.mjs";
 import { filterDone, filterStep, newFilter, stepExcept } from "../steps.mjs";
 
@@ -45,6 +45,10 @@ export default {
         await runFor(p, "louvain", "Louvain");
         const betweenness = await runFor(p, "betweenness", "Betweenness");
         await bindStyle(p, "node.size", { run: betweenness, field: "value" });
+        // Betweenness's Run adds a color layer above Louvain's topic layers and paints every word by
+        // its score; the plan colors words by topic and sizes them by Betweenness, so that one color
+        // layer is switched off (the size binding is on the Everything layer and stays)
+        await hideRunLayers(p, [betweenness]);
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         // hover-a-node, prepared last: a later pointer move replaces it
         await p.session((s) => s.selection.hover("policy"));

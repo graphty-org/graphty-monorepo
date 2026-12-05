@@ -10,7 +10,7 @@
  */
 import assert from "node:assert/strict";
 
-import { hideRunLayers, legendNames, runFor, showLegend } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor, showLegend } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, legendShows } from "../prepare-data.mjs";
 
 export default {
@@ -87,9 +87,18 @@ export default {
                 JSON.stringify(rules),
             );
         },
-        "the Legend card shows the year colors: 2019, 2020 and 2021": async (g) => {
+        "the Legend card shows the year color scale, from 2019 to 2021": async (g) => {
             await legendShows(g, [["node.color", "year"]]);
-            await legendNames(g, ["2019", "2020", "2021"]);
+            // year is a number column, so its color is a scale the key labels at its two ends (2020
+            // lies between them), written with the key's digit grouping; read by the scale's accessible
+            // name, since its label and ends are separate lines of the card's text
+            assert.equal(
+                await g.page
+                    .getByRole("region", { name: "Legend" })
+                    .getByRole("img", { name: "Color: year 2,019 2,021", exact: true })
+                    .count(),
+                1,
+            );
         },
     },
 

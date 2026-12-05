@@ -99,15 +99,16 @@ export default {
 
     checks: {
         "one edge per sender and recipient pair, each counting that pair's messages": async (g) => {
+            // every edge, the ones the neighborhood card hides too
             const edges = await g.session((s) =>
-                s.data.edges().map((e) => [`${e.source}>${e.target}`, Number(e.count)]),
+                s.data.edges({ scope: "graph" }).map((e) => [`${e.source}>${e.target}`, Number(e.count)]),
             );
             assert.equal(edges.length, Object.keys(PAIRS).length, JSON.stringify(joined));
             for (const [pair, count] of edges) assert.equal(count, PAIRS[pair], pair);
         },
         "the two people who only post in ch5 are not linked": async (g) => {
             const linked = await g.session((s) =>
-                s.data.edges().some((e) => [e.source, e.target].sort().join(" ") === "u29 u30"),
+                s.data.edges({ scope: "graph" }).some((e) => [e.source, e.target].sort().join(" ") === "u29 u30"),
             );
             assert.equal(linked, false);
         },

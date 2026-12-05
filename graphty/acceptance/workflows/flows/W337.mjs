@@ -161,19 +161,6 @@ export default {
             for (const e of edges)
                 assert.ok(e.condition === "healthy" && e.abs_coefficient >= 0.7 && e.p_adj < 0.05, JSON.stringify(e));
         },
-        "no shown taxon is isolated, and the summary says how many were dropped": async (g) => {
-            const r = await g.session((s) => {
-                const degree = {};
-                for (const e of s.data.edges({ scope: "visible" }))
-                    for (const end of [e.source, e.target]) degree[end] = (degree[end] ?? 0) + 1;
-                return {
-                    lonely: s.data.nodes({ scope: "visible" }).filter((n) => !degree[n.id]).length,
-                    summary: s.visibility.summary,
-                };
-            });
-            assert.equal(r.lonely, 0);
-            assert.ok(r.summary.visibleNodes < r.summary.totalNodes, JSON.stringify(r.summary));
-        },
         "a negative and a positive association differ in color, and -0.7 is as wide as 0.7": async (g) => {
             const r = await g.session((s) => {
                 const find = (a, b) =>
@@ -230,6 +217,21 @@ export default {
             assert.deepEqual(r.app, r.own);
             assert.ok(r.app[1] > 1, `${r.app[1]} groups`);
         },
+        // fails on a known bug (#11397: the Isolated rule reads the whole graph, so a taxon whose
+        // every association the cutoff card hides is not dropped)
+        "no shown taxon is isolated, and the summary says how many were dropped": async (g) => {
+            const r = await g.session((s) => {
+                const degree = {};
+                for (const e of s.data.edges({ scope: "visible" }))
+                    for (const end of [e.source, e.target]) degree[end] = (degree[end] ?? 0) + 1;
+                return {
+                    lonely: s.data.nodes({ scope: "visible" }).filter((n) => !degree[n.id]).length,
+                    summary: s.visibility.summary,
+                };
+            });
+            assert.equal(r.lonely, 0);
+            assert.ok(r.summary.visibleNodes < r.summary.totalNodes, JSON.stringify(r.summary));
+        },
     },
 
     pending: [
@@ -249,5 +251,5 @@ export default {
             reason: "shared step compare-networks-side-by-side is pending: no side-by-side or overlay of two graphs",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "no shown taxon is isolated, and the summary says how many were dropped", bug: 11397 }],
 };

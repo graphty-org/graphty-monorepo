@@ -418,22 +418,23 @@ export function rises(records, drawn, value, what) {
  * For checks: the latest Shortest path run, its nodes in path order (graphty-element marks each
  * node on the path with `onPath` and its `order`), whether it is out of date, and its settings.
  * @param g the readers
+ * @param [scope] the nodes to read ("graph" for the hidden ones too); what is shown when absent
  * @returns the path's node ids, its stale note (null when current) and its settings
  */
-export function latestPath(g) {
-    return g.session((s) => {
+export function latestPath(g, scope) {
+    return g.session((s, scope) => {
         const run = s.runs.list().findLast((r) => r.algorithm === "shortest-path");
         const r = run && s.results.get(run.id);
         return {
             nodes: s.data
-                .nodes()
+                .nodes(scope === undefined ? undefined : { scope })
                 .filter((n) => r?.node(n.id)?.onPath)
                 .sort((a, b) => r.node(a.id).order - r.node(b.id).order)
                 .map((n) => String(n.id)),
             stale: run?.stale ?? null,
             params: run ? { ...run.params } : null,
         };
-    });
+    }, scope);
 }
 
 /**

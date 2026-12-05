@@ -42,9 +42,16 @@ export default {
             const box = (end) =>
                 u.page.getByRole("textbox", { name: `alignment_score ${end}, number`, exact: true }).last();
             await box("from").waitFor();
-            // the card's from and to boxes start at the column's span, which the check below holds
-            // to graphty-element's own count
-            assert.deepEqual([Number(await box("from").inputValue()), Number(await box("to").inputValue())], [27, 88]);
+            // the card's from and to boxes start empty, showing the column's span as their
+            // placeholders; the check below holds that span to graphty-element's own count
+            const shown = async (end) => [await box(end).inputValue(), await box(end).getAttribute("placeholder")];
+            assert.deepEqual(
+                [await shown("from"), await shown("to")],
+                [
+                    ["", "27"],
+                    ["", "88"],
+                ],
+            );
         });
         await u.step("2. Raise the alignment-score lower bound to 40 on that card", async () => {
             await filterRange(u, "alignment_score", { from: 40 });

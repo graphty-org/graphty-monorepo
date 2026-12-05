@@ -81,7 +81,8 @@ export default {
                 "X1",
             ]),
         "the route X1, W2, S2, S3 has its layer": async (g) => {
-            assert.deepEqual((await latestPath(g)).nodes, ["X1", "W2", "S2", "S3"]);
+            // over every host: the two-hop card hides S3, the route's end, so the shown nodes alone miss it
+            assert.deepEqual((await latestPath(g, "graph")).nodes, ["X1", "W2", "S2", "S3"]);
             assert.ok(await g.session((s) => s.styles.list().some((l) => l.name === "Shortest path")));
         },
         "the two-hop card from X1 keeps X1, W1, W2, S1 and S2": async (g) =>

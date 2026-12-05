@@ -55,9 +55,10 @@ export default {
 
     checks: {
         "the shown nodes are Ann's two-hop neighborhood over the whole graph": async (g) => {
-            const facts = await g.session((s) => ({
+            // selection.members is async and answers { nodes, edges }
+            const facts = await g.session(async (s) => ({
                 shown: [...s.visibility.nodes].map(String).sort(),
-                members: [...s.selection.members({ neighborsOf: ["P1"], depth: 2 })].map(String).sort(),
+                members: (await s.selection.members({ neighborsOf: ["P1"], depth: 2 })).nodes.map(String).sort(),
             }));
             const want = ["A1", "A2", "A3", "A4", "P1", "P2", PHONE_1].sort();
             assert.deepEqual(facts, { shown: want, members: want });

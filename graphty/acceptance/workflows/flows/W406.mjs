@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 
 import { legendNames, showLegend } from "../prepare-analysis.mjs";
 import { bindStyle, look } from "../prepare-data.mjs";
-import { filterDone, filterStep, filterValues, newFilter } from "../steps.mjs";
+import { filterDone, filterStep, newFilter } from "../steps.mjs";
 
 const RELATIONS = ["is evidence for", "contradicts", "is part of", "explains"];
 const NOTE = "Trust and risk pull against each other in every interview";
@@ -53,7 +53,13 @@ export default {
         await u.step("4. Review the links of one relation", async () => {
             await newFilter(u, "edges", "All");
             await filterStep(u, "relation", "Keep");
-            await filterValues(u, "relation", ["is evidence for"]);
+            // graphty-element lists relation (4 values over 5 links, nearly one per link) as a text
+            // column, so the card matches text rather than offering a checklist: "Is exactly" the one
+            // relation, typed
+            await u.click(u.page.getByRole("combobox", { name: "relation: how to match", exact: true }).last());
+            await u.click(u.page.getByRole("option", { name: "Is exactly", exact: true }));
+            await u.click(u.page.getByRole("combobox", { name: "relation: text to match", exact: true }).last());
+            await u.type("is evidence for");
             await filterDone(u);
         });
         await u.step("5. Read the Legend card for the deliverable", () => showLegend(u));

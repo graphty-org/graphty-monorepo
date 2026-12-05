@@ -30,6 +30,7 @@ import {
     nodesOffCanvas,
     runAlgorithm,
 } from "../prepare-data.mjs";
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { legendLists, openLargeFromStart, toggleLegend, wheelZoomIn } from "../steps.mjs";
 
 // the prepared graph's facts, read at the end of the prepare, before the walk opens the large graph
@@ -64,6 +65,10 @@ export default {
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         const louvain = await runAlgorithm(p, "louvain", "Louvain", { resolution: 1 }, { seed: 1 });
         const degree = await runAlgorithm(p, "degree", "Degree", { direction: "in" });
+        // Degree's own color layer sits above the Louvain folder and paints every node, so no
+        // community would be drawn in its color or listed in the legend: the reader switches it off
+        // and keeps in-degree on the size binding below
+        await hideRunLayers(p, [degree]);
         await bindStyle(p, "node.size", { run: degree, field: "value" });
         await bindStyle(p, "edge.color", "relation");
         await p.session(async (s) => {

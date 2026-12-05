@@ -109,7 +109,7 @@ export default {
             assert.deepEqual(values, [4, 3, 2, 1]);
         },
         "the nodes' time is year": async (g) =>
-            assert.equal(await g.session((s) => s.time.field?.nodes?.start), "data.year"),
+            assert.equal(await g.session((s) => s.time.field?.nodes?.start), "year"),
     },
 
     pending: [

@@ -19,9 +19,6 @@ import assert from "node:assert/strict";
 import { loadTables } from "../prepare-data.mjs";
 import { canvasTool, centerNode, clickCanvasCenter, filterToNeighbors } from "../steps.mjs";
 
-// every node's position, read at the end of the prepare
-const before = { at: null };
-
 /**
  * Every node's position now, by id, without waiting for a move to end.
  * @param g the readers
@@ -42,15 +39,38 @@ function ringsAroundN07(at) {
 }
 
 /**
- * Whether every shown node is where the prepare left it.
- * @param at id to [x, y, z]
- * @returns true when nothing has moved
+ * Where n06, n07 and n08 are drawn on the screen now, mid-move included. session.positions holds
+ * the layout's answer from the moment it is built; only the drawn picture travels
+ * (graphty-element/src/transitions/LayoutTransitionRunner.ts), so a glide is read on the screen.
+ * @param g the readers
+ * @returns id to [x, y]
  */
-function unmoved(at) {
-    // the shown nodes only: Filter to neighbors hid some of the nodes the prepare read
-    return Object.keys(at).every((id) =>
-        before.at[id]?.every((v, i) => Math.abs(v - at[id][i]) <= 1e-6 * Math.max(1, Math.abs(v))),
+const drawn = (g) =>
+    g.element(
+        (e, ids) =>
+            Object.fromEntries(
+                ids.map((id) => {
+                    const at = e.nodeScreenPosition(id);
+                    return [id, at ? [at.x, at.y] : null];
+                }),
+            ),
+        ["n06", "n07", "n08"],
     );
+
+/**
+ * How far a triangle is from having equal sides at one corner, as a part of the longer side: 0
+ * when the other two nodes sit on one ring around that corner. It does not change with where the
+ * camera is or how far it is zoomed, so it compares two drawings of the same nodes.
+ * @param at id to [x, y]
+ * @param center the corner
+ * @param a one other node
+ * @param b the other
+ * @returns the relative difference of the two sides
+ */
+function offRing(at, center, a, b) {
+    const ra = Math.hypot(at[a][0] - at[center][0], at[a][1] - at[center][1]);
+    const rb = Math.hypot(at[b][0] - at[center][0], at[b][1] - at[center][1]);
+    return Math.abs(ra - rb) / Math.max(ra, rb);
 }
 
 /**
@@ -104,9 +124,6 @@ export default {
             await s.layout.set("radial", { options: { seed: 1, root: "n06" } });
             await s.layout.settle();
         });
-        before.at = await p.session((s) =>
-            Object.fromEntries(s.data.nodes().map((n) => [n.id, Object.values(s.positions.get(n.id))])),
-        );
     },
 
     async walk(u) {
@@ -133,8 +150,12 @@ export default {
 
     checks: {
         "the nodes are seen between the old and the new arrangement": async (g) => {
-            const at = await positions(g);
-            assert.ok(!unmoved(at) && !ringsAroundN07(at), "the nodes are mid-move");
+            // before, n07 and n08 are on one ring around n06 (Rings around Reading list); after, n06
+            // and n08 are on one ring around n07; part of the way, they are drawn on neither
+            const at = await drawn(g);
+            assert.ok(Object.values(at).every(Boolean), JSON.stringify(at));
+            const [old, now] = [offRing(at, "n06", "n07", "n08"), offRing(at, "n07", "n06", "n08")];
+            assert.ok(old > 0.02 && now > 0.02, `not mid-move: ${JSON.stringify({ old, now, at })}`);
         },
         "the layout is Rings around n07, with n06 and n08 on its first ring": async (g) => {
             const now = await g.session(async (s) => {

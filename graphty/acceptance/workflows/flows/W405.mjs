@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 
 import { runFor } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, csvRows, look, rises } from "../prepare-data.mjs";
-import { filterCard, place, useFilter } from "../steps.mjs";
+import { canvasTool, filterCard, place, useFilter } from "../steps.mjs";
 
 // the fixture's edges of one group with a count of at least 3, as "a-b"
 const ROWS = csvRows("codes-edges.csv");
@@ -50,6 +50,22 @@ export default {
     async prepare(p) {
         await p.openProject("codes.graphty.json");
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [8, 30]);
+        // "one layout" for both groups: the app's Layout settings > "Shown nodes only" (on by default,
+        // graphty-element's layout.visibleOnly) lays the shown graph out again on every filter switch,
+        // so the reader turns it off first. Done here, before the layout and the cards, because
+        // turning it off with a card on lays the whole graph out again and would move every code.
+        const { u } = p;
+        await u.click(canvasTool(u, "Layout"));
+        const popover = u.page.getByRole("dialog", { name: "Layout" });
+        await u.click(popover.getByRole("button", { name: "Layout settings", exact: true }));
+        const settings = u.page.getByRole("dialog", { name: "Layout settings" });
+        const shownOnly = settings.getByRole("checkbox", { name: "Shown nodes only", exact: true });
+        if (await shownOnly.isChecked()) await u.click(shownOnly);
+        await settings.getByRole("checkbox", { name: "Shown nodes only", exact: true, checked: false }).waitFor();
+        await u.key("Escape");
+        await settings.waitFor({ state: "hidden" });
+        if (await popover.isVisible()) await u.key("Escape");
+        await popover.waitFor({ state: "hidden" });
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         await runFor(p, "louvain", "Louvain");
         await bindStyle(p, "edge.width", "count");

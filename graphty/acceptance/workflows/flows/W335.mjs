@@ -84,7 +84,8 @@ export default {
         },
         "the legend card shows the mean_year ramp from 2012 to 2024": async (g) => {
             await legendShows(g, [["node.color", "mean_year"]]);
-            await legendNames(g, ["mean_year", "2012", "2024"]);
+            // the legend writes numbers with digit grouping: the year 2012 reads "2,012"
+            await legendNames(g, ["mean_year", "2,012", "2,024"]);
         },
         "the unknown ends were listed before they were set aside": async () =>
             assert.ok(ignored.length > 0, JSON.stringify(ignored)),

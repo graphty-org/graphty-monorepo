@@ -18,7 +18,7 @@
 import assert from "node:assert/strict";
 
 import { loadTables } from "../prepare-data.mjs";
-import { centerNode, clickCanvasCenter, opened } from "../steps.mjs";
+import { clickCanvasCenter, find, opened } from "../steps.mjs";
 
 // what the saved project held and what came back when it was opened again, read in the prepare
 let reopened = null;
@@ -74,7 +74,13 @@ export default {
             // the middle of a 50,000-node drawing is often empty: Find puts a node there first, then
             // the selection Find made is cleared (Escape leaves the Find box, Escape on the drawing
             // clears), so the click alone selects what is under the pointer
-            await centerNode(u, "Person 00000");
+            // (centerNode, inlined: the large vault keeps its names in a "name" column, which a graph
+            // format does not read as the label -- only "label" -- so the inspector heads the node
+            // with its id, n0, not the name Find matched)
+            await u.page.emulateMedia({ reducedMotion: "reduce" });
+            await find(u, "Person 00000");
+            await u.page.getByRole("heading", { name: "n0", level: 2 }).waitFor();
+            await u.still();
             await u.key("/");
             await u.key("Escape");
             await u.key("Escape");

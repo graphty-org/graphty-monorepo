@@ -189,6 +189,7 @@ export function NodeValues({ id }: Readonly<{ id: NodeId }>): React.JSX.Element 
                     aria-label="Summary values"
                 >
                     <TypeRow session={session} kind="node" id={id} />
+                    <SourceRow session={session} kind="node" id={id} />
                     <AttributeRows rows={fileAttributes(session, "node", session.data.node(id))} />
                     {/* The row changes the selection, so it says so: in a tooltip for the pointer
                         and as its description for a screen reader; the command says the change. */}
@@ -607,6 +608,7 @@ export function EdgeValues({ id }: Readonly<{ id: string }>): React.JSX.Element 
                     }}
                 />
                 <TypeRow session={session} kind="edge" id={id} />
+                <SourceRow session={session} kind="edge" id={id} />
                 <AttributeRows rows={fileAttributes(session, "edge", edge)} />
             </ControlSection>
             {results.length > 0 && (
@@ -639,6 +641,29 @@ function TypeRow({
         return null;
     }
     return <DataRow stat name={value.plainName} value={session.data.typeOf(kind, id) ?? NO_VALUE} />;
+}
+
+/**
+ * The files a node or an edge came from, read from graphty-element's `session.data.sourcesOf`
+ * and named as `session.data.sources()` names them (#11540).
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @param props.kind - nodes or edges
+ * @param props.id - the node or edge
+ * @returns the row, "Sources" when several loads supplied it; nothing when no load recorded it
+ */
+function SourceRow({
+    session,
+    kind,
+    id,
+}: Readonly<{ session: GraphSession; kind: RecordKind; id: NodeId }>): React.JSX.Element | null {
+    const keys = session.data.sourcesOf(id, { kind });
+    if (keys.length === 0) {
+        return null;
+    }
+    const loads = session.data.sources();
+    const names = keys.map((key) => loads.find((each) => each.key === key)?.name ?? key);
+    return <DataRow stat name={names.length > 1 ? "Sources" : "Source"} value={names.join(", ")} />;
 }
 
 /** How many selected edges the list names before "N more edges". */

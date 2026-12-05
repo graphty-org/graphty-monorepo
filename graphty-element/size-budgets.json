@@ -3,19 +3,19 @@
     "headroomPercent": 10,
     "minimumHeadroomBytes": 1024,
     "entries": {
-        ".": 1409394,
-        "./session": 839607,
+        ".": 1410248,
+        "./session": 813200,
         "./schema": 21157,
         "./catalog": 193911,
-        "./commands": 1708,
-        "./extend": 138046,
+        "./commands": 1669,
+        "./extend": 137626,
         "./format": 1267,
-        "./logging": 11679,
+        "./logging": 11439,
         "./react": 1044,
-        "./webgpu": 14129,
+        "./webgpu": 13184,
         "./ai": 312955,
-        "./credentials": 7455,
-        "./bundle": 6204071
+        "./credentials": 6437,
+        "./bundle": 6204683
     },
     "lazyChunks": {
         "models": {
@@ -28,7 +28,7 @@
                 "@babylonjs/loaders/FBX",
                 "@babylonjs/loaders/USD"
             ],
-            "budget": 76861
+            "budget": 75761
         }
     }
 }

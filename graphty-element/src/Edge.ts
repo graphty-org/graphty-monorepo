@@ -4,6 +4,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
+import { routeMiddle } from "@graphty/graph-io/styles";
 import cloneDeep from "lodash/cloneDeep.js";
 import isEqual from "lodash/isEqual.js";
 import omit from "lodash/omit.js";
@@ -60,7 +61,6 @@ import {
     raisedArc,
     roundCorners,
     routeEnds,
-    routeMiddle,
     routeOutside,
     surfaceReach,
     type Xyz,
@@ -5778,7 +5778,7 @@ export class Edge {
         // a line drawn through its bends (straight or with its corners rounded) hangs its label on them, not on a curve
         // that uses them as control points
         const throughBends = line?.bezier !== true || (!sampled && !isMidpointCurve(line.bendCurve));
-        this.bentMiddle = throughBends ? Vector3.FromArray(routeMiddle(through)) : null;
+        this.bentMiddle = throughBends ? Vector3.FromArray(routeMiddle(through, 3)) : null;
 
         const a = Vector3.FromArray(route, 3 * span.first);
         const b = Vector3.FromArray(route, 3 * span.last);

@@ -56,6 +56,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import {
+    afterNote,
     blockHolds,
     claimsCommand,
     describe,
@@ -64,6 +65,7 @@ import {
     ghAllowed,
     guardPaths,
     mainRoot,
+    markOverlaps,
     queue,
     roundDir,
     runCli,
@@ -1083,13 +1085,14 @@ const splitRule = (ledger, g, options) => {
  * Jobs no agent can start go in `held` with their reason, listed by jobLines but never counted as startable (#9710):
  * `open` for a group whose every member has a live wait, `fix-red` for a pull request failing only owner-only checks
  * (PR Integrity), whose newest marker is `owner-review`, whose newest `released` marker says it waits on the owner's
- * review, or whose newest auto-merge marker turned auto-merge off for the app dry run (markerWait).
- * @param options `{ everyMemberReviewed, claims, isAncestor, urgent, diff, heads }`: the claims sweep's claims
+ * review, or whose newest auto-merge marker turned auto-merge off for the app dry run (markerWait), or whose newest
+ * marker is `inherited` with its cause issue still open (inheritedWait).
+ * @param options `{ everyMemberReviewed, claims, isAncestor, urgent, diff, heads, open }`: the claims sweep's claims
  *   (state.json), git ancestry on origin/master, the open critical and high issue numbers, in progress or not (default:
  *   those of q), `(branch) => files` its diff against origin/master: an `open` job touching `ledger.redLane` (check
  *   --fix reads it) is held, as the subagent rules hold it until the red full run clears (#10758), and
  *   `(branches) => Map branch -> ms` each red candidate's head commit time read now, since the stored pull requests
- *   can be 30 minutes old (#11413)
+ *   can be 30 minutes old (#11413), and the open issue numbers (default: those of q)
  * @returns `{ jobs, held, rescan, stale, unjustified, openEnded }`, unjustified the critical and high issues the scan
  *   blocked with no `due` time and none of the reasons in JUSTIFIED_BLOCK, openEnded the critical and high issues a
  *   live wait with no `due` time holds
@@ -1168,6 +1171,8 @@ export function ledgerJobs(ledger, q, now, options = {}) {
     const stale =
         Number.isNaN(age) || age > SCAN_STALE_MS ? `the last scan is older than 2 hours (${ledger.scannedAt})` : null;
     out.sort((a, b) => pos.get(a.lead) - pos.get(b.lead));
+    // two proposed groups sharing a file stay two jobs, the later waiting on the earlier (#11475)
+    markOverlaps(out);
     const pipe = pipeJobs(ledger, q, now, options, live);
     return {
         jobs: withPipeJobs(
@@ -1263,7 +1268,7 @@ const redJobs = (ledger, prs, q, now, live, options) => {
             continue;
         }
         const attempts = p.markers.filter((m) => m.kind === "fix attempt");
-        if (attempts.some((m) => now - m.at < RED_PR_IDLE_MS) || p.markers.at(-1)?.kind === "inherited") continue;
+        if (attempts.some((m) => now - m.at < RED_PR_IDLE_MS)) continue;
         // only the owner's code-owner review clears PR Integrity; an owner-review marker says the rest waits on him
         const ownerOnly =
             p.mergeable !== "CONFLICTING" && p.failing?.length && p.failing.every((n) => OWNER_CHECKS.has(n));
@@ -1286,7 +1291,10 @@ const redJobs = (ledger, prs, q, now, live, options) => {
             blocks,
             attempts: attempts.length,
             why: `${why}, head ${Math.round((now - Date.parse(p.headAt)) / HOUR)} h old`,
-            held: ownerOnly || p.markers.at(-1)?.kind === "owner-review" ? "owner review" : markerWait(p),
+            held:
+                ownerOnly || p.markers.at(-1)?.kind === "owner-review"
+                    ? "owner review"
+                    : (inheritedWait(p, options.open ?? new Set(q.map((i) => i.number))) ?? markerWait(p)),
         });
     }
     return out;
@@ -1301,6 +1309,18 @@ const markerWait = (p) => {
     if (/owner's (code-owner )?review/i.test(released?.text ?? "")) return "owner review";
     const auto = p.markers.findLast((m) => m.kind.startsWith("auto-merge"));
     return auto?.kind === "auto-merge off" && /dry run/i.test(auto.text ?? "") ? "app dry run" : null;
+};
+
+// A fix-red red on an inherited break waits on master's fix while its cause is open: its newest marker past the claim
+// ones (taken, released) is `inherited`, and the `waits on #N` it names is an open issue (#11538: #11386 was offered
+// and counted startable with #11498 open). Its cause closed, merging master is agent work again; so is a conflict.
+const inheritedWait = (p, open) => {
+    if (p.mergeable === "CONFLICTING") return null;
+    const m = p.markers.findLast((x) => x.kind !== "taken" && x.kind !== "released");
+    if (m?.kind !== "inherited") return null;
+    const cause = /\bwaits on #(\d+)/.exec(m.text ?? "")?.[1];
+    if (!cause) return "inherited";
+    return open.has(Number(cause)) ? `inherited: waits on #${cause}` : null;
 };
 
 // One re-run per head commit: a `rerun` marker after the head was committed holds the pull request instead.
@@ -1485,7 +1505,7 @@ const jobLine = (j) => {
     const tests = j.issues.length > 1 ? ` tests ${pairs}` : "";
     const why = j.why || "no reason given";
     return ascii(
-        `job ${hashes(j.issues)} ${j.priority} ${j.group}${tests} -- ${why}; files ${j.files.join(" ") || "none named"}`,
+        `job ${hashes(j.issues)} ${j.priority} ${j.group}${tests} -- ${why}; files ${j.files.join(" ") || "none named"}${afterNote(j)}`,
     );
 };
 
@@ -2754,6 +2774,15 @@ const gitAncestor = (sha) => {
     }
 };
 
+// A pull request's state, or null when GitHub could not say (the wait is recorded; check --fix settles it later).
+const prState = (c, n) => {
+    try {
+        return fetchFacts([], [n], c.run).prs.get(n)?.state ?? null;
+    } catch {
+        return null;
+    }
+};
+
 const fallbackJobs = (rest) => {
     const script = fileURLToPath(new URL("./issue-queue.mjs", import.meta.url));
     try {
@@ -2999,6 +3028,7 @@ const idleFacts = (c, sweep) => {
     const machine = c.machine();
     const running = runningJobs(sweep.claims, session, c.now);
     const options = { claims: sweep.claims, isAncestor: c.isAncestor, diff: c.git.diff, heads: c.git.heads };
+    options.open = new Set(open.map((i) => i.number));
     const ledger = readLedger(c.ledgerPath);
     const q = queue(open, c.now).queue;
     const result = ledgerJobs(ledger, q, c.now, options);
@@ -3251,6 +3281,15 @@ const COMMANDS = {
     },
     wait: (c) => {
         const spec = { n: num(c.pos[0]), on: c.o.on, x9: c.o.x9, due: c.o.due, end: c.o.end, why: c.o.why, now: c.now };
+        // a wait on a pull request already merged or closed holds nothing: the next check ends it, and jobs offers the
+        // issue as unscanned right after `wait` said it waits (#11538: #11459 on #11525, merged 19 minutes before)
+        const pr = !spec.end && !spec.x9 && PR_TARGET.exec(String(spec.on ?? "").trim());
+        const state = pr ? prState(c, Number(pr[1])) : null;
+        if (state === "MERGED" || state === "CLOSED")
+            return {
+                code: 1,
+                out: `refused: #${pr[1]} already ${state.toLowerCase()}: nothing to wait on; rescan #${spec.n} instead`,
+            };
         return c.change((ledger) => ok(addWait(ledger, spec)));
     },
     archive: (c) =>
@@ -3277,6 +3316,7 @@ const COMMANDS = {
             urgent: c.urgent(),
             diff: c.git.diff,
             heads: c.git.heads,
+            open: c.openNumbers(),
         };
         const result = ledgerJobs(ledger, c.fetchQueue(), c.now, options);
         if (c.o.json) return ok(JSON.stringify(result, null, 2));
@@ -3388,6 +3428,11 @@ export function main(argv, deps = {}) {
         change: (fn) => mutate(ledgerPath, fn),
         facts: (numbers) => fetchFacts(numbers, [], run).issues,
         fetchOpen: deps.fetchOpen ?? openIssues,
+        // with a fetchQueue and no fetchOpen given (tests), undefined: ledgerJobs takes the queue's issues as the open ones
+        openNumbers: () =>
+            deps.fetchQueue && !deps.fetchOpen
+                ? undefined
+                : new Set((deps.fetchOpen ?? openIssues)().map((i) => i.number)),
         session: deps.session ?? (() => lastRoundSession(ledgerPath)),
         machine: deps.machine ?? (() => ({ slots: slotFacts(now), load: loadavg()[0], cores: cpus().length })),
         ...sideEffects(deps, ledgerPath, now, run),

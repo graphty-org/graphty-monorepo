@@ -228,7 +228,17 @@ export interface PulledLineOrder {
     /** Whether it is a curve, which takes its draw slot when first placed (`PulledLineBatch.acquire`). */
     readonly curve: boolean;
     /** Where a caller keeps the 2D line batch of its look, so it is found once; unset, it is looked up each time. */
-    readonly held?: { objectLine?: EdgeLineBatch | null };
+    readonly held?: {
+        objectLine?: EdgeLineBatch | null;
+        /** The pulled batch the last line of this holder (one style's: a row line's look) was drawn into ({@link pullLine}). */
+        lineBatch?: {
+            readonly cache: MeshCache;
+            readonly batches: number;
+            readonly lean: LeanLines | undefined;
+            readonly straightInCurve: boolean | undefined;
+            readonly batch: PulledLineBatch;
+        };
+    };
 }
 
 /**
@@ -252,7 +262,21 @@ export function pullLine(
         held.objectLine = EdgeMesh.lineBatch(cache, options, style, scene, false, true);
     }
 
-    const batch = EdgeMesh.pulledBatch(cache, options, style, scene, order.rows, order.route);
+    // Found once for the lines a holder (a row line's look) draws one after another: finding it builds its cache key
+    // from the style, and showing a layer over 100,000 row lines spent about 55 ms on those keys (issue #11470). The
+    // cache only grows until it is cleared, which disposes every batch, so the same cache at the same size, and a
+    // batch not disposed, finds the same batch.
+    const kept = held.lineBatch;
+    const { lean, straightInCurve } = order.route ?? {};
+    const batch =
+        kept?.cache === cache &&
+        kept.batches === cache.pulledBatchMap.size &&
+        kept.lean === lean &&
+        kept.straightInCurve === straightInCurve &&
+        !kept.batch.mesh.isDisposed()
+            ? kept.batch
+            : EdgeMesh.pulledBatch(cache, options, style, scene, order.rows, order.route);
+    held.lineBatch = { cache, batches: cache.pulledBatchMap.size, lean, straightInCurve, batch };
     if (EdgeMesh.drawsFlat(scene) && held.objectLine) {
         pulledLineSortsWith.set(batch.mesh, held.objectLine.mesh);
     }

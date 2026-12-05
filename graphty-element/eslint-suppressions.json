@@ -472,9 +472,6 @@
   "src/managers/UpdateManager.ts": {
     "unicorn/no-useless-promise-resolve-reject": {
       "count": 1
-    },
-    "unicorn/prefer-modern-math-apis": {
-      "count": 1
     }
   },
   "src/meshes/CustomLineRenderer.ts": {
@@ -565,11 +562,6 @@
   },
   "src/session/commands/data.ts": {
     "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
-  "src/session/commands/doors.ts": {
-    "unicorn/no-useless-promise-resolve-reject": {
       "count": 1
     }
   },

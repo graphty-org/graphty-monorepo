@@ -3,7 +3,7 @@ import type { ActionManager } from "@babylonjs/core/Actions/actionManager.js";
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { BoundingBox } from "@babylonjs/core/Culling/boundingBox.js";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
-import type { Ray } from "@babylonjs/core/Culling/ray.js";
+import { Ray } from "@babylonjs/core/Culling/ray.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
@@ -2696,7 +2696,7 @@ export class Node implements ModelUser {
 
         const mesh = this.#mesh;
         if (mesh === null) {
-            return null;
+            return this.disposed ? null : this.anchorRayHit(ray);
         }
 
         // A model (a user's car or statue) is drawn as one instance per material group: the ray meets the nearest of
@@ -2716,6 +2716,26 @@ export class Node implements ModelUser {
             }
         }
         return nearest;
+    }
+
+    /**
+     * Where a world ray meets a node built as an anchor only (`drawnByBatch`), before its batch's flush draws it or
+     * gives it its mesh: its source at its anchor, where its instance would be. Met as nothing, an edge drawn in that
+     * time ended at the node's box and kept that end (issue #11518).
+     * @param ray - The ray.
+     * @returns The point in the world, or null for a miss.
+     */
+    private anchorRayHit(ray: Ray): Vector3 | null {
+        const world = this.syncAnchorMatrix();
+        const source = this.#source;
+        const convex = convexRayHit(source, ray, world);
+        if (convex !== undefined) {
+            return convex;
+        }
+
+        // Babylon meets a mesh with a ray in its own space, given the world matrix to carry the point back by
+        const local = Ray.Transform(ray, world.clone().invert());
+        return source.intersects(local, false, undefined, false, world, false).pickedPoint;
     }
 
     /**

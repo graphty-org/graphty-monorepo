@@ -824,3 +824,91 @@ export function alignTo(at: number, step: TimeStep, zone: string = UTC_ZONE): nu
             return utc(year, 0, 1);
     }
 }
+
+/** A clock written in text, to the minute, the second or a fraction of one. */
+const CLOCK = /\d:\d{2}(?::\d{2}(?:[.,](\d+))?)?/;
+
+/** A year alone, as ISO writes it. */
+const ISO_YEAR = /^(?:[+-]\d{6}|\d{4})$/;
+
+/** A year and a month, as ISO writes them. */
+const ISO_MONTH = /^(?:[+-]\d{6}|\d{4})-\d{2}$/;
+
+/** A number of one or two digits set apart: a day of the month or an hour. */
+const SHORT_NUMBER = /(?<!\d)\d{1,2}(?!\d)/;
+
+/**
+ * The finest field text writes, as the step one of it lasts.
+ * @param text - The trimmed text, which names an instant.
+ * @param unit - How numbers are read.
+ * @returns The step: a number of milliseconds (or ordinal units), or a calendar step.
+ */
+function writtenGrain(text: string, unit: TimeUnit): TimeStep {
+    // A number is read by its unit, except that under "ms" ISO's bare year comes first.
+    if (isNumericText(text) && (unit !== "ms" || isoWall(text) === null)) {
+        if (unit === "s") {
+            return 1000;
+        }
+
+        return unit === "year" && Number.isInteger(Number(text)) ? "year" : 1;
+    }
+
+    const clock = CLOCK.exec(text);
+    if (clock !== null) {
+        const fraction = clock[1];
+        if (fraction !== undefined) {
+            return 10 ** Math.max(0, 3 - fraction.length);
+        }
+
+        return clock[0].split(":").length === 3 ? 1000 : 60_000;
+    }
+
+    if (ISO_YEAR.test(text)) {
+        return "year";
+    }
+
+    return ISO_MONTH.test(text) || (MONTH_WORD.test(text) && !SHORT_NUMBER.test(text)) ? "month" : "day";
+}
+
+/**
+ * Read typed text as the span it names, to the finest field it writes: `"2026"` is that year,
+ * `"Jan 2026"` that month, `"2026-01-05"` that day, `"2026-01-05 08:59"` that minute, and a number
+ * one of its unit (a year under `"year"`). It starts where {@link readTimeValue} reads the text.
+ * @param text - The typed text.
+ * @param unit - How numbers are read.
+ * @param timeZone - The zone text with no offset reads in, as {@link readTimeValue} takes it; a
+ *     day, a month or a year ends at midnight there.
+ * @returns The span, half-open, or null when the text names no instant.
+ */
+export function readTimeSpan(
+    text: string,
+    unit: TimeUnit,
+    timeZone?: string,
+): { readonly from: number; readonly to: number } | null {
+    const trimmed = text.trim();
+    const from = readTimeValue(trimmed, unit, timeZone);
+    if (from === null) {
+        return null;
+    }
+
+    const to = addSteps(from, writtenGrain(trimmed, unit), 1, zoneUnder(unit, timeZone ?? UTC_ZONE));
+
+    return { from, to: spanEnd(from, to) };
+}
+
+/**
+ * Read typed text as the span of the date it names, whatever unit the field reads numbers in: a
+ * number names a year only when written as ISO writes one (`"2005"`), and any other number names
+ * nothing, so `"2"`, `"20"` and `"200"` are a year still being typed.
+ * @param text - The typed text.
+ * @param timeZone - The zone text with no offset reads in, as {@link readTimeSpan} takes it.
+ * @returns The span in epoch milliseconds, half-open, or null when the text names no date.
+ */
+export function readDateSpan(text: string, timeZone?: string): { readonly from: number; readonly to: number } | null {
+    const trimmed = text.trim();
+    if (isNumericText(trimmed) && !ISO_YEAR.test(trimmed)) {
+        return null;
+    }
+
+    return readTimeSpan(trimmed, "ms", timeZone);
+}

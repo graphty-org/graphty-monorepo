@@ -940,6 +940,12 @@ jobs:
                   pnpm exec nx run-many -t build-storybook --parallel=3
                   --projects=graphty-element,graphty,compact-mantine,algorithms,layout,cytoscape-extensions,babylonjs-models,graph-io
 
+            # nx prints a task only when it ends, so a slow or stalled remote-cache request left no trace (#11524);
+            # the cache proxy logs every request that stalled, failed or ran out of time.
+            - name: Print the nx cache proxy log
+              if: always()
+              run: tail -n 50 "${RUNNER_TEMP:-/tmp}/nx-cache-proxy.log" 2>/dev/null || echo "no nx cache proxy log"
+
             # The browser test shards restore Babylon.js's GLSL compilers from master's cache (the Test job's "Restore
             # the Babylon.js GLSL compilers"), and a pull request never saves a cache, while a master push runs no
             # tests: so the master build fetches and saves them here, once per Babylon.js version, or every browser

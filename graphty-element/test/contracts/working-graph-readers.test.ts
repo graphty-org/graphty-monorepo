@@ -719,6 +719,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "time.mode": "not the graph",
     "time.notices()": "not the graph",
     "time.parse()": "not the graph",
+    "time.parseSpan()": "not the graph",
     "time.pause()": "writes",
     "time.play()": "writes",
     "time.playing": "state",

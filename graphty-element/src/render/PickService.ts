@@ -37,6 +37,7 @@ import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
 import { type EdgeCandidates, edgeDrawChanges, type EdgeIdTarget } from "./EdgeIdTarget";
 import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, MIN_RADIUS_PX, type NodeIdTarget } from "./NodeIdTarget";
+import { sceneWrites } from "./sceneWrites";
 
 /**
  * Picks that walk every mesh or every row, counted so a test can show a pointer move makes none:
@@ -69,6 +70,28 @@ export const nodeMeshMoves = { count: 0 };
  * ponytail: one count for every graph, as {@link nodeMeshMoves} is; a count per scene if that shows up.
  */
 export const edgePlacements = { count: 0 };
+
+/** How many notes {@link notePickRow} keeps; more since a table was made and it is made again. */
+const PICK_ROW_NOTES = 256;
+
+/**
+ * The nodes whose row in a frozen graph's table of nodes may have changed, the last {@link PICK_ROW_NOTES} of them:
+ * `count` counts every note, and note `n` sits at `nodes[n % PICK_ROW_NOTES]`.
+ * ponytail: one log for every graph, as {@link nodeMeshMoves} is; a log per scene if busy graphs push each other out.
+ */
+const pickRowNotes = { count: 0, nodes: new Array<FrozenNode | undefined>(PICK_ROW_NOTES) };
+
+/**
+ * Note that a node's row in its graph's table of nodes may have changed: it moved, was scaled or stretched, was handed
+ * another mesh, anchor or source, or was made pickable or not. The table then rewrites that row alone instead of every node's
+ * (issue #11358). A change this does not note -- a mesh shown, hidden, reparented or disposed -- moves
+ * {@link sceneWrites}, and the table is made again.
+ * @param node - The node.
+ */
+export function notePickRow(node: FrozenNode): void {
+    pickRowNotes.nodes[pickRowNotes.count % PICK_ROW_NOTES] = node;
+    pickRowNotes.count++;
+}
 
 /**
  * The edges drawn with no `Edge` on the `"batched"` path (`EdgeRowLines`), as an edge pick reads them: each shown
@@ -1497,10 +1520,12 @@ export interface FrozenRows {
     nodeAt(row: number): FrozenNode | undefined;
     /** The id of the node on a row, building its `Node` as the node ID target's hover of the row does. */
     idAt(row: number): NodeIdType | undefined;
+    /** The nodes whose mesh a consumer read, which can move with no note of ours ({@link notePickRow}). */
+    held(): Iterable<FrozenNode>;
 }
 
 /** A built node as the table of a frozen graph's nodes reads it. */
-type FrozenNode = ScannedRow & { readonly drawnBoundingRadius: number; readonly id: NodeIdType };
+export type FrozenNode = ScannedRow & { readonly drawnBoundingRadius: number; readonly id: NodeIdType };
 
 /** The table of a frozen graph's nodes: each row's place in graph-root's space and its radius, 0 when not drawn. */
 class FrozenRowTable implements ScannedTable {
@@ -1521,16 +1546,63 @@ class FrozenRowTable implements ScannedTable {
         this.rows = rows;
         this.rowBounds = new Float32Array(rows * 4);
         for (const node of listed) {
-            const at = node.index * 4;
-            const { x, y, z } = node.drawnAnchor.position;
-            const mesh = node.drawnPickMesh;
-            this.rowBounds[at] = x;
-            this.rowBounds[at + 1] = y;
-            this.rowBounds[at + 2] = z;
-            // As the row table's bound: the drawn radius, or 0 for a node Babylon's pick would not find.
-            this.rowBounds[at + 3] = mesh !== null && drawnPickable(mesh) ? node.drawnBoundingRadius : 0;
+            this.write(node);
             this.byRow[node.index] = node;
         }
+    }
+
+    /**
+     * Write a node's row: its place and, as the row table's bound, its drawn radius, or 0 for a node Babylon's pick
+     * would not find.
+     * @param node - The node.
+     */
+    private write(node: FrozenNode): void {
+        const at = node.index * 4;
+        const { x, y, z } = node.drawnAnchor.position;
+        const mesh = node.drawnPickMesh;
+        this.rowBounds[at] = x;
+        this.rowBounds[at + 1] = y;
+        this.rowBounds[at + 2] = z;
+        this.rowBounds[at + 3] = mesh !== null && drawnPickable(mesh) ? node.drawnBoundingRadius : 0;
+    }
+
+    /**
+     * Rewrite only the rows of the nodes noted since the table was last brought up to date, and of the nodes whose
+     * mesh a consumer holds: a drag moves one node, and a table made again read every node (issue #11358).
+     * @param scene - The scene of the table's graph.
+     * @param since - The {@link pickRowNotes} count it was last brought up to date at.
+     * @param writes - The {@link sceneWrites} count then.
+     * @param held - The nodes whose mesh a consumer read.
+     * @returns False when only a table made again holds: a mesh was shown, hidden, reparented or disposed, more was
+     *     noted than the log keeps, or a node of this graph sits on a row the table does not hold it on.
+     */
+    refresh(scene: Scene, since: number, writes: number, held: Iterable<FrozenNode>): boolean {
+        if (writes !== sceneWrites.count || pickRowNotes.count - since > PICK_ROW_NOTES) {
+            return false;
+        }
+
+        for (let note = since; note < pickRowNotes.count; note++) {
+            const node = pickRowNotes.nodes[note % PICK_ROW_NOTES];
+            if (node === undefined) {
+                continue;
+            }
+
+            if (this.byRow[node.index] === node) {
+                this.write(node);
+            } else if (node.drawnAnchor.getScene() === scene) {
+                return false;
+            }
+        }
+
+        for (const node of held) {
+            if (this.byRow[node.index] !== node) {
+                return false;
+            }
+
+            this.write(node);
+        }
+
+        return true;
     }
 
     centerOf(row: number): Vector3 {
@@ -1539,8 +1611,22 @@ class FrozenRowTable implements ScannedTable {
     }
 }
 
-/** Each objects-path scene's nodes, and the scan of them made for the frozen list now drawn. */
-const frozenRows = new WeakMap<Scene, { readonly rows: FrozenRows; scan: RowScan | null; epoch: number | null }>();
+/**
+ * Each objects-path scene's nodes, and the scan of them made for the frozen list now drawn, with the table it reads
+ * and the root and the {@link pickRowNotes} and {@link sceneWrites} counts that table was brought up to date at.
+ */
+const frozenRows = new WeakMap<
+    Scene,
+    {
+        readonly rows: FrozenRows;
+        scan: RowScan | null;
+        epoch: number | null;
+        table: FrozenRowTable | null;
+        root: TransformNode | null;
+        notes: number;
+        writes: number;
+    }
+>();
 
 /**
  * Let the picks of a scene with no row table answer its nodes from a table of them while its list of what is drawn
@@ -1553,12 +1639,13 @@ export function useFrozenRows(scene: Scene, rows: FrozenRows | null): void {
     if (rows === null) {
         frozenRows.delete(scene);
     } else {
-        frozenRows.set(scene, { rows, scan: null, epoch: null });
+        frozenRows.set(scene, { rows, scan: null, epoch: null, table: null, root: null, notes: 0, writes: 0 });
     }
 }
 
 /**
- * The scan of a frozen scene's nodes, made once per freeze.
+ * The scan of a frozen scene's nodes, made once per freeze. Its table is kept from the last freeze with only the rows
+ * of the nodes noted since rewritten ({@link FrozenRowTable.refresh}), and made again only when that cannot hold it.
  * @param scene - The scene.
  * @returns The scan, or undefined while the scene is not frozen or keeps no such table.
  */
@@ -1570,8 +1657,18 @@ function frozenRowScanOf(scene: Scene): RowScan | undefined {
     }
 
     if (held.scan === null || held.epoch !== epoch) {
-        const table = new FrozenRowTable(held.rows.nodes());
-        held.scan = new RowScan(scene, table, (row) => table.byRow[row], held.rows.root());
+        const root = held.rows.root();
+        let { table } = held;
+        if (table === null || held.root !== root || !table.refresh(scene, held.notes, held.writes, held.rows.held())) {
+            table = new FrozenRowTable(held.rows.nodes());
+        }
+
+        const rows = table;
+        held.table = table;
+        held.root = root;
+        held.notes = pickRowNotes.count;
+        held.writes = sceneWrites.count;
+        held.scan = new RowScan(scene, rows, (row) => rows.byRow[row], root);
         held.epoch = epoch;
     }
 

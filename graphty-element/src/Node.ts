@@ -101,7 +101,7 @@ import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
 import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
-import { nodeMeshMoves, rowScanOf } from "./render/PickService";
+import { nodeMeshMoves, notePickRow, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
 import { sceneWrites } from "./render/sceneWrites";
 import { dispatcherOf } from "./session/GraphSession";
@@ -880,6 +880,7 @@ export class Node implements ModelUser {
         this.#mesh = value;
         this.#anchor = value;
         nodeMeshMoves.count++;
+        notePickRow(this);
     }
 
     /** The shared mesh a batch draws this node from, or null while it has its own. */
@@ -2050,6 +2051,7 @@ export class Node implements ModelUser {
         const stretch = this.#anchor.scaling;
         const before = stretch.clone();
         stretch.set(scale(half.x * grow, extendSize.x), scale(half.y * grow, extendSize.y), scale(thin, extendSize.z));
+        notePickRow(this);
         this.setMeshPosition(center.x, center.y, back);
         this.measureRow();
         const refit =
@@ -2090,6 +2092,7 @@ export class Node implements ModelUser {
         }
 
         moveInstance(mesh, fill);
+        notePickRow(this);
         // The same box as the shared source's, which it is but for float32 rounding of the rebuilt vertices: the
         // group's size is read off it (drawAsGroup's stretch, drawnHalfExtents), and must not move by a rebuild.
         const { minimum, maximum } = shared.getBoundingInfo();
@@ -2204,6 +2207,7 @@ export class Node implements ModelUser {
         const at = this.#anchor.position;
         if (at.x !== x || at.y !== y || at.z !== z) {
             nodeMeshMoves.count++;
+            notePickRow(this);
         }
 
         at.set(x, y, z);
@@ -2399,6 +2403,7 @@ export class Node implements ModelUser {
         // Drawn from its row, or from its mesh again: `drawnPosition` reads the other one now.
         if ((source === null) !== (this.batchSource === null)) {
             nodeMeshMoves.count++;
+            notePickRow(this);
         }
 
         this.batchSource = source;
@@ -2419,6 +2424,7 @@ export class Node implements ModelUser {
             disposeLater(this.#mesh);
             this.#anchor = anchor;
             this.#mesh = null;
+            notePickRow(this);
             this.forgetMeasuredMesh();
         } else if (source === null && this.#mesh === null && !this.disposed) {
             const anchor = this.#anchor;
@@ -2508,6 +2514,7 @@ export class Node implements ModelUser {
         drawInRowOrder(mesh, this);
         this.#anchor = this.#mesh = mesh;
         this.#source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
+        notePickRow(this);
         return mesh;
     }
 
@@ -2537,6 +2544,7 @@ export class Node implements ModelUser {
         anchor.rotationQuaternion = source.rotationQuaternion?.clone() ?? null;
         this.#anchor = anchor;
         this.#mesh = null;
+        notePickRow(this);
         return anchor;
     }
 
@@ -2913,6 +2921,7 @@ export class Node implements ModelUser {
      * @param whole - Its scale when it is not shrunk.
      */
     private drawScaled(scale: number, whole: number): void {
+        notePickRow(this);
         const built = this.builtScale();
         if (built === null) {
             this.#anchor.scaling.setAll(scale);
@@ -3037,6 +3046,7 @@ export class Node implements ModelUser {
         if (this.#mesh !== null) {
             this.#mesh.isPickable = true;
             this.#mesh.actionManager = actions;
+            notePickRow(this);
         }
     }
 
@@ -3959,6 +3969,7 @@ export class Node implements ModelUser {
             scene,
         );
         moveInstance(mesh, source);
+        notePickRow(this);
         drawInRowOrder(mesh, this);
         this.#fit = { meshKey: fit.meshKey, style: fit.style };
         this.#source = source;
@@ -4576,6 +4587,7 @@ export class Node implements ModelUser {
             // context point is background rather than a target.
             if (this.#mesh !== null) {
                 this.#mesh.isPickable = drawn;
+                notePickRow(this);
             }
         }
 
@@ -5982,6 +5994,7 @@ export class Node implements ModelUser {
         Node.moveOnto(held, anchor);
         held.dispose();
         this.#anchor = anchor;
+        notePickRow(this);
         return anchor;
     }
 

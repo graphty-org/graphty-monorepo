@@ -1268,6 +1268,24 @@ describe("view codec: what a hand-written or damaged section opens as", () => {
         assert.strictEqual(positions?.xyz[5], 6);
     });
 
+    it("opens every saved view the session takes, reporting the one it refuses alone", async () => {
+        const opened = await sessionWithData();
+        const problems = await open(
+            opened,
+            section({
+                views: [
+                    { name: "Before", camera },
+                    { name: "", camera },
+                    { name: "After", camera },
+                ],
+            }),
+        );
+        assert.deepEqual(problems, [
+            { code: "E_BAD_DOCUMENT", params: { section: "view", pointer: "/sections/view/views/1" } },
+        ]);
+        assert.deepEqual([...opened.views.keys()], ["Before", "After"]);
+    });
+
     it("lists a run not run when its record has no algorithm, a scope it refuses, or a node it cannot bind", async () => {
         const opened = await sessionWithData();
         const runs = [

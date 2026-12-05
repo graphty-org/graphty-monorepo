@@ -158,6 +158,11 @@ export interface RunResultInit {
     readonly snapshotIds?: ResultIdIndex;
     /** What the run published per edge, in the order a column reads them. */
     readonly edges?: readonly ResultElementValues<EdgeId>[];
+    /**
+     * The edge id index of the snapshot the run computed over ({@link snapshotEdgeIds}), read
+     * through, as {@link RunResultInit.snapshotIds} is for nodes, when the published edges match it.
+     */
+    readonly snapshotEdgeIds?: ResultIdIndex;
     /** What qualifies the numbers. */
     readonly caveats: Caveats;
     /** How long the run took, in milliseconds. */
@@ -191,7 +196,7 @@ type Column = Float64Array | unknown[];
  * Where each element of one half sits: position to id, and id to position. A graph-format node id
  * map is one, which is what lets a result share the snapshot's instead of building its own.
  */
-interface ResultIdIndex {
+export interface ResultIdIndex {
     /** How many elements it holds. */
     readonly size: number;
     /**
@@ -1538,6 +1543,24 @@ class Result implements RunResult {
     }
 
     /**
+     * {@link fieldValue} for the element at a position of an id index: read straight from that
+     * position when this half reads through the same index, with no id lookup.
+     * @param half - Nodes or edges.
+     * @param ids - The id index the position is in.
+     * @param position - The element's position in it.
+     * @param field - The field.
+     * @returns The value, or undefined when the element carries none.
+     */
+    fieldAt(half: "node" | "edge", ids: ResultIdIndex, position: number, field: string): unknown {
+        const table = half === "node" ? this.#nodes : this.#edges;
+        if (table.index === ids) {
+            return position >= 0 && position < table.length ? valueAt(table, field, position) : undefined;
+        }
+
+        return this.fieldValue(half, ids.idOf(position), field);
+    }
+
+    /**
      * The id indexes this result reads through, for whoever charges for them.
      * @returns One per half that holds elements.
      */
@@ -1681,7 +1704,7 @@ class Result implements RunResult {
  */
 export function createRunResult(init: RunResultInit): RunResult {
     const nodes = buildTable(init.nodes, init.snapshotIds);
-    const edges = buildTable(init.edges);
+    const edges = buildTable(init.edges, init.snapshotEdgeIds);
     const graph: Record<string, unknown> = { ...init.graph };
 
     fillShapeFields(init.shape, nodes, edges, graph, init.fields);
@@ -1737,6 +1760,54 @@ export function resultFieldOf(result: RunResult, half: "node" | "edge", id: Node
     }
 
     return (half === "node" ? result.node(id) : result.edge(String(id)))?.[field];
+}
+
+/**
+ * {@link resultFieldOf} for the element at a position of an id index (a snapshot's node ids, or
+ * {@link snapshotEdgeIds}): a result that reads through that same index answers with no id lookup.
+ * @param result - The result.
+ * @param half - Nodes or edges.
+ * @param ids - The id index.
+ * @param position - The element's position in it.
+ * @param field - The field.
+ * @returns The value, or undefined when the element carries none.
+ */
+export function resultFieldAt(
+    result: RunResult,
+    half: "node" | "edge",
+    ids: ResultIdIndex,
+    position: number,
+    field: string,
+): unknown {
+    if (result instanceof Result) {
+        return result.fieldAt(half, ids, position, field);
+    }
+
+    return resultFieldOf(result, half, ids.idOf(position), field);
+}
+
+/** Each snapshot's edge id index, one object per snapshot so a reader can tell a result shares it. */
+const edgeIdIndexes = new WeakMap<GraphSnapshot, ResultIdIndex>();
+
+/**
+ * A snapshot's edge ids as an id index: position is the edge's row. The same object for the same
+ * snapshot, so a result built over it and a reader of that snapshot's rows can tell they share it.
+ * @param snapshot - The snapshot.
+ * @returns The index.
+ */
+export function snapshotEdgeIds(snapshot: GraphSnapshot): ResultIdIndex {
+    let index = edgeIdIndexes.get(snapshot);
+    if (index === undefined) {
+        const space = edgeSpaceOf(snapshot);
+        index = {
+            size: snapshot.edgeCount,
+            idOf: (row) => space.idOf(row),
+            indexOf: (id) => space.indexOf(String(id)),
+        };
+        edgeIdIndexes.set(snapshot, index);
+    }
+
+    return index;
 }
 
 /**

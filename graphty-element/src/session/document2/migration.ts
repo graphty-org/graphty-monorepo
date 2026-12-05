@@ -36,8 +36,8 @@
  * - Members. A member of a kind this migration does not read, a second member of one kind, an
  *   assets member with no style, a value label on a path that is neither `data.` nor `results.`,
  *   and `styleVersion` and `recipeVersion` are left out and reported `W_MEMBER_LEFT_OUT`.
- * - Style. Edges a version 1 `ids` selector named (session edge ids) are dropped; built-in palettes
- *   are not carried (that needs the catalog); the style tree is not carried.
+ * - Style. Edges a version 1 `ids` selector named (session edge ids) bind to the link a version 1
+ *   open numbered with that id; built-in palettes are not carried (that needs the catalog).
  * - Cameras. A saved view's camera is written as the neutral pose (spec 4.7 rule 2), with no
  *   `fov` when version 1 had none, and the state the file saved beside it as `cameraState`.
  * - Layer kind. A version 2 layer has no `kind` (spec 4.2 rule 1), so a layer an encoding or a
@@ -488,7 +488,18 @@ function boundRule(rule: unknown, data: MigratedData): unknown {
 const PALETTE_MEMBERS = ["id", "plainName", "kind", "colors", "capacity", "colorblindSafe"];
 
 /** The members of a version 2 asset (common schema `asset`). */
-const ASSET_MEMBERS = ["id", "sha256", "format", "main", "source", "stored", "plainName", "skipped", "files"];
+const ASSET_MEMBERS = [
+    "id",
+    "sha256",
+    "format",
+    "main",
+    "source",
+    "stored",
+    "plainName",
+    "skipped",
+    "defaults",
+    "files",
+];
 
 /**
  * An object's listed members, in that order.

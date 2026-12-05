@@ -820,6 +820,13 @@ export class RowScan {
     private readonly inverse = Matrix.Identity();
     private readonly worldRay = Ray.Zero();
     private readonly rowRay = Ray.Zero();
+    /**
+     * What {@link RowScan.candidates} found, kept from walk to walk so a pick makes no object per row (issue #11391):
+     * each reached row, how far along the ray its bound starts, and their order nearest first, as slots of the two.
+     */
+    private reachedRows = new Int32Array(64);
+    private reachedNear = new Float64Array(64);
+    private reachedOrder = new Int32Array(64);
 
     /**
      * Scan one graph's rows.
@@ -1035,28 +1042,32 @@ export class RowScan {
         }, only);
         lines.forEachShownCurve?.((row, points) => {
             measured++;
-            let previous: { x: number; y: number } | null = null;
+            // The previous point on screen as two numbers, not an object per point (issue #11391); NaN when there is none.
+            let previousX = Number.NaN;
+            let previousY = Number.NaN;
             for (let at = 0; at < points.length; at += 4) {
-                const [x, y, z] = [points[at], points[at + 1], points[at + 2]];
-                if (x * view[2] + y * view[6] + z * view[10] + view[14] < minZ) {
-                    previous = null;
+                const x = points[at];
+                const y = points[at + 1];
+                const z = points[at + 2];
+                const depth = x * view[2] + y * view[6] + z * view[10] + view[14];
+                if (depth < minZ) {
+                    previousX = Number.NaN;
                     continue;
                 }
 
-                const w = x * clip[3] + y * clip[7] + z * clip[11] + clip[15];
-                const point = {
-                    x: ((x * clip[0] + y * clip[4] + z * clip[8] + clip[12]) / w + 1) * halfWidth,
-                    y: (1 - (x * clip[1] + y * clip[5] + z * clip[9] + clip[13]) / w) * halfHeight,
-                };
-                if (previous !== null) {
-                    const distance = distanceToSegment(px, py, previous, point);
+                const pointW = x * clip[3] + y * clip[7] + z * clip[11] + clip[15];
+                const screenX = ((x * clip[0] + y * clip[4] + z * clip[8] + clip[12]) / pointW + 1) * halfWidth;
+                const screenY = (1 - (x * clip[1] + y * clip[5] + z * clip[9] + clip[13]) / pointW) * halfHeight;
+                if (!Number.isNaN(previousX)) {
+                    const distance = segmentDistance(px, py, previousX, previousY, screenX, screenY);
                     if (distance <= nearest) {
                         nearest = distance;
                         found = row;
                     }
                 }
 
-                previous = point;
+                previousX = screenX;
+                previousY = screenY;
             }
         }, only);
         edgePickWork.rowLines += measured;
@@ -1124,6 +1135,7 @@ export class RowScan {
         const r = this.rootMatrix().m;
         const scale = Math.hypot(r[0], r[1], r[2]) * Math.abs(camera.getProjectionMatrix().m[5]) * halfHeight;
         const { rowBounds: bounds, rows } = this.table;
+        const reachLimit = radius + NODE_PICK_RASTER_SLACK_PX;
         let best = Infinity;
         let found = -1;
         for (let row = 0, at = 0; row < rows; row++, at += 4) {
@@ -1132,10 +1144,18 @@ export class RowScan {
             const cy = bounds[at + 1] ?? 0;
             const cz = bounds[at + 2] ?? 0;
             const w = cx * clip[3] + cy * clip[7] + cz * clip[11] + clip[15];
-            const reach = size <= 0 || w <= 0 ? 0 : smallNodeReach((size * scale) / w, radius);
-            if (reach === 0) {
+            if (size <= 0 || w <= 0) {
                 continue;
             }
+
+            // smallNodeReach, written out: a call per row that takes a fraction boxes it until V8 inlines the call.
+            const drawn = (size * scale) / w;
+            if (drawn >= reachLimit) {
+                continue;
+            }
+
+            // NaN stays NaN, so no row is near, as smallNodeReach's 0 answered.
+            const reach = Math.max(radius, drawn);
 
             const dx = ((cx * clip[0] + cy * clip[4] + cz * clip[8] + clip[12]) / w + 1) * halfWidth - x;
             const dy = (1 - (cx * clip[1] + cy * clip[5] + cz * clip[9] + clip[13]) / w) * halfHeight - y;
@@ -1225,9 +1245,14 @@ export class RowScan {
         direction.scaleInPlace(1 / stretch);
 
         let best: RowHit | null = null;
-        const sorted = this.candidates(origin, direction).sort((a, b) => a.near - b.near);
-        for (const { row, near } of sorted) {
-            if (best !== null && near / stretch > best.distance + STOP_PAST_BEST * (1 + Math.abs(best.distance))) {
+        const sorted = this.sortReached(this.candidates(origin, direction));
+        const { reachedRows: rows, reachedNear: nears } = this;
+        for (const slot of sorted) {
+            const row = rows[slot];
+            if (
+                best !== null &&
+                nears[slot] / stretch > best.distance + STOP_PAST_BEST * (1 + Math.abs(best.distance))
+            ) {
                 break;
             }
 
@@ -1263,7 +1288,7 @@ export class RowScan {
      * its source mesh) inside the slab of the nearest row, or the nearest row itself. Only a nearest row with a draw
      * order looks again.
      * @param nearest - The nearest row hit.
-     * @param sorted - The rows the ray reaches, nearest bound first.
+     * @param sorted - The slots of the rows the ray reaches ({@link RowScan.reachedRows}), nearest bound first.
      * @param stretch - How the rows' space stretches the ray.
      * @param root - {@link RowScan.rootMatrix}.
      * @param rayFor - The ray Babylon would test a mesh with this world matrix against.
@@ -1271,7 +1296,7 @@ export class RowScan {
      */
     private drawnLaterRow(
         nearest: RowHit,
-        sorted: readonly { row: number; near: number }[],
+        sorted: Int32Array,
         stretch: number,
         root: Matrix,
         rayFor: (world: Matrix) => Ray,
@@ -1286,8 +1311,10 @@ export class RowScan {
         const depth = Math.hypot(m[8], m[9], m[10]);
         const slab = 2 * shape.drawnSourceMesh.getBoundingInfo().boundingBox.extendSize.z * depth;
         let best = nearest;
-        for (const { row, near } of sorted) {
-            if (near / stretch > nearest.distance + slab) {
+        const { reachedRows: rows, reachedNear: nears } = this;
+        for (const slot of sorted) {
+            const row = rows[slot];
+            if (nears[slot] / stretch > nearest.distance + slab) {
                 break;
             }
 
@@ -1311,13 +1338,14 @@ export class RowScan {
      * The rows whose padded bound a ray reaches: the one loop that sees every row.
      * @param origin - The ray's origin, in the rows' space.
      * @param direction - Its unit direction, in the rows' space.
-     * @returns Each row and how far along the ray its bound starts.
+     * @returns How many rows it found: each one's row and how far along the ray its bound starts are written to
+     *     {@link RowScan.reachedRows} and {@link RowScan.reachedNear}, so the walk makes no object per row (#11391).
      */
-    private candidates(origin: Vector3, direction: Vector3): { row: number; near: number }[] {
+    private candidates(origin: Vector3, direction: Vector3): number {
         const { rowBounds: bounds, rows } = this.table;
         const { x: ox, y: oy, z: oz } = origin;
         const { x: dx, y: dy, z: dz } = direction;
-        const found: { row: number; near: number }[] = [];
+        let found = 0;
         for (let row = 0, at = 0; row < rows; row++, at += 4) {
             const radius = (bounds[at + 3] ?? 0) * BOUND_PAD;
             const cx = (bounds[at] ?? 0) - ox;
@@ -1326,11 +1354,92 @@ export class RowScan {
             const along = cx * dx + cy * dy + cz * dz;
             const reach = radius * radius - (cx * cx + cy * cy + cz * cz - along * along);
             if (radius > 0 && reach >= 0 && along + radius >= 0) {
-                found.push({ row, near: along - Math.sqrt(reach) });
+                if (found === this.reachedRows.length) {
+                    this.growReached();
+                }
+
+                this.reachedRows[found] = row;
+                this.reachedNear[found] = along - Math.sqrt(reach);
+                found++;
             }
         }
 
         return found;
+    }
+
+    /**
+     * Put the slots {@link RowScan.candidates} found in order, nearest bound first and a tie in row order, as a stable
+     * sort of the rows would. A heap sort in place: a typed array's sort with a comparator copies it into two arrays
+     * of its length, an allocation per row reached (issue #11391).
+     * @param count - How many slots it found.
+     * @returns The slots in order, a view of {@link RowScan.reachedOrder}.
+     */
+    private sortReached(count: number): Int32Array {
+        const order = this.reachedOrder;
+        for (let slot = 0; slot < count; slot++) {
+            order[slot] = slot;
+        }
+
+        for (let start = (count >> 1) - 1; start >= 0; start--) {
+            this.siftDown(start, count);
+        }
+
+        for (let end = count - 1; end > 0; end--) {
+            const top = order[0];
+            order[0] = order[end];
+            order[end] = top;
+            this.siftDown(0, end);
+        }
+
+        return order.subarray(0, count);
+    }
+
+    /**
+     * Move one slot of {@link RowScan.reachedOrder} down its heap until no slot below it sorts after it.
+     * @param start - Where the slot is.
+     * @param end - Where the heap ends.
+     */
+    private siftDown(start: number, end: number): void {
+        const order = this.reachedOrder;
+        let at = start;
+        for (let child = 2 * at + 1; child < end; child = 2 * at + 1) {
+            if (child + 1 < end && this.slotAfter(order[child + 1], order[child])) {
+                child++;
+            }
+
+            if (!this.slotAfter(order[child], order[at])) {
+                return;
+            }
+
+            const held = order[at];
+            order[at] = order[child];
+            order[child] = held;
+            at = child;
+        }
+    }
+
+    /**
+     * Whether one slot of {@link RowScan.reachedNear} sorts after another. Slots are found in row order, so of two at
+     * one distance the lower slot is the lower row.
+     * @param a - One slot.
+     * @param b - The other.
+     * @returns True when `a` sorts after `b`.
+     */
+    private slotAfter(a: number, b: number): boolean {
+        const near = this.reachedNear;
+        return near[a] > near[b] || (near[a] === near[b] && a > b);
+    }
+
+    /** Double the room {@link RowScan.candidates} writes into, keeping what it holds. */
+    private growReached(): void {
+        const size = this.reachedRows.length * 2;
+        const rows = new Int32Array(size);
+        const near = new Float64Array(size);
+        rows.set(this.reachedRows);
+        near.set(this.reachedNear);
+        this.reachedRows = rows;
+        this.reachedNear = near;
+        this.reachedOrder = new Int32Array(size);
     }
 
     /**
@@ -1923,11 +2032,25 @@ function edgeWorldPoints(edge: Edge): Vector3[] {
  * @returns The distance.
  */
 function distanceToSegment(x: number, y: number, a: { x: number; y: number }, b: { x: number; y: number }): number {
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
+    return segmentDistance(x, y, a.x, a.y, b.x, b.y);
+}
+
+/**
+ * {@link distanceToSegment} with the segment's ends as numbers, for a walk that makes no object per point.
+ * @param x - The point's x.
+ * @param y - The point's y.
+ * @param ax - One end's x.
+ * @param ay - One end's y.
+ * @param bx - The other end's x.
+ * @param by - The other end's y.
+ * @returns The distance.
+ */
+function segmentDistance(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+    const dx = bx - ax;
+    const dy = by - ay;
     const length2 = dx * dx + dy * dy;
-    const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length2));
-    return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
+    const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length2));
+    return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
 }
 
 /**

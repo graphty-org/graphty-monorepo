@@ -223,8 +223,8 @@ export interface MigratedData {
     edgeBetween(source: unknown, target: unknown, id?: unknown, ordinal?: number): EdgeRef | undefined;
     /**
      * The reference of the edge a version 1 session edge id names (a layer's `ids` selector): the
-     * row saved with that id, else the edge a version 1 open gave that id, counting the file's links
-     * in order from 0 as a fresh session numbers them.
+     * edge a version 1 open gave that id, counting the file's links in order from 0 as a fresh
+     * session numbers them, whether or not a link carries an id of its own.
      */
     edgeOfId(id: unknown): EdgeRef | undefined;
     /** Whether the graph is directed. */
@@ -1169,16 +1169,11 @@ export function migrateData(inputs: DataInputs): MigratedData {
         nodeRef,
         edgeAt,
         edgeBetween,
+        // A session edge id is the edge's counter, never the link's own id: an open numbers every
+        // link in order from 0, those with an id of their own too, so the id names a position.
         edgeOfId: (id) => {
             const text = keyText(id);
-            const own = edgeId === undefined ? -1 : edgeRows.findIndex((row) => keyText(row.values[edgeId]) === text);
-            // ponytail: an id-less link is numbered by its position among all links, right while no
-            // link carries an id of its own; a mixed file would need the session's counter replayed.
-            if (own >= 0) {
-                return refs[own];
-            }
-
-            return text !== undefined && /^\d+$/u.test(text) ? edgeAt(Number(text)) : undefined;
+            return text !== undefined && /^(?:0|[1-9]\d*)$/u.test(text) ? edgeAt(Number(text)) : undefined;
         },
         directed,
         // The known fields written as the edge-id column or a role, each by its own name.

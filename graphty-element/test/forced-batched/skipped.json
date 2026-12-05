@@ -1,5 +1,9 @@
 [
     {
+        "file": "test/browser/an-edge-built-during-a-repaint.test.ts",
+        "reason": "Sets renderPath batched itself and builds Edge objects for stored edge rows mid style pass on purpose"
+    },
+    {
         "file": "test/browser/arrow-caption-same-place.test.ts",
         "reason": "Measures each Edge object's end caption plane against its Node object's mesh"
     },

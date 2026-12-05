@@ -3941,7 +3941,9 @@ export class DataManager implements Manager {
                 ? (this.graph.slice.edges.get(edgeIdOf(stored.edgeId)) ?? IN_SLICE)
                 : stored.record;
         const painter = this.graphContext?.getStylePainter?.();
-        const paint = painter?.edgePaint(row) ?? null;
+        // Not while a pass is painting (`StylePainter.settledEdgePaint`): the row is queued, so the frame after the
+        // pass draws it; until then the `Edge` keeps the defaults it is built with.
+        const paint = painter?.settledEdgePaint(row) ?? null;
         // A row a pass is still to paint takes that paint then, once: painted now as well, it was painted twice.
         const owed = painter?.isEdgePending(row) === true;
         // Painted in this pass (`queue` false): built from that paint, not from the placeholder the paint would
@@ -3952,6 +3954,12 @@ export class DataManager implements Manager {
         // A row a style hides draws no line to pull, but its `Edge` must not read as drawn until the next frame.
         if (queue && !owed && paint !== null && (lined || paint.style.visible === false)) {
             edge.applySessionPaint(paint);
+        } else if (queue && !lined && paint === null && painter?.isPainting === true) {
+            // Mid-pass, a row with no row line was not on screen (a row a style hides draws none), and the pass's paint
+            // cannot say yet whether it is hidden: its `Edge` stays hidden until the frame after the pass paints it.
+            // Shown with the defaults, a row a style hides drew as a plain line until then.
+            const placeholder = bootstrapEdgePaint();
+            edge.applySessionPaint({ ...placeholder, style: { ...placeholder.style, visible: false } });
         }
 
         this.graphContext?.getUpdateManager?.().adoptBuiltEdge(edge);

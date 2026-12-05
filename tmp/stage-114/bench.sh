@@ -11,9 +11,10 @@ lock=/home/apowers/Projects/graphty-monorepo/tmp/cosmos-impl/gpu-bench.lock
 if [ "$key" = m1k ]; then
   # 100k nodes + 1k edges with the layout running (no matrix key holds it)
   for ((i = 1; i <= reps; i++)); do echo "=== m1k run $i"
-    flock -w 500 $lock ../../tools/with-browser.sh node run.mjs graphty lean on 100000 1000 1 no-still 2>&1 | grep -E '^(renderer|load|layoutFps|layoutSteps|failure|crash|pageerror)' | cut -c1-260
+    # The browser slot first, then the GPU lock inside it, never the lock held while a slot is waited for (#10908).
+    ../../tools/with-browser.sh flock -w 500 $lock node run.mjs graphty lean on 100000 1000 1 no-still 2>&1 | grep -E '^(renderer|load|layoutFps|layoutSteps|failure|crash|pageerror)' | cut -c1-260
   done
 else
-  flock -w 500 $lock ./matrix.sh "$key" "$reps"
+  BENCH_LOCK=$lock ./matrix.sh "$key" "$reps"
 fi
 echo "load after: $(cut -d' ' -f1-3 /proc/loadavg)"

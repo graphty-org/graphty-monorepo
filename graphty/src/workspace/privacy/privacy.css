@@ -37,6 +37,14 @@
     pointer-events: none;
 }
 
+/* While the Data page is open its footer (Cancel, Load) and the status bar below it hold the
+   window's foot: the corner (or the card on its own) rises above both, so it never covers or takes
+   a click meant for Load (#11258). */
+:root:has(.dp-footer) :is(.ws-usage-corner, .ws-usage-notice) {
+    bottom: 96px;
+    max-height: calc(100vh - 112px);
+}
+
 .ws-usage-corner > .ws-usage-notice {
     position: static;
     min-height: 0;

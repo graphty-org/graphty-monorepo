@@ -242,7 +242,7 @@ describe("text is drawn over the edges of the graph", () => {
                 set: { "node.label": "W", "node.labelStyle": { ...LABEL_STYLE, location: "center", onTop } },
             });
             // The ring this reads is told apart by its gold, which no label, node or edge here
-            // carries; the default ring is blue (#811), so the gold is set.
+            // carries; the default ring is a darker, solid gold, so this pale gold is set.
             graph.setSelectionStyle({ color: "#FFD700", opacity: 0.4 });
             await graph.select({ nodes: ["alpha"] });
 

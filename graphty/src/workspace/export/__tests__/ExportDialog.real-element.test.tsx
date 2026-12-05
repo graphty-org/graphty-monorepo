@@ -98,7 +98,7 @@ async function openScoredGraph(): Promise<GraphSession> {
 }
 
 /** The outputs Export... lists, in the list's order. */
-const OUTPUTS = ["Data", "Image", "Report", "Styles", "Recipe", "Project"];
+const OUTPUTS = ["Data", "Report", "Styles", "Recipe", "Project"];
 
 /**
  * Mod+E, and checks every output is listed.
@@ -518,7 +518,7 @@ describe("Export from a camera or a tour", () => {
         return dialog;
     }
 
-    it("opens Mod+E on the nodes' Data, with Image but no Video, and offers no edge table without edges", async () => {
+    it("opens Mod+E on the nodes' Data, with neither Image nor Video, and offers no edge table without edges", async () => {
         await page.viewport(1440, 900);
         render(<Workspace initialState={{ project: { name: "Untitled", id: 1 } }} />);
         let session: GraphSession | undefined;
@@ -534,6 +534,7 @@ describe("Export from a camera or a tour", () => {
         const dialog = await openExport();
         const outputs = within(dialog).getByRole("grid", { name: "What to export" });
         assert.isNull(within(outputs).queryByText("Video"));
+        assert.isNull(within(outputs).queryByText("Image"));
         assert.isNotNull(within(dialog).getByRole("heading", { name: "Data" }));
         const preview = within(dialog).getByLabelText("Preview of the exported data");
         await waitFor(() => {
@@ -577,13 +578,10 @@ describe("Export from a camera or a tour", () => {
         assert.isTrue(within(dialog).getByRole<HTMLInputElement>("radio", { name: "For documentation" }).checked);
     });
 
-    it("offers Image under Main menu > Export..., where Transparent changes only the background (#9308)", async () => {
+    it("keeps the preset when Transparent changes only the background (#9308)", async () => {
         await page.viewport(1440, 900);
         await openScoredGraph();
-        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: /^Export\.\.\./ }));
-        const dialog = await screen.findByRole("dialog", { name: "Export" });
-        await pick(dialog, "Image");
+        const dialog = await exportFrom("Top", /^Export image/, "Export image");
         const preset = await within(dialog).findByRole<HTMLInputElement>("radio", { name: "To share" });
         const transparent = within(dialog).getByRole<HTMLInputElement>("radio", { name: "Transparent" });
         assert.isTrue(preset.checked);

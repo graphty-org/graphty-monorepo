@@ -58,10 +58,17 @@ export function endBehindEdges(end: EdgeEnd, host: EdgeEndHost): boolean {
  * @param end - The end.
  * @param host - Where a row is read from.
  * @param hidden - The rows their style hides.
+ * @param shownByPendingPaint - The end's style hid it, but the paint it has not been drawn with yet shows it again
+ *     (`UpdateManager.endShownByPendingPaint`, #10774): its style no longer counts as hiding it.
  * @returns True while it is.
  */
-export function endInvisible(end: EdgeEnd, host: EdgeEndHost, hidden: StyleHiddenRows | undefined): boolean {
-    if (endHiddenByStyle(end, hidden)) {
+export function endInvisible(
+    end: EdgeEnd,
+    host: EdgeEndHost,
+    hidden: StyleHiddenRows | undefined,
+    shownByPendingPaint = false,
+): boolean {
+    if (!shownByPendingPaint && endHiddenByStyle(end, hidden)) {
         return true;
     }
 
@@ -80,8 +87,14 @@ export function endInvisible(end: EdgeEnd, host: EdgeEndHost, hidden: StyleHidde
  * @param end - The end.
  * @param host - Where a row is read from.
  * @param hidden - The rows their style hides.
+ * @param shownByPendingPaint - See {@link endInvisible}.
  * @returns True when it does.
  */
-export function endForcesObjects(end: EdgeEnd, host: EdgeEndHost, hidden: StyleHiddenRows | undefined): boolean {
-    return endBehindEdges(end, host) || endInvisible(end, host, hidden);
+export function endForcesObjects(
+    end: EdgeEnd,
+    host: EdgeEndHost,
+    hidden: StyleHiddenRows | undefined,
+    shownByPendingPaint = false,
+): boolean {
+    return endBehindEdges(end, host) || endInvisible(end, host, hidden, shownByPendingPaint);
 }

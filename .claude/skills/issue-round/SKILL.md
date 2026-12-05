@@ -40,7 +40,8 @@ none) takes it from there.
 
 **Red pull requests and finished branches are jobs.** `node tools/issue-groups.mjs jobs` prints them among the
 issue jobs, before the issue jobs of their priority, from the open pull requests `check --fix` stored (a line
-`pull requests unknown` means run `check --fix` first). Both kinds count against the limits below like any fix job,
+`pull requests unknown` means run `check --fix` first; `pull requests stale <age>` means the last `check --fix`
+could not read them, and no fix-red or open job is offered from a list over 30 minutes old). Both kinds count against the limits below like any fix job,
 at most half the free test slots, and both are claimed like any job (`issue-queue.mjs taken <branch> <worktree> <the
 branch's issues> --files <its changed files> --why "fix-red #<pr>"` or `"open <branch>"`), so no other round takes
 them while the job runs.
@@ -54,6 +55,10 @@ them while the job runs.
   writes the `fix attempt` marker. Outside failures (see "Failure classes"): re-run the failed jobs once instead.
   `2 fix attempts: close it, branch kept`: close the pull request with `pipeline-round: closed -- <reason>; branch
 kept` and give its issues a `released` marker with the evidence; never split it into a new pull request.
+- `rerun #<pr> <priority> <branch> -- setup network error in <checks> ...; gh run rerun <run> --failed; ...`: a
+  pull request red only because the pnpm setup hit a registry timeout (EIDLETIMEOUT, ETIMEDOUT, ECONNRESET,
+  EAI_AGAIN). Run the printed `gh run rerun` yourself (no subagent, no test slot) and write the `pipeline-round:
+rerun` marker on the pull request; it is never a fix attempt. Held after its one re-run per head commit.
 - `open <branch> <priority> <group> -- ready <sha> <h> h ago, no pull request; issues #a ...`: a finished branch
   whose ready commit is not on master, with no pull request for 2 hours and no live claim. Only while master's build
   is green and the branch does not touch a red full run's failing lane ("While master is red" in the shared file;
@@ -510,7 +515,10 @@ shared file verbatim:
 > comment `pipeline-round: released -- ux-owner: <what would change>`. Then find the root cause and fix it there;
 > look for sibling bugs with the same cause in the same package. Follow CLAUDE.md and the package's CLAUDE.md. Run the affected packages' lint, build and tests,
 > and regenerate the records and run the contract tests the rules below name.
-> Commit with one `Fixes #N` line per issue the change finishes (`Refs #N` for one that must stay open). Then comment
+> Commit with one `Fixes #N` line per issue the change finishes. When it finishes only one part of an issue that must
+> stay open, first file that part as its own issue (`gh issue create`: a title naming the part, `Refs #<parent>` in its
+> body, the parent's type, priority and effort labels) and commit `Fixes #<part>` beside `Refs #<parent>`, opening
+> with `tools/pr-open.sh --refs`; the parent stays open as the tracker. Then comment
 > `pipeline-round: ready <branch> <full sha>` on every issue still in the group; while master's build is red, or
 > a red full run's failing lane includes your branch, stop there (see the rules below); otherwise open the pull request with
 > `tools/pr-open.sh --proof tmp/<name>/proof.md`, comment `pipeline-round: opened <branch> <url>`. On an issue that

@@ -10,13 +10,17 @@
 import "@graphty/graphty-element";
 
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page, server, userEvent } from "vitest/browser";
 
+import { dropOnFileRow } from "../../../test/file-row";
 import { render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { MAP_DEPTH_INDEPENDENT_SIZE } from "../../settings/preferences";
 import { datasetBase } from "../../start/open";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+
+/** An image on disk, dropped in as a reader's file. */
+const FAVICON = `${server.config.root}/public/favicon.svg`;
 
 /** Three airports with a place each, and one node with none. */
 const NODES = [
@@ -436,6 +440,18 @@ describe("the location map", () => {
         });
     });
 
+    it("an image dropped on the Address row draws as the map, and the row says it takes a drop", async () => {
+        const element = await openAirports();
+        await layOutOnMap(element, "2D");
+        const popover = await openMapForm();
+        await pickByKeys(popover, "Map", "Image");
+        const address = within(popover).getByRole<HTMLInputElement>("textbox", { name: "Address" });
+        assert.strictEqual(await dropOnFileRow(address, FAVICON), "Drop to use as map");
+        await waitFor(() => {
+            assert.match(JSON.stringify(element.session.layout.options.map), /^\{"image":"data:image\/svg/);
+        });
+    });
+
     it("greys Map out with its reason on a graph with no location, and the element refuses it", async () => {
         const element = await openAirports(false, [
             { id: "a", label: "A" },
@@ -456,13 +472,14 @@ describe("the location map", () => {
         assert.strictEqual(element.session.layout.id, "force", "the layout it had stays");
     });
 
-    it("tags Map Recommended for nodes with locations", async () => {
+    it("marks Map Recommended, with a glyph, for nodes with locations", async () => {
         await openAirports();
         await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
         const popover = await screen.findByRole("dialog", { name: "Layout" });
         await waitFor(() => {
             const map = within(popover).getByRole("option", { name: /^Map/ });
-            assert.include(map.textContent, "Recommended");
+            within(map).getByRole("img", { name: "Recommended" });
+            assert.notInclude(map.textContent, "Recommended", "a glyph, never a text pill");
         });
     });
 

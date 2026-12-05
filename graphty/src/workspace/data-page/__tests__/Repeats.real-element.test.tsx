@@ -17,11 +17,12 @@ import { page, userEvent } from "vitest/browser";
 
 import FRIENDS from "../../../../../design/ui/studio/tool/files/friends.csv?raw";
 import FRIENDS_V2 from "../../../../../design/ui/studio/tool/files/friends-v2.csv?raw";
-import { render, screen, waitFor } from "../../../test/test-utils";
+import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { openDataPage } from "../request";
 import { repeatsWords } from "../words";
+import { assertNoLoadSentences, modelCount } from "./pageGroups";
 
 /**
  * The Load button's accessible description, read from its aria-describedby ids.
@@ -75,6 +76,14 @@ describe("Add a file whose edges the graph already holds", () => {
             openDataPage(store, { intent: "add", files: [new File(["source,target\nZed,Yan\n"], "others.csv")] });
         });
         await screen.findByTestId("model-strip", {});
+        // An addition's counts are the graph's and what the file adds ("20 + 0"), as stat rows, never
+        // a sentence and never the total under the file's name.
+        const graph = live.data.statistics();
+        await waitFor(() => {
+            assert.match(modelCount("Nodes"), new RegExp(`^${String(graph.nodeCount)} \\+ \\d+$`));
+        });
+        assert.match(modelCount("Edges"), new RegExp(`^${String(graph.edgeCount)} \\+ \\d+$`));
+        assertNoLoadSentences();
         assert.isNull(screen.queryByTestId("repeats"));
         assert.isNull(screen.queryByRole("button", { name: "Replace friends.csv" }));
         // What the load makes and the blocked reason, if any, describe Load: no warning.
@@ -102,7 +111,12 @@ describe("Add a file whose edges the graph already holds", () => {
             openDataPage(store, { intent: "add", files: [new File([FRIENDS_V2], "friends-v2.csv")] });
         });
         const line = await screen.findByTestId("repeats", {});
-        assert.equal(line.textContent, repeatsWords(41, "friends"));
+        // A stat row, never a sentence: the sentence is Load's description only.
+        assert.equal(
+            within(line).getByRole("group", { name: "Already in friends" }).textContent,
+            "Already in friends41",
+        );
+        assertNoLoadSentences();
         assert.include(loadDescription(), repeatsWords(41, "friends"), "Load's description carries the warning");
         // Every edge repeats: Replace is the primary, and a ready file's focus goes to it.
         const replace = screen.getByRole("button", { name: "Replace friends.csv" });

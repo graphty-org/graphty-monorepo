@@ -17,6 +17,7 @@ import { JsonDataSource } from "../data/JsonDataSource";
 import type { LoadReport } from "../data/report";
 import { readSource as sourceBytes } from "../data/source-bytes";
 import { GraphtyError } from "../errors";
+import { LOCATION_KIND_FIELDS, LOCATION_KINDS } from "../layout/locationMap/source";
 import { describeRows } from "./attributes";
 import { resolveColumn } from "./columns";
 import type { BatchCommand } from "./commands";
@@ -119,10 +120,18 @@ export interface ReadSource {
     readonly graphtyDocument?: "project" | "document";
 }
 
+/** A node table's place roles: its drawn position's axes, then the location kinds. */
+const PLACE_ROLES = ["x", "y", "z", ...LOCATION_KINDS] as const;
+
+/** The `data.knownFields` key each axis role is written to. */
+const AXIS_FIELDS = { x: "nodeXPath", y: "nodeYPath", z: "nodeZPath" } as const;
+
 /**
  * The column roles a table of each kind takes (`takes`), and the ones a load cannot do without
- * (`requires`). A node table needs no role: without a `key` its rows are numbered. An edge table
- * needs both ends. Plain data, safe to import in Node.
+ * (`requires`). A node table needs no role: without a `key` its rows are numbered. Its place roles
+ * (`x`, `y`, `z` and the location kinds) are written to `data.knownFields` as `data.setRole` writes
+ * them, so the nodes load at their positions. An edge table needs both ends. Plain data, safe to
+ * import in Node.
  */
 export const LOAD_ROLES: Readonly<
     Record<
@@ -136,7 +145,7 @@ export const LOAD_ROLES: Readonly<
     >
 > = Object.freeze({
     nodes: Object.freeze({
-        takes: Object.freeze(["key", "label", "time", "kind"] as const),
+        takes: Object.freeze(["key", "label", "time", "kind", ...PLACE_ROLES] as const),
         requires: Object.freeze([]),
     }),
     edges: Object.freeze({
@@ -159,6 +168,7 @@ const KEPT_CHOICES = [
     "mapping",
     "unmatched",
     "duplicateIds",
+    "existing",
     "kindIds",
     "directed",
     // The source-steps choices (experimental): kept only when given.
@@ -512,6 +522,18 @@ function delimiterOf(read: ReadSource): { delimiter?: DraftTable["delimiter"] } 
 }
 
 /**
+ * Whether a format's reader reads a graph file, whose format sets every column's role, rather
+ * than a table (a CSV file, a JSON collection) whose roles a draft decides.
+ * @param type - The format.
+ * @param config - The source's options.
+ * @returns False for a table, or a format no reader reads.
+ */
+export function readsGraph(type: string, config: Readonly<Record<string, unknown>>): boolean {
+    const reader = DataSource.get(type, config);
+    return reader !== null && !(reader instanceof CSVDataSource || reader instanceof JsonDataSource);
+}
+
+/**
  * Read a source once, holding its rows.
  * @param source - The source, its format settled.
  * @param signal - Abandons the read.
@@ -823,7 +845,9 @@ function guessTable(
     }
 
     const { pair, idColumn } = readTableColumns(held, source, guess, has);
-    const readsAsNodes = source.variant === "node-list" || (pair === undefined && idColumn !== undefined);
+    // A table of one column has no edge's two ends: its rows are nodes, whatever its values.
+    const oneColumn = held.order.length === 1;
+    const readsAsNodes = source.variant === "node-list" || oneColumn || (pair === undefined && idColumn !== undefined);
     const ownKind: "nodes" | "edges" = readsAsNodes ? "nodes" : "edges";
     // One file of a pair says what it holds by its columns, whichever half it was handed over as;
     // only a file whose columns say nothing is read as the half it was handed over as.
@@ -1885,6 +1909,28 @@ function checkedRole(held: HeldTable, rowsAre: "nodes" | "edges", role: string, 
 }
 
 /**
+ * The `data.knownFields` a node table's place roles write, as `data.setRole` writes them.
+ * @param choice - The reader's choice for the table.
+ * @returns The fields.
+ */
+function placeFields(choice: TableMapping): Record<string, string | null> {
+    const out: Record<string, string | null> = {};
+    for (const [role, field] of Object.entries({ ...AXIS_FIELDS, ...LOCATION_KIND_FIELDS })) {
+        const column = choice[role as keyof typeof AXIS_FIELDS | keyof typeof LOCATION_KIND_FIELDS];
+        if (column !== undefined) {
+            out[field] = column;
+        }
+    }
+
+    if (LOCATION_KINDS.some((kind) => typeof choice[kind] === "string")) {
+        // One column per kind, as `data.setRole` designates a location: the single-entry form is cleared.
+        Object.assign(out, { nodeLocationPath: null, nodeLocationWithinPath: null, nodeLocationRole: null });
+    }
+
+    return out;
+}
+
+/**
  * The `data.knownFields` one table's choice writes.
  * @param nodes - Whether its rows are nodes.
  * @param choice - The reader's choice for it.
@@ -1905,7 +1951,7 @@ function tableFields(nodes: boolean, choice: TableMapping): Record<string, strin
             out.nodeLabelPath = choice.label;
         }
 
-        return out;
+        return Object.assign(out, placeFields(choice));
     }
 
     if (choice.weight !== undefined) {

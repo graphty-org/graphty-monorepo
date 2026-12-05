@@ -67,6 +67,15 @@ describe("endForcesObjects", () => {
         assert.isTrue(endForcesObjects(ROW, rowHost(look, true, { unbatched: true }), hiddenRows(look)));
     });
 
+    it("an end its style hid stops forcing objects once its pending paint shows it (#10774), opacity still counts", () => {
+        const look = { hidden: true };
+        const host = rowHost(look, true);
+        assert.isFalse(endForcesObjects(nodeEnd(look, true), host, hiddenRows(look), true), "Node");
+        assert.isFalse(endForcesObjects(ROW, host, hiddenRows(look), true), "row");
+        const faded = { hidden: true, opacity: 0 };
+        assert.isTrue(endForcesObjects(ROW, rowHost(faded, true), hiddenRows(faded), true), "opacity 0 row");
+    });
+
     it("a row no batch draws yet holds the bootstrap paint, which forces nothing", () => {
         const host: EdgeEndHost = { is2D: () => true, getNodeBatches: () => null };
         assert.isFalse(endForcesObjects(ROW, host, undefined));

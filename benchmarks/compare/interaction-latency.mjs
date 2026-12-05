@@ -866,8 +866,10 @@ async function edgeTargets(page, k = 2) {
 /**
  * Runs `act` with the edges an edge case aims at and a point clear of nodes and edges to start from. At 50,000 nodes
  * or more the framed view has no stretch of an edge clear of nodes (issue #11312): the camera then wheels in on the
- * canvas middle, untimed, until one is (up to 40 ticks), and goes back to where it was after `act`. The zoomed-in
- * camera and its targets are kept for the next repetition while the framed camera and the drawing hold still.
+ * canvas middle, untimed, until one is (up to 40 ticks), and goes back to where it was after `act`. Zoomed in that
+ * far, edges can cover every point of the canvas: with no empty point, `empty` is the second edge found, so the
+ * pointer starts on another edge (never on the one timed). Searched again each repetition: a camera put back with
+ * setCameraState can draw an edge a pixel or more from where it was found, and the press then misses it.
  */
 async function onEdges(page, ctx, act) {
     if (ctx.edges.length || ctx.cold) return act({ edges: ctx.edges, empty: ctx.empty });
@@ -875,29 +877,21 @@ async function onEdges(page, ctx, act) {
         page.evaluate((c) => document.querySelector("graphty-element").setCameraState(c), c).then(() => camStill(page));
     const cam0 = await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
     try {
-        let v = !ctx.moving && ctx.edgeView?.cam === ctx.cam ? ctx.edgeView : null;
-        if (v) await camera(v.zoomed);
-        else {
-            const { found, ticks } = await zoomUntilFound(
-                () => edgeTargets(page, 2),
-                async () => {
-                    await page.mouse.move(ctx.center.x, ctx.center.y);
-                    await page.mouse.wheel(0, -240);
-                    await frames(page, 3);
-                    await camStill(page);
-                },
-                40,
-            );
-            if (found.length) console.log(`wheeled in ${ticks} times for an edge clear of nodes`);
-            v = {
-                cam: ctx.cam,
-                zoomed: await page.evaluate(() => document.querySelector("graphty-element").getCameraState()),
-                edges: found,
-                empty: found.length ? ((await emptyPoint(page)) ?? (await emptyPoint(page, true))) : null,
-            };
-            ctx.edgeView = v;
-        }
-        return await act(v);
+        const { found, ticks } = await zoomUntilFound(
+            () => edgeTargets(page, 2),
+            async () => {
+                await page.mouse.move(ctx.center.x, ctx.center.y);
+                await page.mouse.wheel(0, -240);
+                await frames(page, 3);
+                await camStill(page);
+            },
+            40,
+        );
+        if (!found.length) return await act({ edges: [], empty: null });
+        console.log(`wheeled in ${ticks} times for an edge clear of nodes`);
+        const empty = (await emptyPoint(page)) ?? (await emptyPoint(page, true)) ?? found[1] ?? null;
+        // The edge timed is the first: the second, if it is the starting point, is never the one aimed at.
+        return await act({ edges: empty === found[1] ? found.slice(0, 1) : found, empty });
     } finally {
         await camera(cam0);
     }

@@ -194,6 +194,11 @@ export interface Version1Opened {
     /** Whether a name is one of the catalog's generators. */
     readonly isGenerator?: (name: string) => boolean;
     /**
+     * The type of an algorithm's option in the session's catalog (`node-id`, `node-set`, ...), so a
+     * run's options that name nodes are written as element references, as a version 2 save writes them.
+     */
+    readonly optionType?: (algorithm: string, option: string) => string | undefined;
+    /**
      * Whether the session has the `source-steps` experiment on, so the sources member's sources and
      * steps are read (and carried in `version1Sources.steps`) as its version 1 open read them.
      */

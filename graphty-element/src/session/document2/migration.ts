@@ -126,6 +126,8 @@ interface Context {
     /** A version 1 set id's version 2 id (`set_` plus a ULID). */
     setId(id: string): string;
     readonly problems: DocumentProblem[];
+    /** The type of an algorithm's option, from the opening session's catalog. */
+    readonly optionType: NonNullable<Version1Opened["optionType"]>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -288,6 +290,34 @@ function v1Paths<T>(value: T, member = ""): T {
  */
 function nodeRefs(ids: unknown, data: MigratedData): NodeRef[] {
     return (Array.isArray(ids) ? (ids as unknown[]) : []).flatMap((id) => data.nodeRef(id) ?? []);
+}
+
+/**
+ * A version 1 run's params with the options that name nodes (`node-id`, `node-set`) written as
+ * element references, as a version 2 save writes them (spec 4.5 rule 1); a node with no reference
+ * keeps its id, which the open then reports unbound.
+ * @param algorithm - The run's algorithm.
+ * @param params - The version 1 params.
+ * @param context - The file.
+ * @returns The params.
+ */
+function refParams(algorithm: unknown, params: JsonObject, context: Context): JsonObject {
+    const { data } = context;
+    if (data === undefined) {
+        return params;
+    }
+
+    const ref = (id: unknown): unknown => data.nodeRef(id) ?? id;
+    return Object.fromEntries<unknown>(
+        Object.entries(params).map(([option, value]): [string, unknown] => {
+            const type = context.optionType(String(algorithm), option);
+            if (type === "node-id") {
+                return [option, ref(value)];
+            }
+
+            return [option, type === "node-set" && Array.isArray(value) ? value.map((id) => ref(id)) : value];
+        }),
+    );
 }
 
 /**
@@ -559,6 +589,9 @@ function migrateStyle(
                           // next highlight replaces it) as its source's `exclusive`.
                           source: {
                               ...source,
+                              ...(isObject(source.params)
+                                  ? { params: refParams(source.algorithm, source.params, context) }
+                                  : {}),
                               runId: rename(String(source.runId)),
                               ...(kind === "highlight" && source.by === "run" ? { exclusive: true } : {}),
                           },
@@ -853,7 +886,9 @@ function migrateRuns(runs: readonly JsonObject[], context: Context, data: Migrat
             ...namedRun(key),
             ...(typeof run.name === "string" ? { name: run.name } : {}),
             algorithm: run.algorithm,
-            ...(isObject(run.params) && Object.keys(run.params).length > 0 ? { params: run.params } : {}),
+            ...(isObject(run.params) && Object.keys(run.params).length > 0
+                ? { params: refParams(run.algorithm, run.params, context) }
+                : {}),
             ...(Number.isInteger(seed) && (seed as number) >= 0 ? { seed, engine: engineOf(context) } : {}),
             scope,
             // Started with no scope: over the session's default run scope, as its version 1 open runs it.
@@ -1002,7 +1037,7 @@ function resultEntry(
     return {
         ...namedRun(key),
         algorithm: run.algorithm,
-        ...(isObject(run.params) ? { params: run.params } : {}),
+        ...(isObject(run.params) ? { params: refParams(run.algorithm, run.params, context) } : {}),
         engine: engineOf(context),
         seed,
         ...(typeof run.durationMs === "number" && run.durationMs >= 0 ? { durationMs: run.durationMs } : {}),
@@ -2028,6 +2063,7 @@ function generatorOf(value: JsonObject): JsonObject {
  * @param data - The migrated data, when the file has any.
  * @param runs - The version 1 runs.
  * @param problems - Collects what could not be carried over.
+ * @param opened - What a session's open read beside the file, for its catalog.
  * @returns The context.
  */
 function contextOf(
@@ -2036,6 +2072,7 @@ function contextOf(
     data: Context["data"],
     runs: readonly JsonObject[],
     problems: DocumentProblem[],
+    opened?: Version1Opened,
 ): Context {
     const session = members.get("graphty-session");
     return {
@@ -2049,6 +2086,7 @@ function contextOf(
             return SET_ID.test(id) ? id : `set_${minted}`;
         },
         problems,
+        optionType: opened?.optionType ?? (() => undefined),
     };
 }
 
@@ -2092,7 +2130,7 @@ function sectionsOf(
                   ...(opened === undefined ? {} : { opened }),
               });
     const runs = objectsOf(members.get("graphty-results")?.runs);
-    const context = contextOf(members, generator, data, runs, problems);
+    const context = contextOf(members, generator, data, runs, problems, opened);
 
     const sections: Partial<Record<DocumentSection, JsonObject>> = {};
     if (data !== undefined) {

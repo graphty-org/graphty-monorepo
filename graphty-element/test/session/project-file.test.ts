@@ -5,11 +5,12 @@
  */
 import { assert, describe, it } from "vitest";
 
-import type { RunId, StyleDocument } from "../../src/catalog/types";
+import type { RunId } from "../../src/catalog/types";
 import type { GraphStore } from "../../src/data/GraphStore";
 import { isGraphtyError } from "../../src/errors";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
+import { withoutKinds } from "../helpers/without-kinds";
 import { type Harness, makeSession } from "./helpers";
 
 /**
@@ -137,18 +138,26 @@ async function refusal(
     }
 }
 
-/**
- * A style document with each layer's `kind` left out: a version 1 file opens through its migration
- * to version 2, which has no layer kind (no special layers), so the kind is the one intended
- * difference between the saved session's layers and the opened ones.
- * @param document - The document.
- * @returns The document without kinds.
- */
-function withoutKinds(document: StyleDocument): StyleDocument {
-    return { ...document, layers: document.layers.map(({ kind: _kind, ...layer }) => layer) };
-}
-
 describe("the project file", () => {
+    it("opens a run whose options name nodes, with those nodes", async () => {
+        const { harness: source } = withDegree();
+        await source.session.data.addNodes([{ id: "a" }, { id: "b" }, { id: "c" }]);
+        await source.session.data.addEdges([
+            { src: "a", dst: "b" },
+            { src: "b", dst: "c" },
+        ]);
+        await source.session.runs.start("shortest-path", { source: "a", target: "c" }, { as: "route" });
+        const { text } = await source.session.project.save();
+
+        const { harness: target } = withDegree();
+        const report = await target.session.project.open(new Blob([text]));
+
+        assert.deepStrictEqual(report.problems, []);
+        const [run] = target.session.runs.list();
+        assert.strictEqual(run?.id, "route");
+        assert.include(run?.params, { source: "a", target: "c" });
+    });
+
     it("is a graphty document holding every member, and opens in another session, computing each run again", async () => {
         const source = await busySession();
         await source.session.project.rename("Network study");

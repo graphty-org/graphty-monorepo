@@ -3006,6 +3006,11 @@ export function projectOf(
                 pointer: `/members/${String(member === undefined ? -1 : doc.positions.get(member))}`,
                 isRegistered: (source) => sourceDescriptors().some((entry) => entry.id === source),
                 isGenerator: (generator) => GENERATOR_CATALOG.some((entry) => entry.name === generator),
+                optionType: (algorithm, option) =>
+                    session.catalog
+                        .algorithms()
+                        .find((entry) => entry.key === algorithm)
+                        ?.options.find((each) => each.name === option)?.type,
                 steps: session.features.has("source-steps"),
             });
             if (migrated === undefined) {

@@ -209,5 +209,9 @@
     {
         "file": "test/browser/curves-placed-without-point-objects.test.ts",
         "reason": "Counts the point objects each Edge object's curve placement makes and hashes each Edge object's drawn curve, so it names renderPath objects by hand (issue #11330)"
+    },
+    {
+        "file": "test/browser/edge-ends-one-rule.test.ts",
+        "reason": "Sets renderPath itself and compares each Edge object's ends on the objects path with the same edge's ends on the batched path"
     }
 ]

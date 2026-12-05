@@ -180,7 +180,7 @@ No options of its own.
 
 ### `graphty-bfs` (static)
 
-When a node cannot be reached from `root`, `run()` throws `bfs_layout didn't include all nodes. Graph may be disconnected.` and emits no events ([failures before the run](../guide/layouts#events)).
+The nodes `root` cannot reach go on one extra layer after the last.
 
 | Option  | Type                         | Default        | Meaning                                                                                                                                                                                        |
 | ------- | ---------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -31,6 +31,7 @@ await styles.lockRow(red.id, true); // edits to it are now refused
 
 for (const row of styles.tree()) console.log(row.kind, row.name, row.pin, row.children.length);
 // layer Big bottom 0
+// layer Everything none 0 (a new project's default look, an ordinary row)
 // folder Notes none 1
 ```
 
@@ -59,5 +60,5 @@ locking it locks every layer in it, and moving it moves all of them.
 Each call is one undo step. `toDocument()` saves the tree with the layers, so a saved project
 reopens with its folders, pins, locks and hidden rows.
 
-The reader's lock is not `Layer.locked`, which marks the element's own layers (see
-[Styling](./styling.md#layers-the-element-owns)).
+The reader's lock is not `Layer.locked`, which no layer in the stack carries: every layer, a new
+project's default look (the Everything row) included, takes every operation.

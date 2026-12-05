@@ -218,7 +218,7 @@ describe("moving a layer", () => {
         assert.isTrue(session.styles.get(a.id)?.hidden);
         assert.deepStrictEqual(
             session.styles.list().map((layer) => layer.name),
-            ["Node defaults", "Edge defaults", "B", "A"],
+            ["Everything", "Everything", "B", "A"],
         );
         session.dispose();
     });

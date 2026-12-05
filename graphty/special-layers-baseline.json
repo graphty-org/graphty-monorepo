@@ -1,126 +1,5 @@
 {
-    "layerOperations": [
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "remove",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "delete row",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "rename",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "move up",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "move down",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "hide",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "lock",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "narrow selection",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "add property",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "change property",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "remove",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "delete row",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "rename",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "move up",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "move down",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "hide",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "lock",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "narrow selection",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "add property",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "change property",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        }
-    ],
+    "layerOperations": [],
     "panelControls": [],
     "lint": [
         {
@@ -165,22 +44,6 @@
         },
         {
             "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "named",
-            "detail": "editableBase",
-            "count": 6,
-            "reason": "branches on the editableBase setting, which exists only for the base layers",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "kind-base",
-            "detail": "kind",
-            "count": 1,
-            "reason": "treats a layer of kind \"base\" differently",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
             "rule": "template-id",
             "detail": "templateId",
             "count": 3,
@@ -189,42 +52,10 @@
         },
         {
             "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "source-by",
-            "detail": "element",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"element\"",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
             "rule": "named",
             "detail": "startingRows",
             "count": 1,
             "reason": "writes the default rows once when startingRows turns on",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/autoApply.ts",
-            "rule": "named",
-            "detail": "editableBase",
-            "count": 2,
-            "reason": "branches on the editableBase setting, which exists only for the base layers",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/fileStyles/apply.ts",
-            "rule": "source-by",
-            "detail": "element",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"element\"",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/fileStyles/fromLayers.ts",
-            "rule": "source-by",
-            "detail": "element",
-            "count": 2,
-            "reason": "treats a layer differently because its source is \"element\"",
             "issue": "#5905"
         },
         {

@@ -80,7 +80,9 @@ it("a style document gives back saved ids that are free and mints new ones for t
             .filter((layer) => !layer.locked)
             .map((layer) => layer.id);
     const before = own();
-    await session.styles.applyTemplate(document);
+    // Applied as a template of copies, not as a whole look whose base look would replace this one's.
+    const { defaultLookInLayers: _whole, ...copies } = document;
+    await session.styles.applyTemplate(copies);
     const after = own();
     assert.strictEqual(after.length, before.length * 2);
     assert.strictEqual(new Set(after).size, after.length);

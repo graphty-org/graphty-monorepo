@@ -19,10 +19,10 @@ a repository of networks, a graph database, a REST API. It returns the same
 | `total`         | `{ nodes, edges }` the service holds for the load, when it said  |
 
 The built-in sources are `ndex` (NDEx, the repository of biological networks), `cypher` with its
-`neo4j` and `neptune` presets, `rest` with its `openalex` preset, `sparql`, and `url`;
+`neo4j` and `neptune` presets, `rest` with its `openalex` preset, `sparql`, `gremlin`, and `url`;
 `memgraphSource` (a Memgraph on your own computer) is imported and passed as the source: see
-[NDEx](./sources/ndex.md), [Cypher](./sources/cypher.md), [REST](./sources/rest.md) and
-[SPARQL](./sources/sparql.md). `url` reads one graph file at a web address, in any format
+[NDEx](./sources/ndex.md), [Cypher](./sources/cypher.md), [REST](./sources/rest.md),
+[SPARQL](./sources/sparql.md) and [Gremlin](./sources/gremlin.md). `url` reads one graph file at a web address, in any format
 graph-io reads:
 
 ```ts

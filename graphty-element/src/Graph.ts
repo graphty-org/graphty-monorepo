@@ -429,9 +429,9 @@ import {
     releaseNodeMesh,
     SELECTION_HALO_MESH,
 } from "./Node";
-import { nodeActionManagerOf, nodePointerRosterOf, pointerEventTime } from "./NodeBehavior";
+import { leaveRow, nodeActionManagerOf, nodePointerRosterOf, pointerEventTime, type RowHover } from "./NodeBehavior";
 import { EdgeIdTarget } from "./render/EdgeIdTarget";
-import { NodeIdTarget } from "./render/NodeIdTarget";
+import { HOVER_RADIUS_PX, NodeIdTarget } from "./render/NodeIdTarget";
 import {
     type CanvasPoint,
     clickEdgeAt,
@@ -3207,7 +3207,7 @@ export class Graph implements GraphContext {
                 return lane.view(lane.count);
             },
             nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
-            idAt: (row) => this.dataManager.nodeAtRow(row)?.id,
+            idAt: (row) => this.dataManager.nodeIdAtRow(row),
         });
     }
 
@@ -6206,10 +6206,11 @@ export class Graph implements GraphContext {
             this.#nodeIds = target;
             useNodeIdTarget(this.scene, {
                 target,
-                // Builds the hovered row's Node on purpose: hover is delivered to its pointer handler.
-                nodeIdAt: (row) => this.dataManager.nodeAtRow(row)?.id,
+                // The id alone: a row with no `Node` is hovered as a row (`#rowHover`), building none (issue #11213).
+                nodeIdAt: (row) => this.dataManager.nodeIdAtRow(row),
                 hiddenRows: () => batches.hiddenRows(),
             });
+            nodePointerRosterOf(this.scene).rows = this.#rowHover();
             this.#edgeIds = new EdgeIdTarget(this.scene, {
                 positionTexture: () => places.positionTexture,
                 edges: () => this.builtEdges(),
@@ -6223,6 +6224,9 @@ export class Graph implements GraphContext {
             useEdgeIdTarget(this.scene, this.#edgeIds);
         } else if (!batched && this.#nodeBatches !== null) {
             pulledCapHosts.delete(this.scene);
+            const roster = nodePointerRosterOf(this.scene);
+            leaveRow(roster);
+            roster.rows = undefined;
             useEdgeIdTarget(this.scene, null);
             this.#edgeIds?.dispose();
             this.#edgeIds = null;
@@ -6250,6 +6254,40 @@ export class Graph implements GraphContext {
         }
 
         this.renderManager.requestFrame();
+    }
+
+    /**
+     * How a hover reaches a row the batches draw with no `Node`: the selection and the `node-hover` event hear it from
+     * the row's own data, building no `Node` unless the row's tooltip needs one to be drawn (issue #11213).
+     * @returns The row hover.
+     */
+    #rowHover(): RowHover {
+        const rowOf = (id: NodeIdType): number => dataManagerInternals.rowOf(this.dataManager, id);
+        return {
+            nodeFor: (id) => {
+                const row = rowOf(id);
+                // A tooltip is no part of a row's paint (issue #11206): asked of the painter, as `Node.tooltipText` asks.
+                return drawnText(this.getStylePainter().nodeTooltip(row)) === undefined
+                    ? undefined
+                    : this.dataManager.nodeAtRow(row);
+            },
+            enter: (id, drawn) => {
+                // Where a `Node` drawn by a batch says it is (`NodeDragHandler.drawnNow`), read off the row table.
+                const at = drawn === undefined ? this.nodeScreenPosition(id) : undefined;
+                const least = HOVER_RADIUS_PX * this.engine.getHardwareScalingLevel();
+                this.selectionManager.hover(
+                    id,
+                    drawn ?? (at === undefined ? undefined : { x: at.x, y: at.y, radius: Math.max(at.radius, least) }),
+                );
+                this.eventManager.emitNodeEvent("node-hover", {
+                    nodeId: id,
+                    data: dataManagerInternals.unbuiltRecord(this.dataManager, rowOf(id)) ?? {},
+                });
+            },
+            leave: (id) => {
+                this.selectionManager.leave(id);
+            },
+        };
     }
 
     /**

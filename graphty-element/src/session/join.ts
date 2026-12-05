@@ -1484,7 +1484,12 @@ export function planJoin(
     graph: JoinGraph,
     choices: JoinChoices,
     shape: JoinShape,
-): { readonly shape: JoinShape; readonly plan: JoinPlan; readonly matched: number } {
+): {
+    readonly shape: JoinShape;
+    readonly plan: JoinPlan;
+    readonly matched: number;
+    readonly linked?: LinkFacts;
+} {
     const chosen = checked(table, choices, shape);
     const columns = columnsOf(table, choices);
     if (chosen === "rows" || chosen === "replace") {
@@ -1502,7 +1507,13 @@ export function planJoin(
 
     if (chosen === "link") {
         const link = linkOf(table, graph, choices);
-        return { shape: chosen, plan: link.plan, matched: link.matched };
+        const { pairsLinked, valuesOverCap, pairsBelowMin } = link.counts;
+        return {
+            shape: chosen,
+            plan: link.plan,
+            matched: link.matched,
+            linked: { pairsLinked, valuesOverCap, pairsBelowMin, maxShared: link.maxShared, minShared: link.minShared },
+        };
     }
 
     const target = chosen === "node-values" ? "node" : "edge";
@@ -1721,12 +1732,23 @@ function regionWriter(
     return (region) => ({ [column]: region });
 }
 
-/** What linking by shared values does: its plan, each row's fate, and its counts. */
+/** A link's counts and the caps it ran with: what explains a link that linked no pair. */
+export interface LinkFacts {
+    readonly pairsLinked: number;
+    readonly valuesOverCap: number;
+    readonly pairsBelowMin: number;
+    readonly maxShared: number;
+    readonly minShared: number;
+}
+
+/** What linking by shared values does: its plan, each row's fate, its counts and its caps. */
 interface Link {
     readonly plan: Extract<JoinPlan, { kind: "edges" }>;
     readonly matched: number;
     readonly fates: JoinRowFate[];
     readonly counts: Pick<JoinReport, "pairsLinked" | "valuesOverCap" | "pairsBelowMin" | "newNodes" | "newEdges">;
+    readonly maxShared: number;
+    readonly minShared: number;
 }
 
 /**
@@ -1785,7 +1807,8 @@ function linkOf(table: JoinTable, graph: JoinGraph, choices: JoinChoices): Link 
     const linked = [...pairs.values()].filter((pair) => pair.count >= min);
     const inPair = new Set(linked.flatMap((pair) => [pair.a, pair.b]));
     const asNodes = link.as === "nodes";
-    const kind = link.kind === undefined ? {} : { kind: link.kind };
+    // a link has no direction of its own, as the source-steps link says
+    const kind = { directed: false, ...(link.kind === undefined ? {} : { kind: link.kind }) };
     const nodes: Record<string, unknown>[] = [];
     const edges: Record<string, unknown>[] = [];
     if (asNodes) {
@@ -1824,6 +1847,8 @@ function linkOf(table: JoinTable, graph: JoinGraph, choices: JoinChoices): Link 
         },
         matched: matching.matched.size,
         fates,
+        maxShared: cap,
+        minShared: min,
         counts: {
             pairsLinked: linked.length,
             valuesOverCap: overCap,

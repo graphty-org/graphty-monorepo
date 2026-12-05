@@ -1235,8 +1235,7 @@ export function buildLegend(sources: LegendSources): readonly LegendBlock[] {
 
         const all = sources.encoding(layer.id);
         const prepared = sources.holdsBase?.(layer) === true ? all.filter((each) => each.path !== null) : all;
-        // ponytail: one count per layer per read, a walk over that layer's elements; memoize by
-        // the counts' revision if legend reads ever show up in a profile.
+        // One count per layer per build; the session keeps the whole legend between reads.
         const painted = prepared.length === 0 ? undefined : sources.painted?.(layer.id);
         const own = prepared.map((binding) => buildBlock(layer, binding, layers, at, sources, painted));
         blocks.push(...(own.some((block) => block.field?.path === DRAFT_PATH) ? draftKey(own, sources) : own));

@@ -3,7 +3,7 @@ import type { ActionManager } from "@babylonjs/core/Actions/actionManager.js";
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { BoundingBox } from "@babylonjs/core/Culling/boundingBox.js";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
-import type { Ray } from "@babylonjs/core/Culling/ray.js";
+import { Ray } from "@babylonjs/core/Culling/ray.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
@@ -352,6 +352,11 @@ interface NodeOpts {
      * now when absent.
      */
     arrivedAt?: number;
+    /**
+     * Built for a row the node batches draw, and painted before the next frame: the node is built as an anchor
+     * only, and gets a mesh of its own only if its batch does not draw it (issue #10018).
+     */
+    drawnByBatch?: boolean;
 }
 
 /** Writes a node's row; see {@link placeNodeRow}. */
@@ -383,6 +388,9 @@ export function adoptNodeRecord(node: Node, record: AdHocData<string | number>):
 
 /** Reads whether a paint rebuilds a node's mesh; see {@link nodeRebuildsFor}. */
 let rebuildsFor: (node: Node, paint: NodePaint) => boolean;
+
+/** Reads whether a paint keeps a node's mesh; see {@link nodeKeepsMeshFor}. */
+let keepsMesh: (node: Node, paint: NodePaint) => boolean;
 
 /** Reads a node's own mesh in this module, where the consumer's {@link Node.mesh} is not read. */
 let ownAnchor: (node: Node) => TransformNode;
@@ -476,6 +484,37 @@ function compareStyles(drawn: NodeStyleConfig | null, o: NodeStyleConfig): Style
     return answer;
 }
 
+/** {@link sameOutline}'s answers, per pair of shared style objects. */
+const OUTLINE_COMPARISONS = new WeakMap<NodeStyleConfig, WeakMap<NodeStyleConfig, boolean>>();
+
+/**
+ * Whether two styles draw the same outline: deep-equal shape, border and label. The painter shares one style per
+ * look, so hiding a layer over 10,000 nodes asks about a handful of pairs, and the answer is kept per pair: three deep
+ * compares per node took about 60 ms of a 10k hide (issue #10323).
+ * @param drawn - The style the mesh was drawn from.
+ * @param o - The resolved style.
+ * @returns True when the outline is the same.
+ */
+function sameOutline(drawn: NodeStyleConfig, o: NodeStyleConfig): boolean {
+    if (drawn === o) {
+        return true;
+    }
+
+    let byStyle = OUTLINE_COMPARISONS.get(drawn);
+    let answer = byStyle?.get(o);
+    if (answer === undefined) {
+        answer = isEqual(o.shape, drawn.shape) && isEqual(o.border, drawn.border) && isEqual(o.label, drawn.label);
+        if (byStyle === undefined) {
+            byStyle = new WeakMap();
+            OUTLINE_COMPARISONS.set(drawn, byStyle);
+        }
+
+        byStyle.set(o, answer);
+    }
+
+    return answer;
+}
+
 /**
  * Whether {@link Node.applySessionPaint} with this paint would dispose the node's mesh and build
  * a new one, rather than only write to the mesh it has. A repaint of many nodes asks first, so it
@@ -486,6 +525,18 @@ function compareStyles(drawn: NodeStyleConfig | null, o: NodeStyleConfig): Style
  */
 export function nodeRebuildsFor(node: Node, paint: NodePaint): boolean {
     return rebuildsFor(node, paint);
+}
+
+/**
+ * Whether {@link Node.applySessionPaint} with this paint would keep the node's mesh and its source, so painting it
+ * makes no source mesh and moves no instance: nothing that decides which of two nodes at one depth draws over the
+ * other (see `UpdateManager.paintInViewFirst`).
+ * @param node - The node.
+ * @param paint - The paint it is about to be handed.
+ * @returns Whether the mesh is kept.
+ */
+export function nodeKeepsMeshFor(node: Node, paint: NodePaint): boolean {
+    return keepsMesh(node, paint);
 }
 
 /** Tells a node its geometry changed; see {@link nodeResizedFrom}. */
@@ -692,6 +743,14 @@ export class Node implements ModelUser {
             halo: node.halo,
             decorations: node.decorations,
         });
+        keepsMesh = (node, paint) => {
+            if (node.disposed) {
+                return false;
+            }
+
+            const shaded = node.shadedPaint(paint.meshKey, paint.style);
+            return node.keepsMeshFor(shaded.meshKey, shaded.style, paint.color);
+        };
         rebuildsFor = (node, paint) => {
             if (node.disposed || node.hidesOverDrawn(paint.style)) {
                 return false;
@@ -803,8 +862,10 @@ export class Node implements ModelUser {
         }
 
         const mesh = this.build(this.#fit.meshKey, this.#fit.style);
-        // A row removed while batched had no mesh to dispose: it answers with a disposed one, as an object row does.
+        // A row removed while batched, or before its batch's first flush drew it (#10018), had no mesh to dispose: it
+        // answers with a disposed one, hidden as `dispose` hides a mesh, as an object row does.
         if (this.disposed) {
+            mesh.setEnabled(false);
             mesh.dispose();
         }
 
@@ -1228,7 +1289,10 @@ export class Node implements ModelUser {
         this.shapeType = o.shape?.type;
 
         const fit = this.fitToLabel(paint.meshKey, o);
-        const built = this.build(fit.meshKey, fit.style);
+        const built =
+            opts.drawnByBatch === true && this.modelFor(fit.style) === null
+                ? this.buildAnchor(fit.meshKey, fit.style)
+                : this.build(fit.meshKey, fit.style);
         this.#constructed = true;
 
         // Parent to graph-root for XR gesture support
@@ -2185,7 +2249,20 @@ export class Node implements ModelUser {
         }
 
         this.followRow();
+        this.syncAnchorMatrix();
         return this.#anchor.getAbsolutePosition();
+    }
+
+    /**
+     * Bring the anchor's world matrix up to date when it moved since Babylon last computed it. An unforced
+     * `computeWorldMatrix` returns the matrix cached earlier in the same render id even after a move: an anchor-only
+     * node measured at the template's place (`bounds`) and placed at its layout position in that render id kept
+     * reading the template's place, and "pivot" sized it from there (#10018).
+     * @returns The matrix.
+     */
+    private syncAnchorMatrix(): Matrix {
+        const anchor = this.#anchor;
+        return anchor.computeWorldMatrix(!anchor.isSynchronized());
     }
 
     /**
@@ -2416,7 +2493,7 @@ export class Node implements ModelUser {
 
         const { minimum, maximum } = this.#source.getBoundingInfo();
         this.followRow();
-        return new BoundingInfo(minimum, maximum, this.#anchor.computeWorldMatrix());
+        return new BoundingInfo(minimum, maximum, this.syncAnchorMatrix());
     }
 
     /**
@@ -2432,6 +2509,35 @@ export class Node implements ModelUser {
         this.#anchor = this.#mesh = mesh;
         this.#source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
         return mesh;
+    }
+
+    /**
+     * Build only the anchor of a node a batch is about to draw, as {@link Node.drawInBatch} leaves one: no instance
+     * of the source is made for the batch to throw away. A row the batch does not draw after all is given its mesh by
+     * `drawInBatch(null)`, as a row leaving a batch is.
+     * @param meshKey - The mesh key.
+     * @param style - The style.
+     * @returns The anchor.
+     */
+    private buildAnchor(meshKey: string, style: NodeStyleConfig): TransformNode {
+        this.#fit = { meshKey, style };
+        const image = this.imageFor(style);
+        this.setDrawn(null, image);
+        const scene = this.context.getScene();
+        const source = NodeMesh.source(this.context.getMeshCache(), ...this.sourceArgs(meshKey, style, image), scene);
+        this.#source = source;
+        const name = `node-style-${meshKey}`;
+        // a mesh to hang the label from straight away; a TransformNode swapped for one later is a scene search
+        const anchor =
+            drawnText(style.label) === undefined ? new TransformNode(name, scene) : this.boxAnchor(name, scene);
+        // what an instance takes from its source, which `drawInBatch` would have moved onto the anchor
+        anchor.position.copyFrom(source.position);
+        anchor.rotation.copyFrom(source.rotation);
+        anchor.scaling.copyFrom(source.scaling);
+        anchor.rotationQuaternion = source.rotationQuaternion?.clone() ?? null;
+        this.#anchor = anchor;
+        this.#mesh = null;
+        return anchor;
     }
 
     /**
@@ -2479,7 +2585,7 @@ export class Node implements ModelUser {
 
         const mesh = this.#mesh;
         if (mesh === null) {
-            return null;
+            return this.disposed ? null : this.anchorRayHit(ray);
         }
 
         // A model (a user's car or statue) is drawn as one instance per material group: the ray meets the nearest of
@@ -2502,6 +2608,26 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Where a world ray meets a node built as an anchor only (`drawnByBatch`), before its batch's flush draws it or
+     * gives it its mesh: its source at its anchor, where its instance would be. Met as nothing, an edge drawn in that
+     * time ended at the node's box and kept that end (issue #11518).
+     * @param ray - The ray.
+     * @returns The point in the world, or null for a miss.
+     */
+    private anchorRayHit(ray: Ray): Vector3 | null {
+        const world = this.syncAnchorMatrix();
+        const source = this.#source;
+        const convex = convexRayHit(source, ray, world);
+        if (convex !== undefined) {
+            return convex;
+        }
+
+        // Babylon meets a mesh with a ray in its own space, given the world matrix to carry the point back by
+        const local = Ray.Transform(ray, world.clone().invert());
+        return source.intersects(local, false, undefined, false, world, false).pickedPoint;
+    }
+
+    /**
      * Where a world ray meets one drawn mesh: from its face planes, outline or triangle tree. A mesh bent by bones or
      * morphs is not where its positions say: the node's own mesh is then met by Babylon's search (a model's own
      * instance answers that from the model's box alone), and a model's other part is left to it.
@@ -2519,10 +2645,8 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Write this node's `rowExtent` row. The mesh is what is measured, even under a batch.
-     *
-     * ponytail: a batched row reads its mesh here, the one read left; stage 11 takes the mesh away
-     * and has to measure from the source mesh and the style.
+     * Write this node's `rowExtent` row, measured as an unbatched node is, even under a batch: from its mesh, or for
+     * a row with none (a batch draws it), from its source mesh at its anchor (`bounds`).
      */
     private measureRow(): void {
         const held = this.batchSource;
@@ -3097,7 +3221,7 @@ export class Node implements ModelUser {
      * for the whole list again. Pinning a node only gives it a halo, and that walk of every mesh cost about 150 ms
      * at 100,000 nodes on the frame after a drop.
      * @param paint - The paint about to be drawn.
-     * @returns True only for a halo-only change of an unlabeled node drawn by its own mesh.
+     * @returns True only for a halo-only change of a node drawn by its own mesh.
      * @internal
      */
     paintChangesOnlyHalo(paint: NodePaint): boolean {
@@ -3106,8 +3230,7 @@ export class Node implements ModelUser {
             this.disposed ||
             drawn === null ||
             this.drawnAsGroup ||
-            // A halo also rings the label and is drawn by a shader drawing or a batch: only a plain node's halo
-            // shows nothing but itself, as for a selection.
+            // A halo drawn by a shader drawing, a model or a batch shows more than itself, as for a selection.
             !this.selectionShowsOnlyHalo ||
             drawn.meshKey !== paint.meshKey ||
             drawn.labelled !== paint.labelled ||
@@ -3994,10 +4117,6 @@ export class Node implements ModelUser {
         return (
             o.visible === false &&
             this.drawnStyle !== null &&
-            // the hidden node's edges still stop at the outline it is painted with (`Edge.bareEnd`)
-            isEqual(o.shape, this.drawnStyle.shape) &&
-            isEqual(o.border, this.drawnStyle.border) &&
-            isEqual(o.label, this.drawnStyle.label) &&
             this.drawnStyle.visible !== false &&
             this.renderState === "visible" &&
             !this.drawnAsGroup &&
@@ -4005,7 +4124,9 @@ export class Node implements ModelUser {
             this.drawnModel === null &&
             this.#kept === null &&
             this.#mesh !== null &&
-            !this.#anchor.isDisposed()
+            !this.#anchor.isDisposed() &&
+            // the hidden node's edges still stop at the outline it is painted with (`Edge.bareEnd`)
+            sameOutline(this.drawnStyle, o)
         );
     }
 
@@ -4400,14 +4521,14 @@ export class Node implements ModelUser {
 
     /**
      * Whether selecting or deselecting this node only shows, hides or builds its halo instance, which reports itself
-     * (`UpdateManager.haloTouched`): it has no label to ring, no shader drawing, no model and no batch.
+     * (`UpdateManager.haloTouched`): it has no shader drawing, no model and no batch. A label the halo rings moves
+     * itself on a frozen list (`RichTextLabel.setRing`): counting it here thawed the list on every click on a labeled
+     * graph, 60 to 90 ms of a deselect at 10,000 nodes (issue #10728).
      * @returns True when it does.
      * @internal
      */
     get selectionShowsOnlyHalo(): boolean {
-        return (
-            this.label === undefined && this.shaderDrawing === null && this.drawnModel === null && !this.drawnByBatch()
-        );
+        return this.shaderDrawing === null && this.drawnModel === null && !this.drawnByBatch();
     }
 
     /**
@@ -4425,7 +4546,7 @@ export class Node implements ModelUser {
         this.applyRenderState();
         this.shaderStateChanged("selected", selected);
         if (!this.selectionShowsOnlyHalo) {
-            // Its label rings the halo, or a shader or a model draws the selection: more than the halo it reports.
+            // A shader, a model or a batch draws the selection: more than the halo it reports.
             this.context.getUpdateManager?.().meshesShownOrHidden();
         }
 
@@ -5843,7 +5964,8 @@ export class Node implements ModelUser {
             return undefined;
         }
 
-        if (this.#mesh === null && !this.disposed) {
+        // Not before the node has a row: no batch can draw it yet, and the sync would only hand it a mesh.
+        if (this.#mesh === null && !this.disposed && this.row !== INVALID_INDEX) {
             this.context.getNodeBatches?.()?.sync(this);
         }
 

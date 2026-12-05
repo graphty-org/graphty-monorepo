@@ -10,7 +10,7 @@ import { costLine, optionWords } from "../analyze/words";
 import { cutOptions, groupName, MAX_ROWS, useMoreOptions } from "../options/MoreOptions";
 import { OptionsForm } from "../options/OptionsForm";
 import { layoutChanged } from "../privacy/useUsageEvents";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { MapSourceFields } from "./MapSourceFields";
 import {
     engineOf,
@@ -65,16 +65,6 @@ function drawnLine(element: GraphtyElement | null): string | undefined {
     }
     return location.kind === "columns" ? `${location.latitude}, ${location.longitude}` : location.column;
 }
-
-/** A form's unapplied values, with the values it opened on. */
-type Draft = { basis: Record<string, unknown>; values: Record<string, unknown> };
-
-/**
- * What the reader edited in each layout's form and has not applied, by session and layout row, with
- * the values the form opened on: a form closed without Apply opens again on the edits, as long as
- * it would still open on the same values (the drawn layout, the selection, unchanged).
- */
-const drafts = new WeakMap<GraphSession, Map<string, Draft>>();
 
 /** Props for LayoutForm. */
 interface LayoutFormProps {
@@ -423,22 +413,33 @@ export function LayoutForm({
     const current = session.layout;
     // The descriptor carries the engine its row applies: an engine row's, else the default.
     const isCurrent = isDrawn(session, descriptor);
+    // on reload: fresh: read: the values the form opens on, read again from graphty-element's layout
     const [start] = useState(() => ({
         values: startingValues(session, descriptor),
         engine: engineOf(descriptor),
     }));
+    // What the reader edited and has not applied is kept in the store (layoutDrafts), so a form
+    // closed without Apply, or a reload, opens again on the edits while it would still open on the
+    // same values (the drawn layout, the selection, unchanged).
     const draftKey = `${descriptor.id}/${start.engine ?? ""}`;
-    const [values, setValues] = useState<Record<string, unknown>>(() => {
-        const draft = drafts.get(session)?.get(draftKey);
-        return draft !== undefined && sameValues(draft.basis, start.values) ? draft.values : start.values;
-    });
-    useEffect(() => {
-        const own = drafts.get(session) ?? new Map<string, Draft>();
-        drafts.set(session, own);
-        own.set(draftKey, { basis: start.values, values });
-    }, [session, draftKey, start.values, values]);
+    const draft = useWorkspaceState(
+        (state) => state.layoutDrafts[draftKey] as (typeof state.layoutDrafts)[string] | undefined,
+    );
+    const values: Record<string, unknown> =
+        draft !== undefined && sameValues(draft.basis, start.values) ? draft.values : start.values;
+    const setValues = (next: Record<string, unknown>): void => {
+        store.set((state) => {
+            const { [draftKey]: _was, ...rest } = state.layoutDrafts;
+            return {
+                layoutDrafts: sameValues(next, start.values)
+                    ? rest
+                    : { ...rest, [draftKey]: { basis: start.values, values: next } },
+            };
+        });
+    };
     // Undefined: the catalog's default engine for the layout. Each engine has a row of its own.
     const { engine } = start;
+    // on reload: fresh: notice: a refusal shown above Apply, which Apply shows again
     const [error, setError] = useState<string | null>(null);
     const formRef = useRef<HTMLFormElement>(null);
     // Focus starts on the button so Enter applies; on the first control when it is disabled

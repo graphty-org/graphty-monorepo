@@ -99,7 +99,7 @@ import { LayoutRunner } from "./layoutRunner";
 import { type DefaultableLimits, RenderLimits } from "./limits";
 import { loadLineOf } from "./loadLine";
 import { createNetworkApi, type NetworkApiInternal } from "./network";
-import { idleTime, whenIdle } from "./nextTask";
+import { whenIdle } from "./nextTask";
 import { createNoteFacts } from "./notes/countIndex";
 import { createNotesApi } from "./notes/NotesApi";
 import { isNotePath, noteFieldOf } from "./notes/paths";
@@ -5114,11 +5114,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
 
     const teardown = new AbortController();
     // The data digest a run records is one pass over the whole graph per data change (about half a
-    // second at 100k nodes). It is made while idle after the data moves, a slice at a time in the
-    // browser's idle time, so neither the run that reads it -- a click on Analyze's Run -- nor an
-    // input that lands while it is made waits on the whole pass (#10801). Slices chained on plain
-    // tasks ran ahead of the frames that start a GPU force layout and doubled the time to its first
-    // landing at 10,000 nodes (#10909).
+    // second at 100k nodes). It is made while idle after the data moves, a slice at a time with the
+    // thread handed back between slices, so neither the run that reads it -- a click on Analyze's
+    // Run -- nor an input that lands while it is made waits on the whole pass (#10801).
     let digestAsked = false;
     let digesting: object | null = null;
     const live = (): boolean =>
@@ -5126,9 +5124,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     const digestInSlices = async (graph: ProjectState["graph"]): Promise<void> => {
         const work = dataDigestInSlices(graph, snapshot);
         // Stopped when the data moves again (a newer pass is asked for) or the session ends.
-        for (;;) {
-            await idleTime();
-            if (!live() || dispatcher.state.graph !== graph || work.next().done === true) {
+        for (let step = work.next(); step.done !== true; step = work.next()) {
+            await nextTask();
+            if (!live() || dispatcher.state.graph !== graph) {
                 return;
             }
         }

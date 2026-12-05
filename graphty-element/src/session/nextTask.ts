@@ -40,22 +40,3 @@ export function whenIdle(work: () => void): void {
     // In Node, the idle work keeps no process alive.
     (timer as { unref?: () => void }).unref?.();
 }
-
-/**
- * Wait for the browser's idle time (`requestIdleCallback`): after a frame is drawn and before the
- * next one is due, so work made ahead never runs between an input and the frames that answer it.
- * Where there is none (Node), the next task.
- * @returns Settles in idle time.
- */
-export function idleTime(): Promise<void> {
-    const { requestIdleCallback } = globalThis as { requestIdleCallback?: (callback: () => void) => number };
-    return new Promise<void>((resolve) => {
-        if (requestIdleCallback === undefined) {
-            setTimeout(resolve, 0);
-            return;
-        }
-        requestIdleCallback(() => {
-            resolve();
-        });
-    });
-}

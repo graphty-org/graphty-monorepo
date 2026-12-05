@@ -4127,6 +4127,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 };
             },
             loadLine: loadLineOf(dispatcher),
+            holdDrawn: () => dispatcher.arrangement.engine?.holdDrawn?.(new Set(dispatcher.state.graph.nodes.keys())),
             edgeMeaning: (counter) => dispatcher.services.data?.edgeMeaning?.(counter),
             ceilings,
             slice,
@@ -4215,6 +4216,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 runs: dispatcher.state.runs,
                 visibility: dispatcher.state.visibility,
             }),
+            drawsLayout: () => dispatcher.services.layout !== undefined,
             drawing: {
                 // Once drawn and the events saying so are out, so a caller's next act comes after them.
                 active: () => afterDrawn,

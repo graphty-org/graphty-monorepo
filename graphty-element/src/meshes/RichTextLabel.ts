@@ -112,6 +112,29 @@ class LabelPlane extends Mesh {
     }
 }
 
+/** The one canvas every label measures its words on; see {@link withMeasuringContext}. */
+let measuringContext: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * Measure on the one canvas all labels share, its state (font, kerning, ...) put back afterwards. Each label made a
+ * canvas and a context of its own only to measure its words, and threw both away: a third of the canvases, and about
+ * a fifth of the canvas contexts, that turning labels on at 10,000 nodes made (issue #11462).
+ * @param measure - Measures on the context; not called where no 2D canvas can be made.
+ */
+function withMeasuringContext(measure: (ctx: CanvasRenderingContext2D) => void): void {
+    measuringContext ??= document.createElement("canvas").getContext("2d");
+    const ctx = measuringContext;
+    if (ctx === null) {
+        return;
+    }
+    ctx.save();
+    try {
+        measure(ctx);
+    } finally {
+        ctx.restore();
+    }
+}
+
 /** The line height a label is drawn at when its style names none. */
 const DEFAULT_LINE_HEIGHT = 1.2;
 
@@ -776,13 +799,14 @@ export class RichTextLabel {
             // One canvas pixel in the world, as `_createMesh` sizes the plane.
             const perPixel = (label.lineHeightInWorld() * label.heightInLines) / height;
             const lines = Math.max(1, label.parsedContent.length);
-            const ctx = document.createElement("canvas").getContext("2d");
             const first = label.parsedContent.find(hasWords);
             let ink = { ascent: 0, descent: 0 };
-            if (ctx !== null && first !== undefined) {
-                // measured with the glyphs it is drawn with, as `_calculateDimensions` measures
-                ctx.textRendering = "geometricPrecision";
-                ink = measureLine(ctx, first, label.options);
+            if (first !== undefined) {
+                withMeasuringContext((ctx) => {
+                    // measured with the glyphs it is drawn with, as `_calculateDimensions` measures
+                    ctx.textRendering = "geometricPrecision";
+                    ink = measureLine(ctx, first, label.options);
+                });
             }
             return {
                 width: label.textSize.width * perPixel,
@@ -1115,11 +1139,12 @@ export class RichTextLabel {
     }
 
     private _calculateDimensions(): void {
-        const tempCanvas = document.createElement("canvas");
-        const tempCtx = tempCanvas.getContext("2d");
-        if (!tempCtx) {
-            return;
-        }
+        withMeasuringContext((tempCtx) => {
+            this.measureDimensions(tempCtx);
+        });
+    }
+
+    private measureDimensions(tempCtx: CanvasRenderingContext2D): void {
         // measured with the glyphs it is drawn with (see _drawContent)
         tempCtx.textRendering = "geometricPrecision";
 

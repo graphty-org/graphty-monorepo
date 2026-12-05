@@ -135,7 +135,9 @@ export function ElementHost({
             },
             node: { sizeSpace, upright: keepUpright },
             rendering: { onDemand: true },
-            layout: { visibleOnly: layoutShownOnly },
+            // The app seeds every layout; a refresh or replace that grows a drawn graph keeps the
+            // nodes the reader was watching and lays out only the new ones (#11626).
+            layout: { visibleOnly: layoutShownOnly, holdDrawnNodes: true },
             // A pick moves the camera; a filter card's Select or an undo does not. The inspector
             // opens beside the canvas and narrows it, before or after the first framing is final;
             // framing again on a resize draws the same picture either way (#5097). Camera > Follow

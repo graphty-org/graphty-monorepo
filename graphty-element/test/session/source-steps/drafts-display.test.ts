@@ -359,7 +359,7 @@ describe("source-steps drafts: drawing a draft", () => {
         session.dispose();
     });
 
-    it("showDraft rings what a displayed draft merges and dashes what it adds, over a suspended stack", async () => {
+    it("showDraft rings what a displayed draft merges and fills what it adds, over a suspended stack", async () => {
         const session = createGraphSession({ features: ["source-steps"] });
         const { a } = await renamedAndStaged(session);
         await session.config.set({ startingRows: true });
@@ -385,17 +385,18 @@ describe("source-steps drafts: drawing a draft", () => {
             };
         };
         assert.deepStrictEqual(look("A-1"), { halo: 1, border: "none" }, "a merged account is ringed");
-        assert.deepStrictEqual(look("A-9"), { halo: 0, border: "dashed" }, "a new account is dashed, not ringed");
-        assert.isAtLeast(
-            Number(session.styles.explain({ node: "A-9" }).merged["node.borderScreenWidth"]),
-            2,
-            "its dashed border is drawn wide enough to see on a graph framed whole",
+        assert.deepStrictEqual(
+            look("A-9"),
+            { halo: 0, border: "none" },
+            "a new account is filled, not ringed or bordered",
         );
-        // Where the edges it brings meet, a new node stays in sight: drawn hollow, in front of them.
+        // A new node keeps its own size and is filled in the new color: no screen-width border, which on a node drawn
+        // small or large reads as a broken ring (#11630).
         const fill = (id: string): unknown =>
             (session.styles.explain({ node: id }).merged["node.color"] as { hex?: string } | undefined)?.hex;
-        assert.strictEqual(String(fill("A-9")).toUpperCase(), "#FFFFFF", "a new node is drawn hollow");
-        assert.notStrictEqual(String(fill("A-1")).toUpperCase(), "#FFFFFF", "a merged node keeps its fill");
+        assert.strictEqual(String(fill("A-9")).toUpperCase(), "#E8590C", "a new node is filled in the new color");
+        assert.notStrictEqual(String(fill("A-1")).toUpperCase(), "#E8590C", "a merged node keeps its fill");
+        assert.isUndefined(session.styles.explain({ node: "A-9" }).merged["node.sizeSpace"], "at its own size");
         assert.isAbove(
             Number(session.styles.explain({ node: "A-9" }).merged["node.drawOrder"]),
             0,
@@ -433,6 +434,18 @@ describe("source-steps drafts: drawing a draft", () => {
             "a merged node keeps its size",
         );
         sized.end();
+        // `changes: false`: the marked step at full strength over the graph's own style, and no change mark.
+        const own = session.styles.showDraft({ merged: "#7048E8", new: "#E8590C", changes: false, mark: { step: 0 } });
+        await session.styles.settled();
+        assert.deepStrictEqual(look("A-1"), { halo: 0, border: "none" }, "no merged ring");
+        assert.notStrictEqual(String(fill("A-9")).toUpperCase(), "#E8590C", "no new fill");
+        assert.strictEqual(
+            session.styles.explain({ node: "A-1" }).merged["node.opacity"],
+            1,
+            "the step's at full strength",
+        );
+        assert.deepStrictEqual(own.rings, [], "no ring to key");
+        own.end();
         assert.isFalse(session.styles.showingBranches, "not a branches view");
         assert.strictEqual(session.styles.list(), layers, "the layer list is unchanged");
         assert.strictEqual(session.history.steps.length, steps, "no undo step");
@@ -460,7 +473,7 @@ describe("source-steps drafts: drawing a draft", () => {
             const line = session.styles.explain({ edge }).merged as Readonly<Record<string, unknown>>;
             const gone = node(String(session.data.nodes().at(-1)?.id));
             return [
-                (gone["node.borderColor"] as { hex?: string } | undefined)?.hex,
+                (gone["node.color"] as { hex?: string } | undefined)?.hex,
                 gone["node.opacity"],
                 line["edge.opacity"],
                 node("B2")["node.opacity"],

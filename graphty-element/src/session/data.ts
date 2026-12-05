@@ -510,6 +510,11 @@ interface DataWrites {
     progress?(change: ProgressChange): void;
     /** The session's load line, shared with the graph's own loads, so loads land in call order. */
     readonly loadLine: LoadLine;
+    /**
+     * A source the reader has been watching is about to grow: the layout may hold the nodes drawn
+     * now where they are (`behavior.layout.holdDrawnNodes`, issue #11626).
+     */
+    holdDrawn?(): void;
     /** The weight meaning an edge was stored under, from the ingest that stored it. */
     edgeMeaning?(counter: number): string | null | undefined;
     /** Dispatch any command: the network-source loads and expansions dispatch their own ops. */
@@ -527,6 +532,8 @@ interface DataWrites {
      * not hold): what a rebuild under the source-steps experiment may leave unbound.
      */
     references?(): { readonly nodes: readonly NodeId[]; readonly edges: readonly (EdgeId | undefined)[] };
+    /** Whether the session has a layout to run: false in a session that draws nothing. */
+    drawsLayout?(): boolean;
     /** A drawn source draft's After on the graph: taken off and put back around what must not see it. */
     readonly drawing?: {
         /** Whether a draft's After is drawn now. */
@@ -2481,6 +2488,7 @@ export class SessionData implements SessionDataApi {
      */
     async refresh(load: string, options: SourceLoadOptions = {}): Promise<SourceRefreshReport> {
         this.requireLive("refresh");
+        this.writes.holdDrawn?.();
 
         // A source a version 2 open held is read again from its bytes; any other is a network load.
         const held = await this.heldRefresh?.(load, options);
@@ -4433,7 +4441,7 @@ export class SessionData implements SessionDataApi {
         const draft = new SourceDraftHandle(
             {
                 read: (source, options) => this.readStaged(source, options),
-                send: (edit, copies, removed) => this.draftCommit(edit, copies, removed),
+                send: (edit, copies, removed, relayout) => this.draftCommit(edit, copies, removed, relayout),
                 committedCopies: () => this.stepsCopies(),
                 previewContext: () => ({
                     refs: this.boundNow().refs,
@@ -4473,24 +4481,34 @@ export class SessionData implements SessionDataApi {
      * @param edit - The whole value.
      * @param copies - The rows as read of the sources the draft staged.
      * @param removed - The committed sources the draft removes.
+     * @param relayout - Whether `layout.rerun` runs in the same step, after the data lands; not in a session
+     *   that draws nothing, which has no layout to run.
      * @returns Settles once it is recorded and drawn.
      */
-    private draftCommit(edit: StepsEdit, copies: Copies, removed: readonly string[]): Promise<unknown> {
+    private draftCommit(
+        edit: StepsEdit,
+        copies: Copies,
+        removed: readonly string[],
+        relayout: boolean,
+    ): Promise<unknown> {
         const send = this.writes.importer();
+        const rerun = relayout && this.writes.drawsLayout?.() === true ? [{ op: "layout.rerun" } as const] : [];
         // The commit writes over the committed graph, so a drawn After comes off it first.
         this.writes.drawing?.stop();
         return this.loadLine.edit(() => {
             const step = { op: "data.steps-set", edit, copies } as const;
             const { conditions } = this.writes.readers().visibility;
             const kept = conditions.filter((each) => each.source === undefined || !removed.includes(each.source));
+            const filters =
+                kept.length === conditions.length ? [] : [{ op: "visibility.conditions", conditions: kept } as const];
             return send(
-                kept.length === conditions.length
+                filters.length === 0 && rerun.length === 0
                     ? step
                     : {
                           op: "batch",
                           label: "Set the sources",
                           fact: stepsSetFact(edit),
-                          steps: [step, { op: "visibility.conditions", conditions: kept }],
+                          steps: [step, ...filters, ...rerun],
                       },
             );
         }, undefined);
@@ -6202,6 +6220,7 @@ export class SessionData implements SessionDataApi {
         choices: { readonly callerKey?: string },
         run: () => Promise<ReplaceReport>,
     ): Promise<ReplaceReport> {
+        this.writes.holdDrawn?.();
         const report = await run();
         const record = this.sources().find((each) => each.key === key);
         if (record !== undefined) {

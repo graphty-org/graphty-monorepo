@@ -701,6 +701,9 @@ export interface CameraWaypoint {
 }
 
 // @public
+export type CanvasKeyAction = "zoom-in" | "zoom-out" | "pan-up" | "pan-down" | "pan-left" | "pan-right" | "turn-up" | "turn-down" | "turn-left" | "turn-right" | "roll-left" | "roll-right";
+
+// @public
 export interface Capabilities {
     readonly acceleration: AccelerationStatus;
     readonly calibration: CalibrationRecord | null;
@@ -1155,7 +1158,8 @@ export class Edge {
     // @internal
     appendDrawnCurve(out: number[]): number;
     applySessionPaint(paint: EdgePaint): void;
-    arrowCap: ArrowCap | null;
+    get arrowCap(): ArrowCap | null;
+    set arrowCap(cap: ArrowCap | null);
     get arrowHeadStackCaps(): readonly ArrowCap[];
     arrowHeadText: RichTextLabel | null;
     // @deprecated
@@ -1169,6 +1173,8 @@ export class Edge {
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
+    // @internal
+    get builtMesh(): AbstractMesh | PatternedLineMesh | undefined;
     // @internal
     columnEnd(end: "source" | "target"): ColumnRow | undefined;
     get data(): AdHocData;
@@ -1234,7 +1240,8 @@ export class Edge {
     isRenderVisible(): boolean;
     isSelected(): boolean;
     label: RichTextLabel | null;
-    mesh: AbstractMesh | PatternedLineMesh;
+    get mesh(): AbstractMesh | PatternedLineMesh;
+    set mesh(mesh: AbstractMesh | PatternedLineMesh);
     opts: EdgeOpts;
     get parallelCount(): number;
     get parallelRank(): number;
@@ -3364,6 +3371,7 @@ export class Graph implements GraphContext {
     get batchedAboveNodes(): number | undefined;
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     camera: CameraManager;
+    cameraStep(action: CanvasKeyAction): void;
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
     cancelAiCommand(): void;
     cancelAnimationCapture(): boolean;
@@ -3943,6 +3951,7 @@ export class Graphty extends LitElement {
     get cameraKeysRoot(): CameraKeysRoot | null;
     set cameraKeysRoot(value: CameraKeysRoot | null);
     get cameraPlaced(): boolean;
+    cameraStep(action: CanvasKeyAction): void;
     get cameraTransitionDuration(): number | undefined;
     set cameraTransitionDuration(value: number | undefined);
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
@@ -9852,6 +9861,8 @@ export class UpdateManager implements Manager {
     viewMoved(): void;
     // @internal
     viewSizedNodeDisposed(node: Node_2): void;
+    // @internal
+    whatTheGpuOwes(): string | null;
     whyFrameIsNotStable(): string;
     get zoomToFitCompleted(): boolean;
 }

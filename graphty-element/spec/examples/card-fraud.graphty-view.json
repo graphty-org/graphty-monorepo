@@ -290,6 +290,7 @@
             "options": {
                 "dragCoefficient": 0.9,
                 "gravity": -12,
+                "packComponents": false,
                 "springCoefficient": 0.8,
                 "springLength": 10,
                 "theta": 0.8,

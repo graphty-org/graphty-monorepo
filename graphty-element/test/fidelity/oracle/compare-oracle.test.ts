@@ -2177,14 +2177,16 @@ describe("what the fit, the averages and the stray match must not hide", () => {
         assert.strictEqual(r.properties["edge.arrowToSpacing"].passRate, 0);
         // a file with no positions, which each side lays out by its own algorithm: where a node sits and how far
         // apart the nodes are is each program's layout, not the file's, and is not judged; its sizes still are, and a
-        // node's size beside the spacing in a wider band, as the size-fitted scale absorbs any size the whole drawing
-        // is drawn at (cx-radiation-bibliography: Cytoscape desktop's labeled boxes drawn as dots)
+        // node's size beside the spacing and beside the whole drawing, as the size-fitted scale absorbs any size the
+        // whole drawing is drawn at (cx-radiation-bibliography: Cytoscape desktop's labeled boxes drawn as dots, and
+        // a drawing spread too wide to read them, #11110)
         const own = compareOracle("t", o, g, null, { ownLayouts: true });
         assert.isTrue(own.transform?.unrelatedLayout);
-        for (const p of ["node.position", "node.sizeToExtent", "edge.arrowToSpacing"] as const) {
+        for (const p of ["node.position", "edge.arrowToSpacing"] as const) {
             assert.isNull(own.properties[p].passRate, p);
         }
         assert.isNotNull(own.properties["node.sizeToSpacing"].passRate);
+        assert.isNotNull(own.properties["node.sizeToExtent"].passRate);
         assert.strictEqual(own.properties["node.width"].passRate, 1);
         assert.isNotNull(own.properties["edge.arrowLength"].passRate);
         // between related layouts a file with no positions is judged as any other: its program's layout is graphty's

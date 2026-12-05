@@ -96,7 +96,9 @@ describe("Style panel v2's chart from data", () => {
         // The row's "-" takes off the chart and the place its data wrote, leaving nothing stale on the layer.
         const row = sectionOf(tab, "node-fill").querySelector<HTMLElement>('[data-thing="chart"] .ws-row');
         assert.isNotNull(row);
-        await userEvent.hover(page.elementLocator(row));
+        await userEvent.hover(
+            page.elementLocator(sectionOf(tab, "node-fill")).getByCss('[data-thing="chart"] .ws-row').first(),
+        );
         await userEvent.click(page.getByRole("button", { name: "Remove node chart", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, layer, "node.chartData"), "the chart is gone");

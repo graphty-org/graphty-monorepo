@@ -96,7 +96,7 @@ import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
 import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
-import { nodeMeshMoves, rowScanOf } from "./render/PickService";
+import { keepPicturePick, nodeMeshMoves, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
 import { sceneWrites } from "./render/sceneWrites";
 import { dispatcherOf } from "./session/GraphSession";
@@ -1739,7 +1739,7 @@ export class Node implements ModelUser {
     }
 
     /**
-     * The shortest one width of the built border's pattern is drawn, in scene units: the floor in screen pixels at
+     * The shortest one width of the built border's pattern is drawn, in the mesh's units: the floor in screen pixels at
      * the zoom it was built for, or undefined when its pattern is not floored.
      * @returns The unit, or undefined.
      */
@@ -1749,12 +1749,12 @@ export class Node implements ModelUser {
     }
 
     /**
-     * The screen pixels one scene unit is drawn as here (rounded as {@link Node.screenScale} rounds it) when a dashed,
+     * The screen pixels one unit of the node's mesh is drawn as here (rounded as {@link Node.screenScale} rounds it) when a dashed,
      * dotted or dash-dot border or outer border is narrower than {@link PATTERN_UNIT_FLOOR_PX} on screen, so its
      * pattern is measured in that floor rather than in its width; null when no pattern is that thin.
      * @param style - The resolved style.
-     * @param width - The border's drawn width, in scene units.
-     * @param outerWidth - The outer border's width, in scene units.
+     * @param width - The border's drawn width, in the mesh's units.
+     * @param outerWidth - The outer border's width, in the mesh's units.
      * @returns The rounded scale, or null.
      */
     private dashFloorScale(style: NodeStyleConfig, width: number, outerWidth: number): number | null {
@@ -1765,7 +1765,10 @@ export class Node implements ModelUser {
         if (widths.length === 0) {
             return null;
         }
-        const ppu = this.roundedPixelsPerUnit();
+        // the widths are in the mesh's units, which the view scales by its size space (#wholeScale): measured in the
+        // scene's, a node drawn larger than its scene size floored its pattern at many times its width, so a few
+        // dashes went round it as a broken ring (#11635)
+        const ppu = this.roundedPixelsPerUnit(this.#wholeScale);
         return Math.min(...widths) * ppu < PATTERN_UNIT_FLOOR_PX ? ppu : null;
     }
 
@@ -2133,6 +2136,7 @@ export class Node implements ModelUser {
             if (bodiless) {
                 mesh.isPickable = true;
                 mesh.metadata = { nodeId: this.id };
+                keepPicturePick(mesh);
             }
             this.faceDecoration(mesh, facesCamera);
         }

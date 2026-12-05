@@ -363,6 +363,18 @@ const GraphLayoutOpts = z.strictObject({
     groupsFollowMembers: z.boolean().optional(),
 
     /**
+     * Whether the nodes already drawn stay where they are when a source grows.
+     *
+     * True: when `session.data.refresh`, `replaceSource` or `reloadSource` brings more nodes, the
+     * layout holds every node the graph had before where it is and lays out only the new ones,
+     * round them; a seeded layout does not start over from its seed. Applying a layout again lays
+     * out every node. False or unset, the default: a seeded layout starts over over the whole
+     * graph, so the seed draws the same picture as a fresh load of the grown data, and an unseeded
+     * one steps on over every node.
+     */
+    holdDrawnNodes: z.boolean().optional(),
+
+    /**
      * Whether a layout runs over only what is shown: the working graph, what the filters leave
      * shown. The time window is never part of it: a window step, a play and its pause hide
      * elements by drawing and lay nothing out.

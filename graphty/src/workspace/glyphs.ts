@@ -152,8 +152,11 @@ import {
     MoreHorizontal,
     MousePointerClick,
     Move,
+    MoveDown,
     MoveHorizontal,
+    MoveLeft,
     MoveRight,
+    MoveUp,
     Network,
     Orbit,
     Paintbrush,
@@ -177,6 +180,7 @@ import {
     Redo2,
     RefreshCw,
     Rotate3d,
+    RotateCcw,
     RotateCcwSquare,
     RotateCw,
     RotateCwSquare,
@@ -242,6 +246,7 @@ import {
     Weight,
     X,
     Zap,
+    ZoomIn,
     ZoomOut,
 } from "lucide-react";
 
@@ -679,6 +684,17 @@ export const GLYPHS = {
     optBehind: SendToBack,
     optShiny: Sparkle,
     optHolographic: Rainbow,
+    // The canvas's navigation buttons: zoom, and a turn (3D) or a pan (2D) each way, and a roll.
+    zoomIn: ZoomIn,
+    zoomOut: ZoomOut,
+    navUp: MoveUp,
+    navDown: MoveDown,
+    navLeft: MoveLeft,
+    navRight: MoveRight,
+    rollLeft: RotateCcw,
+    rollRight: RotateCw,
+    // Hide or show both side panels at once.
+    panels: Columns3,
 } as const satisfies Readonly<Record<string, LucideIcon>>;
 
 /**

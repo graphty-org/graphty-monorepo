@@ -52,10 +52,7 @@ const SIZES: readonly { name: string; set: Record<string, unknown> }[] = [
  * Cases known to fail, keyed by path, view and case, each naming its issue. Such a case runs as `it.fails`: it passes
  * while the defect stands and fails once it is fixed, which tells the fix to take its entry out.
  */
-const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
-    ["objects wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
-    ["batched wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
-]);
+const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([]);
 
 /**
  * A mounted element on a render path and view, with nothing in it.
@@ -455,6 +452,26 @@ describe("hover follows what is under the pointer", () => {
                 }
             },
         );
+
+        it(`drops the hover when a camera call moves the node out from under a still pointer, ${path} path`, async () => {
+            const element = await twoApart(path, "2d");
+            try {
+                const point = centerOf(element, "a");
+                assert.strictEqual(await hovered(element, point), "a", "the pointer starts on a");
+                await element.zoomToNodes(["b"]);
+                await drawn(element);
+                await element.waitForStableFrame();
+                const under = element.elementAt(point);
+                assert.notDeepEqual(under, { kind: "node", id: "a" }, "the camera moved a out from under the pointer");
+                assert.strictEqual(
+                    element.session.selection.hovered,
+                    under?.kind === "node" ? under.id : null,
+                    "hovered names what is under the still pointer",
+                );
+            } finally {
+                element.remove();
+            }
+        });
 
         for (const view of VIEWS) {
             (known(`${view} halo`) === undefined ? it : it.fails)(

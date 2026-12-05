@@ -250,17 +250,11 @@ async function switchView(mode: "2D" | "3D"): Promise<void> {
 }
 
 /**
- * Picks the form's Shape, the one 3D | 2D control.
+ * Ticks the map form's Flat map box: a flat map in the 3D view rather than a globe.
  * @param popover - the Layout popover.
- * @param shape - the shape.
  */
-async function pickShape(popover: HTMLElement, shape: "2D" | "3D"): Promise<void> {
-    await userEvent.click(
-        page
-            .elementLocator(popover)
-            .getByRole("radiogroup", { name: "Shape", exact: true })
-            .getByText(shape, { exact: true }),
-    );
+async function pickFlatMap(popover: HTMLElement): Promise<void> {
+    await userEvent.click(page.elementLocator(popover).getByRole("checkbox", { name: "Flat map", exact: true }));
 }
 
 /**
@@ -270,7 +264,7 @@ async function pickShape(popover: HTMLElement, shape: "2D" | "3D"): Promise<void
 async function layOutOnMap(element: Element, shape?: "2D"): Promise<void> {
     const popover = await openMapForm();
     if (shape !== undefined) {
-        await pickShape(popover, shape);
+        await pickFlatMap(popover);
     }
     await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
     await waitFor(() => {
@@ -323,7 +317,7 @@ describe("the location map", () => {
             assert.strictEqual(element.mapFrame?.dimensions, 2);
         });
         const popover = await openMapForm();
-        assert.isNull(within(popover).queryByRole("radiogroup", { name: "Shape" }), "2D draws only the 2D map");
+        assert.isNull(within(popover).queryByRole("checkbox", { name: "Flat map" }), "2D draws only the 2D map");
         await userEvent.keyboard("{Escape}");
         await userEvent.keyboard("{Escape}");
 
@@ -333,10 +327,10 @@ describe("the location map", () => {
         });
     });
 
-    it("draws the 2D map with arcs above it when the reader picks Shape 2D in 3D, and keeps it", async () => {
+    it("draws the 2D map with arcs above it when the reader ticks Flat map in 3D, and keeps it", async () => {
         const element = await openAirports();
         const popover = await openMapForm();
-        await pickShape(popover, "2D");
+        await pickFlatMap(popover);
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.mapFrame?.mapDimension, "2d");
@@ -602,13 +596,19 @@ describe("the location map", () => {
         });
     });
 
-    it("opens Data from the Map form's Location", async () => {
+    it("opens Data from the Map form's Location, bringing back panels the reader hid", async () => {
         await openAirports(false, CITIES);
+        await userEvent.click(page.getByRole("button", { name: "Hide panels", exact: true }));
+        await waitFor(() => {
+            assert.isTrue(document.querySelector<HTMLElement>('aside[aria-label="Left panel"]')?.hidden);
+        });
         const popover = await openMapForm();
         const location = within(popover).getByRole("button", { name: "Location" });
         assert.strictEqual(location.textContent, "lat, lng");
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Location", exact: true }));
-        await screen.findByRole("region", { name: "Data place" });
+        const place = await screen.findByRole("region", { name: "Data place" });
+        assert.isAbove(place.getBoundingClientRect().width, 0);
+        assert.isFalse(document.querySelector<HTMLElement>('aside[aria-label="Inspector"]')?.hidden ?? true);
     });
 
     it("says once, under Location, what the locations held", async () => {
@@ -699,7 +699,7 @@ describe("the location map", () => {
     it("leaves the bundled picture under world data on a 2D map", async () => {
         const flat = await openAirports();
         const popover = await openMapForm();
-        await pickShape(popover, "2D");
+        await pickFlatMap(popover);
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
         await waitFor(() => {
             assert.notStrictEqual(flat.basemapStatus.state, "off", "the map is drawn");
@@ -717,10 +717,10 @@ describe("the location map", () => {
         await showMore("Fit");
     });
 
-    it("has one 3D | 2D control, with no Map type and no Projection", async () => {
+    it("has one Flat map box, with no Map type and no Projection", async () => {
         await openAirports();
         const popover = await openMapForm();
-        assert.isNotNull(await within(popover).findByRole("radiogroup", { name: "Shape" }));
+        assert.isNotNull(await within(popover).findByRole("checkbox", { name: "Flat map" }));
         assert.isNull(within(popover).queryByRole("combobox", { name: "Map type" }));
         assert.isNull(within(popover).queryByRole("combobox", { name: "Projection" }));
     });

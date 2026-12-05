@@ -38,6 +38,7 @@ import {
     sourceGraph,
     toRecords,
 } from "./graph-io-import.js";
+import { noteNodesAhead } from "./lateRecords.js";
 import { keepFetched, readOrRefuse, type SourceData, type SourceInput, toSourceInput } from "./source-bytes.js";
 
 /** What every reader is configured with, whatever its format. */
@@ -880,6 +881,7 @@ export abstract class DataSource {
      * @yields DataSourceChunk objects containing chunked nodes and edges
      */
     protected *chunkData(nodes: AdHocData[], edges: AdHocData[]): Generator<DataSourceChunk, void, unknown> {
+        noteNodesAhead(this, nodes);
         // Yield nodes in chunks
         for (let i = 0; i < nodes.length; i += this.chunkSize) {
             const nodeChunk = nodes.slice(i, i + this.chunkSize);

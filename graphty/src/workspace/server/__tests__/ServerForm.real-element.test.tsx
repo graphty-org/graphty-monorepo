@@ -572,6 +572,35 @@ describe("server sources on the real element", () => {
         });
     });
 
+    it("expands a node with Layout on Keep and moves no node drawn before (#11499)", async () => {
+        const { element, session } = await openDataPlace();
+        const form = await openForm();
+        await pick(form, "Kind", "People server");
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Load", exact: true }));
+        await waitFor(() => {
+            assert.isAbove(session.data.nodes().length, 0);
+        });
+        // A layout that places every node again when it runs, as the radial layout does.
+        await session.layout.set("circular");
+        assert.isTrue(await session.layout.settle(), "the layout came to rest");
+        await element.waitForStableFrame();
+        const drawn = session.data.nodes().map((node) => node.id);
+        const where = (): unknown[] => drawn.map((id) => session.positions.get(id));
+        const before = where();
+
+        await userEvent.click(element, { button: "right", position: await pointOn(element, "p0") });
+        await userEvent.click(page.getByRole("menuitem", { name: /Expand/ }));
+        const keep = screen.getByRole<HTMLInputElement>("radio", { name: "Keep" });
+        await userEvent.click(keep.labels?.[0] ?? keep);
+        await userEvent.click(page.getByRole("button", { name: "Expand", exact: true }));
+        await waitFor(() => {
+            assert.isDefined(session.data.node("p0-friend0"));
+        });
+        assert.isTrue(await session.layout.settle(), "the layout came to rest");
+        await element.waitForStableFrame();
+        assert.deepEqual(where(), before, "every node drawn before the expansion stays where it was");
+    });
+
     it("offers no Load more for a server that sends its graph whole, as NDEx does", async () => {
         const { session } = await openDataPlace();
         await session.data.import(

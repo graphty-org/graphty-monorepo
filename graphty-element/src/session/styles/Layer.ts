@@ -460,7 +460,7 @@ const ID_FALLBACK = "layer";
 const RUN_PATH_PREFIX = "results.";
 
 /** The overflow policies a binding may name. */
-const OVERFLOW_POLICIES: readonly BindingOverflow[] = Object.freeze(["other", "shape", "pattern", "extend"]);
+const OVERFLOW_POLICIES: readonly BindingOverflow[] = Object.freeze(["other", "shape", "pattern", "extend", "wrap"]);
 
 /** The source a specification that named none is given. */
 const USER_SOURCE: LayerSource = Object.freeze({ by: "user" });
@@ -525,6 +525,45 @@ function alphaWarnings(spec: LayerSpec): readonly CodedFact<GraphtyWarningCode>[
     }).map((channel) =>
         Object.freeze({ code: "W_ALPHA_IGNORED" as const, params: Object.freeze({ channel, path: `set.${channel}` }) }),
     );
+}
+
+/** A saved layer or folder id a document may give back: the form {@link mintLayerId} writes. */
+export const SAVED_LAYER_ID = /^[a-z][a-z0-9_-]*$/;
+
+/**
+ * The ids a document's layers get: each one's saved id when it is a legible id not in `taken` (nor
+ * claimed by an earlier layer of the document), else one minted from its name. The saved ids are
+ * claimed first, so a minted id never takes one a later layer saved.
+ * @param names - Each layer's name, by place.
+ * @param saved - Each layer's saved id, by place.
+ * @param taken - The ids already in use.
+ * @returns The ids, by place.
+ */
+export function documentLayerIds(
+    names: readonly unknown[],
+    saved: readonly unknown[] | undefined,
+    taken: ReadonlySet<LayerId>,
+): LayerId[] {
+    const claimed = new Set(taken);
+    const kept = names.map((_name, index) => {
+        const own = saved?.[index];
+        if (typeof own !== "string" || !SAVED_LAYER_ID.test(own) || claimed.has(own)) {
+            return undefined;
+        }
+
+        claimed.add(own);
+        return own;
+    });
+    return names.map((name, index) => {
+        const own = kept[index];
+        if (own !== undefined) {
+            return own;
+        }
+
+        const id = mintLayerId(typeof name === "string" ? name : "", claimed);
+        claimed.add(id);
+        return id;
+    });
 }
 
 /**
@@ -716,7 +755,7 @@ export function checkStaticValue(
             return toColorValue(asColorInput(value)) === null
                 ? {
                       code: "E_BAD_LAYER",
-                      message: `${descriptor.plainName} takes a colour, such as "#ff9900" or "orange".`,
+                      message: `${descriptor.plainName} takes a color, such as "#ff9900" or "orange".`,
                       path,
                   }
                 : null;

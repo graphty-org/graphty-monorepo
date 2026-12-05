@@ -152,8 +152,11 @@ function checkRun(root, { SHARDS, STORY_PROJECTS = {}, STORY_RUNS = {} }, family
     }
     const slices = SHARDS.filter((s) => familyOf(s.shard) === family);
     const shard = slices[0];
-    // a family whose command is not a plain vitest run (the WebGPU node passes, a script) runs its one shard whole
-    const cmd = shard && (selectedCommand(root, shard, [file]) ?? (slices.length === 1 ? shard["test-command"] : null));
+    // the file as the family ran it, lane variables kept (the batched-webgpu parts, #11515); a family whose command
+    // is not a plain vitest run (the WebGPU node passes, a script) runs its one shard whole
+    const cmd =
+        shard &&
+        (selectedCommand(root, shard, [file], { lane: true }) ?? (slices.length === 1 ? shard["test-command"] : null));
     return cmd ? { shard, cmd } : null;
 }
 

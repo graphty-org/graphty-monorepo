@@ -1273,10 +1273,15 @@ export type StaticStyle = Partial<Record<Channel, ChannelValue>>;
  *   categorical palette that fits, else the sequential default sampled once per group; with a
  *   palette named, its colors and then samples of the sequential default. Distinctness is NOT
  *   guaranteed past the palette's capacity.
+ * - `"wrap"`: each group is painted by its own number: a group whose value is a whole number v
+ *   is color v mod N, so a group keeps its color whatever its size, and groups N apart share
+ *   one. A group whose value is not a whole number is numbered by its place, largest group
+ *   first. This is how graphty-element 1.x colored communities and components. Nothing tells
+ *   two groups that share a color apart. @since 3.64.0
  *
  * Ignored by a scale that reads numbers, which has no groups to overflow.
  */
-export type BindingOverflow = "other" | "shape" | "pattern" | "extend";
+export type BindingOverflow = "other" | "shape" | "pattern" | "extend" | "wrap";
 
 /**
  * How a binding writes a number as text: a label, a tooltip or a caption bound to a number value.
@@ -1577,7 +1582,9 @@ export type Selector =
     /**
      * The elements a reader is pointing at now: selected (`"selected"`, the selection's nodes and
      * edges), under the pointer (`"hovered"`, one node at most), drawn while a held filter
-     * condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`:
+     * condition would remove it (`"ghosted"`), left out by a filter (`"filteredOut"`: while any
+     * layer selects it, what the filters leave out is drawn and that layer decides how it looks),
+     * outside the time window (`"outsideWindow"`:
      * a layer selecting it decides how it looks: hidden, faint, or as any other), or pinned in place
      * (`"pinned"`, nodes only, as `session.positions.pinned` holds them). View state: the layer
      * follows each change with no step. The same elements as a rule: a {@link StateLeaf}, which
@@ -1656,6 +1663,12 @@ export type LayerSource =
           algorithm: AlgorithmKey;
           /** The options the run ran with. */
           params: Record<string, unknown>;
+          /**
+           * True when `styles.highlight()` made the layer: the next highlight of any run replaces
+           * it. A `mark()` or `encode()` layer has none.
+           * @since 3.40.0
+           */
+          exclusive?: true;
       }
     | {
           /** A reader or the application added it. */
@@ -1772,6 +1785,13 @@ export interface StyleDocument {
      */
     tree?: readonly StyleDocumentRow[];
     /**
+     * The palettes a person saved in the project (`styles.savePalette`), in the order saved, so
+     * they are offered again when the document is opened or applied. A binding names one by its id
+     * (`palette`). Absent when none is saved.
+     * @since 3.40.0
+     */
+    savedPalettes?: readonly SavedPalette[];
+    /**
      * The project's shaders, each `{ id, text }` with the complete shader text (header, parameter
      * declarations and defaults, body, low-detail body), built-ins copied in included. An `id` is a
      * key into this list and nothing more: a layer's use, an encode key
@@ -1793,6 +1813,43 @@ export interface StyleDocument {
      * @since 3.36.0
      */
     problems?: readonly ShaderProblem[];
+}
+
+/**
+ * A palette a person saved in a project: a name, a kind and two or more colors, lowest first. It is
+ * listed in `session.catalog.palettes()` beside the element's own, and a binding names it by its id
+ * (`palette`), as it names any palette.
+ * @since 3.40.0
+ */
+export interface SavedPalette {
+    /** Its id in the project, minted by the element; the id a binding's `palette` names. */
+    readonly id: string;
+    /** What a person calls it: its `plainName` in the catalog. */
+    readonly name: string;
+    /** A ramp for amounts, a ramp with a middle, or distinct colors for groups. */
+    readonly kind: PaletteDescriptor["kind"];
+    /** Its colors, lowest first and spread evenly, as lowercase six-digit hex. */
+    readonly colors: readonly string[];
+}
+
+/**
+ * What `styles.savePalette` takes: a name and two or more colors, and optionally the kind and where
+ * along the gradient each color sits.
+ * @since 3.40.0
+ */
+export interface PaletteToSave {
+    /** What to call it. */
+    readonly name: string;
+    /** Two or more CSS colors, lowest first. */
+    readonly colors: readonly string[];
+    /** A ramp for amounts (the default), a ramp with a middle, or distinct colors for groups. */
+    readonly kind?: PaletteDescriptor["kind"];
+    /**
+     * Where each color sits along a ramp, 0 to 1, one per color: a gradient shaped by moving its
+     * stops. The ramp is saved as evenly spread colors sampled from it, so it paints the same
+     * gradient. Absent, the colors are spread evenly. A categorical palette reads only their order.
+     */
+    readonly positions?: readonly number[];
 }
 
 /** One row of a saved style tree: a layer, by its place in the document, or a folder. */
@@ -2826,6 +2883,12 @@ export type RuleTree =
           readonly seeds: readonly NodeId[];
           /** The most hops from a seed. */
           readonly depth: number;
+          /**
+           * Which edges a hop follows on a directed graph: `out` from source to target, `in` from
+           * target to source, `all` either way. Default `all`; an undirected graph always walks
+           * every edge.
+           */
+          readonly direction?: SelectionDirection;
       }
     /**
      * The nodes with no edge to another node: each is a component of its own, so these are exactly
@@ -2914,10 +2977,12 @@ export type RuleTree =
            */
           readonly missing?: MissingValues;
           /**
-           * Which elements are ranked: `"graph"` (the default) ranks the whole column, so a node's
-           * place does not move as a filter changes; `"visible"` ranks only what the filter and the
-           * time window leave shown. Inside a step, the step's own population is ranked. A filter
-           * cannot rank within what it shows itself.
+           * Which elements are ranked: `"graph"` ranks the whole column, so a node's place does not
+           * move as a filter changes; `"visible"` ranks only what the filter and the time window
+           * leave shown. Unset, a style layer's rule ranks what is shown while the session reads the
+           * working graph (`workingGraph`, on by default), and every other rule ranks the whole
+           * column. Inside a step, the step's own population is ranked. A filter cannot rank within
+           * what it shows itself.
            * @since 3.40.0
            */
           readonly within?: "graph" | "visible";
@@ -2990,11 +3055,13 @@ export type RuleTree =
 
 /**
  * What a reader is doing to an element now: selected, under the pointer, drawn while a held filter
- * condition would remove it (`"ghosted"`), outside the time window (`"outsideWindow"`), or pinned
- * in place.
+ * condition would remove it (`"ghosted"`), left out by a filter but drawn because a layer selects
+ * this state (`"filteredOut"`: that layer hides it, ghosts it, or draws it as any other), outside
+ * the time window (`"outsideWindow"`), pinned in place, or shown by a `session.selection.peek`
+ * (`"peeked"`, since 3.40.0).
  * @since 3.36.0
  */
-export type ElementState = "selected" | "hovered" | "ghosted" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
 
 /**
  * The elements in a state now, as a calculated value: what `{ match: "state", state }` paints,

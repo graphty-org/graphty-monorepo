@@ -449,6 +449,35 @@ if (run.partial) {
 
 The codes are in the [table below](#why-a-run-stopped-early).
 
+## Stopping a run
+
+Every built-in algorithm can be stopped while it runs. Slow work is computed off the page, so the
+page stays usable during the run and a Cancel button can be clicked:
+
+```typescript
+const cancel = document.querySelector<HTMLButtonElement>("#cancel")!;
+const run = element.run("betweenness");
+cancel.hidden = false;
+cancel.onclick = () => run.cancel();
+
+try {
+    const result = await run;
+    console.log(result.summary().max);
+} catch (error) {
+    // A canceled run keeps nothing: no result and no coloring.
+    if (!(error instanceof DOMException && error.name === "AbortError")) {
+        throw error;
+    }
+    console.log("canceled");
+} finally {
+    cancel.hidden = true;
+}
+```
+
+An `AbortSignal` works the same way: `element.run("betweenness", {}, { signal })`. Before anything
+runs, `element.session.estimate({ op: "algo.run", algorithm: "betweenness" })` answers
+`cancelable: true` and `blocksFrame: false` for every built-in algorithm.
+
 ## What a result says
 
 graphty-element does not write sentences for a reader. What a run has to say about its own numbers
@@ -666,9 +695,10 @@ for (const option of options) {
 algorithm -- `results.degree.value`, `results.pagerank.value`, `results.shortest_path.onPath` --
 and an algorithm whose settings change what its result means adds the setting once it leaves its
 default: `results.louvain_resolution_1_5.group`, or `results.pagerank_damping_0_9.value`. The
-built-ins name PageRank's damping, Katz's alpha, the direction of eigenvector centrality and HITS,
-the resolution of Louvain and Leiden, the strength of components, and the method of shortest path
-and link prediction.
+built-ins name PageRank's damping, Katz's alpha, the direction of degree
+(`results.degree_direction_in.value`), of eigenvector centrality and of HITS, the resolution of
+Louvain and Leiden, the strength of components, and the method of shortest path and link
+prediction.
 
 **What to call a run is yours to word.** A run (and its `record`, its entry in `results.roots`)
 carries the facts a name is made from: its `algorithm`, whose catalog `plainName` is the

@@ -147,7 +147,8 @@ describe("DataManager owns the graph store", () => {
         dm.addEdges([{ src: "b", dst: "c", capacity: 9 }], { repeated: "sum" });
 
         const capacity = dm.getSnapshot().edges.requireTyped(CAPACITY_COLUMN, "f64");
-        assert.deepStrictEqual(Array.from(capacity.data), [4, 7], "sum keeps the first record, last takes the new one");
+        // b-c's capacity is read from its `value` weight, which sum makes 7 + 1 (issue #11520).
+        assert.deepStrictEqual(Array.from(capacity.data), [4, 8], "sum keeps the first record, last takes the new one");
     });
 
     it("keeps the mirror of a directed pair, which is a different edge", () => {

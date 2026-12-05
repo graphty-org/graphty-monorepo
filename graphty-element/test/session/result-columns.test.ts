@@ -262,6 +262,29 @@ describe("result values as page columns", () => {
         session.dispose();
     });
 
+    it("does not offer a canceled run with no result as a column (#11256)", async () => {
+        const session = await scored();
+        published.set("stopped", { gate: new Promise<void>(() => undefined), nodes: [["a", 1]] });
+        const run = session.runs.start("degree", undefined, { as: "stopped", style: false });
+        assert.include(
+            session.data.resultColumns("node").map((column) => column.run),
+            "stopped",
+            "a running run is offered",
+        );
+
+        run.cancel();
+        await run.then(
+            () => undefined,
+            () => undefined,
+        );
+        assert.strictEqual(run.status, "canceled");
+        assert.deepStrictEqual(
+            session.data.resultColumns("node").map((column) => column.run),
+            ["degree"],
+        );
+        session.dispose();
+    });
+
     it("shows a rerun's new values once it publishes", async () => {
         const session = await scored();
         const before = session.data.nodePage({ columns: ["degree"] });

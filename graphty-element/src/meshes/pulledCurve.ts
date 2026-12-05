@@ -19,6 +19,7 @@
  * it ({@link viaShare}). Nothing here reads Babylon.js, so it runs in Node.
  */
 
+import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import {
     bendPoints,
     BEZIER_STEPS,
@@ -31,14 +32,14 @@ import {
     type Xyz,
 } from "./edgeRoute";
 
-/** How far the two control points stand off the chord, a share of its length (`EDGE_CONSTANTS.BEZIER_CONTROL_POINT_OFFSET`). */
-const CONTROL_OFFSET = 0.3;
+/** How far the two control points stand off the chord, a share of its length. */
+const CONTROL_OFFSET = EDGE_CONSTANTS.BEZIER_CONTROL_POINT_OFFSET;
 
-/** Samples per unit of the curve's estimated length (`EDGE_CONSTANTS.BEZIER_POINT_DENSITY`). */
-const DENSITY = 8;
+/** Samples per unit of the curve's estimated length. */
+const DENSITY = EDGE_CONSTANTS.BEZIER_POINT_DENSITY;
 
 /** The most and fewest pieces a curve is sampled with (`EDGE_CONSTANTS.BEZIER_MAX_SEGMENTS`, and `createBezierLine`'s 10). */
-export const MAX_PIECES = 64;
+export const MAX_PIECES: number = EDGE_CONSTANTS.BEZIER_MAX_SEGMENTS;
 
 /**
  * Pieces one entry of a curve batch draws (`PulledLineBatch`): every piece of a curve of up to {@link MAX_PIECES}, from
@@ -47,6 +48,13 @@ export const MAX_PIECES = 64;
  */
 // ponytail: the same number as MAX_PIECES, written out so the two read as their own names; keep them equal
 export const CURVE_STRIDE = 64;
+
+/**
+ * Pieces one slot of a plain line batch draws of a curve (`EdgeLineBatch.placeCurve`): a curve takes a slot for each
+ * this many of its pieces, so every slot of a batch holding curves runs this many copies of the join template, not
+ * {@link MAX_PIECES} (#10423). A straight slot in that batch costs this many copies, a curve its pieces rounded up to it.
+ */
+export const CURVE_RUN_COPIES = 8;
 
 /** A route block's first texel is written as (texel % ROUTE_SPLIT, texel / ROUTE_SPLIT): see {@link curveShape}. */
 export const ROUTE_SPLIT = 65_536;
@@ -978,16 +986,56 @@ vec3 pulledCurvePoint(vec3 src, vec3 dst, vec4 span, vec4 cut, int j) {${routed}
     float samples = span.x;
     float first = span.y;
     int pieces = int(span.z + 0.5);
+    // an inner point is sample j - 1 of the path; an end is cut between the outermost sample and the one inside it.
+    // Two calls of pulledCurveSample, not five: a compiler inlines every call, every sampler with it (issue #11190).
+    float at = first + float(j) - 1.0;
+    float toward = at;
+    float share = 0.0;
     if (j <= 0) {
-        vec3 a = pulledCurveSample(src, dst, first - 1.0, samples, cut, span.w);
-        return a + (pulledCurveSample(src, dst, first, samples, cut, span.w) - a) * cut.x;
+        at = first - 1.0;
+        toward = first;
+        share = cut.x;
+    } else if (j >= pieces) {
+        at = first + float(pieces) - 1.0;
+        toward = at - 1.0;
+        share = cut.y;
     }
-    if (j >= pieces) {
-        float outside = first + float(pieces) - 1.0;
-        vec3 a = pulledCurveSample(src, dst, outside, samples, cut, span.w);
-        return a + (pulledCurveSample(src, dst, outside - 1.0, samples, cut, span.w) - a) * cut.y;
+    vec3 a = pulledCurveSample(src, dst, at, samples, cut, span.w);
+    if (j > 0 && j < pieces) {
+        return a;
     }
-    return pulledCurveSample(src, dst, first + float(j) - 1.0, samples, cut, span.w);
+    return a + (pulledCurveSample(src, dst, toward, samples, cut, span.w) - a) * share;
+}
+
+// the six points piece j of a cut path is drawn from (EdgeLineBatch.writeFlat's neighbors of a run's piece j): the two
+// before it, its two ends and the two after it. From ONE call of pulledCurvePoint in a loop: six calls inlined six
+// copies of every sampler, and SwiftShader, the GL of a machine without a GPU, took a second to compile the program
+// (issue #11190).
+void pulledCurvePoints(vec3 src, vec3 dst, vec4 span, vec4 cut, int j,
+        out vec3 prev2Point, out vec3 prevPoint, out vec3 aPoint, out vec3 bPoint, out vec3 nextPoint,
+        out vec3 next2Point) {
+    int pieces = int(span.z + 0.5);
+    int prev = j == 0 ? 0 : j - 1;
+    int prev2 = j < 2 ? prev : j - 2;
+    int next = j == pieces - 1 ? j + 1 : j + 2;
+    int next2 = j >= pieces - 2 ? next : j + 3;
+    for (int k = 0; k < 6; k++) {
+        int at = k == 0 ? prev2 : k == 1 ? prev : k == 2 ? j : k == 3 ? j + 1 : k == 4 ? next : next2;
+        vec3 p = pulledCurvePoint(src, dst, span, cut, at);
+        if (k == 0) {
+            prev2Point = p;
+        } else if (k == 1) {
+            prevPoint = p;
+        } else if (k == 2) {
+            aPoint = p;
+        } else if (k == 3) {
+            bPoint = p;
+        } else if (k == 4) {
+            nextPoint = p;
+        } else {
+            next2Point = p;
+        }
+    }
 }
 `;
 }
@@ -1048,7 +1096,7 @@ vec2 pulledSinCosHalfTurn(float x) {
 // the same point as globeSampleAt's slerp, (sin((1-t)a) u + sin(ta) v) / sin(a), written as the turn by t a from u
 // toward w, the unit vector of v less its share along u: cos(ta) u + sin(ta) w. Both are exact in real numbers, but in
 // float32 the slerp divides by sin(a), a few tenths for ends nearly opposite, and so multiplies the float32 error of
-// its sines (from cos(a/2)'s cancelling series) by r / sin(a): 1.08e-4 at a radius of 66 on an NVIDIA GPU. The turn
+// its sines (from cos(a/2)'s canceling series) by r / sin(a): 1.08e-4 at a radius of 66 on an NVIDIA GPU. The turn
 // multiplies nothing by more than r, and sin(a) appears only as the length that makes w a unit vector.
 vec3 pulledGlobeSample(vec3 src, vec3 dst, float i, float samples, float height, float angle) {
     float t = i / samples;

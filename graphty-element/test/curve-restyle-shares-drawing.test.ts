@@ -1,7 +1,7 @@
 /**
  * @file A curve restyle on the "objects" path draws every curve of one look from shared drawing: restyling N
  * straight edges to curves creates no mesh and no material per edge (issue #10046). A curve is drawn from the line
- * batch a straight line of its look takes: a lone curve with no cap from ONE slot, which the vertex shader draws
+ * batch a straight line of its look takes: a lone curve with no cap from a slot for each 8 of its pieces, which the vertex shader draws
  * piece by piece (`Edge.placeCurveRun`, `EdgeLineBatch.placeCurve`); a capped curve as a run of a slot a piece.
  */
 import { NullEngine, Scene, type Vector3 } from "@babylonjs/core";
@@ -17,6 +17,7 @@ import { LayoutManager, layoutManagerInternals } from "../src/managers/LayoutMan
 import { StatsManager } from "../src/managers/StatsManager";
 import { bootstrapEdgePaint, bootstrapNodePaint } from "../src/managers/StylePainter";
 import { MeshCache } from "../src/meshes/MeshCache";
+import { CURVE_RUN_COPIES } from "../src/meshes/pulledCurve";
 import { Node } from "../src/Node";
 import { Styles } from "../src/Styles";
 
@@ -120,8 +121,12 @@ describe("a curve restyle on the objects path (#10046)", () => {
             );
             const runs = edges.map((e) => (e as unknown as { lineSlots: number[] }).lineSlots.length);
             if (arrowHead === "none") {
-                // a lone curve costs one slot, not one a piece
-                assert.deepEqual(new Set(runs), new Set([1]), "slots per curve");
+                // a lone curve costs a slot for each CURVE_RUN_COPIES of its pieces, not one a piece (#10423)
+                assert.deepEqual(
+                    runs,
+                    edges.map((e) => Math.ceil(((e.drawnCurve ?? []).length - 1) / CURVE_RUN_COPIES)),
+                    "slots per curve",
+                );
                 // and its middle (where a label sits) is on the drawn curve, not on the chord between its nodes
                 for (const edge of edges) {
                     const curve = edge.drawnCurve ?? [];

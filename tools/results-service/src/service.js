@@ -454,8 +454,8 @@ async function postDurations(body, who, db, nowMs) {
         "ms",
         "conclusion",
     ];
-    // A row with no start, or of a cancelled step, is one no read answers (the trend, medians and lastSeen read only
-    // started, uncancelled rows), so it is not stored: each cost three rows written (the row and both duration
+    // A row with no start, or of a canceled step, is one no read answers (the trend, medians and lastSeen read only
+    // started, not canceled rows), so it is not stored: each cost three rows written (the row and both duration
     // indexes) and an nx task row carries no start (#11610).
     const values = rows
         .filter((r) => r.startedAt != null && r.conclusion !== "cancelled")

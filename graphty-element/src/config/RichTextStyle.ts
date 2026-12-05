@@ -254,7 +254,7 @@ export const RichTextStyle = z.strictObject({
     /** What a label outside its target is placed against it by: the whole box, or the words' own font box. */
     gapOf: z.enum(["box", "words"]).optional(),
     /** What its box is sized to, and whether a box larger than its target stays against the side it names. */
-    box: z.enum(["words", "words-at-side", "target-width"]).optional(),
+    box: z.enum(["words", "words-at-side", "target-width", "words-in-target"]).optional(),
 
     /**
      * Whether the label's size is in the scene's units ("world") or held at a size on screen ("screen"); unset, as
@@ -290,6 +290,8 @@ export const RichTextStyle = z.strictObject({
 
     /** Whether the words are outlined. Default false. */
     textOutline: z.boolean().default(false).optional(),
+    /** Whether a line is drawn through the words, in their color. Default false. */
+    textStrikethrough: z.boolean().default(false).optional(),
     /** The outline's width, in texture pixels. Default 2. */
     textOutlineWidth: z.number().default(2).optional(),
     /** The outline's color. Default "#000000". */
@@ -377,6 +379,13 @@ export const RichTextStyle = z.strictObject({
 
 /** The parsed form of {@link RichTextStyle}: one label, tooltip or caption block's settings. */
 export type RichTextStyleType = z.infer<typeof RichTextStyle>;
+
+/** A node's or an edge's tooltip: a rich-text block whose unset fields default to the top right, black on white. */
+export const TooltipTextStyle = RichTextStyle.prefault({
+    location: "top-right",
+    textColor: "#000000",
+    backgroundColor: "#FFFFFF",
+});
 
 /**
  * Default values for RichTextStyle labels.

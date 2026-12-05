@@ -14,12 +14,16 @@ import { createGraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { cdp, type Locator, page, userEvent } from "vitest/browser";
 
+import { withoutFeatures } from "../../../test/features";
 import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { historyTip } from "../../frame/historyWords";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { renderQualityWords } from "../../style/words";
 import { Workspace } from "../../Workspace";
 import { SHADER_MOTION, SHADER_QUALITY, TRUSTED_SHADERS_KEY } from "../shaderPreferences";
+
+// Style panel v2 (the style-panel-v2 experiment) replaces the Graph settings these tests drive.
+withoutFeatures(["style-panel-v2"]);
 
 /** The element's crash marker: a shader being compiled or first drawn. */
 const CRASH_MARKER_KEY = "graphty-shader-crash-marker";
@@ -83,7 +87,7 @@ async function openGraphSettings(): Promise<Element> {
     await element.session.data.addNodes([{ id: "a" }, { id: "b" }]);
     await element.session.data.addEdges([{ source: "a", target: "b" }]);
     await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
-    await screen.findByRole("combobox", { name: "Quality" });
+    await screen.findByRole("radiogroup", { name: "Quality" });
     return element;
 }
 
@@ -93,8 +97,7 @@ async function openGraphSettings(): Promise<Element> {
  * @param option - the option's name.
  */
 async function choose(name: string, option: string): Promise<void> {
-    await userEvent.click(page.getByRole("combobox", { name, exact: true }));
-    await userEvent.click(page.getByRole("option", { name: option, exact: true }));
+    await userEvent.click(page.getByRole("radiogroup", { name, exact: true }).getByText(option, { exact: true }));
 }
 
 /**
@@ -405,7 +408,7 @@ describe("the graph's shader settings", () => {
             // Either way the line says what it stepped to.
             const line = await screen.findByText(/^Now /, {});
             assert.isTrue(
-                screen.getByRole("combobox", { name: "Quality" }).getAttribute("aria-describedby")?.includes(line.id),
+                screen.getByRole("radiogroup", { name: "Quality" }).getAttribute("aria-describedby")?.includes(line.id),
             );
             // The guard may step again while the slow frames go on: the line follows it.
             await waitFor(() => {

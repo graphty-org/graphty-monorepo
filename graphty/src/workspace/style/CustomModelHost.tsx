@@ -1,9 +1,11 @@
-import React, { useMemo } from "react";
+import React, { lazy, Suspense, useMemo } from "react";
 
 import { modelName } from "../canvas/models";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { CustomModelDialog } from "./CustomModelDialog";
 import { CUSTOM_MODEL, failureWords } from "./words";
+
+/** The dialog's own chunk: it reaches the Style panel's rows, which the start page never shows. */
+const CustomModelDialog = lazy(() => import("./dialogs").then((module) => ({ default: module.CustomModelDialog })));
 
 /**
  * The Load custom model dialog opened from the Main menu's Add custom model..., which has no layer to
@@ -22,25 +24,29 @@ export function CustomModelHost(): React.JSX.Element | null {
         return null;
     }
     return (
-        <CustomModelDialog
-            forLayer={false}
-            onAdd={(ref, _settings, refs, saveDefaults) => {
-                const name = modelName(session, ref);
-                let message = refs.length > 1 ? CUSTOM_MODEL.addedMany(refs.length) : CUSTOM_MODEL.added(name);
-                if (editing) {
-                    message = CUSTOM_MODEL.saved(name);
-                }
-                store.set({ dialog: null, notice: { message } });
-                // The dialog's settings are the model's own: every layer drawing it starts from them.
-                if (saveDefaults !== undefined) {
-                    session.transaction(CUSTOM_MODEL.settingsStep(name), saveDefaults).catch((error: unknown) => {
-                        store.set({ notice: { message: failureWords("Model settings", "kept", error), error: true } });
-                    });
-                }
-            }}
-            onClose={() => {
-                store.set({ dialog: null });
-            }}
-        />
+        <Suspense fallback={null}>
+            <CustomModelDialog
+                forLayer={false}
+                onAdd={(ref, _settings, refs, saveDefaults) => {
+                    const name = modelName(session, ref);
+                    let message = refs.length > 1 ? CUSTOM_MODEL.addedMany(refs.length) : CUSTOM_MODEL.added(name);
+                    if (editing) {
+                        message = CUSTOM_MODEL.saved(name);
+                    }
+                    store.set({ dialog: null, notice: { message } });
+                    // The dialog's settings are the model's own: every layer drawing it starts from them.
+                    if (saveDefaults !== undefined) {
+                        session.transaction(CUSTOM_MODEL.settingsStep(name), saveDefaults).catch((error: unknown) => {
+                            store.set({
+                                notice: { message: failureWords("Model settings", "kept", error), error: true },
+                            });
+                        });
+                    }
+                }}
+                onClose={() => {
+                    store.set({ dialog: null });
+                }}
+            />
+        </Suspense>
     );
 }

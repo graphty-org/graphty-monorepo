@@ -219,6 +219,11 @@
       "count": 1
     }
   },
+  "src/workspace/inspector/__tests__/GraphSettingsV2.real-element.test.tsx": {
+    "local/no-element-to-user-event": {
+      "count": 7
+    }
+  },
   "src/workspace/layout/LayoutPopover.tsx": {
     "jsx-a11y/interactive-supports-focus": {
       "count": 1
@@ -247,7 +252,7 @@
       "count": 2
     },
     "sonarjs/cognitive-complexity": {
-      "count": 1
+      "count": 3
     }
   },
   "src/workspace/selection/StepPane.tsx": {
@@ -373,13 +378,18 @@
   },
   "src/workspace/style/WhichPicker.tsx": {
     "jsx-a11y/prefer-tag-over-role": {
-      "count": 7
+      "count": 8
     },
     "sonarjs/cognitive-complexity": {
       "count": 1
     },
     "unicorn/no-array-callback-reference": {
       "count": 3
+    }
+  },
+  "src/workspace/style/__tests__/StylePanelV2Image.real-element.test.tsx": {
+    "local/no-element-to-user-event": {
+      "count": 5
     }
   },
   "src/workspace/style/cardLines.ts": {

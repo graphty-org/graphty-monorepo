@@ -20,9 +20,11 @@ import type { EdgeStyleConfig } from "../config";
 import { drawnText } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { animatesEveryFrame } from "../managers/everyFrameAnimations";
+import { scenePictureAddress } from "../models/assetPicture";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import type { ArrowCap } from "./ArrowCapBatch";
 import { parseArrowStack } from "./arrowStack";
+import { parseBends } from "./channelTexts";
 import {
     CustomLineRenderer,
     type EdgeFade,
@@ -31,7 +33,6 @@ import {
     type JoinedPatternKind,
 } from "./CustomLineRenderer";
 import { type EdgeLineBatch, stackByDrawOrder } from "./EdgeLineBatch";
-import { parseBends } from "./edgeRoute";
 import { FilledArrowRenderer, HALF_OPEN_MEETS, TEE_DEPTH } from "./FilledArrowRenderer";
 import { FLAT_CAP_LIFT } from "./flatHalo";
 import { FrameRoster } from "./FrameRoster";
@@ -384,7 +385,10 @@ export class EdgeMesh {
      * @returns The wave, or undefined.
      */
     private static waveOf(style: EdgeStyleConfig): WaveShape | undefined {
-        const amplitude = style.line?.waveAmplitude;
+        // A period with no swing of its own swings a quarter of it, the ratio a swing with no period gets: drawn
+        // within the line's width instead, the period drew nothing.
+        const wavePeriod = style.line?.wavePeriod;
+        const amplitude = style.line?.waveAmplitude ?? (wavePeriod ? wavePeriod / 4 : undefined);
         if (amplitude === undefined) {
             return undefined;
         }
@@ -625,6 +629,13 @@ export class EdgeMesh {
             );
         }
 
+        // An animated straight solid line is drawn from thin-instance matrices, with its color on its
+        // material, in both views: its greased line takes its width in world units, as a flat 2D line
+        // does. Asked before the 2D branch, which used to take every solid line in 2D and drew it still.
+        if (!curve && !widened && lineType === "solid" && style.line?.animationSpeed) {
+            return cache.getBatch(styleKey, () => this.createAnimatedLine(options, style, scene), scene);
+        }
+
         // A 2D CURVE IS A RUN OF FLAT RECTANGLES, like a straight 2D line (#125). It used to be
         // a run of slots in the 3D line batch, whose width is screen pixels -- `width * 20` -- so
         // under the 2D camera a curve drew ten pixels per unit of `line.width` at every zoom,
@@ -646,11 +657,6 @@ export class EdgeMesh {
                 ),
                 scene,
             );
-        }
-
-        // An animated line is drawn from thin-instance matrices, with its color on its material.
-        if (!curve && !widened && style.line?.animationSpeed) {
-            return cache.getBatch(styleKey, () => this.createAnimatedLine(options, style, scene), scene);
         }
 
         return cache.getBatch(key, staticLine, scene);
@@ -1246,15 +1252,18 @@ export class EdgeMesh {
         material.alpha = opacity;
         // Babylon.js reads a `data:` URL itself only in base64; another (an SVG written out as text)
         // it loads as an image only when handed the URL as the picture's buffer
+        // An image asset of the session (`asset:...`) loads from its bytes, accepted before a panel writes it.
+        // ponytail: an asset still on its way at first draw loads as its id and fails; redraw on ready if that matters.
+        const address = scenePictureAddress(scene, src, () => undefined) ?? src;
         const texture = new Texture(
-            src,
+            address,
             scene,
             false,
             true,
             Texture.TRILINEAR_SAMPLINGMODE,
             null,
             null,
-            src.startsWith("data:") && !src.includes(";base64,") ? src : null,
+            address.startsWith("data:") && !address.includes(";base64,") ? address : null,
         );
         texture.hasAlpha = true;
         texture.wrapU = Texture.CLAMP_ADDRESSMODE;

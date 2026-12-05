@@ -101,8 +101,16 @@ function section(kind: "node" | "edge", id: string): HTMLElement {
  * @returns the first new line.
  */
 async function addFrom(kind: "node" | "edge", id: string, item: string): Promise<HTMLElement> {
-    await userEvent.click(page.elementLocator(section(kind, id)).getByRole("button", { name: /^Add to / }));
-    await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
+    const plus = section(kind, id).querySelector<HTMLElement>('button[aria-label^="Add to "]');
+    if (plus === null) {
+        throw new Error(`no "+" in the ${kind} ${id} section`);
+    }
+    // A "+" of one item adds it at once; a menu opens only where there is a choice.
+    const menu = plus.hasAttribute("aria-haspopup");
+    await userEvent.click(page.elementLocator(section(kind, id)).getByCss('button[aria-label^="Add to "]').first());
+    if (menu) {
+        await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
+    }
     return waitFor(() => {
         const line = section(kind, id).querySelector<HTMLElement>(".ws-row[data-line]");
         assert.isNotNull(line, `${kind} ${id}: ${item} added`);
@@ -162,7 +170,8 @@ describe("the old Style panel's tests on the panel by part", () => {
     it.each([
         ["node", "fill", "Solid"],
         ["node", "effects", "Glow"],
-        ["edge", "effects", "Underlay"],
+        // The edge Underlay item is gone: its band is the line's Outline (one casing family).
+        ["edge", "effects", "Overlay"],
     ] as const)(
         "adds and removes a property in %s %s, with focus and an announcement each way",
         async (kind, id, item) => {

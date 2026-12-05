@@ -155,34 +155,25 @@ describe("a style line's color box", () => {
         assert.closeTo(middle(vary?.getBoundingClientRect() ?? field), middle(field), 2, "so is the vary button");
     });
 
-    it("writes the Fill opacity typed in its picker to the node opacity, the color staying six digits", async () => {
+    it("Fill's color carries no opacity: its picker has none, and Fill's \"+\" offers Opacity as a line of its own", async () => {
         const { session } = await openColorLine();
         await userEvent.keyboard("blue{Enter}");
         await waitFor(() => {
             assert.include(painted(session), "#0000FF");
         });
-        // The Style tab's field is too narrow for the opacity box beside the hex, so the opacity
-        // is typed in the picker the swatch opens.
+        // Opacity inherits apart from the color (owner, 2026-11-28), so the color's picker holds no opacity.
         const line = document.querySelector<HTMLElement>('[data-testid="style-tab"] .ws-row[data-line="node.color"]');
         if (line === null) {
             throw new Error("no Color line");
         }
+        assert.isNull(line.querySelector(".cm-paint-opacity"), "no opacity box beside the hex");
         await userEvent.click(page.elementLocator(line).getByTestId("compact-color-input-swatch"));
-        const opacity = page.getByTestId("color-picker-opacity");
-        await userEvent.tripleClick(opacity);
-        await userEvent.keyboard("50{Enter}");
-        await waitFor(() => {
-            const paint = session.styles.list().find((one: Layer) => one.name === "Paint" && one.target === "node");
-            assert.strictEqual(paint?.set?.["node.opacity"], 0.5);
-            const color = paint?.set?.["node.color"];
-            assert.strictEqual(typeof color === "string" ? color.toUpperCase() : color, "#0000FF");
-        });
-        // The box beside the hex is not drawn at this width, so the opacity keeps a line of its own (#9295).
-        await waitFor(() => {
-            assert.isNotNull(
-                document.querySelector('[data-testid="style-tab"] .ws-row[data-line="node.opacity"]'),
-                "an Opacity line of its own",
-            );
-        });
+        await screen.findByTestId("color-picker-panel");
+        assert.isNull(document.querySelector('[data-testid="color-picker-opacity"]'), "no opacity in the picker");
+        await userEvent.keyboard("{Escape}");
+        await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
+        const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent.trim());
+        assert.include(items, "Opacity", "Opacity is a line of its own");
+        await userEvent.keyboard("{Escape}");
     });
 });

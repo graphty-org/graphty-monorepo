@@ -93,7 +93,7 @@ for (const { name, shape, is2D } of cases) {
                 const plain = NodeMesh.create(cache, { styleId: `${style}-plain`, is2D, size: 1 }, { shape }, scene);
                 const options = { styleId: style, is2D, size: 1 };
                 const fill = NodeMesh.create(cache, options, { shape, border }, scene);
-                const halo = NodeMesh.createHalo(
+                const halo = NodeMesh.createPlate(
                     cache,
                     options,
                     { shape, border },

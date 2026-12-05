@@ -14,10 +14,14 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
+import { withoutFeatures } from "../../../test/features";
 import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { paletteWord } from "../words";
+
+// Style panel v2 (the style-panel-v2 experiment) replaces the Style tab body these tests drive.
+withoutFeatures(["style-panel-v2"]);
 
 /** Four groups of five nodes, each a clique, joined in a ring by one edge: four communities. */
 const NODES = Array.from({ length: 20 }, (_, i) => ({
@@ -450,7 +454,12 @@ describe("the binding popover on the real element", () => {
             assert.isAtLeast(count.getBoundingClientRect().left, words.right - 1, "the count follows the name");
             // The row reads its name, size and every property it varies but the list's own, color,
             // which its field says: the field is named for the group and the color.
-            assert.match(name.textContent, new RegExp(`^${keyNames[at]}, ${String(categories[at].count)} nodes?$`));
+            assert.strictEqual(
+                within(row).getByRole("gridcell", {
+                    name: new RegExp(`^${keyNames[at]}, ${String(categories[at].count)} nodes?$`),
+                }),
+                name,
+            );
             assert.isNotNull(
                 chit.querySelector(`[aria-label*="${keyNames[at]} color, "]`),
                 `${keyNames[at]}'s field names its color`,

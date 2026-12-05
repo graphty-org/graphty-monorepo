@@ -609,35 +609,11 @@ describe.skipIf(!GPU_LANE)(`work started before WebGPU opens (${ADAPTER})`, () =
         assert.isTrue(renderManagerOf(graph).shaderPasses().background?.shown, "the background shader is not drawn");
     });
 
-    it("draws group outlines asked for while WebGPU opens", async () => {
-        const { graph, finish } = await holdWebGPUOpening();
-        const styled = graph.getSession().styles.add({
-            name: "outlined",
-            target: "node",
-            selector: { match: "has", path: "data.community" },
-            set: { "node.shaders": [{ shader: "metaball-hull", groupBy: "data.community" }] },
-        });
-        await finish();
-        await styled;
-        await graph.addNodes(NODES.map((node, i) => ({ ...node, community: i % 2 })));
-        await graph.waitForStableFrame();
-
-        assert.isNotNull(renderManagerOf(graph).shaderPasses().outline, "the group outlines are not drawn");
-    });
-
     it("keeps the hold on frames that wait for a style", async () => {
         const { graph, finish } = await holdWebGPUOpening();
         await finish();
 
         assert.isNotNull(renderManagerOf(graph).drawHeld, "the new render manager does not ask the graph");
-    });
-
-    it("keeps a node outline width set while WebGPU opens", async () => {
-        const { graph, finish } = await holdWebGPUOpening();
-        graph.setLayoutBehavior({ node: { outlineWidth: 3 } });
-        await finish();
-
-        assert.equal((graph.scene.metadata as { outlineWidth?: number }).outlineWidth, 3);
     });
 
     it("keeps what a page set on the input while WebGPU opens", async () => {

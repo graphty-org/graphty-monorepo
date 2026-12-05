@@ -29,11 +29,12 @@ import type { ChannelDescriptor } from "../session/styles/channels";
 import type { StyleRowId } from "../session/styles/tree";
 import type { TransitionDescriptor } from "../transitions/registry";
 import type { ChannelValueDescriptor } from "./channelValues";
+import type { ChartData, PieData, RecordData, StripeData } from "./data-lists";
 import type { LabelLookDescriptor } from "./label-looks";
-import type { LabelStyle } from "./label-style";
+import type { LabelEntry, LabelStyle } from "./label-style";
 import type { ModelDescriptor } from "./models";
 import type { ScreenshotPreset } from "./screenshotPresets";
-import type { ShaderDescriptor, ShaderProblem, ShaderText, ShaderUse } from "./shaders";
+import type { ShaderDescriptor, ShaderFilter, ShaderProblem, ShaderText, ShaderUse } from "./shaders";
 
 /**
  * Every error code the element reports. Codes are the contract; messages are not.
@@ -81,23 +82,6 @@ export type ElementAtResult =
       };
 
 /**
- * What `element.groupOutlineAt(point)` finds under a point: a group outline a style layer draws (a
- * use at the place `group` on its `node.shaders`), by its layer, its shader and its group, the
- * topmost outline first. `group` is the group's `groupBy` value, null for a use drawing one outline.
- * @since 3.36.0
- */
-export interface GroupOutlineAtResult {
-    /** Always `"group-outline"`. */
-    readonly kind: "group-outline";
-    /** The style layer that draws the outline. */
-    readonly layer: LayerId;
-    /** The id of the shader that draws it. */
-    readonly shader: string;
-    /** The group's `groupBy` value, or null when the use draws one outline for everything. */
-    readonly group: string | number | boolean | null;
-}
-
-/**
  * What the element's shaders draw now, as `element.drawnShaders()` reads it: for tools, tests and
  * an application that shows whether an effect is playing. Read it again after a frame; it is not
  * a live value.
@@ -117,18 +101,6 @@ export interface DrawnShaders {
             readonly entering: number;
         }
     >;
-    /**
-     * The group outlines drawn on the last frame, bottom first: each one's layer, shader and the
-     * `groupBy` value of each group it outlines (null for a use drawing one outline).
-     */
-    readonly groupOutlines: readonly {
-        /** The style layer that draws the outline. */
-        readonly layer: LayerId;
-        /** The id of the shader that draws it. */
-        readonly shader: string;
-        /** The `groupBy` value of each group it outlines; null for a use drawing one outline. */
-        readonly groups: readonly (string | number | boolean | null)[];
-    }[];
 }
 
 /** The identity of a run. Stable, selector-safe and author-assignable. */
@@ -828,19 +800,12 @@ export type Channel =
     | "node.tooltip"
     | "node.tooltipStyle"
     | "node.opacity"
-    | "node.outline"
-    | "node.outlineWidth"
     | "node.glow"
     | "node.glowStrength"
-    | "node.halo"
-    | "node.haloColor"
-    | "node.haloScale"
-    | "node.haloOpacity"
     | "node.wireframe"
     | "node.meshDetail"
     | "node.flat"
     | "node.unlit"
-    | "node.marker"
     | "node.width"
     | "node.height"
     | "node.depth"
@@ -993,16 +958,11 @@ export type Channel =
     | "edge.fadeOpacity"
     | "edge.blending"
     | "edge.opacity"
-    | "edge.bandColor"
-    | "edge.bandWidth"
-    | "edge.bandOpacity"
     | "edge.outlineColor"
     | "edge.outlineWidth"
+    | "edge.outlineScale"
     | "edge.outlineOpacity"
     | "edge.outlineStyle"
-    | "edge.underlayColor"
-    | "edge.underlayOpacity"
-    | "edge.underlayPadding"
     | "edge.overlayColor"
     | "edge.overlayOpacity"
     | "edge.overlayPadding"
@@ -1032,6 +992,8 @@ export type Channel =
     | "edge.supportUnit"
     | "edge.supportScale"
     | "edge.route"
+    | "edge.bundleStrength"
+    | "edge.bundleIterations"
     | "edge.arcHeight"
     | "edge.nodeGap"
     | "edge.sourceNodeGap"
@@ -1131,6 +1093,12 @@ export type Channel =
     | "edge.arrowTailTextBackground"
     | "node.shaders"
     | "edge.shaders"
+    | "node.labels"
+    | "edge.labels"
+    | "node.pieData"
+    | "node.stripeData"
+    | "node.chartData"
+    | "node.recordData"
     | "edge.taper"
     | "edge.taperSource"
     | "edge.lift"
@@ -1237,9 +1205,21 @@ export type { LabelStyle } from "./label-style";
 
 /**
  * A literal value written to a channel. The shader channels (`node.shaders`, `edge.shaders`) take
- * a list of {@link ShaderUse}.
+ * a list of {@link ShaderUse}; the label lists (`node.labels`, `edge.labels`) a list of
+ * {@link LabelEntry}.
  */
-export type ChannelValue = string | number | boolean | LabelStyle | Rgba | readonly ShaderUse[];
+export type ChannelValue =
+    | string
+    | number
+    | boolean
+    | LabelStyle
+    | Rgba
+    | readonly ShaderUse[]
+    | readonly LabelEntry[]
+    | PieData
+    | StripeData
+    | ChartData
+    | RecordData;
 
 /**
  * An `encode` key that binds one shader parameter per element:
@@ -1249,6 +1229,15 @@ export type ChannelValue = string | number | boolean | LabelStyle | Rgba | reado
  * @since 3.36.0
  */
 export type ShaderParamAddress = `${"node" | "edge"}.shaders.${string}.${string}`;
+
+/**
+ * An `encode` key that binds one field of one label of a label list per element:
+ * `"<target>.labels.<label id>.<field>"`, such as `"node.labels.top.color"`. The field is a label
+ * style field (`LabelFieldName`) or `text`, the label's words. It sets that field of the label with
+ * that id over what the layers beneath give, and nothing else of it.
+ * @since 3.63.0
+ */
+export type LabelFieldAddress = `${"node" | "edge"}.labels.${string}.${string}`;
 
 /** Literal values, one per channel. */
 export type StaticStyle = Partial<Record<Channel, ChannelValue>>;
@@ -1302,17 +1291,67 @@ export interface BindingNumberFormat {
      * @since 3.40.0
      */
     useGrouping?: boolean;
+    /**
+     * The fewest digits after the decimal point, 0 to 100: `2` writes 34 as 34.00.
+     * @since 3.68.0
+     */
+    minimumFractionDigits?: number;
+    /**
+     * `"percent"` writes 0.25 as 25%, `"currency"` writes it in `currency`. Absent, a plain number.
+     * @since 3.68.0
+     */
+    style?: "decimal" | "percent" | "currency";
+    /**
+     * An ISO 4217 code, such as `"USD"`, for `style: "currency"`.
+     * @since 3.68.0
+     */
+    currency?: string;
+    /**
+     * `"compact"` writes 12345 as 12K, `"scientific"` as 1.235E4.
+     * @since 3.68.0
+     */
+    notation?: "standard" | "compact" | "scientific";
+    /**
+     * When a sign is written: `"always"` writes +3, `"exceptZero"` +3 and 0, `"never"` 3 for -3.
+     * @since 3.68.0
+     */
+    signDisplay?: "auto" | "always" | "exceptZero" | "never";
+    /**
+     * Text written before the value, such as `"("` or `"#"`. Text and yes-no values take it too.
+     * @since 3.68.0
+     */
+    prefix?: string;
+    /**
+     * Text written after the value, such as `")"` or `" kg"`.
+     * @since 3.68.0
+     */
+    suffix?: string;
+    /**
+     * Write an instant (a Date, milliseconds or text `Date.parse` reads) as a date, in UTC:
+     * `"absolute"` through `Intl.DateTimeFormat` (`dateStyle` default "medium"), `"relative"` through
+     * `Intl.RelativeTimeFormat`, measured against the newest date in the data.
+     * @since 3.68.0
+     */
+    date?:
+        | {
+              style: "absolute";
+              dateStyle?: "short" | "medium" | "long";
+              timeStyle?: "short" | "medium";
+          }
+        | { style: "relative" };
 }
 
 /**
  * How a number a layer writes meets the number the layers beneath it painted. `"replace"` (the
  * default) writes over it; `"multiply"` and `"add"` scale or offset it, so a layer that asks for
- * twice the width doubles whatever width each element already had. Where nothing beneath painted
- * the channel, its default is what is scaled; the result is clamped to what the channel draws.
- * Only number channels take a mode other than `"replace"`.
+ * twice the width doubles whatever width each element already had. `"subtract"` takes the layer's
+ * number from what lies beneath and `"divide"` divides what lies beneath by it (a divisor of 0
+ * leaves what lies beneath unchanged). Where nothing beneath painted the channel, its default is
+ * what is combined; the result is clamped to what the channel draws. Only number channels take a
+ * mode other than `"replace"`. `"subtract"` and `"divide"` were added in 3.67.0.
  * @since 3.26.0
  */
-export type CombineMode = "replace" | "multiply" | "add";
+export type CombineMode = "replace" | "multiply" | "add" | "subtract" | "divide";
 
 /**
  * One point of a `stops` binding: what a number exactly at `at` paints, and what the stretches on
@@ -1339,6 +1378,30 @@ export interface BindingStop {
 }
 
 /**
+ * One value a template writes where its `{=key}` placeholder stands: a value read from a path, or
+ * fixed words (for words holding `{` or `}`, which the template's own text cannot). Each placeholder
+ * has its own key, so one path read twice can be written two ways.
+ *
+ * `missing` is what a value read from a path does when an element has none: `"drop"` (the default)
+ * leaves the whole line out, `"skip"` leaves out only this value, `{ text }` writes the text instead
+ * (an empty text is `"skip"`).
+ * @since 3.71.0
+ */
+export type TemplateValue =
+    | {
+          /** The value's path, in the dialect of a `by` binding, such as `data.name`. */
+          readonly path: Path;
+          /** How it is written: a number, percent, money or date format, with text before and after. */
+          readonly format?: BindingNumberFormat;
+          /** What a missing value writes. */
+          readonly missing?: "drop" | "skip" | { readonly text: string };
+      }
+    | {
+          /** Words written as they are, label markup included, as the template's own text is. */
+          readonly text: string;
+      };
+
+/**
  * One channel's binding: a literal, a declarative mapping from a value in the data, or text
  * built from several values.
  *
@@ -1347,7 +1410,9 @@ export interface BindingStop {
  * `by`; `{path|count}` is the number of distinct values of that path over the graph's nodes (its
  * edges, for `edge.label` and `edge.tooltip`); `{path|rank}` is this element's value's 1-based place among those values, sorted. A line with
  * any value missing is left out, and every substituted value is escaped so data cannot inject
- * label markup. The consumer writes every word: the element adds none.
+ * label markup. The consumer writes every word: the element adds none. `{=key}` writes
+ * `values[key]` (a {@link TemplateValue}) with its own format and missing-value rule; a key
+ * `values` does not hold is read as a path, as before.
  */
 export type Binding =
     | {
@@ -1365,6 +1430,11 @@ export type Binding =
            * @since 3.40.0
            */
           format?: BindingNumberFormat;
+          /**
+           * The values `{=key}` placeholders write, by key. See {@link TemplateValue}.
+           * @since 3.71.0
+           */
+          values?: Readonly<Record<string, TemplateValue>>;
       }
     | {
           /** The value each element is painted by, such as `data.age` or `results.pagerank.score`. */
@@ -1493,10 +1563,24 @@ export type Binding =
       };
 
 /**
- * Declarative attribute-to-channel bindings. A key is a channel, or a shader parameter's address
- * (see {@link ShaderParamAddress}).
+ * The encode key that addresses one item of a list channel, `"<list channel>.<index>"` from 0:
+ * `"node.pieColors.1"` is the second slice's color. A layer that encodes it changes that item of
+ * the list the layers beneath resolve, and nothing else of it; an index past the list's end draws
+ * nothing.
+ * @since 3.62.0
  */
-export type Encoding = Partial<Record<Channel, Binding>> & { [address: ShaderParamAddress]: Binding };
+export type ListItemAddress = `${"node" | "edge"}.${string}.${number}`;
+
+/**
+ * Declarative attribute-to-channel bindings. A key is a channel, a shader parameter's address
+ * (see {@link ShaderParamAddress}), a list item's address (see {@link ListItemAddress}) or a
+ * label field's address (see {@link LabelFieldAddress}).
+ */
+export type Encoding = Partial<Record<Channel, Binding>> & {
+    [address: ShaderParamAddress]: Binding;
+    [address: ListItemAddress]: Binding;
+    [address: LabelFieldAddress]: Binding;
+};
 
 /**
  * What a "top N" does with the tie group its cut falls in. `"fewer"` (the default) leaves the
@@ -1807,12 +1891,34 @@ export interface StyleDocument {
         readonly text: ShaderText;
     }[];
     /**
+     * The fonts the project holds (`session.fonts`), each with its bytes, so a label naming one
+     * draws in it wherever the document opens. Absent when the project holds none.
+     */
+    fonts?: readonly StyleDocumentFont[];
+    /**
      * What `toDocument` found wrong while writing: `shader.not-saved` with `id`, a shader a layer,
      * an encode key or the background names that the document does not carry. An element bug,
      * never expected; ignored on reading. Absent when nothing is wrong.
      * @since 3.36.0
      */
     problems?: readonly ShaderProblem[];
+}
+
+/** The kinds of font file `session.fonts` reads, as told from the file's first bytes. */
+export type FontFormat = "ttf" | "otf" | "woff" | "woff2";
+
+/** One font a style document carries: its family, its digest and its bytes. */
+export interface StyleDocumentFont {
+    /** The CSS family labels name it by. */
+    readonly family: string;
+    /** SHA-256 of the bytes, as 64 hex digits. */
+    readonly sha256: string;
+    /** What kind of font file the bytes are. */
+    readonly format: FontFormat;
+    /** How many bytes the file is. */
+    readonly byteLength: number;
+    /** The bytes, as base64. */
+    readonly data: string;
 }
 
 /**
@@ -2537,6 +2643,13 @@ export interface ReadableValue {
      * @beta
      */
     readonly valueKind?: ValueKind;
+    /**
+     * Set when the value is a list or a group object, which a pie, chart or record spreads into one
+     * part per item: `"categories"` for a list of words (counted per distinct value), `"numbers"` for a
+     * list or object of numbers. Absent for a single value.
+     * @since 3.68.0
+     */
+    readonly spread?: "categories" | "numbers";
     /**
      * A run field's declared facts: its fixed range, which end counts as more, its levels' order,
      * what a missing value means, and whether its values are unstable names. Absent for a data
@@ -3800,10 +3913,13 @@ export interface CatalogApi {
     scales(): readonly ScaleDescriptor[];
     /**
      * Every shader the element can draw: its presets first, then shaders registered through
-     * `registerShader` or `defineShader`.
+     * `registerShader` or `defineShader`, then (on a session's catalog) the project's own. Given a
+     * filter (since 3.62.0), only the shaders whose declarations meet it: `{ place: "replace" }`
+     * lists every shader that draws a node in place of its shape, built-in or custom alike.
+     * @param filter - Which shaders to list; absent lists every one.
      * @since 3.36.0
      */
-    shaders(): readonly ShaderDescriptor[];
+    shaders(filter?: ShaderFilter): readonly ShaderDescriptor[];
     /**
      * Every layout transition `layoutTransition` can name: the element's presets first, then the
      * ones registered through `registerTransition`.

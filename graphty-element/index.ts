@@ -188,7 +188,7 @@ export type { SavedView, SavedViewInput, SavedViewPart, StartingCamera } from ".
 // The id `e.detail.nodeId` and `neighbors(id)` carry; the same type as `NodeIdType`
 export type { NodeId } from "./src/catalog/types";
 // What `element.elementAt({ x, y })` finds under a point
-export type { DrawnShaders, ElementAtResult, GroupOutlineAtResult } from "./src/catalog/types";
+export type { DrawnShaders, ElementAtResult } from "./src/catalog/types";
 // What a run's suggested style did when it first completed: `element.session.runs.painting(id)`
 export type { RunPainting, SuggestionOutcome } from "./src/session/runs";
 
@@ -448,6 +448,7 @@ export type {
     TourStop,
 } from "./src/camera/tour";
 export type { CameraViewExtent, ViewInsets } from "./src/camera/types";
+export type { CameraKeysRoot } from "./src/cameras/cameraKeysRoot";
 export type { FigureOptions, FigureResult } from "./src/screenshot/figure";
 export type {
     CameraAnimationOptions,

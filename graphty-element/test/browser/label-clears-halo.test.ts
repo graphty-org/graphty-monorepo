@@ -1,14 +1,14 @@
 /**
  * @file A node's label is drawn clear of the ring around its node.
  *
- * A label sits a fixed gap above its node's own surface, and a halo (the selection ring, or one a
- * layer paints) is drawn larger than the node, so the ring used to run through the bottom of the
+ * A label sits a fixed gap above its node's own surface, and the selection's ring
+ * (node.outerBorder*) is drawn outside the node, so a ring could run through the bottom of the
  * label's words. The label now keeps its gap from the ring while the node has one, and goes back
  * when the ring goes.
  *
  * Measured independently of the element's placement: the label plane's four corners after a
  * frame, projected through the scene's transform, times the share of the plane the words take;
- * the ring as its sphere's world radius projected at its center.
+ * the ring as its box's world half-extent projected at its center.
  */
 
 import "../../src/graphty-element";
@@ -139,13 +139,13 @@ function words(graph: Graph, node: Node): Rect {
  * @returns Its center and radius in pixels.
  */
 function ring(graph: Graph, node: Node): { x: number; y: number; r: number } {
-    const { halo } = nodeInternals.drawn(node);
-    assert.isOk(halo, "the node draws a ring");
-    assert.isTrue(halo.isEnabled(), "the ring is on");
-    halo.computeWorldMatrix(true);
-    // The ring is a sphere: its box's half-extent is its radius (the bounding SPHERE of that box
-    // is the box's half-diagonal, larger by a third again).
-    const box = halo.getBoundingInfo().boundingBox;
+    const { outerBorder } = nodeInternals.drawn(node);
+    assert.isOk(outerBorder, "the node draws a ring");
+    assert.isTrue(outerBorder.isEnabled(), "the ring is on");
+    outerBorder.computeWorldMatrix(true);
+    // The ring's box's half-extent is its outer radius (the bounding SPHERE of that box is the
+    // box's half-diagonal, larger by a third again).
+    const box = outerBorder.getBoundingInfo().boundingBox;
     const radius = Math.max(box.extendSizeWorld.x, box.extendSizeWorld.y, box.extendSizeWorld.z);
     const camera = graph.scene.activeCamera;
     assert.isNotNull(camera);
@@ -211,63 +211,21 @@ describe("a label and the ring around its node", () => {
         );
     });
 
-    it("are apart when a layer paints the ring, and the label goes back when it is gone", async () => {
+    it("the label goes back when the ring is gone", async () => {
         const graph = await labelled();
         const node = graph.getNode("Cosette");
         assert.isOk(node);
         const before = words(graph, node);
 
-        const added = await graph.getSession().styles.add({
-            name: "ring",
-            target: "node",
-            selector: { match: "ids", nodes: ["Cosette"] },
-            set: { "node.haloColor": "#FFD700", "node.haloScale": 1.45, "node.haloOpacity": 1 },
-        });
+        assert.isTrue(graph.selectNode("Cosette"));
         await operationQueueOf(graph).waitForCompletion();
         await draw(graph);
         assert.isFalse(meets(words(graph, node), ring(graph, node)));
 
-        await graph.getSession().styles.remove(added.id);
+        graph.deselectNode();
         await operationQueueOf(graph).waitForCompletion();
         await draw(graph);
         const after = words(graph, node);
         assert.approximately(after.bottom, before.bottom, 0.5, "with no ring the label is where it was");
-    });
-
-    it("keep the gap from the drawn ring below a node stretched wide", async () => {
-        // The ring is the node's own shape grown one band all round, so below a node three times as wide as tall it
-        // reaches a band past the node's bottom -- not as far as its WIDTH times the ring's scale, which once put
-        // the label far below the ring actually drawn.
-        const graph = await labelled([{ id: "wide", position: { x: 0, y: 0, z: 0 } }]);
-        const node = graph.getNode("wide");
-        assert.isOk(node);
-        await graph.getSession().styles.add({
-            name: "wide",
-            target: "node",
-            selector: { match: "everything" },
-            set: { "node.width": 3, "node.height": 1, "node.labelLocation": "bottom" },
-        });
-        await operationQueueOf(graph).waitForCompletion();
-        await draw(graph);
-        const { mesh } = node;
-        mesh.computeWorldMatrix(true);
-        const nodeBottom = project(graph, new Vector3(0, mesh.getBoundingInfo().boundingBox.minimumWorld.y, 0)).y;
-        const gap = words(graph, node).top - nodeBottom;
-
-        await graph.getSession().styles.add({
-            name: "ring",
-            target: "node",
-            selector: { match: "ids", nodes: ["wide"] },
-            set: { "node.haloColor": "#FFD700", "node.haloScale": 1.45, "node.haloOpacity": 1 },
-        });
-        await operationQueueOf(graph).waitForCompletion();
-        await draw(graph);
-        const { halo } = nodeInternals.drawn(node);
-        assert.isOk(halo);
-        halo.computeWorldMatrix(true);
-        const ringBottom = project(graph, new Vector3(0, halo.getBoundingInfo().boundingBox.minimumWorld.y, 0)).y;
-        const { top } = words(graph, node);
-        assert.isAtLeast(top, ringBottom, "the words are clear of the ring");
-        assert.approximately(top - ringBottom, gap, 2, "the words keep the same gap from the ring as from the node");
     });
 });

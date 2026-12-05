@@ -12,13 +12,17 @@ import type { NodeRecordInput } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 
-/** An image on disk, dropped in as a reader's file. */
-const FAVICON = `${server.config.root}/public/favicon.svg`;
-
-import { dropOnFileRow } from "../../../test/file-row";
+import { withoutFeatures } from "../../../test/features";
+import { dragFileOver, dropFileOn } from "../../../test/real-pointer";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+
+/** An image on disk, dropped in as a reader's file. */
+const FAVICON = `${server.config.root}/public/favicon.svg`;
+
+// Style panel v2 (the style-panel-v2 experiment) replaces the Graph settings these tests drive.
+withoutFeatures(["style-panel-v2"]);
 
 /**
  * Renders the workspace on Graph settings and waits for the element and a small graph.
@@ -69,7 +73,7 @@ describe("Graph settings", () => {
         });
     });
 
-    it("turns the declutter rule on and back off, and labels move off nodes until turned off", async () => {
+    it("turns the declutter rule on and back off, and labels stay put until avoidance is turned on", async () => {
         const element = await openGraphSettings();
         assert.isFalse(element.layoutBehavior?.labels?.declutter, "every label is drawn by default");
         await userEvent.click(page.getByRole("switch", { name: "Hide overlapping labels", exact: true }));
@@ -80,7 +84,11 @@ describe("Graph settings", () => {
         await waitFor(() => {
             assert.isFalse(element.layoutBehavior?.labels?.declutter);
         });
-        assert.isTrue(element.layoutBehavior?.labels?.avoidNodesAndEdges, "labels move off nodes by default");
+        assert.isFalse(element.layoutBehavior?.labels?.avoidNodesAndEdges, "labels stay put by default");
+        await userEvent.click(page.getByRole("switch", { name: "Move labels off nodes and edges", exact: true }));
+        await waitFor(() => {
+            assert.isTrue(element.layoutBehavior?.labels?.avoidNodesAndEdges);
+        });
         await userEvent.click(page.getByRole("switch", { name: "Move labels off nodes and edges", exact: true }));
         await waitFor(() => {
             assert.isFalse(element.layoutBehavior?.labels?.avoidNodesAndEdges);
@@ -175,16 +183,24 @@ describe("Graph settings", () => {
         await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
         await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
 
+        // The picture field (compact-mantine's ImagePicker) opens its Picture pop-over, whose Choose picture loads a file.
+        await userEvent.click(page.getByRole("combobox", { name: /^Sky picture/, exact: true }));
+        const picture = await screen.findByRole("dialog", { name: "Picture" });
         // Bytes no browser here decodes, named as an iPad camera roll hands over a HEIC photo.
         await commands.chooseNextFile("IMG_0001.HEIC", "image/heic", "\u0000\u0000\u0000\u0018ftypheic");
-        await userEvent.click(page.getByRole("button", { name: "Upload image", exact: true }));
+        await userEvent.click(
+            page.elementLocator(picture).getByRole("button", { name: "Choose picture", exact: true }),
+        );
         const alert = await screen.findByRole("alert");
         assert.include(alert.textContent ?? "", "IMG_0001.HEIC is HEIC, which this browser cannot draw.");
         assert.notStrictEqual(element.session.config.background.backgroundType, "skybox", "nothing was written");
 
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16" fill="#369"/></svg>`;
         await commands.chooseNextFile("sky.svg", "image/svg+xml", svg);
-        await userEvent.click(page.getByRole("button", { name: "Upload image", exact: true }));
+        // A file it could not use picked nothing, so the pop-over is still open.
+        await userEvent.click(
+            page.elementLocator(picture).getByRole("button", { name: "Choose picture", exact: true }),
+        );
         await waitFor(() => {
             assert.strictEqual(element.session.config.background.backgroundType, "skybox");
         });
@@ -193,18 +209,24 @@ describe("Graph settings", () => {
         assert.match(background.backgroundType === "skybox" ? background.data : "", /^data:image\/png;base64,/);
     });
 
-    it("an image dropped on the Image address row is drawn as the background, and the row says it takes a drop", async () => {
+    it("an image dropped on the Picture pop-over is drawn as the background, and the pop-over says it takes a drop", async () => {
         const element = await openGraphSettings();
         await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
         await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
-        const address = await screen.findByRole<HTMLInputElement>("textbox", { name: "Image address" });
-        assert.strictEqual(await dropOnFileRow(address, FAVICON), "Drop to use as background");
+        // The picture field (compact-mantine's ImagePicker) opens its Picture pop-over, whose drop target takes a file.
+        await userEvent.click(page.getByRole("combobox", { name: /^Sky picture/, exact: true }));
+        const picture = await screen.findByRole("dialog", { name: "Picture" });
+        const target = picture.querySelector<HTMLElement>('.cm-file-source[data-variant="drop"]');
+        assert.isNotNull(target, "the pop-over has a drop target");
+        assert.match(target.textContent, /drop/i, "it says a picture may be dropped");
+        await dragFileOver(target, FAVICON);
+        await dropFileOn(target, FAVICON);
         await waitFor(() => {
             assert.strictEqual(element.session.config.background.backgroundType, "skybox");
         });
     });
 
-    it("offers no Outline width: each style layer sets its own", async () => {
+    it("offers no Outline width: the node outline is gone", async () => {
         await openGraphSettings();
         assert.isNotNull(screen.getByRole("combobox", { name: "Lighting" }), "the panel is open");
         assert.isNull(screen.queryByText(/Outline width/));
@@ -266,10 +288,10 @@ describe("Graph settings", () => {
         const add = page.getByRole("button", { name: "Add to background", exact: true });
         await userEvent.click(add);
         await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
-        await screen.findByRole("button", { name: "Upload image" });
+        await screen.findByRole("combobox", { name: /^Sky picture/ });
         await userEvent.click(page.getByRole("button", { name: "Remove background image", exact: true }));
         await waitFor(() => {
-            assert.isNull(screen.queryByRole("button", { name: "Upload image" }), "the Image row is gone");
+            assert.isNull(screen.queryByRole("combobox", { name: /^Sky picture/ }), "the Image row is gone");
         });
         assert.strictEqual(element.session.config.background.backgroundType, "color", "no image was written");
 

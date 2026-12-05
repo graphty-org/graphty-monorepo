@@ -21,7 +21,7 @@ import { screen, waitFor, within } from "../../../test/test-utils";
  * @returns the color, or undefined when no layer draws a halo on it.
  */
 function haloOf(session: GraphSession, node: string): string | undefined {
-    return session.styles.explain({ node }).merged["node.haloColor"]?.hex;
+    return session.styles.explain({ node }).merged["node.outerBorderColor"]?.hex;
 }
 
 /**

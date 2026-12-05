@@ -50,7 +50,7 @@ import type {
 } from "../catalog/types";
 import { DataConfig } from "../config/DataConfig";
 import { defaultEdgeStyle } from "../config/EdgeStyle";
-import { backgroundColorOf } from "../config/GraphStyle";
+import { backgroundColorOf, DEFAULT_SELECTION_STYLE, type GraphSelectionStyleConfig } from "../config/GraphStyle";
 import { defaultNodeStyle } from "../config/NodeStyle";
 import { createEdgeCounter, EDGE_ID_COLUMN, edgeIdOf, pairsOrdered } from "../data/edgeIdentity";
 import { GraphStore, type Renumbering } from "../data/GraphStore";
@@ -92,7 +92,7 @@ import {
 } from "./dispatchers";
 import { edgeAttributeOf } from "./edgeAttribute";
 import { FILES_API, type FilesApi } from "./files/kindOf";
-import { createGroupsApi, type GroupsApi } from "./groups";
+import { createGroupsApi, type GroupsApi, RESTORE } from "./groups";
 import { createJournal, type JournalApi } from "./journal";
 import { type LayoutRecommendation, recommendLayout } from "./layout";
 import { LayoutRunner } from "./layoutRunner";
@@ -118,6 +118,7 @@ import {
 
 export { dispatcherOf, sessionDataOf, sessionRunsOf } from "./dispatchers";
 import { ANNOTATIONS_VALUE, type DrawnAnnotation, type DrawnAnnotations, drawnAnnotationsOf } from "./annotations";
+import { createFontsApi, type FontsApi, syncFontFaces } from "./fonts";
 import { graphsOf, type SessionGraphs } from "./graphs/GraphsApi";
 import { boundaryOf, projectBoundary } from "./project/boundary";
 import { dataDigest, dataDigestInSlices } from "./project/digest";
@@ -222,6 +223,7 @@ import {
 import { floorLayerIds, placementLayers } from "./styles/autoApply";
 import { savedPaletteDescriptor } from "./styles/carried";
 import { atStylePath, channelsFor } from "./styles/channels";
+import { DATA_CHANNELS, type DataGraph } from "./styles/dataLists";
 import { coalescedHoverRepaint, createHoverSource, hoverRowsToRepaint } from "./styles/hover";
 import { readsWholeColumn } from "./styles/labelTemplate";
 import type { CompiledLayer } from "./styles/Layer";
@@ -260,7 +262,6 @@ import type {
     FindResult,
     GraphSession,
     GraphSettingKey,
-    GroupOutlineClick,
     HistoryClearOptions,
     HistoryOutcome,
     HistoryRestoreOptions,
@@ -294,6 +295,7 @@ import type {
     SessionTours,
     SessionViews,
     SettingEffect,
+    SettingEffectCode,
     SourceDraftChange,
     StartingCamera,
     TransactionOptions,
@@ -454,6 +456,7 @@ const TX_PARTS = [
     "styles",
     "shaders",
     "assets",
+    "fonts",
     "time",
     "views",
     "tours",
@@ -644,6 +647,7 @@ class Session implements ElementSession {
     readonly time: TimeApi;
     readonly styles: SessionStylesApi;
     readonly shaders: SessionShaders;
+    readonly fonts: FontsApi;
     readonly views: SessionViews;
     readonly tours: SessionTours;
     readonly graphs: SessionGraphs;
@@ -787,6 +791,11 @@ class Session implements ElementSession {
             read: (id) => this.dispatcher.state.modelDefaults.get(id),
             dispatch: (command) => this.dispatcher.dispatch(command),
         });
+        // An uploaded font's face is on the page before the labels naming it are built.
+        this.fonts = createFontsApi(this.dispatcher);
+        this.dispatcher.lane.register("fonts", (rendered, target, dirty) =>
+            syncFontFaces(rendered.fonts, target.fonts, dirty),
+        );
         this.dispatcher.lane.register("modelDefaults", (rendered, target, dirty) => {
             assets.refreshDefaults(
                 [...dirty].filter((id) => rendered.modelDefaults.get(id) !== target.modelDefaults.get(id)),
@@ -1691,17 +1700,6 @@ class Session implements ElementSession {
     }
 
     /**
-     * Publishes `canvas:group-outline-click`.
-     * @param target - The outline's layer, shader and group.
-     */
-    groupOutlineClick(target: GroupOutlineClick): void {
-        publish(this.watchers, "canvas:group-outline-click", {
-            layer: target.layer,
-            shader: target.shader,
-            group: target.group,
-        });
-    }
-
     /**
      * See {@link GraphSession.afterFrame}.
      * @returns Settles in the task after the frame that draws every style change made so far, once
@@ -2776,17 +2774,24 @@ function configOf(
     });
 }
 
-/** The graph settings the 2D view ignores: it is drawn flat, and without depth. */
-const IGNORED_IN_2D: ReadonlySet<GraphSettingKey> = new Set(["lighting", "node.sizeSpace"]);
+/**
+ * The graph settings the 2D view ignores: it is drawn flat, and without depth, and a flat node already faces the
+ * camera, so keeping its picture upright (`node.upright`, applied only in 3D) changes nothing.
+ */
+const IGNORED_IN_2D: ReadonlySet<GraphSettingKey> = new Set(["lighting", "node.sizeSpace", "node.upright"]);
+
+/** The graph settings the 3D view ignores: only the 2D view is turned on screen. */
+const IGNORED_IN_3D: ReadonlySet<GraphSettingKey> = new Set(["viewRotation"]);
 
 /** Every graph setting `config.inEffect` answers for. */
 const GRAPH_SETTINGS: ReadonlySet<string> = new Set<GraphSettingKey>([
     "background",
     "lighting",
     "node.sizeSpace",
-    "node.outlineWidth",
+    "node.upright",
     "labels.declutter",
     "labels.avoidNodesAndEdges",
+    "viewRotation",
 ]);
 
 /**
@@ -2809,12 +2814,15 @@ function settingEffect(key: GraphSettingKey, layout: LayoutChoice, sizeSpace: st
 
     // "screen" holds a node's size through a 2D zoom too; "pivot" needs depth, which 2D has none of.
     const screen = key === "node.sizeSpace" && sizeSpace === "screen";
-    const ignored = layout.dimension === "2d" && IGNORED_IN_2D.has(key) && !screen;
-    return Object.freeze({
-        inEffect: !ignored,
-        code: ignored ? "setting.notIn2d" : "setting.inEffect",
-        params: { setting: key },
-    });
+    const ignored2d = layout.dimension === "2d" && IGNORED_IN_2D.has(key) && !screen;
+    const ignored3d = layout.dimension === "3d" && IGNORED_IN_3D.has(key);
+    let code: SettingEffectCode = "setting.inEffect";
+    if (ignored2d) {
+        code = "setting.notIn2d";
+    } else if (ignored3d) {
+        code = "setting.notIn3d";
+    }
+    return Object.freeze({ inEffect: code === "setting.inEffect", code, params: { setting: key } });
 }
 
 /**
@@ -2862,6 +2870,9 @@ function historyOf(dispatcher: Dispatcher, version: () => number): SessionHistor
         restoreTo: (step: string | null, options?: HistoryRestoreOptions) =>
             dispatcher.restoreTo(step, options?.redo === "drop") as Promise<HistoryOutcome>,
         cancel: (pending: string) => dispatcher.cancel(pending) as Published["pending"],
+        endStep: () => {
+            history.endStep();
+        },
         clear: (options?: HistoryClearOptions) => {
             dispatcher.clear(options?.pending === "keep");
         },
@@ -3214,6 +3225,72 @@ function elementBaseLayers(): readonly ElementLayerSpec[] {
             set: baseStyleOf(defaultEdgeStyle, "edge"),
         },
     ];
+}
+
+/** No element layers. */
+const NO_LAYERS: readonly ElementLayerSpec[] = Object.freeze([]);
+
+/** A session's selection ring layer, kept while what made it stands. */
+interface SelectionLayers {
+    /**
+     * The transient layers: the selection's ring while the starting rows are off.
+     * @param look - The selection settings, or undefined for the defaults.
+     * @param rows - Whether the starting rows are on.
+     * @returns The same array while the settings' values stand, so it compiles once and an incremental
+     *     repaint keyed by the stack is kept.
+     */
+    transient(look: Partial<GraphSelectionStyleConfig> | undefined, rows: boolean): readonly ElementLayerSpec[];
+}
+
+/**
+ * The layer that marks a selected node while the starting rows are off: a ring outside the node's
+ * border (`node.outerBorder*`) in the selection settings' color and opacity, `(scale - 1) / 2` wide,
+ * as the starting Selected row draws it. With the starting rows on, that row draws the selection
+ * and this layer is not drawn; nor is it with settings that draw no ring (opacity 0, or a scale of
+ * 1). One per session, keyed by the settings' values, not their object: the settings read back as
+ * a new object on every read while unset.
+ * @returns The session's selection layers.
+ */
+function selectionLayers(): SelectionLayers {
+    let ring: { key: string; layers: readonly ElementLayerSpec[] } | null = null;
+    const ringOf = (
+        look: Partial<GraphSelectionStyleConfig> | undefined,
+        rows: boolean,
+    ): readonly ElementLayerSpec[] => {
+        // A project's setting may hold only the fields a caller named: the rest are the defaults.
+        const style = { ...DEFAULT_SELECTION_STYLE, ...look };
+        // A ring that draws nothing (opacity 0, or no wider than the node) is no layer: on top of the stack it would
+        // write its channels over a ring a consumer's own layer draws on the selection, as the selection halo it
+        // replaced never did.
+        const drawsNothing = style.opacity <= 0 || style.scale <= 1;
+        const key = rows || drawsNothing ? "none" : JSON.stringify([style.color, style.scale, style.opacity]);
+        if (ring?.key !== key) {
+            const layers: readonly ElementLayerSpec[] =
+                rows || drawsNothing
+                    ? NO_LAYERS
+                    : Object.freeze([
+                          {
+                              name: "Selected nodes",
+                              kind: "base",
+                              source: { by: "element", reason: "selection" },
+                              target: "node",
+                              selector: { match: "state", state: "selected" },
+                              set: {
+                                  "node.outerBorderColor": style.color,
+                                  "node.outerBorderWidth": Math.max(0, (style.scale - 1) / 2),
+                                  "node.outerBorderOpacity": style.opacity,
+                              },
+                          },
+                      ]);
+            ring = { key, layers };
+        }
+
+        return ring.layers;
+    };
+
+    return {
+        transient: ringOf,
+    };
 }
 
 /**
@@ -3882,6 +3959,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     };
     // Set once the style stack exists: what a selection change repaints.
     let repaintSelected = (_delta?: SelectionDelta): void => undefined;
+    // The ring a selected node is drawn with while the starting rows are off.
+    const selectionMarks = selectionLayers();
     let repaintGhosts = (_moved?: SlideCounts): void => undefined;
     /** Whether the stack last had a layer selecting `filteredOut` (`styles` `onChange`). */
     let drawsFilteredOut = false;
@@ -5088,6 +5167,14 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             measured: elements.measured,
             scales,
             fileStyles: fileStylesOn,
+            // What a data spec's pattern entries match, and the names its parts go by.
+            columns: (target) => answerablePaths(data, runs, target),
+            plainName: (path, target) => fieldWordsOf(data, runs)(path, target)?.plainName,
+            // What a data spec's Graph values walk.
+            dataGraph: () =>
+                dataGraphOf(snapshot(), dispatcher.state.graph.values.get(GROUPS_VALUE), nodeIndexOf(snapshot), (row) =>
+                    records.nodeAttributes(row, snapshot().ids.idOf(row)),
+                ),
             // With the base look in the Everything row, what no shown layer paints is not drawn.
             hideUnpainted: () => dispatcher.state.config.get("editableBase") === true,
             // A binding's automatic scale reads what the filters show while the working graph is on.
@@ -5169,6 +5256,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         stack
             ?.compiled()
             .some(({ layer: { selector } }) => selector.match === "state" && states.includes(selector.state)) ?? false;
+    /** The graph the data hook below last left painted: renumbering freezes then, and its row counts. */
+    let paintedThrough: { readonly renumbers: number; readonly nodes: number; readonly edges: number } | null = null;
     const repaintStates = (dirty: ElementIndices, states: readonly ElementState[], rowsOnly = false): void => {
         if (dirty.node.length > 0 || dirty.edge.length > 0) {
             stateRevision++;
@@ -5521,7 +5610,30 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
 
         return paintedSelection.node.size === nodes.size && paintedSelection.edge.size === edges.size ? rows : null;
     };
+    /** The selection repaint waiting for the data passes in flight, or null. */
+    let selectionRepaint: Promise<void> | null = null;
+    /** The one change the waiting repaint accounts for, or undefined when several (or none) arrived. */
+    let waitingDelta: SelectionDelta | undefined;
+    // A selection change repaints once the data passes in flight have run, so its rows are numbered
+    // as the painter's are (an undo selects what it changed while its own pass may still be due).
+    // Changes that arrive while one waits are read whole, by id, when it runs.
     repaintSelected = (delta?: SelectionDelta): void => {
+        if (selectionRepaint !== null) {
+            waitingDelta = undefined;
+            return;
+        }
+
+        waitingDelta = delta;
+        selectionRepaint = dispatcher.lane.settled().then(() => {
+            selectionRepaint = null;
+            paintSelection(waitingDelta);
+        });
+    };
+    const paintSelection = (delta: SelectionDelta | undefined): void => {
+        if (teardown.signal.aborted) {
+            return;
+        }
+
         const owner = requireSelection(selection);
         const quick = deltaRows(delta);
         let rows = quick;
@@ -5891,6 +6003,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         return now[key] ?? null;
     };
     elementInState = (state, target, index) => {
+        // A pass still running as the session ends reads no state: the store under it is going.
+        if (teardown.signal.aborted) {
+            return false;
+        }
+
         if (state === "ghosted" || state === "filteredOut" || state === "outsideWindow") {
             const key = STATE_BYTES[state];
             if (resolved !== null) {
@@ -5978,6 +6095,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         admitScope: (spec: unknown) => scope.admit(spec),
         admitRule: (rule: unknown) => scope.canonicalUnions(rule),
         base: elementBaseLayers(),
+        transient: () =>
+            selectionMarks.transient(
+                dispatcher.state.config.get("selectionStyle") as Partial<GraphSelectionStyleConfig> | undefined,
+                dispatcher.state.config.get("startingRows") === true,
+            ),
         // Any edge directed: a file can mix directed and undirected edges (graph-format's role
         // "directed" column), and a head no layer chose is drawn on each directed one.
         directed: () => directedness(snapshot()) !== "undirected",
@@ -6000,10 +6122,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         edgeIndex,
         field: fieldWordsOf(data, runs),
         groupRanks: groupRanksOf(runs),
+        nodeName: (node: NodeId) => data.name(node),
         repaint: painter.repaint,
         // The passes a selection or pointer change starts without awaiting: `settled()` waits for
-        // those already asked for when it is called.
-        idle: painter.idle,
+        // those already asked for when it is called, a selection repaint still waiting its turn too.
+        idle: () => (selectionRepaint ?? Promise.resolve()).then(() => painter.idle()),
         // Live sets a freeze queued for a later frame: `settled()` resolves them now (issue #3667).
         resolveQueuedSets: () => {
             notifier.drain();
@@ -6051,6 +6174,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
         onBranchesShown: (shown) => {
             publish(watchers, "style:branches-shown-changed", { shown });
+        },
+        onHighlightColor: (color) => {
+            publish(watchers, "style:highlight-color-changed", { color });
         },
         holdCondition: (id, all) => {
             visibility.hold(id, all);
@@ -6227,8 +6353,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // only appended and the layer reads nothing but its own row and a whole column: the engine
     // settles each binding again and paints everything if one settled differently, and a degree
     // moves only at the ends of the added edges, which are painted with the new rows.
-    /** The graph this hook last left painted: renumbering freezes then, and its row counts. */
-    let paintedThrough: { readonly renumbers: number; readonly nodes: number; readonly edges: number } | null = null;
     /**
      * The counts {@link paintedThrough} holds, as the graph stands now.
      * @returns The renumber count and the row counts.
@@ -6789,10 +6913,63 @@ function paintsFromRowAndColumn(entry: CompiledLayer, rowLocal: ReadonlySet<stri
             match === "expression" ||
             (selector.match === "state" && rowLocal.has(selector.state))) &&
         !entry.reads.some((path) => edgeEndPathOf(path) !== undefined || path === MEMBERS_PATH) &&
+        // A data spec colors each category over the whole graph, shares a chart's scale and walks Graph values.
+        !DATA_CHANNELS.some((channel) => entry.layer.set?.[channel] !== undefined) &&
         !Object.values(entry.layer.encode ?? {}).some(
             (binding) => binding !== undefined && "template" in binding && readsWholeColumn(binding.template),
         )
     );
+}
+
+/**
+ * The structure a data spec's Graph values walk: each edge at a node by direction, the nodes a group holds, and the
+ * member records a collapsed group keeps.
+ * @param graph - The snapshot.
+ * @param groups - The graph's groups value.
+ * @param rowOf - A node id's row.
+ * @param recordOf - A node row's record.
+ * @returns The structure.
+ */
+function dataGraphOf(
+    graph: GraphSnapshot,
+    groups: unknown,
+    rowOf: (id: NodeId) => number | undefined,
+    recordOf: (row: number) => Readonly<Record<string, unknown>> | undefined,
+): Omit<DataGraph, "edgeValue"> {
+    const members = new Map<number, number[]>();
+    for (const group of containersOf(groups)) {
+        const row = rowOf(group.group);
+        if (row !== undefined) {
+            members.set(
+                row,
+                group.members.flatMap((id) => rowOf(id) ?? []),
+            );
+        }
+    }
+
+    return {
+        directed: graph.directed,
+        edgeCount: graph.edgeCount,
+        adjacent: (node, direction, visit) => {
+            if (!graph.directed) {
+                eachAdjacentArc(graph, node, "all", (other, edge) => {
+                    visit(other, edge, "out");
+                });
+                return;
+            }
+
+            for (const way of ["out", "in"] as const) {
+                if (direction === "both" || direction === way) {
+                    eachAdjacentArc(graph, node, way, (other, edge) => {
+                        visit(other, edge, way);
+                    });
+                }
+            }
+        },
+        members: (node) => members.get(node) ?? [],
+        held: (node) =>
+            (recordOf(node)?.[RESTORE] as { nodes?: Readonly<Record<string, unknown>>[] } | undefined)?.nodes ?? [],
+    };
 }
 
 /**
@@ -6878,7 +7055,13 @@ function rowsMoved(
  * @returns True when it does.
  */
 function readsAnyField(entry: CompiledLayer, changed: { readonly node: string[]; readonly edge: string[] }): boolean {
-    const fields = changed[entry.layer.target];
+    // A node layer's Graph values read edge values too.
+    const walks = DATA_CHANNELS.some((channel) =>
+        (entry.layer.set?.[channel] as { entries?: readonly object[] } | undefined)?.entries?.some(
+            (each) => "graph" in each,
+        ),
+    );
+    const fields = walks ? [...changed.node, ...changed.edge] : changed[entry.layer.target];
     if (fields.length === 0) {
         return false;
     }

@@ -242,13 +242,14 @@ describe("each part's settings page", () => {
         assert.include(found(results), "node.sizeMode");
     });
 
-    it("the label's sliders page has Type, Box, Place, Wrap and View pages", async () => {
+    it("the label's sliders page has Type, Box, Place, Wrap, View and Glyph pages", async () => {
         await openProject([every("Key", "node", { "node.label": "Hello" })]);
         const tab = await openStyle("Key");
         const pane = await openPage(tab, "Node text settings");
         const pages = within(pane).getByRole("radiogroup", { name: "Label settings page" });
-        assert.strictEqual(within(pages).getAllByRole("radio").length, 5);
-        for (const name of ["Type", "Box", "Place", "Wrap", "View"]) {
+        // Glyph is the Label's own page, never a style of its own (E275, 5408d796e9).
+        assert.strictEqual(within(pages).getAllByRole("radio").length, 6);
+        for (const name of ["Type", "Box", "Place", "Wrap", "View", "Glyph"]) {
             within(pages).getByRole("radio", { name });
         }
         await userEvent.click(page.elementLocator(pages).getByText("Place", { exact: true }));
@@ -256,6 +257,31 @@ describe("each part's settings page", () => {
             assert.isNotNull(pane.querySelector('[data-unset-line="node.labelOffsetX"]'));
         });
         assert.isNull(pane.querySelector('[data-unset-line="node.labelWeight"]'), "Type's settings are on Type");
+    });
+
+    it("every unset line of the text settings adds with '+' and the panel stays up", async () => {
+        await openProject([every("Everything", "node", { "node.color": "#ff0000" })]);
+        const tab = await openStyle("Everything");
+        const textPage = await openPage(tab, "Node text settings");
+        const unset = (): string[] =>
+            [...textPage.querySelectorAll<HTMLElement>("[data-unset-line]")].map(
+                (line) => line.dataset.unsetLine ?? "",
+            );
+        const names = await waitFor(() => {
+            const now = unset();
+            assert.isNotEmpty(now);
+            return now;
+        });
+        // The label lists are Style panel v2's further-label rows: this panel has no line for them.
+        assert.notInclude(names, "node.labels");
+        for (const name of names) {
+            const add = textPage.querySelector<HTMLElement>(`[data-unset-line="${name}"] button`);
+            if (add === null) {
+                continue;
+            }
+            await userEvent.click(page.elementLocator(textPage).getByCss(`[data-unset-line="${name}"] button`).first());
+            assert.isNull(screen.queryByText("This panel could not be shown"), `"+" on ${name} keeps the panel up`);
+        }
     });
 });
 

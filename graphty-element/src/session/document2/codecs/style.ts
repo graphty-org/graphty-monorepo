@@ -15,11 +15,13 @@ import type {
     NodeId,
     PaletteDescriptor,
     StyleDocument,
+    StyleDocumentFont,
     StyleDocumentRow,
 } from "../../../catalog/types";
 import { isGraphtyError } from "../../../errors/GraphtyError";
 import { assetsMember, restoreAssets, withAcceptedAssetIds } from "../../assets/projectMember";
 import { dispatcherOf } from "../../dispatchers";
+import { loadDocumentFonts } from "../../fonts";
 import type { ProjectSaveOptions } from "../../projectFile";
 import { channelDescriptor, isEnumCount } from "../../styles/channels";
 import { quotePath, renamePaths, renameRunInPath } from "../../styles/predicate";
@@ -607,6 +609,7 @@ function compose(
     const body: JsonObject = {
         ...(palettes.length === 0 ? {} : { palettes }),
         ...(document.shaders === undefined ? {} : { shaders: document.shaders.map(({ id, text }) => ({ id, text })) }),
+        ...fontsMember(document),
         layers,
         ...(tree === undefined ? {} : { tree }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
@@ -1091,24 +1094,51 @@ function savedPalettesOf(body: Readonly<JsonObject>): Pick<StyleDocument, "saved
 }
 
 /**
- * Apply what a document carries beside its layers -- its shaders and saved palettes -- when its
- * layers are applied one by one. Each layer carries the saved palettes again, so a layer that names
- * one is renamed to the id it took here.
- * @param context - The open.
- * @param document - The document.
+ * The `fonts` member a style section writes: every font the document carries, with its bytes.
+ * @param document - The session's style document.
+ * @returns The member, or nothing when it carries none.
  */
-async function applyCarried(context: ReadContext, document: StyleDocument): Promise<void> {
-    const { shaders, savedPalettes } = document;
-    if (shaders === undefined && savedPalettes === undefined) {
-        return;
+function fontsMember(document: StyleDocument): { fonts?: JsonObject[] } {
+    const { fonts } = document;
+    return fonts === undefined ? {} : { fonts: fonts.map((font) => ({ ...font })) };
+}
+
+/**
+ * A document of no layers carrying another's shaders, fonts and saved palettes, so they land when its layers are
+ * applied one by one.
+ * @param document - The document.
+ * @returns The document, or null when it carries none of them.
+ */
+function carriedOnly(document: StyleDocument): StyleDocument | null {
+    const { shaders, fonts, savedPalettes } = document;
+    if (shaders === undefined && fonts === undefined && savedPalettes === undefined) {
+        return null;
     }
 
-    await context.tx.styles.applyTemplate({
+    return {
         version: 1,
         layers: [],
         ...(shaders === undefined ? {} : { shaders }),
+        ...(fonts === undefined ? {} : { fonts }),
         ...(savedPalettes === undefined ? {} : { savedPalettes }),
-    });
+    };
+}
+
+/**
+ * The fonts a style section carries, their faces loaded first; a font this browser cannot read is
+ * reported and its labels fall back. One that is not a well-formed entry refuses the section's
+ * layers with the rest of a bad document.
+ * @param body - The section's body.
+ * @param problems - Collects each font that did not load.
+ * @returns The document's `fonts` member, empty when it carries none.
+ */
+async function sectionFonts(
+    body: JsonObject,
+    problems: ReadContext["problems"],
+): Promise<{ fonts?: StyleDocumentFont[] }> {
+    const fonts = (Array.isArray(body.fonts) ? body.fonts.filter(isObject) : []) as unknown as StyleDocumentFont[];
+    problems.push(...(await loadDocumentFonts(fonts)));
+    return fonts.length === 0 ? {} : { fonts };
 }
 
 /**
@@ -1134,7 +1164,10 @@ async function apply(
         }
     }
 
-    await applyCarried(context, document);
+    const carried = carriedOnly(document);
+    if (carried !== null) {
+        await context.tx.styles.applyTemplate(carried);
+    }
 
     for (const [at, spec] of document.layers.entries()) {
         try {
@@ -1239,6 +1272,7 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         layers: specs,
         ids: writtenIds.map((id) => (typeof id === "string" ? id : undefined)),
         ...(shaders.length === 0 ? {} : { shaders }),
+        ...(await sectionFonts(body, problems)),
         ...(body.tree === undefined ? {} : { tree: readTree(body.tree, placeOf) }),
         ...savedPalettesOf(body),
     };
@@ -1337,7 +1371,7 @@ export const styleCodec: SectionCodec = {
     version: 2,
     reads: [2],
     bound: false,
-    members: ["palettes", "shaders", "layers", "tree", "valueLabels", "assets", "savedPalettes"],
+    members: ["palettes", "shaders", "fonts", "layers", "tree", "valueLabels", "assets", "savedPalettes"],
     write(context: WriteContext) {
         return Promise.resolve(
             compose(context.session, context.problems, context.sections.has("view"), context.assets),

@@ -18,6 +18,15 @@
     min-width: 0;
 }
 
+/* A line or "+" item graphty-element draws nothing for in this view or with what the row holds now (a
+   3D-only line in 2D): shown and usable, dimmed, its tooltip saying why (Style panel v2). */
+.ws-row[data-dimmed],
+.ws-dim[data-dimmed],
+.ws-gallery-tile[data-dimmed],
+[role="menuitem"][data-dimmed] {
+    opacity: 0.55;
+}
+
 /* A field: one line of about 28px -- its name in the label column, the control, then the vary and
    Clear columns. Without a name (a field its row already names), the control starts the line. */
 .ws-field {
@@ -30,6 +39,19 @@
 
 .ws-field:not([data-named]) {
     grid-template-columns: minmax(0, 1fr) 24px 24px;
+}
+
+/* Layout rule 3 (owner, 2026-12-03): the control area is 152 px, two 72 px columns with an 8 px gap, on every Style
+   panel v2 surface; the link and minus slots follow it. Kept low in specificity and early, so a line laid out its own
+   way (a model's name, a shader's use) keeps its columns. */
+:where([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2], [data-list-popover])
+    .ws-field:not([data-named]) {
+    grid-template-columns: minmax(0, 152px) 24px 24px;
+}
+
+:where([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2], [data-list-popover])
+    .ws-field[data-named] {
+    grid-template-columns: var(--ws-label, 80px) minmax(0, 152px) 24px 24px;
 }
 
 /* The name, in the label column. */
@@ -81,10 +103,23 @@
     min-height: 24px;
 }
 
-/* The vary glyph is drawn at rest, dim, and full on hover and focus. */
+/* Layout rule 1, quiet at rest (owner, 2026-12-03): a line shows only its control. Its link or "...", and its
+   minus, show while the line (caption included) is hovered, holds focus, or has a pop-over open from it, and always
+   on devices without hover (an iPad). A calculated line's link ([data-linked], rule 9) and a list's "+" stay shown.
+   Hidden, a slot keeps its 24px, so the control never changes width. Rule 12: the buttons sit in their own slot
+   after the control, never over the input. */
 @media (hover: hover) {
-    .ws-varies:not(:hover, :focus-within) .ws-vary:not(:has([aria-expanded="true"])) button {
-        color: var(--cm-icon-secondary, var(--mantine-color-dimmed));
+    :is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2])
+        .ws-row:not(:hover, :focus-within, :has([aria-expanded="true"]))
+        .ws-slot:not(:has(.cm-section-add, .ws-row-add, [data-linked]))
+        > *,
+    :is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2])
+        :is(.ws-member, .ws-varies):not(.ws-row *):not(:hover, :focus-within, :has([aria-expanded="true"]))
+        .ws-slot:not(:has(.cm-section-add, .ws-row-add, [data-linked]))
+        > * {
+        /* Transparent, not hidden: still a named, clickable button for a screen reader and a pointer that
+           lands on it (which hovers the line and shows it anyway). */
+        opacity: 0;
     }
 }
 
@@ -219,17 +254,11 @@
     touch-action: none;
 }
 
-.ws-shader-name,
-.ws-place-badge {
+.ws-shader-name {
     display: flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
-}
-
-.ws-place-badge {
-    color: var(--cm-text-secondary, var(--mantine-color-dimmed));
-    font-size: var(--mantine-font-size-xs);
 }
 
 .ws-place-diagram {
@@ -284,17 +313,19 @@
     opacity: 0.5;
 }
 
-/* The gallery: search, then two columns of tiles, each its still picture and name. */
+/* The gallery: search, then two columns of tiles (compact-mantine TileButton), each its still picture and name,
+   laid out as Figma's asset tile grid: 96px columns 16px apart, rows 16px apart. */
 .ws-gallery {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
 }
 
+/* Rule 3: the tiles take the grid's two columns, 8 px apart. */
 .ws-gallery-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
+    grid-template-columns: repeat(2, minmax(0, 96px));
+    gap: 16px;
 }
 
 /* A project model's tile with its pencil and x over the picture's corner. */
@@ -311,42 +342,18 @@
     gap: 2px;
 }
 
-.ws-gallery-tile {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+/* The shader editor's preview picture, drawn as a gallery tile's picture. */
+.ws-gallery-picture {
+    display: block;
     width: 100%;
-    min-width: 0;
-    padding: 4px;
-    border-radius: var(--mantine-radius-sm);
-}
-
-/* A press always lands on the tile: its picture swaps its stand-in for the image when it is drawn,
-   and a swap under the pointer between press and release loses the click (#8609). */
-.ws-gallery-tile * {
-    pointer-events: none;
-}
-
-.ws-gallery-tile:hover:not([aria-disabled]) {
-    background: var(--mantine-color-default-hover);
+    aspect-ratio: 1;
+    border-radius: 5px;
+    background: var(--mantine-color-default-border);
+    object-fit: cover;
 }
 
 .ws-gallery-tile[data-marked] {
     outline: 1px solid var(--mantine-primary-color-filled);
-}
-
-.ws-gallery-tile[aria-disabled] {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
-.ws-gallery-picture {
-    display: block;
-    width: 100%;
-    aspect-ratio: 4 / 3;
-    border-radius: 4px;
-    background: var(--mantine-color-default-border);
-    object-fit: cover;
 }
 
 /* A shader parameter's field, then its vary glyph and minus columns. */
@@ -495,7 +502,7 @@
     --ws-label: 72px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 0;
 }
 
 .ws-shader-params .ws-field-label[data-scrub] {
@@ -528,8 +535,8 @@
 }
 
 /* A style's setting, drawn under the style's row ("Size" under Halo): its name indented under the
-   style's name. */
-.ws-row[data-setting] .ws-field-name {
+   style's name. A label line under its look's switch ("Opacity" under Letter outline) the same way. */
+.ws-row:is([data-setting], [data-under]) .ws-field-name {
     padding-inline-start: 12px;
 }
 
@@ -548,12 +555,6 @@
 }
 
 /* Node models (issue #3396). */
-
-/* Model settings' rows: a short name column, the field, and the minus, across the pop-over's width.
-   The column fits the longest name ("Animation", "Wireframe") at 11px without cutting it. */
-.ws-model-settings .ws-field {
-    grid-template-columns: 60px minmax(0, 1fr) 24px;
-}
 
 /* The Shape field's model buttons (Parts, Use as picture): a line under the field, in its column. */
 .ws-model-actions {
@@ -575,19 +576,11 @@
 .ws-part-row {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 8px;
 }
 
 .ws-part-name {
     white-space: nowrap;
-}
-
-/* A project model's tile while graphty-element draws its picture, or when it cannot: the cube. */
-.ws-gallery-empty {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--cm-text-secondary);
 }
 
 /* The Load custom model dialog (node-models design 14.2). */
@@ -867,4 +860,326 @@
 .ws-value-listbox[data-unset] {
     font-style: italic;
     color: var(--cm-text-secondary);
+}
+
+/* Style panel v2: an unset value shows its default in the normal text (design "Input rules": every input has a
+   value), never a placeholder's gray italics. */
+[data-style-panel-v2] .ws-value-listbox[data-unset],
+[data-thing-popover] .ws-value-listbox[data-unset] {
+    font-style: normal;
+    color: inherit;
+}
+
+/* Style panel v2's shader rows (Shaders, group outlines): the empty place column gives its width to
+   the name, which the panel's 240 px would otherwise squeeze to nothing. */
+[data-style-panel-v2] .ws-shader-row .ws-field[data-shader-use] {
+    grid-template-columns: 22px minmax(0, 1fr) 0 24px 24px;
+}
+
+/* Style panel v2's Find a setting box sits on the sections' 16 px gutter (design 2.2), its "/" key
+   inside the content's right edge. */
+[data-style-panel-v2] > .ws-find-setting {
+    padding-inline: 16px;
+}
+
+/* Layout rules 3 and 5: the box spans the control and the link slot (176 px),
+   its "/" in the minus slot; the line is 40 px (4 px, the 24 px box, then 11 px and a 1 px rule). */
+[data-style-panel-v2] > .ws-find-setting {
+    box-sizing: border-box;
+    height: 40px;
+    padding: 4px 8px 0 16px;
+    border-bottom: 1px solid var(--cm-border);
+}
+
+/* Style panel v2: a "+" list's "+" sits in its header's actions as if unwrapped (v2/PlusList.tsx). */
+.ws-plus-slot {
+    display: contents;
+}
+
+/* TEMPORARY (issue #9142): compact-mantine's ControlSection cannot collapse from its caret alone, so a "+"
+   list's whole header is its toggle button. Only the caret keeps the pointer cursor; the title does nothing
+   on a click (v2/PlusList.tsx caretOnly). Deleted when ControlSection gains a caret-only collapse. */
+[data-plus-list="section"] [data-testid="control-section-toggle"] {
+    cursor: default;
+}
+
+[data-plus-list="section"] [data-testid="control-section-chevron-slot"] {
+    cursor: pointer;
+}
+
+/* A parallel list's legend buttons (Equal shares, Reverse order, "+"), side by side in its header (stripes
+   design 3.1). */
+.ws-list-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+/* A grip drags with a finger; a vertical swipe on a share's slider scrolls the list instead of moving it. */
+.ws-list-grip {
+    touch-action: none;
+    cursor: grab;
+}
+
+.ws-share .mantine-Slider-root {
+    touch-action: pan-y;
+}
+
+/* Layout rules (owner, 2026-12-03; design.md "Input rules"). Rule 1 is the "quiet at rest" block above. */
+
+/* Rule 5: a line is 32 px (a 24 px control and 4 px above and below it); with its 16 px caption it is 48. A taller
+   control (a Location's grid, a checkbox's two lines) keeps its 4 px above and below, so stacked controls stay 8 apart. */
+:is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2]) .ws-field {
+    box-sizing: border-box;
+    min-height: 32px;
+    padding-block: 4px;
+}
+
+/* Rule 2: the row being edited looks selected while its pop-over is open: the innermost line holding the open button
+   takes the selected-row fill, as the selected layer does in the layer list; a pair's half draws no box of its own, so
+   its pair does. */
+:is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2], [data-list-popover])
+    :is(.ws-row, .ws-member):has([aria-expanded="true"]):not(:has(:is(.ws-row, .ws-member) [aria-expanded="true"])),
+:is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2], [data-list-popover])
+    .ws-line-pair:has([aria-expanded="true"]) {
+    background: var(--cm-bg-selected);
+}
+
+/* Rules 3 and 4: icon segments start the line on its first column; two fit one 72 px column, more take the control
+   area, and ones that fit neither are a drop-down (SegmentsLine). */
+.ws-seg-icons {
+    width: fit-content;
+    padding: 0;
+}
+
+/* Rule 10: an icon segment is at least 28 px wide. */
+.ws-seg-icons .mantine-SegmentedControl-control {
+    flex: 0 0 28px;
+    width: 28px;
+}
+
+.ws-seg-icons .mantine-SegmentedControl-label {
+    padding: 0;
+    display: flex;
+    justify-content: center;
+}
+
+/* Rule 6: a pair whose two values each have their own caption (Smallest node | Smallest edge): two 72 px columns,
+   8 px apart, each its caption band over its field. */
+.ws-caption-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 16px 24px;
+    column-gap: 8px;
+    row-gap: 4px;
+}
+
+/* Rule 5: its line is 48 px: the caption band at the top, 4 px, the fields, 4 px. */
+.ws-field:has(> .ws-field-control > .ws-caption-pair) {
+    padding-top: 0;
+}
+
+/* Rule 5: a checkbox's words stay on its one 32 px line, cut with an ellipsis rather than wrapped (rule 12). */
+:is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2])
+    .ws-field-control
+    :is(.mantine-Checkbox-body, .mantine-Checkbox-labelWrapper) {
+    min-width: 0;
+}
+
+:is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2])
+    .ws-field-control
+    .mantine-Checkbox-label {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ws-caption-pair > .cm-legend-text {
+    grid-row: 1;
+    align-self: center;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Rule 3: an angle is its number in the first column and its dial at the start of the second. */
+:is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2])
+    .ws-field-control
+    .cm-angle-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: center;
+}
+
+:is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2])
+    .ws-field-control
+    .cm-angle-picker
+    > :last-child {
+    order: -1;
+}
+
+/* Rule 3: two equal columns, 8 px apart: a slider and its number, a Location's choice and its grid. */
+.ws-two-col {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: center;
+}
+
+.ws-two-col.ws-location {
+    align-items: start;
+}
+
+/* Rule 3: font style toggles are adjacent 24 px segments; under a finger they keep 8 px apart. */
+@media (hover: none) {
+    .ws-field [data-font-style] {
+        gap: 8px;
+    }
+}
+
+/* Rule 8: two controls share one line (LinePair, v2/RubricLine.tsx): two control columns 8 px apart, each half's
+   caption over its control, then the line's two 24 px slots. A pair is laid out only when it holds exactly two
+   lines (a side that draws nothing, or a bound value drawn as today's field, leaves the lines stacked as usual).
+   Each half's own row, caption group and field boxes dissolve (display: contents) so its caption, control and
+   slots land in the pair's grid; both halves' slots share the slot cells and only the active half's show. */
+.ws-line-pair {
+    display: contents;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child) {
+    display: grid;
+    grid-template-columns: minmax(0, 72px) 8px minmax(0, 72px) 24px 24px;
+    grid-template-rows: auto minmax(32px, auto);
+    align-items: center;
+    min-width: 0;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child)
+    > .ws-row
+    :is(.ws-field, [role="group"], [data-testid="control-group-content"]):not(.ws-field-control *),
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child) > .ws-row {
+    display: contents;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child)
+    > .ws-row:first-child
+    .cm-legend:not(.ws-field-control *) {
+    grid-area: 1 / 1;
+}
+
+/* One caption over both columns when the second half has none (one concept). */
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child):not(:has(> .ws-row:last-child .cm-legend))
+    > .ws-row:first-child
+    .cm-legend:not(.ws-field-control *) {
+    grid-column: 1 / 4;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child) > .ws-row:last-child .cm-legend:not(.ws-field-control *) {
+    grid-area: 1 / 3;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child) > .ws-row:first-child .ws-field > .ws-field-control {
+    grid-area: 2 / 1;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child) > .ws-row:last-child .ws-field > .ws-field-control {
+    grid-area: 2 / 3;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child) .ws-field > .ws-slot.ws-vary {
+    grid-area: 2 / 4;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child) .ws-field > .ws-slot:not(.ws-vary) {
+    grid-area: 2 / 5;
+}
+
+/* The first half's slots sit over the second's: reaching them crosses the second half's control. */
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child) > .ws-row:first-child .ws-field > .ws-slot {
+    z-index: 1;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child)
+    > .ws-row[data-dimmed]
+    :is(.cm-legend, .ws-field-control) {
+    opacity: 0.55;
+}
+
+/* Rules 1 and 8: only the active half's slots show -- the half hovered, holding focus or with its pop-over open; at
+   rest (and on a touch screen) the second half's. A slot going away waits 0.3 s, so the pointer can cross the second
+   half's control to reach the first half's link. */
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child)
+    > .ws-row:first-child:not(:hover, :focus-within, :has([aria-expanded="true"]))
+    .ws-field
+    > .ws-slot,
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child)
+    > .ws-row:first-child:is(:hover, :focus-within, :has([aria-expanded="true"]))
+    + .ws-row:not(:hover, :focus-within, :has([aria-expanded="true"]))
+    .ws-field
+    > .ws-slot {
+    visibility: hidden;
+    transition: visibility 0s linear 0.3s;
+}
+
+@media (hover: hover) {
+    .ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child)
+        > .ws-row:first-child:not(:hover, :focus-within, :has([aria-expanded="true"]))
+        .ws-field
+        > .ws-slot
+        > * {
+        transition: opacity 0.1s ease-out 0.3s;
+    }
+}
+
+/* Rule 8: a drop-down in half a line gives its word the room its chevron does not need, so six-letter words
+   ("Canvas", "System", "Medium") read whole at 72 px. */
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child) .ws-field-control .mantine-Select-input {
+    padding-inline: 6px 18px;
+}
+
+.ws-line-pair:has(> .ws-row:first-child + .ws-row:last-child)
+    .ws-field-control
+    .mantine-Select-section[data-position="right"] {
+    width: 18px;
+}
+
+/* Rule 5: groups of a "+" menu sit one 8 px beat apart: 4 px, the 1 px rule, 3 px. */
+.ws-add-menu .mantine-Menu-divider {
+    margin-block: 4px 3px;
+}
+
+/* Rule 5: a strip at the head of a pop-over is a line like any other: 32 px, its 24 px segments 4 px from the
+   lines above and below, so stacked controls stay 8 apart. */
+:is([data-thing-popover], [role="dialog"]) [data-strip]:not(.sel-ws-center, :has(.ws-row)) {
+    display: block;
+    padding-block: 4px;
+}
+
+/* Rules 9 and 12: a calculated value's link (a binding, a data thing's entries, a label's field or formatted string)
+   is drawn in the brand ink and shown at rest; rule 1 hides only an unlinked one. */
+:is([data-style-panel-v2], [data-thing-popover], [data-group-pop], [data-graph-settings-v2]) [data-linked] {
+    color: var(--mantine-primary-color-filled);
+}
+
+/* Rule 12: a link in its own 24 px slot right after its control, inside the control area; the control takes the rest,
+   so the link never covers the value and the value truncates before it. */
+.ws-linked-control {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.ws-linked-control > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* Rule 3 in the link dialog: two choices on one line (a number's Operation and its Scale, Scale and Clamp outliers)
+   are the two 72 px columns, 8 px apart. */
+[role="group"][aria-label$=" binding"] [data-pair] {
+    display: grid;
+    grid-template-columns: 72px 72px;
+    column-gap: 8px;
+    justify-content: start;
 }

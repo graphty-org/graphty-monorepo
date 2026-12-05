@@ -167,9 +167,9 @@ export function focusSectionNext(session: GraphSession, from: Element, channel: 
  * can be drawn once by the tab that asked and again by the tab that replaces it (a selection's
  * first line makes its layer and the tab remounts on that row), so a tab that goes away with focus
  * still on the line it handed it to asks again, and the next tab hands it to its own copy of the line.
- * A line that comes or goes with nobody asking (an Undo or Redo) while focus is in the tab or has
- * fallen to the page takes focus itself: a line that came back, in its field; a line taken away, at
- * its section's "+".
+ * A line that comes or goes with nobody asking (an Undo or Redo) while focus has fallen to the page,
+ * or is in the tab but on no line's control (a "+"), takes focus itself: a line that came back, in its
+ * field; a line taken away, at its section's "+". Focus on a control in a line that stays keeps it.
  * @param session - the element's session the row belongs to.
  * @param panel - which row the tab shows, so a change of row is never read as lines coming or going.
  * @returns the ref for the element that holds the lines.
@@ -177,6 +177,8 @@ export function focusSectionNext(session: GraphSession, from: Element, channel: 
 export function useFocusLine<T extends HTMLElement>(session: GraphSession, panel: string): RefObject<T | null> {
     const scope = useRef<T>(null);
     const handed = useRef<Ask | null>(null);
+    // The focus decisions waiting for their frame; a tab that goes away cancels them, so none moves focus later.
+    const deferred = useRef(new Set<number>());
     // No dependency list: the line appears on whatever render the element's change causes.
     useEffect(() => {
         const node = scope.current;
@@ -186,13 +188,31 @@ export function useFocusLine<T extends HTMLElement>(session: GraphSession, panel
         const was = drawn;
         const now = linesOf(node);
         drawn = { session: new WeakRef(session), panel, lines: now };
-        // Focus fell to the page, or stays in the tab (on a "+" an Undo did not take away).
-        const active = document.activeElement;
-        const free = active === null || active === document.body || node.contains(active);
+        // Focus fell to the page, or stays in the tab outside every line (on a "+" an Undo did not take away).
+        // A control in a line keeps it: the lines read last can be stale (a row "+" added redraws only its
+        // section), so a reader's first keystroke in a new row's Size would otherwise hand focus to its source.
+        const free = (): boolean => {
+            const active = document.activeElement;
+            return (
+                active === null ||
+                active === document.body ||
+                (node.contains(active) && active.closest("[data-line]") === null)
+            );
+        };
         // Another session's ask is not this tab's to answer.
         const asked = pending?.session.deref() === session ? pending : null;
-        if (asked === null && free && was?.session.deref() === session && was.panel === panel) {
-            controlForChange(node, was.lines, now)?.focus();
+        if (asked === null && was?.session.deref() === session && was.panel === panel) {
+            // Judged once the event that drew this render is over: a value a Tab commits on blur draws while focus is
+            // between the field it left and the one it goes to, on the page for that moment, and taking focus then
+            // pulled it out of a settings pop-over onto the sidebar's copy of the line (E495, a Frame side).
+            // Each render's decision runs (a later render that changed nothing must not drop an earlier one's line).
+            const frame = requestAnimationFrame(() => {
+                deferred.current.delete(frame);
+                if (free()) {
+                    controlForChange(node, was.lines, now)?.focus();
+                }
+            });
+            deferred.current.add(frame);
         }
         if (asked === null) {
             return;
@@ -218,7 +238,11 @@ export function useFocusLine<T extends HTMLElement>(session: GraphSession, panel
     // A layout cleanup runs before the tab's nodes leave the page, while focus is still in them.
     useLayoutEffect(() => {
         const node = scope.current;
+        const frames = deferred.current;
         return () => {
+            for (const frame of frames) {
+                cancelAnimationFrame(frame);
+            }
             const asked = handed.current;
             const line = asked === null ? null : node?.querySelector(asked.selector);
             if (pending === null && line?.contains(document.activeElement) === true) {

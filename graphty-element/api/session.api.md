@@ -354,6 +354,7 @@ export type Binding = {
 } | {
     template: readonly string[];
     format?: BindingNumberFormat;
+    values?: Readonly<Record<string, TemplateValue>>;
 } | {
     by: Path;
     combine?: CombineMode;
@@ -386,9 +387,23 @@ export type Binding = {
 
 // @public
 export interface BindingNumberFormat {
+    currency?: string;
+    date?: {
+        style: "absolute";
+        dateStyle?: "short" | "medium" | "long";
+        timeStyle?: "short" | "medium";
+    } | {
+        style: "relative";
+    };
     locale?: string;
     maximumFractionDigits?: number;
     maximumSignificantDigits?: number;
+    minimumFractionDigits?: number;
+    notation?: "standard" | "compact" | "scientific";
+    prefix?: string;
+    signDisplay?: "auto" | "always" | "exceptZero" | "never";
+    style?: "decimal" | "percent" | "currency";
+    suffix?: string;
     useGrouping?: boolean;
 }
 
@@ -549,7 +564,7 @@ export interface Caveats {
 }
 
 // @public
-export type Channel = "node.color" | "node.size" | "node.sizeMode" | "node.sizeSpace" | "node.shape" | "node.label" | "node.labelStyle" | "node.labelColor" | "node.labelSize" | "node.labelLetterSize" | "node.labelFont" | "node.labelWeight" | "node.labelItalic" | "node.labelUnderline" | "node.labelWrapWidth" | "node.labelWrapTrailingSpace" | "node.labelWrapSkipEndSpace" | "node.labelWrapUnkerned" | "node.labelWrapEllipsis" | "node.labelWrapAnywhere" | "node.labelWrapSpaceCount" | "node.labelMaxLines" | "node.labelMaxLinesEllipsis" | "node.labelRunAlign" | "node.labelMinScreenSize" | "node.labelOnTop" | "node.labelDeclutter" | "node.labelMinNodeScreenSize" | "node.labelTextAlign" | "node.labelLocation" | "node.labelRotation" | "node.labelBackground" | "node.labelOutline" | "node.labelOutlineWidth" | "node.labelBorder" | "node.labelBorderWidth" | "node.labelOpacity" | "node.labelBackgroundOpacity" | "node.labelOutlineOpacity" | "node.labelBorderOpacity" | "node.labelPadding" | "node.labelCornerRadius" | "node.labelLineHeight" | "node.labelLineBox" | "node.labelBorderAlign" | "node.labelBorderStyle" | "node.labelBackgroundShape" | "node.labelImage" | "node.labelImageWidth" | "node.labelImageHeight" | "node.labelImageOffsetX" | "node.labelImageOffsetY" | "node.labelOffsetX" | "node.labelOffsetY" | "node.labelShiftX" | "node.labelShiftY" | "node.labelShiftOf" | "node.labelGapOf" | "node.labelBox" | "node.tooltip" | "node.tooltipStyle" | "node.opacity" | "node.outline" | "node.outlineWidth" | "node.glow" | "node.glowStrength" | "node.halo" | "node.haloColor" | "node.haloScale" | "node.haloOpacity" | "node.wireframe" | "node.meshDetail" | "node.flat" | "node.unlit" | "node.marker" | "node.width" | "node.height" | "node.depth" | "node.relativeExtents" | "node.planar" | "node.zIndex" | "node.drawOrder" | "node.onTop" | "node.borderColor" | "node.borderWidth" | "node.borderScreenWidth" | "node.borderOpacity" | "node.borderStyle" | "node.borderPosition" | "node.borderWaveAmplitude" | "node.borderWavePeriod" | "node.outerBorderColor" | "node.outerBorderWidth" | "node.outerBorderOpacity" | "node.outerBorderStyle" | "node.outerBorderOffset" | "node.outerBorderCount" | "node.raisedBorderWidth" | "node.raisedBorderLightColor" | "node.raisedBorderDarkColor" | "node.shadowColor" | "node.shadowOpacity" | "node.shadowBlur" | "node.shadowOffsetX" | "node.shadowOffsetY" | "node.underlayColor" | "node.underlayOpacity" | "node.underlayPadding" | "node.underlayShape" | "node.underlayCornerRadius" | "node.overlayColor" | "node.overlayOpacity" | "node.overlayPadding" | "node.overlayShape" | "node.overlayCornerRadius" | "node.cornerRadius" | "node.exactCornerRadius" | "node.cornerFraction" | "node.shapePoints" | "node.shapeStretchPoints" | "node.shapeRotation" | "node.shapeParts" | "node.shapeLines" | "node.shapeTexts" | "node.labelTable" | "node.shapeLineWidth" | "node.shapeLineHaloColor" | "node.shapeLineHaloWidth" | "node.labelFit" | "node.labelPaddingX" | "node.labelPaddingY" | "node.labelFitSquare" | "node.labelFitQuantum" | "node.labelFitImage" | "node.labelFitImagePadding" | "node.imageAspect" | "node.gradientColor" | "node.gradientDirection" | "node.gradientColors" | "node.gradientStops" | "node.gradientKind" | "node.gradientCenterX" | "node.gradientCenterY" | "node.gradientRadius" | "node.image" | "node.imageFallback" | "node.imageFit" | "node.imageWidth" | "node.imageHeight" | "node.imagePixelSize" | "node.imagePositionX" | "node.imagePositionY" | "node.imageOffsetX" | "node.imageOffsetY" | "node.imageRepeat" | "node.imageClip" | "node.imageSmoothing" | "node.imageAutoSize" | "node.imageOpacity" | "node.glyph" | "node.glyphFont" | "node.glyphSize" | "node.glyphWeight" | "node.glyphColor" | "node.pieColors" | "node.pieSizes" | "node.pieOpacities" | "node.pieRadius" | "node.pieHole" | "node.pieRotation" | "node.pieFitBox" | "node.pieOffsetX" | "node.pieOffsetY" | "node.stripeColors" | "node.stripeSizes" | "node.stripeOpacities" | "node.stripeDirection" | "node.stripeSize" | "node.stripeFrame" | "node.chartKind" | "node.chartPlace" | "node.chartValues" | "node.chartColors" | "node.chartMin" | "node.chartMax" | "node.chartHorizontal" | "node.chartSize" | "node.chartWidth" | "node.chartHeight" | "node.chartOffsetX" | "node.chartOffsetY" | "node.chartMargin" | "node.chartGap" | "node.chartLineWidth" | "node.chartBorderColor" | "node.chartBorderWidth" | "node.chartBackgroundColor" | "node.chartBackgroundOpacity" | "node.model" | "node.modelSourceUp" | "node.modelTurn" | "node.modelTint" | "node.modelDoubleSided" | "node.modelAnimation" | "node.modelAnimationSpeed" | "node.modelAnimationOffset" | "node.modelFit" | "node.modelCenter" | "node.texture" | "node.groupPadding" | "node.groupPaddingRatio" | "node.groupPaddingOf" | "node.groupMinWidth" | "node.groupMinHeight" | "node.groupMinWidthBiasLeft" | "node.groupMinHeightBiasTop" | "node.groupIncludeLabels" | "edge.color" | "edge.colorFrom" | "edge.width" | "edge.minScreenWidth" | "edge.drawOrder" | "edge.fadeStart" | "edge.fadeEnd" | "edge.fadeOpacity" | "edge.blending" | "edge.opacity" | "edge.bandColor" | "edge.bandWidth" | "edge.bandOpacity" | "edge.outlineColor" | "edge.outlineWidth" | "edge.outlineOpacity" | "edge.outlineStyle" | "edge.underlayColor" | "edge.underlayOpacity" | "edge.underlayPadding" | "edge.overlayColor" | "edge.overlayOpacity" | "edge.overlayPadding" | "edge.gradientColors" | "edge.gradientStops" | "edge.gradientKind" | "edge.strandColors" | "edge.strandSpacing" | "edge.style" | "edge.patternCount" | "edge.waveAmplitude" | "edge.wavePeriod" | "edge.dashLength" | "edge.dashGap" | "edge.dashArray" | "edge.curvature" | "edge.bends" | "edge.fanSpacing" | "edge.fanned" | "edge.bendCurve" | "edge.arcRadius" | "edge.supportModel" | "edge.supportSpringLength" | "edge.supportSpringConstant" | "edge.supportRepulsion" | "edge.supportCentralGravity" | "edge.supportUnit" | "edge.supportScale" | "edge.route" | "edge.arcHeight" | "edge.nodeGap" | "edge.sourceNodeGap" | "edge.targetNodeGap" | "edge.sourcePort" | "edge.targetPort" | "edge.arrowHead" | "edge.arrowHeadSize" | "edge.arrowHeadWidth" | "edge.arrowHeadSide" | "edge.arrowHeadOutlineWidth" | "edge.arrowHeadPosition" | "edge.arrowHeadGap" | "edge.arrowHeadStack" | "edge.arrowHeadColor" | "edge.arrowHeadFillColor" | "edge.arrowHeadOpacity" | "edge.arrowHeadImage" | "edge.arrowHeadText" | "edge.arrowHeadTextStyle" | "edge.arrowHeadTextSize" | "edge.arrowHeadTextLetterSize" | "edge.arrowHeadTextFont" | "edge.arrowHeadTextColor" | "edge.arrowHeadTextWeight" | "edge.arrowHeadTextOpacity" | "edge.arrowHeadTextDistance" | "edge.arrowHeadTextRotation" | "edge.arrowHeadTextOffsetX" | "edge.arrowHeadTextOffsetY" | "edge.arrowTail" | "edge.arrowTailSize" | "edge.arrowTailWidth" | "edge.arrowTailSide" | "edge.arrowTailOutlineWidth" | "edge.arrowTailPosition" | "edge.arrowTailGap" | "edge.arrowTailStack" | "edge.arrowTailColor" | "edge.arrowTailFillColor" | "edge.arrowTailOpacity" | "edge.arrowTailImage" | "edge.arrowTailText" | "edge.arrowTailTextStyle" | "edge.arrowTailTextSize" | "edge.arrowTailTextLetterSize" | "edge.arrowTailTextFont" | "edge.arrowTailTextColor" | "edge.arrowTailTextWeight" | "edge.arrowTailTextOpacity" | "edge.arrowTailTextDistance" | "edge.arrowTailTextRotation" | "edge.arrowTailTextOffsetX" | "edge.arrowTailTextOffsetY" | "edge.arrowMiddleHead" | "edge.arrowMiddleHeadSize" | "edge.arrowMiddleHeadWidth" | "edge.arrowMiddleHeadSide" | "edge.arrowMiddleHeadOutlineWidth" | "edge.arrowMiddleHeadPosition" | "edge.arrowMiddleHeadColor" | "edge.arrowMiddleHeadFillColor" | "edge.arrowMiddleHeadOpacity" | "edge.arrowMiddleHeadImage" | "edge.arrowMiddleTail" | "edge.arrowMiddleTailSize" | "edge.arrowMiddleTailWidth" | "edge.arrowMiddleTailSide" | "edge.arrowMiddleTailOutlineWidth" | "edge.arrowMiddleTailPosition" | "edge.arrowMiddleTailColor" | "edge.arrowMiddleTailFillColor" | "edge.arrowMiddleTailOpacity" | "edge.arrowMiddleTailImage" | "edge.animationSpeed" | "edge.label" | "edge.labelStyle" | "edge.tooltip" | "edge.tooltipStyle" | "edge.labelColor" | "edge.labelSize" | "edge.labelLetterSize" | "edge.labelFont" | "edge.labelWeight" | "edge.labelItalic" | "edge.labelUnderline" | "node.visible" | "node.tooltipSize" | "node.tooltipColor" | "node.tooltipBackground" | "edge.visible" | "edge.labelBackground" | "edge.tooltipSize" | "edge.tooltipColor" | "edge.tooltipBackground" | "edge.arrowHeadTextBackground" | "edge.arrowTailTextBackground" | "node.shaders" | "edge.shaders" | "edge.taper" | "edge.taperSource" | "edge.lift" | "edge.labelWrapWidth" | "edge.labelWrapTrailingSpace" | "edge.labelWrapSkipEndSpace" | "edge.labelWrapUnkerned" | "edge.labelWrapEllipsis" | "edge.labelWrapAnywhere" | "edge.labelWrapSpaceCount" | "edge.labelMaxLines" | "edge.labelMaxLinesEllipsis" | "edge.labelRunAlign" | "edge.labelMinScreenSize" | "edge.labelOnTop" | "edge.labelTextAlign" | "edge.labelLocation" | "edge.labelRotation" | "edge.labelOutline" | "edge.labelOutlineWidth" | "edge.labelBorder" | "edge.labelBorderWidth" | "edge.labelOpacity" | "edge.labelBackgroundOpacity" | "edge.labelOutlineOpacity" | "edge.labelBorderOpacity" | "edge.labelPadding" | "edge.labelTable" | "edge.labelCornerRadius" | "edge.labelLineHeight" | "edge.labelLineBox" | "edge.labelBorderAlign" | "edge.labelBorderStyle" | "edge.labelBackgroundShape" | "edge.labelImage" | "edge.labelImageWidth" | "edge.labelImageHeight" | "edge.labelImageOffsetX" | "edge.labelImageOffsetY" | "edge.labelOffsetX" | "edge.labelOffsetY" | "edge.labelShiftX" | "edge.labelShiftY" | "edge.labelShiftOf" | "edge.labelGapOf" | "edge.labelBox" | "node.xlabel" | "node.xlabelStyle" | "node.xlabelLocation" | "node.xlabelOffsetX" | "node.xlabelOffsetY" | "node.xlabelTextAlign" | "node.xlabelColor" | "node.xlabelFont" | "node.xlabelWeight" | "node.xlabelItalic" | "edge.xlabel" | "edge.xlabelStyle" | "edge.xlabelLocation" | "edge.xlabelOffsetX" | "edge.xlabelOffsetY";
+export type Channel = "node.color" | "node.size" | "node.sizeMode" | "node.sizeSpace" | "node.shape" | "node.label" | "node.labelStyle" | "node.labelColor" | "node.labelSize" | "node.labelLetterSize" | "node.labelFont" | "node.labelWeight" | "node.labelItalic" | "node.labelUnderline" | "node.labelWrapWidth" | "node.labelWrapTrailingSpace" | "node.labelWrapSkipEndSpace" | "node.labelWrapUnkerned" | "node.labelWrapEllipsis" | "node.labelWrapAnywhere" | "node.labelWrapSpaceCount" | "node.labelMaxLines" | "node.labelMaxLinesEllipsis" | "node.labelRunAlign" | "node.labelMinScreenSize" | "node.labelOnTop" | "node.labelDeclutter" | "node.labelMinNodeScreenSize" | "node.labelTextAlign" | "node.labelLocation" | "node.labelRotation" | "node.labelBackground" | "node.labelOutline" | "node.labelOutlineWidth" | "node.labelBorder" | "node.labelBorderWidth" | "node.labelOpacity" | "node.labelBackgroundOpacity" | "node.labelOutlineOpacity" | "node.labelBorderOpacity" | "node.labelPadding" | "node.labelCornerRadius" | "node.labelLineHeight" | "node.labelLineBox" | "node.labelBorderAlign" | "node.labelBorderStyle" | "node.labelBackgroundShape" | "node.labelImage" | "node.labelImageWidth" | "node.labelImageHeight" | "node.labelImageOffsetX" | "node.labelImageOffsetY" | "node.labelOffsetX" | "node.labelOffsetY" | "node.labelShiftX" | "node.labelShiftY" | "node.labelShiftOf" | "node.labelGapOf" | "node.labelBox" | "node.tooltip" | "node.tooltipStyle" | "node.opacity" | "node.glow" | "node.glowStrength" | "node.wireframe" | "node.meshDetail" | "node.flat" | "node.unlit" | "node.width" | "node.height" | "node.depth" | "node.relativeExtents" | "node.planar" | "node.zIndex" | "node.drawOrder" | "node.onTop" | "node.borderColor" | "node.borderWidth" | "node.borderScreenWidth" | "node.borderOpacity" | "node.borderStyle" | "node.borderPosition" | "node.borderWaveAmplitude" | "node.borderWavePeriod" | "node.outerBorderColor" | "node.outerBorderWidth" | "node.outerBorderOpacity" | "node.outerBorderStyle" | "node.outerBorderOffset" | "node.outerBorderCount" | "node.raisedBorderWidth" | "node.raisedBorderLightColor" | "node.raisedBorderDarkColor" | "node.shadowColor" | "node.shadowOpacity" | "node.shadowBlur" | "node.shadowOffsetX" | "node.shadowOffsetY" | "node.underlayColor" | "node.underlayOpacity" | "node.underlayPadding" | "node.underlayShape" | "node.underlayCornerRadius" | "node.overlayColor" | "node.overlayOpacity" | "node.overlayPadding" | "node.overlayShape" | "node.overlayCornerRadius" | "node.cornerRadius" | "node.exactCornerRadius" | "node.cornerFraction" | "node.shapePoints" | "node.shapeStretchPoints" | "node.shapeRotation" | "node.shapeParts" | "node.shapeLines" | "node.shapeTexts" | "node.labelTable" | "node.shapeLineWidth" | "node.shapeLineHaloColor" | "node.shapeLineHaloWidth" | "node.labelFit" | "node.labelPaddingX" | "node.labelPaddingY" | "node.labelFitSquare" | "node.labelFitQuantum" | "node.labelFitImage" | "node.labelFitImagePadding" | "node.imageAspect" | "node.gradientColor" | "node.gradientDirection" | "node.gradientColors" | "node.gradientStops" | "node.gradientKind" | "node.gradientCenterX" | "node.gradientCenterY" | "node.gradientRadius" | "node.image" | "node.imageFallback" | "node.imageFit" | "node.imageWidth" | "node.imageHeight" | "node.imagePixelSize" | "node.imagePositionX" | "node.imagePositionY" | "node.imageOffsetX" | "node.imageOffsetY" | "node.imageRepeat" | "node.imageClip" | "node.imageSmoothing" | "node.imageAutoSize" | "node.imageOpacity" | "node.glyph" | "node.glyphFont" | "node.glyphSize" | "node.glyphWeight" | "node.glyphColor" | "node.pieColors" | "node.pieSizes" | "node.pieOpacities" | "node.pieRadius" | "node.pieHole" | "node.pieRotation" | "node.pieFitBox" | "node.pieOffsetX" | "node.pieOffsetY" | "node.stripeColors" | "node.stripeSizes" | "node.stripeOpacities" | "node.stripeDirection" | "node.stripeSize" | "node.stripeFrame" | "node.chartKind" | "node.chartPlace" | "node.chartValues" | "node.chartColors" | "node.chartMin" | "node.chartMax" | "node.chartHorizontal" | "node.chartSize" | "node.chartWidth" | "node.chartHeight" | "node.chartOffsetX" | "node.chartOffsetY" | "node.chartMargin" | "node.chartGap" | "node.chartLineWidth" | "node.chartBorderColor" | "node.chartBorderWidth" | "node.chartBackgroundColor" | "node.chartBackgroundOpacity" | "node.model" | "node.modelSourceUp" | "node.modelTurn" | "node.modelTint" | "node.modelDoubleSided" | "node.modelAnimation" | "node.modelAnimationSpeed" | "node.modelAnimationOffset" | "node.modelFit" | "node.modelCenter" | "node.texture" | "node.groupPadding" | "node.groupPaddingRatio" | "node.groupPaddingOf" | "node.groupMinWidth" | "node.groupMinHeight" | "node.groupMinWidthBiasLeft" | "node.groupMinHeightBiasTop" | "node.groupIncludeLabels" | "edge.color" | "edge.colorFrom" | "edge.width" | "edge.minScreenWidth" | "edge.drawOrder" | "edge.fadeStart" | "edge.fadeEnd" | "edge.fadeOpacity" | "edge.blending" | "edge.opacity" | "edge.outlineColor" | "edge.outlineWidth" | "edge.outlineScale" | "edge.outlineOpacity" | "edge.outlineStyle" | "edge.overlayColor" | "edge.overlayOpacity" | "edge.overlayPadding" | "edge.gradientColors" | "edge.gradientStops" | "edge.gradientKind" | "edge.strandColors" | "edge.strandSpacing" | "edge.style" | "edge.patternCount" | "edge.waveAmplitude" | "edge.wavePeriod" | "edge.dashLength" | "edge.dashGap" | "edge.dashArray" | "edge.curvature" | "edge.bends" | "edge.fanSpacing" | "edge.fanned" | "edge.bendCurve" | "edge.arcRadius" | "edge.supportModel" | "edge.supportSpringLength" | "edge.supportSpringConstant" | "edge.supportRepulsion" | "edge.supportCentralGravity" | "edge.supportUnit" | "edge.supportScale" | "edge.route" | "edge.bundleStrength" | "edge.bundleIterations" | "edge.arcHeight" | "edge.nodeGap" | "edge.sourceNodeGap" | "edge.targetNodeGap" | "edge.sourcePort" | "edge.targetPort" | "edge.arrowHead" | "edge.arrowHeadSize" | "edge.arrowHeadWidth" | "edge.arrowHeadSide" | "edge.arrowHeadOutlineWidth" | "edge.arrowHeadPosition" | "edge.arrowHeadGap" | "edge.arrowHeadStack" | "edge.arrowHeadColor" | "edge.arrowHeadFillColor" | "edge.arrowHeadOpacity" | "edge.arrowHeadImage" | "edge.arrowHeadText" | "edge.arrowHeadTextStyle" | "edge.arrowHeadTextSize" | "edge.arrowHeadTextLetterSize" | "edge.arrowHeadTextFont" | "edge.arrowHeadTextColor" | "edge.arrowHeadTextWeight" | "edge.arrowHeadTextOpacity" | "edge.arrowHeadTextDistance" | "edge.arrowHeadTextRotation" | "edge.arrowHeadTextOffsetX" | "edge.arrowHeadTextOffsetY" | "edge.arrowTail" | "edge.arrowTailSize" | "edge.arrowTailWidth" | "edge.arrowTailSide" | "edge.arrowTailOutlineWidth" | "edge.arrowTailPosition" | "edge.arrowTailGap" | "edge.arrowTailStack" | "edge.arrowTailColor" | "edge.arrowTailFillColor" | "edge.arrowTailOpacity" | "edge.arrowTailImage" | "edge.arrowTailText" | "edge.arrowTailTextStyle" | "edge.arrowTailTextSize" | "edge.arrowTailTextLetterSize" | "edge.arrowTailTextFont" | "edge.arrowTailTextColor" | "edge.arrowTailTextWeight" | "edge.arrowTailTextOpacity" | "edge.arrowTailTextDistance" | "edge.arrowTailTextRotation" | "edge.arrowTailTextOffsetX" | "edge.arrowTailTextOffsetY" | "edge.arrowMiddleHead" | "edge.arrowMiddleHeadSize" | "edge.arrowMiddleHeadWidth" | "edge.arrowMiddleHeadSide" | "edge.arrowMiddleHeadOutlineWidth" | "edge.arrowMiddleHeadPosition" | "edge.arrowMiddleHeadColor" | "edge.arrowMiddleHeadFillColor" | "edge.arrowMiddleHeadOpacity" | "edge.arrowMiddleHeadImage" | "edge.arrowMiddleTail" | "edge.arrowMiddleTailSize" | "edge.arrowMiddleTailWidth" | "edge.arrowMiddleTailSide" | "edge.arrowMiddleTailOutlineWidth" | "edge.arrowMiddleTailPosition" | "edge.arrowMiddleTailColor" | "edge.arrowMiddleTailFillColor" | "edge.arrowMiddleTailOpacity" | "edge.arrowMiddleTailImage" | "edge.animationSpeed" | "edge.label" | "edge.labelStyle" | "edge.tooltip" | "edge.tooltipStyle" | "edge.labelColor" | "edge.labelSize" | "edge.labelLetterSize" | "edge.labelFont" | "edge.labelWeight" | "edge.labelItalic" | "edge.labelUnderline" | "node.visible" | "node.tooltipSize" | "node.tooltipColor" | "node.tooltipBackground" | "edge.visible" | "edge.labelBackground" | "edge.tooltipSize" | "edge.tooltipColor" | "edge.tooltipBackground" | "edge.arrowHeadTextBackground" | "edge.arrowTailTextBackground" | "node.shaders" | "edge.shaders" | "node.labels" | "edge.labels" | "node.pieData" | "node.stripeData" | "node.chartData" | "node.recordData" | "edge.taper" | "edge.taperSource" | "edge.lift" | "edge.labelWrapWidth" | "edge.labelWrapTrailingSpace" | "edge.labelWrapSkipEndSpace" | "edge.labelWrapUnkerned" | "edge.labelWrapEllipsis" | "edge.labelWrapAnywhere" | "edge.labelWrapSpaceCount" | "edge.labelMaxLines" | "edge.labelMaxLinesEllipsis" | "edge.labelRunAlign" | "edge.labelMinScreenSize" | "edge.labelOnTop" | "edge.labelTextAlign" | "edge.labelLocation" | "edge.labelRotation" | "edge.labelOutline" | "edge.labelOutlineWidth" | "edge.labelBorder" | "edge.labelBorderWidth" | "edge.labelOpacity" | "edge.labelBackgroundOpacity" | "edge.labelOutlineOpacity" | "edge.labelBorderOpacity" | "edge.labelPadding" | "edge.labelTable" | "edge.labelCornerRadius" | "edge.labelLineHeight" | "edge.labelLineBox" | "edge.labelBorderAlign" | "edge.labelBorderStyle" | "edge.labelBackgroundShape" | "edge.labelImage" | "edge.labelImageWidth" | "edge.labelImageHeight" | "edge.labelImageOffsetX" | "edge.labelImageOffsetY" | "edge.labelOffsetX" | "edge.labelOffsetY" | "edge.labelShiftX" | "edge.labelShiftY" | "edge.labelShiftOf" | "edge.labelGapOf" | "edge.labelBox" | "node.xlabel" | "node.xlabelStyle" | "node.xlabelLocation" | "node.xlabelOffsetX" | "node.xlabelOffsetY" | "node.xlabelTextAlign" | "node.xlabelColor" | "node.xlabelFont" | "node.xlabelWeight" | "node.xlabelItalic" | "edge.xlabel" | "edge.xlabelStyle" | "edge.xlabelLocation" | "edge.xlabelOffsetX" | "edge.xlabelOffsetY";
 
 // @public
 export type ChannelAgreement = {
@@ -584,6 +599,7 @@ export interface ChannelExplanation {
     readonly coveredBy?: LayerId;
     readonly editable: boolean;
     readonly fact?: CodedFact<ChannelRefusalCode>;
+    readonly from?: Channel;
     readonly layerId: LayerId;
     readonly mode: "static" | "encoded";
 }
@@ -663,7 +679,7 @@ export interface ColumnRef {
 export type ColumnRole = "key" | "label" | "source" | "target" | "weight" | "time" | "edgeId" | "kind" | LocationKind | PositionAxis;
 
 // @public
-export type CombineMode = "replace" | "multiply" | "add";
+export type CombineMode = "replace" | "multiply" | "add" | "subtract" | "divide";
 
 // @public
 export type CommandOutcome<C extends SessionCommand> = CommandOutcomeMap[C["op"]];
@@ -692,6 +708,7 @@ export interface CommandOutcomeMap {
     "data.setSource": Promise<void>;
     "data.source-expand": Promise<void>;
     "data.steps-set": Promise<void>;
+    "font.set": Promise<void>;
     "layout.rerun": Promise<void>;
     "layout.scope": Promise<void>;
     "layout.set": Promise<void>;
@@ -975,6 +992,19 @@ export interface DataChangeIds {
 }
 
 // @public
+export type DataChannel = "node.pieData" | "node.stripeData" | "node.chartData" | "node.recordData";
+
+// @public
+export interface DataFacts {
+    readonly categories: readonly DataCategoryFact[];
+    readonly entries: readonly DataEntryFact[];
+    readonly name: string;
+    readonly node: NodeId;
+    readonly palette?: PaletteId;
+    readonly undrawn: CodedFact<DataUndrawnCode> | null;
+}
+
+// @public
 export interface DataIssue {
     readonly code: IssueCode;
     readonly column?: ColumnRef;
@@ -1005,6 +1035,12 @@ export interface DataSourceInput {
     readonly source?: string;
     readonly type?: string;
 }
+
+// @public
+export type DataSpecReason = "data-and-fixed" | "entry-source" | "entry-kind" | "measure-of" | "hops" | "keep" | "most" | "clip" | "window" | "palette" | "colors" | "shape" | "where" | "option";
+
+// @public
+export type DataUndrawnCode = "data.noEntries" | "data.noValues" | "data.notNumbers" | "data.zeroTotal" | "data.nothingOver" | "data.patternEmpty" | "data.paintedOver" | "data.notPainted";
 
 // @public
 export const DEFAULT_BACKGROUND_IMAGE_SIZE = 4096;
@@ -1276,6 +1312,8 @@ export interface EnabledFeatures {
 // @public
 export type Encoding = Partial<Record<Channel, Binding>> & {
     [address: ShaderParamAddress]: Binding;
+    [address: ListItemAddress]: Binding;
+    [address: LabelFieldAddress]: Binding;
 };
 
 // @public
@@ -1390,7 +1428,7 @@ export type ExportFlattenReason = (typeof EXPORT_FLATTEN_REASONS)[number];
 export type ExportStyleLossCode = (typeof EXPORT_STYLE_LOSS_CODES)[number];
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references";
+export type FeatureId = "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references" | "style-panel-v2";
 
 // @public
 export interface FieldBand {
@@ -1531,6 +1569,9 @@ export interface FilesApi {
     // @beta
     kindOf(source: ProjectSource): Promise<FileKind>;
 }
+
+// @public
+export function fileStyleChannels(): readonly Channel[];
 
 // @public
 export type FileStyleCode = (typeof FILE_STYLE_ISSUE)[keyof typeof FILE_STYLE_ISSUE];
@@ -1788,6 +1829,49 @@ export interface FixResult {
 }
 
 // @public
+export const FONT_BYTE_LIMIT: number;
+
+// @public
+export interface FontAddOptions {
+    readonly family?: string;
+}
+
+// @public
+export interface FontCommand {
+    readonly family: string;
+    readonly font: StyleDocumentFont | null;
+    readonly op: "font.set";
+}
+
+// @public
+export type FontFormat = "ttf" | "otf" | "woff" | "woff2";
+
+// @public
+export interface FontRecord {
+    readonly byteLength: number;
+    readonly family: string;
+    readonly format: FontFormat;
+    readonly sha256: string;
+}
+
+// @public
+export interface FontsApi {
+    add(source: FontSource, options?: FontAddOptions): Promise<FontRecord>;
+    list(): readonly FontRecord[];
+    remove(family: string): Promise<void>;
+}
+
+// @public
+export type FontSource = Uint8Array | ArrayBuffer | {
+    readonly name?: string;
+    readonly size: number;
+    arrayBuffer(): Promise<ArrayBuffer>;
+};
+
+// @public
+export type FramingExtent = (typeof FRAMING_EXTENT_VALUES)[number];
+
+// @public
 export interface GraphAccelerator {
     [algorithmOrLayout: string]: unknown;
     readonly backend: "webgpu" | (string & {});
@@ -1822,7 +1906,7 @@ export interface GraphFraming {
         readonly min: readonly [number, number];
         readonly max: readonly [number, number];
     };
-    readonly extent: "drawn" | "centers";
+    readonly extent: FramingExtent;
     readonly padding?: number;
 }
 
@@ -1853,6 +1937,7 @@ export interface GraphSession {
     readonly files: FilesApi;
     find(text: string, options?: FindOptions): FindResult;
     fingerprint(): string;
+    readonly fonts: FontsApi;
     readonly graphs: SessionGraphs;
     // @beta
     readonly groups: GroupsApi;
@@ -1893,7 +1978,7 @@ export interface GraphSession {
 }
 
 // @public
-export type GraphSettingKey = "background" | "lighting" | "node.sizeSpace" | "node.outlineWidth" | "labels.declutter" | "labels.avoidNodesAndEdges";
+export type GraphSettingKey = "background" | "lighting" | "node.sizeSpace" | "node.upright" | "labels.declutter" | "labels.avoidNodesAndEdges" | "viewRotation";
 
 export { GraphSource }
 
@@ -2133,6 +2218,21 @@ export type GraphtyErrorCode =
 * it again fails the same way. (design/documents/README.md, "Error and warning codes")
 */
 | "E_BAD_DOCUMENT"
+/**
+* `session.fonts.add` was handed bytes that are not a TrueType, OpenType, WOFF or WOFF2 font,
+* or that the browser could not read as one. `details.family`. Nothing was added.
+*/
+| "E_FONT_PARSE"
+/**
+* `session.fonts.add` was handed a font file over the limit (10 MiB). `details.byteLength`,
+* `details.limit`. Nothing was added.
+*/
+| "E_FONT_TOO_LARGE"
+/**
+* `session.fonts.add` named a family another font of the project holds (compared without
+* case). `details.family` is the holder's. Nothing was added; pass another `family`.
+*/
+| "E_FONT_FAMILY_TAKEN"
 /**
 * A saved document, or a member of one, has a `version` this release does not read.
 * `details` are `{ kind, found, reads }`. Nothing in the session changed. The caller opens it
@@ -3045,11 +3145,15 @@ export type GraphtyWarningCode =
 */
 | "W_UNKNOWN_ID"
 /**
-* A style layer writes a color with an alpha (`#rrggbbaa`, `rgba()`) to a channel that cannot
-* draw it translucent, so the color is drawn opaque. `params.channel` is the channel and
-* `params.path` where in the layer the color sits. Today only `node.outline` cannot.
+* A style layer changes one item of a color list channel by its address (`node.pieColors.5`), but
+* the list the layers beneath give the element is shorter, so the item changes nothing. A number
+* list (`node.pieSizes.5`) never notes this: it grows to hold the item, the items before it unset.
+* `params.channel` is the list channel, `params.index` the item's index from 0,
+* `params.length` how many items the list beneath holds (0 over no list) and `params.layerId`
+* the layer. Reported per element, on `session.styles.explain(...).notes`.
+* Since 3.62.0.
 */
-| "W_ALPHA_IGNORED"
+| "W_LIST_ITEM_PAST_END"
 /**
 * The element's `limits` were set, or are held, while `render-path` is `"objects"`, where the
 * shipped ceilings stand: they are honored only under `"batched"`. `params.renderPath`.
@@ -3183,6 +3287,11 @@ export type GraphtyWarningCode =
 */
 | "W_NETWORK_POLICY_IGNORED"
 /**
+* A font a project or style file carries could not be read by this browser. Labels in its
+* family draw in the fallback face; the rest of the file opened. `params.family`.
+*/
+| "W_FONT_NOT_LOADED"
+/**
 * A model or picture a project keeps by URL loaded from that URL, and is not the file the
 * project was saved with: the file at the URL changed. It is drawn. `params.url`,
 * `params.expected` and `params.found` (SHA-256 digests).
@@ -3296,6 +3405,14 @@ export type GraphtyWarningCode =
 */
 | "W_VERSION_UPGRADED"
 /**
+* A style layer named a channel graphty-element no longer has and that has no current reading
+* (`node.outlineWidth`, or a bound `node.haloScale`): the value was dropped and the rest of the
+* layer kept. `params.channel` is the channel, `params.layer` the layer's name. A saved halo
+* reads as a ring (`node.outerBorder*`) and a saved node outline as a border, with no warning.
+* Since 4.0.0.
+*/
+| "W_CHANNEL_REMOVED"
+/**
 * The `location-map` layout found no usable location for some nodes, and put them in its tray
 * or left them where they were. `params.missing` counts nodes with no value, `params.unparsed`
 * values no location format reads, `params.outOfRange` values out of range (see
@@ -3341,13 +3458,6 @@ export interface GroupMove {
     readonly b: string | number;
     readonly id: NodeId;
     readonly mostOfGroup: string | number;
-}
-
-// @public
-export interface GroupOutlineClick {
-    readonly group: string | number | boolean | null;
-    readonly layer: LayerId;
-    readonly shader: string;
 }
 
 // @public
@@ -3453,7 +3563,7 @@ export interface HistoryClearOptions {
 }
 
 // @public
-export type HistoryCode = "algo.run" | "algo.legacy" | "algo.remove" | "algo.move" | "algo.rename" | "algo.batch" | "algo.template" | "batch" | "data.add-nodes" | "data.add-edges" | "data.remove-nodes" | "data.remove-edges" | "data.edit" | "data.fix-issue" | "data.ignore-issue" | "data.ignore-issues" | "data.issues" | "data.clear" | "data.set" | "data.replace-nodes" | "data.replace-edges" | "data.merge-nodes" | "groups.collapse" | "groups.expand" | "data.import" | "data.import-source" | "data.steps-set" | "data.expand" | "data.source-expand" | "data.collapse" | "data.declare" | "data.set-source" | "data.remove-source" | "data.replace-source" | "data.join" | "data.edit-join" | "data.label" | "data.set-role" | "data.set-type" | "data.rename-column" | "data.hide-columns" | "data.show-columns" | "data.columns" | "data.derive" | "annotations.set" | "annotations.patch" | "style.add-layer" | "style.update-layer" | "style.remove-layer" | "style.move-layer" | "style.remove-layers" | "style.highlight" | "style.fix-channel" | "style.encode" | "style.template" | "style.suggested" | "style.add-folder" | "style.rename-row" | "style.move-row" | "style.pin-row" | "style.lock-row" | "style.hide-row" | "style.delete-row" | "style.duplicate-row" | "style.add-default-rows" | "style.save-palette" | "style.remove-palette" | "shader.add" | "shader.replace" | "shader.remove" | "asset.defaults" | "visibility.filter" | "visibility.clear-filter" | "visibility.window" | "visibility.clear-window" | "visibility.show-context" | "visibility.hide-context" | "visibility.step-add" | "visibility.step-edit" | "visibility.step-on" | "visibility.step-off" | "visibility.step-remove" | "visibility.condition-add" | "visibility.condition-edit" | "visibility.condition-on" | "visibility.condition-off" | "visibility.condition-remove" | "visibility.steps" | "visibility.playback" | "visibility.hide-nodes" | "visibility.show-nodes" | "time.field" | "time.clear-field" | "set.create" | "set.rename" | "set.redefine" | "set.members" | "set.remove" | "set.restore" | "note.add" | "note.update" | "note.remove" | "note.merge" | "view.save" | "view.remove" | "view.rename" | "view.move" | "view.key" | "view.starting" | "view.open" | "tour.save" | "tour.remove" | "tour.rename" | "tour.move" | "view.dimension" | "view.immersive" | "config.set" | "positions.set" | "positions.pin" | "positions.release" | "node.drag" | "layout.set" | "layout.rerun" | "layout.behavior" | "layout.scope" | "layout.whole-graph" | "project.open" | "document.open" | "transaction";
+export type HistoryCode = "algo.run" | "algo.legacy" | "algo.remove" | "algo.move" | "algo.rename" | "algo.batch" | "algo.template" | "batch" | "data.add-nodes" | "data.add-edges" | "data.remove-nodes" | "data.remove-edges" | "data.edit" | "data.fix-issue" | "data.ignore-issue" | "data.ignore-issues" | "data.issues" | "data.clear" | "data.set" | "data.replace-nodes" | "data.replace-edges" | "data.merge-nodes" | "groups.collapse" | "groups.expand" | "data.import" | "data.import-source" | "data.steps-set" | "data.expand" | "data.source-expand" | "data.collapse" | "data.declare" | "data.set-source" | "data.remove-source" | "data.replace-source" | "data.join" | "data.edit-join" | "data.label" | "data.set-role" | "data.set-type" | "data.rename-column" | "data.hide-columns" | "data.show-columns" | "data.columns" | "data.derive" | "annotations.set" | "annotations.patch" | "style.add-layer" | "style.update-layer" | "style.remove-layer" | "style.move-layer" | "style.remove-layers" | "style.highlight" | "style.fix-channel" | "style.encode" | "style.template" | "style.suggested" | "style.add-folder" | "style.rename-row" | "style.move-row" | "style.pin-row" | "style.lock-row" | "style.hide-row" | "style.delete-row" | "style.duplicate-row" | "style.add-default-rows" | "style.save-palette" | "style.remove-palette" | "shader.add" | "shader.replace" | "shader.remove" | "asset.defaults" | "font.add" | "font.remove" | "visibility.filter" | "visibility.clear-filter" | "visibility.window" | "visibility.clear-window" | "visibility.show-context" | "visibility.hide-context" | "visibility.step-add" | "visibility.step-edit" | "visibility.step-on" | "visibility.step-off" | "visibility.step-remove" | "visibility.condition-add" | "visibility.condition-edit" | "visibility.condition-on" | "visibility.condition-off" | "visibility.condition-remove" | "visibility.steps" | "visibility.playback" | "visibility.hide-nodes" | "visibility.show-nodes" | "time.field" | "time.clear-field" | "set.create" | "set.rename" | "set.redefine" | "set.members" | "set.remove" | "set.restore" | "note.add" | "note.update" | "note.remove" | "note.merge" | "view.save" | "view.remove" | "view.rename" | "view.move" | "view.key" | "view.starting" | "view.open" | "tour.save" | "tour.remove" | "tour.rename" | "tour.move" | "view.dimension" | "view.immersive" | "config.set" | "positions.set" | "positions.pin" | "positions.release" | "node.drag" | "layout.set" | "layout.rerun" | "layout.behavior" | "layout.scope" | "layout.whole-graph" | "project.open" | "document.open" | "transaction";
 
 // @public
 export type HistoryOutcome = {
@@ -3841,11 +3951,13 @@ export interface LayerPosition {
 // @public
 export interface LayerProblem {
     readonly candidates?: readonly string[];
+    readonly channels?: readonly string[];
     readonly code: GraphtyErrorCode;
     readonly fact?: ShaderProblem;
     readonly message: string;
     readonly path?: string;
     readonly position?: number;
+    readonly reason?: DataSpecReason;
     readonly scope?: Selector_2;
 }
 
@@ -3942,6 +4054,7 @@ export interface LeftOutEdge {
 
 // @public
 export interface LegendBlock {
+    readonly address?: ShaderParamAddress | ListItemAddress | LabelFieldAddress;
     readonly channel: Channel;
     readonly domain?: {
         readonly min: number;
@@ -4754,7 +4867,7 @@ export interface PaletteToSave {
 
 // @public
 export type ParamEncodingSpec = (Omit<EncodingSpec, "channel"> | Omit<ColumnEncodingSpec, "channel">) & {
-    readonly channel: ShaderParamAddress;
+    readonly channel: ShaderParamAddress | LabelFieldAddress | ListItemAddress;
 };
 
 // @public
@@ -5246,7 +5359,7 @@ export interface ProjectShader {
 }
 
 // @public
-export type ProjectSlice = "graph" | "config" | "layout" | "pins" | "arrangement" | "runs" | "styles" | "visibility" | "sets" | "views" | "tours" | "notes" | "attributes" | "valueLabels" | "shaders" | "modelDefaults";
+export type ProjectSlice = "graph" | "config" | "layout" | "pins" | "arrangement" | "runs" | "styles" | "visibility" | "sets" | "views" | "tours" | "notes" | "attributes" | "valueLabels" | "shaders" | "modelDefaults" | "fonts";
 
 // @public
 export type ProjectSource = Blob | Uint8Array | string;
@@ -5360,6 +5473,7 @@ export interface ReadableValue {
         readonly max: number;
     };
     readonly runId?: RunId;
+    readonly spread?: "categories" | "numbers";
     readonly technicalName: string;
     readonly tests: readonly RuleTestKind[];
     readonly usedBy?: readonly AttributeUse[];
@@ -6872,7 +6986,7 @@ export type SessionCapabilities = Pick<Capabilities, "acceleration" | "xr" | "ca
 export type SessionCatalogApi = Omit<CatalogApi, DeprecatedCatalogMethod>;
 
 // @public
-export type SessionCommand = AlgorithmRunCommand | AlgoLegacyCommand | AlgoRemoveCommand | AlgoMoveCommand | AlgoRenameCommand | DataCommand | DataDeriveCommand | DataIssuesCommand | SourceExpandOpCommand | DataStepsSetCommand | StyleCommand | ShaderCommand | AssetCommand | VisibilityCommand | SetCommand | NoteCommand | ViewCommand | TourCommand | AnnotationsCommand | ConfigSetCommand | PositionsCommand | LayoutCommand | BatchCommand;
+export type SessionCommand = AlgorithmRunCommand | AlgoLegacyCommand | AlgoRemoveCommand | AlgoMoveCommand | AlgoRenameCommand | DataCommand | DataDeriveCommand | DataIssuesCommand | SourceExpandOpCommand | DataStepsSetCommand | StyleCommand | ShaderCommand | AssetCommand | FontCommand | VisibilityCommand | SetCommand | NoteCommand | ViewCommand | TourCommand | AnnotationsCommand | ConfigSetCommand | PositionsCommand | LayoutCommand | BatchCommand;
 
 // @public
 export interface SessionConfig extends ProjectConfig {
@@ -7099,7 +7213,6 @@ export interface SessionEventMap {
         readonly y: number;
         readonly secondary: boolean;
     };
-    "canvas:group-outline-click": GroupOutlineClick;
     "capabilities:changed": {
         readonly capabilities: SessionCapabilities;
     };
@@ -7171,6 +7284,9 @@ export interface SessionEventMap {
         readonly shown: boolean;
     };
     "style:changed": StyleChange;
+    "style:highlight-color-changed": {
+        readonly color: string;
+    };
     "style:list-changed": {
         readonly cause: HistoryCause;
     };
@@ -7261,6 +7377,7 @@ export interface SessionHistory {
     readonly bytes: number;
     cancel(pending: PendingId): readonly PendingStep[];
     clear(options?: HistoryClearOptions): void;
+    endStep(): void;
     limitBytes: number;
     limitSteps: number;
     readonly nextUndo: {
@@ -7617,7 +7734,7 @@ export interface SettingEffect extends CodedFact<SettingEffectCode> {
 }
 
 // @public
-export type SettingEffectCode = "setting.inEffect" | "setting.notIn2d";
+export type SettingEffectCode = "setting.inEffect" | "setting.notIn2d" | "setting.notIn3d";
 
 // @public
 export interface SetUser {
@@ -7693,7 +7810,6 @@ export type ShaderText = string;
 
 // @public
 export interface ShaderUse {
-    readonly groupBy?: string;
     readonly off?: true;
     readonly params?: Readonly<Record<string, ShaderParamValue>>;
     readonly place?: ShaderPlace;
@@ -9348,6 +9464,7 @@ export interface StyleCounts {
 
 // @public
 export interface StyleDocument {
+    fonts?: readonly StyleDocumentFont[];
     ids?: readonly (LayerId | undefined)[];
     labelLooks?: readonly LabelLookDescriptor[];
     layers: readonly LayerSpec[];
@@ -9360,6 +9477,15 @@ export interface StyleDocument {
     }[];
     tree?: readonly StyleDocumentRow[];
     version: 1;
+}
+
+// @public
+export interface StyleDocumentFont {
+    readonly byteLength: number;
+    readonly data: string;
+    readonly family: string;
+    readonly format: FontFormat;
+    readonly sha256: string;
 }
 
 // @public
@@ -9380,11 +9506,18 @@ export interface StyleExplanation {
     readonly channels: readonly ChannelExplanation[];
     readonly contributions: readonly StyleContribution[];
     readonly merged: ResolvedStyle;
+    readonly notes?: readonly CodedFact<GraphtyWarningCode>[];
+}
+
+// @public
+export interface StyleFamilyValues {
+    readonly encode: Encoding;
+    readonly set: StaticStyle;
+    readonly uses: readonly ShaderUse[];
 }
 
 // @public
 export interface StyleFileDocument extends StyleDocument {
-    // (undocumented)
     readonly kind: "graphty-style";
 }
 
@@ -9463,19 +9596,24 @@ export interface StylesApi {
     counts(id: LayerId, options?: {
         readonly scope?: "graph" | "visible";
     }): StyleCounts;
-    defaultValue(channel: Channel, edge?: EdgeId): ChannelValue | undefined;
+    dataFacts(layerId: LayerId, channel: DataChannel, node: NodeId): DataFacts;
+    dataSample(layerId: LayerId, channel: DataChannel, find: "first" | "next" | "undrawn" | "missing", after?: NodeId): NodeId | null;
+    defaultValue(channel: Channel, edge?: EdgeId, read?: (other: Channel) => unknown): ChannelValue | undefined;
     deleteRow(id: StyleRowId, options?: RunOptions): Run<readonly LayerId[]>;
     drawnCount(id: LayerId): number;
     drawnValues(channel: Channel): readonly DrawnValue[];
     duplicateRow(id: StyleRowId, name?: string, options?: RunOptions): Run<RowParts>;
     encode(spec: EncodingSpec | ColumnEncodingSpec, options?: RunOptions): Run<Layer>;
     explain(target: ExplainTarget): StyleExplanation;
+    familyMember(layer: LayerId, family: StyleFamilyId): string | undefined;
+    familyValues(layer: LayerId, family: StyleFamilyId, member?: string): StyleFamilyValues | undefined;
     get(id: LayerId): Layer | undefined;
     grayCollisions(options?: StyleGrayCollisionOptions): readonly StyleGrayCollision[];
     groups(id: LayerId, path: Path): readonly ValueGroup[];
     hideRow(id: StyleRowId, hidden: boolean, options?: RunOptions): Run<StyleRow>;
     highlight(spec: HighlightSpec, options?: RunOptions): Run<readonly Layer[]>;
     highlightStyle(target: SelectorTarget): StaticStyle;
+    labelsBeneath(target: "node" | "edge", below?: LayerId): readonly LabelEntry[];
     layerGroups(ids: readonly LayerId[], binding: Omit<RuleBinding, "by">, options: {
         readonly channel: Channel;
     }): readonly LayerGroup[];
@@ -9486,7 +9624,9 @@ export interface StylesApi {
     lockRow(id: StyleRowId, locked: boolean, options?: RunOptions): Run<StyleRow>;
     mark(spec: MarkSpec, options?: RunOptions): Run<readonly Layer[]>;
     move(id: LayerId, before: LayerId | null, options?: RunOptions): Run<void>;
+    moveListItems(id: LayerId, channels: readonly Channel[], order: readonly number[], options?: RunOptions): Run<Layer>;
     moveRow(id: StyleRowId, to: StyleRowPlace, options?: RunOptions): Run<StyleRow>;
+    newLabelId(id: LayerId, taken?: readonly string[]): string;
     parts(id: LayerId): RowParts | undefined;
     pinRow(id: StyleRowId, pin: StyleRowPin, options?: RunOptions): Run<StyleRow>;
     preview(binding: RuleBinding, options: {
@@ -9533,6 +9673,7 @@ export interface StylesApi {
     readonly shownBranches: BranchesView | null;
     // @beta
     readonly shownDraft: DraftView | null;
+    switchFamily(layer: LayerId, family: StyleFamilyId, member: string, start?: Partial<StyleFamilyValues>, options?: RunOptions): Run<Layer>;
     toDocument(): StyleDocument;
     toFile(): StyleFileDocument;
     tree(): readonly StyleRow[];
@@ -10092,7 +10233,7 @@ export interface UnboundLayer {
 export type UnboundLayerCode = "layer.detached" | "layer.unanswered";
 
 // @public
-export type UndrawnCode = "caption.noArrow" | "shader.unknown" | "shader.target-mismatch" | "shader.place-unsupported" | "shader.stack-cap" | "shader.group-cap" | "edge.lift-needs-flat-layout";
+export type UndrawnCode = "caption.noArrow" | "shader.unknown" | "shader.target-mismatch" | "shader.place-unsupported" | "shader.stack-cap" | "shader.group-cap" | "label.cap" | "edge.lift-needs-flat-layout";
 
 // @beta
 export interface UnionBranch {

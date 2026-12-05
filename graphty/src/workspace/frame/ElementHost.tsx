@@ -110,6 +110,9 @@ export function ElementHost({
     // Graph settings: the reader's choices, view preferences that record no step. Same size at
     // any depth follows the size binding until the reader sets it.
     const labelsAvoid = useWorkspaceState((state) => state.labelsAvoid);
+    const keepUpright = useWorkspaceState((state) => state.keepUpright);
+    const labelText = useWorkspaceState((state) => state.labelText);
+    const labelSampleCell = useWorkspaceState((state) => state.labelSampleCell);
     const sameSize = useWorkspaceState((state) => state.sameSizeAtAnyDepth) ?? sizeBound;
     // Settings' "Map layout automatically enables depth-independent size": while the map is drawn,
     // every node keeps one size on screen, so zooming to a region pulls apart the nodes a world
@@ -124,8 +127,13 @@ export function ElementHost({
     const followSelection = useWorkspaceState((state) => state.followSelection);
     const layoutBehavior = useMemo<NonNullable<GraphtyElement["layoutBehavior"]>>(
         () => ({
-            labels: { declutter: !allLabelsShown, avoidNodesAndEdges: labelsAvoid },
-            node: { sizeSpace },
+            labels: {
+                declutter: !allLabelsShown,
+                avoidNodesAndEdges: labelsAvoid,
+                ...(labelText === null ? {} : { labelText }),
+                ...(labelSampleCell === null ? {} : { sampleCell: labelSampleCell }),
+            },
+            node: { sizeSpace, upright: keepUpright },
             rendering: { onDemand: true },
             layout: { visibleOnly: layoutShownOnly },
             // A pick moves the camera; a filter card's Select or an undo does not. The inspector
@@ -139,7 +147,16 @@ export function ElementHost({
                 hoverWhileDragging: false,
             },
         }),
-        [allLabelsShown, labelsAvoid, sizeSpace, layoutShownOnly, followSelection],
+        [
+            allLabelsShown,
+            labelsAvoid,
+            keepUpright,
+            labelText,
+            labelSampleCell,
+            sizeSpace,
+            layoutShownOnly,
+            followSelection,
+        ],
     );
     // The element follows the system's reduced-motion setting itself (no glides, no auto-rotate, a
     // running layout shown once settled), and the globe is drawn as the earth from space
@@ -199,6 +216,28 @@ export function ElementHost({
         };
     }, [onReady, defined]);
 
+    // A press on the drawing while a pop-out is open only closes the pop-out, as in Figma (#10381):
+    // it never reaches the drawing, so it selects nothing and the inspector keeps the layer it shows.
+    // Stopped on the way down, at the host; the pop-outs still hear the press as its mousedown,
+    // which is how compact-mantine reads a touch, and close. Babylon.js ignores the pointer up of a
+    // press it never saw.
+    useEffect(() => {
+        const element = ref.current;
+        if (!defined || element === null) {
+            return undefined;
+        }
+
+        const claim = (event: PointerEvent): void => {
+            if (document.querySelector("[data-popout-id]") !== null) {
+                event.stopPropagation();
+            }
+        };
+        element.addEventListener("pointerdown", claim, { capture: true });
+        return () => {
+            element.removeEventListener("pointerdown", claim, { capture: true });
+        };
+    }, [defined]);
+
     if (failed) {
         // The element's code could not be fetched (a network error, or a chunk gone after a
         // deploy): said, with Retry, the start page's words for the same failure.
@@ -236,6 +275,9 @@ export function ElementHost({
             // window leave shown (design/working-graph/design.md).
             workingGraph
             zoomToPointer
+            // The camera keys work wherever focus is in the page, not only on the drawing, except
+            // in a field, menu or other control that takes those keys (issue #10377).
+            cameraKeysRoot={document}
             // A large graph is drawn batched and smoothed only once the view is still: the app
             // chooses the thresholds, the element watches the counts and switches.
             batchedAboveNodes={batchedAboveNodes}

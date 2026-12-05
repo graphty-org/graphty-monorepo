@@ -9,7 +9,13 @@
  * marked in the layer's `userData` so the row keeps finding it.
  */
 
-import type { ChannelDescriptor, ShaderUse } from "@graphty/graphty-element/catalog";
+import {
+    type ChannelDescriptor,
+    channelDescriptor,
+    DATA_FIXED_CHANNELS,
+    type DataChannel,
+    type ShaderUse,
+} from "@graphty/graphty-element/catalog";
 import type { Binding, Channel, ChannelValue, CombineMode, LayerId } from "@graphty/graphty-element/schema";
 import {
     type ColumnRef,
@@ -22,7 +28,17 @@ import {
 
 import { findTreeRow, rowLayers as treeRowLayers, rowName } from "../graph-place/rows";
 import type { BeneathValue, RowContext } from "./PropertyRow";
-import { channelPhrase, type EncodeKey, hexOf, isShaderParam, logUnexpected, OPACITY_OF, readableName } from "./words";
+import {
+    channelPhrase,
+    type EncodeKey,
+    hexOf,
+    isAddress,
+    isLabelField,
+    isListItem,
+    isShaderParam,
+    logUnexpected,
+    readableName,
+} from "./words";
 
 /** Which side of the Style tab: nodes or edges. */
 export type Target = "node" | "edge";
@@ -34,7 +50,7 @@ export type Target = "node" | "edge";
  * @returns the value, if the layer sets one.
  */
 function setOf(layer: Layer, key: EncodeKey): ChannelValue | undefined {
-    return isShaderParam(key) ? undefined : layer.set?.[key];
+    return isAddress(key) ? undefined : layer.set?.[key];
 }
 
 /** A binding that reads a value from the data. */
@@ -54,12 +70,15 @@ export interface Line {
     readonly combine?: CombineMode;
     /** The lines of a `{ template }` binding: text built from several values. */
     readonly template?: readonly string[];
+    /** The whole `{ template }` binding: its lines, its number format and its values. */
+    readonly templateBinding?: TemplateWrite;
 }
 
-/** Text built from several values: a `{ template }` binding's lines. */
-export interface TemplateWrite {
-    readonly template: readonly string[];
-}
+/** Text built from several values: a `{ template }` binding (its lines, and its format and values if any). */
+export type TemplateWrite = Extract<Binding, { template: readonly string[] }>;
+
+/** What a line writes: a literal, a binding to data, or a formatted string. */
+export type LineWrite = LiteralWrite | { readonly binding: DataBinding } | TemplateWrite;
 
 /** A literal value to write, and how it meets what lies beneath (a number only). */
 export interface LiteralWrite {
@@ -106,7 +125,7 @@ export function lineOf(layers: readonly Layer[], channel: EncodeKey): Line | und
                 return { layer, binding: bound };
             }
             if ("template" in bound) {
-                return { layer, template: bound.template };
+                return { layer, template: bound.template, templateBinding: bound };
             }
             return bound.combine === undefined || bound.combine === "replace"
                 ? { layer, value: bound.value }
@@ -317,7 +336,7 @@ export async function writeLine(
     ids: readonly LayerId[],
     target: Target,
     channel: EncodeKey,
-    write: LiteralWrite | { readonly binding: DataBinding } | TemplateWrite,
+    write: LineWrite,
     fresh: NewLayer | undefined,
     also?: Readonly<Partial<Record<Channel, ChannelValue>>>,
     alsoReplaces = false,
@@ -341,7 +360,9 @@ export async function writeLine(
         .reverse()
         .find((layer) => !layer.locked && (!everything || home === undefined || sameSelector(layer.selector, home)));
     // A literal that combines with what lies beneath is an encoding of the value; a plain one is set.
-    const combined = "value" in write && write.combine !== undefined && write.combine !== "replace";
+    // An address (a list's item, a shader's parameter) holds a literal only as an encoding of the value.
+    const combined =
+        "value" in write && ((write.combine !== undefined && write.combine !== "replace") || isAddress(channel));
     const literal = "value" in write && !combined ? { [channel]: write.value } : undefined;
     // Values written with it in the same step (a new label's size), where the layer has none.
     const extra = Object.fromEntries(
@@ -373,18 +394,19 @@ export async function writeLine(
  * @param combined - whether the literal combines with what lies beneath.
  * @returns the encode, or undefined for a plain literal.
  */
-function encodeOf(
-    write: LiteralWrite | { readonly binding: DataBinding } | TemplateWrite,
-    channel: EncodeKey,
-    combined: boolean,
-): Layer["encode"] {
+function encodeOf(write: LineWrite, channel: EncodeKey, combined: boolean): Layer["encode"] {
     if ("binding" in write) {
         return { [channel]: write.binding };
     }
     if ("template" in write) {
-        return { [channel]: { template: write.template } };
+        return { [channel]: write };
     }
-    return combined ? { [channel]: { value: write.value, combine: write.combine } } : undefined;
+    if (!combined) {
+        return undefined;
+    }
+    return write.combine === undefined
+        ? { [channel]: { value: write.value } }
+        : { [channel]: { value: write.value, combine: write.combine } };
 }
 
 /**
@@ -500,21 +522,12 @@ async function addLine(styles: GraphSession["styles"], plan: LinePlan, fresh: Ne
  * @param channel - the channel.
  * @returns the line, or undefined.
  */
-export function lineIn(ctx: Pick<RowContext, "many" | "layers">, channel: Channel): Line | undefined {
-    return ctx.many === undefined ? lineOf(ctx.layers, channel) : ctx.many.line(channel);
-}
-
-/**
- * Whether a color field carries its opacity: Fill and Line do, unless the color or the opacity
- * varies by data, when the opacity keeps a line of its own.
- * @param ctx - the row.
- * @param channel - the color's channel.
- * @returns the opacity channel, or undefined.
- */
-export function carriedOpacity(ctx: Pick<RowContext, "many" | "layers">, channel: Channel): Channel | undefined {
-    const opacity = OPACITY_OF[channel];
-    const bound = (each: Channel): boolean => lineIn(ctx, each)?.binding !== undefined;
-    return opacity === undefined || bound(channel) || bound(opacity) ? undefined : opacity;
+export function lineIn(ctx: Pick<RowContext, "many" | "layers">, channel: EncodeKey): Line | undefined {
+    if (ctx.many === undefined) {
+        return lineOf(ctx.layers, channel);
+    }
+    // Several rows edited together share plain channels only.
+    return isAddress(channel) ? undefined : ctx.many.line(channel);
 }
 
 /**
@@ -530,7 +543,7 @@ export function carriedOpacity(ctx: Pick<RowContext, "many" | "layers">, channel
 export function writeIn(
     ctx: Pick<RowContext, "many" | "session" | "row" | "side" | "fresh">,
     channel: EncodeKey,
-    write: LiteralWrite | { readonly binding: DataBinding },
+    write: LineWrite,
     also?: Readonly<Partial<Record<Channel, ChannelValue>>>,
     alsoReplaces = false,
     after?: HistoryStepId,
@@ -562,7 +575,7 @@ export function writeIn(
 export async function removeLine(
     session: Pick<GraphSession, "styles">,
     layer: Layer,
-    ...channels: Channel[]
+    ...channels: EncodeKey[]
 ): Promise<void> {
     // The layer as the element holds it now, not the caller's snapshot: two removes in a row would
     // otherwise each write back the snapshot, and the second would restore what the first took.
@@ -589,9 +602,29 @@ export function startingValue(
     session?: GraphSession,
     selector?: Layer["selector"],
 ): ChannelValue {
-    const own = APP_STARTS[descriptor.channel];
-    if (own !== undefined) {
-        return own;
+    const value = startingValueOrNone(descriptor, session, selector);
+    if (value === undefined) {
+        throw new Error(`graphty-element states no starting value for ${descriptor.channel}`);
+    }
+    return value;
+}
+
+/**
+ * `startingValue`, or undefined for a channel the element states no starting value for (a list,
+ * an asset): one that waits for the reader's first pick.
+ * @param descriptor - the channel.
+ * @param session - the element's session, when the layer may be a selection's.
+ * @param selector - the selector of the layer the line goes on, when known.
+ * @returns the value, or undefined.
+ */
+function startingValueOrNone(
+    descriptor: ChannelDescriptor,
+    session?: GraphSession,
+    selector?: Layer["selector"],
+): ChannelValue | undefined {
+    // graphty-element's first value for a channel whose default draws nothing (a pattern count of 10).
+    if (descriptor.start !== undefined) {
+        return descriptor.start;
     }
     const highlight =
         session !== undefined && selector?.match === "ids"
@@ -607,18 +640,8 @@ export function startingValue(
         (descriptor.accepts === "number" ? descriptor.min : undefined) ??
         (descriptor.accepts === "enum" ? descriptor.values?.[0] : undefined) ??
         (descriptor.accepts === "text" ? "" : undefined);
-    if (value === undefined) {
-        throw new Error(`graphty-element states no starting value for ${descriptor.channel}`);
-    }
     return value;
 }
-
-/**
- * Starting values the app chooses where the element has no value that draws what is there now.
- * A pattern count left unset follows the element's spacing rule, which differs edge by edge, and
- * the channel's floor (2) draws only a mark at each end, so the line seems to vanish.
- */
-const APP_STARTS: Readonly<Partial<Record<Channel, ChannelValue>>> = { "edge.patternCount": 10 };
 
 /**
  * What `encode()` would store for a choice on a channel, from the element.
@@ -636,8 +659,9 @@ export function propose(
         choice.kind === "column"
             ? { column: choice.column, ...appRange(channel) }
             : { run: choice.runId, field: choice.field, ...appRange(channel) };
-    // The element takes a channel and a shader parameter's address in two spec shapes.
-    if (isShaderParam(channel)) {
+    // The two arms run the same call; they are split only so TypeScript narrows `channel` to one
+    // spec shape each (a plain channel, or a shader parameter's, further label field's or list item's address).
+    if (isShaderParam(channel) || isLabelField(channel) || isListItem(channel)) {
         return session.styles.proposeEncoding({ ...spec, channel });
     }
     return session.styles.proposeEncoding({ ...spec, channel });
@@ -773,7 +797,50 @@ export function beneathOf(
     const agreement = agreementBeneath(session, row, undefined, scope);
     return (channel) => {
         const entry = agreement.channels.find((c) => c.channel === channel);
+        if (entry?.state === "mixed") {
+            return { mixed: true };
+        }
         return entry?.state === "agree" && entry.value !== undefined ? { value: entry.value } : {};
+    };
+}
+
+/** Who paints a channel over a row's elements: its agreement entry, how many it paints, and each layer's share. */
+interface RowShares {
+    readonly covered: number;
+    readonly painted: number;
+    readonly shares: readonly { readonly layerId: LayerId; readonly count: number }[];
+}
+
+/**
+ * graphty-element's answer over a row's own elements with the whole stack (`styles.agreement` with `over`), read by
+ * channel.
+ * @param session - the element's session.
+ * @param row - the tree row.
+ * @returns a reader by channel: undefined for every channel when the answer is not read over the row.
+ */
+function rowShares(session: GraphSession, row: string): (channel: Channel) => RowShares | undefined {
+    let agreement: ReturnType<GraphSession["styles"]["agreement"]>;
+    try {
+        agreement = session.styles.agreement("graph", undefined, { over: row });
+    } catch (error) {
+        logUnexpected("styles.agreement", error, ["E_UNKNOWN_LAYER"]);
+        return () => undefined;
+    }
+    if (agreement.readOver !== "row") {
+        return () => undefined;
+    }
+    return (channel) => {
+        const entry = agreement.channels.find((c) => c.channel === channel);
+        if (entry === undefined) {
+            return undefined;
+        }
+        const read = agreement.elements ?? { nodes: 0, edges: 0 };
+        const painted = (channel.startsWith("node.") ? read.nodes : read.edges) - entry.unpainted;
+        const shares =
+            entry.state === "agree"
+                ? [{ layerId: entry.layerId, count: painted }]
+                : entry.breakdown.map((share) => ({ layerId: share.layerId, count: share.count }));
+        return { covered: entry.covered ?? 0, painted, shares };
     };
 }
 
@@ -792,28 +859,13 @@ export function hiddenByOf(
     row: string,
     ids: readonly LayerId[],
 ): (channel: Channel) => string | undefined {
-    let agreement: ReturnType<GraphSession["styles"]["agreement"]>;
-    try {
-        agreement = session.styles.agreement("graph", undefined, { over: row });
-    } catch (error) {
-        logUnexpected("styles.agreement", error, ["E_UNKNOWN_LAYER"]);
-        return () => undefined;
-    }
-    if (agreement.readOver !== "row") {
-        return () => undefined;
-    }
+    const sharesOf = rowShares(session, row);
     return (channel) => {
-        const entry = agreement.channels.find((c) => c.channel === channel);
-        if (entry === undefined || (entry.covered ?? 0) === 0) {
+        const read = sharesOf(channel);
+        if (read === undefined || read.covered === 0) {
             return undefined;
         }
-        const read = agreement.elements ?? { nodes: 0, edges: 0 };
-        const of = channel.startsWith("node.") ? read.nodes : read.edges;
-        const shares =
-            entry.state === "agree"
-                ? [{ layerId: entry.layerId, count: of - entry.unpainted }]
-                : entry.breakdown.map((share) => ({ layerId: share.layerId, count: share.count }));
-        if (shares.some((share) => !ids.includes(share.layerId) && share.count > 0)) {
+        if (read.shares.some((share) => !ids.includes(share.layerId) && share.count > 0)) {
             return undefined;
         }
         const shaded = shaderCovers(session, ids, channel);
@@ -821,6 +873,45 @@ export function hiddenByOf(
             return undefined;
         }
         return shaded.map((share) => ownShaderName(session, share.layerId, channel)).find((n) => n !== undefined);
+    };
+}
+
+/**
+ * Which of a row's fields a layer outside the row draws over on every one of the row's elements: a
+ * layer above that paints the channel there, or one that draws a shader in place of it. Read from
+ * graphty-element's answer over the row's own elements with the whole stack (`styles.agreement`
+ * with `over`) and the row's counts (`styles.counts(...).covers`). A layer above that draws over
+ * only some of them (Selected over a few) is not reported: the row's own value still draws.
+ * @param session - the element's session.
+ * @param row - the tree row.
+ * @param ids - the row's layers.
+ * @returns a reader by channel: the name of the layer drawn instead, or undefined.
+ */
+export function paintedOverOf(
+    session: GraphSession,
+    row: string,
+    ids: readonly LayerId[],
+): (channel: Channel) => string | undefined {
+    const sharesOf = rowShares(session, row);
+    const nameOf = (id: LayerId): string | undefined => session.styles.get(id)?.name;
+    return (channel) => {
+        const read = sharesOf(channel);
+        if (read === undefined) {
+            return undefined;
+        }
+        const { painted, shares } = read;
+        if (painted > 0 && shares.every((share) => !ids.includes(share.layerId))) {
+            return nameOf(shares[0].layerId);
+        }
+        if (read.covered < painted || painted === 0) {
+            return undefined;
+        }
+        // A shader drawn in place of the channel on all of them, by a layer outside the row.
+        const covers = shaderCovers(session, ids, channel);
+        const top = covers.at(0);
+        return top !== undefined && top.count >= painted && covers.every((share) => !ids.includes(share.layerId))
+            ? nameOf(top.layerId)
+            : undefined;
     };
 }
 
@@ -900,8 +991,32 @@ export function startFor(
     ctx: Pick<RowContext, "session" | "beneath" | "layers" | "fresh">,
     descriptor: ChannelDescriptor,
 ): ChannelValue {
+    const value = startForOrNone(ctx, descriptor);
+    if (value === undefined) {
+        throw new Error(`graphty-element states no starting value for ${descriptor.channel}`);
+    }
+    return value;
+}
+
+/**
+ * `startFor`, or undefined for a channel with no starting value, which waits for the reader's first pick.
+ * @param ctx - the row.
+ * @param descriptor - the property.
+ * @returns the value, or undefined.
+ */
+export function startForOrNone(
+    ctx: Pick<RowContext, "session" | "beneath" | "layers" | "fresh">,
+    descriptor: ChannelDescriptor,
+): ChannelValue | undefined {
     const beneath = ctx.beneath(descriptor.channel).value;
-    if (beneath !== undefined) {
+    // A channel graphty-element starts elsewhere (an animation speed of 1) does not start from a beneath that
+    // draws nothing: its default, its off value or what the element draws with nothing set.
+    const blank =
+        descriptor.start !== undefined &&
+        [descriptor.default, descriptor.off, ctx.session.styles.defaultValue(descriptor.channel)].includes(
+            beneath as ChannelValue,
+        );
+    if (beneath !== undefined && !blank) {
         if (descriptor.accepts === "color") {
             const hex = hexOf(beneath);
             if (hex !== null) {
@@ -912,7 +1027,76 @@ export function startFor(
         }
     }
     const selector = ctx.layers.find((layer) => !layer.locked)?.selector ?? ctx.fresh?.selector;
-    return startingValue(descriptor, ctx.session, selector);
+    return startingValueOrNone(descriptor, ctx.session, selector);
+}
+
+/**
+ * The values graphty-element says a style editor writes beside a channel when it adds it, beyond its needs
+ * (`startsWith`: a plate behind the node starts as a card), for the partners the row does not set.
+ * @param ctx - the row.
+ * @param channel - the channel added.
+ * @returns the partners' values.
+ */
+export function startsWithFor(
+    ctx: Pick<RowContext, "many" | "layers">,
+    channel: Channel,
+): Partial<Record<Channel, ChannelValue>> {
+    return Object.fromEntries(
+        (channelDescriptor(channel)?.startsWith ?? [])
+            .filter((partner) => lineIn(ctx, partner.channel) === undefined)
+            .map((partner) => [partner.channel, partner.value]),
+    );
+}
+
+/**
+ * The values graphty-element says a channel needs written beside it to draw (`needs`, else its part's),
+ * for the partners the row does not set and the layers beneath draw nothing for (an element default is
+ * not a layer beneath: a border's default color draws nothing without a width). Nothing for a value that
+ * switches the channel off.
+ * @param ctx - the row.
+ * @param channel - the channel written.
+ * @param value - the value written, when a plain one.
+ * @returns the partners' values.
+ */
+export function needsFor(
+    ctx: Pick<RowContext, "session" | "beneath" | "layers" | "many">,
+    channel: Channel,
+    value?: unknown,
+): Partial<Record<Channel, ChannelValue>> {
+    const descriptor = channelDescriptor(channel);
+    if (descriptor === undefined || value === false || value === "none" || value === descriptor.off) {
+        return {};
+    }
+    const head = descriptor.modifies === undefined ? undefined : channelDescriptor(descriptor.modifies);
+    const needs = descriptor.needs ?? head?.needs ?? [];
+    // A data spec the row sets fills its fixed lists (a chart's colors): those need no value of their own, and
+    // graphty-element refuses one beside the spec.
+    const filled = new Set(
+        (Object.keys(DATA_FIXED_CHANNELS) as DataChannel[])
+            .filter((data) => lineIn(ctx, data) !== undefined)
+            .flatMap((data) => DATA_FIXED_CHANNELS[data]),
+    );
+    return Object.fromEntries(
+        needs
+            .filter((need) => need.channel !== channel && lineIn(ctx, need.channel) === undefined)
+            .filter((need) => !filled.has(need.channel))
+            .filter((need) => {
+                const partner = channelDescriptor(need.channel);
+                const beneath = ctx.beneath(need.channel).value;
+                // A width or an opacity draws above 0; a color draws unless it is the off value; any other
+                // partner (a line style, a mesh detail) draws for this channel only at the value it needs.
+                if (typeof need.value === "number") {
+                    return !(typeof beneath === "number" && beneath > 0);
+                }
+                if (partner?.accepts === "color") {
+                    return (
+                        typeof beneath !== "string" || beneath === "" || beneath === "none" || beneath === partner.off
+                    );
+                }
+                return String(beneath) !== String(need.value);
+            })
+            .map((need) => [need.channel, need.value]),
+    );
 }
 
 /**

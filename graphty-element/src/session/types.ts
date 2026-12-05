@@ -58,6 +58,7 @@ import type {
     StyleDocument,
 } from "../catalog/types";
 import type { DataConfig } from "../config/DataConfig";
+import type { FramingExtent } from "../config/Framing";
 import type {
     GraphBackgroundConfig,
     GraphSelectionStyleConfig,
@@ -71,6 +72,7 @@ import type { DrawnAnnotation } from "./annotations";
 import type { AssetId, AssetsApi } from "./assets/AssetsApi";
 import type { CostEstimate, CostGateLimits, CostMeasurement, MachineCalibration } from "./cost";
 import type { FilesApi } from "./files/kindOf";
+import type { FontsApi } from "./fonts";
 import type { SessionGraphs } from "./graphs/GraphsApi";
 import type { GroupsApi } from "./groups";
 import type { DataIssue, FixCode, FixResult, IssueId } from "./issues";
@@ -7121,7 +7123,7 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
      *     name: "New",
      *     target: "node",
      *     selector: { match: "expression", where: "graphty.draft == 'new'" },
-     *     set: { "node.haloColor": "#7048e8", "node.haloScale": 1.4, "node.haloOpacity": 1 },
+     *     set: { "node.outerBorderColor": "#7048e8", "node.outerBorderWidth": 0.2 },
      * });
      * await draft.display(true); // the graph as the commit would leave it, its new nodes ringed
      * await draft.show("before"); // the graph as it is now
@@ -7537,14 +7539,20 @@ export interface ProjectConfig {
     readonly runAlgorithmsOnLoad: boolean;
     /** What the graph is drawn against: a color or a skybox, and a shader over either. */
     readonly background: GraphBackgroundConfig;
-    /** What a selected node's halo looks like. */
+    /**
+     * What a selected node's highlight looks like. While {@link ProjectConfig.startingRows} is off,
+     * these settings draw it themselves, and with it on the starting Selected row draws it: either
+     * way as a ring outside the node's border (`node.outerBorder*`), `(scale - 1) / 2` wide. With
+     * it on these settings draw nothing.
+     */
     readonly selectionStyle: GraphSelectionStyleConfig;
     /**
-     * What a pinned node's halo looks like, in the shape of {@link ProjectConfig.selectionStyle}
+     * What a pinned node's ring looks like, in the shape of {@link ProjectConfig.selectionStyle}
      * (only `color`, `scale` and `opacity` are read). Absent by default. Set when
      * {@link ProjectConfig.startingRows} turns on (in the same `config.set` or before), the default
      * rows gain a Pinned row (nodes in the state `"pinned"`, pinned to the top directly below
-     * Selected, drawing this halo). The row is ordinary data from then on: changing or clearing
+     * Selected, drawing this look as a ring outside the node's border, `node.outerBorder*`, `(scale - 1) / 2`
+     * wide). The row is ordinary data from then on: changing or clearing
      * this setting later leaves it as it is. The look is the consumer's choice, so nothing is drawn
      * for a pinned node until it is set.
      *
@@ -7555,10 +7563,11 @@ export interface ProjectConfig {
      */
     readonly pinnedStyle?: GraphSelectionStyleConfig;
     /**
-     * What a hovered node's halo looks like, in the shape of {@link ProjectConfig.selectionStyle}
+     * What a hovered node's ring looks like, in the shape of {@link ProjectConfig.selectionStyle}
      * (only `color`, `scale` and `opacity` are read). Absent by default. Set when
      * {@link ProjectConfig.startingRows} turns on (in the same `config.set` or before), the default
-     * Hovered row (nodes in the state `"hovered"`) draws this halo; unset, it writes nothing. The
+     * Hovered row (nodes in the state `"hovered"`) draws this ring outside the node's border
+     * (`node.outerBorder*`), as Pinned does; unset, it writes nothing. The
      * row is ordinary data from then on: changing or clearing this setting later leaves it as it
      * is. The look is the consumer's choice, so nothing is drawn for a hovered node until it is set.
      *
@@ -7570,10 +7579,11 @@ export interface ProjectConfig {
     readonly hoveredStyle?: GraphSelectionStyleConfig;
     /**
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
-     * nothing), Selected (pinned to the top, drawing a solid node halo and edge band in the selection
-     * settings' colors and sizes, a blue ring and band by default) and Hovered (pinned to the
+     * nothing), Selected (pinned to the top, drawing a solid node ring (`node.outerBorder*`, `(scale - 1) / 2`
+     * wide for the selection settings' `scale`) and edge band in the selection settings' colors
+     * and sizes, a blue ring and band by default), Hovered (pinned to the
      * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set), and Peeked (pinned to
-     * the top, a slate node halo and edge band on what `session.selection.peek` shows, the state
+     * the top, a slate node ring and edge outline on what `session.selection.peek` shows, the state
      * `"peeked"`). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
@@ -7719,7 +7729,7 @@ export interface ProjectConfig {
 /** How the element frames the graph: see {@link ProjectConfig.framing}. */
 export interface GraphFraming {
     /** What each node counts as: `"drawn"` the box it is drawn in, with its labels; `"centers"` its center alone. */
-    readonly extent: "drawn" | "centers";
+    readonly extent: FramingExtent;
     /** CSS pixels kept clear at each end of the canvas's shorter side, 0 or more; absent, a small margin. */
     readonly padding?: number;
     /**
@@ -7823,9 +7833,10 @@ export interface SessionConfig extends ProjectConfig {
         readonly minNodes: number;
     };
     /**
-     * Whether a graph setting changes the drawing in the view as it is now: lighting and same size
-     * at any depth do nothing in the 2D view, which is drawn flat and without depth. A settings
-     * panel shows only the settings in effect, without knowing which view ignores what.
+     * Whether a graph setting changes the drawing in the view as it is now: lighting, same size
+     * at any depth and keeping pictures upright do nothing in the 2D view, which is drawn flat and
+     * without depth, and the view's rotation does nothing in the 3D view. A settings panel shows only the settings in effect,
+     * without knowing which view ignores what.
      *
      * ```ts
      * session.config.inEffect("lighting"); // { inEffect: false, code: "setting.notIn2d", params: { setting: "lighting" } }
@@ -7839,48 +7850,36 @@ export interface SessionConfig extends ProjectConfig {
 }
 
 /**
- * A graph setting {@link SessionConfig.inEffect} answers for: the project's background, and the
- * element's `lighting` and `layoutBehavior` settings by their path.
+ * A graph setting {@link SessionConfig.inEffect} answers for: the project's background, the
+ * element's `lighting` and `layoutBehavior` settings by their path (`node.upright` since 3.73.0),
+ * and the project's `viewRotation` (since 3.72.0).
  * @since 3.26.0
  */
 export type GraphSettingKey =
     | "background"
     | "lighting"
     | "node.sizeSpace"
-    | "node.outlineWidth"
+    | "node.upright"
     | "labels.declutter"
-    | "labels.avoidNodesAndEdges";
+    | "labels.avoidNodesAndEdges"
+    | "viewRotation";
 
 /**
  * Why a graph setting is or is not in effect. `params.setting` names the setting.
  *
  * - `"setting.inEffect"`: it changes the drawing in this view.
  * - `"setting.notIn2d"`: the 2D view ignores it.
+ * - `"setting.notIn3d"`: the 3D view ignores it (since 3.72.0).
  *
  * More codes may be added in a minor release.
  * @since 3.26.0
  */
-export type SettingEffectCode = "setting.inEffect" | "setting.notIn2d";
+export type SettingEffectCode = "setting.inEffect" | "setting.notIn2d" | "setting.notIn3d";
 
 /** What {@link SessionConfig.inEffect} answers. @since 3.26.0 */
 export interface SettingEffect extends CodedFact<SettingEffectCode> {
     /** Whether the setting changes the drawing now. */
     readonly inEffect: boolean;
-}
-
-/**
- * A click on a group outline a style layer draws (a use at the place `group` on its
- * `node.shaders`): its layer, its shader, and the group's `groupBy` value (null for a use drawing
- * one outline).
- * @since 3.36.0
- */
-export interface GroupOutlineClick {
-    /** The layer whose outline was clicked. */
-    readonly layer: LayerId;
-    /** The outline's shader. */
-    readonly shader: string;
-    /** The group's `groupBy` value; null for a use drawing one outline. */
-    readonly group: string | number | boolean | null;
 }
 
 /**
@@ -8025,13 +8024,6 @@ export interface SessionEventMap {
               /** The edge clicked. */
               readonly edge: EdgeId;
           };
-    /**
-     * A click landed on a group outline a style layer draws (a use at the place `group`), and on
-     * no node or edge: the layer, the shader, and the group's `groupBy` value (null for a use
-     * drawing one outline). The topmost outline under the pointer is the one reported.
-     * @since 3.36.0
-     */
-    "canvas:group-outline-click": GroupOutlineClick;
     /**
      * The layout's motion changed: it started or restarted (`running`), was paused part-way
      * (`paused`), or came to rest (`settled`). `layout.motion` is `motion` when it arrives. Only a
@@ -8181,6 +8173,12 @@ export interface SessionEventMap {
         /** Whether a branches view is shown now. */
         readonly shown: boolean;
     };
+    /**
+     * The highlight color changed (`styles.setHighlightColor`): what a highlight that names no
+     * style of its own paints now, so a control showing it stays current.
+     * @since 3.59.0
+     */
+    "style:highlight-color-changed": { readonly color: string };
     /**
      * The element tried to paint something of its own and was refused.
      *
@@ -8516,7 +8514,8 @@ export type ProjectSlice =
     | "attributes"
     | "valueLabels"
     | "shaders"
-    | "modelDefaults";
+    | "modelDefaults"
+    | "fonts";
 
 /** What moved project state: a command, a history move, or a failed command being reverted. */
 export type HistoryCause = "command" | "undo" | "redo" | "restore" | "rollback";
@@ -8732,6 +8731,8 @@ export type HistoryCode =
     | "shader.replace"
     | "shader.remove"
     | "asset.defaults"
+    | "font.add"
+    | "font.remove"
     | "visibility.filter"
     | "visibility.clear-filter"
     | "visibility.window"
@@ -8901,6 +8902,14 @@ export interface SessionHistory {
      */
     cancel(pending: PendingId): readonly PendingStep[];
     /**
+     * End the newest step: the next edit records a step of its own, even one that would otherwise merge into it
+     * (back-to-back updates of the same setting of one layer merge, so a drag of a color picker is one step). A host
+     * calls it where one gesture of its reader ends and another begins (a press, a typed value committed), so two
+     * deliberate edits of the same setting are two undo steps.
+     * @since 3.40.0
+     */
+    endStep(): void;
+    /**
      * Drop every step: the current state becomes the baseline. Pending work that has already
      * changed something (an open transaction that wrote, a layout moving nodes) is canceled,
      * since its step would undo to a state older than the baseline. By default the rest of the
@@ -9013,6 +9022,8 @@ export interface CommandOutcomeMap {
     "shader.set": Promise<void>;
     /** Settles once the model's settings are recorded and the pass that repaints its nodes has run. */
     "asset.defaults": Promise<void>;
+    /** Settles once the font is recorded and its face is on the page. */
+    "font.set": Promise<void>;
     /** Settles once the filter is recorded and the pass that evaluates the masks has run. */
     "visibility.set": Promise<void>;
     /** Settles once the window is recorded and the pass that evaluates the masks has run. */
@@ -9915,6 +9926,12 @@ export interface GraphSession {
      */
     readonly shaders: SessionShaders;
     /**
+     * Font files the reader uploaded: add one from its bytes, and labels naming its family draw
+     * in it. Each font is saved with the project and in style files; adding and removing are
+     * undoable steps.
+     */
+    readonly fonts: FontsApi;
+    /**
      * The saved camera views, by name: camera states kept under a name of the consumer's
      * choosing. Saving and removing one are undoable steps; moving the camera to one is not.
      */
@@ -10255,11 +10272,6 @@ export interface ElementSession extends GraphSession {
      * @param kind - What the gesture did.
      */
     cameraGestureEnd(kind: CameraGestureKind): void;
-    /**
-     * Publishes `canvas:group-outline-click`; the renderer calls it for a click on a group outline.
-     * @param target - The outline's layer, shader and group.
-     */
-    groupOutlineClick(target: GroupOutlineClick): void;
     /**
      * Record the layout's motion and publish `layout:motion-changed` when it changed; the
      * renderer calls it whenever its layout starts, pauses or comes to rest.

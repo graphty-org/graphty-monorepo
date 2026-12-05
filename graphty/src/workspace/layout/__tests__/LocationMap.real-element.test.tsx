@@ -12,6 +12,7 @@ import "@graphty/graphty-element";
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 
+import { withoutFeatures } from "../../../test/features";
 import { dropOnFileRow } from "../../../test/file-row";
 import { render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { MAP_DEPTH_INDEPENDENT_SIZE } from "../../settings/preferences";
@@ -21,6 +22,9 @@ import { Workspace } from "../../Workspace";
 
 /** An image on disk, dropped in as a reader's file. */
 const FAVICON = `${server.config.root}/public/favicon.svg`;
+
+// Style panel v2 (the style-panel-v2 experiment) replaces the Graph settings these tests drive.
+withoutFeatures(["style-panel-v2"]);
 
 /** Three airports with a place each, and one node with none. */
 const NODES = [

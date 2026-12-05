@@ -181,6 +181,13 @@ export interface WorkspaceState {
      * that kind, else the kind the row styles (combined Style panel, 2026-10-16).
      */
     readonly styleSide: "node" | "edge";
+    /**
+     * Style panel v2: the things a section's "+" added that the row does not set yet, waiting for their first
+     * value, by row, kind and section (`<row ids>:<kind>:<section>`).
+     */
+    readonly styleWaiting: Readonly<Partial<Record<string, readonly string[]>>>;
+    /** Style panel v2: the words in the Style tab's find box. */
+    readonly styleQuery: string;
     readonly leftWidth: number;
     /** The Assistant panel's width once the reader resized it; null for its default. */
     readonly assistantWidth: number | null;
@@ -418,11 +425,26 @@ export interface WorkspaceState {
     readonly shaderNext: "node" | "edge" | "background" | null;
     /**
      * Graph settings, Labels: move a label off the nodes and edges it would cover, and with the
-     * overlap rule on, hide one with no place clear of labels and nodes. On by default: without it a
-     * name is drawn across the nodes in front of and behind it, which the overlap rule alone (labels
-     * against labels) never looks at.
+     * overlap rule on, hide one with no place clear of labels and nodes. Off by default (owner,
+     * 2026-11-19): a label is drawn where its style puts it, even over nodes or other labels.
      */
     readonly labelsAvoid: boolean;
+    /**
+     * Graph settings, Canvas, Marks: keep a node's chart, picture and pie the same way up on screen as
+     * the 3D camera orbits (graphty-element's `layoutBehavior.node.upright`). On by default.
+     */
+    readonly keepUpright: boolean;
+    /**
+     * Graph settings, Labels: how node labels draw their words (graphty-element's `labels.labelText`):
+     * "canvas", each label on its own canvas, or "glyphs", plain labels from one shared atlas. Null is
+     * unset: the element's own default.
+     */
+    readonly labelText: "canvas" | "glyphs" | null;
+    /**
+     * Graph settings, Labels: the side, in CSS pixels, of the screen cells label sampling keeps one node
+     * label in (graphty-element's `labels.sampleCell`). Null is unset: every label is built.
+     */
+    readonly labelSampleCell: number | null;
     /**
      * The layout form's "Shown nodes only": a layout runs over only what the filter shows, and runs
      * again when the filter changes (graphty-element's `layout.visibleOnly`). On by default, so a
@@ -721,6 +743,8 @@ export const ON_RELOAD = {
     inspectorPick: "kept",
     runDraft: "kept",
     styleSide: "kept",
+    styleWaiting: "kept",
+    styleQuery: "kept",
     leftWidth: "this tab: changes on every drag step, too often to write to autosaved work",
     assistantWidth: "this tab: changes on every drag step, too often to write to autosaved work",
     assistantFrom: "fresh: pointer: holds an element to focus, which the reload replaced",
@@ -767,6 +791,9 @@ export const ON_RELOAD = {
     textNext: "fresh: request: a one-time request the Style tab clears",
     shaderNext: "fresh: request: a one-time request the Style tab clears",
     labelsAvoid: "kept",
+    keepUpright: "kept",
+    labelText: "kept",
+    labelSampleCell: "kept",
     layoutShownOnly: "kept",
     sameSizeAtAnyDepth: "kept",
     lighting: "kept",
@@ -909,6 +936,8 @@ const INITIAL: WorkspaceState = {
     inspectorPick: null,
     runDraft: null,
     styleSide: "node",
+    styleWaiting: {},
+    styleQuery: "",
     leftWidth: PANEL_MIN,
     assistantWidth: null,
     assistantFrom: null,
@@ -960,7 +989,10 @@ const INITIAL: WorkspaceState = {
     allLabelsShown: true,
     textNext: null,
     shaderNext: null,
-    labelsAvoid: true,
+    labelsAvoid: false,
+    keepUpright: true,
+    labelText: null,
+    labelSampleCell: null,
     layoutShownOnly: true,
     sameSizeAtAnyDepth: null,
     mapDepthIndependentSize: true,

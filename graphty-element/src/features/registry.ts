@@ -10,7 +10,13 @@
 
 /** The id of an experiment, as `features="..."` and `createGraphSession({ features })` take it. */
 export type FeatureId =
-    "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references";
+    | "data-management"
+    | "location-map"
+    | "cosmograph"
+    | "file-styles"
+    | "source-steps"
+    | "source-references"
+    | "style-panel-v2";
 
 /** One experiment this build can switch on. */
 export interface FeatureDescriptor {
@@ -32,6 +38,9 @@ export const FEATURES: readonly FeatureDescriptor[] = Object.freeze([
     // Reading and writing the styles other programs write into graph files, and every style channel
     // and value added to draw them.
     { id: "file-styles", plainName: "File styles", issue: 706, since: "2026-11-06" },
+    // The graphty app's Style panel v2 only (sections with "+" on each header, thing rows and their
+    // settings pop-overs); nothing in graphty-element is gated.
+    { id: "style-panel-v2", plainName: "Style panel v2", issue: 8880, since: "2026-11-18" },
     // Sources kept as read and the graph rebuilt from ordered steps (design
     // design/data/multiple-data-sources-design.md, stage 1); off, loads, joins and saved files are
     // as before. `all` does not switch it on (features/resolve.ts); name it to try it.

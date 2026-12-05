@@ -14,6 +14,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
+import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -141,6 +142,12 @@ describe("Keyboard stops and Escape (real element)", () => {
             assert.strictEqual(document.activeElement, table, focused());
         });
     });
+});
+
+// The Style nodes / Style edges switch is Style panel v1's: v2 has none (a kind the layer does not style shows its
+// Select nodes... line with "None"), so this runs on v1 in the On configuration too.
+describe("Keyboard stops and Escape (real element), Style panel v1", () => {
+    withoutFeatures(["style-panel-v2"]);
 
     it("a style switch that cannot change says why on hover", async () => {
         await openGraph();

@@ -16,10 +16,11 @@ import { BadgeStyleManager } from "../BadgeStyleManager";
 import { type RichTextStyleType } from "../config";
 import { DEFAULT_LABEL_GRADIENT_COLORS } from "../config/RichTextStyle";
 import { GraphtyLogger, type Logger } from "../logging";
+import { scenePictureAddress } from "../models/assetPicture";
 import { toColorValue } from "../session/styles/channels";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
+import { readLabelTable } from "./channelTexts";
 import { addGradientStops, gradientOffsets } from "./edgeGradient";
-import { haloAxisScale } from "./flatHalo";
 import { FrameRoster } from "./FrameRoster";
 import { type GlyphLabelEntry, GlyphLabels, recordRuns } from "./GlyphLabels";
 import { LabelAtlas } from "./LabelAtlas";
@@ -35,7 +36,7 @@ import { closeGlyphRect, closeHitFractions, closeReserve, drawCloseGlyph, markCl
 import { keepOnEyeLine } from "./labelEyeLine";
 import { fontFamilies, noteLabelFont } from "./labelFonts";
 import { fitToScreen, type LabelPlacement, type PlacementBounds } from "./labelScreenFit";
-import { type LabelTable, layoutLabelTable, readLabelTable, roundedBoxOutline, type TableDrawing } from "./labelTable";
+import { type LabelTable, layoutLabelTable, roundedBoxOutline, type TableDrawing } from "./labelTable";
 import { LabelTexture } from "./LabelTexture";
 import { fitTexturesToScreen, noteUploadOwed } from "./labelTextureFit";
 import { labelBoxOf } from "./NodeShapeGeometry";
@@ -47,6 +48,14 @@ import { type CanvasRect, RichTextRenderer } from "./RichTextRenderer";
 import { pixelsPerUnit } from "./screenSize";
 
 const logger: Logger = GraphtyLogger.getLogger(["graphty", "meshes", "label"]);
+
+/**
+ * How wide the band an edge text's `"target-width"` or `"words-in-target"` box is measured against is, in the text's
+ * own line heights (`LabelStyle.box`, {@link RichTextLabel.spanAcross}): an edge has no box of its own, and its line's
+ * length would carry an end caption half a line from its end and grow a small text's texture past what a texture can
+ * hold. Edge.ts keeps the same number for the texts it draws.
+ */
+export const EDGE_TEXT_BAND_LINES = 6;
 
 /** The depth-fading labels of each scene, behind one before-render observer; see {@link FrameRoster}. */
 const depthFadeFrames = new FrameRoster();
@@ -627,6 +636,8 @@ export class RichTextLabel {
     private borderReach = 0;
     /** The width in canvas pixels a `box` of `"target-width"` holds the label's panel to, at the least. */
     private spanWidth = 0;
+    /** How wide a point target's band is, in the label's line heights (an edge's text: `EDGE_TEXT_BAND_LINES`). */
+    private spanLines: number | undefined;
     /** The room around the panel, on every side, its drop shadow and the outline past its padding are drawn in. */
     private shadowMargin = 0;
     /** The further room on each side, across and down, its picture (`image`) is drawn in where it reaches past. */
@@ -863,12 +874,13 @@ export class RichTextLabel {
             textOutlineColor: "black",
             textOutlineWidth: 2,
             textOutlineJoin: "round",
+            textStrikethrough: false,
             pointer: false,
             pointerDirection: "bottom",
             pointerWidth: 20,
             pointerHeight: 15,
             pointerOffset: 0,
-            pointerCurve: true,
+            pointerCurve: false,
             attachTo: undefined,
             attachPosition: "top",
             attachOffset: 0.5,
@@ -994,6 +1006,7 @@ export class RichTextLabel {
             textOutlineColor: this.options.textOutlineColor,
             textOutlineWidth: this.options.textOutlineWidth,
             textOutlineJoin: this.options.textOutlineJoin,
+            textStrikethrough: this.options.textStrikethrough,
             runAlign: this.options.runAlign,
             lineBox: this.options.lineBox,
             underline: this.options.underline,
@@ -1433,11 +1446,14 @@ export class RichTextLabel {
         if (src === undefined || src === "") {
             return null;
         }
-        return drawablePicture(this.scene, src, () => {
+        const redraw = (): void => {
             if (this.mesh !== null && !this.mesh.isDisposed()) {
                 this._drawContent();
             }
-        });
+        };
+        // An image asset of the session (`asset:...`) loads from its bytes; a URL loads itself.
+        const address = scenePictureAddress(this.scene, src, redraw);
+        return address === null ? null : drawablePicture(this.scene, address, redraw);
     }
 
     /**
@@ -1731,7 +1747,7 @@ export class RichTextLabel {
      * on a plane of that width. The letters keep their size.
      * ponytail: a new texture each time the target's width changes; a group's box only tells its label when it has
      * changed by a step (`Node.drawAsGroup`), so paint the band with a nine-slice if one ever follows every frame.
-     * @param target - What the label is attached to; a point has no width to reach across.
+     * @param target - What the label is attached to; a point's band is the fixed one {@link spanAcross} names.
      * @param bounds - The target's bounds, in its own frame.
      * @param bounds.min - Their lower corner.
      * @param bounds.max - Their upper corner.
@@ -1739,13 +1755,13 @@ export class RichTextLabel {
     private spanTarget(target: RichTextLabelOptions["attachTo"], bounds: { min: Vector3; max: Vector3 }): void {
         const { mesh } = this;
         const planeHeight = this.lineHeightInWorld() * this.heightInLines;
-        const spans = this.options.box === "target-width" && target instanceof AbstractMesh;
-        if (!spans || mesh === null || planeHeight <= 0) {
+        const across = this.bandAcross(target, bounds);
+        if (this.options.box !== "target-width" || across === undefined || mesh === null || planeHeight <= 0) {
             return;
         }
 
         const canvasPerWorld = this.actualDimensions.height / planeHeight;
-        const width = (bounds.max.x - bounds.min.x) * (target.scaling.x || 1) * canvasPerWorld;
+        const width = across * canvasPerWorld;
         if (Math.abs(width - this.spanWidth) < 0.5) {
             return;
         }
@@ -1755,6 +1771,48 @@ export class RichTextLabel {
         this.replaceTexture();
         const planeWidth = (this.actualDimensions.width / this.actualDimensions.height) * planeHeight;
         CreatePlaneVertexData({ width: planeWidth, height: planeHeight }).applyToMesh(mesh);
+    }
+
+    /**
+     * How wide the band a label's box is measured against is, in world units: a mesh target's width, or at a point
+     * target the band {@link spanAcross} names in line heights (an edge's text). Fixed for a point, so a moving edge
+     * never redraws its texts for it.
+     * @param target - What the label is attached to.
+     * @param bounds - The target's bounds, in its own frame.
+     * @param bounds.min - Their lower corner.
+     * @param bounds.max - Their upper corner.
+     * @returns The width, or undefined when the target has none.
+     */
+    private bandAcross(
+        target: RichTextLabelOptions["attachTo"],
+        bounds: { min: Vector3; max: Vector3 },
+    ): number | undefined {
+        if (target instanceof AbstractMesh) {
+            return (bounds.max.x - bounds.min.x) * (target.scaling.x || 1);
+        }
+        if (target instanceof Vector3 && this.spanLines !== undefined) {
+            return this.spanLines * this.lineHeightInWorld();
+        }
+        return undefined;
+    }
+
+    /**
+     * How far a `"words-in-target"` box moves its words, right on screen: half of how much narrower they are than the
+     * band, toward the side `textAlign` names; nothing centered, or with no band wider than them.
+     * @param across - The band's width, in world units.
+     * @param labelWidth - The label's width, in world units.
+     * @returns The move.
+     */
+    private alignInBand(across: number | undefined, labelWidth: number): number {
+        const { box, textAlign } = this.options;
+        if (box !== "words-in-target" || across === undefined || across <= labelWidth) {
+            return 0;
+        }
+        const slack = (across - labelWidth) / 2;
+        if (textAlign === "left") {
+            return -slack;
+        }
+        return textAlign === "right" ? slack : 0;
     }
 
     /**
@@ -2606,6 +2664,14 @@ export class RichTextLabel {
         });
     }
 
+    /**
+     * How tall one line of the label is drawn in the scene, in world units.
+     * @returns The height.
+     */
+    public get worldLineHeight(): number {
+        return this.lineHeightInWorld();
+    }
+
     private lineHeightInWorld(): number {
         const { letterSize, fontSize } = this.options;
         if (letterSize !== undefined && letterSize > 0 && this.oneLinePx > 0) {
@@ -2687,12 +2753,13 @@ export class RichTextLabel {
      * left middle and turned 33.5 degrees hangs 7 px below its node's middle).
      * @param labelWidth - The label's width, in world units.
      * @param labelHeight - The label's height, in world units.
+     * @param aligned - How far a `"words-in-target"` box moves its words along the label's own axis, in world units.
      * @returns The move, right and down.
      */
-    private offsetAndShift(labelWidth: number, labelHeight: number): { x: number; y: number } {
+    private offsetAndShift(labelWidth: number, labelHeight: number, aligned = 0): { x: number; y: number } {
         const { offsetX = 0, offsetY = 0, shiftX = 0, shiftY = 0 } = this.options;
         const turn = ((this.options.rotation ?? 0) * Math.PI) / 180;
-        let [sx0, sy0] = [shiftX * labelWidth, shiftY * labelHeight];
+        let [sx0, sy0] = [shiftX * labelWidth + aligned, shiftY * labelHeight];
         if (this.options.shiftOf === "words" && (shiftX !== 0 || shiftY !== 0)) {
             // the words' own box is what moves: its middle off the plane's, and its size, not the margins round it
             const w = this.textBounds;
@@ -2869,7 +2936,8 @@ export class RichTextLabel {
             this.placementBounds = { min: bounds.min, max: bounds.max, z: newPos.z };
         }
 
-        const move = this.offsetAndShift(labelWidth, labelHeight);
+        const aligned = this.alignInBand(this.bandAcross(target, bounds), labelWidth);
+        const move = this.offsetAndShift(labelWidth, labelHeight, aligned);
         const moved = move.x !== 0 || move.y !== 0;
         if (moved) {
             // beside its target the label is in the target's own frame, whose stretch its gaps undo
@@ -2891,7 +2959,7 @@ export class RichTextLabel {
     }
 
     /**
-     * Keep the label clear of a ring drawn around what it is attached to -- a node's halo -- the
+     * Keep the label clear of a ring drawn around what it is attached to -- a node's ring -- the
      * way it keeps clear of the target itself, and put it back beside the target when the ring
      * goes. The ring is the target's shape grown one band all round, as a halo is drawn.
      * @param scale - The halo's scale, or null for no ring.
@@ -2940,11 +3008,8 @@ export class RichTextLabel {
 
         const centre = bounds.min.add(bounds.max).scaleInPlace(0.5);
         const half = bounds.max.subtract(bounds.min).scaleInPlace(0.5);
-        // The halo is the shape grown one band on each axis (haloAxisScale), so it reaches that far on each side: a
-        // sphere of the largest half-extent put the label below a wide node's halo by the node's whole width.
-        // ponytail: the band a border past the outline adds is not known here; pass it to setRing if labels must clear it.
-        const grow = haloAxisScale(half, this.ring);
-        const reach = new Vector3(half.x * grow.x, half.y * grow.y, half.z * grow.z);
+        const radius = Math.max(half.x, half.y, half.z) * this.ring;
+        const reach = new Vector3(Math.max(half.x, radius), Math.max(half.y, radius), Math.max(half.z, radius));
         return { min: centre.subtract(reach), max: centre.add(reach) };
     }
 
@@ -3213,10 +3278,20 @@ export class RichTextLabel {
     }
 
     /**
-     * Attaches the label to a target mesh or position
-     * @param target - The mesh or position to attach to
-     * @param position - The attachment position relative to the target
-     * @param offset - Distance offset from the target
+     * Say how wide the band a `"target-width"` or `"words-in-target"` box is measured against is when the label hangs
+     * from a point, in its own line heights: an edge's texts take `EDGE_TEXT_BAND_LINES`. Read on the next
+     * {@link attachTo}; undefined keeps the box round the words.
+     * @param lines - The width in line heights, or undefined.
+     */
+    public spanAcross(lines: number | undefined): void {
+        this.spanLines = lines;
+    }
+
+    /**
+     * Hang the label from a mesh or a point, on one side of it and this far off.
+     * @param target - The mesh or point.
+     * @param position - Which side.
+     * @param offset - How far off, in world units.
      */
     public attachTo(target: AbstractMesh | Vector3, position: AttachPosition = "top", offset = 0.5): void {
         this.options.attachTo = target;

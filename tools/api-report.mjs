@@ -339,6 +339,11 @@ const COLUMN_NAME_TYPES = new Set(["TableMapping", "JoinKey"]);
 // saved view name, never words the element shows. TourRenameCommand.from and .to: the consumer's
 // own names for a saved tour, before and after.
 const PLAIN_STRING_MEMBERS = new Set([
+    // a number format's text around the value and its ISO 4217 currency code: the consumer's own
+    // text and an Intl identifier, never words graphty-element writes
+    "BindingNumberFormat.prefix",
+    "BindingNumberFormat.suffix",
+    "BindingNumberFormat.currency",
     // CSS colors the consumer passed to styles.showDraft, handed back by styles.shownDraft
     "DraftView.removed",
     "DraftView.untouched",
@@ -366,6 +371,14 @@ const PLAIN_STRING_MEMBERS = new Set([
     "TourStop.view",
     "TourRenameCommand.from",
     "TourRenameCommand.to",
+    // an uploaded font: the family name its own file declares, the SHA-256 of its bytes, and the
+    // bytes themselves as base64 in a save file -- the consumer's data, never graphty-element's words
+    "FontCommand.family",
+    "FontRecord.family",
+    "FontRecord.sha256",
+    "StyleDocumentFont.family",
+    "StyleDocumentFont.sha256",
+    "StyleDocumentFont.data",
 ]);
 
 /**

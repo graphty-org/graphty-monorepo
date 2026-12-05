@@ -75,6 +75,7 @@ import type {
     Path,
     Rgba,
     StaticStyle,
+    TemplateValue,
 } from "../../catalog/types";
 import { isGraphtyError } from "../../errors";
 import type { GraphtyWarningCode } from "../../errors/codes";
@@ -89,12 +90,16 @@ import {
     channelDescriptor,
     channelsFor,
     isEnumCount,
+    labelFieldChannel,
     labelFieldOf,
     modelBindingProblem,
+    parseLabelFieldAddress,
+    parseListItemAddress,
     parseShaderParamAddress,
     toColorValue,
 } from "./channels";
-import { authoredValue, missingValue, type RuleBinding, stopsProblem } from "./encoding";
+import { checkDataSpec, dataSpecPaths, type DataSpecReason, isDataChannel } from "./dataLists";
+import { authoredValue, listItemDescriptor, missingValue, type RuleBinding, stopsProblem } from "./encoding";
 import { parseTemplate, TEMPLATE_CHANNELS } from "./labelTemplate";
 import { colorsProblem } from "./palettes";
 import { columnsFor, type CompiledSelector, type SelectorSource, type SelectorTarget } from "./predicate";
@@ -224,6 +229,18 @@ export interface LayerProblem {
      * @since 3.40.0
      */
     readonly scope?: Selector;
+    /**
+     * Why a data spec (`node.pieData`, `node.chartData`, `node.recordData`) is refused: `data-and-fixed`,
+     * `entry-source`, `entry-kind`, `measure-of`, `hops`, `keep`, `most`, `clip`, `window`, `palette`, `colors`
+     * or `shape`. The refusal carries it as `details.reason`.
+     * @since 3.68.0
+     */
+    readonly reason?: DataSpecReason;
+    /**
+     * For `data-and-fixed`: the data channel and the fixed lists beside it.
+     * @since 3.68.0
+     */
+    readonly channels?: readonly string[];
 }
 
 /**
@@ -260,9 +277,6 @@ export interface ValidationResult {
      * `W_UNKNOWN_ID`: a `{ match: "ids" }` selector names ids no element of the layer's target
      * answers to now, by either spelling of an integer id. `params.target` is `"node"` or
      * `"edge"`, `params.ids` those ids as the layer named them.
-     *
-     * `W_ALPHA_IGNORED`: a color with an alpha written to a channel that cannot draw it
-     * translucent (`node.outline`), so it is drawn opaque. `params.channel` and `params.path`.
      *
      * `W_LABEL_STYLE_BOUND`: a whole label style channel (`node.labelStyle`) bound to a path. No
      * scale produces a whole label style, so the binding paints nothing. `params.channel` is the
@@ -506,27 +520,6 @@ function selectorWarnings(
           ]);
 }
 
-/** The color channels that draw a color opaque whatever its alpha. See `NodeEffects.applyOutlineEffect`. */
-const OPAQUE_COLOR_CHANNELS: readonly string[] = ["node.outline"];
-
-/**
- * The warnings a layer's literal colors earn: an alpha written to a channel that cannot draw it.
- *
- * Every other color channel multiplies a color's alpha into its opacity (issue #2071); an
- * outline cannot be drawn translucent, so its alpha is dropped and this says so.
- * @param spec - The specification.
- * @returns The warnings; none when every literal color can be drawn as written.
- */
-function alphaWarnings(spec: LayerSpec): readonly CodedFact<GraphtyWarningCode>[] {
-    return OPAQUE_COLOR_CHANNELS.filter((channel) => {
-        const color = toColorValue(asColorInput(spec.set?.[channel as keyof typeof spec.set]));
-
-        return color !== null && color.a < 1;
-    }).map((channel) =>
-        Object.freeze({ code: "W_ALPHA_IGNORED" as const, params: Object.freeze({ channel, path: `set.${channel}` }) }),
-    );
-}
-
 /**
  * Mint the id a new layer will carry.
  *
@@ -734,6 +727,11 @@ export function checkStaticValue(
             return checkEnum(descriptor, value, path);
         case "labelStyle":
             return checkLabelStyle(descriptor, value, path, carried);
+        case "labelEntries":
+            return checkLabelEntries(descriptor, value, path, carried);
+        case "dataSpec":
+            // Checked with the rest of its layer's set, by checkDataSpecs.
+            return null;
         default:
             return {
                 code: "E_UNSUPPORTED",
@@ -779,6 +777,67 @@ function checkLabelStyle(
         path: `${path}.look`,
         candidates,
     };
+}
+
+/** The members a label list entry may carry. */
+const LABEL_ENTRY_KEYS: ReadonlySet<string> = new Set(["id", "name", "text", "style", "off"]);
+
+/**
+ * Check a label list: a list of `{ id, name?, text?, style?, off? }`, each id written once.
+ * @param descriptor - The channel.
+ * @param value - The value.
+ * @param path - Where it sits in the specification.
+ * @param carried - What an opened file carried, for a label look this build lacks.
+ * @returns The first problem, or null.
+ */
+function checkLabelEntries(
+    descriptor: ChannelDescriptor,
+    value: ChannelValue,
+    path: string,
+    carried: CarriedLooks,
+): LayerProblem | null {
+    const shape = `${descriptor.plainName} takes a list of labels, such as [{ id: "top", text: "Top" }].`;
+    if (!Array.isArray(value)) {
+        return { code: "E_BAD_LAYER", message: shape, path };
+    }
+
+    const seen = new Set<string>();
+    for (const [at, entry] of (value as readonly unknown[]).entries()) {
+        const where = `${path}.${String(at)}`;
+        if (
+            !isPlainObject(entry) ||
+            typeof entry.id !== "string" ||
+            entry.id === "" ||
+            Object.keys(entry).some((key) => !LABEL_ENTRY_KEYS.has(key)) ||
+            (entry.text !== undefined && typeof entry.text !== "string") ||
+            (entry.name !== undefined && typeof entry.name !== "string") ||
+            (entry.off !== undefined && entry.off !== true)
+        ) {
+            return {
+                code: "E_BAD_LAYER",
+                message: 'A label is { id: "<id>", name?, text?, style?, off?: true }.',
+                path: where,
+            };
+        }
+
+        if (seen.has(entry.id)) {
+            return {
+                code: "E_BAD_LAYER",
+                message: `${descriptor.plainName} lists the label "${entry.id}" twice; each id is written once.`,
+                path: `${where}.id`,
+            };
+        }
+
+        seen.add(entry.id);
+        if (entry.style !== undefined) {
+            const problem = checkLabelStyle(descriptor, entry.style as ChannelValue, `${where}.style`, carried);
+            if (problem !== null) {
+                return problem;
+            }
+        }
+    }
+
+    return null;
 }
 
 /**
@@ -894,11 +953,11 @@ function checkChannel(
 }
 
 /** The combine modes a binding may name. */
-const COMBINE_MODES: readonly CombineMode[] = ["replace", "multiply", "add"];
+const COMBINE_MODES: readonly CombineMode[] = ["replace", "multiply", "add", "subtract", "divide"];
 
 /**
- * Check a binding's combine mode: one of the three, and only "replace" on a channel that is not a
- * number, since only numbers multiply or add.
+ * Check a binding's combine mode: one of the five, and only "replace" on a channel that is not a
+ * number, since only numbers combine.
  * @param descriptor - The channel it writes.
  * @param binding - The binding.
  * @param path - Where in the specification it sits.
@@ -932,10 +991,17 @@ function checkCombine(descriptor: ChannelDescriptor, binding: Binding, path: str
  * Check a template binding: a text channel, and lines whose placeholders parse.
  * @param descriptor - The channel it writes.
  * @param template - The lines, as authored.
+ * @param values - The values its `{=key}` placeholders write.
  * @param path - Where in the specification it sits.
  * @param log - Where problems and paths are collected.
  */
-function checkTemplate(descriptor: ChannelDescriptor, template: unknown, path: string, log: ProblemLog): void {
+function checkTemplate(
+    descriptor: ChannelDescriptor,
+    template: unknown,
+    values: Readonly<Record<string, TemplateValue>> | undefined,
+    path: string,
+    log: ProblemLog,
+): void {
     if (!TEMPLATE_CHANNELS.includes(descriptor.channel)) {
         report(log, {
             code: "E_BAD_LAYER",
@@ -948,7 +1014,7 @@ function checkTemplate(descriptor: ChannelDescriptor, template: unknown, path: s
     }
 
     try {
-        for (const read of parseTemplate(template).paths) {
+        for (const read of parseTemplate(template, values).paths) {
             readsPath(log, read);
         }
     } catch (thrown) {
@@ -1030,7 +1096,7 @@ function checkBinding(
     log: ProblemLog,
 ): void {
     if ("template" in binding) {
-        checkTemplate(descriptor, binding.template, `${path}.template`, log);
+        checkTemplate(descriptor, binding.template, binding.values, `${path}.template`, log);
 
         return;
     }
@@ -1038,11 +1104,11 @@ function checkBinding(
     checkCombine(descriptor, binding, path, log);
 
     if (!("by" in binding)) {
-        if (descriptor.accepts === "number" && (binding.combine === "multiply" || binding.combine === "add")) {
+        if (descriptor.accepts === "number" && binding.combine !== undefined && binding.combine !== "replace") {
             if (typeof binding.value !== "number" || !Number.isFinite(binding.value)) {
                 report(log, {
                     code: "E_BAD_LAYER",
-                    message: `${descriptor.plainName} is multiplied or added by a number.`,
+                    message: `${descriptor.plainName} is combined with a number.`,
                     path: `${path}.value`,
                 });
             }
@@ -1483,6 +1549,48 @@ function checkModelBinding(descriptor: ChannelDescriptor, binding: Binding, path
 }
 
 /**
+ * Check an `encode` key that binds one field of one label of a label list.
+ * @param name - The key.
+ * @param binding - Its binding.
+ * @param at - The layer's target, where the key sits, the scales a binding may name and whether the selector matches everything.
+ * @param at.target - The layer's target, or null when it could not be settled.
+ * @param at.path - Where the key sits in the specification.
+ * @param at.options - The scales a binding may name.
+ * @param at.universal - Whether the selector matches everything.
+ * @param log - Where problems and paths are collected.
+ * @returns False when the key is not a label field address, and nothing was checked.
+ */
+function checkLabelFieldBinding(
+    name: string,
+    binding: Binding,
+    at: { target: SelectorTarget | null; path: string; options: LayerCheckOptions; universal: boolean },
+    log: ProblemLog,
+): boolean {
+    const label = parseLabelFieldAddress(name);
+    if (label === null) {
+        return false;
+    }
+
+    if (checkChannel(label.channel, at.target, at.path, log) === null) {
+        return true;
+    }
+
+    const field = labelFieldChannel(label);
+    if (field === undefined) {
+        report(log, {
+            code: "E_BAD_LAYER",
+            message: `"${name}" names no label field: "<target>.labels.<id>.<field>", the field a label style field or "text".`,
+            path: at.path,
+        });
+
+        return true;
+    }
+
+    checkBinding(field, binding, at.path, at.options, at.universal, log);
+    return true;
+}
+
+/**
  * Check every channel the specification writes.
  * @param spec - The specification.
  * @param target - The layer's target, or null when it could not be settled.
@@ -1502,20 +1610,93 @@ function checkChannels(
         checkSetChannel(channel, value, target, catalog, options.scales.carried, log);
     }
 
+    checkDataSpecs(spec.set ?? {}, options, log);
+
     for (const [channel, binding] of Object.entries(spec.encode ?? {})) {
-        const path = `encode.${channel}`;
-        const address = parseShaderParamAddress(channel);
-        if (address !== null && binding !== undefined) {
-            checkParamBinding(channel, binding, target, path, catalog, log);
+        checkEncodeKey(channel, binding, { target, path: `encode.${channel}`, options, universal }, catalog, log);
+    }
+}
+
+/**
+ * Check the data specs a layer's set holds, and record every path they read.
+ * @param set - The layer's set.
+ * @param options - The scales, for the palettes a spec may name.
+ * @param log - Where problems and paths are collected.
+ */
+function checkDataSpecs(set: Readonly<Record<string, unknown>>, options: LayerCheckOptions, log: ProblemLog): void {
+    for (const [channel, value] of Object.entries(set)) {
+        if (!isDataChannel(channel) || value === undefined) {
             continue;
         }
 
-        const descriptor = checkChannel(channel, target, path, log);
-
-        if (descriptor !== null && binding !== undefined) {
-            checkBinding(descriptor, binding, path, options, universal, log);
-            checkModelBinding(descriptor, binding, path, log);
+        const problem = checkDataSpec(
+            channel,
+            value,
+            `set.${channel}`,
+            set,
+            (id) => resolvePalette(options.scales.carried, id) !== undefined,
+        );
+        if (problem === null) {
+            for (const path of dataSpecPaths(value)) {
+                readsPath(log, path);
+            }
+        } else {
+            report(log, {
+                code: "E_BAD_COMMAND",
+                message: problem.message,
+                path: problem.path,
+                reason: problem.reason,
+                ...(problem.channels === undefined ? {} : { channels: problem.channels }),
+            });
         }
+    }
+}
+
+/**
+ * Check one `encode` key: a channel, or the address of a shader parameter, a label field or a list item.
+ * @param channel - The key.
+ * @param binding - Its binding.
+ * @param at - The layer's target, where the key sits, the scales a binding may name and whether the selector matches everything.
+ * @param at.target - The layer's target, or null when it could not be settled.
+ * @param at.path - Where the key sits in the specification.
+ * @param at.options - The scales a binding may name.
+ * @param at.universal - Whether the selector matches everything.
+ * @param catalog - Whether to consult the shader catalog.
+ * @param log - Where problems and paths are collected.
+ */
+function checkEncodeKey(
+    channel: string,
+    binding: Binding | undefined,
+    at: { target: SelectorTarget | null; path: string; options: LayerCheckOptions; universal: boolean },
+    catalog: boolean,
+    log: ProblemLog,
+): void {
+    const { target, path, options, universal } = at;
+    const address = parseShaderParamAddress(channel);
+    if (address !== null && binding !== undefined) {
+        checkParamBinding(channel, binding, target, path, catalog, log);
+        return;
+    }
+
+    if (binding !== undefined && checkLabelFieldBinding(channel, binding, at, log)) {
+        return;
+    }
+
+    const item = parseListItemAddress(channel);
+    if (item !== null && binding !== undefined) {
+        const list = checkChannel(item.channel, target, path, log);
+        if (list !== null) {
+            checkBinding(listItemDescriptor(item), binding, path, options, universal, log);
+        }
+
+        return;
+    }
+
+    const descriptor = checkChannel(channel, target, path, log);
+
+    if (descriptor !== null && binding !== undefined) {
+        checkBinding(descriptor, binding, path, options, universal, log);
+        checkModelBinding(descriptor, binding, path, log);
     }
 }
 
@@ -1524,8 +1705,8 @@ function checkChannels(
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Check one shader id against the catalog: it must be listed, drawn on the list's target (a node
- * list also takes group outlines), and allowed at the place the use asks for.
+ * Check one shader id against the catalog: it must be listed, drawn on the list's target, and
+ * allowed at the place the use asks for.
  * @param id - The id.
  * @param target - The list's target.
  * @param place - The place the use asks for, or undefined for the shader's own.
@@ -1552,7 +1733,7 @@ function checkShaderRef(
         return null;
     }
 
-    const takes = target === "node" ? ["node", "group"] : ["edge"];
+    const takes: readonly string[] = [target];
     if (!takes.includes(descriptor.target)) {
         report(log, {
             code: "E_SHADER_KIND",
@@ -1717,11 +1898,11 @@ function checkParamSet(shader: ShaderDescriptor | null, params: unknown, path: s
 }
 
 /** The members a shader use may carry. */
-const USE_KEYS: ReadonlySet<string> = new Set(["shader", "place", "params", "groupBy", "off"]);
+const USE_KEYS: ReadonlySet<string> = new Set(["shader", "place", "params", "off"]);
 
 /**
- * Check one use of a shader list: its shape, its shader and place against the catalog, its
- * parameters, and `groupBy` (place `group` only).
+ * Check one use of a shader list: its shape, its shader and place against the catalog, and its
+ * parameters.
  * @param use - The entry.
  * @param target - The list's target.
  * @param path - Where it sits in the specification.
@@ -1732,7 +1913,7 @@ function checkShaderUse(use: unknown, target: "node" | "edge", path: string, cat
     if (!isPlainObject(use) || !isShaderId(use.shader) || Object.keys(use).some((key) => !USE_KEYS.has(key))) {
         report(log, {
             code: "E_BAD_LAYER",
-            message: 'A shader use is { shader: "<id>", place?, params?, groupBy?, off? }.',
+            message: 'A shader use is { shader: "<id>", place?, params?, off? }.',
             path,
         });
 
@@ -1748,21 +1929,6 @@ function checkShaderUse(use: unknown, target: "node" | "edge", path: string, cat
     const shader = catalog ? checkShaderRef(use.shader, target, checkedPlace, `${path}.shader`, log) : null;
     if (use.params !== undefined) {
         checkParamSet(shader, use.params, `${path}.params`, log);
-    }
-
-    if (use.groupBy === undefined) {
-        return;
-    }
-
-    const at = place ?? shader?.place;
-    if (typeof use.groupBy !== "string" || use.groupBy.trim() === "" || (at !== undefined && at !== "group")) {
-        report(log, {
-            code: "E_BAD_LAYER",
-            message: 'groupBy is a path, such as "data.community", on a use at the place "group".',
-            path: `${path}.groupBy`,
-        });
-    } else {
-        readsPath(log, use.groupBy);
     }
 }
 
@@ -1841,11 +2007,16 @@ function checkParamBinding(
         return;
     }
 
+    // One value for every element overrides any declared parameter; only a parameter bound per
+    // element has to be declared `varies`.
     const param = shader.params.find((entry) => entry.name === address.param);
-    if (param?.varies !== true) {
+    if (param === undefined || (!("value" in binding) && param.varies !== true)) {
         report(log, {
             code: "E_UNKNOWN_SHADER_PARAM",
-            message: `The shader "${shader.id}" declares no parameter "${address.param}" that varies per element.`,
+            message:
+                param === undefined
+                    ? `The shader "${shader.id}" declares no parameter "${address.param}".`
+                    : `The shader "${shader.id}" parameter "${address.param}" does not vary per element: bind it to one { value }.`,
             path,
             candidates: shader.params.filter((entry) => entry.varies === true).map((entry) => entry.name),
         });
@@ -1907,7 +2078,7 @@ export function checkLayerSpec(given: LayerSpec, options: LayerCheckOptions): La
         };
     }
 
-    const warnings = [...log.warnings, ...selectorWarnings(spec, target, options.elements), ...alphaWarnings(spec)];
+    const warnings = [...log.warnings, ...selectorWarnings(spec, target, options.elements)];
 
     return {
         result: Object.freeze({

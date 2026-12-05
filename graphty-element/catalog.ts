@@ -147,6 +147,7 @@ export type {
     ShaderClockBinding,
     ShaderCost,
     ShaderDescriptor,
+    ShaderFilter,
     ShaderGlyph,
     ShaderInput,
     ShaderMotion,
@@ -181,6 +182,7 @@ export {
     shaderAnimates,
     shaderCovers,
     shaderIdForName,
+    shaderMatches,
     shaderParamShape,
     shaderPlaceUsesReach,
 } from "./src/catalog/shaders";
@@ -201,7 +203,7 @@ export {
     splitShaderText,
 } from "./src/catalog/shaderText";
 export { sourceDescriptors } from "./src/catalog/sources";
-export type { ShaderParamAddress } from "./src/catalog/types";
+export type { LabelFieldAddress, ListItemAddress, ShaderParamAddress } from "./src/catalog/types";
 export type { CodedFact, CodedFactParam } from "./src/session/shared";
 export type { SourceCatalogEntry, SourceFeatures } from "./src/session/sources/types";
 export type { TransitionDescriptor, TransitionDrawable } from "./src/transitions/registry";
@@ -229,21 +231,92 @@ export type { GeneratorParams } from "@graphty/graph-samples/generators";
 // `src/session/styles/channels.ts`; it is plain data and carries no renderer.
 export type {
     ChannelCaveatCode,
+    ChannelCondition,
     ChannelDescriptor,
     ChannelGroup,
+    ChannelNeed,
+    ChannelScalar,
     ChannelValueKind,
+    LabelFieldName,
+    LabelFieldTarget,
+    ListItemTarget,
+    ShaderParamTarget,
 } from "./src/session/styles/channels";
 export {
     CHANNEL_DESCRIPTORS,
     channelDescriptor,
     CHANNELS,
     channelsFor,
+    edgeBandWidthAs,
+    labelFieldAddress,
+    labelFieldOf,
+    listItemAddress,
+    parseLabelFieldAddress,
+    parseListItemAddress,
+    parseShaderParamAddress,
     PRIMARY_CHANNELS,
+    shaderParamAddress,
+    textFieldOf,
 } from "./src/session/styles/channels";
+// Whether a channel or a label style field changes the picture where it is set (its `drawnWhen`),
+// read the one way: an unset channel counts as its default.
+export type { DrawnResult, DrawnView } from "./src/catalog/drawnWhen";
+export { channelDrawn, combineDrawn, drawnDefault, labelFieldDrawn, valueDrawn } from "./src/catalog/drawnWhen";
 // Every value of an enum channel with a default name and picture (`catalog.channelValues`), and the
 // one reader and writer of a list channel's items (`ChannelDescriptor.listOf`).
 export type { ChannelValueDescriptor } from "./src/catalog/channelValues";
-export { readChannelList, writeChannelList } from "./src/catalog/channelValues";
+export type { PlacedListItem, ReadChannelListOptions } from "./src/catalog/channelValues";
+export {
+    listShares,
+    readChannelList,
+    setListShare,
+    supersedingValue,
+    UNSET_LIST_ITEM,
+    writeChannelList,
+} from "./src/catalog/channelValues";
+// The one reader and writer of a structured text channel's items (a polygon's points, a node's
+// lines and texts, an edge's bends, ports and cap stacks, a label table's rows), by the parsers the
+// renderer draws them with.
+export type {
+    ArrowStackPart,
+    ChannelItemTypes,
+    ChannelPoint,
+    ItemChannel,
+    LabelTable,
+    LabelTableCell,
+    LabelTableImage,
+    LabelTableLine,
+    LabelTableRow,
+    ShapeTextItem,
+    ShapeTextLook,
+    TableAlign,
+    TableVAlign,
+} from "./src/catalog/channelItems";
+export { readChannelItems, writeChannelItems } from "./src/catalog/channelItems";
+// Pie, chart and record from data: the spec `node.pieData`, `node.chartData` and `node.recordData`
+// take, the one value formatter, the field fit a picker reads and the facts `styles.dataFacts` returns.
+export type {
+    CategoryOverrides,
+    ChartData,
+    DataCategoryFact,
+    DataChannel,
+    DataEntry,
+    DataEntryCommon,
+    DataEntryFact,
+    DataFacts,
+    DataFitCode,
+    DataFormat,
+    DataListCommon,
+    DataPartFact,
+    DataSpecReason,
+    DataUndrawnCode,
+    GraphMeasure,
+    PieData,
+    RecordData,
+    StripeData,
+    WalkPath,
+} from "./src/catalog/data-lists";
+export { DATA_FIXED_CHANNELS, dataFit, formatValue, naturalCompare } from "./src/catalog/data-lists";
 // What a shader parameter declared `varies` is bound as, by its encode address: the descriptor an
 // editor's vary picker and `styles.proposeEncoding` read for it.
 export { shaderParamChannel } from "./src/session/styles/encoding";

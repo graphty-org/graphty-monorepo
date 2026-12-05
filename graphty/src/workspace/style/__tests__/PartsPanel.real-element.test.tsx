@@ -187,17 +187,17 @@ describe("the node tab by part of the drawing", () => {
     it("typing a border color paints the node's border", async () => {
         const session = await openProject([everyNode("Key", { "node.shape": "box" })]);
         const tab = await openStyle("Key");
+        // Border's "+" has one thing to add, the border itself: it adds it and hands focus to its color.
+        const border = section(tab, "border");
         await userEvent.click(
-            page
-                .elementLocator(section(tab, "border"))
-                .getByRole("button", { name: "Add to node border", exact: true }),
+            page.elementLocator(border).getByRole("button", { name: "Add to node border", exact: true }),
         );
-        await userEvent.click(page.getByRole("menuitem", { name: /^Border color/ }));
-        await waitFor(() => {
-            const line = section(tab, "border").querySelector('.ws-row[data-line="node.borderColor"]');
+        const field = await waitFor(() => {
+            const line = border.querySelector<HTMLElement>('[data-line="node.borderColor"]');
             assert.isTrue(line?.contains(document.activeElement) === true, "focus is in the new line");
+            return document.activeElement as HTMLElement;
         });
-        await userEvent.keyboard("red{Enter}");
+        await userEvent.type(field, "FF0000{Enter}");
         await waitFor(() => {
             const painted = session.styles.explain({ node: "a" }).merged["node.borderColor"] as
                 { hex?: string } | string | undefined;
@@ -352,17 +352,17 @@ describe("the node tab by part of the drawing", () => {
         }
         await session.styles.settled();
         const tab = await openStyle("Both");
+        // Border's "+" has one thing to add, the border itself: it adds it and hands focus to its color.
         await userEvent.click(
             page
                 .elementLocator(section(tab, "border"))
                 .getByRole("button", { name: "Add to node border", exact: true }),
         );
-        await userEvent.click(page.getByRole("menuitem", { name: /^Border color/ }));
         await waitFor(() => {
-            const line = section(tab, "border").querySelector('.ws-row[data-line="node.borderColor"]');
+            const line = section(tab, "border").querySelector('[data-line="node.borderColor"]');
             assert.isTrue(line?.contains(document.activeElement) === true, "focus is in the new line");
         });
-        await userEvent.keyboard("blue{Enter}");
+        await userEvent.keyboard("0000FF{Enter}");
         await waitFor(() => {
             const colors = session.styles
                 .list()
@@ -403,7 +403,7 @@ describe("the node tab by part of the drawing", () => {
             within(menu)
                 .getAllByRole("menuitem")
                 .map((item) => item.textContent),
-            ["Drop shadow", "Glow", "Halo", "Underlay", "Overlay"],
+            ["Drop shadow", "Glow", "Underlay", "Overlay"],
         );
         await userEvent.click(page.elementLocator(menu).getByRole("menuitem", { name: "Drop shadow", exact: true }));
         const effects = section(tab, "effects");
@@ -411,7 +411,8 @@ describe("the node tab by part of the drawing", () => {
             assert.isNotNull(effects.querySelector('[data-item="shadow"]'));
             assert.isNotNull(effects.querySelector('.ws-row[data-line="node.shadowBlur"]'));
         });
-        within(effects).getByText("Blur");
+        // A drop shadow's settings are its color's sub-settings, each named in full under it.
+        within(effects).getByText("Shadow blur");
     });
 
     it("editing a gradient stop keeps every color's transparency and writes colors and stops together", async () => {
@@ -510,6 +511,11 @@ describe("the Model line, with node models on", () => {
         const tab = await openStyle("Key");
         const field = await within(tab).findByRole<HTMLInputElement>("textbox", { name: "Node model" });
         assert.equal(field.value, "wedge");
-        assert.equal(field.title, record.id, "the id stays in its title");
+        // The field's tooltip sits on its outer box (compact-mantine's PanelField), so the name is read once.
+        assert.equal(
+            field.closest('[data-testid="panel-field"]')?.getAttribute("title"),
+            record.id,
+            "the id stays in its title",
+        );
     });
 });

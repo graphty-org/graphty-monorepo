@@ -631,6 +631,7 @@ function lookOf(
     bare = false,
 ): { material: Material; follows: boolean } {
     const { material } = first;
+    // the file's own side choice (glTF's doubleSided) survives the flat material taking the part's place
     const twoSided = material?.backFaceCulling === false;
     if (options.replace) {
         return { material: flat(twoSided), follows: true };
@@ -638,7 +639,7 @@ function lookOf(
 
     if (colored) {
         // Vertex colors state the part's color; with no material they draw in the flat one.
-        return { material: material ?? flat(false), follows: false };
+        return { material: material ?? flat(twoSided), follows: false };
     }
 
     if (

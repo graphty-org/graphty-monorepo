@@ -7,7 +7,6 @@ import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { ControlLabel } from "./ControlLabel";
 import type { RowContext } from "./PropertyRow";
-import { type DataChoice, sourceName } from "./row";
 import type { PasteInit } from "./ShaderEditorDialog";
 import { ShaderParams } from "./ShaderParams";
 import {
@@ -22,19 +21,11 @@ import {
     shadersChannel,
     takeFocusNext,
     unbindParam,
-    writeGroupBy,
     writeParam,
 } from "./shaderSlots";
 import { focusSectionNext } from "./useFocusLine";
-import { ValuePicker } from "./ValuePicker";
-import {
-    effectOffWords,
-    failureWords,
-    GROUP_BY_WORDS,
-    placeWords,
-    SHADER_MOVE_WORDS,
-    shaderProblemWords,
-} from "./words";
+import { altArrowMove, useRowDrag } from "./useRowDrag";
+import { effectOffWords, failureWords, placeWords, SHADER_MOVE_WORDS, shaderProblemWords } from "./words";
 
 /** The width of a shader row's pop-outs: the settings, as every field's. */
 const POPOUT_WIDTH = 240;
@@ -54,7 +45,7 @@ function ShaderThumb({ src }: Readonly<{ src: string | undefined }>): React.JSX.
 }
 
 /** Posts a failed write's notice, given the verb of what failed. */
-type Fail = (verb: string) => (error: unknown) => void;
+export type Fail = (verb: string) => (error: unknown) => void;
 
 /** Props for ShaderRow. */
 interface ShaderRowProps {
@@ -126,6 +117,7 @@ function SettingsPopout({
     notes: readonly string[];
 }>): React.JSX.Element | null {
     const { store } = useWorkspace();
+    // on reload: fresh: pointer: a pop-over held open by its control
     const [open, setOpen] = useState(false);
     const { descriptor } = entry;
     if (descriptor === undefined || entry.use.off === true) {
@@ -183,136 +175,10 @@ function SettingsPopout({
 }
 
 /**
- * The data path a picked value reads: a column's, or a run field's.
- * @param ctx - the row.
- * @param choice - the pick.
- * @returns the path, or undefined when the session no longer answers it.
- */
-function pathOf(ctx: RowContext, choice: DataChoice): string | undefined {
-    if (choice.kind === "result") {
-        return ctx.session.results.path(choice.runId, choice.field);
-    }
-    return ctx.session.data
-        .attributes()
-        .find((attribute) => attribute.kind === choice.column.kind && attribute.name === choice.column.name)?.path;
-}
-
-/**
- * The Group by line under a group outline's row: one outline per value the members share, or one
- * around all of them.
- * @param props - Component props
- * @param props.ctx - the row
- * @param props.entry - the outline's use
- * @param props.fail - posts a failed write's notice
- * @returns The line
- */
-function GroupByLine({
-    ctx,
-    entry,
-    fail,
-}: Readonly<{ ctx: RowContext; entry: ShaderEntry; fail: Fail }>): React.JSX.Element {
-    const [open, setOpen] = useState(false);
-    const { groupBy } = entry.use;
-    const word = groupBy === undefined ? GROUP_BY_WORDS.none : (sourceName(ctx.session, { by: groupBy }) ?? groupBy);
-    const write = (path: string | undefined): void => {
-        setOpen(false);
-        writeGroupBy(ctx, entry, path).catch(fail("changed"));
-    };
-    return (
-        <div className="ws-row" data-line={`${entry.key}.groupBy`} data-set="">
-            <div className="ws-field ws-field-sub">
-                <div className="ws-field-control">
-                    <Popout opened={open} onOpenChange={setOpen}>
-                        <Popout.Trigger>
-                            <Button size="compact-xs" variant="default" fullWidth justify="flex-start">
-                                {GROUP_BY_WORDS.line(word)}
-                            </Button>
-                        </Popout.Trigger>
-                        <Popout.Panel
-                            width={POPOUT_WIDTH}
-                            header={{ variant: "title", title: GROUP_BY_WORDS.title }}
-                            closeLabel={`Close ${GROUP_BY_WORDS.title}`}
-                        >
-                            <ValuePicker
-                                title={GROUP_BY_WORDS.title}
-                                target="node"
-                                inUse={groupBy === undefined ? [] : [groupBy]}
-                                fixedLabel={GROUP_BY_WORDS.none}
-                                fixedInForce={groupBy === undefined}
-                                onFixed={() => {
-                                    write(undefined);
-                                }}
-                                onPick={(choice) => {
-                                    write(pathOf(ctx, choice));
-                                }}
-                                onClose={() => {
-                                    setOpen(false);
-                                }}
-                            />
-                        </Popout.Panel>
-                    </Popout>
-                </div>
-                <span className="ws-slot" />
-                <span className="ws-slot" />
-            </div>
-        </div>
-    );
-}
-
-/**
- * Drags a row by its handle: the pointer is captured on press, and on release the row moves to
- * where the pointer is among the section's rows.
- * @param box - the row.
- * @param index - the row's index.
- * @param onMove - moves it.
- * @returns the handle's pointer handlers, and whether a drag is under way.
- */
-function useRowDrag(
-    box: React.RefObject<HTMLDivElement | null>,
-    index: number,
-    onMove: (from: number, to: number) => void,
-): { dragging: boolean; handlers: React.HTMLAttributes<HTMLElement> } {
-    const [dragging, setDragging] = useState(false);
-    const handlers: React.HTMLAttributes<HTMLElement> = {
-        onPointerDown: (event) => {
-            if (event.button !== 0) {
-                return;
-            }
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setDragging(true);
-        },
-        onPointerUp: (event) => {
-            if (!dragging) {
-                return;
-            }
-            setDragging(false);
-            const rows = [
-                ...(box.current?.closest("[data-section]")?.querySelectorAll<HTMLElement>("[data-shader-row]") ?? []),
-            ];
-            // The row goes where the pointer is: before the first row whose middle is below it.
-            const below = rows.findIndex((row) => {
-                const rect = row.getBoundingClientRect();
-                return event.clientY < rect.top + rect.height / 2;
-            });
-            const slot = below < 0 ? rows.length : below;
-            const to = slot > index ? slot - 1 : slot;
-            if (to !== index) {
-                onMove(index, to);
-            }
-        },
-        onPointerCancel: () => {
-            setDragging(false);
-        },
-    };
-    return { dragging, handlers };
-}
-
-/**
  * One row of a tab's Shaders section (decisions-v2, section 2.1): a drag handle, the picture, the
  * name, the place (its words and diagram, never a choice), the
  * settings button and a minus. Rows reorder by dragging the handle, or by Alt+Up and Alt+Down; the
- * order is the draw order inside one place; a move says where the row went. A group outline also
- * has its Group by line. A right-click (or a long press) opens Copy code, Duplicate and edit, Move
+ * order is the draw order inside one place; a move says where the row went. A right-click (or a long press) opens Copy code, Duplicate and edit, Move
  * up, Move down and Remove, so a pointer can reorder without dragging. Every write is one undo step.
  * @param props - Component props
  * @param props.ctx - the row
@@ -330,7 +196,9 @@ export function ShaderRow({ ctx, entry, count, onMove, onCode }: Readonly<Shader
     const base = descriptor?.plainName ?? use.shader;
     const name = use.off === true ? effectOffWords(base) : base;
     const why = useNotDrawn(ctx, entry);
-    const { dragging, handlers } = useRowDrag(box, entry.index, onMove);
+    const { dragging, handlers } = useRowDrag(box, entry.index, onMove, (row) => [
+        ...(row.closest("[data-section]")?.querySelectorAll<HTMLElement>("[data-shader-row]") ?? []),
+    ]);
     const fail: Fail = (verb) => (error) => {
         store.set({ notice: { message: failureWords(name, verb, error), error: true } });
     };
@@ -378,17 +246,9 @@ export function ShaderRow({ ctx, entry, count, onMove, onCode }: Readonly<Shader
             data-shader={use.shader}
             data-shader-row=""
             data-dragging={dragging ? "" : undefined}
-            onKeyDown={(event) => {
-                if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) {
-                    return;
-                }
-                // A key from the row's pop-outs reaches it through React's portal and is not the row's.
-                if (!box.current?.contains(event.target as Node)) {
-                    return;
-                }
-                event.preventDefault();
-                move(entry.index + (event.key === "ArrowUp" ? -1 : 1));
-            }}
+            onKeyDown={altArrowMove(box, (by) => {
+                move(entry.index + by);
+            })}
         >
             <div className="ws-field" data-shader-use="">
                 <Tooltip label={`Move ${name.toLowerCase()}`} position="top">
@@ -431,34 +291,31 @@ export function ShaderRow({ ctx, entry, count, onMove, onCode }: Readonly<Shader
         </div>
     );
     return (
-        <>
-            <ContextMenu target={row}>
-                {descriptor !== undefined && <Menu.Item onClick={copy}>Copy code</Menu.Item>}
-                {duplicate !== undefined && <Menu.Item onClick={duplicate}>Duplicate and edit</Menu.Item>}
-                {count > 1 && (
-                    <Menu.Item
-                        disabled={entry.index === 0}
-                        onClick={() => {
-                            move(entry.index - 1);
-                        }}
-                    >
-                        {SHADER_MOVE_WORDS.up}
-                    </Menu.Item>
-                )}
-                {count > 1 && (
-                    <Menu.Item
-                        disabled={entry.index === count - 1}
-                        onClick={() => {
-                            move(entry.index + 1);
-                        }}
-                    >
-                        {SHADER_MOVE_WORDS.down}
-                    </Menu.Item>
-                )}
-                <Menu.Item onClick={remove}>Remove</Menu.Item>
-            </ContextMenu>
-            {placeOf(entry) === "group" && use.off !== true && <GroupByLine ctx={ctx} entry={entry} fail={fail} />}
-        </>
+        <ContextMenu target={row}>
+            {descriptor !== undefined && <Menu.Item onClick={copy}>Copy code</Menu.Item>}
+            {duplicate !== undefined && <Menu.Item onClick={duplicate}>Duplicate and edit</Menu.Item>}
+            {count > 1 && (
+                <Menu.Item
+                    disabled={entry.index === 0}
+                    onClick={() => {
+                        move(entry.index - 1);
+                    }}
+                >
+                    {SHADER_MOVE_WORDS.up}
+                </Menu.Item>
+            )}
+            {count > 1 && (
+                <Menu.Item
+                    disabled={entry.index === count - 1}
+                    onClick={() => {
+                        move(entry.index + 1);
+                    }}
+                >
+                    {SHADER_MOVE_WORDS.down}
+                </Menu.Item>
+            )}
+            <Menu.Item onClick={remove}>Remove</Menu.Item>
+        </ContextMenu>
     );
 }
 

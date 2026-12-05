@@ -236,6 +236,7 @@ describe("one click on a node", () => {
 
         const before = pickWork.meshPicks;
         const babylonBefore = pickWork.pointerPicks;
+        const answeredBefore = pickWork.pointerAnswers;
         await click(element, at);
         await vi.waitFor(() => {
             assert.strictEqual(element.getSelectedNode()?.id, "t", "the click selected the node");
@@ -253,14 +254,19 @@ describe("one click on a node", () => {
             batched ? "the press's walk, nothing more" : "the hover's walk and the press's, nothing more",
         );
         // Babylon picks the move, the press and the release again, for the cursor and the node's actions. On "objects"
-        // the press and the release are answered from the press's walk, where they were two more walks of every mesh,
-        // about 45 ms each at 99,000 nodes (issue #10116). On "batched" the row scan answers the press, which Babylon's
-        // picks cannot reuse, so it picks the press and the release; the hover built no `Node`, so no mesh carries
-        // pointer actions and Babylon does not pick the move (issue #11213).
+        // the move is answered from the hover's walk and the press and the release from the press's, where they were
+        // three more walks of every mesh, about 45 ms each at 99,000 nodes (issues #10116, #11212). On "batched" the
+        // row scan answers the press, which Babylon's picks cannot reuse, so it picks the press and the release; the
+        // hover built no `Node`, so no mesh carries pointer actions and Babylon does not pick the move (issue #11213).
         assert.strictEqual(
             pickWork.pointerPicks - babylonBefore,
-            batched ? 2 : 1,
-            batched ? "Babylon picks the press and the release" : "Babylon walks the meshes for the move only",
+            batched ? 2 : 0,
+            batched ? "Babylon picks the press and the release" : "Babylon walks no mesh of its own",
+        );
+        assert.strictEqual(
+            pickWork.pointerAnswers - answeredBefore,
+            batched ? 0 : 3,
+            batched ? "nothing answers Babylon's picks" : "the move, the press and the release are answered",
         );
     });
 });
@@ -302,12 +308,12 @@ describe("a camera drag", () => {
         const element = await mounted(SIZES[0]);
         await hover(element, EMPTY);
         await babylonPicksInCameraDrag(element, 3);
-        const before = pickWork.pointerPicks;
+        const before = pickWork.pointerPicks + pickWork.pointerAnswers;
         await hover(element, target(element));
-        // On "batched" a hover builds no `Node`, so no mesh carries pointer actions and Babylon picks no move at all
-        // (issue #11213).
+        // On "objects" Babylon's pick of the move is answered from the hover's walk (issue #11212). On "batched" a hover
+        // builds no `Node`, so no mesh carries pointer actions and Babylon picks no move at all (issue #11213).
         assert.strictEqual(
-            pickWork.pointerPicks - before,
+            pickWork.pointerPicks + pickWork.pointerAnswers - before,
             element.renderPath === "batched" ? 0 : 1,
             "the move after the drag is picked by Babylon as any move is",
         );

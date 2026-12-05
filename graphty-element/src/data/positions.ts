@@ -271,7 +271,14 @@ export class ElementPositions {
             return null;
         }
 
-        return this.changedRows.slice(changes - this.changedFrom);
+        // An indexed copy of the tail: what is copied is what changed, never the log before it.
+        const log = this.changedRows;
+        const rows: number[] = [];
+        for (let at = changes - this.changedFrom; at < log.length; at++) {
+            rows.push(log[at]);
+        }
+
+        return rows;
     }
 
     /**

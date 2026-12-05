@@ -47,7 +47,7 @@ function useBumpedVersion(
  * @returns the unsubscribes.
  */
 const listenAll = (session: GraphSession, bump: () => void): (() => void)[] =>
-    EVENTS.map((event) => session.on(event, bump, { afterFrame: true }));
+    EVENTS.map((event) => session.on(event, bump, { afterFrame: true, progress: "frame" }));
 
 /**
  * Re-renders the caller whenever the element reports a change to its styles, runs or data, or to
@@ -70,7 +70,7 @@ function listenData(session: GraphSession, bump: () => void): (() => void)[] {
     // A change that wrote more than the layers is read again once the picture has caught up.
     let derivedPending = false;
     return [
-        session.on("run:changed", bump),
+        session.on("run:changed", bump, { progress: "frame" }),
         session.on("project:changed", ({ slices }) => {
             if (slices.some((slice) => slice !== "styles")) {
                 derivedPending = true;

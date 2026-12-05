@@ -780,6 +780,8 @@ export type DrawingMode = "2d" | "3d";
 // @public
 export class Edge {
     constructor(graph: Graph | GraphContext, srcNodeId: NodeIdType, dstNodeId: NodeIdType, edgeId: number, paint: EdgePaint, data: AdHocData, opts?: EdgeOpts);
+    // @internal
+    appendDrawnCurve(out: number[]): number;
     applySessionPaint(paint: EdgePaint): void;
     arrowCap: ArrowCap | null;
     get arrowHeadStackCaps(): readonly ArrowCap[];
@@ -1988,6 +1990,13 @@ export type GraphtyErrorCode =
 */
 | "E_JOIN_SPACE_SAME"
 /**
+* A link join (`shape: "link"`) linked no pair of nodes, so it would add nothing. `details` are
+* `{ shape, pairsLinked, valuesOverCap, pairsBelowMin, maxShared, minShared }`: values held by
+* more than `maxShared` nodes were left unused, and pairs sharing fewer than `minShared` values
+* were not linked. The caller raises `maxShared`, lowers `minShared` or links other columns.
+*/
+| "E_JOIN_NO_LINKS"
+/**
 * A merge or Make an edge reads node rows the source does not hold. `details.source` is the
 * source. Experimental: the source-steps experiment.
 */
@@ -2322,6 +2331,8 @@ export abstract class LayoutEngine {
     protected removeNode(_n: Node_2): void;
     // @internal
     rowRecord: ((row: number) => unknown) | null;
+    // @internal
+    protected get rowTaker(): RowBodies | null;
     static scoped: boolean;
     protected setFollowers(rows: ReadonlySet<number> | null, members?: ReadonlyMap<number, readonly number[]>): void;
     setHoldMask(mask: NodeMask | null, rows: number): void;
@@ -2330,6 +2341,8 @@ export abstract class LayoutEngine {
     protected get shownView(): WorkingView | null;
     // @internal
     get spacesBySize(): boolean;
+    // @internal
+    get startsFromArrangement(): boolean;
     abstract step(): void;
     // @internal
     storeRowOf: ((id: NodeIdType) => number) | null;

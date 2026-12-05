@@ -813,7 +813,7 @@ async function runners(c: Cycle, xs: Collected[], elapsed: number): Promise<void
     const since = Number((await c.cursor("unassigned-since")) ?? 0);
     const start = unassigned ? since || c.now : 0;
     await setCursor(c.d.store, "unassigned-since", String(start), c.now);
-    // The Runners page's jobs chart (views/sections.ts `jobs`): jobs against the 60-job limit, and jobs waiting.
+    // The Runners page's jobs chart (views/sections.ts `jobs`): jobs against the runner limit (config/slas.json runnerLimits), and jobs waiting.
     c.o("ci.jobs_running", use.running.linux_windows);
     c.o("ci.running_macos", use.running.macos);
     c.o("ci.jobs_queued", use.queued);
@@ -1807,6 +1807,12 @@ const PARTS = "collector-parts";
  */
 async function collectGitHub(c: Cycle, gh: GitHub, elapsed: number, hourly: boolean): Promise<void> {
     const { d } = c;
+    // First, before the other parts can spend the run's GitHub time: run last, it was skipped every cycle once slow
+    // job pages spent that time (2026-12-04), and the stack ran code master had already fixed (#11558).
+    const builds = d.deploy;
+    if (builds) {
+        await c.part("deploy", "deploy", () => deploy(c, gh, builds));
+    }
     let collected: Collected[] | undefined;
     const ok = await c.part("github", "collector", async () => {
         const repos = await activeRepos(c, gh);
@@ -1889,10 +1895,6 @@ async function collectGitHub(c: Cycle, gh: GitHub, elapsed: number, hourly: bool
     }
     if (xs) {
         await c.part("slices", undefined, () => slices(c, xs));
-    }
-    const builds = d.deploy;
-    if (builds) {
-        await c.part("deploy", "deploy", () => deploy(c, gh, builds));
     }
     if (gh.rate) {
         c.o("github.rate_remaining_share", gh.rate.remaining / gh.rate.limit);

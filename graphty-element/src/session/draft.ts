@@ -168,6 +168,7 @@ const KEPT_CHOICES = [
     "mapping",
     "unmatched",
     "duplicateIds",
+    "existing",
     "kindIds",
     "directed",
     // The source-steps choices (experimental): kept only when given.

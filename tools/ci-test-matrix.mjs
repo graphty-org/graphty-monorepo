@@ -485,6 +485,18 @@ const OFF_SHARDS = [
         // Minutes of browser per slice; npx vitest run --project=fidelity test/fidelity/oracle-report.test.ts by hand.
         local: "never",
     })),
+    // Every graph-io-fidelity sample drawn on "objects" and on "batched" and compared pixel by pixel
+    // (graphty-element/test/render-parity/graph-io-fidelity-paths.test.ts, issue #11071): a sample that differs and
+    // graph-io-fidelity-paths.json does not list fails. Full run only, in slices of every 4th sample
+    // (VITE_PARITY_FIDELITY_SLICE), as the fidelity gate above; the render-parity shards leave it out.
+    ...[1, 2, 3, 4].map((n) => ({
+        shard: `graphty-element-render-parity-fidelity-${n}`,
+        package: "graphty-element",
+        "test-command": `cd graphty-element && GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_FIDELITY=1 VITE_PARITY_FIDELITY_SLICE=${n}/4 pnpm exec vitest run --project=render-parity test/render-parity/graph-io-fidelity-paths.test.ts ${ELEMENT_REPORTERS}`,
+        "needs-browser": true,
+        "full-run-only": true,
+        local: "never",
+    })),
     // The whole forced-batched project: the browser and interaction suites again with "batched" as the default
     // render path (graphty-element/vitest.config.ts; test/forced-batched/skipped.json lists the files it leaves out).
     // The browser shards run them on the objects path only. With only its fidelity scorecard in the full run, a

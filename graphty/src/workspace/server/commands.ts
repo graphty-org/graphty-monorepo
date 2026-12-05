@@ -73,14 +73,20 @@ export interface ServerFormState {
     /** Whether a double-click expands a node this load brings. */
     readonly expand: boolean;
     /** What an expansion fetches. */
-    readonly expandWith: Required<Pick<ExpandBehavior, "depth" | "direction" | "limit">> & {
+    readonly expandWith: Required<Pick<ExpandBehavior, "depth" | "direction" | "limit" | "layout">> & {
         /** Edge types, comma separated; blank for any. */
         readonly types: string;
     };
 }
 
 /** What an expansion fetches until the reader changes it (spec section 3.9). */
-export const EXPAND_DEFAULTS: ServerFormState["expandWith"] = { depth: 1, direction: "both", limit: 50, types: "" };
+export const EXPAND_DEFAULTS: ServerFormState["expandWith"] = {
+    depth: 1,
+    direction: "both",
+    limit: 50,
+    types: "",
+    layout: "continue",
+};
 
 /**
  * A fresh form for a source: its first Start, its starter query, a 500 node cap (none for a file,
@@ -143,6 +149,7 @@ export function formFromSettings(entry: SourceCatalogEntry, settings: SourceSett
                       direction: expand.direction ?? EXPAND_DEFAULTS.direction,
                       limit: expand.limit ?? EXPAND_DEFAULTS.limit,
                       types: (expand.relationshipTypes ?? []).join(", "),
+                      layout: expand.layout ?? EXPAND_DEFAULTS.layout,
                   },
     };
 }
@@ -372,6 +379,7 @@ export function serverRequest(
         depth: form.expandWith.depth,
         direction: form.expandWith.direction,
         limit: form.expandWith.limit,
+        layout: form.expandWith.layout,
         ...(types.length === 0 ? {} : { relationshipTypes: types }),
     };
     return {

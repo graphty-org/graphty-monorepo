@@ -167,7 +167,7 @@ export class RowSubject implements TransitionSubject {
      * @param z - Drawn z.
      */
     setMeshPosition(x: number, y: number, z: number): void {
-        this.table.place(this.index, x, y, z);
+        this.table.place(this.index, x, y, z, false);
     }
 
     /**

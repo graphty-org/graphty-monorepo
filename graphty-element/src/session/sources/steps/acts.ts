@@ -29,6 +29,7 @@ import type {
     ClashRule,
     EdgesStep,
     ElementRef,
+    LinkRead,
     Mapping,
     MergeStep,
     NodeValuesStep,
@@ -144,6 +145,8 @@ interface LinkAct {
     readonly space?: string;
     readonly ignoreCase?: boolean;
     readonly ignoreSpaces?: boolean;
+    /** The `kind` column a join's link writes (`LinkRead.kind`). */
+    readonly kind?: LinkRead["kind"];
 }
 
 /** The hub cap of a link that names none, as `JoinLink` has it. */
@@ -1293,6 +1296,7 @@ function link(prior: SourceSteps, copies: Copies, o: LinkAct): SourceSteps {
             ...(asNodes ? { as: "nodes" as const } : {}),
             maxShared: o.maxShared ?? MAX_SHARED,
             minShared: o.minShared ?? 1,
+            ...defined({ kind: o.kind }),
         },
         ...defined({ ignoreCase: o.ignoreCase, ignoreSpaces: o.ignoreSpaces }),
         ...holder,

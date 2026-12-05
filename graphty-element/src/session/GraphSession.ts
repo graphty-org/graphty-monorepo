@@ -204,6 +204,7 @@ import type { SetsApi, SetUser } from "./sets/types";
 import { bindShadersController, createSessionShaders, type SessionShaders, type ShadersController } from "./shaders";
 import type { ProgressChange } from "./shared";
 import { type Provenance, PROVENANCE_VALUE, suppliedBy } from "./sources/provenance";
+import { compileCommand } from "./sources/steps/compile";
 import { DRAFT_PATH, RECORD_PATHS } from "./sources/steps/paths";
 import type { StepsEdit } from "./sources/steps/project";
 import {
@@ -3083,10 +3084,12 @@ function fieldKindsOf(
             .map((descriptor) => descriptor.kind);
     }
 
-    return data
-        .columns()
-        .filter((attribute) => attribute.path === path)
-        .map((attribute) => attribute.kind);
+    if (!path.startsWith(ATTRIBUTE_PREFIX)) {
+        return [];
+    }
+
+    const name = path.slice(ATTRIBUTE_PREFIX.length);
+    return (["node", "edge"] as const).filter((kind) => data.hasColumn(kind, name));
 }
 
 /**
@@ -3297,10 +3300,13 @@ function structureCandidate(name: string, data: SessionData): Path | undefined {
  * Whether a path names a value this session answers on one kind of element: an attribute, a
  * run's field or a node's structure.
  *
- * Every attribute's path, and an edge's endpoints, are `data.` paths. Anything else is a run's or
- * the structure's, so it is looked up without describing the attributes: that walks every record,
- * and a run's own suggested layer is checked just after the run has moved the tick the
- * description is cached on (3,214 nodes and 36,906 edges: over 200 ms at a 6x CPU throttle).
+ * Every attribute's path, and an edge's endpoints, are `data.` paths, and a structure value is
+ * never one. So no path is checked by describing the attributes, a walk of every node and edge
+ * record with its figures: a `data.` path asks the records for that one name, which stops at the
+ * first record carrying it (50,000 nodes and 500,000 edges: 70 ms on the first encode, issue
+ * #11585), and any other path is a run's or the structure's. A run's own suggested layer is
+ * checked just after the run has moved the tick the description is cached on (3,214 nodes and
+ * 36,906 edges: over 200 ms at a 6x CPU throttle).
  * @param data - The session's data surface.
  * @param runs - The runs.
  * @param path - The path.
@@ -3313,11 +3319,15 @@ function answersReadable(data: SessionData, runs: RunsApi, path: Path, target: "
         return true;
     }
 
-    if (path.startsWith("data.")) {
-        return answerablePaths(data, runs, target).includes(path);
+    if (runFieldPaths(runs, target).includes(path)) {
+        return true;
     }
 
-    return runFieldPaths(runs, target).includes(path) || (target === "node" && structurePaths(data).includes(path));
+    if (path.startsWith(ATTRIBUTE_PREFIX)) {
+        return data.hasColumn(target, path.slice(ATTRIBUTE_PREFIX.length));
+    }
+
+    return target === "node" && structurePaths(data).includes(path);
 }
 
 /**
@@ -3937,6 +3947,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         pointerTicks++;
         advanceTick();
     };
+    /** How many of its moves were a run's execution starting: its result, when it lands, moves the tick again. */
+    let executionTicks = 0;
+    const advanceExecutionTick = (): void => {
+        executionTicks++;
+        advanceTick();
+    };
     /** How many of its moves were a visibility mask or a peek moving: what no value of an element reads. */
     let viewTicks = 0;
     const advanceViewTick = (): void => {
@@ -4039,24 +4055,39 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 // Held to the ceilings in force, so the report's tooLarge agrees with the load (#10365).
                 // Read without settling, like the other experiment checks here: measuring a draft must
                 // not fix the session's experiments before its first load does.
-                const scratch = scratchSessionOf(settledFeatures ?? resolveFeatures(requested()), {
-                    data: config,
-                    limits: ceilings.effective,
-                });
-                try {
-                    await dispatcherOf(scratch).dispatch(command);
-                    const report = scratch.data.lastImport();
-                    if (report === null) {
-                        throw new GraphtyError({
-                            code: "E_INTERNAL",
-                            source: "data",
-                            message: "A measured load finished without a report.",
-                        });
+                const features = settledFeatures ?? resolveFeatures(requested());
+                const measured = async (load: SessionCommand): Promise<LoadReport> => {
+                    const scratch = scratchSessionOf(features, { data: config, limits: ceilings.effective });
+                    try {
+                        await dispatcherOf(scratch).dispatch(load);
+                        const report = scratch.data.lastImport();
+                        if (report === null) {
+                            throw new GraphtyError({
+                                code: "E_INTERNAL",
+                                source: "data",
+                                message: "A measured load finished without a report.",
+                            });
+                        }
+                        return report;
+                    } finally {
+                        scratch.dispose();
                     }
-
-                    return report;
-                } finally {
-                    scratch.dispose();
+                };
+                // Under source-steps a replacing load is measured by the step the load dispatches, so
+                // the draft's report is the one the load leaves (#10905). A load that step refuses as
+                // too large leaves no report; the ingest's dry run says what the refusal carries.
+                // ponytail: a merge keeps the ingest's dry run against the parent's graph (`measure`);
+                // measuring it as a step needs the parent's sources and copies in the scratch session.
+                if (!features.enabled.includes("source-steps") || command.mode === "merge") {
+                    return measured(command);
+                }
+                try {
+                    return await measured(compileCommand(command, {}, config.knownFields));
+                } catch (error) {
+                    if (error instanceof GraphtyError && error.code === "E_TOO_LARGE") {
+                        return measured(command);
+                    }
+                    throw error;
                 }
             },
             declare: (column, declaration) => dispatcher.dispatch({ op: "data.declare", column, declaration }),
@@ -4637,7 +4668,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // Read when a run is defined, so a run records the accelerator attached when it ran.
         engine: runsOptions.engine ?? runEngine,
         defaultScope,
-        onExecution: advanceTick,
+        onExecution: advanceExecutionTick,
         onRemoved: (id: RunId) => {
             resultsSeen.delete(id);
             advanceTick();
@@ -6012,6 +6043,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         stateRevision: () => stateRevision,
         stateRevisionBesidesPointer: () => stateRevisionBesidesPointer,
         inputRevisionBesidesPointer: () => frozenTick() - pointerTicks,
+        inputRevisionBesidesExecutions: () => frozenTick() - executionTicks,
+        inputRevisionBesidesPointerAndExecutions: () => frozenTick() - pointerTicks - executionTicks,
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.

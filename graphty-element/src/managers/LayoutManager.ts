@@ -4041,8 +4041,14 @@ export class LayoutManager implements Manager {
         }
 
         if (engine && this.running && !engine.isSettled) {
-            engine.step();
-            // Under reduced motion the layout runs unseen and is drawn once, settled.
+            // Under reduced motion the layout runs unseen and is drawn once, settled: an engine that
+            // publishes from its own step (ngraph, d3, a third party's) must not move the rows meanwhile.
+            if (this.reducedMotion) {
+                layoutEngineInternals.stepUnseen(engine);
+            } else {
+                engine.step();
+            }
+
             if (this.reducedMotion && !engine.isSettled && ++this.#unseenSteps < MAX_UNSEEN_STEPS) {
                 return;
             }

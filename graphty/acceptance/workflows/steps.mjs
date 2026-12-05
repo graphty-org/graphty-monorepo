@@ -503,6 +503,8 @@ export async function filterToNeighbors(u) {
  * @param add true to add to the selection
  */
 export async function findAndPick(u, text, kind = "Nodes", add = false) {
+    // the Find box is in the Graph place, as find() opens it (a filter card leaves the Data place open)
+    await place(u, "Graph");
     await u.page.getByRole("combobox", { name: "Find" }).click();
     await u.key("ControlOrMeta+a");
     await u.type(text);

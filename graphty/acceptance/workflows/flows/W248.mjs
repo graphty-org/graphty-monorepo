@@ -73,8 +73,11 @@ export default {
                 );
                 // the receipt, as the status line speaks it (graphty/src/workspace/replace/commands.ts
                 // replacedWords); the toast's chips carry a hidden "Edge" word and the toast goes
-                // after 6 s, so the status line is what is read
-                await receipt(u).waitFor();
+                // after 6 s, so the status line is what is read. The app says "Not replaced" when the
+                // element refuses the copy: wait on either, then require the receipt
+                const refused = u.page.getByRole("status").filter({ hasText: /^Not replaced$/ });
+                await receipt(u).or(refused).first().waitFor();
+                assert.ok(await receipt(u).isVisible(), "the replace went through (the app says Not replaced)");
             },
         );
     },
@@ -150,5 +153,12 @@ export default {
             reason: "missing: capability network-collection-small-multiples: no small multiples",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // the copy is read with fresh guesses, and no guess names sender and receiver the edge ends,
+        // so replaceSource refuses cellchat-b.csv and the app says "Not replaced"
+        {
+            step: "7. Compare the two conditions: Replace with file... cellchat-b.csv, then the receipt",
+            bug: 11421,
+        },
+    ],
 };

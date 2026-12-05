@@ -107,6 +107,9 @@ export default {
             file: "interbank-exposures-2024-12.csv",
             text: readFileSync(fixturePath("interbank-exposures-2024-12.csv"), "utf8"),
             replace: true,
+            // lender and borrower are not header names graphty-element reads as edge ends (the June
+            // load names them as roles too), so the replace names them, as the Join screen's ends do
+            import: { edges: { from: { column: "lender" }, to: { column: "borrower" } } },
         });
     },
 

@@ -160,5 +160,12 @@ export default {
             reason: "missing: Escape on the canvas means Clear selection (graphty-element/src/catalog/keymap.ts); nothing moves focus out of the canvas on Escape",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // the ngraph force engine publishes into the position array on every step
+            // (NGraphLayoutEngine.step), past the reduced-motion hold in LayoutManager.step
+            check: "the force layout jumped to its end: the drawing did not glide while it ran",
+            bug: 11628,
+        },
+    ],
 };

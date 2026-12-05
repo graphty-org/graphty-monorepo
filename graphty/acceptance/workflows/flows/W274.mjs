@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { bind, loadTables, run } from "../fixtures/prepared-state.mjs";
+import { hideRunLayers } from "../prepare-analysis.mjs";
 
 const RING = ["a01", "a02", "a03", "a04", "a05", "a06"];
 const RUNS = ["components", "pagerank", "closeness", "betweenness", "degree", "louvain"];
@@ -42,6 +43,8 @@ export default {
             const top = [...s.data.nodes()].sort((x, y) => y["fraud score"] - x["fraud score"])[0].id;
             await s.visibility.addCondition({ effect: "keep", rule: { kind: "neighborhood", seeds: [top], depth: 1 } });
         }, ids);
+        // the six runs' color layers sit above Everything and paint the whole ring one group color
+        await hideRunLayers(p, Object.values(ids));
         await bind(p, { channel: "node.color", column: "known_fraud" });
         const counts = await p.session((s) => [
             s.data.nodes({ scope: "graph" }).length,

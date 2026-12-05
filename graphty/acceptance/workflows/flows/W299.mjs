@@ -29,6 +29,8 @@ import { existsSync } from "node:fs";
 import { analyze, place } from "../steps.mjs";
 import { fileOf } from "../fixtures/prepared-state.mjs";
 
+// the start page's refusal: "This load would make 100,001 nodes; graphty draws at most 100,000."
+const REFUSAL = /would make 100,001 nodes; graphty draws at most 100,000\b/;
 const FIVE = ["Security", "Catering", "Transport", "Archives", "Travel"];
 
 // what the prepared filter keeps, read in prepare (Node side)
@@ -124,6 +126,8 @@ export default {
         await u.step("2. Open a file over the node ceiling and see it refused", async () => {
             await leaveProject(u);
             await u.upload(u.page.getByRole("button", { name: /^Open a file/ }), "over-ceiling.graphml");
+            // the start page refuses the load in an alert (graphty/src/workspace/data-page/words.ts)
+            await u.page.getByRole("alert").filter({ hasText: REFUSAL }).first().waitFor();
         });
     },
 
@@ -133,12 +137,7 @@ export default {
         "the run showed its progress where a sighted reader sees it (the page read Running) while it ran": async (g) =>
             assert.equal(await g.page.evaluate(() => globalThis.w299Record.sawShown), true),
         "the start page names the refusal and the sizes": async (g) =>
-            assert.ok(
-                await g.page
-                    .getByText(/it would make 100,001 nodes; graphty draws at most 100,000/)
-                    .first()
-                    .isVisible(),
-            ),
+            assert.ok(await g.page.getByRole("alert").filter({ hasText: REFUSAL }).first().isVisible()),
         "no workspace graph is open": async (g) =>
             assert.equal(await g.page.locator('graphty-element[aria-label="Graph drawing"]').count(), 0),
     },

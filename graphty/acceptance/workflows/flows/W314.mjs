@@ -19,7 +19,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { legendNames, noteOn, showLegend } from "../prepare-analysis.mjs";
-import { applyLayout, bindStyle, fixturePath, loadTables } from "../prepare-data.mjs";
+import { bindStyle, fixturePath, loadTables } from "../prepare-data.mjs";
+
+// why the Tree refused the chart in the prepare, or null when it laid it out (Node side)
+let treeRefused = null;
 
 export default {
     id: "W314",
@@ -92,8 +95,18 @@ export default {
             );
         });
         // Tree grows from a start node, as the app's Tree starts from the node chosen; J. Doe (e02) is
-        // the chart's root: it is linked to and links on, and nothing links to it
-        await applyLayout(p, "hierarchical", { options: { seed: 1, start: "e02" } });
+        // the chart's root: it is linked to and links on, and nothing links to it. The card leaves R. Roe
+        // (e03) with no shown link, and the Tree refuses a node its start does not reach (#11482), so
+        // the refusal is noted here for a check to read instead of ending the prepare.
+        treeRefused = await p.session(async (s) => {
+            try {
+                await s.layout.set("hierarchical", { options: { seed: 1, start: "e02" } });
+                await s.layout.settle();
+                return null;
+            } catch (err) {
+                return String(err?.message ?? err);
+            }
+        });
         // The palette catalog holds no gray categorical palette (graphty-element/src/catalog/palettes.ts),
         // so the grays are the binding's own colors per value, as the binding popover sets them.
         await bindStyle(p, "node.color", {
@@ -144,7 +157,7 @@ export default {
                 JSON.stringify(facts.sources),
             );
         },
-        "the note on e04 and the 'Exhibit A' view exist; the layout is Tree": async (g) =>
+        "the note on e04 and the 'Exhibit A' view exist": async (g) =>
             assert.deepEqual(
                 await g.session((s) => [
                     s.notes
@@ -153,12 +166,21 @@ export default {
                             (n) => n.text === "Account opened 2019 (EX-3)" && JSON.stringify(n.targets).includes("e04"),
                         ),
                     s.views.has("Exhibit A"),
-                    s.layout.id,
                 ]),
-                [true, true, "hierarchical"],
+                [true, true],
             ),
+        "the layout is Tree, over the chart the card shows": async (g) => {
+            assert.equal(treeRefused, null, "the Tree laid out the shown chart");
+            assert.equal(await g.session((s) => s.layout.id), "hierarchical");
+        },
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // the card leaves e03 with no shown link, and the Tree refuses a node its start does not reach
+            check: "the layout is Tree, over the chart the card shows",
+            bug: 11482,
+        },
+    ],
 };

@@ -181,5 +181,12 @@ export default {
             reason: "element-only (framework-neutral-embedding): a developer task outside the app",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // a settled seeded force layout starts over from its seed when the replace adds nodes, so
+            // every old node moves (LayoutManager restartsForNewData); no option keeps them in place
+            check: "the replace kept every old node's position and added the 3 new nodes",
+            bug: 11626,
+        },
+    ],
 };

@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 
 import { bindStyle, loadTables, look, runAlgorithm } from "../prepare-data.mjs";
-import { filterDone, filterStep, filterValues, find, newFilter } from "../steps.mjs";
+import { filterDone, filterStep, filterValues, find, newFilter, table } from "../steps.mjs";
 
 let lowRun = null;
 // the Find box rule for the resolution 0.5 Leiden group of the first cell, C001
@@ -42,7 +42,8 @@ export default {
         await u.step("12. Select one Leiden cluster and see its cells in the table", async () => {
             // the find box selects every match of a rule
             await find(u, clusterRule);
-            await u.key("Shift+T");
+            // the toolbar's Table: Shift+T pressed now would be typed into the Find box, which keeps focus
+            await table(u, "Nodes");
         });
         await u.step("13. Filter to one sample", async () => {
             await newFilter(u, "nodes", "All");

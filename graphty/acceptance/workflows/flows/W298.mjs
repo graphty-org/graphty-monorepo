@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { bind, run } from "../fixtures/prepared-state.mjs";
-import { filterCard, filterDone, filterStep, newFilter, replaceSource } from "../steps.mjs";
+import { filterCard, filterDone, filterStep, newFilter, place, replaceSource } from "../steps.mjs";
 
 // next month's people: every source and target named in team-v3.csv, by the name the file gives
 const NEXT_IDS = [
@@ -111,6 +111,10 @@ export default {
             await filterCard(u, "Main cluster").waitFor();
             await saveAndReopen(u, "Team monthly");
             await u.page.getByRole("treeitem", { name: /^Everything, .*\bnodes?\b/ }).waitFor();
+            // the reopen lands on the Graph place: the reader looks for the card where it was made
+            await place(u, "Data");
+            await u.page.getByRole("tab", { name: "Sources", exact: true }).click();
+            await filterCard(u, "Main cluster").waitFor();
         });
     },
 

@@ -35,6 +35,8 @@ const CURATED = ["CPD-7", "GENE-3", "GENE-4", "GENE-5", "Fibrosis"];
 // graphty-element keeps the key as the column `<title>#<key id>` (graphty-element
 // src/data/graph-io-import.ts, attributeKey), and the app lists it by that name.
 const ORIGIN = "source#e_source";
+// the first run's route, as the inspector lists it: the 3-edge path through the text-mined edge
+const FIRST_ROUTE = ["CPD-7 1", "GENE-1 2", "GENE-2 3", "Fibrosis 4"];
 
 /**
  * For checks: the values of one channel the Everything layer gives, read on every node or edge of the
@@ -75,9 +77,22 @@ export default {
     },
 
     async walk(u) {
-        await u.step("4. Find the path from CPD-7 to Fibrosis weighted by uncertainty", () =>
-            pathBetween(u, "CPD-7", "Fibrosis", { follow: "Out", weight: "uncertainty" }),
-        );
+        await u.step("4. Find the path from CPD-7 to Fibrosis weighted by uncertainty", async () => {
+            await pathBetween(u, "CPD-7", "Fibrosis", { follow: "Out", weight: "uncertainty" });
+            // the inspector lists the route's nodes in order once it is drawn, Fibrosis last
+            const order = u.page
+                .getByRole("complementary", { name: "Inspector" })
+                .getByRole("group", { name: "Nodes in order" })
+                .getByRole("button");
+            await order.filter({ hasText: /^\s*Fibrosis\s+\d+\s*$/ }).waitFor();
+            // checked here, with text-mined edges in: the rerun in step 10 replaces this run's
+            // answer, so the end state no longer holds it
+            assert.deepEqual(
+                (await order.allInnerTexts()).map((t) => t.replaceAll(/\s+/g, " ").trim()),
+                FIRST_ROUTE,
+                "with text-mined edges in, the weighted path was the 3-edge one",
+            );
+        });
         await u.step("8. Read the evidence of the middle edge", async () => {
             await findAndPick(u, "fibroblasts", "Edges");
             await u.page.getByRole("tab", { name: "Values", exact: true }).click();
@@ -109,23 +124,6 @@ export default {
             assert.deepEqual(path.nodes, CURATED);
             assert.equal(path.stale, null);
             assert.match(String(path.params?.weight), /uncertainty$/, "the path is weighted by uncertainty");
-        },
-        "with text-mined edges in, the weighted path was the 3-edge one": async (g) => {
-            // the first run's answer is kept beside the rerun's in its run history
-            const first = await g.session((s) => {
-                const runs = s.runs.list().filter((r) => r.algorithm === "shortest-path");
-                return runs.map((run) => {
-                    const r = s.results.get(run.id);
-                    return JSON.stringify(
-                        s.data
-                            .nodes({ scope: "graph" })
-                            .filter((n) => r?.node(n.id)?.onPath)
-                            .sort((a, b) => r.node(a.id).order - r.node(b.id).order)
-                            .map((n) => String(n.id)),
-                    );
-                });
-            });
-            assert.ok(first.includes(JSON.stringify(["CPD-7", "GENE-1", "GENE-2", "Fibrosis"])), JSON.stringify(first));
         },
         "the card hides the 20 text-mined edges": async (g) => {
             const shown = await g.session(

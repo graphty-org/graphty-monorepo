@@ -59,7 +59,9 @@ export default {
 
     async walk(u) {
         await u.step("5. Filter on two statistics at once", async () => {
-            await newFilter(u, "edges", "All");
+            // the graph's own Filters (every source), not the first source's: after the join the
+            // cerna-nodes.csv source is the one open, and a card there filters only its rows
+            await newFilter(u, "edges", "All", null);
             await filterStep(u, "hyper_p", "Keep");
             await filterRange(u, "hyper_p", { to: 0.01 });
             await filterStep(u, "cor_p", "Keep");

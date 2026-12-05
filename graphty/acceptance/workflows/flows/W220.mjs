@@ -12,9 +12,11 @@
  * replace draft is opened there (Join +), not over the canvas.
  * Fixtures: fixtures/streets.csv (link, from, to, length_m; 67 links between 40 intersections A1-E8),
  * fixtures/streets-flooded.csv (the same without link L-flood, E4-E5) and fixtures/streets-nodes.csv
- * (lat, lon, live). L-flood is the only bridge, to the four intersections E5-E8, and has the highest
- * edge betweenness; the shortest route from A1 to E8 is 982 m (worked out with NetworkX). The load is
- * the base open itself, not a project fixture.
+ * (lat, lon, live). L-flood is the only bridge, to the four intersections E5-E8. graphty-element's
+ * edge betweenness counts shortest paths in hops (its caveat paths.hop-lengths), not meters, and by
+ * hops L65 (D5-E4, the street feeding the bridge) is crossed most (NetworkX: L65 0.189, L-flood
+ * 0.185; weighted by length L-flood would lead). The shortest route from A1 to E8 is 982 m (worked
+ * out with NetworkX). The load is the base open itself, not a project fixture.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -162,8 +164,8 @@ export default {
                 [],
             );
         },
-        "L-flood has the highest edge betweenness and is drawn widest": () =>
-            assert.deepEqual(read.ranked, { value: "L-flood", width: "L-flood", missing: 0 }),
+        "L65, the street feeding the bridge, has the highest edge betweenness and is drawn widest": () =>
+            assert.deepEqual(read.ranked, { value: "L65", width: "L65", missing: 0 }),
         "the shortest route from A1 to E8 is 982 m": async (g) => {
             const cost = await g.session((s) => {
                 const run = s.runs.list().find((r) => r.algorithm === "shortest-path");

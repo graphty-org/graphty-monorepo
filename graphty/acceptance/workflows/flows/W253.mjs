@@ -58,7 +58,9 @@ export default {
 
     async walk(u) {
         await u.step("13. Keep annotated features with a small ppm error", async () => {
-            await newFilter(u, "nodes", "All");
+            // the graph's own Filters (every source), not the first source's: after the join the
+            // gnps-library-hits.csv source is the one open, and a card there filters only its 10 rows
+            await newFilter(u, "nodes", "All", null);
             await filterStep(u, "ppm_error", "Keep");
             await filterRange(u, "ppm_error", { to: 5 });
             await filterDone(u);

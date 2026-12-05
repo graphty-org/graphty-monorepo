@@ -141,12 +141,13 @@ export default {
             );
         },
         "the positions are the table's x and y": async (g) => {
+            // positions are held as 32-bit floats, so 155.35 reads back as Math.fround(155.35)
             const off = await g.session((s) =>
                 s.data
                     .nodes({ scope: "graph" })
                     .filter((n) => {
                         const at = s.positions.get(n.id);
-                        return Math.abs(at.x - n.x) > 1e-6 || Math.abs(at.y - n.y) > 1e-6;
+                        return at.x !== Math.fround(n.x) || at.y !== Math.fround(n.y);
                     })
                     .map((n) => n.id),
             );

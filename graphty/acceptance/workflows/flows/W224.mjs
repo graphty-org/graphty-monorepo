@@ -1,6 +1,6 @@
 /**
  * W224 Supply Chain Network Design - Baseline, Optimized Baseline and What-If: a network designer
- * loads the baseline lanes, joins the locations, trims a padded id, maps the network with lanes as
+ * loads the baseline lanes, joins the locations with spaces ignored (a padded id), maps the network with lanes as
  * wide as their volume and locations colored by type, finds the most flow from plant P1 to customer
  * C1, saves a regional camera and compares the alternative design (warehouse W6 closed, its lanes
  * moved to W2) before and after. There is no cost optimizer; the scenario table is the joined data.
@@ -18,14 +18,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { bindStyle, fixturePath, joinOntoNodes, loadTables } from "../prepare-data.mjs";
-import {
-    declareLocation,
-    fixEveryIssue,
-    flipBeforeAfter,
-    mapLayout,
-    openCompareDraft,
-    showLegend,
-} from "../prepare-analysis.mjs";
+import { declareLocation, flipBeforeAfter, mapLayout, openCompareDraft, showLegend } from "../prepare-analysis.mjs";
 
 /**
  * Open the app with the source-steps experiment on, beside any the run was given: the app reads its
@@ -38,7 +31,7 @@ async function withSourceSteps(p) {
     url.searchParams.set("features", [...on].join(","));
     await p.page.goto(url.href);
 }
-const read = { fixed: [] };
+const read = { join: null, w3: null };
 
 export default {
     id: "W224",
@@ -52,8 +45,17 @@ export default {
             roles: { edges: { source: "from", target: "to", weight: "volume" } },
             directed: true,
         });
-        await joinOntoNodes(p, "design-locations.csv", "id", ["type", "lat", "lon", "capacity", "fixed_cost"]);
-        read.fixed = await fixEveryIssue(p);
+        // 'W3 ' matches node W3 only with the Join's Ignore spaces on: the padded value is a join key,
+        // which never lands on a node column, so no data issue lists it
+        read.join = await joinOntoNodes(
+            p,
+            "design-locations.csv",
+            "id",
+            ["type", "lat", "lon", "capacity", "fixed_cost"],
+            {
+                ignoreSpaces: true,
+            },
+        );
         await declareLocation(p);
         await mapLayout(p);
         await bindStyle(p, "edge.width", "volume");
@@ -62,6 +64,12 @@ export default {
             const run = s.runs.start("max-flow", { source: "P1", sink: "C1" }, { style: { name: "Most flow" } });
             await run;
             await s.views.save([{ name: "Gulf region" }]);
+        });
+        // read before the alternative draft opens: while its After side is drawn, the graph read is
+        // the draft's
+        read.w3 = await p.session((s) => {
+            const n = s.data.nodes({ scope: "all" }).find((x) => x.id === "W3");
+            return n ? { type: n.type, lat: n.lat, lon: n.lon } : null;
         });
         await openCompareDraft(p, {
             file: "design-lanes-alt.csv",
@@ -87,13 +95,12 @@ export default {
                 JSON.stringify(blocks),
             );
         },
-        "the padded id 'W3 ' was trimmed, so W3 carries its location row": async (g) => {
-            assert.deepEqual(read.fixed, ["padded-space: trim"]);
-            const w3 = await g.session((s) => {
-                const n = s.data.nodes({ scope: "all" }).find((x) => x.id === "W3");
-                return n ? { type: n.type, lat: n.lat, lon: n.lon } : null;
-            });
-            assert.deepEqual(w3, { type: "warehouse", lat: 30.8, lon: -92 });
+        "the padded id 'W3 ' matched with spaces ignored, so W3 carries its location row": () => {
+            assert.deepEqual(
+                { matched: read.join?.matched, notInGraph: read.join?.notInGraph },
+                { matched: 25, notInGraph: 0 },
+            );
+            assert.deepEqual(read.w3, { type: "warehouse", lat: 30.8, lon: -92 });
         },
         "on the After side W6 has no lanes and W2 holds its own 6 and W6's 7": async (g) => {
             const lanes = await g.session((s) => {

@@ -155,7 +155,8 @@ export default {
                 .getByRole("form", { name: "Network data" })
                 .getByRole("group", { name: "Preview" })
                 .innerText();
-            assert.match(text, /^\s*5\b[\s\S]*\b5\b/, text);
+            // the preview reads "Node 5 Edge 5" (a capped count would read "5+")
+            assert.match(text, /^\s*Node 5(?![\d+])\s+Edge 5(?![\d+])/, text);
         },
         "the network holds the 3 found genes, their 2 interactors and the GAL4 expansion": async (g) =>
             assert.deepEqual(

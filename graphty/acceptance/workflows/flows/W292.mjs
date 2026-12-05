@@ -32,7 +32,9 @@ const PEOPLE = Array.from({ length: 12 }, (_, i) => `p${String(i + 1).padStart(2
  */
 async function filterByTeam(u) {
     await u.step("2. Filter by a joined attribute", async () => {
-        await newFilter(u, "nodes");
+        // a card of every source (the Filters section under Data sources): the first Add filter belongs to the
+        // expanded people.csv card, whose own filter reads only its 12 rows and leaves p13 shown
+        await newFilter(u, "nodes", "No", null);
         await filterStep(u, "team");
         await filterValues(u, "team", ["Outreach"]);
         await filterDone(u);

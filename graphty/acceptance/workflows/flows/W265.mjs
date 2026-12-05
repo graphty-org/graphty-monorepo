@@ -16,7 +16,6 @@ import assert from "node:assert/strict";
 import {
     applyLayout,
     bindStyle,
-    cardCount,
     csvRows,
     filterCard,
     fixIssues,
@@ -101,7 +100,12 @@ export default {
 
     checks: {
         "the card's count falls to the 0.8 pairs and the Overview's edges showing read them": async (g) => {
-            assert.equal((await cardCount(g, "edges")).shown, AT_08);
+            // the similarity card, not the No self-pairs card that also counts edges and comes first
+            const shown = await g.session((s) => {
+                const card = s.visibility.conditions.find((c) => JSON.stringify(c.rule).includes("tanimoto"));
+                return s.visibility.conditionCounts().find((c) => c.id === card?.id)?.edges?.matched;
+            });
+            assert.equal(shown, AT_08);
             const text = await overviewOf(g.page).innerText();
             assert.match(text, new RegExp(String.raw`Edges showing\s+${AT_08} of `), text);
         },

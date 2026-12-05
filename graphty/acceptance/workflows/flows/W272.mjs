@@ -78,10 +78,11 @@ export default {
             const end = u.page.getByRole("region", { name: "Timeline" }).getByRole("slider", { name: "Window end" });
             await end.focus();
             await u.key("End");
-            // counted work: one press per step back from the last day, at most the twelve days the edges span
+            // counted work: the thumb moves one bin, an hour here (the edges' bins are hourly), per press;
+            // at most the hours the twelve days of edges span
             for (
                 let presses = 0;
-                presses < 12 &&
+                presses < 12 * 24 &&
                 !/\b(Jan(uary)?\s+10|2024-01-10)\b/.test((await end.getAttribute("aria-valuetext")) ?? "");
                 presses++
             )

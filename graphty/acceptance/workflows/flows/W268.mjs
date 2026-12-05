@@ -129,7 +129,8 @@ export default {
         "the Errors card keeps 12 nodes when on, and node color has 3 values": async (g) => {
             const card = await g.session((s) => s.visibility.conditionCounts().find((c) => c.nodes)?.nodes);
             assert.equal(card?.matched, 12);
-            assert.equal(new Set(Object.values(await look(g, "node", "node.color"))).size, 3);
+            // the whole graph's colors: the shown neighborhood of P005 holds only two of the labels
+            assert.equal(new Set(Object.values(await look(g, "node", "node.color", "graph"))).size, 3);
         },
     },
 

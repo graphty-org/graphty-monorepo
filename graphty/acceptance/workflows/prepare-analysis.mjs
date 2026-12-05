@@ -474,7 +474,8 @@ export async function firstTwoGroupColors(g, algorithm) {
  * @param p the prepared state's helpers
  * @param o the change: `file` and `text` (the second version), and `replace` true to swap it for
  *   the open graph's first source (a replace), else staged and joined by graphty-element's first
- *   suggested match
+ *   suggested match; `import` the replace's import choices (its edge ends, `edges: { from, to }`,
+ *   for a table whose headers graphty-element does not read as ends)
  * @returns the draft preview's node and edge totals, before and after
  */
 export function openCompareDraft(p, o) {
@@ -483,7 +484,7 @@ export function openCompareDraft(p, o) {
         const source = { config: { file: new File([a.text], a.file) }, name: a.file };
         if (a.replace) {
             const old = s.data.sources()[0].key;
-            await draft.import(source);
+            await draft.import(source, a.import);
             draft.removeSource(old, { adds: "remove" });
         } else {
             const key = await draft.stage(source, { guess: "values" });

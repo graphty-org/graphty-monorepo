@@ -150,14 +150,13 @@ export default {
                 }),
             ),
         "the residues sit at their x, y, z": async (g) => {
+            // positions are held as 32-bit floats, so 38.78 reads back as Math.fround(38.78)
             const off = await g.session((s) =>
                 s.data
                     .nodes()
                     .filter((n) => {
                         const at = s.positions.get(n.id);
-                        return (
-                            Math.abs(at.x - n.x) > 1e-6 || Math.abs(at.y - n.y) > 1e-6 || Math.abs(at.z - n.z) > 1e-6
-                        );
+                        return at.x !== Math.fround(n.x) || at.y !== Math.fround(n.y) || at.z !== Math.fround(n.z);
                     })
                     .map((n) => n.id),
             );

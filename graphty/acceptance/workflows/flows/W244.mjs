@@ -109,7 +109,10 @@ export default {
             everyRoute(u, "EGFR", "RPS6KB1", 4),
         );
         await u.step("11. Keep only significant edges, then check the routes again", async () => {
-            await newFilter(u, "edges", "All");
+            // the graph's own Filters (every source), not the first source's: after the join the
+            // causal-changes.csv source is listed too, and a card of one source judges only its rows
+            // (the first source's card left all 14 edges shown, so nothing went out of date)
+            await newFilter(u, "edges", "All", null);
             await filterStep(u, "p", "Keep");
             await filterRange(u, "p", { to: 0.05 });
             await filterDone(u);

@@ -74,10 +74,19 @@ export default {
             await s.data.more({ load: s.data.sources()[0].loadKey });
             await s.data.expand(["n01"], { depth: 1 });
         });
+        // the watcher: notes the Test preview's chips (its first row) each time the page changes
+        await p.page.evaluate(() => {
+            const record = { chips: null };
+            globalThis.w301Preview = record;
+            new MutationObserver(() => {
+                const row = document.querySelector('[role="group"][aria-label="Preview"] > *');
+                if (row !== null) record.chips = row.textContent;
+            }).observe(document.body, { childList: true, subtree: true, characterData: true });
+        });
     },
 
     async walk(u) {
-        await u.step("1. Preview the result size before loading: 20 nodes, capped", async () => {
+        await u.step("1. Preview the result size before loading", async () => {
             await place(u, "Data");
             await u.page.getByRole("tab", { name: "Sources", exact: true }).click();
             await u.click(u.page.getByRole("button", { name: /^Add (a )?source/ }).first());
@@ -95,16 +104,12 @@ export default {
                 await u.type(text);
             }
             await form.getByRole("button", { name: "Test", exact: true }).click();
-            // The preview must show 20 nodes (its node chip, spoken "Node 20", "Node 20+" when more
-            // wait) and the cap. It is read here, while the form is open: step 2 closes it, so no
-            // check after the walk can.
-            const preview = form.getByRole("group", { name: "Preview" });
-            await preview
-                .getByText(/^Node 20\+?$/)
-                .first()
-                .waitFor();
-            await preview
-                .getByText(/^capped\b/)
+            // Test is done when the preview counts its nodes (the node chip, spoken "Node 23", "Node 23+"
+            // when more wait). Step 2 closes the form, so the watcher the prepare starts notes what the
+            // preview showed, and the checks read the note.
+            await form
+                .getByRole("group", { name: "Preview" })
+                .getByText(/^Node [\d,]+\+?$/)
                 .first()
                 .waitFor();
         });
@@ -118,6 +123,12 @@ export default {
     },
 
     checks: {
+        "the Test preview counts the 20 nodes Load would bring, and marks the read as capped": async (g) => {
+            const chips = await g.page.evaluate(() => globalThis.w301Preview.chips);
+            assert.match(String(chips), /^Node 20\+?Edge/, `the preview's chips: ${chips}`);
+            // the chips run together ("...enforcedcapped"), so no word boundary
+            assert.match(String(chips), /capped/, `the preview's chips: ${chips}`);
+        },
         "the first page was 20 nodes and 20 edges and was marked as capped": async () => {
             assert.equal(before.edges, 20);
             assert.equal(before.nodes, 20);
@@ -160,5 +171,12 @@ export default {
             reason: "open-a-graph-file has no Maltego variant and no fixture; capability investigation-format-import (partial)",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // data.previewSource replaces the caller's limits.maxNodes (the form's Limit) with its own
+            // preview size (25), so Test reads 25 rows (23 nodes, "+") and never reaches the Limit's cap
+            check: "the Test preview counts the 20 nodes Load would bring, and marks the read as capped",
+            bug: 11625,
+        },
+    ],
 };

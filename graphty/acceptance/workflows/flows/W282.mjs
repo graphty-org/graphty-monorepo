@@ -199,16 +199,37 @@ export default {
             assert.equal(Object.keys(edges).length, 8);
             for (const [pair, now] of Object.entries(CHANGED)) assert.deepEqual(edges[pair], now, pair);
         },
-        "the changed calls' widths follow the new rates, the others keep theirs": async (g) => {
-            const widths = await g.session((s) =>
-                Object.fromEntries(
-                    s.data
-                        .edges()
-                        .map((e) => [`${e.source}>${e.target}`, s.styles.explain({ edge: e.id }).merged["edge.width"]]),
-                ),
+        // the width binding's domain is settled against the rate column (no domain is written), so
+        // svc-a>svc-b, already the busiest call at 120, stays at the widest width at 300: the widths
+        // are read as a ranking of the new rates, not against the old pixel widths
+        "the changed calls' widths follow the new rates: svc-a>svc-b widest, svc-d>svc-f thinnest": async (g) => {
+            const rows = await g.session((s) =>
+                s.data.edges().map((e) => ({
+                    pair: `${e.source}>${e.target}`,
+                    rate: e.rate,
+                    width: s.styles.explain({ edge: e.id }).merged["edge.width"],
+                })),
             );
-            assert.ok(widths["svc-a>svc-b"] > before.widths["svc-a>svc-b"], "svc-a>svc-b is wider at the higher rate");
+            assert.equal(rows.length, 8);
+            const widths = Object.fromEntries(rows.map((r) => [r.pair, r.width]));
+            for (const r of rows) {
+                if (r.pair === "svc-a>svc-b") continue;
+                assert.ok(
+                    widths["svc-a>svc-b"] > r.width,
+                    `svc-a>svc-b (300) is wider than ${r.pair}: ${JSON.stringify(rows)}`,
+                );
+            }
+            for (const r of rows) {
+                if (r.pair === "svc-d>svc-f") continue;
+                assert.ok(
+                    widths["svc-d>svc-f"] < r.width,
+                    `svc-d>svc-f (5) is thinner than ${r.pair}: ${JSON.stringify(rows)}`,
+                );
+            }
             assert.ok(widths["svc-d>svc-f"] < before.widths["svc-d>svc-f"], "svc-d>svc-f is thinner at the lower rate");
+            const byRate = [...rows].sort((a, b) => a.rate - b.rate);
+            for (let i = 1; i < byRate.length; i++)
+                assert.ok(byRate[i].width >= byRate[i - 1].width, `widths follow the rates: ${JSON.stringify(byRate)}`);
         },
         "the changed calls' colors follow the new error counts": async (g) => {
             const colors = await g.session((s) =>

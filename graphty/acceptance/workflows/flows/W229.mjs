@@ -26,6 +26,7 @@ import { bindStyle, fixturePath, loadTables } from "../prepare-data.mjs";
 import {
     declareLocation,
     flipBeforeAfter,
+    hideRunLayers,
     mapLayout,
     openCompareDraft,
     resultValues,
@@ -85,13 +86,16 @@ export default {
                 .map((issue) => issue.code),
         );
         assert.deepEqual(fixable, ["repeated-edge"], "the repeated segment is the one fixable issue");
-        await runFor(p, "components", "Connected components");
+        const components = await runFor(p, "components", "Connected components");
         const closeness = await runFor(p, "closeness", "Closeness");
         const betweenness = await runFor(p, "betweenness", "Betweenness");
         await score(p, "Normalized choice", [betweenness, closeness]);
         await declareLocation(p);
         await mapLayout(p);
         await bindStyle(p, "node.color", { run: closeness, field: "value" });
+        // the runs' color layers sit above the Everything layer and paint over the Closeness binding
+        // (the legend then keys Betweenness instead), so the reader switches them off
+        await hideRunLayers(p, [components, closeness, betweenness]);
         await openCompareDraft(p, {
             file: "segments-scheme-b.csv",
             text: readFileSync(fixturePath("segments-scheme-b.csv"), "utf8"),

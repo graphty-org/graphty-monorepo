@@ -92,13 +92,12 @@ export default {
             const counts = await g.session((s) => s.time.extent()?.nodes ?? null);
             assert.deepEqual([counts?.timed, counts?.unparsed], [9, 2], JSON.stringify(counts));
         },
-        "the time bins sum to 9 timed gauges": async (g) => {
+        "the time bins count the 9 timed gauges at their peak, and never an untimed one": async (g) => {
+            // with an end column each bin counts the gauges whose interval overlaps it (TimeBin.nodes), so
+            // the bins do not sum to the gauges: all 9 timed gauges run at once from G10's install
+            // (2018-06-27) to G02's removal (2019-04-01), and G04 and G08, untimed, never count
             const bins = await g.session((s) => (s.time.bins() ?? []).map((b) => b.nodes));
-            assert.equal(
-                bins.reduce((a, b) => a + b, 0),
-                9,
-                JSON.stringify(bins),
-            );
+            assert.equal(Math.max(...bins), 9, JSON.stringify(bins));
         },
         "G02 and G05 have intervals; the other dated gauges are open-ended": async (g) => {
             const spans = await g.session((s) =>

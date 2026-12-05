@@ -89,8 +89,15 @@ export default {
             await yesOrNo(u, "is_target", "Yes");
             // the path step finds its own route between the step's From and To, then keeps the
             // nodes on it (the step's "On the route is" Yes)
-            await filterStep(u, "Shortest path", "Add");
+            await filterStep(u, "Shortest path");
             const editor = u.page.getByRole("dialog", { name: /^Filters/ });
+            // the step is named by the calculated value and its output ("Shortest path: On the
+            // route"), and so is its verb control; a further step starts as Keep
+            await editor
+                .getByRole("radiogroup", { name: "What Shortest path: On the route does" })
+                .last()
+                .getByText("Add", { exact: true })
+                .click();
             for (const [end, name] of [
                 ["From", ends[0]],
                 ["To", ends[1]],

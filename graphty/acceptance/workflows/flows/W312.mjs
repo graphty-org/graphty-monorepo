@@ -52,8 +52,11 @@ function serverGraph(rows) {
 const FIRST = serverGraph(csvRows("events.csv").map((e) => [e.source, e.target, e.time]));
 const SECOND = serverGraph([...csvRows("events.csv").map((e) => [e.source, e.target, e.time]), ...ADDED]);
 
-// read in the prepare: the eight nodes' positions before the refresh, and what the refresh reported
-const before = { at: null, refreshed: null };
+// read in the prepare: the eight nodes' positions before the refresh, what the refresh reported, and
+// every node's position once the refresh settled. The positions after are read before the "Most recent
+// window" card: the app's Shown nodes only (on by default, graphty-element's layout.visibleOnly) lays
+// the shown nodes out again when a filter changes, which is not the refresh's doing.
+const before = { at: null, refreshed: null, after: null };
 
 export default {
     id: "W312",
@@ -86,6 +89,9 @@ export default {
             await s.layout.settle();
             return report;
         });
+        before.after = await p.session((s) =>
+            Object.fromEntries(s.data.nodes({ scope: "graph" }).map((n) => [n.id, s.positions.get(n.id)])),
+        );
         await p.session(async (s) => {
             await s.visibility.addCondition({
                 effect: "keep",
@@ -113,10 +119,8 @@ export default {
         "the refresh reported 2 nodes and 3 edges added": async () =>
             // graphty-element's refresh report: { added: { nodes, edges }, removed, updated, fact }
             assert.deepEqual(before.refreshed?.added, { nodes: 2, edges: 3 }, JSON.stringify(before.refreshed)),
-        "5. New nodes appear near their neighbors: p01..p08 did not move": async (g) => {
-            const at = await g.session((s) =>
-                Object.fromEntries(s.data.nodes({ scope: "graph" }).map((n) => [n.id, s.positions.get(n.id)])),
-            );
+        "5. New nodes appear near their neighbors: p01..p08 did not move": async () => {
+            const at = before.after;
             const span = Math.max(
                 ...Object.values(before.at).flatMap((q) => [Math.abs(q.x), Math.abs(q.y), Math.abs(q.z)]),
                 1,
@@ -124,10 +128,8 @@ export default {
             for (const [id, q] of Object.entries(before.at))
                 assert.ok(Math.hypot(q.x - at[id].x, q.y - at[id].y, q.z - at[id].z) <= span * 1e-3, `${id} moved`);
         },
-        "5. New nodes appear near their neighbors: p09 and p10 lie near them": async (g) => {
-            const at = await g.session((s) =>
-                Object.fromEntries(s.data.nodes({ scope: "graph" }).map((n) => [n.id, s.positions.get(n.id)])),
-            );
+        "5. New nodes appear near their neighbors: p09 and p10 lie near them": async () => {
+            const at = before.after;
             const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
             const old = Object.keys(before.at);
             const pairs = old.flatMap((a, i) => old.slice(i + 1).map((b) => d(at[a], at[b])));
@@ -158,5 +160,12 @@ export default {
             reason: "missing: neither the Timeline dock nor graphty-element's time API has a follow-latest mode (graphty/src/workspace/time, graphty-element/src/session/time/TimeApi.ts)",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // a seeded layout whose arrangement is its own starts over when data arrives
+            // (graphty-element LayoutManager restartsForNewData), and the app seeds every layout
+            check: "5. New nodes appear near their neighbors: p01..p08 did not move",
+            bug: 11626,
+        },
+    ],
 };

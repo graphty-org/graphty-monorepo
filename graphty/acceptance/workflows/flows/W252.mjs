@@ -153,6 +153,12 @@ export default {
     ],
     knownBugs: [
         {
+            // Filter to neighbors writes a neighborhood rule, which walks the whole graph's edges,
+            // so Y32's neighbors through links the PCC 0.2 card hides (Y21, Y22, ...) stay shown
+            check: "Y32 is selected and only it and its pcc >= 0.2 neighbors are shown, all in its block",
+            bug: 11627,
+        },
+        {
             // a group that Analyze's Run paints with a layer opens its layer's inspector, which has
             // no Over-represented section
             check: "7. Y01's group profile lists go_term: ribosome under Over-represented",

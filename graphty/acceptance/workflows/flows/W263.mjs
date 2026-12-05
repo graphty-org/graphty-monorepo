@@ -23,10 +23,15 @@ import {
     newFilter,
 } from "../steps.mjs";
 
+const GRAPHML = readFileSync(fixturePath("hetio-extract.graphml"), "utf8");
+const fold = (id) => (id === "GENE-3 (copy)" ? "GENE-3" : id);
 // the fixture's edges, with GENE-3 (copy) folded into GENE-3 as the prepared merge does
-const EDGES = [
-    ...readFileSync(fixturePath("hetio-extract.graphml"), "utf8").matchAll(/source="([^"]+)" target="([^"]+)"/g),
-].map((m) => [m[1], m[2]].map((id) => (id === "GENE-3 (copy)" ? "GENE-3" : id)));
+const EDGES = [...GRAPHML.matchAll(/source="([^"]+)" target="([^"]+)"/g)].map((m) => [fold(m[1]), fold(m[2])]);
+// the fixture's edges of importance 0.5 or more, as "source->target", sorted
+const IMPORTANT = [...GRAPHML.matchAll(/source="([^"]+)" target="([^"]+)">[^]*?key="e_importance">([^<]+)</g)]
+    .filter((m) => Number(m[3]) >= 0.5)
+    .map((m) => `${fold(m[1])}->${fold(m[2])}`)
+    .sort();
 
 export default {
     id: "W263",
@@ -83,8 +88,11 @@ export default {
             const shown = await g.session((s) =>
                 s.data.edges({ scope: "visible" }).map((e) => [e.source, e.target, e.importance]),
             );
-            assert.equal(shown.length, 20);
-            assert.ok(shown.every((e) => e[2] >= 0.5));
+            // the shown edges by name, so a miss names the edges that should not be there
+            const low = shown.filter((e) => typeof e[2] !== "number" || e[2] < 0.5);
+            assert.deepEqual(low, [], "shown edges under 0.5, as graphty-element's records read them");
+            assert.deepEqual(shown.map((e) => `${e[0]}->${e[1]}`).sort(), IMPORTANT);
+            assert.equal(IMPORTANT.length, 20);
             const route = [
                 ["CPD-1", "GENE-1"],
                 ["GENE-1", "PW-1"],

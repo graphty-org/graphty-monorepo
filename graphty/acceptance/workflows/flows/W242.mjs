@@ -101,7 +101,7 @@ export default {
             });
             assert.deepEqual(
                 { field, window, inside, want },
-                { field: "data.first_seen", window: [1, 2], inside: 10, want: 10 },
+                { field: "first_seen", window: [1, 2], inside: 10, want: 10 },
             );
         },
         "the layout is force with seed 1": async (g) =>

@@ -18,7 +18,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { applyLayout, bindStyle, filterCard, fixturePath } from "../prepare-data.mjs";
-import { flipBeforeAfter, openCompareDraft, resultValues, runFor, score, showLegend } from "../prepare-analysis.mjs";
+import {
+    flipBeforeAfter,
+    hideRunLayers,
+    openCompareDraft,
+    resultValues,
+    runFor,
+    score,
+    showLegend,
+} from "../prepare-analysis.mjs";
 
 /**
  * Open the app with the source-steps experiment on, beside any the run was given: the app reads its
@@ -75,6 +83,9 @@ export default {
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         await bindStyle(p, "node.size", "inlinks");
         await score(p, "Partisanship score", [degree, components]);
+        // the runs' color layers sit above the Everything layer and paint over the partisanship
+        // binding (the legend then keys Connected components instead), so the reader switches them off
+        await hideRunLayers(p, [degree, components]);
         await bindStyle(p, "node.color", "partisanship", { midpoint: 0 });
         await p.session((s) => s.time.setField({ edges: { start: "data.period" } }, { asDates: false }));
         // Known defect (issue #11459): the fixture was saved with source-steps off, and

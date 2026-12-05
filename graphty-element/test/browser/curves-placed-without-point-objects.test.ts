@@ -71,6 +71,8 @@ describe("curved edges are placed without a point object per curve point", () =>
         container.style.height = "480px";
         document.body.appendChild(container);
         graph = new Graph(container);
+        // the placement under test is each Edge object's, so this names the objects path by hand
+        graph.setRenderPath("objects");
         await graph.init();
         await graph.addNodes(Array.from({ length: NODE_COUNT }, (_, i) => ({ id: `n${String(i)}` })));
         await graph.addEdges(edgesOf());

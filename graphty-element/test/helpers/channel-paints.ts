@@ -591,7 +591,7 @@ export async function addProbePrerequisites(session: GraphSession, graph: Graph)
             "edge.label": "WORDS",
             "edge.arrowHead": "normal",
             "edge.arrowTail": "normal",
-            // Big caps: at the default size an arrow is a few dozen pixels, too near the threshold for a cap COLOUR.
+            // Big caps: at the default size an arrow is a few dozen pixels, too near the threshold for a cap COLOR.
             "edge.arrowHeadSize": 3,
             "edge.arrowTailSize": 3,
             // The words switch a caption on, so the caption STYLE channels have something to change; they differ

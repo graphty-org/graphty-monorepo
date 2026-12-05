@@ -553,7 +553,7 @@ export interface BranchesView {
 export interface DraftView {
     /** The ring's color, on each node the commit would merge into one already in the graph. */
     readonly merged: string;
-    /** The dashed border's color on each node the commit would add, and each edge it would add. */
+    /** The fill of each node the commit would add, at its own size, and the color of each edge it would add. */
     readonly new: string;
     /**
      * A dotted border's color on each node of a space a step joins into that no row of the step
@@ -561,7 +561,7 @@ export interface DraftView {
      */
     readonly untouched?: string;
     /**
-     * While Before shows: the dashed border's color on each node the commit would remove, and each edge
+     * While Before shows: the fill of each node the commit would remove, and the color of each edge
      * it would remove, both drawn at 0.4 opacity. Absent, they keep the base look.
      */
     readonly removed?: string;
@@ -583,7 +583,7 @@ export interface DraftView {
           };
     /**
      * Colors by step instead of by what the commit does: each listed step's merged nodes get a ring,
-     * its new nodes and edges a dashed border, and, with an `untouched` color, its untouched nodes a
+     * its new nodes a fill and its new edges a color, and, with an `untouched` color, its untouched nodes a
      * dotted border, all in the step's color; `merged`, `new` and `untouched` then draw only what no
      * listed step drew. Read when the view is shown: show it again after the draft changes.
      */
@@ -669,8 +669,8 @@ export interface StylesApi {
     /**
      * Draw a displayed source draft's join preview (`draft.display(true)`, under the `source-steps`
      * experiment): every layer of the stack is suspended (kept, listed, and not an undo step), as a
-     * branches view suspends it; a ring is drawn on each node the commit would merge, a dashed
-     * border round a hollow node, in front of the edges and behind every node the graph holds (so the
+     * branches view suspends it; a ring is drawn on each node the commit would merge, a fill in
+     * `new` at the node's own size, in front of the edges and behind every node the graph holds (so the
      * graph the reader has stays in sight under hundreds of new nodes), on each node it would add, and each edge it
      * would add is drawn dashed, read from `graphty.draft`; with `steps`, a node two listed steps
      * merge gets a wider ring; with `removed`, what it would remove is marked while Before shows. The selection ring and the hover mark stay. It shares the one view with

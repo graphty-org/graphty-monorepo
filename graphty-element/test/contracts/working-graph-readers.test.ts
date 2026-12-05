@@ -707,6 +707,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
         view: (s) => s.time.bins({ count: 4, from: 1, to: 6 }),
         whole: (s) => s.time.bins({ count: 4, from: 1, to: 6, scope: "all" }),
     },
+    "time.calendarOf()": "not the graph",
     "time.candidates()": "not the graph",
     "time.changes()": "not the graph",
     "time.commit()": "writes",

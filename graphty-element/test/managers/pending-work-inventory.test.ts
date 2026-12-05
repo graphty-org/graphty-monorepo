@@ -75,11 +75,11 @@ const INVENTORY: Record<string, Covered> = {
         reason: "kindOf loads the version 2 check to tell a file's kind; it returns a fact and draws nothing",
     },
     "src/session/projectFile.ts": {
-        count: 5,
+        count: 6,
         kind: "load",
         reason:
-            "a version 2 open's modules, loaded after the open took its place in the load line; " +
-            "save, describe and inspect read the session or a file and draw nothing",
+            "a version 2 open's modules, and a migrated version 1 open's, loaded after the open took its " +
+            "place in the load line; save, describe and inspect read the session or a file and draw nothing",
     },
     "src/session/GraphSession.ts": {
         count: 1,

@@ -247,6 +247,56 @@ function sourceFacts(
 }
 
 /**
+ * The rows an import holds as its own: node rows a draft made for an edge table's ends are not
+ * rows the source held.
+ * @param command - The import.
+ * @param held - Its rows.
+ * @returns The node and edge rows.
+ */
+function ownRows(
+    command: DataImportCommand,
+    held: NonNullable<DataImportCommand["held"]>,
+): { readonly nodes: readonly Row[]; readonly edges: readonly Row[] } {
+    const ownNodes = command.tableRows === undefined || command.tableRows.includes("nodes");
+    return { nodes: (ownNodes ? held.nodes : []) as readonly Row[], edges: held.edges as readonly Row[] };
+}
+
+/**
+ * How a source reads each table an import holds rows for: the node key and space, the edge ends,
+ * weight and key. A table the import read no row of is left out.
+ * @param command - The import, with the rows it read.
+ * @param options - The source-steps choices the load was given.
+ * @param known - The configured id paths.
+ * @returns The mapping, empty for an import that carries no held rows.
+ */
+export function mappingOf(
+    command: DataImportCommand,
+    options: ImportOptions,
+    known: KnownFields,
+): StepsSource["mapping"] {
+    const { held } = command;
+    if (held === undefined) {
+        return {};
+    }
+    const { nodes, edges } = ownRows(command, held);
+    const space = options.space ?? options.type;
+    const times = timeRoles((options as LoadChoices).mapping);
+    return {
+        ...(nodes.length > 0
+            ? {
+                  nodes: {
+                      key: options.key ?? held.idColumn ?? held.idPath ?? known.nodeIdPath,
+                      ...defined({ space, time: times.nodes }),
+                  },
+              }
+            : {}),
+        ...(edges.length > 0
+            ? { edges: { ...edgeMappingOf(edges, held, options, known, space), ...defined({ time: times.edges }) } }
+            : {}),
+    };
+}
+
+/**
  * One import as a source plus `join.add`: the rows it read become the source's copy, keyed by the
  * id column it read, in the space the caller named (its type, else its own space).
  * @param command - The import, with the rows it read.
@@ -276,10 +326,7 @@ export function compileImport(
     const id = mintSourceId();
     const kind = kindOf(command);
     const { origin, key: copy } = copyOrigin(kind, heldDigests.get(held));
-    // Node rows a draft made for an edge table's ends are not rows the source held.
-    const ownNodes = command.tableRows === undefined || command.tableRows.includes("nodes");
-    const nodes = (ownNodes ? held.nodes : []) as readonly Row[];
-    const edges = held.edges as readonly Row[];
+    const { nodes, edges } = ownRows(command, held);
     // The empty-load rule the ingest path applies too: a load that read no row is refused.
     const empty = refuseEmpty
         ? emptyLoadRefusal(command.source.type, { nodes: nodes.length, edges: edges.length })
@@ -291,23 +338,10 @@ export function compileImport(
         ...(nodes.length > 0 ? { nodes } : {}),
         ...(edges.length > 0 ? { edges } : {}),
     };
-    const times = timeRoles((options as LoadChoices).mapping);
     const source: StepsSource = {
         id,
         origin,
-        mapping: {
-            ...(nodes.length > 0
-                ? {
-                      nodes: {
-                          key: options.key ?? held.idColumn ?? held.idPath ?? known.nodeIdPath,
-                          ...defined({ space, time: times.nodes }),
-                      },
-                  }
-                : {}),
-            ...(edges.length > 0
-                ? { edges: { ...edgeMappingOf(edges, held, options, known, space), ...defined({ time: times.edges }) } }
-                : {}),
-        },
+        mapping: mappingOf(command, options, known),
         ...sourceFacts(command, options),
         // the reader's own column, which the file never held
         ...((held.numbered === true || held.idColumn !== undefined) && nodes.length > 0

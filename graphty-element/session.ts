@@ -789,6 +789,8 @@ export type {
     TimeApi,
     TimeBin,
     TimeBinsOptions,
+    TimeCalendar,
+    TimeCalendarStart,
     TimeCandidate,
     TimeChanges,
     TimeCountPair,

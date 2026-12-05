@@ -1839,13 +1839,25 @@ export class EdgeMesh {
             Math.max(10, Math.ceil(estimatedLength * EDGE_CONSTANTS.BEZIER_POINT_DENSITY)),
         );
 
+        // The cubic Bezier's points, written as plain numbers: a vector per term per point was seven objects a point,
+        // about 450 a curved edge, on every placement (issue #11330). The sums run in the same order, so the points
+        // are the same to the bit.
+        const [p1, p2] = controls;
         const points: number[] = [];
-
-        // Generate cubic Bezier curve points
         for (let i = 0; i <= numPoints; i++) {
             const t = i / numPoints;
-            const point = this.cubicBezier(t, srcPoint, controls[0], controls[1], dstPoint);
-            points.push(point.x, point.y, point.z);
+            const u = 1 - t;
+            const tt = t * t;
+            const uu = u * u;
+            const uuu = uu * u;
+            const ttt = tt * t;
+            const b = 3 * uu * t;
+            const c = 3 * u * tt;
+            points.push(
+                srcPoint.x * uuu + p1.x * b + p2.x * c + dstPoint.x * ttt,
+                srcPoint.y * uuu + p1.y * b + p2.y * c + dstPoint.y * ttt,
+                srcPoint.z * uuu + p1.z * b + p2.z * c + dstPoint.z * ttt,
+            );
         }
 
         return points;
@@ -1883,29 +1895,6 @@ export class EdgeMesh {
         const control2 = Vector3.Lerp(midPoint, dst, 0.5).add(perpendicular.scale(offset));
 
         return [control1, control2];
-    }
-
-    /**
-     * Cubic Bezier formula: B(t) = (1-t)³P₀ + 3(1-t)²tP₁ + 3(1-t)t²P₂ + t³P₃
-     * @param t - Interpolation parameter (0-1)
-     * @param p0 - Start point
-     * @param p1 - First control point
-     * @param p2 - Second control point
-     * @param p3 - End point
-     * @returns Interpolated point on the bezier curve
-     */
-    private static cubicBezier(t: number, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3): Vector3 {
-        const u = 1 - t;
-        const tt = t * t;
-        const uu = u * u;
-        const uuu = uu * u;
-        const ttt = tt * t;
-
-        return p0
-            .scale(uuu)
-            .add(p1.scale(3 * uu * t))
-            .add(p2.scale(3 * u * tt))
-            .add(p3.scale(ttt));
     }
 
     /**

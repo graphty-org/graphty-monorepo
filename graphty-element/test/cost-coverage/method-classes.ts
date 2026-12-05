@@ -1512,6 +1512,7 @@ export const READ_ONLY: readonly string[] = [
     "VercelAiProvider.generateStream",
     "VercelAiProvider.validateApiKey",
     "TimeApi.bins",
+    "TimeApi.calendarOf",
     "TimeApi.candidates",
     "TimeApi.changes",
     "TimeApi.extent",

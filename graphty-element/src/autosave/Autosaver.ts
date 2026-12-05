@@ -502,6 +502,8 @@ export class Autosaver {
     /** The next write carries the graph even while a source draft is drawn over it. */
     #whole = false;
     #pump: Promise<void> | null = null;
+    /** A finished run's write, waiting for the frame that draws the run to be on screen. */
+    #frameWait: Promise<void> | null = null;
     #again = false;
     #stopped = false;
     #debounce: (() => void) | null = null;
@@ -1022,6 +1024,10 @@ export class Autosaver {
      * @returns The running write's promise, or a settled one.
      */
     settled(): Promise<void> {
+        if (this.#frameWait !== null) {
+            return this.#frameWait.then(() => this.settled());
+        }
+
         return this.#pump ?? Promise.resolve();
     }
 
@@ -1954,8 +1960,10 @@ export class Autosaver {
         // Hidden, a timer may fire late or never (issue #3485): write it right after the write in
         // flight instead. Not left to the status listener, which hears nothing when the change
         // leaves the status as it was, as a change made during a write does.
-        if (now || this.#hidden()) {
+        if (this.#hidden()) {
             this.#kick();
+        } else if (now) {
+            this.#kickAfterFrame();
         } else {
             this.#schedule();
         }
@@ -2022,6 +2030,22 @@ export class Autosaver {
         this.#debounce = null;
         this.#maxWait = null;
         this.#idle = null;
+    }
+
+    /**
+     * Write once the frame that draws what changed is on screen, with no timer: a finished run's
+     * write serializes the run (about 30 ms over 100,000 nodes), and built in the run's own task it
+     * held the frame showing the result off the screen.
+     */
+    #kickAfterFrame(): void {
+        this.#cancelTimers();
+        const write = (): void => {
+            this.#frameWait = null;
+            if (!this.#stopped) {
+                this.#kick();
+            }
+        };
+        this.#frameWait ??= this.#session.afterFrame().then(write, write);
     }
 
     /** Write now, or right after the write in flight. */

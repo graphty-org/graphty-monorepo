@@ -5885,25 +5885,51 @@ export class Edge {
                 ? cross(span.last + 1, last, outDst)
                 : this.leaveNode(this.endMeasure("target"), dst, last, dstGap);
 
-        const path = [start, ...points(route.slice(3 * span.first, 3 * span.last + 3)), end];
+        // The path, start, the route's points outside both nodes, then end, is kept as flat numbers: a point object
+        // each, and the copies of it the caps and the line were given, were most of what placing 20,000 curved edges
+        // cost (issue #11330). Points are made only for a cap drawn part-way along it.
+        const flat = [start.x, start.y, start.z];
+        for (let i = 3 * span.first; i < 3 * span.last + 3; i++) {
+            flat.push(route[i]);
+        }
+        flat.push(end.x, end.y, end.z);
+        let path: Vector3[] | undefined;
+        const pathOf = (): Vector3[] => (path ??= points(flat));
+
         const { arrowCap } = this;
         // the route is cut back along itself for the head, which spans the chord from the cut to the outline, as
         // Gephi and Cytoscape.js draw an arrowhead on a curve; a head longer than the route keeps the last segment
         const stop = arrowCap ? this.headStop() : 0;
-        const cut = stop > 0 ? cutFromEnd(path, stop) : null;
+        const cut = stop > 0 ? cutFromEnd(flat, stop) : null;
         const cutAt = cut === null ? null : new Vector3(cut.at.x, cut.at.y, cut.at.z);
         if (arrowCap) {
-            this.placeArrowHead(arrowCap, end, end.subtract(cutAt ?? last).normalize(), [...path].reverse());
+            const along = (this.currentStyle.arrowHead?.position ?? 0) > 0;
+            this.placeArrowHead(
+                arrowCap,
+                end,
+                end.subtract(cutAt ?? last).normalize(),
+                along ? [...pathOf()].reverse() : [],
+            );
         }
 
-        this.placeMidCaps(path);
+        if (this.arrowMiddleHeadCap !== null || this.arrowMiddleTailCap !== null) {
+            this.placeMidCaps(pathOf());
+        }
 
-        const lineStart = this.placeArrowTail(start, first, first.subtract(start).normalize(), path);
-        const body =
-            cut === null || cutAt === null
-                ? [...route.slice(3 * span.first, 3 * span.last + 3), ...this.lineEndBefore(last, end).asArray()]
-                : [...path.slice(1, cut.keep + 1).flatMap((p) => p.asArray()), ...cutAt.asArray()];
-        this.placeLineRun(batch, [lineStart.x, lineStart.y, lineStart.z, ...body]);
+        const lineStart = this.placeArrowTail(
+            start,
+            first,
+            first.subtract(start).normalize(),
+            this.arrowTailCap ? pathOf() : [],
+        );
+        // the line, from the path in place: its start moved past the tail, its end before the head or at the cut
+        flat[0] = lineStart.x;
+        flat[1] = lineStart.y;
+        flat[2] = lineStart.z;
+        const lineEnd = cutAt ?? this.lineEndBefore(last, end);
+        flat.length = cut === null ? flat.length - 3 : 3 * (cut.keep + 1);
+        flat.push(lineEnd.x, lineEnd.y, lineEnd.z);
+        this.placeLineRun(batch, flat);
         return true;
     }
 

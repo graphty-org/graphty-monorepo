@@ -29,6 +29,7 @@ import {
     Position,
     type RowBodies,
 } from "./LayoutEngine";
+import { createPhysicsSimulator } from "./ngraphPhysics";
 import { nodeGapFrontOption, nodeGapOption } from "./nodeGapOptions";
 import { seedSchema } from "./seedOption";
 
@@ -306,6 +307,9 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
         // Build ngraph configuration from provided config
         const ngraphConfig: Record<string, unknown> = {
             dimensions: typedConfig.dim !== undefined ? typedConfig.dim : 3,
+            // ngraph's own simulator compiles its physics with `new Function`, which a strict
+            // Content-Security-Policy refuses; this one runs the same code compiled ahead of time.
+            createSimulator: createPhysicsSimulator,
         };
 
         // Map from layout config to ngraph parameters

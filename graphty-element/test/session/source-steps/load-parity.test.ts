@@ -487,3 +487,17 @@ describe("load parity: a network load folds a repeated pair one way with the exp
         assert.include(on.edges[0], '"k":"y"');
     });
 });
+
+describe("load parity: a network refresh reads the edges its load had none of (#11536)", () => {
+    const after = [
+        { source: "a", target: "b", w: 3 },
+        { source: "b", target: "c", w: 4 },
+    ];
+    for (const on of [false, true]) {
+        it(`no edges / refresh with edges, source-steps ${on ? "on" : "off"}`, async () => {
+            const refreshed = await repeatLoad([], on, after);
+            assert.deepStrictEqual(refreshed, await repeatLoad(after, on));
+            assert.lengthOf(refreshed.edges, 2);
+        });
+    }
+});

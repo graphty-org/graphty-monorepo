@@ -1281,6 +1281,8 @@ const TIME_API: Readonly<Record<string, Door>> = {
     candidates: READ,
     notices: READ,
     parse: READ,
+    parseSpan: READ,
+    calendarOf: READ,
     inside: READ,
     atStart: READ,
     atEnd: READ,
@@ -2544,6 +2546,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             building: READ,
             preStepsInFlight: READ,
             loadArrangement: DERIVED,
+            // Asked by the redraw after a load: whether the engine took only the rows a forward write changed.
+            tookRowsOnly: TRANSPORT,
             dimension: READ,
             step: TRANSPORT,
             stepBatch: TRANSPORT,
@@ -2646,6 +2650,12 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
     {
         name: "RowTable",
         file: "src/render/RowTable.ts",
+        half: "renderer",
+        whole: RENDER,
+    },
+    {
+        name: "NodeMoveLog",
+        file: "src/render/NodeMoveLog.ts",
         half: "renderer",
         whole: RENDER,
     },
@@ -4564,6 +4574,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             wakeForLift: TRANSPORT,
             // Whether the engine keeps nodes apart by their drawn size (`nodeGap`).
             spacesBySize: READ,
+            // Whether a 2D/3D switch starts the engine from the arrangement it replaces.
+            startsFromArrangement: READ,
             // Reads a `clusterBy` path over the snapshot; the layout manager fills it in when it starts the engine.
             clusterColumn: READ,
             // A row's stored record and a node id's store row, for `clusterBy` over rows with no `Node`; the layout

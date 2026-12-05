@@ -22,9 +22,7 @@ import type { ImportReport, LoadReport } from "../data/report";
 import { RowEdges, RowIdRecords } from "../data/RowMap";
 import { adoptEdgeRecord, Edge, edgeBuildSerial, placeEdgeRow, setEdgeBuildSerial } from "../Edge";
 import { GraphtyError } from "../errors/GraphtyError";
-import { D3GraphEngine } from "../layout/D3GraphLayoutEngine";
 import { type EdgeRow, type LayoutEngine, layoutEngineInternals } from "../layout/LayoutEngine";
-import { NGraphEngine } from "../layout/NGraphLayoutEngine";
 import { isEdgeLineBatchMesh } from "../meshes/EdgeLineBatch";
 import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
 import { disposeSwappedTogether, whileListsSetAside } from "../meshes/handOverTogether";
@@ -3103,12 +3101,18 @@ export class DataManager implements Manager {
             {
                 pinOnDrag: this.graphContext.getConfig().pinOnDrag,
                 ...(arrivedAt === undefined ? {} : { arrivedAt }),
+                // painted below, before any frame, and synced to its batch then: no instance for the batch to drop
+                ...(rowPaint !== null && this.graphContext.getNodeBatches?.()?.drawsBuilt(rowPaint) === true
+                    ? { drawnByBatch: true }
+                    : {}),
             },
         );
         if (look !== null) {
             n.takeDrawnPaint(look.paint);
         }
         this.builtNodes++;
+        // A Node built where its row already is moves no row, and only a walk of every Node finds it (#9739).
+        this.graphContext.getRowTable?.()?.moveLog.nodeMoved();
         placeNodeRow(n, index);
         this.nodeCache.set(nodeId, n);
         this.nodeMap.set(nodeId, n);
@@ -3309,10 +3313,10 @@ export class DataManager implements Manager {
         }
 
         this.graphContext?.getNodeBatches?.()?.unpaintRow(index);
-        // A d3 or ngraph engine holds a body for the row; one left behind keeps pushing the rest.
+        // An engine that takes rows as bodies holds one for the row; one left behind keeps pushing the rest.
         const engine = this.layoutEngine;
-        if (row !== undefined && (engine instanceof D3GraphEngine || engine instanceof NGraphEngine)) {
-            engine.removeRows([row.id]);
+        if (row !== undefined) {
+            layoutEngineInternals.rowTaker(engine)?.removeRows([row.id]);
         }
     }
 

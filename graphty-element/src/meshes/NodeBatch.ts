@@ -829,6 +829,26 @@ export class ColumnRow implements RowMeasure {
      * @returns True when it can.
      */
     static drawable(paint: NodePaint, view: BatchView): boolean {
+        // Asked twice for every row painted, and rows share their paint: showing a layer over 40,000 rows answered it
+        // 80,000 times, about 20 ms of one frame (issue #11470). A paint is never written after it is built, and a
+        // view is replaced, never changed, so one answer per paint and view holds.
+        const known = drawableOf.get(paint);
+        if (known?.view === view) {
+            return known.drawable;
+        }
+
+        const drawable = ColumnRow.drawableNow(paint, view);
+        drawableOf.set(paint, { view, drawable });
+        return drawable;
+    }
+
+    /**
+     * {@link ColumnRow.drawable}, worked out.
+     * @param paint - The paint.
+     * @param view - The scene state it is drawn in.
+     * @returns True when it can.
+     */
+    private static drawableNow(paint: NodePaint, view: BatchView): boolean {
         const { shape, texture, label, visible } = paint.style;
         // A label hangs from a `Node` (`Node.labelTarget`): a row with no `Node` would draw none.
         // A style that hides the row is honored by a `Node` (`Node.styleHidden`), which hides its row.
@@ -981,6 +1001,9 @@ export class ColumnRow implements RowMeasure {
     }
 }
 
+/** What {@link ColumnRow.drawable} answered for a paint, and in which view. */
+const drawableOf = new WeakMap<NodePaint, { view: BatchView; drawable: boolean }>();
+
 /** A row a batch can hold: a `Node`, or a row with none ({@link ColumnRow}). */
 export type BatchRow = Node | ColumnRow;
 
@@ -1124,6 +1147,8 @@ export class NodeBatches {
      * and while its look is batched the batch draws its slot from that mesh ({@link NodeBatches.mirror}).
      */
     private readonly held = new Set<Node>();
+    /** Nodes with no mesh synced to a group not batched yet: the next flush draws each (issue #10018). */
+    private readonly meshless = new Set<Node>();
     private readonly stopFlush: () => void;
     private readonly stopMirror: () => void;
     private view: BatchView;
@@ -1310,6 +1335,17 @@ export class NodeBatches {
     }
 
     /**
+     * Whether a batch can draw a `Node` of this paint as it is built, with nothing that hangs from its mesh (a border,
+     * a decoration, a halo): such a `Node` is built as an anchor only (`Node`'s `drawnByBatch`, issue #10018).
+     * @param paint - The paint.
+     * @returns True when it can.
+     * @internal
+     */
+    drawsBuilt(paint: NodePaint): boolean {
+        return batchableOf(paint, this.view);
+    }
+
+    /**
      * A node was painted: put it where it now belongs.
      * @param node - The node.
      */
@@ -1355,11 +1391,30 @@ export class NodeBatches {
             // A row the table does not hold yet keeps its mesh until the flush settles its group, and a held one for good.
             this.draw(node, !held && node.index < this.host.places.rows ? group.source : null, group.restVisibility);
             this.dirty.add(group);
-        } else {
+        } else if (object || held || !this.waitsForFlush(node, group)) {
             this.draw(node, null);
         }
 
         this.syncRowHalo(node, group, object);
+    }
+
+    /**
+     * Leave a node built as an anchor only, for a group the flush may yet batch, to the flush: before any frame, it
+     * draws the node from the batch or gives it its mesh, rather than a mesh built now for the batch to drop (#10018).
+     * Its source has no instance until then, so it is kept from the mesh cache's prune, as a batched source is.
+     * @param node - A batchable node, not held, in a group not batched now.
+     * @param group - Its group.
+     * @returns True when the flush draws it.
+     */
+    private waitsForFlush(node: BatchRow, group: RowGroup): boolean {
+        if (node instanceof ColumnRow || node.drawnPickMesh !== null) {
+            return false;
+        }
+
+        this.meshless.add(node);
+        this.host.cache.batchedSources.add(group.source);
+        this.dirty.add(group);
+        return true;
     }
 
     /**
@@ -1493,6 +1548,7 @@ export class NodeBatches {
         } else {
             this.nodeGroups.delete(node);
             this.held.delete(node);
+            this.meshless.delete(node);
         }
 
         this.draw(node, null);
@@ -1573,10 +1629,24 @@ export class NodeBatches {
      * @returns The source and the paint it was made for.
      */
     private sourceFor(drawn: RowLook | null, paint: NodePaint): { source: Mesh; sourcePaint: NodePaint } {
-        return drawn !== null && this.keeps(drawn, paint)
-            ? drawn
-            : { source: this.host.sourceOf(paint), sourcePaint: paint };
+        if (drawn !== null && this.keeps(drawn, paint)) {
+            return drawn;
+        }
+
+        // Rows share their paint, and finding a paint's source builds its cache key: one find per paint while the
+        // source lives (showing a layer over 40,000 rows found it 40,000 times, about 22 ms, issue #11470).
+        const known = this.sources.get(paint);
+        if (known?.view === this.view && !known.source.isDisposed()) {
+            return { source: known.source, sourcePaint: paint };
+        }
+
+        const source = this.host.sourceOf(paint);
+        this.sources.set(paint, { view: this.view, source });
+        return { source, sourcePaint: paint };
     }
+
+    /** The source each paint drew from when last asked, and in which view ({@link NodeBatches.sourceFor}). */
+    private readonly sources = new WeakMap<NodePaint, { view: BatchView; source: Mesh }>();
 
     /**
      * Draw a row that has no `Node` from its paint alone, in place of any paint it had.
@@ -1633,12 +1703,18 @@ export class NodeBatches {
         }
 
         this.sync(row);
+        // a row a style hid, shown again: a new row in a batch, a few writes, as cheap a row as a hide
+        if (had === undefined && measured !== undefined) {
+            this.recolored++;
+        }
+
         return true;
     }
 
     /**
-     * How many paints {@link NodeBatches.paintRow} took as a new color alone. A caller painting many rows reads it
-     * to tell a recolor, which is one write a row, from a repaint that rebuilds looks.
+     * How many paints {@link NodeBatches.paintRow} took as a new color alone, and how many rows a style hid
+     * ({@link NodeBatches.hideRow}) or showed again. A caller painting many rows reads it to tell a repaint that is a
+     * few writes a row from one that rebuilds a look or a `Node` a row.
      * @internal
      */
     recolored = 0;
@@ -1704,6 +1780,8 @@ export class NodeBatches {
         if (row !== undefined) {
             this.hiddenLooks.set(index, row);
         }
+
+        this.recolored++;
     }
 
     /**
@@ -1930,6 +2008,18 @@ export class NodeBatches {
 
         const flushes = new Set<RowFamily>();
         const changed = this.settleDirty(flushes);
+        for (const node of this.meshless) {
+            const group = this.groupOf(node);
+            if (group?.batched !== true && group?.columns === 0) {
+                this.host.cache.batchedSources.delete(group.source);
+            }
+
+            if (!this.draws(node)) {
+                this.draw(node, null);
+            }
+        }
+
+        this.meshless.clear();
         const drained = this.drain(flushes);
         if (this.flushHalos() || drained || changed) {
             this.host.meshesChanged();

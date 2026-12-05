@@ -1264,7 +1264,7 @@ export interface ElementSet {
 }
 
 // @public
-export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
 
 // @public
 export interface EnabledFeatures {
@@ -1779,7 +1779,7 @@ export interface FindValueRow {
 }
 
 // @public
-export type FixCode = "make-blank" | "read-decimal-comma" | "add-nodes" | "leave-out" | "merge" | "keep" | "keep-first" | "merge-rows" | "trim" | "merge-case" | "read-yes-no";
+export type FixCode = "make-blank" | "read-decimal-comma" | "add-nodes" | "leave-out" | "merge" | "remove-exact" | "keep" | "keep-first" | "merge-rows" | "trim" | "merge-case" | "read-yes-no";
 
 // @public
 export interface FixResult {
@@ -2760,6 +2760,13 @@ export type GraphtyErrorCode =
 * experiment.
 */
 | "E_JOIN_SPACE_SAME"
+/**
+* A link join (`shape: "link"`) linked no pair of nodes, so it would add nothing. `details` are
+* `{ shape, pairsLinked, valuesOverCap, pairsBelowMin, maxShared, minShared }`: values held by
+* more than `maxShared` nodes were left unused, and pairs sharing fewer than `minShared` values
+* were not linked. The caller raises `maxShared`, lowers `minShared` or links other columns.
+*/
+| "E_JOIN_NO_LINKS"
 /**
 * A merge or Make an edge reads node rows the source does not hold. `details.source` is the
 * source. Experimental: the source-steps experiment.
@@ -4096,6 +4103,7 @@ export interface LoadedSource extends DataSourceDescriptor {
         readonly nodes: number;
         readonly edges: number;
     };
+    readonly capped?: number;
     readonly choices?: LoadedChoices;
     readonly copy?: "reference";
     readonly counts: {
@@ -7296,6 +7304,7 @@ export interface SessionLayout {
 // @public
 export interface SessionListenOptions {
     readonly afterFrame?: boolean;
+    readonly progress?: "every" | "frame";
 }
 
 // @public
@@ -9683,6 +9692,9 @@ export interface TimeApi {
     readonly atEnd: boolean;
     readonly atStart: boolean;
     bins(options?: TimeBinsOptions): readonly TimeBin[] | null;
+    calendarOf(at: number, options?: {
+        readonly timeZone?: string;
+    }): TimeCalendar;
     candidates(): readonly TimeCandidate[];
     changes(): TimeChanges;
     commit(): Promise<TimeStepEvent | null>;
@@ -9697,6 +9709,13 @@ export interface TimeApi {
     parse(text: string, options?: {
         readonly timeZone?: string;
     }): number | null;
+    parseSpan(text: string, options?: {
+        readonly timeZone?: string;
+        readonly asDate?: boolean;
+    }): {
+        readonly from: number;
+        readonly to: number;
+    } | null;
     pause(): void;
     play(options?: TimePlayOptions): void;
     readonly playing: boolean;
@@ -9745,6 +9764,21 @@ export interface TimeBinsOptions {
     readonly timeZone?: string;
     readonly to?: number;
 }
+
+// @public
+export interface TimeCalendar {
+    readonly day: number;
+    readonly hour: number;
+    readonly millisecond: number;
+    readonly minute: number;
+    readonly month: number;
+    readonly second: number;
+    readonly startOf: TimeCalendarStart | null;
+    readonly year: number;
+}
+
+// @public
+export type TimeCalendarStart = "year" | "month" | "day" | "minute" | "second";
 
 // @beta
 export interface TimeCandidate {

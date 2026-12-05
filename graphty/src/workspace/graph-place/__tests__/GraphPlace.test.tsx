@@ -150,6 +150,7 @@ describe("the Graph place", () => {
         assert.deepEqual(
             rows.map((r) => r.getAttribute("aria-label")),
             [
+                "Peeked, node and edge layer, 0 nodes, 0 edges",
                 "Hovered, node layer, 0 nodes",
                 "Selected, node and edge layer, 0 nodes, 0 edges",
                 "Filtered Out, node and edge layer, 0 nodes, 0 edges",

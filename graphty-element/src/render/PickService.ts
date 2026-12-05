@@ -144,13 +144,23 @@ export function pickAsDrawn(scene: Scene, x: number, y: number): TransformNode |
  * @returns The id, or undefined.
  */
 function smallNodeIdNear(scene: Scene, x: number, y: number): NodeIdType | undefined {
-    const near = pickAtLayout(
-        scene,
-        () =>
-            (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
-            smallNodeNear(scene, x, y),
-    );
+    const near = pickAtLayout(scene, () => smallNodeAnchorNear(scene, x, y));
     return (near?.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId;
+}
+
+/**
+ * The node drawn small that {@link pickAsDrawn} falls back to near a point that hit nothing exactly: a row the scan
+ * holds, else a node mesh.
+ * @param scene - The scene.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns Its anchor, or null.
+ */
+function smallNodeAnchorNear(scene: Scene, x: number, y: number): TransformNode | null {
+    return (
+        (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
+        smallNodeNear(scene, x, y)
+    );
 }
 
 /**
@@ -1858,7 +1868,12 @@ export function pickCloseLabel(scene: Scene, x: number, y: number): AbstractMesh
 export function pickWorldPoint(scene: Scene, x: number, y: number): { x: number; y: number; z: number } | null {
     // A row drawn by a batch has no pickable mesh of its own, so the row scan answers it (issue #9861).
     const scan = rowScans.get(scene);
-    const point = scan === undefined ? scene.pick(x, y).pickedPoint : scan.pointAt(x, y);
+    // A node drawn smaller than the pointer can land on is hit as a disc (NODE_PICK_MIN_RADIUS_PX): where a click
+    // there finds it, its center is the point, so screenToWorld agrees with elementAt and the click (issue #11271).
+    const point =
+        (scan === undefined ? scene.pick(x, y).pickedPoint : scan.pointAt(x, y)) ??
+        smallNodeAnchorNear(scene, x, y)?.getAbsolutePosition() ??
+        null;
     return point === null ? null : { x: point.x, y: point.y, z: point.z };
 }
 

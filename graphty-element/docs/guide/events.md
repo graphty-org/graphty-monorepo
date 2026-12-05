@@ -512,6 +512,15 @@ Any event can be heard after the frame. An event that fires before its repaint h
 `history:changed` at the moment of an edit, is held until that repaint is drawn, so a listener never
 lands in the middle of it.
 
+A run reports a progress step every 1,024 elements, often many in one task. A listener that redraws
+on `run:changed` or `progress:changed` can pass `{ progress: "frame" }` to hear at most one step of
+each run or load a frame (16 ms); a step that starts a new phase of the work, the end and every other
+event still arrive:
+
+```typescript
+session.on("run:changed", () => drawKey(session.styles.legend()), { progress: "frame" });
+```
+
 ## Event Timing
 
 Some events fire asynchronously. Understand the order:

@@ -3,12 +3,14 @@
  * surface, and the session's dispatcher and events. Internal.
  */
 
+import type { DuplicatePolicy } from "@graphty/graph-format";
+
 import type { EdgeId, NodeId, SourceKey } from "../../catalog/types";
+import type { DataImportSourceCommand } from "../commands/source-load";
 import type { DefaultableLimits } from "../limits";
 import type { SessionCommand } from "../planning";
 import type { SessionEventMap, SourceLoaded } from "../types";
 import type { SourceLedger } from "./ledger";
-import type { Row } from "./steps/types";
 import type { ExpandOptions, SourceLoadRecord, SourceRefreshReport } from "./types";
 
 /** One edge as the expand code reads it. */
@@ -139,6 +141,11 @@ export interface SourceHost {
      */
     labelPath(): string | null;
     /**
+     * The rule a replacing load folds a repeated edge pair by: `data.knownFields.repeatedEdges`.
+     * @returns the rule
+     */
+    repeatedEdges(): DuplicatePolicy;
+    /**
      * Record units to scene units: `data.knownFields.positionScale`.
      * @returns the scale
      */
@@ -146,11 +153,12 @@ export interface SourceHost {
     /**
      * Under the source-steps experiment: swap a network load's rows in as its source's new copy,
      * in place of the difference a refresh applies otherwise. Absent with the experiment off; settles
-     * with `undefined`, changing nothing, when no step reads the load.
+     * with `undefined`, changing nothing, when no step reads the load. The import carries the rows
+     * read, so a table the first read had no rows of is mapped as a load of these rows maps it.
      */
     readonly refreshSteps?: (
         load: string,
-        tables: { readonly nodes?: readonly Row[]; readonly edges?: readonly Row[] },
+        command: DataImportSourceCommand,
     ) => Promise<SourceRefreshReport | undefined>;
 }
 

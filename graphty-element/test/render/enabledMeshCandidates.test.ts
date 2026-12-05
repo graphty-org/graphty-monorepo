@@ -42,6 +42,17 @@ describe("drawOnlyEnabledMeshes", () => {
         assert.deepEqual(names(scene), ["b", "d"]);
     });
 
+    test("skips a mesh of layer mask 0, which no camera draws, and takes it back when its mask returns", () => {
+        scene = new Scene(engine);
+        const [, b] = ["a", "b"].map((name) => new Mesh(name, scene));
+        drawOnlyEnabledMeshes(scene);
+        b.layerMask = 0;
+        assert.deepEqual(names(scene), ["a"]);
+
+        b.layerMask = 0x0fffffff;
+        assert.deepEqual(names(scene), ["a", "b"]);
+    });
+
     test("leaves an enabled mesh under a disabled parent for Babylon to skip", () => {
         scene = new Scene(engine);
         const parent = new Mesh("parent", scene);

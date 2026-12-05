@@ -7,6 +7,7 @@
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../session";
+import { GraphtyError } from "../../src/errors/GraphtyError";
 import { assertScalesLinearly, visitsDuring } from "../helpers/cost";
 
 /** Forty suppliers, S0 to S39, named "Supplier 0" to "Supplier 39". */
@@ -238,6 +239,34 @@ describe("joining by a shared value (shape: link)", () => {
         await session.undo();
         assert.strictEqual(session.data.nodes().length, 40);
         assert.lengthOf(session.data.edges(), 0);
+        session.dispose();
+    });
+
+    it("refuses a link that links no pair with E_JOIN_NO_LINKS and its counts, not E_EMPTY_LOAD (#11401)", async () => {
+        const session = await suppliers();
+        // All twelve hold #topic, over the default maxShared of 10, so no value links a pair.
+        const hub = ["account,tag", ...Array.from({ length: 12 }, (_unused, at) => `S${String(at)},#topic`)].join("\n");
+        const draft = await table(session, "tags.csv", hub);
+        const choices = { keys, shape: "link" as const, link: { columns: ["tag"], minShared: 2 } };
+        const refused = await draft.load({ join: choices }).then(
+            () => undefined,
+            (error: unknown) => error,
+        );
+        assert.instanceOf(refused, GraphtyError);
+        assert.strictEqual(refused.code, "E_JOIN_NO_LINKS");
+        assert.deepInclude(refused.details, {
+            shape: "link",
+            pairsLinked: 0,
+            valuesOverCap: 1,
+            pairsBelowMin: 0,
+            maxShared: 10,
+            minShared: 2,
+        });
+        assert.lengthOf(session.data.edges(), 0);
+
+        const raised = await table(session, "tags.csv", hub);
+        await raised.load({ join: { ...choices, link: { columns: ["tag"], maxShared: 12 } } });
+        assert.lengthOf(session.data.edges(), 66);
         session.dispose();
     });
 

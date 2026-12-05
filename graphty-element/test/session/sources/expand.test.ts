@@ -124,6 +124,23 @@ describe("session.data.expand from a network source", () => {
         assert.include(facts(session, "valjean").loads as string[], `${key}/x1`);
     });
 
+    it("counts the load's nodes an expansion's limit cut short in its sources() entry", async () => {
+        const session = createGraphSession();
+        sessions.push(session);
+        if (!listSources().some((info) => info.id === PEOPLE_SOURCE_ID)) {
+            registerSource(recordedPeopleSource());
+        }
+
+        await session.data.import({ source: PEOPLE_SOURCE_ID, config: {} });
+        assert.isUndefined(session.data.sources()[0]?.capped, "nothing expanded yet");
+
+        await session.data.expand(["valjean"]);
+        assert.strictEqual(session.data.sources()[0]?.capped, 1);
+
+        await session.data.expand(["valjean"]);
+        assert.isUndefined(session.data.sources()[0]?.capped, "the rest fetched");
+    });
+
     it("expands a node from a source with no recorded endpoint, skipping the stored-credential lookup", async () => {
         const id = "no-endpoint-people";
         if (!listSources().some((info) => info.id === id)) {
@@ -324,6 +341,22 @@ describe("session.data.expand from a network source", () => {
             failed.map((f) => f.code),
             ["E_SOURCE_AUTH"],
         );
+        assert.lengthOf(session.history.steps, steps);
+    });
+
+    it("ends the start it published with a failure when the stored-credential lookup throws", async () => {
+        const session = await seeded("context");
+        attachCredentials(session.data, () => Promise.reject(new Error("store locked")));
+        const events: string[] = [];
+        session.on("source:expand-start", () => events.push("start"));
+        session.on("source:expanded", () => events.push("expanded"));
+        session.on("source:expand-failed", (detail) => events.push(`failed ${detail.code}`));
+        const steps = session.history.steps.length;
+
+        const error = await rejection(session.data.expand(["valjean"]));
+
+        assert.strictEqual((error as Error | null)?.message, "store locked");
+        assert.deepEqual(events, ["start", "failed E_SOURCE_RESPONSE"]);
         assert.lengthOf(session.history.steps, steps);
     });
 });

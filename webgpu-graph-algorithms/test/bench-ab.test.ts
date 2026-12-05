@@ -5,10 +5,20 @@
  * samples land on the 210 MHz idle clock and come out 2.5 times slower. Against that noise the absolute gate of
  * scripts/bench-compare.js cannot see a 15 % slowdown; the paired comparison must.
  */
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import { makeRandom } from "../benchmarks/harness.js";
-import { type AbRound, compareRounds, DEFAULT_THRESHOLD } from "../scripts/bench-ab.js";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+    bench,
+    COLLECT_GARBAGE_ROWS_ENV,
+    garbageCollections,
+    makeRandom,
+    recordedSamples,
+} from "../benchmarks/harness.js";
+import { type AbRound, collectGarbageRows, compareRounds, DEFAULT_THRESHOLD } from "../scripts/bench-ab.js";
 
 /** The true cost of the synthetic row, milliseconds: sub-millisecond, like the roundtrip and small layout rungs. */
 const TRUE_MS = 0.4;
@@ -82,5 +92,69 @@ describe("scripts/bench-ab.js compareRounds", () => {
             { base: [{ group: "g", name: "x", samples: [1] }], candidate: [{ group: "g", name: "x", samples: [2] }] },
         ]);
         expect(single[0].status).toBe("too few rounds");
+    });
+});
+
+describe("scripts/bench-ab.js gives the base the candidate's per-row garbage collection (issue #9836)", () => {
+    /** A device whose queue is always idle: the rows below count collections, they time nothing. */
+    const device = { queue: { onSubmittedWorkDone: () => Promise.resolve() } } as unknown as GPUDevice;
+    const RUNS_HERE = 3;
+    let scratch: string | null = null;
+
+    afterEach(() => {
+        Reflect.deleteProperty(process.env, COLLECT_GARBAGE_ROWS_ENV);
+        if (scratch !== null) {
+            rmSync(scratch, { recursive: true, force: true });
+            scratch = null;
+        }
+    });
+
+    /**
+     * Runs one row on the "base" side under the candidate's choices, as bench:ab does.
+     * @param candidate - the candidate's samples file
+     * @param group - the row's group
+     * @param name - the row's name
+     * @param own - the base benchmark file's own collectGarbage option for the row
+     * @returns the collections bench() ran for the row, and what it recorded
+     */
+    async function baseRow(
+        candidate: Parameters<typeof collectGarbageRows>[0],
+        group: string,
+        name: string,
+        own: boolean,
+    ): Promise<{ collections: number; recorded: boolean | undefined }> {
+        scratch = mkdtempSync(join(tmpdir(), "bench-ab-test-"));
+        const file = join(scratch, "rows.json");
+        writeFileSync(file, JSON.stringify(collectGarbageRows(candidate)));
+        process.env[COLLECT_GARBAGE_ROWS_ENV] = file;
+        const before = garbageCollections();
+        await bench(group, name, { setup: () => 0, run: () => 1 }, { device, runs: RUNS_HERE, collectGarbage: own });
+        const recorded = recordedSamples().at(-1);
+        expect(recorded?.name).toBe(name);
+        return { collections: garbageCollections() - before, recorded: recorded?.collectGarbage };
+    }
+
+    const candidate = [
+        { group: "bfs", name: "opted in", samples: [1], collectGarbage: true },
+        { group: "bfs", name: "opted out", samples: [1], collectGarbage: false },
+        { group: "layout", name: "profiler row", samples: [1] },
+    ];
+
+    it("collects before every run of a row the candidate opted in, though the base's own file did not", async () => {
+        const { collections, recorded } = await baseRow(candidate, "bfs", "opted in", false);
+        expect(collections).toBe(RUNS_HERE + 1); // the warm-up and every measured run
+        expect(recorded).toBe(true);
+    });
+
+    it("does not collect for a row the candidate opted out, though the base's own file opted in", async () => {
+        const { collections, recorded } = await baseRow(candidate, "bfs", "opted out", true);
+        expect(collections).toBe(0);
+        expect(recorded).toBe(false);
+    });
+
+    it("keeps the base's own choice for a row the candidate does not report", async () => {
+        expect(collectGarbageRows(candidate)).toEqual({ "bfs/opted in": true, "bfs/opted out": false });
+        const { collections } = await baseRow(candidate, "bfs", "base only", true);
+        expect(collections).toBe(RUNS_HERE + 1);
     });
 });

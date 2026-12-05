@@ -5,7 +5,6 @@
  */
 
 import { readFileSync } from "node:fs";
-import { type Server } from "node:http";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -16,6 +15,7 @@ import {
     probeSource,
     type Recording,
     replayFetch,
+    SOURCE_DEGREE_ATTR,
     type SourceCursor,
     validateSource,
 } from "../../../src/index.js";
@@ -38,7 +38,7 @@ const wikidata = JSON.parse(
 const ADVISORS = `PREFIX wdt: <http://www.wikidata.org/prop/direct/>
 CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }`;
 
-let fixture: { server: Server; endpoint: string; queries: string[] };
+let fixture: Awaited<ReturnType<typeof startFixture>>;
 
 beforeAll(async () => {
     fixture = await startFixture();
@@ -338,6 +338,59 @@ describe("the sparql source against a local endpoint", () => {
             await new Promise((resolve) => {
                 endpoint.server.close(resolve);
             });
+        }
+    });
+
+    it("reports each resource's degree, so Expand knows how many neighbors are still on the server (#11541)", async () => {
+        const ex = "http://example.org/";
+        const ada = [
+            `<${ex}Ada> <${ex}name> "Ada" .`,
+            ...Array.from({ length: 60 }, (_, i) => `<${ex}Ada> <${ex}knows> <${ex}p${String(i)}> .`),
+        ];
+        const query = `CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } LIMIT 25`;
+        const degreeOf = (result: ImportGraphResult, id: string): unknown => attr(result, id, SOURCE_DEGREE_ATTR);
+        const withDegrees = await startFixture(ada);
+        const refusing = await startFixture(ada, true);
+        try {
+            const loaded = await loadFromSource(sparqlSource, { query }, { endpoint: withDegrees.endpoint });
+            expect(loaded.snapshot.edgeCount).toBe(24);
+            expect(degreeOf(loaded, `${ex}Ada`)).toBe(60);
+            expect(degreeOf(loaded, `${ex}p0`)).toBe(1);
+            expect(withDegrees.degreeQueries).toHaveLength(1);
+            expect(withDegrees.degreeQueries[0]).toContain(`VALUES ?s { <${ex}Ada> <${ex}p0>`);
+
+            const around = await expandFromSource(
+                sparqlSource,
+                { params: {}, ids: [`${ex}Ada`], limit: 10, direction: "out" },
+                { endpoint: withDegrees.endpoint },
+            );
+            expect(degreeOf(around, `${ex}Ada`)).toBe(60);
+            expect(withDegrees.degreeQueries).toHaveLength(2);
+
+            // asked for no degrees, or refused by the endpoint: the load still completes, without them
+            const skipped = await loadFromSource(
+                sparqlSource,
+                { query, degree: false },
+                { endpoint: withDegrees.endpoint },
+            );
+            expect(skipped.snapshot.edgeCount).toBe(24);
+            expect(withDegrees.degreeQueries).toHaveLength(2);
+            const refused = await loadFromSource(
+                sparqlSource,
+                { mode: "all", pageSize: 20 },
+                { endpoint: refusing.endpoint },
+            );
+            expect(refused.snapshot.edgeCount).toBe(60);
+            expect(refused.snapshot.nodes.has(SOURCE_DEGREE_ATTR)).toBe(false);
+            expect(refused.report.errorCount).toBe(0);
+            expect(refusing.queries.length).toBeGreaterThan(2);
+            expect(refusing.degreeQueries).toHaveLength(1);
+        } finally {
+            for (const { server } of [withDegrees, refusing]) {
+                await new Promise((resolve) => {
+                    server.close(resolve);
+                });
+            }
         }
     });
 

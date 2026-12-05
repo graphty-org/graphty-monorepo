@@ -165,12 +165,18 @@ export const EMPTY_STEPS: SourceSteps = Object.freeze({
 export type StepsEdit =
     /**
      * The whole value. A draft's commit names the value it started from as `draftBase`, and is refused
-     * with `E_DRAFT_STALE` when the value it lands on is another.
+     * with `E_DRAFT_STALE` when the value it lands on is another. A draft opened over a graph an
+     * older project file brought in names the steps it adopted as `adopted` (issue #11459): the
+     * graph is read as their build, so what they build already is kept as it is.
      */
     | {
           readonly kind: "set";
           readonly value: SourceSteps;
-          readonly draftBase?: { readonly value: SourceSteps; readonly draft: string };
+          readonly draftBase?: {
+              readonly value: SourceSteps;
+              readonly draft: string;
+              readonly adopted?: SourceSteps;
+          };
       }
     /**
      * A source, staged or added with `join.add`; `replace` first takes out every source, step, type
@@ -460,7 +466,11 @@ export function addSource(
         ...base,
         sources: { ...base.sources, [src.id]: added },
         types: withSourceRules(base.types, added),
-        steps: [...base.steps, { op: "join.add", source: src.id }],
+        // One rule with the ingest's merge (#10898): `existing: "update"` makes this source's values win.
+        steps: [
+            ...base.steps,
+            { op: "join.add", source: src.id, ...(src.settings?.existing === "update" ? { clash: "overwrite" } : {}) },
+        ],
     });
     const issues = [met, ownSpaceOverlap(next, src.id, copies)].filter((each) => each !== null);
     if (issues.length === 0) {

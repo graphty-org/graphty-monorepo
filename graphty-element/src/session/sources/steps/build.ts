@@ -2321,7 +2321,7 @@ class Builder {
                 at.st.pairsBelowMin++;
                 this.mark(at.st, "pairsBelowMin", { key: `${a.key}|${b.key}`, pair: [a.id, b.id] });
             } else {
-                this.linkEdge(at, a, b, [["shared", count]], rows);
+                this.linkEdge(at, a, b, [["shared", count], ...kindOf(at.link)], rows);
             }
         }
     }
@@ -2342,9 +2342,18 @@ class Builder {
                 for (const { row, index } of rows) {
                     this.touch(n, s, si, table, row, index, { valued: true });
                 }
-                this.linkEdge(at, holder, n, [], new Map(rows.map((each) => [each.index, each.row])));
+                this.linkEdge(at, holder, n, kindOf(at.link), new Map(rows.map((each) => [each.index, each.row])));
             }
             this.write(n, column, given, { src: s.source, si, row: first.index, step: s, st });
+            if (at.link.kind !== undefined) {
+                this.write(n, "kind", at.link.kind.name ?? column, {
+                    src: s.source,
+                    si,
+                    row: first.index,
+                    step: s,
+                    st,
+                });
+            }
         }
     }
 
@@ -2665,7 +2674,7 @@ class Builder {
                 this.touch(twin, step, si, a.table, a.row, a.index);
                 this.edgeAliases.set(id, twin.id);
                 span(twin, a, timeCol);
-                reduceWeight(twin, policy, w, meaning, weightDefault);
+                reduceRepeat(twin, policy, { w, meaning, weightDefault, values: a.values });
                 return twin.id;
             }
         }
@@ -3423,6 +3432,16 @@ function leftOut(s: Step, r: Row): boolean {
     return (s.except !== undefined && listed(s.except, r)) || (s.rows !== undefined && !listed(s.rows, r));
 }
 
+/**
+ * The `kind` column a link writes on its edges.
+ * @param link - The link.
+ * @returns The column and its value, or none.
+ */
+function kindOf(link: LinkRead): [string, CellValue][] {
+    const name = link.kind?.name;
+    return name === undefined ? [] : [["kind", name]];
+}
+
 // What an edge linking nodes that share a value says of its direction.
 function linked(step: Step): Pick<BuiltEdge, "undirected"> {
     return step.op === "join.edges" && step.link !== undefined ? { undirected: true } : {};
@@ -3462,13 +3481,19 @@ function endColumns(
     return ends.source === ends.target ? { source: "source", target: "target" } : ends;
 }
 
-function reduceWeight(
+// A repeated pair's row reduced into the edge already made: its weight by the policy, and under
+// `last` its values too, as the ingest path's `last` replaces the record.
+function reduceRepeat(
     twin: BuiltEdge,
     policy: string,
-    w: CellValue | undefined,
-    meaning: string | null,
-    weightDefault: boolean,
+    row: {
+        readonly w: CellValue | undefined;
+        readonly meaning: string | null;
+        readonly weightDefault: boolean;
+        readonly values: EdgeArgs["values"];
+    },
 ): void {
+    const { w, meaning, weightDefault } = row;
     const x = Number(w);
     if (policy === "sum") {
         twin.weight = (twin.weight ?? 0) + (Number.isFinite(x) ? x : 0);
@@ -3478,6 +3503,16 @@ function reduceWeight(
         twin.weight = isEmpty(w) ? null : x;
         twin.weightMeaning = isEmpty(w) ? null : meaning;
         twin.weightDefault = weightDefault;
+        takeValues(twin, row.values);
+    }
+}
+
+// A later row's non-empty values over an edge's.
+function takeValues(e: BuiltEdge, values: EdgeArgs["values"]): void {
+    for (const [c, v] of values) {
+        if (!isEmpty(v)) {
+            e.values[c] = v;
+        }
     }
 }
 

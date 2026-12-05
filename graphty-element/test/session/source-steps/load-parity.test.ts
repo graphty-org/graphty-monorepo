@@ -8,6 +8,7 @@
 
 import { assert, describe, it } from "vitest";
 
+import { defineSource, registerSource } from "../../../session";
 import { isGraphtyError } from "../../../src/errors";
 import { createGraphSession, type GraphSession } from "../../../src/session";
 import type { ImportColumnsInput, JoinChoices, LoadChoices } from "../../../src/session/types";
@@ -48,7 +49,7 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
             `repeated edges, ${policy}`,
             {
                 knownFields: { repeatedEdges: policy, edgeWeightPath: "w" },
-                source: csv("repeat.csv", "source,target,w", "a,b,2", "a,b,5"),
+                source: csv("repeat.csv", "source,target,w,k", "a,b,2,x", "a,b,5,y"),
             },
         ]),
     ),
@@ -126,11 +127,6 @@ const INTENDED: Readonly<Record<string, string>> = {
         [...ADDS, "reload"],
         "design 9.1: ids meet only when both loads name one type or space; else each keeps its own space",
     ),
-    ...pairs(
-        ["edges then nodes"],
-        ADDS,
-        "design 9.1: an edge file then its node file gives one node per key, and the node row is that node's row",
-    ),
 };
 
 /** Pairs that differ by a defect not fixed yet, each with its issue. A fix deletes its rows. */
@@ -140,22 +136,12 @@ const OPEN: Readonly<Record<string, string>> = {
         ["replaceSource"],
         "#10896: replaceSource with a file of another shape leaves an empty graph under source-steps",
     ),
-    ...pairs(
-        ["missing endpoints, leave out", "repeated edges, last"],
-        ["reload"],
-        "#10897: reloadSource forgets the load's choices with source-steps off",
-    ),
-    ...pairs(
-        ["merge onto held nodes, keep", "merge onto held nodes, update"],
-        [...ADDS, "reload"],
-        "#10898: existing keep and update read differently",
-    ),
+    "merge onto held nodes, keep / reload": "#11507: reloadSource of a keep merge overwrites another load's values",
     ...pairs(
         ["repeated edges, sum", "repeated edges, max"],
-        ENTRIES.filter((entry) => entry !== "replaceSource"),
-        "#10899: a merged repeated edge keeps a different weight column value",
+        ["reload"],
+        "#10899: reloadSource with source-steps off keeps a held pair's first row instead of reducing its repeats",
     ),
-    "join link / prepare then load": "#10900: a link join is refused under source-steps",
 };
 
 /**
@@ -283,6 +269,29 @@ const JOINS: Readonly<Record<string, readonly [base: string, table: string, join
         "id,phone\na,1\nb,1\nc,2",
         { shape: "link", keys: [{ file: "id", graph: "id" }], link: { columns: ["phone"] } },
     ],
+    "link as nodes": [
+        "id,score\na,5\nb,6\nc,7",
+        "id,phone\na,1\nb,1\nc,2",
+        {
+            shape: "link",
+            keys: [{ file: "id", graph: "id" }],
+            link: { columns: ["phone"], as: "nodes", kind: "phone" },
+        },
+    ],
+    "link sharing two": [
+        "id,score\na,5\nb,6\nc,7",
+        "id,phone,mail\na,1,x\nb,1,x\nc,1,y",
+        {
+            shape: "link",
+            keys: [{ file: "id", graph: "id" }],
+            link: { columns: ["phone", "mail"], minShared: 2, kind: "same" },
+        },
+    ],
+    "link sharing none": [
+        "id,score\na,5\nb,6",
+        "id,phone\na,1\nb,2",
+        { shape: "link", keys: [{ file: "id", graph: "id" }], link: { columns: ["phone"] } },
+    ],
     rows: ["id,score\na,5\nb,6", "id,score\nc,7", { shape: "rows", keys: [{ file: "id", graph: "id" }] }],
 };
 
@@ -360,6 +369,135 @@ describe("load parity: importColumns gives the same graph with the experiment of
         const pair = `columns ${name} / importColumns`;
         it(pair, async () => {
             agree(pair, await columnsLoaded(columns, false), await columnsLoaded(columns, true));
+        });
+    }
+});
+
+describe("load parity: a merge onto held nodes reads existing keep and update one way (#10898)", () => {
+    for (const [existing, p1] of [
+        ["keep", { age: 30, id: "p1", name: "Ann" }],
+        ["update", { age: 30, id: "p1", name: "Anne" }],
+    ] as const) {
+        for (const on of [false, true]) {
+            it(`${existing}, source-steps ${on ? "on" : "off"}`, async () => {
+                const fixture = FIXTURES[`merge onto held nodes, ${existing}`];
+                const { nodes } = await load(fixture, "import", on);
+                const node = nodes
+                    .map((each) => JSON.parse(each) as Record<string, unknown>)
+                    .find((n) => n.id === "p1");
+                assert.deepInclude(node, p1);
+            });
+        }
+    }
+});
+
+describe("load parity: a reload counts what it does as its load did (#10897)", () => {
+    it("a left-out edge and its missing end are not counted as added, source-steps off", async () => {
+        const session = createGraphSession();
+        try {
+            const fixture = FIXTURES["missing endpoints, leave out"];
+            for (const [source, held] of fixture.held ?? []) {
+                await session.data.import(source, held);
+            }
+            await session.data.import(fixture.source, fixture.choices);
+            const report = await session.data.reloadSource(session.data.sources().at(-1)?.key ?? "", {});
+            assert.deepStrictEqual(
+                { nodes: report.nodes, edges: report.edges },
+                { nodes: { added: 0, removed: 0, changed: 0 }, edges: { added: 0, removed: 0, changed: 0 } },
+            );
+        } finally {
+            session.dispose();
+        }
+    });
+});
+
+/** The edge rows a mutable network source serves; a test changes them between a load and a refresh. */
+let served: { source: string; target: string; w: number; k?: string }[] = [];
+
+registerSource(
+    defineSource({
+        id: "parity-repeat-live",
+        descriptor: { plainName: "Repeated edges (live)", params: [] },
+        records: () =>
+            Promise.resolve({
+                nodes: [{ id: "a" }, { id: "b" }, { id: "c" }],
+                edges: served.map((row) => ({ ...row })),
+            }),
+    }),
+);
+
+/**
+ * Load the live repeated-edge source under `repeatedEdges: "last"`, optionally serve new rows and
+ * refresh it, and read the graph.
+ * @param rows - The rows the load reads.
+ * @param on - Whether the source-steps experiment is on.
+ * @param refreshed - The rows a refresh reads, when the load is refreshed.
+ * @returns What the load, or the refresh, left.
+ */
+async function repeatLoad(rows: typeof served, on: boolean, refreshed?: typeof served): Promise<Picture> {
+    const session = createGraphSession({
+        features: on ? ["source-steps"] : [],
+        config: { data: { knownFields: { repeatedEdges: "last", edgeWeightPath: "w" } } },
+    });
+    try {
+        served = rows;
+        await session.data.import({ source: "parity-repeat-live", config: {} });
+        if (refreshed !== undefined) {
+            served = refreshed;
+            await session.data.refresh(session.data.loads()[0]?.key ?? "");
+        }
+        return picture(session);
+    } finally {
+        session.dispose();
+    }
+}
+
+describe("load parity: a network refresh folds a repeated pair as a load of its new rows does (#11531)", () => {
+    const before = [
+        { source: "a", target: "b", w: 2 },
+        { source: "a", target: "b", w: 5 },
+    ];
+    const after = [
+        { source: "a", target: "b", w: 3 },
+        { source: "a", target: "b", w: 7 },
+    ];
+    // A pair the graph holds takes the refresh's values; a pair it lacks is added by the refresh.
+    for (const [kind, rows] of [
+        ["changed", before],
+        ["added", [{ source: "a", target: "c", w: 1 }]],
+    ] as const) {
+        for (const on of [false, true]) {
+            it(`repeated edges, last / refresh, ${kind} pair, source-steps ${on ? "on" : "off"}`, async () => {
+                assert.deepStrictEqual(await repeatLoad([...rows], on, after), await repeatLoad(after, on));
+            });
+        }
+    }
+});
+
+describe("load parity: a network load folds a repeated pair one way with the experiment off and on (#11535)", () => {
+    // The last row's weight and its other values both win, as a file of the same rows does.
+    it("repeated edges, last / network import", async () => {
+        const rows = [
+            { source: "a", target: "b", w: 2, k: "x" },
+            { source: "a", target: "b", w: 5, k: "y" },
+        ];
+        const on = await repeatLoad([...rows], true);
+        assert.deepStrictEqual(on, await repeatLoad([...rows], false));
+        assert.include(on.edges[0], '"w":5');
+        assert.include(on.edges[0], '"k":"y"');
+    });
+});
+
+describe("load parity: a network refresh reads the edges its load had none of (#11536)", () => {
+    const after = [
+        { source: "a", target: "b", w: 3 },
+        { source: "b", target: "c", w: 4 },
+    ];
+    for (const on of [false, true]) {
+        it(`no edges / refresh with edges, source-steps ${on ? "on" : "off"}`, async () => {
+            const refreshed = await repeatLoad([], on, after);
+            assert.deepStrictEqual(refreshed, await repeatLoad(after, on));
+            assert.lengthOf(refreshed.edges, 2);
         });
     }
 });

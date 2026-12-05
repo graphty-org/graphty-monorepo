@@ -18,6 +18,7 @@ import { serviceOf } from "./commands/data";
 import type { SessionCommand } from "./planning";
 import type { UndoableDefinition } from "./project/Dispatcher";
 import type { ColumnRef } from "./shared";
+import { canonicalJson } from "./sources/rowKeys";
 import type { EdgeRecord, NodeRecord } from "./types";
 
 /**
@@ -37,7 +38,8 @@ export type IssueId = string; // eslint-disable-line sonarjs/redundant-type-alia
  *   edges, `params.nodes` the nodes, `params.examples` a few of their ids, `params.ends` which
  *   end of those edges names an unknown node (`"source"`, `"target"` or `"both"`).
  * - `repeated-edge`: edges join a pair an earlier edge already joins; `count` is the repeats,
- *   `params.pairs` the pairs.
+ *   `params.pairs` the pairs, `params.exact` the repeats whose every value equals an earlier edge's
+ *   between the same pair (an exact repeat, as against a parallel edge with values of its own).
  * - `repeated-id`: node rows repeat an id an earlier row gave, and were left out;
  *   `params.ids` the ids.
  * - `padded-space`: text values begin or end with spaces. In a column of node ids or edge ends it
@@ -88,6 +90,7 @@ export type IssueCode =
  * - `add-nodes`: keep the nodes the edges made, as nodes of their own.
  * - `leave-out`: remove the nodes the edges made, and those edges.
  * - `merge`: remove the repeated edges, keeping the first edge of each pair.
+ * - `remove-exact`: remove only the exact repeats, keeping every parallel edge with values of its own.
  * - `keep`: keep the repeated edges as edges of their own.
  * - `keep-first`: keep each node as its first row gave it.
  * - `merge-rows`: write each later row's values onto the node, later rows winning.
@@ -106,6 +109,7 @@ export type FixCode =
     | "add-nodes"
     | "leave-out"
     | "merge"
+    | "remove-exact"
     | "keep"
     | "keep-first"
     | "merge-rows"
@@ -979,7 +983,23 @@ function loadIssues(input: IssueInput): FoundIssue[] {
 }
 
 /**
- * The repeated-edge issue: edges after the first between a pair, unless the pair was kept.
+ * An edge's values without its id and ends, as text: two edges with the same text between one pair
+ * are an exact repeat.
+ * @param edge - The edge.
+ * @returns The canonical text of its other values.
+ */
+function edgeValuesText(edge: EdgeRecord): string {
+    const values: Record<string, unknown> = { ...edge };
+    delete values.id;
+    delete values.source;
+    delete values.target;
+    return canonicalJson(values);
+}
+
+/**
+ * The repeated-edge issue: edges after the first between a pair, unless the pair was kept. An edge
+ * whose every value equals an earlier edge's between the pair is an exact repeat, which
+ * `remove-exact` removes while keeping the parallel edges that carry values of their own.
  * @param input - The records and the state.
  * @returns The issue, or nothing.
  */
@@ -987,16 +1007,27 @@ function repeatedEdges(input: IssueInput): FoundIssue[] {
     const { edges, directed, state } = input;
     const kept = new Set(state.kept);
     const seen = new Set<string>();
+    const seenValues = new Set<string>();
     const repeats: EdgeRecord[] = [];
+    const exact: EdgeRecord[] = [];
     const pairs = new Set<string>();
     for (const edge of edges) {
         const key = pairKey(edge.source, edge.target, directed);
-        if (seen.has(key) && !kept.has(key)) {
+        if (kept.has(key)) {
+            continue;
+        }
+
+        const valuesKey = `${key}\u0000${edgeValuesText(edge)}`;
+        if (seen.has(key)) {
             repeats.push(edge);
             pairs.add(key);
+            if (seenValues.has(valuesKey)) {
+                exact.push(edge);
+            }
         }
 
         seen.add(key);
+        seenValues.add(valuesKey);
     }
 
     if (repeats.length === 0) {
@@ -1009,28 +1040,32 @@ function repeatedEdges(input: IssueInput): FoundIssue[] {
                 id: "repeated-edge:edge",
                 code: "repeated-edge",
                 count: repeats.length,
-                params: { pairs: pairs.size },
-                fixes: ["merge"],
+                params: { pairs: pairs.size, exact: exact.length },
+                fixes: exact.length > 0 ? ["remove-exact", "merge"] : ["merge"],
                 current: "keep",
             },
             affected: { kind: "edge", ids: repeats.map((edge) => edge.id) },
-            plan: (fix) =>
-                fix === "keep"
-                    ? {
-                          steps: [],
-                          state: { ...state, kept: [...state.kept, ...pairs] },
-                          result: { nodes: 0, edges: repeats.length },
-                      }
-                    : {
-                          steps: [
-                              {
-                                  op: "data.apply",
-                                  mutation: { kind: "remove-edges", ids: repeats.map((edge) => edge.id) },
-                              },
-                          ],
-                          state,
-                          result: { nodes: 0, edges: repeats.length },
-                      },
+            plan: (fix) => {
+                if (fix === "keep") {
+                    return {
+                        steps: [],
+                        state: { ...state, kept: [...state.kept, ...pairs] },
+                        result: { nodes: 0, edges: repeats.length },
+                    };
+                }
+
+                const removed = fix === "remove-exact" ? exact : repeats;
+                return {
+                    steps: [
+                        {
+                            op: "data.apply",
+                            mutation: { kind: "remove-edges", ids: removed.map((edge) => edge.id) },
+                        },
+                    ],
+                    state,
+                    result: { nodes: 0, edges: removed.length },
+                };
+            },
         },
     ];
 }

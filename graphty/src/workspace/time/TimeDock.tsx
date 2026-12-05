@@ -162,22 +162,17 @@ function RangeForm({
     // on reload: fresh: notice: Set says it again
     const [refused, setRefused] = useState(false);
     const ordinal = unit === "ordinal";
-    // An inclusive last value back to the half-open end the element takes: the next number, or the
-    // end of that day on the element's calendar, which a clock change makes 23 or 25 hours long.
-    const endAfter = (last: number): number | undefined =>
-        ordinal
-            ? last + 1
-            : session.time.bins({ from: last, to: last + 1, step: "day", maxCount: 1, timeZone: zone })?.at(-1)?.end;
     const submit = (): void => {
-        const start = session.time.parse(from, { timeZone: zone });
-        const last = session.time.parse(to, { timeZone: zone });
-        const end = last === null ? undefined : endAfter(last);
-        if (start === null || last === null || last < start || end === undefined) {
+        // The window runs from the start of what From names to the end of what To names, each to
+        // the finest field typed: "Jan 5, 2026" through the day, "2026-01-05 08:59" through the minute.
+        const first = session.time.parseSpan(from, { timeZone: zone });
+        const last = session.time.parseSpan(to, { timeZone: zone });
+        if (first === null || last === null || last.from < first.from) {
             setRefused(true);
             return;
         }
         session.time.pause();
-        session.time.window({ from: start, to: end }).then(() => {
+        session.time.window({ from: first.from, to: last.to }).then(() => {
             announceWindow(session, store);
         }, reportTimeError(store));
         onSet();

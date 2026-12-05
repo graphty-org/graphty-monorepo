@@ -421,7 +421,15 @@ export class OperationQueueManager implements Manager {
                 }) ??
                     false);
 
-            if (shouldCancel && !(respectProgress && this.nearlyDone(operation))) {
+            // The queue's own follow-up work never cancels a caller's: a data write's triggered layout
+            // update would otherwise swallow a `layout.rerun` queued behind the write (issue #11630).
+            // Only a layout update against a layout update: what else a trigger obsoletes, it still does.
+            const callersOwn =
+                newOperation.category === "layout-update" &&
+                operation.category === "layout-update" &&
+                newOperation.metadata?.source === "trigger" &&
+                operation.metadata?.source !== "trigger";
+            if (shouldCancel && !callersOwn && !(respectProgress && this.nearlyDone(operation))) {
                 this.obsolete(operation, newOperation);
             }
         }

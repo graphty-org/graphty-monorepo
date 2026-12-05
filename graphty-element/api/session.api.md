@@ -1155,6 +1155,7 @@ export interface DraftTable {
 
 // @beta
 export interface DraftView {
+    readonly changes?: boolean;
     readonly focus?: {
         readonly steps: readonly number[];
         readonly ring: number;
@@ -7893,7 +7894,9 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
     columns(space: SourceSpaceName, options?: {
         readonly before?: number;
     }): readonly SourceDraftColumn[];
-    commit(): Promise<void>;
+    commit(options?: {
+        readonly relayout?: boolean;
+    }): Promise<void>;
     connect(options: SourceConnectOptions): number;
     declareType(entry: SourceTypeEntry): void;
     display(on: boolean, options?: {

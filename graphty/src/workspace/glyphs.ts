@@ -90,7 +90,11 @@ import {
     Minus,
     MoreHorizontal,
     MousePointerClick,
+    MoveDown,
     MoveHorizontal,
+    MoveLeft,
+    MoveRight,
+    MoveUp,
     Network,
     Orbit,
     Paintbrush,
@@ -105,6 +109,7 @@ import {
     Redo2,
     RefreshCw,
     Rotate3d,
+    RotateCcw,
     RotateCcwSquare,
     RotateCw,
     RotateCwSquare,
@@ -146,6 +151,7 @@ import {
     Weight,
     X,
     Zap,
+    ZoomIn,
     ZoomOut,
 } from "lucide-react";
 
@@ -398,6 +404,17 @@ export const GLYPHS = {
     jumpToSelection: LocateFixed,
     // The model preview's Reset view: back to the first view of the model.
     resetView: LocateFixed,
+    // The canvas's navigation buttons: zoom, and a turn (3D) or a pan (2D) each way, and a roll.
+    zoomIn: ZoomIn,
+    zoomOut: ZoomOut,
+    navUp: MoveUp,
+    navDown: MoveDown,
+    navLeft: MoveLeft,
+    navRight: MoveRight,
+    rollLeft: RotateCcw,
+    rollRight: RotateCw,
+    // Hide or show both side panels at once.
+    panels: Columns3,
 } as const satisfies Readonly<Record<string, LucideIcon>>;
 
 /** The icon of each thing the inspector shows; a style tree row draws the same icon. */

@@ -212,12 +212,36 @@ function* framedBoxes(
 }
 
 /**
+ * A row drawn with no `Node`, boxed in the transform the batches draw in: the one box zoom-to-fit, the camera views
+ * and picking all measure such a row by. A batched row is never turned and carries no border, so its box is its half
+ * extents about its source's box center, which a shape not centered on its origin holds off its place.
+ * @param table - The row table.
+ * @param row - The row.
+ * @param off - Where its source's box is centered about its place, unscaled; the place itself when not given.
+ * @returns Where the row is placed, its box's center and its half extents, all new vectors.
+ */
+export function columnRowBox(
+    table: RowTable,
+    row: number,
+    off: Readonly<{ x: number; y: number; z: number }> | undefined,
+): { place: Vector3; center: Vector3; half: Vector3 } {
+    const place = columnCenter(table, row);
+    const { half, scale } = table.extentOf(row);
+    const center = place.clone();
+    if (off !== undefined) {
+        center.addInPlaceFromFloats(off.x * scale, off.y * scale, off.z * scale);
+    }
+
+    return { place, center, half: new Vector3(half.x, half.y, half.z) };
+}
+
+/**
  * The world box of every visible row drawn with no `Node`, as {@link framedBoxes} frames them.
  * @param columns - The rows, the table they are drawn from and the transform they are drawn in.
  * @param extent - What each counts as.
  * @yields Each box.
  */
-function* columnBoxes(
+export function* columnBoxes(
     columns: ColumnFraming,
     extent: GraphFraming["extent"],
 ): Iterable<{ min: Vector3; max: Vector3 }> {
@@ -229,23 +253,15 @@ function* columnBoxes(
             continue;
         }
 
-        const local = columnCenter(table, row);
         if (extent === "centers") {
+            const local = columnCenter(table, row);
             const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
             yield { min: center, max: center.clone() };
             continue;
         }
 
-        // A batched row is never turned and carries no border, so its box is its half extents about its source's box
-        // center, which a shape not centered on its origin holds off its place.
-        const { half, scale: drawn } = table.extentOf(row);
-        const off = boxCenterOf?.(row);
-        if (off !== undefined) {
-            local.addInPlaceFromFloats(off.x * drawn, off.y * drawn, off.z * drawn);
-        }
-
+        const { center: local, half: size } = columnRowBox(table, row, boxCenterOf?.(row));
         const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
-        const size = new Vector3(half.x, half.y, half.z);
         if (scale !== undefined) {
             size.multiplyInPlace(scale);
         }
@@ -260,7 +276,7 @@ function* columnBoxes(
  * @param row - The row.
  * @returns A new vector.
  */
-export function columnCenter(table: RowTable, row: number): Vector3 {
+function columnCenter(table: RowTable, row: number): Vector3 {
     // Where the lane puts it now: the table takes this frame's lane only when it is drawn, after
     // this measure, as a `Node` is placed before it. A row held off the lane is where it was put.
     const local = table.centerOf(row);
@@ -3767,6 +3783,17 @@ export class UpdateManager implements Manager {
     }
 
     /**
+     * What still holds a wait for the final picture once the picture on screen is final: the GPU
+     * still drawing the frame that drew it, which {@link UpdateManager.nothingIsOwed} waits for and
+     * {@link UpdateManager.whyFrameIsNotStable} does not ask (issue #10721).
+     * @returns The phrase, or null when the GPU owes nothing.
+     * @internal
+     */
+    whatTheGpuOwes(): string | null {
+        return this.gpuFinishedPicture() ? null : "the GPU has not finished drawing the final frame";
+    }
+
+    /**
      * What is still keeping the picture from being final, in a consumer's words.
      *
      * Written for the message a timed-out wait carries, because "the frame never settled" on its
@@ -3866,6 +3893,8 @@ export class UpdateManager implements Manager {
         work.watch("edges", "an edge pass still owes a walk of the edges", () => this.edgeWalkOwed());
         work.watch("view", "a filter or a selection has not been drawn yet", () => this.viewMasksPending());
         work.watch("view", "the camera is still moving to the selection", () => this.followingSelection);
+        // A tap of a camera key owes frames of motion after its key is up (issue #10770).
+        work.watch("view", "the camera keys still owe frames of motion", () => this.camera.inputMoving);
         work.watch(
             "view",
             "a fade by age has not been drawn yet",
@@ -4524,6 +4553,7 @@ export class UpdateManager implements Manager {
 
         // Always update camera
         this.camera.update(frameMs);
+        const cameraMove = this.cameraMotion();
 
         // Check if layout is running
         if (!this.layoutManager.running) {
@@ -4536,10 +4566,8 @@ export class UpdateManager implements Manager {
                 this.updateNodes();
                 this.stillPointerOwed = true;
                 this.hoverUnderStillPointer();
-            } else if (this.stillPointerOwed) {
-                // The nodes have come to rest: hover what they stopped under a pointer held still.
-                this.stillPointerOwed = false;
-                this.hoverUnderStillPointer(true);
+            } else {
+                this.hoverWhileNodesRest(cameraMove);
             }
 
             // Always update edges to handle manual node dragging
@@ -4918,6 +4946,47 @@ export class UpdateManager implements Manager {
 
     /** The nodes moved since the still pointer was last checked on a frame they came to rest. */
     private stillPointerOwed = false;
+
+    /** The active camera's view then projection matrix values as of the last frame; see {@link cameraMotion}. */
+    private readonly hoverCameraValues = new Float64Array(32);
+
+    /** The camera moved on the last frame; see {@link cameraMotion}. */
+    private cameraWasMoving = false;
+
+    /**
+     * How the active camera's view or projection changed since the last frame, whatever moved it. Its own record,
+     * apart from {@link cameraMoved}'s, which is read only on some frames.
+     * @returns "started" on the first frame of a move, "moving" on the frames after it, "still" otherwise.
+     */
+    private cameraMotion(): "started" | "moving" | "still" {
+        const camera = this.graphContext.getScene().activeCamera;
+        const moved = camera !== null && matricesMoved(camera, this.hoverCameraValues);
+        const was = this.cameraWasMoving;
+        this.cameraWasMoving = moved;
+        if (!moved) {
+            return "still";
+        }
+
+        return was ? "moving" : "started";
+    }
+
+    /**
+     * Hover what is under a pointer held still on a frame the nodes do not move.
+     * @param camera - How the camera moved this frame; see {@link cameraMotion}.
+     */
+    private hoverWhileNodesRest(camera: "started" | "moving" | "still"): void {
+        if (camera !== "still") {
+            // The camera moved the nodes on the screen (a wheel zoom, a camera call, a turn): hover what it moved
+            // under a pointer held still, and once more on the frame it stops. The first frame of a move checks at
+            // once: a camera call moves it in one frame, and a wait for the finished picture ends before the next.
+            this.stillPointerOwed = true;
+            this.hoverUnderStillPointer(camera === "started");
+        } else if (this.stillPointerOwed) {
+            // The nodes have come to rest: hover what they stopped under a pointer held still.
+            this.stillPointerOwed = false;
+            this.hoverUnderStillPointer(true);
+        }
+    }
 
     /**
      * {@link hoverUnderStillPointer} for this graph's scene; a method of its own so a benchmark can time it.
@@ -6826,18 +6895,7 @@ export class UpdateManager implements Manager {
         // flag: reading the camera through `getCameraState()` recomputes its world matrix and does
         // exactly that, so a consumer polling the camera thawed a still scene, about 110 ms on the
         // next input at 10,000 labeled nodes (issue #10300).
-        const view = camera.getViewMatrix().m;
-        const projection = camera.getProjectionMatrix().m;
-        const last = this.lastCameraValues;
-        let moved = this.lastCamera !== camera;
-        for (let i = 0; i < 16; i++) {
-            if (last[i] !== view[i] || last[16 + i] !== projection[i]) {
-                moved = true;
-                last[i] = view[i];
-                last[16 + i] = projection[i];
-            }
-        }
-
+        const moved = matricesMoved(camera, this.lastCameraValues) || this.lastCamera !== camera;
         this.lastCamera = camera;
         return moved;
     }
@@ -7456,4 +7514,25 @@ function isHeld(nodes: readonly SelectedPlace[], held: string | null): boolean {
  */
 function selectionKey(nodes: readonly SelectedPlace[]): string {
     return nodes.map((node) => String(node.id)).join("\u0000");
+}
+
+/**
+ * Whether a camera's view or projection matrix values differ from those recorded, recording the new ones.
+ * @param camera - The camera.
+ * @param last - Its view then projection matrix values when last read; updated in place.
+ * @returns True when any value changed.
+ */
+function matricesMoved(camera: Camera, last: Float64Array): boolean {
+    const view = camera.getViewMatrix().m;
+    const projection = camera.getProjectionMatrix().m;
+    let moved = false;
+    for (let i = 0; i < 16; i++) {
+        if (last[i] !== view[i] || last[16 + i] !== projection[i]) {
+            moved = true;
+            last[i] = view[i];
+            last[16 + i] = projection[i];
+        }
+    }
+
+    return moved;
 }

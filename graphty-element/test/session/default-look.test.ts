@@ -142,6 +142,7 @@ describe("a new project's default look", () => {
                 ["Filtered Out", "top"],
                 ["Selected", "top"],
                 ["Hovered", "top"],
+                ["Peeked", "top"],
             ],
         );
         assert.strictEqual(colorOfA(session), "#123456");

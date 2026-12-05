@@ -332,7 +332,8 @@ describe("a version 1 project file, migrated", () => {
         assert.strictEqual(connections.name, "Connections");
         assert.deepStrictEqual(picked.selector, { match: "ids", nodes: [{ space, key: "a" }] });
         assert.notProperty(picked, "after");
-        assert.deepStrictEqual(view.order, [connections.id, (style.layers as JsonObject[])[0].id, picked.id]);
+        const [everything, everythingEdge, dept] = style.layers as JsonObject[];
+        assert.deepStrictEqual(view.order, [everything.id, everythingEdge.id, connections.id, dept.id, picked.id]);
 
         // Every set is in the view, by a set_<ULID> id; every run is a view run record; no recipe.
         assert.deepStrictEqual(

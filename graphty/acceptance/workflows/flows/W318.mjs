@@ -7,8 +7,11 @@
  * drawn only on the pointer's path) and shows the legend. A standalone HTML page or embed and a
  * private share link are missing in the app.
  *
- * The walk reads the tooltip while the pointer rests on s02; the legend click moves the pointer
- * away, so the checks read the tooltip's text from graphty-element's style explanation.
+ * graphty-element draws a node's tooltip on the canvas (a text plane over the node,
+ * graphty-element/src/Node.ts showTooltip), not as an HTML element, so the page has no
+ * role="tooltip" for it; the checks read the drawn tooltip from the element, as
+ * shared/add-a-tooltip.mjs does. The legend click moves the pointer away, so step 6 rests it on s02
+ * again after the legend shows.
  *
  * Data: design/ui/studio/tool/files/sources.graphml (24 nodes, 59 edges; node name, kind, donations,
  * on_record, email).
@@ -19,6 +22,16 @@ import assert from "node:assert/strict";
 import { showLegend } from "../prepare-analysis.mjs";
 import { bindStyle } from "../prepare-data.mjs";
 import { centerNode } from "../steps.mjs";
+
+/**
+ * The pointer moved onto the middle of the drawing, where centerNode put the node, and left there.
+ * @param u the user's hands
+ */
+async function restOnCenter(u) {
+    const box = await u.page.getByRole("img", { name: "Graph drawing" }).boundingBox();
+    await u.page.mouse.move(box.x + box.width / 2 - 20, box.y + box.height / 2);
+    await u.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+}
 
 export default {
     id: "W318",
@@ -61,17 +74,26 @@ export default {
         await u.step("5. Show a tooltip on hover", async () => {
             // Find puts Rita Vance (s02) in the middle of the drawing, where the pointer goes
             await centerNode(u, "Rita Vance");
-            const box = await u.page.getByRole("img", { name: "Graph drawing" }).boundingBox();
-            await u.page.mouse.move(box.x + box.width / 2 - 20, box.y + box.height / 2);
-            await u.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
-            await u.page.getByRole("tooltip").filter({ hasText: "person" }).waitFor();
+            await restOnCenter(u);
         });
-        await u.step("6. Show the legend", () => showLegend(u));
+        await u.step("6. Show the legend", async () => {
+            await showLegend(u);
+            // the Legend click took the pointer away: rest it on s02 again, so the checks see its tooltip
+            await restOnCenter(u);
+        });
     },
 
     checks: {
         "s02's tooltip reads its kind, person": async (g) =>
             assert.equal(await g.session((s) => s.styles.explain({ node: "s02" }).merged["node.tooltip"]), "person"),
+        "the pointer rests on s02": async (g) => assert.equal(await g.session((s) => s.selection.hovered), "s02"),
+        "a tooltip saying person is drawn over s02": async (g) => {
+            const shown = await g.element((e) => {
+                const node = e.graph.getNode("s02");
+                return { drawn: node?.tooltip !== undefined, text: node?.tooltipText };
+            });
+            assert.deepEqual(shown, { drawn: true, text: "person" });
+        },
         "no node label is drawn": async (g) => {
             const labels = await g.session((s) =>
                 s.data.nodes().map((n) => s.styles.explain({ node: n.id }).merged["node.label"] ?? ""),

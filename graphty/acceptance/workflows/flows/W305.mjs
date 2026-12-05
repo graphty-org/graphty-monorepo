@@ -81,9 +81,14 @@ export default {
             // the window's body sits over 2024-03-03's bars; the bar under the pointer names its count.
             // The bars' width is graphty-element's step for the dock's width (an hour here, not the
             // window's day), so the count is checked bar by bar against graphty-element below.
+            // The chart's hover label is Mantine's Tooltip.Floating (ChartTooltip in
+            // graphty/src/workspace/time/TimeDock.tsx), which has no tooltip role, so it is found by
+            // its Mantine static class (mantine-TooltipFloating-tooltip, not Tooltip's
+            // mantine-Tooltip-tooltip); it is drawn outside the dock, so the dock's table of the same
+            // words cannot stand in for it.
             await u.page.getByTestId("histogram-brush-body").hover();
             await u.page
-                .getByRole("tooltip")
+                .locator(".mantine-TooltipFloating-tooltip")
                 .filter({ hasText: /^Mar 3, 2024.*: \d+ edges?\b/ })
                 .waitFor();
         });

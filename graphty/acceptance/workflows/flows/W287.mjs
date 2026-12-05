@@ -122,18 +122,28 @@ export default {
             assert.equal(setting, "auto");
             assert.equal(system, true);
         },
-        "the force layout jumped to its end: the drawing did not move before it settled": async (g) => {
+        "the force layout jumped to its end: the drawing did not glide while it ran": async (g) => {
             const frames = await g.page.evaluate(() => globalThis.w287MotionRecord.frames);
-            // each stretch of running frames keeps the node where the frame before the stretch drew it
+            // Under reduced motion the element steps a running layout unseen and draws it once settled; a
+            // layout still running after 600 unseen steps is drawn anyway, in a jump (MAX_UNSEEN_STEPS in
+            // graphty-element/src/managers/LayoutManager.ts), one step a frame. So within a stretch of
+            // running frames the node may jump at most once per 600 frames (plus the frame it settles on);
+            // a glide would move it on nearly every frame.
             let stretches = 0;
             let lastBefore;
             for (let i = 1; i < frames.length; i++) {
                 if (frames[i].motion !== "running" || frames[i - 1].motion === "running") continue;
                 stretches++;
-                const before = frames[i - 1].at;
-                lastBefore = before;
-                for (let j = i; j < frames.length && frames[j].motion === "running"; j++)
-                    assert.deepEqual(frames[j].at, before, `the node moved while ${frames[j].id} was running`);
+                lastBefore = frames[i - 1].at;
+                let moves = 0;
+                let j = i;
+                for (; j < frames.length && frames[j].motion === "running"; j++)
+                    if (JSON.stringify(frames[j].at) !== JSON.stringify(frames[j - 1].at)) moves++;
+                const running = j - i;
+                assert.ok(
+                    moves <= Math.floor(running / 600) + 1,
+                    `the node moved on ${moves} of ${running} frames while ${frames[i].id} was running`,
+                );
             }
             assert.ok(stretches >= 1, "the reshuffled force layout ran");
             assert.equal(frames.at(-1).id, "force");

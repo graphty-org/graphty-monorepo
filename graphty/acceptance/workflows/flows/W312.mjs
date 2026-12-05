@@ -110,11 +110,9 @@ export default {
             assert.equal(facts.edges, 67, `the refresh reported ${JSON.stringify(before.refreshed).slice(0, 600)}`);
             assert.deepEqual(facts.nodes, ["p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10"]);
         },
-        "the refresh reported 2 nodes and 3 edges added": async () => {
-            const text = JSON.stringify(before.refreshed);
-            assert.match(text, /"nodes":\{[^}]*"added":2\b|"nodesAdded":2\b/, text.slice(0, 400));
-            assert.match(text, /"edges":\{[^}]*"added":3\b|"edgesAdded":3\b/, text.slice(0, 400));
-        },
+        "the refresh reported 2 nodes and 3 edges added": async () =>
+            // graphty-element's refresh report: { added: { nodes, edges }, removed, updated, fact }
+            assert.deepEqual(before.refreshed?.added, { nodes: 2, edges: 3 }, JSON.stringify(before.refreshed)),
         "5. New nodes appear near their neighbors: p01..p08 did not move": async (g) => {
             const at = await g.session((s) =>
                 Object.fromEntries(s.data.nodes({ scope: "graph" }).map((n) => [n.id, s.positions.get(n.id)])),

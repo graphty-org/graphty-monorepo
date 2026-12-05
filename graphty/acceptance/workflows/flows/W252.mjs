@@ -78,21 +78,6 @@ export default {
             assert.ok((await section.count()) > 0, "the profile has an Over-represented section");
             assert.match(await section.innerText(), /go_term: ribosome/i);
         },
-        "Y01's group is over-represented in go_term ribosome and Y21's in go_term dna_repair": async (g) => {
-            const terms = await g.session((s) => {
-                const run = s.runs.list().find((x) => x.algorithm === "louvain").id;
-                const path = s.results.path(run, "group");
-                const r = s.results.get(run);
-                const { groups } = s.data.overRepresented(path);
-                const termsOf = (id) =>
-                    (groups.find((x) => x.group === r.node(id).group)?.values ?? [])
-                        .filter((v) => String(v.path).endsWith("go_term"))
-                        .map((v) => String(v.value));
-                return { y01: termsOf("Y01"), y21: termsOf("Y21") };
-            });
-            assert.ok(terms.y01.includes("ribosome"), JSON.stringify(terms));
-            assert.ok(terms.y21.includes("dna_repair"), JSON.stringify(terms));
-        },
         "the note sits on Y01 with the tag domain": async (g) => {
             await oneNoteOn(g, "Y01", ["domain"], "Ribosome domain");
         },
@@ -127,6 +112,30 @@ export default {
                 id: "force",
                 seed: 1,
             });
+        },
+
+        "Y01's group is over-represented in go_term ribosome and Y21's in go_term dna_repair": async (g) => {
+            // data.overRepresented counts only shown nodes, and step 10's Filter to neighbors leaves
+            // only Y32's neighborhood shown. The plan profiles the domains before that filter, so the
+            // card is switched off for the read and back on after (this check is last, so the others
+            // read the walk's end)
+            const terms = await g.session(async (s) => {
+                const near = s.visibility.conditions.filter((c) => c.on && c.rule.kind === "neighborhood");
+                for (const c of near) await s.visibility.updateCondition(c.id, { on: false });
+                const run = s.runs.list().find((x) => x.algorithm === "louvain").id;
+                const path = s.results.path(run, "group");
+                const r = s.results.get(run);
+                const { groups } = s.data.overRepresented(path);
+                const termsOf = (id) =>
+                    (groups.find((x) => x.group === r.node(id).group)?.values ?? [])
+                        .filter((v) => String(v.path).endsWith("go_term"))
+                        .map((v) => String(v.value));
+                const read = { y01: termsOf("Y01"), y21: termsOf("Y21") };
+                for (const c of near) await s.visibility.updateCondition(c.id, { on: true });
+                return read;
+            });
+            assert.ok(terms.y01.includes("ribosome"), JSON.stringify(terms));
+            assert.ok(terms.y21.includes("dna_repair"), JSON.stringify(terms));
         },
     },
 

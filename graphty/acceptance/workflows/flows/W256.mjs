@@ -87,7 +87,23 @@ export default {
             await yesOrNo(u, "is_disease", "Yes");
             await filterStep(u, "is_target", "Add");
             await yesOrNo(u, "is_target", "Yes");
+            // the path step finds its own route between the step's From and To, then keeps the
+            // nodes on it (the step's "On the route is" Yes)
             await filterStep(u, "Shortest path", "Add");
+            const editor = u.page.getByRole("dialog", { name: /^Filters/ });
+            for (const [end, name] of [
+                ["From", ends[0]],
+                ["To", ends[1]],
+            ]) {
+                await editor.getByRole("button", { name: end, exact: true }).last().click();
+                await u.type(name);
+                await u.page
+                    .getByRole("listbox", { name: "References" })
+                    .getByRole("option", { name, exact: true })
+                    .first()
+                    .click();
+            }
+            await yesOrNo(u, "On the route", "Yes");
             await filterDone(u);
         });
     },
@@ -142,8 +158,23 @@ export default {
         },
         "disease genes are drawn in the module color and targets as boxes": async (g) => {
             const [colors, shapes] = [await look(g, "node", "node.color"), await look(g, "node", "node.shape")];
-            for (const id of DISEASE.filter((x) => colors[x] !== undefined && !TARGETS.includes(x)))
-                assert.equal(colors[id], "#6A1B9A", id);
+            // a Shortest path run's mark paints the nodes on its path over the module color; the
+            // walk's run and the card step's run may pick different routes of the same length
+            const path = await g.session((s) =>
+                s.runs
+                    .list()
+                    .filter((r) => r.algorithm === "shortest-path")
+                    .flatMap((run) => {
+                        const r = s.results.get(run.id);
+                        return s.data
+                            .nodes({ scope: "graph" })
+                            .filter((n) => r?.node(n.id)?.onPath)
+                            .map((n) => String(n.id));
+                    }),
+            );
+            const plain = DISEASE.filter((x) => colors[x] !== undefined && !TARGETS.includes(x) && !path.includes(x));
+            assert.ok(plain.length > 0, "a disease gene off the path is shown");
+            for (const id of plain) assert.equal(colors[id], "#6A1B9A", id);
             for (const id of TARGETS) assert.equal(shapes[id], "box", id);
         },
         "the path run records its ends and settings": async (g) => {

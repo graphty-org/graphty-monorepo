@@ -22,7 +22,6 @@ import {
     declareLocation,
     fixEveryIssue,
     flipBeforeAfter,
-    legendNames,
     mapLayout,
     openCompareDraft,
     showLegend,
@@ -72,14 +71,16 @@ export default {
     },
 
     async walk(u) {
-        await u.step("1. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("1. Read the legend card the styling drew", () =>
+            // the legend card is a canvas overlay, and the Join workspace the next step opens covers
+            // the canvas, so the card's entries are read here, while it is on screen
+            showLegend(u, ["Color: type", "Edge width: volume", "plant", "warehouse", "customer"]),
+        );
         await u.step("2. Compare the baseline and an alternative design before and after", () => flipBeforeAfter(u));
     },
 
     checks: {
-        "the legend names the location type colors and the volume width": async (g) => {
-            await legendNames(g, ["Color: type", "Edge width: volume"]);
-            await legendNames(g, ["plant", "warehouse", "customer"]);
+        "the legend keys the volume width": async (g) => {
             const blocks = await g.session((s) => s.styles.legend().map((b) => `${b.channel} ${JSON.stringify(b)}`));
             assert.ok(
                 blocks.some((b) => b.startsWith("edge.width") && b.includes("volume")),

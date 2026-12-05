@@ -6,13 +6,17 @@
  * without the cosmograph experiment, which raises it.
  *
  * The run's result is read before the walk leaves the project: once the walk goes back to the start
- * page (step 2) there is no workspace element left to read, so the walk waits, on the Analyze run's
+ * page (step 2) there is no workspace element left to read, so the walk opens the run's row (Data,
+ * Calculated, Betweenness: Analyze itself leaves the inspector where it was) and waits, on the run's
  * values in the inspector, for the run to finish, and the checks read the start page. Whether the run
  * measured exactly the filtered nodes is read there, in the page: "N of N have a value", N being
- * what the filter keeps. The plan's "progress indication while running" is the inspector's run bar
- * reading "Running" (graphty/src/workspace/inspector/RunValues.tsx RunStateBar); it shows only while
- * the run is busy, so a watcher the prepare starts on the page's DOM notes whether it was ever shown,
- * and a check reads that note.
+ * what the filter keeps. The plan's "progress indication while running": the moment a run starts the
+ * app says "<name> added, running" in its status region (graphty/src/workspace/toolbar/WorkspaceToolbar.tsx
+ * onStarted, drawn by graphty/src/workspace/Workspace.tsx), but that region is visually hidden. The
+ * only visible "Running" is the inspector's bar on the run's own row, which Analyze does not open, so
+ * a sighted reader sees no progress (a known bug). A watcher the prepare starts on the page's DOM
+ * notes whether the status said the run was running and whether the page ever showed "Running", and
+ * two checks read those notes.
  * Data: design/ui/studio/tool/files/staff-50k.graphml (big-50k.py) and
  * fixtures/over-ceiling.graphml (fixtures/make-over-ceiling.py: 100,001 nodes); this test runs either
  * script when its file is missing (git ignores both).
@@ -22,7 +26,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 
-import { analyze } from "../steps.mjs";
+import { analyze, place } from "../steps.mjs";
 import { fileOf } from "../fixtures/prepared-state.mjs";
 
 const FIVE = ["Security", "Catering", "Transport", "Archives", "Travel"];
@@ -74,23 +78,19 @@ export default {
             return s.data.statistics({ scope: "visible" }).nodeCount;
         }, FIVE);
         assert.ok(kept > 0 && kept < 50000, `the filter keeps part of the graph (${kept})`);
-        // the watcher: notes whether any element on the page ever read exactly "Running"
+        // the watcher: notes whether the app's status region ever read exactly "Betweenness added, running"
+        // (announced), and whether any element on the page ever read exactly "Running" (shown)
         await p.page.evaluate(() => {
-            const record = { sawRunning: false };
+            const record = { sawRunning: false, sawShown: false };
             globalThis.w299Record = record;
-            const running = () =>
-                document.evaluate(
-                    "//body//*[normalize-space(text())='Running']",
-                    document,
-                    null,
-                    XPathResult.BOOLEAN_TYPE,
-                    null,
-                ).booleanValue;
+            const has = (xpath) =>
+                document.evaluate(xpath, document, null, XPathResult.BOOLEAN_TYPE, null).booleanValue;
             const watcher = new MutationObserver(() => {
-                if (running()) {
-                    record.sawRunning = true;
-                    watcher.disconnect();
-                }
+                record.sawRunning ||= has(
+                    "//body//*[@role='status']//*[normalize-space(text())='Betweenness added, running']",
+                );
+                record.sawShown ||= has("//body//*[normalize-space(text())='Running']");
+                if (record.sawRunning && record.sawShown) watcher.disconnect();
             });
             watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
         });
@@ -99,6 +99,18 @@ export default {
     async walk(u) {
         await u.step("1. Run a heavy analysis on the reduced graph with progress", async () => {
             await analyze(u, "Betweenness");
+            // Analyze leaves the inspector where it was: the run's values show on its row
+            await place(u, "Data");
+            await u.page.getByRole("tab", { name: "Calculated", exact: true }).click();
+            await u.page
+                .getByRole("region", { name: "Data place" })
+                .getByRole("button", { name: /^Betweenness( |$)/ })
+                .first()
+                .click();
+            await u.page
+                .getByRole("complementary", { name: "Inspector" })
+                .getByRole("tab", { name: "Values", exact: true })
+                .click();
             // the run's values in the inspector: every one of the filtered nodes, and no other, has a value
             await u.page
                 .getByText(
@@ -116,8 +128,10 @@ export default {
     },
 
     checks: {
-        "the run showed its progress (the inspector read Running) while it ran": async (g) =>
+        "the app said the run was running as it started (its status read Betweenness added, running)": async (g) =>
             assert.equal(await g.page.evaluate(() => globalThis.w299Record.sawRunning), true),
+        "the run showed its progress where a sighted reader sees it (the page read Running) while it ran": async (g) =>
+            assert.equal(await g.page.evaluate(() => globalThis.w299Record.sawShown), true),
         "the start page names the refusal and the sizes": async (g) =>
             assert.ok(
                 await g.page
@@ -130,5 +144,12 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // Analyze only announces the start in a visually hidden status region; the one visible
+            // "Running" is on the run's own inspector row, which Analyze does not open
+            check: "the run showed its progress where a sighted reader sees it (the page read Running) while it ran",
+            bug: 11555,
+        },
+    ],
 };

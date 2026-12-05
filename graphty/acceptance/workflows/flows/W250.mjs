@@ -18,7 +18,6 @@ import { bindStyle, filterCard, fixturePath, joinOntoNodes, look } from "../prep
 import { findNode, place } from "../steps.mjs";
 
 const CURRENCY = ["atp", "adp", "h2o", "nadh", "nad"];
-const RECEIPT = "Replaced flux-a.csv with flux-b.csv";
 // every node's drawn position in the GEXF file
 const DRAWN = Object.fromEntries(
     [
@@ -105,11 +104,12 @@ export default {
                     u.page.getByRole("menuitem", { name: "Replace with file...", exact: true }),
                     "flux-b.csv",
                 );
-                // the receipt: the two names, then one chip, "1 changed", and none for new or removed nodes
+                // the receipt, as the status line speaks it (graphty/src/workspace/replace/commands.ts
+                // replacedWords): one node changed, none added or removed, no edge counts, nothing
+                // unbound. The toast's chips carry a hidden "Node" word, so their text is not this.
                 await u.page
-                    .getByText(RECEIPT, { exact: true })
-                    .locator("..")
-                    .filter({ hasText: /^Replaced flux-a\.csv with flux-b\.csv\s*1 changed$/ })
+                    .getByRole("status")
+                    .filter({ hasText: /^Replaced flux-a\.csv with flux-b\.csv: nodes 1 changed$/ })
                     .waitFor();
             },
         );

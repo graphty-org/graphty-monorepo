@@ -27,11 +27,13 @@ export default {
         );
         await p.session(async (s) => {
             await s.config.set({ data: { directed: false } });
-            // add-a-filter-card: keep the edges at or above the cutoff
+            // add-a-filter-card: keep the edges at or above the cutoff. A keep rule on an edge value
+            // keeps only the nodes at the ends of the kept edges unless it says otherwise; a
+            // thresholded network keeps every item (F stays as an isolate), so it reads "all".
             const similarity = "data.similarity";
             await s.visibility.addCondition({
                 effect: "keep",
-                rule: { kind: "range", attribute: similarity, min: 0.5 },
+                rule: { kind: "range", attribute: similarity, min: 0.5, nodes: "all" },
                 name: "Cutoff 0.5",
             });
         });

@@ -73,17 +73,24 @@ export default {
             for (const l of ["alpha", "beta", "gamma", "delta"]) assert.match(text, new RegExp(l));
         },
         "the nodes sit at their UMAP positions with 4 label colors": async (g) => {
-            const off = await g.session(
-                (s) =>
-                    s.data
-                        .nodes()
-                        .filter(
-                            (n) =>
-                                Math.abs(s.positions.get(n.id).x - n.umap_x) > 1e-6 ||
-                                Math.abs(s.positions.get(n.id).y - n.umap_y) > 1e-6,
-                        ).length,
+            const at = await g.session((s) =>
+                s.data
+                    .nodes({ scope: "graph" })
+                    .map((n) => [n.id, n.umap_x, n.umap_y, s.positions.get(n.id).x, s.positions.get(n.id).y]),
             );
-            assert.equal(off, 0);
+            // the fixed layout spreads data positions closer than its spacing (3 scene units) apart by one
+            // factor for the whole graph, keeping their proportions (graphty-element FixedLayoutEngine.ts,
+            // spreadFor); UMAP coordinates are that close, so each position is the column times that factor
+            const widest = at.reduce((a, b) => (Math.abs(b[1]) > Math.abs(a[1]) ? b : a));
+            const factor = widest[3] / widest[1];
+            assert.ok(factor >= 1, `spread factor ${factor}`);
+            const off = at
+                .filter(
+                    ([, ux, uy, x, y]) =>
+                        Math.abs(x - factor * ux) > 1e-4 * factor || Math.abs(y - factor * uy) > 1e-4 * factor,
+                )
+                .map(([id, ux, uy, x, y]) => `${id}: ${x},${y} vs ${ux},${uy} x ${factor}`);
+            assert.deepEqual(off, []);
             assert.equal(new Set(Object.values(await look(g, "node", "node.color"))).size, 4);
         },
     },

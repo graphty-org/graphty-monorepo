@@ -51,9 +51,14 @@ export default {
                 [300, 900],
             ),
         "the shown graph is the largest component, with NetworkX's density and transitivity": async (g) => {
+            // statistics().transitivity is an estimate from sampled wedges (within about 0.01), so the
+            // exact value is the Clustering coefficient run's graph transitivity, counted over the
+            // run's scope: the shown largest component
             const st = await g.session((s) => {
                 const v = s.data.statistics({ scope: "visible" });
-                return { nodes: v.nodeCount, edges: v.edgeCount, density: v.density, transitivity: v.transitivity };
+                const run = s.runs.list().find((r) => r.algorithm === "clustering-coefficient");
+                const transitivity = s.results.get(run.id).graph.transitivity;
+                return { nodes: v.nodeCount, edges: v.edgeCount, density: v.density, transitivity };
             });
             assert.equal(st.nodes, LARGEST.nodes);
             assert.equal(st.edges, LARGEST.edges);

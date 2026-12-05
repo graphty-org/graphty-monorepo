@@ -23,7 +23,7 @@ import {
     scoreOf,
     styleLayer,
 } from "../prepare-data.mjs";
-import { combineScore, filterDone, findAndPick, newFilter, place, relativeStep, useFilter } from "../steps.mjs";
+import { filterDone, findAndPick, newFilter, place, relativeStep, resultAction, useFilter } from "../steps.mjs";
 
 const SEEDS = csvRows("seed-genes.csv").map((r) => String(r.id));
 // the first 10 rows of the fixture are the connected patch
@@ -72,9 +72,23 @@ export default {
             await relativeStep(u, "Neighbors of selection");
             await filterDone(u);
         });
-        await u.step("12. Combine evidence into a ranking score", () =>
-            combineScore(u, "Degree", { Degree: 1, PageRank: 1 }, "Target score"),
-        );
+        await u.step("12. Combine evidence into a ranking score", async () => {
+            // Data, Calculated, More for Degree, Combine into a score...: the Custom score dialog
+            // opens on Degree (Metric 1); Add metric adds the next result not yet used, a select
+            await resultAction(u, "Degree", "Combine into a score");
+            const dialog = u.page.getByRole("dialog", { name: "Custom score" });
+            await dialog.getByRole("button", { name: "Add metric", exact: true }).click();
+            const metric = dialog.getByRole("combobox", { name: "Metric 2", exact: true });
+            if ((await metric.inputValue()) !== "PageRank") {
+                await metric.click();
+                await u.page.getByRole("option", { name: "PageRank", exact: true }).first().click();
+            }
+            // both weights stay at their 1
+            await dialog.getByRole("textbox", { name: "Name", exact: true }).click();
+            await u.key("ControlOrMeta+a");
+            await u.type("Target score");
+            await dialog.getByRole("button", { name: "Create", exact: true }).click();
+        });
     },
 
     checks: {

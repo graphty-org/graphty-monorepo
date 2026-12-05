@@ -52,10 +52,28 @@ export default {
         );
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [6, 8]);
         await p.session(async (s) => {
+            // The entities carry an exhibit column too, so a bare text leaf on data.exhibit would also
+            // hide the entities with no exhibit (e03, e05) and the links at them. The card keeps links,
+            // as the app's Filters card on Edges writes it: an edge union, which leaves the nodes alone.
             await s.visibility.addCondition({
                 effect: "keep",
                 name: "Trial evidence",
-                rule: { kind: "text", reads: "data.exhibit", mode: "regex", text: ".+" },
+                rule: {
+                    kind: "union",
+                    side: "edges",
+                    within: "graph",
+                    branches: [
+                        {
+                            start: "all",
+                            steps: [
+                                {
+                                    op: "keep",
+                                    rule: { kind: "text", reads: "data.exhibit", mode: "regex", text: ".+" },
+                                },
+                            ],
+                        },
+                    ],
+                },
             });
             // select-by-source: the nodes case-wires.csv supplied
             const key = s.data.sources().find((x) => x.name === "case-wires.csv").key;

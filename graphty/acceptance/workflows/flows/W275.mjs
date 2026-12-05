@@ -101,7 +101,7 @@ export default {
                 const by = {};
                 for (let i = 1; i <= 10; i++) {
                     const id = `r${String(i).padStart(2, "0")}`;
-                    const key = JSON.stringify(result.node(id)?.value);
+                    const key = JSON.stringify(result.node(id)?.group);
                     by[key] ??= [];
                     by[key].push(id);
                 }

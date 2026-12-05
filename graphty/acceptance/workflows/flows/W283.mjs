@@ -9,7 +9,7 @@
  * The walk ends on the start page (step 5), where no workspace element is left to read. So what the
  * earlier steps leave is read before that: the prepared drawing (3D, size by PageRank, the edge shader)
  * is checked at the end of prepare, and the walk waits on the page for each step's outcome (the VR
- * button disabled with its reason, focus on "Graph drawing", the Everything row counting 80 nodes).
+ * button disabled with its reason, focus on "Graph drawing", the status bar counting 80 nodes).
  * Two outcomes are read only through the element: the camera moving on the arrow key, and the old
  * nodes keeping their positions through the replace. A recorder the test starts in prepare keeps them
  * in a page global on every frame while the element is in the page, through its public
@@ -135,7 +135,12 @@ export default {
         });
         await u.step("4. Add nodes live while keeping positions", async () => {
             await replaceSource(u, "lesmis-plus-3.gml");
-            await u.page.getByRole("treeitem", { name: /^Everything, .*\b80 nodes\b/ }).waitFor();
+            // replaceSource leaves the Data place open (no Style tree): the status bar counts the new graph
+            await u.page
+                .getByRole("contentinfo", { name: "Status" })
+                .getByRole("status")
+                .filter({ hasText: /^80 nodes, 257 edges$/ })
+                .waitFor();
         });
         await u.step("5. Leave the project and check the old drawing is removed", async () => {
             await leaveProject(u);

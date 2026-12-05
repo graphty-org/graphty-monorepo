@@ -18,6 +18,14 @@ import { filterDone, filterStep, filterValues, newFilter, place } from "../steps
 
 const RECEIPT = "Replaced cellchat-a.csv with cellchat-b.csv";
 
+/**
+ * The status line that speaks the replace's receipt.
+ * @param u the user's hands, or the readers
+ * @returns the status, as a locator
+ */
+const receipt = (u) =>
+    u.page.getByRole("status").filter({ hasText: /^Replaced cellchat-a\.csv with cellchat-b\.csv: / });
+
 export default {
     id: "W248",
     name: "Cell-Cell Communication Networks (CellChat, LIANA)",
@@ -63,12 +71,10 @@ export default {
                     u.page.getByRole("menuitem", { name: "Replace with file...", exact: true }),
                     "cellchat-b.csv",
                 );
-                // the receipt: the two names, then a chip for each count that is not zero
-                await u.page
-                    .getByText(RECEIPT, { exact: true })
-                    .locator("..")
-                    .filter({ hasText: /^Replaced cellchat-a\.csv with cellchat-b\.csv\s*\+2\s*-3$/ })
-                    .waitFor();
+                // the receipt, as the status line speaks it (graphty/src/workspace/replace/commands.ts
+                // replacedWords); the toast's chips carry a hidden "Edge" word and the toast goes
+                // after 6 s, so the status line is what is read
+                await receipt(u).waitFor();
             },
         );
     },
@@ -77,9 +83,7 @@ export default {
         "the receipt reports 2 new and 3 removed sender-receiver pairs, and the graph is 8 groups and 29 links": async (
             g,
         ) => {
-            const receipt = g.page.getByText(RECEIPT, { exact: true }).locator("..");
-            const words = (await receipt.innerText()).replaceAll(/\s+/g, " ").trim();
-            assert.equal(words.replace(RECEIPT, "").trim(), "+2 -3", words);
+            assert.equal(await receipt(g).innerText(), `${RECEIPT}: edges +2 -3`);
             const { nodes, edges, loops } = await g.session((s) => ({
                 nodes: s.data.nodes({ scope: "graph" }).length,
                 edges: s.data.edges({ scope: "graph" }).length,

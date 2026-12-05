@@ -94,7 +94,8 @@ export default {
                 .waitFor();
         });
         await u.step("2. Keep the largest component and save the filter under a name", async () => {
-            await newFilter(u, "nodes");
+            // a card that starts with all nodes and keeps the largest component (the check reads that shape)
+            await newFilter(u, "nodes", "All");
             await filterStep(u, "Largest component");
             await filterDone(u);
             await u.click(

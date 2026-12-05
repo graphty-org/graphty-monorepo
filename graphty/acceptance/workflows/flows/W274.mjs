@@ -75,11 +75,11 @@ export default {
             const { ids, ringIds } = await g.session((s, ring) => {
                 const result = s.runs.list().find((r) => r.algorithm === "components").result;
                 const ids = new Set(
-                    s.data.nodes({ scope: "graph" }).map((n) => JSON.stringify(result.node(n.id)?.value)),
+                    s.data.nodes({ scope: "graph" }).map((n) => JSON.stringify(result.node(n.id)?.group)),
                 );
                 return {
                     ids: ids.size,
-                    ringIds: [...new Set(ring.map((id) => JSON.stringify(result.node(id)?.value)))],
+                    ringIds: [...new Set(ring.map((id) => JSON.stringify(result.node(id)?.group)))],
                 };
             }, RING);
             assert.equal(ids, 3, "three components");

@@ -36,9 +36,10 @@ export default {
             .filter({ hasText: /^50,?000 nodes, 100,?000 edges$/ })
             .waitFor();
         await p.session(async (s) => {
-            // apply-a-layout: force with the app's starting seed, settled
+            // apply-a-layout: force with the app's starting seed. Not awaited to rest here: on this graph
+            // settle() did not resolve within the hang guard (known bug force-50k-never-settles), and a
+            // hang in prepare cannot be marked; the check "the force layout settled" waits for rest instead
             await s.layout.set("force", { options: { seed: 1 } });
-            await s.layout.settle();
             // add-a-filter-card: keep the largest component (the card graphty/src/workspace/data-place/filterCards.ts draws as such)
             await s.visibility.addCondition({
                 effect: "keep",
@@ -100,5 +101,5 @@ export default {
             reason: "element-only (overview-minimap): graphty-element has the property, no app control reaches it",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ check: "the force layout settled with every node placed", bug: 11552 }],
 };

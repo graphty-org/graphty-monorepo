@@ -38,7 +38,6 @@ import {
     resultValues,
     runFor,
     showLegend,
-    legendNames,
 } from "../prepare-analysis.mjs";
 
 /**
@@ -112,14 +111,16 @@ export default {
     },
 
     async walk(u) {
-        await u.step("2. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("2. Read the legend card the styling drew", () =>
+            // the legend card is a canvas overlay, and the Join workspace the next step opens covers
+            // the canvas, so the card's entries are read here, while it is on screen
+            showLegend(u, ["Size: PageRank", "Edge width: gross"]),
+        );
         await u.step("4. Compare two report dates before and after", () => flipBeforeAfter(u));
     },
 
     checks: {
-        "the legend names the PageRank size and the gross width": async (g) => {
-            await legendNames(g, ["Size: PageRank", "Edge width: gross"]);
-            assert.ok(await g.page.getByRole("region", { name: "Legend" }).isVisible());
+        "the legend keys the PageRank size and the gross width": async (g) => {
             const blocks = await g.session((s) => s.styles.legend().map((b) => `${b.channel} ${JSON.stringify(b)}`));
             assert.ok(
                 blocks.some((b) => b.startsWith("node.size") && /pagerank/i.test(b)),

@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import {
     bindStyle,
     csvRows,
@@ -14,7 +15,6 @@ import {
     latestPath,
     latestRoutes,
     loadTables,
-    look,
     runAlgorithm,
     simpleRoutes,
 } from "../prepare-data.mjs";
@@ -49,6 +49,31 @@ const SHORTEST = hops("A3", "B12");
 const LONGEST = SHORTEST + 1;
 const isContact = (a, b) => PERSISTENT.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
+/**
+ * For checks: how many values of one channel the Everything layer draws, read on the shown nodes or
+ * edges where it is the topmost layer painting that channel. The walk's Shortest path and Every
+ * route marks paint the elements they chose over the column bindings.
+ * @param g the readers
+ * @param kind "node" or "edge"
+ * @param channel the style channel
+ * @returns the number of distinct values
+ */
+function everythingValues(g, kind, channel) {
+    return g.session(
+        (s, o) => {
+            const own = s.styles.list().find((l) => l.name === "Everything" && l.target === o.kind);
+            const values = new Set();
+            for (const rec of o.kind === "node" ? s.data.nodes() : s.data.edges()) {
+                const why = s.styles.explain({ [o.kind]: rec.id });
+                if (why.channels.find((c) => c.channel === o.channel)?.layerId === own.id)
+                    values.add(JSON.stringify(why.merged[o.channel]));
+            }
+            return values.size;
+        },
+        { kind, channel },
+    );
+}
+
 export default {
     id: "W255",
     name: "Residue Interaction Networks from Structures and Simulations",
@@ -71,8 +96,13 @@ export default {
         });
         await bindStyle(p, "node.color", "chain");
         await bindStyle(p, "edge.color", "type");
-        await runAlgorithm(p, "girvan-newman", "Girvan-Newman");
-        await runAlgorithm(p, "betweenness", "Betweenness");
+        const runs = [
+            await runAlgorithm(p, "girvan-newman", "Girvan-Newman"),
+            await runAlgorithm(p, "betweenness", "Betweenness"),
+        ];
+        // the runs' color layers sit above the Everything layer and would paint over the chain
+        // colors: the reader switches them off, as the Style tree's switch does
+        await hideRunLayers(p, runs);
     },
 
     async walk(u) {
@@ -99,8 +129,8 @@ export default {
         },
         "60 of 90 contacts are shown; chain colors 2, type colors 3": async (g) => {
             assert.equal(await g.session((s) => s.data.edges({ scope: "visible" }).length), 60);
-            assert.equal(new Set(Object.values(await look(g, "node", "node.color"))).size, 2);
-            assert.equal(new Set(Object.values(await look(g, "edge", "edge.color"))).size, 3);
+            assert.equal(await everythingValues(g, "node", "node.color"), 2);
+            assert.equal(await everythingValues(g, "edge", "edge.color"), 3);
         },
         "Girvan-Newman and Betweenness results are on every node": async (g) =>
             assert.ok(

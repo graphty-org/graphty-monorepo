@@ -161,8 +161,12 @@ export default {
             assert.deepEqual(routes, simpleRoutes(SIGNIFICANT, "EGFR", "RPS6KB1", 4, direction === "out"));
         },
         "exactly the 4 negative edges end in a tee in the Inhibition color": async (g) => {
-            const edges = await g.session((s) => s.data.edges());
-            const [heads, colors] = [await look(g, "edge", "edge.arrowHead"), await look(g, "edge", "edge.color")];
+            // every edge of the graph: the significance filter hides MAPK3>GSK3B and PTEN>MTOR
+            const edges = await g.session((s) => s.data.edges({ scope: "graph" }));
+            const [heads, colors] = [
+                await look(g, "edge", "edge.arrowHead", "graph"),
+                await look(g, "edge", "edge.color", "graph"),
+            ];
             const tees = edges.filter((e) => heads[e.id] === "tee");
             assert.deepEqual(tees.map((e) => `${e.source}>${e.target}`).sort(), [...NEGATIVE].sort());
             for (const e of tees) assert.equal(colors[e.id], "#1565C0");

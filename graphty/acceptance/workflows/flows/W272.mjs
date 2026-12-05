@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 
 import { bind, loadTables } from "../fixtures/prepared-state.mjs";
-import { canvasTool, filterDone, filterValues, find, newFilter } from "../steps.mjs";
+import { addNote, canvasTool, filterDone, filterValues, findNode, newFilter } from "../steps.mjs";
 
 const VERDICT = "LEAK: n2->n7 val target in message passing; n4->n11 test target after t";
 const PREDICTION = Date.parse("2024-01-10T00:00:00Z");
@@ -88,11 +88,8 @@ export default {
                 await u.key("ArrowLeft");
         });
         await u.step("4. Record the verdict as a note on the seed", async () => {
-            await find(u, "s0");
-            await u.key("n");
-            await u.page.getByRole("textbox", { name: "Note" }).waitFor();
-            await u.type(VERDICT);
-            await u.click("Save note");
+            await findNode(u, "s0");
+            await addNote(u, VERDICT);
         });
     },
 

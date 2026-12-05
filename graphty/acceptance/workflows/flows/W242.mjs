@@ -59,7 +59,10 @@ export default {
                 { matched: joinReport.matched, notInGraph: joinReport.notInGraph },
                 { matched: 40, notInGraph: 3 },
             );
-            const joined = await g.session((s) => s.data.nodes().filter((n) => n.adj_p !== undefined).length);
+            // every node of the graph, not only the 25 the Significant sites filter shows
+            const joined = await g.session(
+                (s) => s.data.nodes({ scope: "graph" }).filter((n) => n.adj_p !== undefined).length,
+            );
             assert.equal(joined, 40);
             const notIn = await g.session((s) =>
                 ["NOTAGENE1", "NOTAGENE2", "NOTAGENE3"].filter((id) => s.data.node(id) !== undefined),

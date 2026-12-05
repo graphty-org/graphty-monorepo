@@ -184,12 +184,10 @@ export default {
         await u.step("2. Refresh from telemetry and check positions are kept", async () => {
             await place(u, "Data");
             await u.page.getByRole("tab", { name: "Sources", exact: true }).click();
-            await u.page
-                .getByRole("list", { name: "Data sources" })
-                .getByRole("button", { name: / menu$/ })
-                .first()
-                .click();
-            await u.page.getByRole("menuitem", { name: /^Refresh/ }).click();
+            // the source card's Refresh button (shown while the card is hovered), not an item of its menu
+            const card = u.page.getByRole("list", { name: "Data sources" }).getByRole("listitem").first();
+            await card.hover();
+            await card.getByRole("button", { name: "Refresh", exact: true }).click();
         });
     },
 

@@ -156,5 +156,12 @@ export default {
     knownBugs: [
         { check: "the top firm's Degree and Eigenvector changed with the window, and no run is stale", bug: 11098 },
         { check: "each firm tied in the window carries its second-window degree", bug: 11098 },
+        // graphty-element: time is designated on edges only, so time.window keeps nodes at the ends of
+        // edges inside the window (nodes: "ends"), yet after the step to 2011-2015 Firm18, whose ties
+        // are dated 2010 and 2016, still shows
+        {
+            check: "only the firms tied in the window show, each with the measures",
+            bug: 11553,
+        },
     ],
 };

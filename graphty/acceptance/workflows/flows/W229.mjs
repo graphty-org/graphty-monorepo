@@ -32,7 +32,6 @@ import {
     runFor,
     score,
     showLegend,
-    legendNames,
 } from "../prepare-analysis.mjs";
 
 /**
@@ -100,14 +99,16 @@ export default {
     },
 
     async walk(u) {
-        await u.step("4. Read the legend card the styling drew", () => showLegend(u));
+        await u.step("4. Read the legend card the styling drew", () =>
+            // the legend card is a canvas overlay, and the Join workspace the next step opens covers
+            // the canvas, so the card's entries are read here, while it is on screen
+            showLegend(u, ["Color: Closeness"]),
+        );
         await u.step("5. Compare two design schemes before and after", () => flipBeforeAfter(u));
     },
 
     checks: {
-        "the legend names the integration (Closeness) color scale": async (g) => {
-            await legendNames(g, ["Color: Closeness"]);
-            assert.ok(await g.page.getByRole("region", { name: "Legend" }).isVisible());
+        "the legend keys the integration (Closeness) color scale": async (g) => {
             const blocks = await g.session((s) => s.styles.legend().map((b) => `${b.channel} ${JSON.stringify(b)}`));
             assert.ok(
                 blocks.some((b) => b.startsWith("node.color") && /closeness/i.test(b)),

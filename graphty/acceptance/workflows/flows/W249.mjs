@@ -171,5 +171,12 @@ export default {
             reason: "missing: capability network-collection-small-multiples: no small multiples",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // data.neighbors() in the visible scope keeps only shown neighbor nodes and never drops a
+        // hidden edge, so TF_A's weak links the Strong links card hides (G01, G04, ...) still count
+        {
+            check: "the selection is TF_A and its shown targets, and no filter was made",
+            bug: 11551,
+        },
+    ],
 };

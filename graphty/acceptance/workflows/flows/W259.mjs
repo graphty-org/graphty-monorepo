@@ -56,7 +56,9 @@ export default {
             await follow(u, "Out");
         });
         await u.step("9. Keep only significant genes among them", async () => {
-            await newFilter(u, "nodes", "All");
+            // a card of every source: with the joined table the first "Add filter" in the sources
+            // list is case-control.csv's own, whose card sees only its 25 genes
+            await newFilter(u, "nodes", "All", null);
             await relativeStep(u, "Downstream of");
             await filterStep(u, "p", "Keep");
             await filterRange(u, "p", { to: 0.05 });

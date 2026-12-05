@@ -515,15 +515,17 @@ export async function findAndPick(u, text, kind = "Nodes", add = false) {
 }
 
 /**
- * Add note (N) about what is selected: the note's text, its tags (each typed and Enter), then
- * "Save note".
+ * The Notes place's "Add note" about what is selected: the note's text, its tags (each typed and
+ * Enter), then "Save note". A click, not N: after a Find pick the keyboard sits in the inspector,
+ * where the Escape that would first leave a text box clears the selection, and N pressed right after
+ * the Find box's Enter can reach the box before the pick moves the keyboard out (FindBox.tsx, pickHit).
  * @param u the user's hands
  * @param text the note
  * @param tags its tags
  */
 export async function addNote(u, text, tags = []) {
-    await u.key("Escape");
-    await u.key("n");
+    await place(u, "Notes");
+    await u.click("Add note");
     await u.page.getByRole("textbox", { name: "Note", exact: true }).click();
     await u.type(text);
     if (tags.length > 0) {

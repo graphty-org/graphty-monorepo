@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { applyLayout, bindStyle, fixturePath, latestRoutes, look, oneNoteOn, simpleRoutes } from "../prepare-data.mjs";
+import { applyLayout, bindStyle, fixturePath, latestRoutes, oneNoteOn, simpleRoutes } from "../prepare-data.mjs";
 import {
     addNote,
     everyRoute,
@@ -92,9 +92,21 @@ export default {
             await oneNoteOn(g, "DRUG-2", ["accepted"]);
         },
         "edge color has one value per predicate": async (g) => {
-            const [edges, colors] = [await g.session((s) => s.data.edges()), await look(g, "edge", "edge.color")];
+            // the Every route run's mark paints the route edges over the binding, so the colors are
+            // read where the Everything layer is the topmost layer painting edge color
+            const drawn = await g.session((s) => {
+                const own = s.styles.list().find((l) => l.name === "Everything" && l.target === "edge");
+                return s.data.edges().flatMap((e) => {
+                    const why = s.styles.explain({ edge: e.id });
+                    return why.channels.find((c) => c.channel === "edge.color")?.layerId === own.id
+                        ? [[e.predicate, JSON.stringify(why.merged["edge.color"])]]
+                        : [];
+                });
+            });
             const per = new Map();
-            for (const e of edges) per.set(e.predicate, (per.get(e.predicate) ?? new Set()).add(colors[e.id]));
+            for (const [predicate, color] of drawn) per.set(predicate, (per.get(predicate) ?? new Set()).add(color));
+            // the card shows INHIBITS and CAUSES edges, each drawn off the routes too
+            assert.deepEqual([...per.keys()].sort(), ["CAUSES", "INHIBITS"]);
             for (const c of per.values()) assert.equal(c.size, 1);
             assert.equal(new Set([...per.values()].map((c) => [...c][0])).size, per.size);
         },

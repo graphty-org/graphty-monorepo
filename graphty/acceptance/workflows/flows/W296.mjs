@@ -137,7 +137,8 @@ export default {
             await u.page.getByRole("menuitem", { name: /^Network data/ }).click();
             const form = u.page.getByRole("form", { name: "Network data" });
             await form.getByLabel("Kind", { exact: true }).click();
-            await u.page.getByRole("option", { name: "REST API", exact: true }).click();
+            // the app names graphty-element's "REST API" source "Web API" (graphty/src/workspace/server/words.ts)
+            await u.page.getByRole("option", { name: "Web API", exact: true }).click();
             // a REST API has no default endpoint, so Test waits for one (formReady in commands.ts)
             await form.getByLabel("Endpoint", { exact: true }).click();
             await u.type(ENDPOINT);

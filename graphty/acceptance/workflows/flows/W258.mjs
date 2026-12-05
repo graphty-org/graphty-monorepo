@@ -13,7 +13,7 @@
  */
 import assert from "node:assert/strict";
 
-import { bindStyle, latestPath, legendShows, look, oneNoteOn } from "../prepare-data.mjs";
+import { bindStyle, latestPath, legendShows, oneNoteOn } from "../prepare-data.mjs";
 import {
     addNote,
     filterDone,
@@ -35,6 +35,33 @@ const CURATED = ["CPD-7", "GENE-3", "GENE-4", "GENE-5", "Fibrosis"];
 // graphty-element keeps the key as the column `<title>#<key id>` (graphty-element
 // src/data/graph-io-import.ts, attributeKey), and the app lists it by that name.
 const ORIGIN = "source#e_source";
+
+/**
+ * For checks: the values of one channel the Everything layer gives, read on every node or edge of the
+ * graph (the card's hidden ones too) where it is the topmost layer painting that channel: the
+ * Shortest path runs' marks paint the nodes and edges on a path over the column bindings.
+ * @param g the readers
+ * @param kind "node" or "edge"
+ * @param channel the style channel
+ * @returns the distinct values, as JSON
+ */
+function bindingValues(g, kind, channel) {
+    return g.session(
+        (s, o) => {
+            const own = s.styles.list().find((l) => l.name === "Everything" && l.target === o.kind);
+            const values = [];
+            const all = { scope: "graph" };
+            for (const rec of o.kind === "node" ? s.data.nodes(all) : s.data.edges(all)) {
+                const why = s.styles.explain({ [o.kind]: rec.id });
+                const top = why.channels.find((c) => c.channel === o.channel)?.layerId;
+                const value = JSON.stringify(why.merged[o.channel]);
+                if (top === own.id && !values.includes(value)) values.push(value);
+            }
+            return values;
+        },
+        { kind, channel },
+    );
+}
 
 export default {
     id: "W258",
@@ -116,8 +143,8 @@ export default {
                 ["edge.color", ORIGIN],
             ]),
         "node color has 3 values and edge color 2": async (g) => {
-            assert.equal(new Set(Object.values(await look(g, "node", "node.color"))).size, 3);
-            assert.equal(new Set(Object.values(await look(g, "edge", "edge.color"))).size, 2);
+            assert.equal((await bindingValues(g, "node", "node.color")).length, 3);
+            assert.equal((await bindingValues(g, "edge", "edge.color")).length, 2);
         },
         "the note marks CPD-7 reviewed": async (g) => {
             await oneNoteOn(g, "CPD-7", ["reviewed"], "reviewed: supported by curated path");

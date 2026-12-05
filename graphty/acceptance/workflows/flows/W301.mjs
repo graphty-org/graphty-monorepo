@@ -77,7 +77,7 @@ export default {
     },
 
     async walk(u) {
-        await u.step("1. Preview the result size before loading", async () => {
+        await u.step("1. Preview the result size before loading: 20 nodes, capped", async () => {
             await place(u, "Data");
             await u.page.getByRole("tab", { name: "Sources", exact: true }).click();
             await u.click(u.page.getByRole("button", { name: /^Add (a )?source/ }).first());
@@ -95,7 +95,18 @@ export default {
                 await u.type(text);
             }
             await form.getByRole("button", { name: "Test", exact: true }).click();
-            await form.getByRole("group", { name: "Preview" }).waitFor();
+            // The preview must show 20 nodes (its node chip, spoken "Node 20", "Node 20+" when more
+            // wait) and the cap. It is read here, while the form is open: step 2 closes it, so no
+            // check after the walk can.
+            const preview = form.getByRole("group", { name: "Preview" });
+            await preview
+                .getByText(/^Node 20\+?$/)
+                .first()
+                .waitFor();
+            await preview
+                .getByText(/^capped\b/)
+                .first()
+                .waitFor();
         });
         await u.step("2. Read where a node came from", async () => {
             await u.key("Escape");
@@ -111,14 +122,6 @@ export default {
             assert.equal(before.edges, 20);
             assert.equal(before.nodes, 20);
             assert.notEqual(before.next, null, `the load has a next page: ${JSON.stringify(before.source)}`);
-        },
-        "the Test preview shows 20 nodes, capped, before Load": async (g) => {
-            const text = await g.page
-                .getByRole("form", { name: "Network data" })
-                .getByRole("group", { name: "Preview" })
-                .innerText();
-            assert.match(text, /^\s*20\+?\s/, text);
-            assert.match(text, /\bcapped\b/, text);
         },
         "the graph holds the 30 items of both pages and the 3 expanded neighbors, merged by id": async (g) => {
             const ids = await g.session((s) => s.data.nodes().map((n) => String(n.id)));

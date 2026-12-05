@@ -23,7 +23,7 @@
  */
 import assert from "node:assert/strict";
 
-import { canvasTool, place } from "../steps.mjs";
+import { canvasTool, newFromData, place } from "../steps.mjs";
 
 /**
  * A column's role chosen on the Data page.
@@ -49,14 +49,9 @@ export default {
         await u.step(
             "2. Load the node and edge tables on the Data page, with installed a date and lat / lon the location",
             async () => {
-                await u.key("Control+k");
-                await u.type("New from data");
-                await u.page.getByRole("option", { name: /^New from data/ }).click();
+                // newFromData first answers the usage data card, which sits over the Data page's Load
+                await newFromData(u, ["gauges-dated.csv", "flows.csv"]);
                 const page = u.page.getByRole("region", { name: "Data page" });
-                await page.waitFor();
-                const chooser = u.page.waitForEvent("filechooser");
-                await u.click(page.getByRole("button", { name: /^Choose file/ }));
-                await (await chooser).setFiles([u.file("gauges-dated.csv"), u.file("flows.csv")]);
                 await u.click(u.page.getByRole("region", { name: "Tables" }).getByText("gauges-dated.csv").first());
                 await role(u, "installed", /^Date or time/);
                 // lat and lon take no role here: the Role list holds only graphty-element's LOAD_ROLES

@@ -87,7 +87,9 @@ export default {
             assert.ok(selected.length > 1, "the family is selected, not only S03");
             for (const id of selected) assert.ok(FAMILY_OF_S03.has(id), `${id} is in S03's family`);
             const summary = await g.page.getByRole("complementary", { name: "Inspector" }).innerText();
-            assert.match(summary, new RegExp(String.raw`\b${selected.length}\b`));
+            // the neighborhood's heading names the center and counts the rest: "S03 and 8 connections"
+            const around = selected.length - 1;
+            assert.ok(summary.includes(`S03 and ${around} connection${around === 1 ? "" : "s"}`), summary);
         },
         "Components finds 9 components (4 families and 5 singletons)": async (g) => {
             const count = await g.session((s) => {

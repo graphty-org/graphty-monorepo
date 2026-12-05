@@ -101,11 +101,13 @@ export default {
 
     checks: {
         "the card's count falls to the 0.8 pairs and the Overview's edges showing read them": async (g) => {
-            const st = await g.session((s) => s.data.statistics({ scope: "visible" }));
-            assert.equal(st.edgeCount, AT_08);
             assert.equal((await cardCount(g, "edges")).shown, AT_08);
             const text = await overviewOf(g.page).innerText();
             assert.match(text, new RegExp(String.raw`Edges showing\s+${AT_08} of `), text);
+        },
+        "graphty-element's statistics of what is showing count the 0.8 pairs": async (g) => {
+            const st = await g.session((s) => s.data.statistics({ scope: "visible" }));
+            assert.equal(st.edgeCount, AT_08);
         },
         "the Overview showed the density of what is showing at 0.8": async (g) => {
             const density = await g.session((s) => s.data.statistics({ scope: "visible" }).density);
@@ -166,6 +168,10 @@ export default {
         },
     ],
     knownBugs: [
+        {
+            check: "graphty-element's statistics of what is showing count the 0.8 pairs",
+            bug: 11554,
+        },
         {
             check: "the Overview showed the density of what is showing at 0.8",
             bug: 11398,

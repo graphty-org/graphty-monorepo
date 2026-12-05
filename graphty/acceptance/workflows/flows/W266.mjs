@@ -86,7 +86,10 @@ export default {
             await newFilter(u, "nodes");
             await filterStep(u, "Node id");
             await u.click("Use the selected nodes");
-            await stepExcept(u, "nodes", "Node id");
+            // the card now starts with all nodes, and the step takes them out. Picked ids are a
+            // picked-by-hand rule, read back with no field (graphty-element conditions.ts textLeaf), so
+            // the step's verb control is named for "Rule", not "Node id" (selection/words.ts ruleStepWords)
+            await stepExcept(u, "nodes", "Rule");
             await filterDone(u);
             await u.key("Escape");
             await place(u, "Graph");

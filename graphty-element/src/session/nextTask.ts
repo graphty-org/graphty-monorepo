@@ -42,20 +42,33 @@ export function whenIdle(work: () => void): void {
 }
 
 /**
+ * The longest {@link idleTime} waits for the browser to report idle time. A page that draws every
+ * frame and fills each one (a large graph on a software renderer) reports none, and work made ahead
+ * must still finish: past this wait it takes one turn, so it never takes more than one turn in this
+ * long, where a chain of plain tasks took every turn between two frames.
+ */
+const IDLE_WAIT_MS = 100;
+
+/**
  * Wait for the browser's idle time (`requestIdleCallback`): after a frame is drawn and before the
- * next one is due, so work made ahead never runs between an input and the frames that answer it.
+ * next one is due, so work made ahead does not run between an input and the frames that answer it.
  * Where there is none (Node), the next task.
- * @returns Settles in idle time.
+ * @returns Settles in idle time, or after {@link IDLE_WAIT_MS} without any.
  */
 export function idleTime(): Promise<void> {
-    const { requestIdleCallback } = globalThis as { requestIdleCallback?: (callback: () => void) => number };
+    const { requestIdleCallback } = globalThis as {
+        requestIdleCallback?: (callback: () => void, options: { timeout: number }) => number;
+    };
     return new Promise<void>((resolve) => {
         if (requestIdleCallback === undefined) {
             setTimeout(resolve, 0);
             return;
         }
-        requestIdleCallback(() => {
-            resolve();
-        });
+        requestIdleCallback(
+            () => {
+                resolve();
+            },
+            { timeout: IDLE_WAIT_MS },
+        );
     });
 }

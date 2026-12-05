@@ -1827,7 +1827,7 @@ export class Node implements ModelUser {
         this.buildOuterBorder(
             { ...style, outerBorder: this.modelFor(style) === null ? style.outerBorder : undefined },
             { styleId, border, dashUnit },
-            this.#anchor as AbstractMesh,
+            this.ringFill(),
         );
         this.outlineReach = this.drawnBorderReach(style, this.borderWidth);
 
@@ -1925,7 +1925,8 @@ export class Node implements ModelUser {
         const { dashScale, border, key } = this.borderPlan(fit.meshKey, style);
         const styleId = dashScale === null ? key : `${key}|dash${String(dashScale)}`;
         const dashUnit = dashScale === null ? undefined : PATTERN_UNIT_FLOOR_PX / dashScale;
-        const fill = this.#mesh ?? this.#source;
+        // so the key names a live source
+        this.ringFill();
         const ringKey = JSON.stringify([
             styleId,
             this.context.is2D(),
@@ -1948,15 +1949,37 @@ export class Node implements ModelUser {
 
         // Shown once the frame's paints are drawn (`Node.settleOwedRings`): a ring another node hides in the same frame
         // (a selection moved from node to node) is then spare, whichever of the two is painted first.
-        this.owedRing = { style, built: { styleId, border, dashUnit }, fill, key: ringKey };
+        this.owedRing = { style, built: { styleId, border, dashUnit }, key: ringKey };
         owedRingsOf(scene).add(this);
+    }
+
+    /**
+     * What the node's ring follows the outline of: its own mesh, or while a batch draws it, its source. The anchor
+     * a batch leaves holds no geometry, and a source the mesh cache let go since the node was built is asked for again,
+     * so the ring is never built round nothing.
+     * @returns The mesh.
+     */
+    private ringFill(): AbstractMesh {
+        if (this.#mesh !== null) {
+            return this.#mesh;
+        }
+
+        if (this.#source.isDisposed()) {
+            const { meshKey, style } = this.#fit;
+            this.#source = NodeMesh.source(
+                this.context.getMeshCache(),
+                ...this.sourceArgs(meshKey, style, this.imageFor(style)),
+                this.context.getScene(),
+            );
+        }
+
+        return this.#source;
     }
 
     /** The ring this node shows once the frame's paints are drawn; see {@link Node.settleOwedRings}. */
     private owedRing: {
         style: NodeStyleConfig;
         built: { styleId: string; border: NodeStyleConfig["border"]; dashUnit: number | undefined };
-        fill: AbstractMesh;
         key: string;
     } | null = null;
 
@@ -1983,7 +2006,7 @@ export class Node implements ModelUser {
     private settleOwedRing(): void {
         const owed = this.owedRing;
         this.owedRing = null;
-        if (owed === null || this.disposed || owed.fill.isDisposed()) {
+        if (owed === null || this.disposed) {
             return;
         }
 
@@ -1993,7 +2016,8 @@ export class Node implements ModelUser {
         if (spare !== null) {
             this.showRing(spare);
         } else {
-            const built = this.buildOuterBorder(owed.style, owed.built, owed.fill);
+            // the fill is read now, not at the paint: the mesh cache may have let a batched node's source go since
+            const built = this.buildOuterBorder(owed.style, owed.built, this.ringFill());
             if (this.outerBorder !== null) {
                 ringKeys.set(this.outerBorder, owed.key);
                 ringOwners.set(this.outerBorder, this);

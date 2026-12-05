@@ -39,6 +39,32 @@ describe("what a legend block reaches", () => {
         assert.deepEqual(blocks.find((block) => block.layerId === picked.id)?.scope, { count: 3, of: 5, visible: 5 });
     });
 
+    it("gives the count of a layer whose only paint draws nothing, so a reader can tell its elements apart", async () => {
+        const s = createGraphSession();
+        await s.data.addNodes(NODES);
+        await s.data.addEdges([
+            { src: "a", dst: "b", reversible: true },
+            { src: "b", dst: "c", reversible: false },
+            { src: "c", dst: "d", reversible: true },
+            { src: "d", dst: "e", reversible: false },
+        ]);
+        const reversible = await s.styles.add({
+            name: "Reversible",
+            target: "edge",
+            selector: { match: "expression", where: "data.reversible == `true`" },
+            set: { "edge.arrowHead": "none" },
+        });
+        await s.styles.settled();
+
+        const block = s.styles.legend().find((b) => b.layerId === reversible.id && b.channel === "edge.arrowHead");
+        assert.equal(block?.kind, "literal");
+        assert.deepEqual(
+            block?.swatches.map((swatch) => swatch.value),
+            ["none"],
+        );
+        assert.deepEqual(block?.scope, { count: 2, of: 4, visible: 4 });
+    });
+
     it("counts only the elements drawn once a filter step hides some", async () => {
         const s = createGraphSession();
         await s.data.addNodes(NODES);

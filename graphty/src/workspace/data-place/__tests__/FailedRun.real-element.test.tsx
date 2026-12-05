@@ -51,8 +51,9 @@ describe("a failed run", () => {
         await userEvent.keyboard("0.5{Tab}");
         await userEvent.click(page.getByRole("button", { name: /^Run\b/ }));
 
-        // The notice says it failed, in the app's words.
-        const notice = await screen.findByText(FAILED);
+        // The notice says it failed, in the app's words. (The inspector, open on the new run, says
+        // so too.)
+        const notice = await screen.findByText(FAILED, { selector: "[role='alert']" });
         assert.notInclude(notice.textContent, "E_");
         const run = session.runs.list().find((each) => each.algorithm === "katz");
         assert.equal(run?.status, "failed");

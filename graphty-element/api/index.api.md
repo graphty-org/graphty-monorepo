@@ -1151,6 +1151,8 @@ export type EasingName = "linear" | "easeIn" | "easeOut" | "easeInOut";
 // @public
 export class Edge {
     constructor(graph: Graph | GraphContext, srcNodeId: NodeIdType, dstNodeId: NodeIdType, edgeId: number, paint: EdgePaint, data: AdHocData, opts?: EdgeOpts);
+    // @internal
+    appendDrawnCurve(out: number[]): number;
     applySessionPaint(paint: EdgePaint): void;
     arrowCap: ArrowCap | null;
     get arrowHeadStackCaps(): readonly ArrowCap[];

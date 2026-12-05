@@ -96,7 +96,7 @@ describe("Style panel v2's record from data", () => {
         assert.strictEqual(line.querySelector("[data-field-type]")?.getAttribute("data-field-type"), "string");
     });
 
-    it('opens an entry from its "...", signs a value from Format, and Unlink on its link makes it fixed', async () => {
+    it('opens an entry from its "...", signs a value from Format, and adds fixed Text from the row\'s link', async () => {
         const { session, layer } = await withGenes();
         const tab = await openStyle("Key people");
         await recordOf(tab, ["logFC"]);
@@ -115,13 +115,16 @@ describe("Style panel v2's record from data", () => {
         });
         await userEvent.keyboard("{Escape}");
         await userEvent.keyboard("{Escape}");
-        // Calculated is the entry's link, never a tab of its pop-over: its fixed choice makes it fixed Text.
-        // No "Fixed ..." row: the link's unlink icon makes it fixed (layout rule 9).
-        await userEvent.click(page.getByRole("button", { name: "logFC by data", exact: true }));
-        await userEvent.click(page.getByRole("button", { name: "Unlink, back to fixed text", exact: true }));
+        // An entry's line holds one control, its Field picker: no link of its own. Fixed text is added from the row's
+        // link's add list, its "Text" row.
+        assert.isNull(screen.queryByRole("button", { name: "logFC by data" }), "no second path to its field");
+        await userEvent.click(page.getByRole("button", { name: "Node record by data", exact: true }));
+        const list = await screen.findByRole("listbox", { name: "Node record data" });
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^Text/ }));
+        await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             const spec = written(session, layer, "node.recordData") as { entries: Record<string, unknown>[] };
-            assert.strictEqual(spec.entries[0].text, "Text");
+            assert.strictEqual(spec.entries[1].text, "Text");
         });
         // Its name follows its source, on the same line.
         await screen.findByRole("button", { name: "Text settings" });

@@ -59,6 +59,7 @@ import { GraphSource } from '@graphty/graph-io';
 import type { ImageAnnotation } from '@graphty/graph-io/styles';
 import { ImportReport as ImportReport_2 } from '@graphty/graph-io';
 import type { InstancedMesh } from '@babylonjs/core';
+import type { InstancedMesh as InstancedMesh_2 } from '@babylonjs/core/Meshes/instancedMesh.js';
 import { JSON_LOSS } from '@graphty/graph-io';
 import { LayoutResult } from '@graphty/layout';
 import { LazySource } from '@graphty/graph-io';

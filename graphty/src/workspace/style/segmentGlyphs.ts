@@ -119,6 +119,8 @@ export const WORD_GLYPHS: Readonly<Partial<Record<string, keyof typeof GLYPHS>>>
     Zero: "optZero",
     Ring: "optRim",
     Unknown: "unknown",
+    "Full slice": "optFullDisc",
+    "Full band": "optBand",
 };
 
 /** Inside a pop-over's tab strip (design "Input rules"): its options are icons only where each has its own glyph. */

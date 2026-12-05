@@ -6,7 +6,7 @@
  */
 
 import { CompactColorInput, PanelField, RangeSlider } from "@graphty/compact-mantine";
-import type { Channel, DataCategoryFact, DataChannel, DataFacts } from "@graphty/graphty-element/catalog";
+import type { Channel, DataChannel, DataFacts } from "@graphty/graphty-element/catalog";
 import { Group } from "@mantine/core";
 import React, { useState } from "react";
 
@@ -14,8 +14,8 @@ import { useWorkspace } from "../../state/WorkspaceContext";
 import { PaletteSelect } from "../BindingPopover";
 import type { RowContext } from "../PropertyRow";
 import { colorName, colorPalettes } from "../words";
-import { failed, plainKeys, pruned, type Spec, word } from "./dataEntries";
-import { CommitText, OpacityLine, PopLine, PopPair, Segments, WordNumber } from "./dataLines";
+import { failed, pruned, type Spec, word } from "./dataEntries";
+import { CommitText, PopLine, PopPair, Segments, WordNumber } from "./dataLines";
 import { GroupMenu, type MenuGroup } from "./GroupMenu";
 import { unsetIn } from "./lineWrites";
 import { lineKey, pairedLines } from "./pairs";
@@ -99,7 +99,7 @@ function ColorLine({
  * @param props.onPick - called with the color, or undefined to unset it
  * @returns The chip
  */
-function ColorChip({
+export function ColorChip({
     ctx,
     label,
     color,
@@ -132,18 +132,6 @@ function ColorChip({
 }
 
 /**
- * The categories the Colors group lists: graphty-element's, but Other and a plain entry's (whose color and name are its
- * Entry pop-over's: owner, 2026-11-24, one path to any control).
- * @param spec - the spec.
- * @param facts - the sample's facts.
- * @returns the categories.
- */
-function listedCategories(spec: Spec, facts: DataFacts | undefined): DataCategoryFact[] {
-    const plain = plainKeys(spec, facts);
-    return (facts?.categories ?? []).filter((each) => each.role !== "other" && !plain.has(each.key));
-}
-
-/**
  * The palette line: a chart's in its data pop-over, a pie's or stripes' first in its Colors group.
  * @param props - Component props
  * @param props.args - the spec
@@ -168,109 +156,70 @@ export function PaletteLine({ args }: Readonly<{ args: GroupArgs }>): React.JSX.
     );
 }
 
-/** A category override, as the spec holds it. */
-type Override = { color?: string; label?: string; opacity?: number };
+/**
+ * The color graphty-element draws a gauge's undrawn rest in when its track is unset: the node's own fill, seen
+ * through it, on the sample node.
+ * @param ctx - the row.
+ * @param facts - the sample's facts.
+ * @returns the color.
+ */
+function fillUnder(ctx: RowContext, facts: DataFacts | undefined): string {
+    if (facts === undefined) {
+        return MISSING_GRAY;
+    }
+    try {
+        const color = (ctx.session.styles.explain({ node: facts.node }).merged as Record<string, unknown>)[
+            "node.color"
+        ];
+        return typeof color === "string" && color.startsWith("#") ? color : MISSING_GRAY;
+    } catch {
+        // The sample is gone.
+        return MISSING_GRAY;
+    }
+}
 
 /**
- * The Colors group: the palette, one category picked from graphty-element's categories, its color and its name, a
- * gauge's track and, for a pie, what a node with no values draws. A plain entry's color and name are its Entry
- * pop-over's, so its category is not listed here (owner, 2026-11-24: one path to any control).
+ * The Colors group: the palette, a gauge's track and, for a pie, what a node with no values draws. Each part's own
+ * color, name and opacity are the Slices list's (`PartsList`), the one place a part is edited.
  * @param props - Component props
  * @param props.args - the spec
  * @returns The lines
  */
 function ColorsLines({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element {
-    const { ctx, channel, spec, facts, put } = args;
-    // on reload: fresh: pointer: the category whose picker is open
-    const [key, setKey] = useState<string | null>(null);
-    const categories = listedCategories(spec, facts);
-    const picked = categories.find((each) => each.key === key) ?? categories.at(0);
-    const overrides = (spec.categories ?? {}) as Readonly<Record<string, Override>>;
-    const own = picked === undefined ? undefined : overrides[picked.key];
-    const override = (patch: Override): void => {
-        if (picked === undefined) {
-            return;
-        }
-        const next = pruned({ ...own, ...patch });
-        const rest = Object.fromEntries(Object.entries(overrides).filter(([each]) => each !== picked.key));
-        const all = Object.keys(next).length === 0 ? rest : { ...rest, [picked.key]: next };
-        put({ categories: Object.keys(all).length === 0 ? undefined : all });
-    };
-    const whole = spec.whole as { max?: number; track?: string } | undefined;
     return (
         <>
-            {channel === "node.chartData" ? null : <PaletteLine args={args} />}
-            {categories.length === 0 ? null : (
-                // The category picked and its color on one line: the picker chooses which category the lines below
-                // edit and writes nothing, so the color is the line's one setting.
-                <PopLine line="data.category" name="Category">
-                    <Group gap={8} wrap="nowrap">
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                            <PanelField
-                                label="Category"
-                                kind="select"
-                                width="fill"
-                                value={picked?.key ?? null}
-                                placeholder="None"
-                                data={categories.map((each) => ({
-                                    value: each.key,
-                                    label: each.role === "missing" ? "Unknown" : each.name,
-                                }))}
-                                onChange={(next) => {
-                                    setKey(String(next));
-                                }}
-                            />
-                        </div>
-                        {picked === undefined ? null : (
-                            <ColorChip
-                                ctx={ctx}
-                                label={`${picked.name} color`}
-                                color={own?.color}
-                                shown={picked.color}
-                                onPick={(color) => {
-                                    override({ color });
-                                }}
-                            />
-                        )}
-                    </Group>
-                </PopLine>
-            )}
-            {picked === undefined ? null : (
-                <>
-                    <OpacityLine
-                        line="data.categoryOpacity"
-                        label={`${picked.name} opacity`}
-                        value={own?.opacity}
-                        onWrite={(opacity) => {
-                            override({ opacity });
-                        }}
-                    />
-                    <PopLine line="data.categoryName" name="Name">
-                        <CommitText
-                            label="Name"
-                            value={own?.label}
-                            unset={picked.name}
-                            onCommit={(words) => {
-                                override({ label: words === "" ? undefined : words });
-                            }}
-                        />
-                    </PopLine>
-                </>
-            )}
-            {whole?.max === undefined ? null : (
-                <ColorLine
-                    ctx={ctx}
-                    name="Track"
-                    label="Track color"
-                    color={whole.track}
-                    shown={MISSING_GRAY}
-                    onPick={(track) => {
-                        put({ whole: track === undefined ? { max: whole.max } : { max: whole.max, track } });
-                    }}
-                />
-            )}
-            {channel === "node.pieData" ? <EmptyLine args={args} /> : null}
+            <PaletteLine args={args} />
+            <TrackLine args={args} />
+            {args.channel === "node.pieData" ? <EmptyLine args={args} /> : null}
         </>
+    );
+}
+
+/**
+ * A gauge's Track line, once Set max makes the spec one: the color of the rest of the turn.
+ * @param props - Component props
+ * @param props.args - the spec
+ * @returns The line, or nothing for a spec that is not a gauge
+ */
+export function TrackLine({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element | null {
+    const { ctx, spec, facts, put } = args;
+    const whole = spec.whole as { max?: number; track?: string } | undefined;
+    if (whole?.max === undefined) {
+        return null;
+    }
+    const { max } = whole;
+    return (
+        <ColorLine
+            ctx={ctx}
+            name="Track"
+            label="Track color"
+            color={whole.track}
+            // Unset, the rest of the turn shows the node's fill: the chip shows that, never a gray not drawn.
+            shown={fillUnder(ctx, facts)}
+            onPick={(track) => {
+                put({ whole: track === undefined ? { max } : { max, track } });
+            }}
+        />
     );
 }
 
@@ -335,13 +284,13 @@ export function KeepLine({
 }
 
 /**
- * The Other group: its name and color (a chart's also its Keep).
+ * The Other group: its name and color.
  * @param props - Component props
  * @param props.args - the spec
  * @returns The lines
  */
 function OtherLines({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element {
-    const { ctx, channel, spec, put } = args;
+    const { ctx, spec, put } = args;
     const other = (spec.other ?? {}) as { label?: string; color?: string };
     const write = (patch: { label?: string; color?: string }): void => {
         const next = pruned({ ...other, ...patch });
@@ -349,7 +298,6 @@ function OtherLines({ args }: Readonly<{ args: GroupArgs }>): React.JSX.Element 
     };
     return (
         <>
-            {channel === "node.chartData" ? <KeepLine args={args} /> : null}
             <PopLine line="data.otherName" name="Name">
                 <CommitText
                     label="Other name"
@@ -387,10 +335,10 @@ export function EmptyLine({ args }: Readonly<{ args: GroupArgs }>): React.JSX.El
     // Stripes draw a node with no value as one full band; a pie as a ring or one full slice.
     const shapes: readonly (readonly [string, string])[] =
         channel === "node.stripeData"
-            ? [["band", "Unknown"]]
+            ? [["band", "Full band"]]
             : [
                   ["ring", "Ring"],
-                  ["slice", "Unknown"],
+                  ["slice", "Full slice"],
               ];
     return (
         <PopLine line="data.empty" name="No values" wide={empty !== "none"} first={empty === "none" ? undefined : 150}>
@@ -612,8 +560,8 @@ function without(keys: readonly string[]): (args: GroupArgs) => void {
     };
 }
 
-/** The options the Colors group writes. */
-const COLOR_KEYS = ["palette", "colors", "categories"];
+/** The options the Colors group writes (a part's own color is the Slices list's). */
+const COLOR_KEYS = ["palette", "colors"];
 
 /** The Colors group. */
 const COLORS: DataGroup = {
@@ -669,14 +617,18 @@ function lookGroups(ctx: RowContext, thing: string, main: Channel, drop: readonl
 function groupsOf(ctx: RowContext, channel: DataChannel): DataGroup[] {
     if (channel === "node.pieData" || channel === "node.stripeData") {
         const stripes = channel === "node.stripeData";
+        // Stripes keep no Colors group: it would hold the palette (and a gauge's track) alone, so those head the
+        // Stripes list, as a chart's palette heads its Values.
         return [
-            stripes
-                ? COLORS
-                : {
-                      ...COLORS,
-                      set: (args) => holds(args.spec, [...COLOR_KEYS, "empty", "emptyColor"]),
-                      unset: without([...COLOR_KEYS, "empty", "emptyColor"]),
-                  },
+            ...(stripes
+                ? []
+                : [
+                      {
+                          ...COLORS,
+                          set: (args: GroupArgs) => holds(args.spec, [...COLOR_KEYS, "empty", "emptyColor"]),
+                          unset: without([...COLOR_KEYS, "empty", "emptyColor"]),
+                      },
+                  ]),
             {
                 name: "Other",
                 heading: "Data",
@@ -709,16 +661,11 @@ function groupsOf(ctx: RowContext, channel: DataChannel): DataGroup[] {
                 name: "Other",
                 heading: "Data",
                 lines: (args) => <OtherLines args={args} />,
-                set: (args) => holds(args.spec, ["keep", "other"]),
-                unset: without(["keep", "other"]),
+                set: (args) => holds(args.spec, ["other"]),
+                unset: without(["other"]),
+                when: (args) => typeof args.spec.keep === "number",
             },
-            {
-                ...COLORS,
-                // The chart's palette is in its data pop-over: Colors holds the categories, when any is listed.
-                set: (args) => holds(args.spec, ["categories"]),
-                unset: without(["categories"]),
-                when: (args) => listedCategories(args.spec, args.facts).length > 0,
-            },
+            // A chart's palette is the first line of its Values list: Colors would hold that one line alone.
             // The scale writes a chart's range from data, so Axis would hold Horizontal alone: it joins Scale.
             ...lookGroups(ctx, "chart", "node.chartKind", ["node.chartMin", "node.chartHorizontal"]),
         ];

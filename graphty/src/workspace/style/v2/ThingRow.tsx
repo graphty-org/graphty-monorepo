@@ -26,7 +26,7 @@ import {
 } from "../shaderSlots";
 import { failureWords } from "../words";
 import { swatchesOf } from "./colorItems";
-import { dataChannelOf } from "./dataEntries";
+import { alsoWritten, dataChannelOf } from "./dataEntries";
 import { DataRow } from "./DataRow";
 import { dimOf } from "./drawn";
 import { familyOf, replaceUse } from "./families";
@@ -196,17 +196,6 @@ function setLinesOf(
  */
 function headingOf(thing: string, name: string, title: string): string {
     return thing === "stripes" ? name : title;
-}
-
-/**
- * Whether a data row just added opens its data picker at once, as a Pie's from Fill's "+" (design 5.1). Stripes open
- * nothing: "+" wrote two fixed stripes, a finished look (stripes design 6).
- * @param thing - the thing's id.
- * @param opening - whether it was just added.
- * @returns whether it opens.
- */
-function opensAdded(thing: string, opening: boolean | undefined): boolean {
-    return opening === true && thing !== "stripes";
 }
 
 /**
@@ -662,7 +651,8 @@ export function ThingRow({
     const params = replaceParams(ctx, replacing);
     const covered = new Set(rubric === undefined ? [] : rubricChannels(rubric));
     // Every channel the minus takes off: the thing's own and every line of its rubric.
-    const all = [...new Set([...channels, ...covered])];
+    // A data row's thing takes off what its data wrote beside its spec too (a chart's place).
+    const all = [...new Set([...channels, ...covered, ...alsoWritten(dataChannelOf(ctx, thing.id, entry?.id))])];
     // The thing's set lines its rubric has no line for (or, with no rubric yet, every other set line).
     const others = othersOf(ctx, channels, main.channel, withShape(thing.id, covered));
     const common = rubric?.common ?? [];
@@ -734,7 +724,8 @@ export function ThingRow({
             <div ref={box} data-thing={thing.id}>
                 <DataRow
                     ctx={ctx}
-                    picking={opensAdded(thing.id, opening)}
+                    // Every data row just added opens its add list at once, as Pie, Stripes and Chart alike (design 5.1).
+                    picking={opening}
                     heading={headingOf(thing.id, name, title)}
                     thing={thing.id}
                     start={thing.start ?? main.channel}

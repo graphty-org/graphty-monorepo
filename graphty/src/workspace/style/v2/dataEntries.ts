@@ -108,8 +108,47 @@ const ALSO_ON_ADD: Readonly<Partial<Record<DataChannel, Readonly<Partial<Record<
 };
 
 /**
- * Write a spec, or take it off: one `styles.update` of the layer's whole set, so it is one undo step. Writing data
- * unsets the fixed lists the channel fills; taking data off writes `fixed` (the thing's first fixed values) instead.
+ * What a data channel's thing writes beside its spec, which taking the thing off unsets with it.
+ * @param channel - the data channel, if the thing draws from data.
+ * @returns the channels.
+ */
+export function alsoWritten(channel: DataChannel | undefined): Channel[] {
+    return Object.keys((channel === undefined ? undefined : ALSO_ON_ADD[channel]) ?? {}) as Channel[];
+}
+
+/**
+ * The layer's whole set with a spec written, or taken off: writing data unsets the fixed lists the channel fills;
+ * taking data off writes `fixed` (the thing's first fixed values) instead.
+ * @param layer - the layer.
+ * @param channel - the data channel.
+ * @param spec - the spec, or undefined for fixed values.
+ * @param fixed - with no spec: the fixed values to write.
+ * @returns the set.
+ */
+export function setWith(
+    layer: Layer,
+    channel: DataChannel,
+    spec: Spec | undefined,
+    fixed: Readonly<Partial<Record<Channel, unknown>>> = {},
+): Record<string, unknown> {
+    const set: Record<string, unknown> = { ...layer.set };
+    if (spec === undefined) {
+        Reflect.deleteProperty(set, channel);
+        Object.assign(set, fixed);
+    } else {
+        for (const each of DATA_FIXED_CHANNELS[channel]) {
+            Reflect.deleteProperty(set, each);
+        }
+        set[channel] = spec;
+        for (const [each, value] of Object.entries(ALSO_ON_ADD[channel] ?? {})) {
+            set[each] ??= value;
+        }
+    }
+    return set;
+}
+
+/**
+ * Write a spec, or take it off: one `styles.update` of the layer's whole set (`setWith`), so it is one undo step.
  * @param ctx - the row.
  * @param channel - the data channel.
  * @param spec - the spec, or undefined for fixed values.
@@ -126,20 +165,7 @@ export async function writeSpec(
     if (layer === undefined) {
         return spec === undefined ? undefined : writeIn(ctx, channel, { value: spec as never }, ALSO_ON_ADD[channel]);
     }
-    const set: Record<string, unknown> = { ...layer.set };
-    if (spec === undefined) {
-        Reflect.deleteProperty(set, channel);
-        Object.assign(set, fixed);
-    } else {
-        for (const each of DATA_FIXED_CHANNELS[channel]) {
-            Reflect.deleteProperty(set, each);
-        }
-        set[channel] = spec;
-        for (const [each, value] of Object.entries(ALSO_ON_ADD[channel] ?? {})) {
-            set[each] ??= value;
-        }
-    }
-    return ctx.session.styles.update(layer.id, { set }, { keepEmpty: true });
+    return ctx.session.styles.update(layer.id, { set: setWith(layer, channel, spec, fixed) }, { keepEmpty: true });
 }
 
 /**
@@ -178,12 +204,14 @@ function plainOf(session: GraphSession, path: string): string {
 }
 
 /**
- * An entry's name: its own, else its column's, its pattern's, its Graph value's sentence or its fixed value.
+ * An entry's name: its own, else its column's, its pattern's in words ("sales... (3 columns)", never a glob), its
+ * Graph value's sentence or its fixed value.
  * @param session - the session.
  * @param entry - the entry.
+ * @param columns - for a pattern: how many columns it reads on the sample, when known.
  * @returns the name.
  */
-export function entryName(session: GraphSession, entry: DataEntry): string {
+export function entryName(session: GraphSession, entry: DataEntry, columns?: number): string {
     if (entry.label !== undefined && entry.label !== "") {
         return entry.label;
     }
@@ -191,7 +219,8 @@ export function entryName(session: GraphSession, entry: DataEntry): string {
         return plainOf(session, entry.field);
     }
     if ("pattern" in entry) {
-        return `${entry.except === true ? "All but " : ""}${entry.pattern}*`;
+        const count = columns === undefined ? "" : ` (${String(columns)} ${columns === 1 ? "column" : "columns"})`;
+        return `${entry.except === true ? "All but " : ""}${entry.pattern}...${count}`;
     }
     if ("graph" in entry) {
         return graphValueWords(entry.graph);

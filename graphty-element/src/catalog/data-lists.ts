@@ -354,6 +354,12 @@ export interface DataFacts {
     readonly categories: readonly DataCategoryFact[];
     /** The palette the categories take their colors from: the spec's own, else the default; absent when the spec lists its own colors. */
     readonly palette?: PaletteId;
+    /**
+     * The largest sum of one node's part values over the nodes the layer covers: the natural `max` of a gauge
+     * (`whole: { max }`). Absent when no covered node holds a value.
+     * @since 3.73.0
+     */
+    readonly largestTotal?: number;
 }
 
 /** The keys of {@link BindingNumberFormat} that are not `Intl.NumberFormat` options. */

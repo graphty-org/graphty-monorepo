@@ -2893,7 +2893,10 @@ describe("Style panel v2's input rules on data pop-overs (spec 2.5)", () => {
             // Calculate opens from the Graph value on the entry's line, its one source control.
             const graphLine = row.querySelector<HTMLElement>('[data-entry="1"]');
             assert.isNotNull(graphLine, "the Graph value's line");
-            await userEvent.click(within(graphLine).getByRole("button", { name: /^Graph value/ }));
+            // Its Field picker names the Graph value, and that row opens Calculate again.
+            await userEvent.click(page.elementLocator(graphLine).getByRole("combobox", { name: "Field" }));
+            const own = await screen.findByRole("listbox", { name: "Field" });
+            await userEvent.click(page.elementLocator(own).getByRole("option").first());
             const calculate = await besideNamed("Calculate");
             found.push(...(await checkedLines("calculate", calculate)));
             // Its drop-downs and pickers are the third level: none opens a fourth.

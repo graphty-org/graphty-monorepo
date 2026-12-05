@@ -16,7 +16,17 @@ import { page, userEvent } from "vitest/browser";
 import { withFeatures } from "../../../test/features";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
 import { colorName } from "../words";
-import { clickOption, linkTo, moreButton, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
+import {
+    clickOption,
+    groupNames,
+    linkTo,
+    moreButton,
+    openGroup,
+    openProject,
+    openStyle,
+    sectionOf,
+    written,
+} from "./v2Harness";
 
 /**
  * Opens the project with fixed stripes on its layer, and the Stripes pop-over.
@@ -206,7 +216,7 @@ describe("Style panel v2's Stripes", () => {
         assert.isAtMost(share.value.split(".")[1]?.length ?? 0, 1, "one decimal at most");
     });
 
-    it("adds Stripes from Fill without opening anything, and a stripe from + scrolls into view", async () => {
+    it("adds Stripes from Fill drawing two stripes with its add list open, and a stripe from + scrolls into view", async () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         await userEvent.click(within(sectionOf(tab, "node-fill")).getByRole("button", { name: /^Add to node fill/ }));
@@ -214,7 +224,13 @@ describe("Style panel v2's Stripes", () => {
         await waitFor(() => {
             assert.isDefined(written(session, id, "node.stripeColors"), "two stripes written");
         });
-        assert.isNull(screen.queryByRole("listbox", { name: "Node stripes data" }), "no data picker opened");
+        // Started as a pie is (design 5.1): the link's add list opens at once; Escape keeps the two stripes.
+        await screen.findByRole("listbox", { name: "Node stripes data" });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("listbox", { name: "Node stripes data" }));
+        });
+        assert.isDefined(written(session, id, "node.stripeColors"), "the two stripes stay");
         assert.isNull(document.querySelector("[data-thing-popover]"), "no pop-over opened");
         const row = sectionOf(tab, "node-fill").querySelector<HTMLElement>('[data-thing="stripes"]');
         assert.isNotNull(row);
@@ -366,13 +382,9 @@ describe("Style panel v2's Stripes", () => {
         await session.styles.update(id, { set: { "node.color": "#E8590C", "node.stripeColors": "#123456" } });
         await session.styles.settled();
         await openStyle("Key people");
-        // The link reads one field; the row's entries picker adds the next.
+        // The link reads one field; the link's add list adds the next.
         await linkTo("Node stripes by data", "x1");
-        await screen.findByRole("combobox", { name: "Node stripes data" });
-        await userEvent.click(page.getByRole("combobox", { name: "Node stripes data", exact: true }));
-        const list = await screen.findByRole("listbox", { name: "Node stripes data" });
-        await userEvent.click(within(list).getByRole("option", { name: /^x2\b/ }));
-        await userEvent.click(screen.getByRole("button", { name: "Done" }));
+        await linkTo("Node stripes by data", "x2");
         await waitFor(() => {
             assert.deepEqual(written(session, id, "node.stripeData"), {
                 entries: [{ field: "data.x1" }, { field: "data.x2" }],
@@ -382,7 +394,15 @@ describe("Style panel v2's Stripes", () => {
         const drawn = String(
             (session.styles.explain({ node: "a" }).merged as Record<string, unknown>)["node.stripeColors"],
         ).split(" ")[0];
-        const pop = await openSettings("x1 settings");
+        // A part's color is its line of the Stripes list, the one place a part is edited.
+        await openSettings("Node stripes settings");
+        await screen.findByRole("button", { name: /^Edit stripes/ });
+        await userEvent.click(page.getByRole("button", { name: /^Edit stripes/ }));
+        const pop = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>('[data-beside-pop="Stripes"]');
+            assert.isNotNull(found);
+            return found;
+        });
         // The chip names the color graphty-element draws the stripe in, never the stand-in gray, by its word (layout
         // rule 11: colors are shown as colors, never as hex codes).
         await waitFor(() => {
@@ -435,7 +455,7 @@ describe("Style panel v2's Stripes", () => {
         });
     });
 
-    it("sets a plain entry's look only from its own pop-over, whose Format line is one button", async () => {
+    it("opens an entry's Format from one button, and the Colors group lists no part", async () => {
         const { tab } = await openDataStripes({ entries: [{ field: "data.x1" }, { field: "data.x2" }] });
         const section = sectionOf(tab, "node-fill");
         // The entry's line holds its source; its "..." is the one way to its Entry pop-over.
@@ -448,9 +468,11 @@ describe("Style panel v2's Stripes", () => {
         await userEvent.keyboard("{Escape}");
         await userEvent.keyboard("{Escape}");
         const pop = await openSettings("Node stripes settings");
-        const colors = await openGroup(pop, "Colors");
-        assert.isNull(within(colors).queryByRole("combobox", { name: "Category" }), "a plain entry is not listed");
-        assert.isNull(within(colors).queryByRole("textbox", { name: "Name" }), "its name is its pop-over's");
+        // A part's color and name are the Stripes list's; its palette heads that list, so no Colors group is left.
+        assert.notInclude(await groupNames(pop), "Colors");
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^Edit stripes/ }));
+        await screen.findByRole("textbox", { name: "x1 name" });
+        await screen.findByRole("combobox", { name: /palette/i });
     });
 
     it("shows a category's drawn name as its unset Name, and the menu of three groups has no headings", async () => {
@@ -463,8 +485,8 @@ describe("Style panel v2's Stripes", () => {
         assert.isAtMost(items.length, 6);
         assert.isNull(document.querySelector(".mantine-Menu-label"), "a short menu needs no headings");
         await userEvent.keyboard("{Escape}");
-        const colors = await openGroup(pop, "Colors");
-        const name = within(colors).getByRole<HTMLInputElement>("textbox", { name: "Name" });
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^Edit stripes/ }));
+        const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "setA name" });
         assert.strictEqual(name.value, "setA", "the name the category is drawn under");
     });
 
@@ -500,7 +522,7 @@ describe("Style panel v2's Stripes", () => {
         const pop = await openSettings("Node stripes settings");
         const empty = pop.querySelector<HTMLElement>('[data-line="data.empty"]');
         assert.isNotNull(empty, "No values joins the main pop-over: a group of one line is not a menu entry");
-        await clickOption(empty, "Unknown");
+        await clickOption(empty, "Full band");
         await waitFor(() => {
             assert.strictEqual((written(session, layer, "node.stripeData") as { empty?: string }).empty, "band");
         });

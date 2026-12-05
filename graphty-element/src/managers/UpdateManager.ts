@@ -325,97 +325,34 @@ function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = nul
     }
 }
 
-/** How many points of a curve {@link growForCurve} tests together against the hull of everything else. */
-const CURVE_RUN = 8;
-
-/** Every how many curve points one goes into the hull the curves are tested against ({@link withCurveSample}). */
-const CURVE_SAMPLE = 16;
-
-/**
- * The spots, and every {@link CURVE_SAMPLE}th point of the curves: what the curves are tested against. Its hull is
- * inside the hull of everything framed, since each point it is built from is framed.
- * @param spots - The nodes' and labels' spots.
- * @param curves - The curves' points.
- * @returns The spots and the sample.
- */
-function withCurveSample(spots: readonly FramingSpot[], curves: readonly (readonly Vector3[])[]): FramingSpot[] {
-    const sample = spots.slice();
-    for (const curve of curves) {
-        for (let i = 0; i < curve.length; i += CURVE_SAMPLE) {
-            sample.push({ pos: curve[i], half: 0 });
-        }
-    }
-
-    return sample;
-}
-
-/** The box {@link runBox} writes, reused: a 10,000-node graph of curves tests 170,000 runs a fit. */
-const RUN_BOX = { min: new Vector3(), max: new Vector3() };
-
-/**
- * The box of some of a curve's points.
- * @param curve - The points.
- * @param from - The first.
- * @param to - Past the last.
- * @returns The box, {@link RUN_BOX}: read it before the next call.
- */
-function runBox(curve: readonly Vector3[], from: number, to: number): { min: Vector3; max: Vector3 } {
-    RUN_BOX.min.copyFrom(curve[from]);
-    RUN_BOX.max.copyFrom(curve[from]);
-    for (let i = from + 1; i < to; i++) {
-        RUN_BOX.min.minimizeInPlace(curve[i]);
-        RUN_BOX.max.maximizeInPlace(curve[i]);
-    }
-
-    return RUN_BOX;
-}
-
 /**
  * Grow a box to take in the points an edge's curve or bends are drawn through, which can reach
  * well outside the box of its two nodes (issue #3097).
- *
- * A curve whose box lies strictly inside the hull of the nodes is left out whole. The rest are left out a run of
- * points at a time where the run lies strictly inside the hull of everything else framed: on nodes that lie in one
- * plane -- a circle, a flat grid -- the curves bow out of the nodes' hull and nearly every point stayed, and a
- * 10,000-node circle of curved edges handed every fit of a layout switch 1,370,000 points (issue #11330). A run is
- * tested by its box, since a chord across a circle is inside it while the chord's box is not.
  * @param box - The box to grow.
  * @param curve - The world points, from {@link drawnCurveInWorld}.
  * @param inside - The hull of the nodes: a curve whose box lies strictly inside it is left out.
- * @param outer - The hull of everything else framed and a sample of the curves, or null to test no run.
  */
-function growForCurve(
-    box: FramingBox,
-    curve: readonly Vector3[],
-    inside: InnerHull | null = null,
-    outer: InnerHull | null = null,
-): void {
+function growForCurve(box: FramingBox, curve: readonly Vector3[], inside: InnerHull | null = null): void {
     if (framingWalk.skipInside && inside !== null && curve.length > 0) {
-        const whole = runBox(curve, 0, curve.length);
+        const min = curve[0].clone();
+        const max = curve[0].clone();
+        for (const point of curve) {
+            min.minimizeInPlace(point);
+            max.maximizeInPlace(point);
+        }
+
         // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
         // is kept whole. Testing each point drops more but costs as much as the fit it saves.
-        if (boxInsideHull(inside, whole.min, whole.max)) {
+        if (boxInsideHull(inside, min, max)) {
             framingWalk.inside++;
             return;
         }
     }
 
-    for (let from = 0; from < curve.length; from += CURVE_RUN) {
-        const to = Math.min(curve.length, from + CURVE_RUN);
-        if (outer !== null) {
-            const run = runBox(curve, from, to);
-            if (boxInsideHull(outer, run.min, run.max)) {
-                framingWalk.points += to - from;
-                continue;
-            }
-        }
-
-        for (let i = from; i < to; i++) {
-            const point = curve[i];
-            box.spots.push({ pos: point, half: 0 });
-            box.min.minimizeInPlace(point);
-            box.max.maximizeInPlace(point);
-        }
+    for (const point of curve) {
+        box.spots.push({ pos: point, half: 0 });
+        box.min.minimizeInPlace(point);
+        box.max.maximizeInPlace(point);
     }
 }
 
@@ -423,10 +360,9 @@ function growForCurve(
  * The framing walk's work, for the tests that count it (issue #9420). No entry point exports it.
  * `edges` counts the edges {@link framingBox} grew the box by; `skipPlain` false walks every visible edge as
  * before the skip, which the tests compare the box against. `inside` counts the labels and curves left out for lying
- * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728). `points` counts the
- * curve points left out a run at a time for lying strictly inside the hull of everything else framed (issue #11330).
+ * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728).
  */
-export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true, points: 0 };
+export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true };
 
 /**
  * The most rounds a framing takes to size the labels sized on screen for its own camera. Each round
@@ -485,7 +421,6 @@ export function framingBox(
     // hull of what it frames. A 10,000-node graph of curved edges handed the camera 1,370,000 points, and each fit
     // of a layout switch walked them nine times, about 450 ms (issue #10728).
     const inside = innerHull(box.spots);
-    const curves: (readonly Vector3[])[] = [];
     for (const node of nodes) {
         if (node.getRenderState() === "visible") {
             growForLabel(box, node.label?.labelMesh, inside);
@@ -518,9 +453,7 @@ export function framingBox(
         growForLabel(box, edge.xlabelLabel?.labelMesh, inside);
         growForLabel(box, edge.arrowHeadText?.labelMesh, inside);
         growForLabel(box, edge.arrowTailText?.labelMesh, inside);
-        if (curve !== null && curve.length > 0) {
-            curves.push(curve);
-        }
+        growForCurve(box, curve ?? [], inside);
     }
 
     const world = columns?.root?.getWorldMatrix() ?? null;
@@ -531,14 +464,8 @@ export function framingBox(
             curve.push(world === null ? point : Vector3.TransformCoordinates(point, world));
         }
 
-        curves.push(curve);
+        growForCurve(box, curve, inside);
     });
-
-    // The curves last, against the hull of everything else and a sample of their own points (see growForCurve).
-    const outer = framingWalk.skipInside ? innerHull(withCurveSample(box.spots, curves)) : null;
-    for (const curve of curves) {
-        growForCurve(box, curve, inside, outer);
-    }
 
     return box;
 }

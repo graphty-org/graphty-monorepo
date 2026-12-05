@@ -462,8 +462,8 @@ describe("collector deploy trigger", () => {
     const TREE = "a".repeat(40);
     const HEAD = "b".repeat(40);
     /** GitHub that answers only the deploy query, with master's tools/pipeline-health tree `tree()`. */
-    const gh = (tree: () => string) =>
-        new GitHub(
+    const gh = (tree: () => string, other?: (g: GitHub) => void) => {
+        const g = new GitHub(
             () => Promise.resolve("ghs_test"),
             (url, init) => {
                 const body = (init?.body as string | undefined) ?? "";
@@ -472,9 +472,12 @@ describe("collector deploy trigger", () => {
                         Response.json({ data: { repository: { tree: { oid: tree() }, head: { oid: HEAD } } } }),
                     );
                 }
+                other?.(g);
                 return Promise.resolve(new Response("{}", { status: 500 }));
             },
         );
+        return g;
+    };
     const builds = (opts: { status?: string; fail?: boolean } = {}) => {
         const started: string[] = [];
         return {
@@ -544,6 +547,26 @@ describe("collector deploy trigger", () => {
         );
         expect(b.started).toEqual([HEAD, HEAD]);
         expect(await store.get(sourceKey("deploy"))).toMatchObject({ lastOkAt: NOW + 10 * MIN });
+    });
+
+    it("starts the build before the other GitHub parts spend the run's time (#11558)", async () => {
+        // 2026-12-04: slow job pages spent the GitHub time every cycle from 11:03Z, the deploy part ran last and was
+        // skipped every time, and the stack kept the pre-#11514 histogram code: ci.runner_wait read bin 19's middle.
+        const store = new MemoryStore();
+        let spent = false;
+        // Any other request spends the rest of the run's GitHub time.
+        const timed = gh(
+            () => TREE,
+            (g) => {
+                spent = true;
+                g.deadline = 0;
+            },
+        );
+        const b = builds();
+        const report = await run(store, timed, b);
+        expect(spent).toBe(true);
+        expect(report.skipped.some((s) => s.startsWith("deploy:"))).toBe(false);
+        expect(b.started).toEqual([HEAD]);
     });
 
     it("does not start while the last build is still in progress", async () => {

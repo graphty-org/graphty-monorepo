@@ -49,7 +49,7 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
             `repeated edges, ${policy}`,
             {
                 knownFields: { repeatedEdges: policy, edgeWeightPath: "w" },
-                source: csv("repeat.csv", "source,target,w", "a,b,2", "a,b,5"),
+                source: csv("repeat.csv", "source,target,w,k", "a,b,2,x", "a,b,5,y"),
             },
         ]),
     ),
@@ -412,7 +412,7 @@ describe("load parity: a reload counts what it does as its load did (#10897)", (
 });
 
 /** The edge rows a mutable network source serves; a test changes them between a load and a refresh. */
-let served: { source: string; target: string; w: number }[] = [];
+let served: { source: string; target: string; w: number; k?: string }[] = [];
 
 registerSource(
     defineSource({
@@ -472,4 +472,18 @@ describe("load parity: a network refresh folds a repeated pair as a load of its 
             });
         }
     }
+});
+
+describe("load parity: a network load folds a repeated pair one way with the experiment off and on (#11535)", () => {
+    // The last row's weight and its other values both win, as a file of the same rows does.
+    it("repeated edges, last / network import", async () => {
+        const rows = [
+            { source: "a", target: "b", w: 2, k: "x" },
+            { source: "a", target: "b", w: 5, k: "y" },
+        ];
+        const on = await repeatLoad([...rows], true);
+        assert.deepStrictEqual(on, await repeatLoad([...rows], false));
+        assert.include(on.edges[0], '"w":5');
+        assert.include(on.edges[0], '"k":"y"');
+    });
 });

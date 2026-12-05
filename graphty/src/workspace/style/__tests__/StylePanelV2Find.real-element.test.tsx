@@ -79,8 +79,8 @@ describe("Style panel v2's Find a setting", () => {
             return ids;
         });
         const highlight = await find(tab, "highlight");
-        assert.include(highlight, "Effects - Ring");
-        assert.notInclude(highlight, "Border - Rings");
+        // A ring is a kind of Border (owner, 2026-12-05), as an underlay is a kind of Plate.
+        assert.include(highlight, "Effects - Border (Ring)");
         inDrawnSections("node", highlight, sections);
         const underlay = await find(tab, "underlay");
         assert.include(underlay, "Effects - Plate (Behind)");

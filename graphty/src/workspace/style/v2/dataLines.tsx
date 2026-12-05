@@ -4,9 +4,10 @@
  */
 
 import { ComboInput, PanelField, Popout, SegmentedControl } from "@graphty/compact-mantine";
-import { Group } from "@mantine/core";
+import { ActionIcon, Group, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 
+import { GLYPHS } from "../../glyphs";
 import { useInTabStrip } from "../segmentGlyphs";
 import { segmentLabels } from "../segmentTips";
 import { LineFrame } from "./RubricLine";
@@ -74,6 +75,24 @@ export function PopLine({
             onRemove={() => undefined}
             wide={wide}
         />
+    );
+}
+
+/**
+ * What a line's choices mean, said in its "..." slot: an info icon whose hover tooltip holds the words, since the
+ * sidebar and its pop-overs hold controls, never sentences.
+ * @param props - Component props
+ * @param props.about - the line's name ("Sample")
+ * @param props.text - the words
+ * @returns The icon
+ */
+export function InfoTip({ about, text }: Readonly<{ about: string; text: string }>): React.JSX.Element {
+    return (
+        <Tooltip label={text} multiline w={240}>
+            <ActionIcon variant="subtle" size="sm" aria-label={`About ${about}`} aria-description={text}>
+                <GLYPHS.info size={14} aria-hidden />
+            </ActionIcon>
+        </Tooltip>
     );
 }
 

@@ -185,7 +185,16 @@ export function createNodeDecorations(
             : cache.get(
                   `node-image-${drawnKey}`,
                   // turned by itself, as it is reshaped when its picture arrives
-                  () => buildImage(picture, drawn.face, scale, z - FRONT_STEP, scene, onImageFailed, facesCamera),
+                  () =>
+                      buildImage(
+                          picture,
+                          drawn.face,
+                          scale,
+                          z - COLORED_STEPS * FRONT_STEP,
+                          scene,
+                          onImageFailed,
+                          facesCamera,
+                      ),
               );
     const glyph =
         (o.glyph?.text ?? "") === ""
@@ -193,8 +202,14 @@ export function createNodeDecorations(
             : cache.get(
                   `node-glyph-${drawnKey}`,
                   turned(() =>
-                      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- checked just above
-                      buildGlyph(o.glyph!, face, NodeMesh.extentPerSize(o.shape), z - 2 * FRONT_STEP, scene),
+                      buildGlyph(
+                          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- checked just above
+                          o.glyph!,
+                          face,
+                          NodeMesh.extentPerSize(o.shape),
+                          z - (COLORED_STEPS + 1) * FRONT_STEP,
+                          scene,
+                      ),
                   ),
               );
     for (const mesh of [pieces, image, glyph]) {
@@ -378,7 +393,20 @@ function buildGlyph(
  * of the node's own line work (a database's rim), which a reader counts with the node's outline, not as a piece, and
  * `body` a further piece of the node's body (`shape.parts`).
  */
-type Placed = ColorPiece & { readonly box?: PieceBox; readonly line?: boolean; readonly body?: boolean };
+type Placed = ColorPiece & {
+    readonly box?: PieceBox;
+    readonly line?: boolean;
+    readonly body?: boolean;
+    /** How many front steps over the face it is drawn: a later kind of piece over an earlier one, never level with it. */
+    readonly over?: number;
+};
+
+/**
+ * How many front steps the colored pieces span: stripes on the face, a pie's slices one step over them, a chart's
+ * pieces two, and the line work three, so two kinds that overlap never draw at one depth and fight (a pie over stripes
+ * shimmered, tmp/style-data-walk/19b). The image and the glyph are drawn over all of them.
+ */
+const COLORED_STEPS = 4;
 
 /**
  * The pieces a node draws in color over its face: its stripes, cut to its outline, and over them
@@ -412,13 +440,17 @@ function coloredPieces(o: NodeDecorationOptions, face: { outline: Point2[]; widt
         ...parts.fills.map((p) => ({ ...p, body: true })),
         ...parts.lines.map((p) => ({ ...p, line: true })),
         ...bands,
-        ...pieSlices(o.pie, face.width, face.height, scale),
-        ...chartPieces(o.chart, face.width, face.height, scale),
-        ...(rim === null ? [] : [{ ...rim, line: true }]),
-        ...shapeLinePieces(o.shape, o.border, face.width, face.height, scale).map((p) => ({ ...p, line: true })),
+        ...pieSlices(o.pie, face.width, face.height, scale).map((p) => ({ ...p, over: 1 })),
+        ...chartPieces(o.chart, face.width, face.height, scale).map((p) => ({ ...p, over: 2 })),
+        ...(rim === null ? [] : [{ ...rim, line: true, over: 3 }]),
+        ...shapeLinePieces(o.shape, o.border, face.width, face.height, scale).map((p) => ({
+            ...p,
+            line: true,
+            over: 3,
+        })),
         ...raisedStrips(o.raisedBorder, face.width, face.height, scale).flatMap((s) => {
             const outline = clipToBox(face.outline, s.box);
-            return outline.length < 3 ? [] : [{ ...s, outline }];
+            return outline.length < 3 ? [] : [{ ...s, outline, over: 3 }];
         }),
     ];
 }
@@ -448,25 +480,26 @@ function frontOf(fill: AbstractMesh): number {
 }
 
 /**
- * Put the triangles of flat outlines, all at one z, into vertex arrays.
+ * Put the triangles of flat outlines into vertex arrays.
  * @param outlines - The outlines, counter-clockwise.
- * @param z - Their z.
+ * @param z - Their z, or each one's by its place.
  * @param uv - The texture coordinates of a point, or none.
  * @returns The arrays, and how many vertices each outline took.
  */
 function flatFaces(
     outlines: readonly (readonly Point2[])[],
-    z: number,
+    z: number | ((at: number) => number),
     uv?: (p: Point2) => Point2,
 ): { positions: number[]; indices: number[]; uvs: number[]; counts: number[] } {
     const positions: number[] = [];
     const indices: number[] = [];
     const uvs: number[] = [];
     const counts: number[] = [];
-    for (const outline of outlines) {
+    for (const [at, outline] of outlines.entries()) {
         const base = positions.length / 3;
+        const depth = typeof z === "number" ? z : z(at);
         for (const p of outline) {
-            positions.push(p[0], p[1], z);
+            positions.push(p[0], p[1], depth);
             if (uv !== undefined) {
                 uvs.push(...uv(p));
             }
@@ -506,7 +539,7 @@ function flatMaterial(name: string, scene: Scene): StandardMaterial {
 function buildColored(pieces: readonly Placed[], z: number, scene: Scene): Mesh {
     const { positions, indices, counts } = flatFaces(
         pieces.map((p) => p.outline),
-        z,
+        (at) => z - (pieces[at].over ?? 0) * FRONT_STEP,
     );
     const colors: number[] = [];
     pieces.forEach((p, i) => {

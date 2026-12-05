@@ -345,8 +345,8 @@ describe("nothing the owner ordered out of the Style panel comes back", () => {
         assert.deepEqual([...(seen.unapproved ?? [])], [], `${information.what} (${information.ledger})`);
         assert.include(
             [...(seen.sectionItems ?? [])],
-            "node-effects:Ring",
-            "items are recorded by section: Effects offers its Ring",
+            "node-effects:Glow",
+            "items are recorded by section: Effects offers its Glow",
         );
         const written = writtenChannels(session);
         for (const forbidden of OWNER_FORBIDDEN) {

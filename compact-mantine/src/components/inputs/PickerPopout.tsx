@@ -30,6 +30,11 @@ export interface PickerPopoutProps {
     defaultOpened?: boolean;
     /** Called whenever the pop-out opens or closes, however (a pick, Escape, a click outside). */
     onOpenChange?: (opened: boolean) => void;
+    /**
+     * What opens the pop-out in place of the select-like field: a button of the caller's (a row's link icon), which
+     * names itself. Popout.Trigger gives it its click and aria-expanded.
+     */
+    trigger?: React.ReactElement;
 }
 
 /**
@@ -51,6 +56,7 @@ export interface PickerPopoutProps {
  * @param props.onDismiss - Called when it closes by itself
  * @param props.defaultOpened - Whether it is open when first drawn
  * @param props.onOpenChange - Called whenever it opens or closes
+ * @param props.trigger - What opens it in place of the field
  * @returns The field and its pop-out
  */
 export function PickerPopout({
@@ -67,6 +73,7 @@ export function PickerPopout({
     onDismiss,
     defaultOpened = false,
     onOpenChange,
+    trigger,
 }: Readonly<PickerPopoutProps>): React.JSX.Element {
     const [opened, setOpenedState] = useState(defaultOpened);
     const setOpened = (next: boolean): void => {
@@ -88,24 +95,26 @@ export function PickerPopout({
                 }}
             >
                 <Popout.Trigger>
-                    <PanelField // eslint-disable-line jsx-a11y/prefer-tag-over-role -- a select-only combobox whose popup is a dialog (APG); a text box may not carry the aria-expanded Popout.Trigger adds, and no native element opens a dialog
-                        role="combobox"
-                        kind="select"
-                        width="fill"
-                        label={fieldLabel ?? label}
-                        value={value}
-                        placeholder={placeholder}
-                        glyph={glyph}
-                        disabled={disabled}
-                        disabledReason={disabledReason}
-                        onKeyDown={(event) => {
-                            // ArrowDown opens it too, as on a select; Enter and Space come with Popout.Trigger.
-                            if (event.key === "ArrowDown" && !disabled) {
-                                event.preventDefault();
-                                setOpened(true);
-                            }
-                        }}
-                    />
+                    {trigger ?? (
+                        <PanelField // eslint-disable-line jsx-a11y/prefer-tag-over-role -- a select-only combobox whose popup is a dialog (APG); a text box may not carry the aria-expanded Popout.Trigger adds, and no native element opens a dialog
+                            role="combobox"
+                            kind="select"
+                            width="fill"
+                            label={fieldLabel ?? label}
+                            value={value}
+                            placeholder={placeholder}
+                            glyph={glyph}
+                            disabled={disabled}
+                            disabledReason={disabledReason}
+                            onKeyDown={(event) => {
+                                // ArrowDown opens it too, as on a select; Enter and Space come with Popout.Trigger.
+                                if (event.key === "ArrowDown" && !disabled) {
+                                    event.preventDefault();
+                                    setOpened(true);
+                                }
+                            }}
+                        />
+                    )}
                 </Popout.Trigger>
                 <Popout.Panel
                     width={PANEL_GRID.POPOVER_WIDTH}

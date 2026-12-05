@@ -23,10 +23,12 @@ const MISSING: Readonly<Record<FormatHost, readonly (readonly [string, string])[
     "node.pieData": [
         ["skip", "Leave out"],
         ["gray", "Gray"],
+        ["zero", "Zero"],
     ],
     "node.stripeData": [
         ["skip", "Leave out"],
         ["gray", "Gray"],
+        ["zero", "Zero"],
     ],
     "node.chartData": [
         ["gap", "Gap"],
@@ -82,14 +84,16 @@ function tabOf(format: DataFormat | undefined): string {
 }
 
 /**
- * The Format pop-over's last line: what a missing value does, and its words when a record writes text for it.
+ * What a missing value does, and its words when a record writes text for it: every choice graphty-element takes for
+ * the thing (`DataEntry.missing`). A data entry's pop-over holds it on a line of its own (it is not number formatting);
+ * a formatted string's value keeps it last in its Format pop-over.
  * @param props - Component props
  * @param props.channel - the data channel
  * @param props.entry - the entry
  * @param props.put - writes the entry
  * @returns The line
  */
-function MissingLine({
+export function MissingLine({
     channel,
     entry,
     put,
@@ -135,6 +139,7 @@ function MissingLine({
  * @param props.entry - the entry
  * @param props.numeric - whether its value is a number (a text value shows no strip and no number lines)
  * @param props.put - writes the entry
+ * @param props.missing - whether its last line is If missing (a data entry draws it in its own pop-over instead)
  * @returns The lines
  */
 export function FormatLines({
@@ -142,11 +147,13 @@ export function FormatLines({
     entry,
     numeric,
     put,
+    missing = true,
 }: Readonly<{
     channel: FormatHost;
     entry: DataEntry;
     numeric: boolean;
     put: (next: DataEntry) => void;
+    missing?: boolean;
 }>): React.JSX.Element {
     const { format } = entry;
     const tab = tabOf(format);
@@ -317,7 +324,7 @@ export function FormatLines({
                     />
                 </PopLine>
             </PopPair>
-            <MissingLine channel={channel} entry={entry} put={put} />
+            {missing ? <MissingLine channel={channel} entry={entry} put={put} /> : null}
         </>
     );
 }

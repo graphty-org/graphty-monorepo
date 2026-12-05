@@ -44,18 +44,7 @@ const SECTION_ORDER = {
  */
 const EFFECTS_ITEMS = {
     // Raised edge and Plate are drawn only in 2D (EFFECTS_2D_ONLY), Finish only in 3D (EFFECTS_3D_ONLY).
-    node: [
-        "Border",
-        "Visibility",
-        "Ring",
-        "Shader",
-        "Glow",
-        "Wireframe",
-        "Finish",
-        "Drop shadow",
-        "Raised edge",
-        "Plate",
-    ],
+    node: ["Border", "Visibility", "Shader", "Glow", "Wireframe", "Finish", "Drop shadow", "Raised edge", "Plate"],
     edge: ["Visibility", "Shader", "Animation"],
 } as const;
 
@@ -222,38 +211,36 @@ describe("Style panel v2 on", () => {
         });
     });
 
-    it("an empty section's '+' opens its menu in group order, and Ring is added from it", async () => {
+    it("an empty section's '+' opens its menu in group order, and Glow is added from it", async () => {
         const { session, id } = await openProject();
         const tab = await openStyle("Key people");
         const effects = sectionOf(tab, "node-effects");
         const plus = effects.querySelector<HTMLElement>("[data-plus]");
         assert.isNotNull(plus, 'the section\'s "+"');
-        await userEvent.click(page.elementLocator(effects).getByCss("[data-plus]").first());
+        await userEvent.click(page.getByRole("button", { name: "Add to node effects", exact: true }));
         const menu = await screen.findByRole("menu");
-        // Border and Visibility, then every look around the node (owner, 2026-11-22; ia-design 2, E675); in the 3D
-        // view a project opens in, with Finish (owner, 2026-12-01) and without Raised edge and Plate, drawn only in 2D.
+        // Border and Visibility, then every look around the node (owner, 2026-11-22; ia-design 2, E675); a ring is a
+        // kind of Border (owner, 2026-12-05); in the 3D view a project opens in, with Finish (owner, 2026-12-01) and
+        // without Raised edge and Plate, drawn only in 2D.
         assert.deepEqual(
             within(menu)
                 .getAllByRole("menuitem")
                 .map((item) => item.textContent),
-            ["Border", "Visibility", "Ring", "Shader", "Glow", "Wireframe", "Finish", "Drop shadow"],
+            ["Border", "Visibility", "Shader", "Glow", "Wireframe", "Finish", "Drop shadow"],
         );
         assert.lengthOf(menu.querySelectorAll(".mantine-Menu-divider"), 0, "no divider (owner, 2026-12-01)");
-        await userEvent.click(page.elementLocator(menu).getByRole("menuitem", { name: "Ring", exact: true }));
+        await userEvent.click(page.elementLocator(menu).getByRole("menuitem", { name: "Glow", exact: true }));
         await waitFor(() => {
-            assert.isDefined(written(session, id, "node.outerBorderColor"), "Ring starts with its color");
-            assert.isAbove(Number(written(session, id, "node.outerBorderOffset")), 0, "and stands off the rim");
-            assert.isAbove(Number(written(session, id, "node.outerBorderWidth")), 0, "with a width");
+            assert.isDefined(written(session, id, "node.glow"), "Glow starts with its color");
         });
-        assert.isUndefined(written(session, id, "node.borderWidth"), "a ring writes no border width");
-        const ring = await waitFor(() => {
-            const found = effects.querySelector<HTMLElement>('[data-thing="rings"]');
+        const glow = await waitFor(() => {
+            const found = effects.querySelector<HTMLElement>('[data-thing="glow"]');
             assert.isNotNull(found);
             return found;
         });
-        assert.include(ring.textContent, "Ring", "the row is named, as its section does not name it");
+        assert.include(glow.textContent, "Glow", "the row is named, as its section does not name it");
 
-        // Set now, the section's "+" no longer lists Ring.
+        // Set now, the section's "+" no longer lists Glow.
         await userEvent.click(
             page.elementLocator(effects).getByRole("button", { name: "Add to node effects", exact: true }),
         );
@@ -262,7 +249,7 @@ describe("Style panel v2 on", () => {
             within(again)
                 .getAllByRole("menuitem")
                 .map((item) => item.textContent),
-            "Ring",
+            "Glow",
         );
     });
 

@@ -517,12 +517,23 @@ export async function plusItems(section: HTMLElement, plus: RegExp): Promise<str
 
 /**
  * Makes a value calculated from its link, as a reader does: clicks the calculated link icon after its control and picks
- * a row of the value picker it opens: a field ("amount"), "Graph value", or its fixed choice ("Fixed values") to unlink.
+ * a row of the value picker it opens: a field ("amount") or "Graph value". A data row's link ("Node stripes by data")
+ * opens its add list instead, where a field is checked and kept with Done, and "Graph value..." opens Calculate.
  * @param name - the link's name ("Node stripes by data").
  * @param row - the picker row to pick, by the start of its name.
  */
 export async function linkTo(name: string, row: string): Promise<void> {
     await userEvent.click(page.getByRole("button", { name, exact: true }));
+    if (name.endsWith(" by data")) {
+        const list = await screen.findByRole("listbox", { name: name.replace(/ by data$/, " data") });
+        await userEvent.click(
+            page.elementLocator(list).getByRole("option", { name: new RegExp(String.raw`^${row}\b`) }),
+        );
+        if (!row.startsWith("Graph value") && row !== "Unlink") {
+            await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
+        }
+        return;
+    }
     const picker = await findValuePicker();
     await userEvent.click(page.elementLocator(picker).getByRole("option", { name: new RegExp(String.raw`^${row}\b`) }));
 }

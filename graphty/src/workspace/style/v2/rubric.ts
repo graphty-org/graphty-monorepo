@@ -623,13 +623,14 @@ export const NODE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
             },
         ],
     },
-    // A ring: a stroke standing off the node's edge, outside any border (ia-design 2).
-    rings: {
+    // The Border item's Ring kind (kindGroups.ts): a stroke standing off the node's edge by its Gap, outside any
+    // border on the edge (owner, 2026-12-05: "ring is a kind of border").
+    "border:node.outerBorderColor": {
         common: [{ channel: "node.outerBorderWidth", name: "Width" }],
         main: [
             { channel: "node.outerBorderOpacity", name: "Opacity" },
             { channel: "node.outerBorderStyle", name: "Style", rule: "R10" },
-            { channel: "node.outerBorderOffset", name: "Offset" },
+            { channel: "node.outerBorderOffset", name: "Gap" },
             { channel: "node.outerBorderCount", name: "Count" },
         ],
     },

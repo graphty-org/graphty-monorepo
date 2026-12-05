@@ -3568,6 +3568,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                       },
             categories: prepared.categories(),
             ...paletteOfSpec(byId().get(layerId)?.layer.set?.[channel]),
+            ...(prepared.largestTotal === null ? {} : { largestTotal: prepared.largestTotal }),
         });
     };
 

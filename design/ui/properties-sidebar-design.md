@@ -482,7 +482,7 @@ Controls the edge line appearance.
 LINE
 Type    [Solid              ▾]
 Width   [8.0            ]
-Color   [■ darkgrey]  [100%]
+Color   [■ darkgray]  [100%]
 
 ☐ Bezier Curves
 Animation Speed [0    ] (for patterned lines)

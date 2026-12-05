@@ -645,6 +645,10 @@
                                 "unmatched": {
                                     "enum": ["add", "leave-out"],
                                     "default": "add"
+                                },
+                                "existing": {
+                                    "enum": ["keep", "update"],
+                                    "default": "keep"
                                 }
                             },
                             "description": "Closed: the per-load choices only. An absent member means its default.",
@@ -965,6 +969,54 @@
                         "required": ["from", "to"],
                         "unevaluatedProperties": false
                     }
+                },
+                "fixed": {
+                    "description": "The issues the reader fixed, oldest first, one per id: each as graphty-element's DataIssue then, with the fix that settled it. A record of what was done; the graph already shows it.",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "code": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "column": {
+                                "type": "object",
+                                "properties": {
+                                    "kind": {
+                                        "enum": ["node", "edge"]
+                                    },
+                                    "name": {
+                                        "type": "string",
+                                        "minLength": 1
+                                    }
+                                },
+                                "required": ["kind", "name"],
+                                "unevaluatedProperties": false
+                            },
+                            "source": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "count": {
+                                "type": "integer",
+                                "minimum": 1
+                            },
+                            "params": {
+                                "type": "object"
+                            },
+                            "fixedBy": {
+                                "type": "string",
+                                "minLength": 1
+                            }
+                        },
+                        "required": ["id", "code", "count", "params", "fixedBy"],
+                        "unevaluatedProperties": false
+                    }
                 }
             },
             "unevaluatedProperties": false
@@ -1072,6 +1124,71 @@
                             }
                         }
                     }
+                }
+            }
+        },
+        "version1Sources": {
+            "type": "object",
+            "description": "Optional, written only by the version 1 migration (spec 4.1.12, 9.1): what a version 1 open restores beside the loads. No build input.",
+            "properties": {
+                "source": {
+                    "type": "object",
+                    "description": "The graph's source, as the version 1 file names it."
+                },
+                "loads": {
+                    "const": true,
+                    "description": "Every listed load is one the session lists: each source's metadata holds its record."
+                },
+                "provenance": {
+                    "const": true,
+                    "description": "The file says what each load supplied: each source's metadata holds it."
+                },
+                "member": {
+                    "const": true,
+                    "description": "The file held a graphty-sources member."
+                },
+                "skipped": {
+                    "type": "object",
+                    "description": "The graphty-sources member as the file held it, when it was skipped."
+                },
+                "directed": {
+                    "const": null,
+                    "description": "The file names no direction for its edges: the session's own setting stands."
+                },
+                "columns": {
+                    "type": "object",
+                    "description": "The session member's column settings (hidden, types, renamed), as the version 1 open restores them."
+                },
+                "declarations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    },
+                    "description": "The session member's column declarations, each { kind, name, ...declaration }."
+                },
+                "annotations": {
+                    "type": "object",
+                    "description": "The annotations drawn beside the graph, as the session member kept them: { scale, annotations }."
+                },
+                "steps": {
+                    "type": "object",
+                    "description": "The sources and steps the file's sources member saved under the source-steps experiment (sources, types, joins, build, nodeIds, loads), as the file held them: put back over the graph on open, as a version 1 open puts them back."
+                }
+            },
+            "unevaluatedProperties": false
+        },
+        "dataSettings": {
+            "type": "object",
+            "description": "Optional, written only by the version 1 migration (spec 4.1.11, 9.1): the version 1 file's own config.data (directed, algorithms, knownFields) as saved, applied on open over the roles' view. No build input.",
+            "properties": {
+                "directed": {
+                    "enum": [true, false, "auto"]
+                },
+                "algorithms": {
+                    "type": "array"
+                },
+                "knownFields": {
+                    "type": "object"
                 }
             }
         }

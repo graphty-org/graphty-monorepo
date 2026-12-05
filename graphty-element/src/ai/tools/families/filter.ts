@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 
-import type { RuleTree } from "../../../catalog/types";
+import type { RuleTree, SelectionDirection } from "../../../catalog/types";
 import type { TransactionScope } from "../../../session/types";
 import { filterEffects } from "../effects";
 import { MAX_STRING, requireTarget, resolveNode, type Target, targetFields, text } from "../fields";
@@ -168,6 +168,7 @@ export const filterTool: ToolDefinition = {
             fields: {
                 ids: targetFields.ids,
                 hops: z.number().int().min(1).max(3).optional().describe("1 to 3, default 1."),
+                direction: z.enum(["in", "out", "all"]).optional().describe("Edges followed, default all."),
             },
             effect: "write",
             reaches: [{ op: "visibility.set" }],
@@ -181,6 +182,7 @@ export const filterTool: ToolDefinition = {
                     kind: "neighborhood",
                     seeds: ids,
                     depth: (args.hops as number | undefined) ?? 1,
+                    ...(args.direction === undefined ? {} : { direction: args.direction as SelectionDirection }),
                 });
             },
         },

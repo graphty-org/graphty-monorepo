@@ -18,6 +18,7 @@
 
 import { type AbstractMesh, DynamicTexture, type Mesh, type StandardMaterial } from "@babylonjs/core";
 
+import { labelInternals } from "../src/meshes/RichTextLabel";
 import { drawnFrames } from "../test/helpers/drawn-frames";
 import type { Drawn } from "./assertions";
 
@@ -151,7 +152,8 @@ function measure(
     plane: AbstractMesh,
     only: readonly [number, number, number] | null,
 ): Omit<LabelGeometry, "id" | "drawn" | "offset" | "scale" | "alpha"> | null {
-    const texture = (plane.material as StandardMaterial | null)?.diffuseTexture;
+    // A plane the label atlas draws has no material: its texture is the label's own.
+    const texture = labelInternals.textureOf(plane);
 
     if (!(texture instanceof DynamicTexture)) {
         return null;
@@ -164,7 +166,7 @@ function measure(
     }
 
     const image = texture.getContext().getImageData(0, 0, width, height);
-    // WITH A COLOUR, ONLY THAT COLOUR COUNTS AS INK. A label with a background panel is opaque
+    // WITH A COLOR, ONLY THAT COLOR COUNTS AS INK. A label with a background panel is opaque
     // from corner to corner, so "how far is the text inset from the edge" cannot be asked of the
     // alpha channel at all -- the panel answers first. Filtering to the text's own color asks
     // about the letters, which is what a margin, an alignment and a line height move.

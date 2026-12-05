@@ -284,6 +284,113 @@ describe("fetching a model by URL", () => {
         assert.deepInclude(fewer.fact.params, { what: "count", item: "files", limit: 64 });
     });
 
+    it("fetches a part on another origin only once otherOrigin allows it, asked once per part", async () => {
+        const json = JSON.parse(new TextDecoder().decode(fixture("gltf-textured", "cube.gltf"))) as {
+            images: { uri: string }[];
+        };
+        const picture = "https://pictures.example.org/shared/cube.png";
+        json.images = [{ uri: picture }];
+        const answers = {
+            [`${BASE}cube.gltf`]: { bytes: new TextEncoder().encode(JSON.stringify(json)) },
+            [`${BASE}cube.bin`]: { bytes: fixture("gltf-textured", "cube.bin") },
+            [picture]: { bytes: fixture("gltf-textured", "cube.png") },
+        };
+        const main = new URL(`${BASE}cube.gltf`);
+
+        // No gate: the part stays missing with its address, and is never requested.
+        let asked = serve(answers);
+        const missing = await refusal(fetchModelSet(main, DEFAULT_MODEL_LIMITS));
+        assert.deepInclude(missing.fact.params, { name: "pictures.example.org/shared/cube.png", url: picture });
+        assert.notInclude(asked, picture);
+
+        // A gate that says no: the same.
+        asked = serve(answers);
+        const heard: string[] = [];
+        const no = (part: URL, kind: string) => {
+            heard.push(`${kind} ${part.href}`);
+            return Promise.resolve(false);
+        };
+        const declined = await refusal(
+            fetchModelSet(main, DEFAULT_MODEL_LIMITS, undefined, undefined, undefined, undefined, no),
+        );
+        assert.strictEqual(declined.code, "E_MODEL_MISSING_FILE");
+        assert.notInclude(asked, picture);
+        assert.deepStrictEqual(heard, [`texture ${picture}`]);
+
+        // A gate that says yes: the part is fetched and held under the key the model names it by.
+        asked = serve(answers);
+        const fetched = await fetchModelSet(
+            main,
+            DEFAULT_MODEL_LIMITS,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            () => true,
+        );
+        assert.sameMembers(
+            [...fetched.given.keys()],
+            ["cube.gltf", "cube.bin", "pictures.example.org/shared/cube.png"],
+        );
+        assert.include(asked, picture);
+        const checked = await checkModelFiles(fetched.given, { main: fetched.main }, DEFAULT_MODEL_LIMITS);
+        assert.strictEqual(checked.summary.textures, 1);
+    });
+
+    it("never sends the main URL's signed query to a part on another origin that refuses it", async () => {
+        const json = JSON.parse(new TextDecoder().decode(fixture("gltf-textured", "cube.gltf"))) as {
+            images: { uri: string }[];
+        };
+        const picture = "https://pictures.example.org/cube.png";
+        json.images = [{ uri: picture }];
+        const asked = serve({
+            [`${BASE}cube.gltf?sig=SECRET`]: { bytes: new TextEncoder().encode(JSON.stringify(json)) },
+            [`${BASE}cube.bin`]: { bytes: fixture("gltf-textured", "cube.bin") },
+            [picture]: { status: 403 },
+        });
+        const main = new URL(`${BASE}cube.gltf?sig=SECRET`);
+        await refusal(
+            fetchModelSet(main, DEFAULT_MODEL_LIMITS, undefined, undefined, undefined, undefined, () => true),
+        );
+        assert.include(asked, picture);
+        assert.isEmpty(
+            asked.filter((url) => url.startsWith("https://pictures.example.org/") && url.includes("SECRET")),
+            asked.join("\n"),
+        );
+    });
+
+    it("never asks about a part on a private host from a public model, or one with a login", async () => {
+        const json = JSON.parse(new TextDecoder().decode(fixture("gltf-textured", "cube.gltf"))) as {
+            images: { uri: string }[];
+        };
+        for (const picture of ["http://127.0.0.1:9000/cube.png", "https://user:pw@pictures.example.org/cube.png"]) {
+            json.images = [{ uri: picture }];
+            const asked = serve({
+                [`${BASE}cube.gltf`]: { bytes: new TextEncoder().encode(JSON.stringify(json)) },
+                [`${BASE}cube.bin`]: { bytes: fixture("gltf-textured", "cube.bin") },
+            });
+            let questions = 0;
+            const yes = () => {
+                questions++;
+                return true;
+            };
+            const error = await refusal(
+                fetchModelSet(
+                    new URL(`${BASE}cube.gltf`),
+                    DEFAULT_MODEL_LIMITS,
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    yes,
+                ),
+            );
+            assert.strictEqual(error.code, "E_MODEL_MISSING_FILE", picture);
+            assert.strictEqual(questions, 0, picture);
+            assert.lengthOf(asked, 2, picture);
+        }
+    });
+
     it("fetches what a USD layer above the folder names from that layer's own folder", async () => {
         const text = (body: string) => new TextEncoder().encode(`#usda 1.0\n${body}`);
         const KIT = "https://models.example.com/kit/";

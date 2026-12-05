@@ -1,7 +1,7 @@
 /**
  * The SPARQL the source sends: the caller's CONSTRUCT or DESCRIBE with the paging the source
  * adds (`ORDER BY` the template's variables, `LIMIT` and `OFFSET`), and the generated queries of
- * "all", "neighborhood" and expand (`VALUES ?s { ... }`).
+ * "all", "neighborhood" and expand (`VALUES ?s { ... }`), and the degree query.
  */
 
 /** Characters an IRIREF may not hold. */
@@ -144,6 +144,33 @@ interface TripleFilter {
     readonly language: string;
     /** Keep edges whose predicate starts with one of these IRIs; empty keeps every edge. */
     readonly predicates: readonly string[];
+    /** Keep only edges whose predicate is one of these IRIs or local names; absent keeps every edge. */
+    readonly types?: readonly string[] | undefined;
+}
+
+/** What a local name (ntriples.ts `localName`) never holds: IRI-illegal characters and its cuts. */
+const NOT_LOCAL_NAME = /[\s<>"{}|^`\\#/:]/;
+
+/**
+ * The FILTER of an expansion's relationship types, so the endpoint's LIMIT counts only those
+ * edges. A type matches a predicate IRI or its local name; one that can be neither matches nothing.
+ * @param types - the types, or undefined for every edge
+ * @returns the FILTER clause, or ""
+ */
+function typeFilter(types: readonly string[] | undefined): string {
+    if (types === undefined) {
+        return "";
+    }
+    const iris = types.flatMap((t) => iriTerm(t) ?? []);
+    const names = types.filter((t) => t !== "" && !NOT_LOCAL_NAME.test(t)).map((t) => `"${t}"`);
+    const tests = ["isLiteral(?o)"];
+    if (iris.length > 0) {
+        tests.push(`?p IN (${iris.join(", ")})`);
+    }
+    if (names.length > 0) {
+        tests.push(`REPLACE(STR(?p), "^.*[#/:]", "") IN (${names.join(", ")})`);
+    }
+    return ` FILTER(${tests.join(" || ")})`;
 }
 
 /**
@@ -156,7 +183,8 @@ function filters(filter: TripleFilter): string {
     const lang =
         language === "" ? "" : ` FILTER(!isLiteral(?o) || lang(?o) = "" || langMatches(lang(?o), "${language}"))`;
     const along = predicates.map((p) => `STRSTARTS(STR(?p), "${p}")`).join(" || ");
-    return predicates.length === 0 ? lang : `${lang} FILTER(isLiteral(?o) || ${along})`;
+    const prefixes = predicates.length === 0 ? "" : ` FILTER(isLiteral(?o) || ${along})`;
+    return `${lang}${prefixes}${typeFilter(filter.types)}`;
 }
 
 /**
@@ -212,5 +240,26 @@ export function aroundQuery(
         { form: "construct", ownLimit: false, ordered: false, templateVars: ["?s", "?p", "?o"] },
         limit,
         offset,
+    );
+}
+
+/** The predicate the degree query answers with: `<iri> <urn:graphty:degree> "n"`. */
+export const DEGREE_PREDICATE = "urn:graphty:degree";
+
+/**
+ * How many distinct resources each IRI links to, out or in, along the same predicates as
+ * `aroundQuery` (literals are attributes, not neighbors): a CONSTRUCT around an aggregate
+ * subquery, so it is read as N-Triples like every other query.
+ * @param iris - the IRIs as terms
+ * @param predicates - the predicate prefixes; empty means every predicate
+ * @returns the query
+ */
+export function degreeQuery(iris: readonly string[], predicates: readonly string[]): string {
+    const along = predicates.map((p) => `STRSTARTS(STR(?p), "${p}")`).join(" || ");
+    const filter = predicates.length === 0 ? "" : ` FILTER(${along})`;
+    return (
+        `CONSTRUCT { ?s <${DEGREE_PREDICATE}> ?d } WHERE { SELECT ?s (COUNT(DISTINCT ?n) AS ?d) WHERE { ` +
+        `VALUES ?s { ${iris.join(" ")} } { ?s ?p ?n FILTER(isIRI(?n) || isBlank(?n)) } UNION { ?n ?p ?s }${filter} ` +
+        `} GROUP BY ?s }`
     );
 }

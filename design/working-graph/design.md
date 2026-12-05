@@ -42,10 +42,13 @@ existing whole-graph word: `"graph"` (`data.nodePage`, `find`, `neighbors`, unio
 `catalog.optionsFor`) read only the view while the option is on and take no scope yet (decision
 78); `data.issues` reads the whole graph (decision 74).
 
-**`within?: "graph" | "visible"`, default `"graph"` (decisions C, 50)** on the
-threshold leaf (Top-N, percentile). The graphty app sets `"visible"` on the leaves its style
-cards make. A color binding's automatic domain and the legend's painted count read the whole
-graph and take no `within` yet (decision 18).
+**`within?: "graph" | "visible"` (decisions C, 50)** on the threshold leaf (Top-N, percentile).
+Unset, a style layer's rule ranks what is shown while the option is on (the owner's 2026-11-15
+"make the view the default", #10965) and the whole graph while it is off; a filter's rule and a
+saved set's rule rank the whole graph, since a filter cannot rank within what it shows. A
+binding's automatic scale (its domain, categories and order) and the legend's painted count read
+what the filters show, so a hidden element moves no color; with the option off they read the
+whole graph (decision 18).
 
 **The time dock.** Its track and extent span all time (the window's own control). With the
 option on, `time.bins` with no scope reads the visibility filter over all time, without the
@@ -128,8 +131,8 @@ original and is one of the agreement's named cases: a filter's own conditions, "
 - **Styling, View:** the Which head "N of M"; `styles.categories`, `styles.groups` counts and
   "Select these N"; legend category rows; the property row "on N" and "Matched nodes";
   `styles.agreement`; `styles.preview` bins; label declutter and its counts.
-- **Styling, Whole by default, `within` sets the view:** Top-N and percentile ranking.
-- **Styling, Whole:** the automatic color domain and the legend's painted count (decision 18).
+- **Styling, View by default, `within: "graph"` sets the whole graph:** Top-N and percentile ranking.
+- **Styling, View:** a binding's automatic scale and the legend's painted count (decision 18).
 - **Data views, View:** matches strip Degree; find box rows and counts; node inspector Degree and
   neighbors; decision 55's items; layer Values histogram; a selection card's Top-N bound and
   dates; table rows on Shown; source rows; load notices; expand and collapse; the time dock's
@@ -303,9 +306,11 @@ accident). The tests above stay as the backstop.
 17. **Undo of a filter step restores the dropped selection ids**; clearing or turning off the
     filter does not. Frame selection frames the shown selected nodes; `zoomToNodes(ids)` and a
     named scope frame the ids as given (a caller that names a node gets it framed).
-18. **`within` covers Top-N and percentile only**: a color binding's automatic domain and the
-    legend's painted count read the whole graph, so colors stay put as a filter changes;
-    `styles.preview` bins read the view. A `within` on either is additive when a consumer needs it.
+18. **A binding's automatic scale reads the view** (owner, 2026-11-14: filters apply to
+    everything by default): its domain, categories and order, `styles.preview` and the legend's
+    painted count read what the filters show, the time window aside, so a hidden element moves no
+    color; a filter change repaints the layers that bind a value. With the option off they read
+    the whole graph. A `within` on a binding is additive when a consumer needs the whole graph's.
 19. **A search allowed to find hidden items** is `find({ scope: "graph" })`; `excludedBy` marks
     hidden hits.
 20. **The honesty check's shape** (section 9).
@@ -387,7 +392,7 @@ accident). The tests above stay as the backstop.
     source replace's plan reads the whole graph's edge pairs for the same reason. It is listed in
     the whole-readers list under the case `"not agreed"` until the owner agrees it or it moves to
     the view. The legend is not a whole reader: its rows are the categories a shown element carries,
-    and only its painted count is the whole graph's (decision 18).
+    and its painted count is among what is shown (decision 18).
 75. **A filter's count says how many of its matches are shown** (`FilterConditionMatches.shown`,
     `StepsReading.total.shown`, both additive): the count and its range still read the whole
     graph (agreed point 5), and a card beside other filters adds ", 19 shown" when fewer of its

@@ -1,7 +1,7 @@
 /**
- * What yEd 3.25 draws of a yEd GraphML file where its drawing is not the file's values one for one: a folder whose
+ * What yEd 3.25 draws of a yEd GraphML or GML file where its drawing is not the file's values one for one: a folder whose
  * active realizer is closed (graphml-synthetic-nodes' `grp-closed`, whose three members and the edge between two of
- * them yEd never draws), a group inside another group, and a line with no color.
+ *  them yEd never draws), a group inside another group (in GraphML and in GML), and a line with no color.
  */
 
 import { describe, expect, it } from "vitest";
@@ -87,6 +87,27 @@ describe("yEd GraphML closed folders", () => {
     });
 });
 
+describe("yEd GML groups", () => {
+    it("paints an open group inside another group 20 darker in each channel than its file's color", async () => {
+        // yEd 3.25: gml-specimen-groups' inner group #E0E0FF is drawn #CCCCEB, gml-synthetic-coverage's nested #F5F5F5
+        // group #E1E1E1; a top-level group keeps its color
+        const group = (id: number, x: number, fill: string, gid?: number): string =>
+            `node [ id ${id} isGroup 1 graphics [ x ${x} y 0 w 100 h 60 type "roundrectangle" fill "${fill}" ]${gid === undefined ? "" : ` gid ${gid}`} ]`;
+        const text = `Creator "yFiles" graph [ directed 1
+${group(0, 0, "#F5F5F5")}
+${group(1, 10, "#E0E0FF", 0)}
+node [ id 2 graphics [ x 10 y 0 w 20 h 20 type "ellipse" fill "#C8C8C8" ] gid 1 ]
+]`;
+        const r = await registry.importGraph(text, { format: "gml", styles: true });
+        if (!r.styles) {
+            throw new Error("no styles");
+        }
+        const fill = [...resolveStyles(r.styles, "node", "fill", r.snapshot)];
+        const byId = Object.fromEntries(fill.map((v, i) => [String(r.snapshot.ids.idOf(i)), v]));
+        expect(byId).toMatchObject({ "0": "#f5f5f5", "1": "#cccceb", "2": "#c8c8c8" });
+    });
+});
+
 describe("yEd GraphML lines with no color", () => {
     it("paints neither the line nor its arrowheads of a LineStyle with hasColor false", async () => {
         // yed-graphml-specimen-edges-lines line-has-color-false: yEd draws nothing between its two nodes
@@ -153,5 +174,52 @@ describe("yEd GraphML border alpha", () => {
         }
         expect(resolveStyles(r.styles, "node", "borderColor", r.snapshot)[0]).toBe("#000000");
         expect(resolveStyles(r.styles, "node", "borderOpacity", r.snapshot)[0]).toBeCloseTo(0x40 / 255, 3);
+    });
+});
+
+describe("yEd GraphML heads on a bend that sits on its port", () => {
+    it("drops a polyline head whose bend sits on a port on or outside its node, and keeps one inside", async () => {
+        // yEd 3.25.1's SVG export of these edges (issue #10881): with the bend beside a head on a port on the node's
+        // outline or outside it, the leg to the port has no direction and yEd draws the head across the drawing, not at
+        // its end, as in GML (gml-synthetic-coverage 7 -> 8); from a port inside the node yEd clips the route to the
+        // outline first and draws the head there. Each edge: target, ports (sx sy tx ty), points, realizer.
+        const edges: [string, string, string, string?][] = [
+            // the target port on the box's side, its last bend on it; then the source's
+            ["t", "-20 0 0 20", "0,60 110,60 110,20"],
+            ["t", "0 20 40 0", "0,20 0,60 170,60"],
+            // both ports outside the boxes; a diamond's bottom vertex
+            ["t", "0 30 0 30", "0,30 0,60 110,60 110,30"],
+            ["d", "-20 0 0 20", "0,60 110,60 110,20"],
+            // kept: bends 10 off the ports; centered ports; ports inside the boxes; an arc, whose points are no bends;
+            // a generic edge, which the rule does not cover
+            ["t", "0 20 0 20", "0,30 0,60 110,60 110,30"],
+            ["t", "0 0 0 0", "0,0 0,60 110,60 110,0"],
+            ["t", "0 10 0 10", "0,10 0,60 110,60 110,10"],
+            ["t", "0 30 0 30", "0,30 0,60 110,60 110,30", "ArcEdge"],
+            ["t", "0 30 0 30", "0,30 0,60 110,60 110,30", "GenericEdge"],
+        ];
+        const node = (id: string, x: number, w: number, shape: string): string =>
+            `<node id="${id}"><data key="d6"><y:ShapeNode><y:Geometry x="${x - w / 2}" y="-20" width="${w}" height="40"/><y:Shape type="${shape}"/></y:ShapeNode></data></node>`;
+        const edge = ([t, ports, points, type = "PolyLineEdge"]: (typeof edges)[number]): string => {
+            const [sx, sy, tx, ty] = ports.split(" ");
+            const xy = points.split(" ").map((p) => `<y:Point x="${p.split(",")[0]}" y="${p.split(",")[1]}"/>`);
+            return `<edge source="s" target="${t}"><data key="d10"><y:${type}><y:Path sx="${sx}" sy="${sy}" tx="${tx}" ty="${ty}">${xy.join("")}</y:Path><y:Arrows source="standard" target="white_diamond"/></y:${type}></data></edge>`;
+        };
+        const text = `<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns" xmlns:y="http://www.yworks.com/xml/graphml">
+<key for="node" id="d6" yfiles.type="nodegraphics"/><key for="edge" id="d10" yfiles.type="edgegraphics"/>
+<graph edgedefault="directed" id="G">
+${node("s", 0, 40, "rectangle")}${node("t", 110, 80, "rectangle")}${node("d", 110, 80, "diamond")}
+${edges.map(edge).join("\n")}
+</graph></graphml>`;
+        const r = await registry.importGraph(text, { format: "graphml", styles: true });
+        const { styles } = r;
+        if (!styles) {
+            throw new Error("no styles");
+        }
+        const drawn = (property: "sourceArrow" | "targetArrow"): boolean[] =>
+            [...resolveStyles(styles, "edge", property, r.snapshot)].map((v) => v !== "none");
+        expect(drawn("sourceArrow")).toEqual([true, false, false, true, true, true, true, true, true]);
+        expect(drawn("targetArrow")).toEqual([false, true, false, false, true, true, true, true, true]);
     });
 });

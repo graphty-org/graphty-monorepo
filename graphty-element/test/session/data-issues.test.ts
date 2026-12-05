@@ -133,6 +133,113 @@ describe("session.data.issues", () => {
         session.dispose();
     });
 
+    it("finds two case spellings of one node in an edge table's ends, and merge-case merges the nodes", async () => {
+        const session = createGraphSession();
+        const csv = [
+            "sender,recipient,messages",
+            "John Smith,ann,3",
+            "John Smith,bob,2",
+            "john smith,cat,1",
+            "ann,john smith,4",
+            "bob,John Smith,5",
+            "ann,bob,1",
+        ].join("\n");
+        await session.data.import(
+            { type: "csv", config: { data: csv } },
+            { mapping: { rowsAre: "edges", source: "sender", target: "recipient", weight: "messages" } },
+        );
+        assert.strictEqual(session.data.nodes().length, 5);
+        // The ends make the nodes, so the spellings are in the node id column.
+        const found = issue(session, "case-variant:node:id");
+        assert.strictEqual(found?.count, 1);
+        assert.deepEqual(found?.fixes, ["merge-case"]);
+        assert.deepEqual(found?.params.examples, ["john smith"]);
+
+        const result = await session.data.fix("case-variant:node:id", "merge-case");
+        assert.deepEqual(result, { nodes: 1, edges: 2 });
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["John Smith", "ann", "bob", "cat"],
+        );
+        const smith = session.data
+            .edges()
+            .filter((edge) => edge.source === "John Smith" || edge.target === "John Smith");
+        assert.strictEqual(smith.length, 5);
+        assert.deepEqual(
+            session.data
+                .edges()
+                .filter((edge) => edge.target === "cat")
+                .map((edge) => [edge.source, edge.messages]),
+            [["John Smith", 1]],
+        );
+        assert.isUndefined(session.data.issues().find((each) => each.code === "case-variant"));
+        await session.undo();
+        assert.strictEqual(session.data.nodes().length, 5);
+        session.dispose();
+    });
+
+    it("finds node ids with stray spaces in an edge table's ends, and trim merges or renames the nodes", async () => {
+        const session = createGraphSession();
+        const csv = ["source,target,weight", "Ava,Ben,1", "Ava ,Chloe,2", "Ben ,Ava,3", "Chloe, Zed,4"].join("\n");
+        await session.data.import(
+            { type: "csv", config: { data: csv } },
+            { mapping: { rowsAre: "edges", source: "source", target: "target", weight: "weight" } },
+        );
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["Ava", "Ben", "Ava ", "Chloe", "Ben ", " Zed"],
+        );
+        assert.deepEqual(
+            session.data.issues().map((each) => each.id),
+            ["padded-space:node:id"],
+        );
+        const found = issue(session, "padded-space:node:id");
+        assert.strictEqual(found?.count, 3);
+        assert.deepEqual(found?.fixes, ["trim"]);
+        assert.sameMembers(found?.params.examples as unknown[], ["Ava ", "Ben ", " Zed"]);
+
+        const result = await session.data.fix("padded-space:node:id", "trim");
+        assert.deepEqual(result, { nodes: 3, edges: 3 });
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["Ava", "Ben", "Chloe", "Zed"],
+        );
+        assert.sameDeepMembers(
+            session.data.edges().map((edge) => [edge.source, edge.target, edge.weight]),
+            [
+                ["Ava", "Ben", 1],
+                ["Ava", "Chloe", 2],
+                ["Ben", "Ava", 3],
+                ["Chloe", "Zed", 4],
+            ],
+        );
+        assert.isUndefined(session.data.issues().find((each) => each.code === "padded-space"));
+        await session.undo();
+        assert.strictEqual(session.data.nodes().length, 6);
+        session.dispose();
+    });
+
+    it("finds two case spellings of one node id in a node table's id column", async () => {
+        const session = createGraphSession();
+        await session.data.import(
+            { type: "csv", config: { data: "id,team\nAnn,red\nann,blue\nAnn B,red\nBo,red\n" } },
+            { mapping: { rowsAre: "nodes", key: "id" } },
+        );
+        await session.data.addEdges([
+            { source: "ann", target: "Bo" },
+            { source: "Ann", target: "Ann B" },
+        ]);
+        const found = session.data.issues().find((each) => each.code === "case-variant");
+        assert.strictEqual(found?.id, "case-variant:node:id");
+        await session.data.fix("case-variant:node:id", "merge-case");
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["Ann", "Ann B", "Bo"],
+        );
+        assert.strictEqual(session.data.edges().length, 2);
+        session.dispose();
+    });
+
     it("lists nothing for a clean file", async () => {
         const session = createGraphSession();
         await session.data.import({ type: "csv", config: { data: "source,target,weight\na,b,1\nb,c,2\n" } });
@@ -231,6 +338,34 @@ describe("data.fix", () => {
         await session.data.fix("repeated-id:node", "merge-rows");
         assert.strictEqual(session.data.node("A010")?.holder, "Holder 10 again");
         assert.isUndefined(issue(session, "repeated-id:node"));
+        session.dispose();
+    });
+
+    it("tells an exact repeated edge from a parallel edge, and remove-exact removes only the exact ones", async () => {
+        const session = createGraphSession();
+        const csv = [
+            "from,to,amount,date",
+            "a,b,15000,2024-01-15",
+            "a,b,15000,2024-01-15",
+            "a,b,900,2024-02-01",
+            "c,d,10,2024-03-01",
+            "c,d,20,2024-03-02",
+        ].join("\n");
+        await session.data.import(
+            { type: "csv", config: { data: csv } },
+            { mapping: { rowsAre: "edges", source: "from", target: "to" } },
+        );
+        const found = issue(session, "repeated-edge:edge");
+        assert.strictEqual(found?.count, 3);
+        assert.deepEqual(found?.params, { pairs: 2, exact: 1 });
+        assert.deepEqual(found?.fixes, ["remove-exact", "merge"]);
+
+        assert.deepEqual(await session.data.fix("repeated-edge:edge", "remove-exact"), { nodes: 0, edges: 1 });
+        assert.sameMembers(edgeValues(session, "amount"), [15000, 900, 10, 20]);
+        // The parallel edges are still repeats of their pair, and merge is the fix left.
+        const left = issue(session, "repeated-edge:edge");
+        assert.strictEqual(left?.count, 2);
+        assert.deepEqual(left?.fixes, ["merge"]);
         session.dispose();
     });
 

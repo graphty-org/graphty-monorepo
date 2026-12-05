@@ -3938,6 +3938,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         pointerTicks++;
         advanceTick();
     };
+    /** How many of its moves were a run's execution starting: its result, when it lands, moves the tick again. */
+    let executionTicks = 0;
+    const advanceExecutionTick = (): void => {
+        executionTicks++;
+        advanceTick();
+    };
     /** How many of its moves were a visibility mask or a peek moving: what no value of an element reads. */
     let viewTicks = 0;
     const advanceViewTick = (): void => {
@@ -4653,7 +4659,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // Read when a run is defined, so a run records the accelerator attached when it ran.
         engine: runsOptions.engine ?? runEngine,
         defaultScope,
-        onExecution: advanceTick,
+        onExecution: advanceExecutionTick,
         onRemoved: (id: RunId) => {
             resultsSeen.delete(id);
             advanceTick();
@@ -6028,6 +6034,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         stateRevision: () => stateRevision,
         stateRevisionBesidesPointer: () => stateRevisionBesidesPointer,
         inputRevisionBesidesPointer: () => frozenTick() - pointerTicks,
+        inputRevisionBesidesExecutions: () => frozenTick() - executionTicks,
+        inputRevisionBesidesPointerAndExecutions: () => frozenTick() - pointerTicks - executionTicks,
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.

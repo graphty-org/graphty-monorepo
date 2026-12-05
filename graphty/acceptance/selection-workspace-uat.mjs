@@ -147,10 +147,11 @@ class Visit {
             if (this.side === "edge") {
                 await this.page.getByRole("tab", { name: /^Edge/ }).first().click();
             }
+            // v1's Style Nodes... button, or the v2 Style panel's Select nodes... line
+            const many = `${this.many[0].toUpperCase()}${this.many.slice(1)}`;
             await this.page
-                .getByRole("button", {
-                    name: `Style ${this.many[0].toUpperCase()}${this.many.slice(1)}...`,
-                })
+                .getByRole("button", { name: new RegExp(`^(Style ${many}|Select ${this.many})\\.\\.\\.`) })
+                .first()
                 .click();
             await this.ws.waitFor();
         } else {

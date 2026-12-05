@@ -343,6 +343,22 @@ describe("session.data.expand from a network source", () => {
         );
         assert.lengthOf(session.history.steps, steps);
     });
+
+    it("ends the start it published with a failure when the stored-credential lookup throws", async () => {
+        const session = await seeded("context");
+        attachCredentials(session.data, () => Promise.reject(new Error("store locked")));
+        const events: string[] = [];
+        session.on("source:expand-start", () => events.push("start"));
+        session.on("source:expanded", () => events.push("expanded"));
+        session.on("source:expand-failed", (detail) => events.push(`failed ${detail.code}`));
+        const steps = session.history.steps.length;
+
+        const error = await rejection(session.data.expand(["valjean"]));
+
+        assert.strictEqual((error as Error | null)?.message, "store locked");
+        assert.deepEqual(events, ["start", "failed E_SOURCE_RESPONSE"]);
+        assert.lengthOf(session.history.steps, steps);
+    });
 });
 
 describe("session.data.collapse", () => {

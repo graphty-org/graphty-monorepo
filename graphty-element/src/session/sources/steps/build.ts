@@ -2321,7 +2321,7 @@ class Builder {
                 at.st.pairsBelowMin++;
                 this.mark(at.st, "pairsBelowMin", { key: `${a.key}|${b.key}`, pair: [a.id, b.id] });
             } else {
-                this.linkEdge(at, a, b, [["shared", count]], rows);
+                this.linkEdge(at, a, b, [["shared", count], ...kindOf(at.link)], rows);
             }
         }
     }
@@ -2342,9 +2342,18 @@ class Builder {
                 for (const { row, index } of rows) {
                     this.touch(n, s, si, table, row, index, { valued: true });
                 }
-                this.linkEdge(at, holder, n, [], new Map(rows.map((each) => [each.index, each.row])));
+                this.linkEdge(at, holder, n, kindOf(at.link), new Map(rows.map((each) => [each.index, each.row])));
             }
             this.write(n, column, given, { src: s.source, si, row: first.index, step: s, st });
+            if (at.link.kind !== undefined) {
+                this.write(n, "kind", at.link.kind.name ?? column, {
+                    src: s.source,
+                    si,
+                    row: first.index,
+                    step: s,
+                    st,
+                });
+            }
         }
     }
 
@@ -3421,6 +3430,16 @@ export function ownTouches(n: BuiltNode, source: string): BuiltNode["touch"] {
 // Whether a step leaves a row out.
 function leftOut(s: Step, r: Row): boolean {
     return (s.except !== undefined && listed(s.except, r)) || (s.rows !== undefined && !listed(s.rows, r));
+}
+
+/**
+ * The `kind` column a link writes on its edges.
+ * @param link - The link.
+ * @returns The column and its value, or none.
+ */
+function kindOf(link: LinkRead): [string, CellValue][] {
+    const name = link.kind?.name;
+    return name === undefined ? [] : [["kind", name]];
 }
 
 // What an edge linking nodes that share a value says of its direction.

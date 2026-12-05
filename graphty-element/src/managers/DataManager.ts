@@ -3113,6 +3113,8 @@ export class DataManager implements Manager {
             n.takeDrawnPaint(look.paint);
         }
         this.builtNodes++;
+        // A Node built where its row already is moves no row, and only a walk of every Node finds it (#9739).
+        this.graphContext.getRowTable?.()?.moveLog.nodeMoved();
         placeNodeRow(n, index);
         this.nodeCache.set(nodeId, n);
         this.nodeMap.set(nodeId, n);

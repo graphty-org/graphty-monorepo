@@ -1,9 +1,9 @@
 /**
- * @file A guard that a draft's measured report under the source-steps experiment is unchanged now
- * that the scratch session measuring it carries the experiments with the limits (#10879): the
- * report keeps the file's own facts and its tooLarge. The measure still dispatches past the steps
- * compile step, so the experiment cannot show in the report yet; routing the measure through the
- * steps pipeline (#10905) is expected to replace the first test.
+ * @file Under the source-steps experiment, a draft's measured report runs the pipeline the load
+ * will, and the load leaves a complete report (#10905): the draft's report is the one
+ * `lastImport()` reads after `draft.load()`, and keeps the facts the experiment-off load reports
+ * (format, record counts, unmatched rows). The measure still holds the report to the session's
+ * limits (#10879).
  */
 
 import { assert, describe, it } from "vitest";
@@ -24,36 +24,71 @@ const JSON_WITH_STRAY = {
     },
 };
 
+interface Reports {
+    readonly draft: Record<string, unknown>;
+    readonly loaded: Record<string, unknown> | null;
+}
+
 /**
- * A draft's report for a source, in a session with these experiments.
+ * A draft's report for a source, and the report its load leaves, in a session with these experiments.
  * @param features - the experiments
  * @param source - the source
  * @param limits - the session's limits
- * @returns the report
+ * @returns the draft's report and `lastImport()` after the load
  */
-async function reportOf(
+async function reportsOf(
     features: readonly string[],
     source: { type: string; config: Record<string, unknown> },
     limits?: { renderCeiling: number },
-): Promise<unknown> {
+): Promise<Reports> {
     const session = createGraphSession({ features, ...(limits === undefined ? {} : { limits }) });
     try {
         const draft = await session.data.prepare(source);
-        return await draft.report();
+        const report = (await draft.report()) as unknown as Record<string, unknown>;
+        if (limits !== undefined) {
+            return { draft: report, loaded: null };
+        }
+        await draft.load();
+        return { draft: report, loaded: session.data.lastImport() as unknown as Record<string, unknown> | null };
     } finally {
         session.dispose();
     }
 }
 
-describe("a measured report under source-steps (guard: unchanged)", () => {
-    it("is still the report the experiment-off session measures", async () => {
-        for (const source of [CSV, JSON_WITH_STRAY]) {
-            assert.deepEqual(await reportOf(["source-steps"], source), await reportOf([], source));
-        }
-    });
+/**
+ * The facts the experiment does not change.
+ * @param report - a report
+ * @returns its format, record counts and unmatched rows
+ */
+function factsOf(report: Record<string, unknown>): unknown {
+    const counts = report.counts as Record<string, unknown>;
+    const rows = report.rows as { unmatched?: unknown } | undefined;
+    return {
+        format: report.format,
+        nodeRecords: counts.nodeRecords,
+        edgeRecords: counts.edgeRecords,
+        unmatched: report.unmatched,
+        unmatchedRows: rows?.unmatched ?? [],
+    };
+}
+
+describe("a draft's report under source-steps", () => {
+    for (const source of [JSON_WITH_STRAY, CSV]) {
+        it(`is the report the load leaves (${source.type})`, async () => {
+            const { draft, loaded } = await reportsOf(["source-steps"], source);
+            assert.deepEqual(draft, loaded);
+        });
+
+        it(`keeps the experiment-off load's facts (${source.type})`, async () => {
+            const on = await reportsOf(["source-steps"], source);
+            const off = await reportsOf([], source);
+            assert.deepEqual(factsOf(on.draft), factsOf(off.draft));
+            assert.deepEqual(factsOf(off.draft), factsOf(off.loaded as Record<string, unknown>));
+        });
+    }
 
     it("is still held to the session's limits", async () => {
-        const report = (await reportOf(["source-steps"], CSV, { renderCeiling: 2 })) as { tooLarge: unknown };
-        assert.deepEqual(report.tooLarge, { limit: 2, count: 3, of: "nodes", graph: { nodes: 0, edges: 0 } });
+        const { draft } = await reportsOf(["source-steps"], CSV, { renderCeiling: 2 });
+        assert.deepEqual(draft.tooLarge, { limit: 2, count: 3, of: "nodes", graph: { nodes: 0, edges: 0 } });
     });
 });

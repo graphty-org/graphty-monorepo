@@ -8,6 +8,7 @@
 
 import { assert, describe, it } from "vitest";
 
+import { defineSource, registerSource } from "../../../session";
 import { isGraphtyError } from "../../../src/errors";
 import { createGraphSession, type GraphSession } from "../../../src/session";
 import type { ImportColumnsInput, JoinChoices, LoadChoices } from "../../../src/session/types";
@@ -141,7 +142,6 @@ const OPEN: Readonly<Record<string, string>> = {
         ["reload"],
         "#10899: reloadSource with source-steps off keeps a held pair's first row instead of reducing its repeats",
     ),
-    "join link / prepare then load": "#10900: a link join is refused under source-steps",
 };
 
 /**
@@ -269,6 +269,29 @@ const JOINS: Readonly<Record<string, readonly [base: string, table: string, join
         "id,phone\na,1\nb,1\nc,2",
         { shape: "link", keys: [{ file: "id", graph: "id" }], link: { columns: ["phone"] } },
     ],
+    "link as nodes": [
+        "id,score\na,5\nb,6\nc,7",
+        "id,phone\na,1\nb,1\nc,2",
+        {
+            shape: "link",
+            keys: [{ file: "id", graph: "id" }],
+            link: { columns: ["phone"], as: "nodes", kind: "phone" },
+        },
+    ],
+    "link sharing two": [
+        "id,score\na,5\nb,6\nc,7",
+        "id,phone,mail\na,1,x\nb,1,x\nc,1,y",
+        {
+            shape: "link",
+            keys: [{ file: "id", graph: "id" }],
+            link: { columns: ["phone", "mail"], minShared: 2, kind: "same" },
+        },
+    ],
+    "link sharing none": [
+        "id,score\na,5\nb,6",
+        "id,phone\na,1\nb,2",
+        { shape: "link", keys: [{ file: "id", graph: "id" }], link: { columns: ["phone"] } },
+    ],
     rows: ["id,score\na,5\nb,6", "id,score\nc,7", { shape: "rows", keys: [{ file: "id", graph: "id" }] }],
 };
 
@@ -386,4 +409,67 @@ describe("load parity: a reload counts what it does as its load did (#10897)", (
             session.dispose();
         }
     });
+});
+
+/** The edge rows a mutable network source serves; a test changes them between a load and a refresh. */
+let served: { source: string; target: string; w: number }[] = [];
+
+registerSource(
+    defineSource({
+        id: "parity-repeat-live",
+        descriptor: { plainName: "Repeated edges (live)", params: [] },
+        records: () =>
+            Promise.resolve({
+                nodes: [{ id: "a" }, { id: "b" }, { id: "c" }],
+                edges: served.map((row) => ({ ...row })),
+            }),
+    }),
+);
+
+/**
+ * Load the live repeated-edge source under `repeatedEdges: "last"`, optionally serve new rows and
+ * refresh it, and read the graph.
+ * @param rows - The rows the load reads.
+ * @param on - Whether the source-steps experiment is on.
+ * @param refreshed - The rows a refresh reads, when the load is refreshed.
+ * @returns What the load, or the refresh, left.
+ */
+async function repeatLoad(rows: typeof served, on: boolean, refreshed?: typeof served): Promise<Picture> {
+    const session = createGraphSession({
+        features: on ? ["source-steps"] : [],
+        config: { data: { knownFields: { repeatedEdges: "last", edgeWeightPath: "w" } } },
+    });
+    try {
+        served = rows;
+        await session.data.import({ source: "parity-repeat-live", config: {} });
+        if (refreshed !== undefined) {
+            served = refreshed;
+            await session.data.refresh(session.data.loads()[0]?.key ?? "");
+        }
+        return picture(session);
+    } finally {
+        session.dispose();
+    }
+}
+
+describe("load parity: a network refresh folds a repeated pair as a load of its new rows does (#11531)", () => {
+    const before = [
+        { source: "a", target: "b", w: 2 },
+        { source: "a", target: "b", w: 5 },
+    ];
+    const after = [
+        { source: "a", target: "b", w: 3 },
+        { source: "a", target: "b", w: 7 },
+    ];
+    // A pair the graph holds takes the refresh's values; a pair it lacks is added by the refresh.
+    for (const [kind, rows] of [
+        ["changed", before],
+        ["added", [{ source: "a", target: "c", w: 1 }]],
+    ] as const) {
+        for (const on of [false, true]) {
+            it(`repeated edges, last / refresh, ${kind} pair, source-steps ${on ? "on" : "off"}`, async () => {
+                assert.deepStrictEqual(await repeatLoad([...rows], on, after), await repeatLoad(after, on));
+            });
+        }
+    }
 });

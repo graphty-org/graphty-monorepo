@@ -109,4 +109,26 @@ describe("recoloring every node on the batched render path", () => {
             );
         }
     });
+
+    it("hides every row on one frame, and shows them again on one frame (issue #11470)", async () => {
+        const { element, everything } = await mounted();
+        const painter = element.graph.getStylePainter();
+        const batches = element.graph.getNodeBatches();
+        assert.isNotNull(batches, "the batched path draws the rows");
+        let partFrames = 0;
+        const observer = element.graph.scene.onAfterRenderObservable.add(() => {
+            partFrames += painter.hasPendingNodes ? 1 : 0;
+        });
+        cleanups.push(() => element.graph.scene.onAfterRenderObservable.remove(observer));
+
+        await element.session.styles.hideRow(everything, true);
+        await settle(element);
+        assert.strictEqual(batches.columnRowCount, 0, "no row is drawn once the layer is hidden");
+        assert.strictEqual(partFrames, 0, "no frame is drawn with part of the hide still waiting");
+
+        await element.session.styles.hideRow(everything, false);
+        await settle(element);
+        assert.strictEqual(batches.columnRowCount, ROWS, "every row is drawn again once the layer is shown");
+        assert.strictEqual(partFrames, 0, "no frame is drawn with part of the show still waiting");
+    });
 });

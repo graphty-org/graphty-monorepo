@@ -14,6 +14,13 @@ import type { Scene } from "@babylonjs/core/scene.js";
  * the order they were before, and a mesh switched on is in the next list it is asked for. Only a
  * mesh's own switch is read here; an enabled mesh under a disabled parent stays in and Babylon
  * skips it as it always did.
+ *
+ * A mesh with a layer mask of 0 is left out too: no camera can draw it, since Babylon only draws a
+ * mesh whose mask shares a bit with the camera's. Such a mesh is a label's plane drawn by the label
+ * atlas or the glyph draw; Babylon still computed every one's world matrix (camera-facing, so never
+ * cached) and checked it before reading the mask, and on a 10,000-label graph that walk was most
+ * of the frame after a layout switch (issue #11330). Whatever reads a plane's matrix computes it
+ * when it reads it (`computeWorldMatrix`, `getWorldMatrix`), in the same frame, from the same camera.
  * @param scene - The scene whose candidate list is narrowed.
  */
 export function drawOnlyEnabledMeshes(scene: Scene): void {
@@ -23,7 +30,7 @@ export function drawOnlyEnabledMeshes(scene: Scene): void {
         const { meshes } = scene;
         let count = 0;
         for (const mesh of meshes) {
-            if (mesh.isEnabled(false)) {
+            if (mesh.layerMask !== 0 && mesh.isEnabled(false)) {
                 data[count++] = mesh;
             }
         }

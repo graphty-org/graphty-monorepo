@@ -567,8 +567,9 @@ export class LabelAtlas {
             return;
         }
 
-        // Babylon computed every enabled plane's world matrix while it chose this frame's meshes
-        // (before it read their layer mask), and computes none while the list is frozen, when nothing moves.
+        // Each shown plane's world matrix is computed here, once a frame: Babylon leaves planes no camera draws
+        // out of the meshes it chooses from (enabledMeshCandidates), and computes nothing while the list is
+        // frozen, when nothing moves.
         const frozen = activeMeshesFrozen(this.scene);
         if (frozen && !this.changed) {
             // A still scene: the instances written last frame are this frame's.

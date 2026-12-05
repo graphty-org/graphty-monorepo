@@ -4275,8 +4275,7 @@ export class LayoutManager implements Manager {
         // "implemented it as a deliberate no-op" by looking for a property.
         // Reported, not thrown. This runs inside the derivation pass of the add, and a throw there
         // would abort the rest of that pass -- its repaint -- over a layout that cannot place the
-        // graph as it stands: bfs over nodes whose edges have not arrived yet is disconnected
-        // until they do. A frame that cannot step is reported the same way.
+        // graph as it stands: planar over the edges of K5. A frame that cannot step is reported the same way.
         // A layout built over an empty graph still owes its pre-steps, and the first frame spends
         // them over every node and edge there is by then. Blind steps here would run first, over
         // whatever part of the graph has arrived -- the nodes without their edges, when the edges
@@ -4284,7 +4283,7 @@ export class LayoutManager implements Manager {
         // data and seed then settled somewhere else than when the layout was built over it.
         // Batched: a row drawn with no `Node` reaches a static engine only through the freeze, which
         // marks it stale; with no freeze here the engine published its old answer and the add's
-        // placement -- and a refusal of it, such as bfs over a disconnected graph -- fell to a later
+        // placement -- and a refusal of it, such as planar over K5 -- fell to a later
         // frame, after the awaited add had resolved. Objects told it by `addNode` and keeps master's path.
         if (this.dataManager.renderLimits?.batched() === true) {
             wholeGraph(this.dataManager);

@@ -68,6 +68,8 @@ interface AnalyzePopoverProps {
     onStarted: (name: string) => void;
     /** Called with a path search's run as it starts, so its row is selected. */
     onPathStarted?: (run: Run) => void;
+    /** Called with any other run Run starts, so its row is selected and its progress shows. */
+    onRunStarted?: (run: Run) => void;
     /** Open with the Shortest path pop-over open beside the list (P, Path between...). */
     path?: boolean;
     /** An algorithm to open on, for a story. */
@@ -97,6 +99,7 @@ interface AnalyzePopoverProps {
  * @param props.initialFilter - The filter text to open with
  * @param props.initialValues - The settings to open the picked algorithm with
  * @param props.onPathStarted - Called with a path search's run as it starts
+ * @param props.onRunStarted - Called with any other run Run starts
  * @param props.path - Open straight on the Path form
  * @returns The popover's body
  */
@@ -106,6 +109,7 @@ export function AnalyzePopover({
     onTab,
     onStarted,
     onPathStarted,
+    onRunStarted,
     path = false,
     initialPick,
     initialFilter = "",
@@ -190,8 +194,9 @@ export function AnalyzePopover({
         ) : null;
 
     const runIt = (descriptor: AlgorithmDescriptor): void => {
-        startAlgorithm(session, descriptor, values);
+        const run = startAlgorithm(session, descriptor, values);
         onStarted(wordsFor(descriptor).name);
+        onRunStarted?.(run);
         onClose();
     };
 

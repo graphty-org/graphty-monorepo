@@ -549,7 +549,7 @@
             "edge.color": 1,
             "edge.width": 1,
             "edge.opacity": 1,
-            "edge.dash": 0.99,
+            "edge.dash": 1,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
             "edge.arrow": 1,
@@ -565,7 +565,8 @@
             "background": 1,
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "node.sizeToExtent": 1
         },
         "cx-radiation-bibliography@matched": {
             "node.present": 1,
@@ -600,12 +601,12 @@
             "label.backgroundBorder": 1,
             "edge.present": 1,
             "edge.extra": 1,
-            "edge.route": 0.981,
+            "edge.route": 0.995,
             "edge.curve": 0.995,
             "edge.color": 1,
             "edge.width": 1,
             "edge.opacity": 1,
-            "edge.dash": 0.99,
+            "edge.dash": 1,
             "edge.dashPeriod": 1,
             "edge.gradient": 1,
             "edge.arrow": 1,
@@ -757,7 +758,8 @@
             "background": 1,
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "node.sizeToExtent": 1
         },
         "cx-repro-unplaced-boxes@matched": {
             "node.present": 1,
@@ -8841,7 +8843,7 @@
             "raster.canvas": 0.99,
             "raster.label": 0.96,
             "raster.nodeBody": 0.99,
-            "raster.nodeOutline": 0.97
+            "raster.nodeOutline": 0.98
         },
         "cys-specimen-groups@matched": {
             "node.present": 1,
@@ -16752,8 +16754,8 @@
             "background": 1,
             "raster.canvas": 0.99,
             "raster.label": 0.95,
-            "raster.nodeBody": 0.98,
-            "raster.nodeOutline": 0.95
+            "raster.nodeBody": 0.99,
+            "raster.nodeOutline": 0.96
         },
         "dot-specimen-node-shapes-p2": {
             "node.present": 1,
@@ -17584,7 +17586,7 @@
             "frame.rotation": 1,
             "frame.zoom": 1,
             "background": 1,
-            "raster.arrowhead": 0.91,
+            "raster.arrowhead": 0.92,
             "raster.canvas": 0.98,
             "raster.edge": 0.96,
             "raster.label": 0.93,
@@ -18030,7 +18032,8 @@
             "background": 1,
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "node.sizeToExtent": 1
         },
         "gexf-hsk-chars@matched": {
             "node.present": 1,
@@ -24296,7 +24299,7 @@
             "background": 1,
             "raster.arrowhead": 0.92,
             "raster.canvas": 0.99,
-            "raster.edge": 0.94,
+            "raster.edge": 0.95,
             "raster.label": 0.93,
             "raster.nodeBody": 0.97,
             "raster.nodeOutline": 0.95,
@@ -30449,8 +30452,8 @@
             "background": 1,
             "raster.canvas": 0.99,
             "raster.label": 0.92,
-            "raster.nodeBody": 0.98,
-            "raster.nodeOutline": 0.96,
+            "raster.nodeBody": 0.99,
+            "raster.nodeOutline": 0.97,
             "stray.extra": 1
         },
         "json-cyjs-synth-nodes@matched": {
@@ -30730,7 +30733,8 @@
             "background": 1,
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "node.sizeToExtent": 0
         },
         "json-vis-lesmiserables@matched": {
             "node.present": 1,
@@ -30823,7 +30827,8 @@
             "background": 1,
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "node.sizeToExtent": 1
         },
         "json-vis-nodelegend@matched": {
             "node.present": 1,
@@ -30908,7 +30913,8 @@
             "background": 1,
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "node.sizeToExtent": 1
         },
         "json-vis-siblings@matched": {
             "node.present": 1,
@@ -31120,7 +31126,8 @@
             "background": 1,
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "node.sizeToExtent": 1
         },
         "json-vis-transparency@matched": {
             "node.present": 1,
@@ -31215,7 +31222,8 @@
             "background": 1,
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "node.sizeToExtent": 1
         },
         "json-vis-unix@matched": {
             "node.present": 1,
@@ -31318,7 +31326,8 @@
             "background": 1,
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
-            "edge.wiggle": 1
+            "edge.wiggle": 1,
+            "node.sizeToExtent": 1
         },
         "json-vis-world@matched": {
             "node.present": 1,
@@ -33446,7 +33455,7 @@
             "background": 1,
             "raster.canvas": 0.99,
             "raster.label": 0.86,
-            "raster.nodeBody": 0.97,
+            "raster.nodeBody": 0.99,
             "raster.nodeOutline": 0.96
         },
         "pajek-specimen-node-fills-borders-p3@matched": {
@@ -33513,7 +33522,7 @@
             "background": 1,
             "raster.canvas": 0.99,
             "raster.label": 0.87,
-            "raster.nodeBody": 0.98,
+            "raster.nodeBody": 0.99,
             "raster.nodeOutline": 0.97
         },
         "pajek-specimen-node-shapes-p2": {
@@ -33539,7 +33548,7 @@
             "raster.canvas": 0.99,
             "raster.label": 0.87,
             "raster.nodeBody": 0.98,
-            "raster.nodeOutline": 0.96
+            "raster.nodeOutline": 0.97
         },
         "pajek-specimen-node-shapes-p2@matched": {
             "node.present": 1,
@@ -33884,7 +33893,7 @@
             "frame.zoom": 1,
             "background": 1,
             "raster.canvas": 0.97,
-            "raster.edge": 0.95,
+            "raster.edge": 0.96,
             "raster.label": 0.86,
             "raster.nodeBody": 0.96,
             "raster.nodeOutline": 0.94,
@@ -36584,7 +36593,7 @@
             "raster.canvas": 0.99,
             "raster.label": 0.96,
             "raster.nodeBody": 0.99,
-            "raster.nodeOutline": 0.97
+            "raster.nodeOutline": 0.98
         },
         "xgmml-specimen-groups@matched": {
             "node.present": 1,
@@ -42044,7 +42053,7 @@
             "frame.zoom": 1,
             "background": 1,
             "raster.nodeBody": 0.98,
-            "raster.nodeOutline": 0.94,
+            "raster.nodeOutline": 0.95,
             "raster.canvas": 0.99
         },
         "yed-live-graphml-specimen-node-fills-borders@matched": {
@@ -42089,7 +42098,7 @@
             "frame.zoom": 1,
             "background": 1,
             "raster.nodeBody": 0.98,
-            "raster.nodeOutline": 0.96,
+            "raster.nodeOutline": 0.97,
             "raster.canvas": 0.99
         },
         "yed-live-graphml-specimen-node-shapes-p2": {
@@ -56478,9 +56487,9 @@
             },
             "edge.curve": {
                 "floor": 0.989,
-                "to": 0.979,
-                "reason": "vis-network dynamic curves, accepted for now by the owner (#4271): #4587 (bb47a56637) bowed them as deep as vis-network does on files it lays out (route 0.972 to 0.968, curve 0.986 to 0.989), and #5317 (8c00d5c5b6, #5299) settles the support points from a fixed start once the nodes stop, so the curves no longer depend on how frames split (route 0.968 to 0.961, curve 0.989 to 0.979); the earlier rates were where frame timing happened to leave them (bisected in #5332)",
-                "date": "2026-11-01"
+                "to": 0.975,
+                "reason": "tracked by #5708: vis-network stopped its seeded layout at the 1000-iteration stabilization cap with this edge's dynamic-curve support body mid-swing (net force 1.37, the largest of 484 bodies, median 0.07), which no rest-state model of vis-network's forces reproduces, only replaying vis-network's whole layout, the mechanism #5708 records for this edge's edge.route; the miss is 0.001, from #10424's exact border band moving graphty's cut point by 0.015 px; before that, to 0.979 (2026-11-01): vis-network dynamic curves, accepted for now by the owner (#4271): #4587 (bb47a56637) bowed them as deep as vis-network does on files it lays out (route 0.972 to 0.968, curve 0.986 to 0.989), and #5317 (8c00d5c5b6, #5299) settles the support points from a fixed start once the nodes stop, so the curves no longer depend on how frames split (route 0.968 to 0.961, curve 0.989 to 0.979); the earlier rates were where frame timing happened to leave them (bisected in #5332)",
+                "date": "2026-11-29"
             },
             "edge.arrowShape": {
                 "floor": 1,

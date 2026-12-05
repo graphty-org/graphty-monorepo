@@ -114,11 +114,12 @@ revert; a red **full run** holds only the pull requests that touch its failing l
 
 ## Renewing the loop
 
-A /loop is a CronCreate recurring job, and those expire after 7 days: the job fires one last time and is deleted,
-with no warning, and CronList never shows when a job was created. The PostToolUse hook `tools/loop-record-hook.mjs`
-records every round's CronCreate in `tmp/<round name>/loop-created` (JSON: id, session, cron, prompt, createdAt; a
-one-client loop running both skills keeps it under `tmp/pipeline-round/`), and the Stop hook
-`tools/issue-round-idle-hook.mjs` blocks that session once the record is 6 days old, with the exact CronCreate to run
+A /loop is a CronCreate recurring job, and those expire after the job's `maxAgeMs` (30 days as of 2026-11; 7 days
+before): the job fires one last time and is deleted, with no warning, and CronList never shows when a job was created.
+The PostToolUse hook `tools/loop-record-hook.mjs` records every round's CronCreate in `tmp/<round name>/loop-created`
+(JSON: id, session, cron, prompt, createdAt, maxAgeMs; a one-client loop running both skills keeps it under
+`tmp/pipeline-round/`), and the Stop hook `tools/issue-round-idle-hook.mjs` blocks that session from one day before it
+expires, with the exact CronCreate to run
 and the CronDelete after it. Do what it says; never write the file by hand. A loop started before the hook existed
 has no record: renew it by hand (CronCreate the same cron and prompt, then CronDelete the old id).
 

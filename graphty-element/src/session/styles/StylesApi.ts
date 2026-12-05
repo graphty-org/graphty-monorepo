@@ -214,6 +214,7 @@ import {
 import {
     checkLayerSpec,
     type CompiledLayer,
+    documentLayerIds,
     isElementSource,
     type Layer,
     type LayerCheck,
@@ -225,6 +226,7 @@ import {
     type RepaintContext,
     type RepaintReason,
     type RepaintReport,
+    SAVED_LAYER_ID,
     sourceOf,
     specOf,
     type ValidationResult,
@@ -551,7 +553,7 @@ export interface BranchesView {
 export interface DraftView {
     /** The ring's color, on each node the commit would merge into one already in the graph. */
     readonly merged: string;
-    /** The dashed border's color on each node the commit would add, and each edge it would add. */
+    /** The fill of each node the commit would add, at its own size, and the color of each edge it would add. */
     readonly new: string;
     /**
      * A dotted border's color on each node of a space a step joins into that no row of the step
@@ -559,7 +561,7 @@ export interface DraftView {
      */
     readonly untouched?: string;
     /**
-     * While Before shows: the dashed border's color on each node the commit would remove, and each edge
+     * While Before shows: the fill of each node the commit would remove, and the color of each edge
      * it would remove, both drawn at 0.4 opacity. Absent, they keep the base look.
      */
     readonly removed?: string;
@@ -581,7 +583,7 @@ export interface DraftView {
           };
     /**
      * Colors by step instead of by what the commit does: each listed step's merged nodes get a ring,
-     * its new nodes and edges a dashed border, and, with an `untouched` color, its untouched nodes a
+     * its new nodes a fill and its new edges a color, and, with an `untouched` color, its untouched nodes a
      * dotted border, all in the step's color; `merged`, `new` and `untouched` then draw only what no
      * listed step drew. Read when the view is shown: show it again after the draft changes.
      */
@@ -611,6 +613,12 @@ export interface DraftView {
      * keeps its own size.
      */
     readonly newSize?: number;
+    /**
+     * False draws none of what the commit changes -- no merged ring, new fill, untouched or removed mark, step
+     * color or wider ring -- only `mark` at full strength and `rest`, over the graph's own style: picking
+     * elements of a draft shown in its own look. Absent or true, the changes are drawn.
+     */
+    readonly changes?: boolean;
 }
 
 /**
@@ -667,8 +675,8 @@ export interface StylesApi {
     /**
      * Draw a displayed source draft's join preview (`draft.display(true)`, under the `source-steps`
      * experiment): every layer of the stack is suspended (kept, listed, and not an undo step), as a
-     * branches view suspends it; a ring is drawn on each node the commit would merge, a dashed
-     * border round a hollow node, in front of the edges and behind every node the graph holds (so the
+     * branches view suspends it; a ring is drawn on each node the commit would merge, a fill in
+     * `new` at the node's own size, in front of the edges and behind every node the graph holds (so the
      * graph the reader has stays in sight under hundreds of new nodes), on each node it would add, and each edge it
      * would add is drawn dashed, read from `graphty.draft`; with `steps`, a node two listed steps
      * merge gets a wider ring; with `removed`, what it would remove is marked while Before shows. The selection ring and the hover mark stay. It shares the one view with
@@ -1968,6 +1976,14 @@ export interface StylesSources {
     readonly stateRevisionBesidesPointer?: () => number;
     /** {@link inputRevision} less its moves for the selection, the hover and the pins; see `stateRevisionBesidesPointer`. */
     readonly inputRevisionBesidesPointer?: () => number;
+    /**
+     * {@link inputRevision} less its moves for a run's execution starting, which changes no value a
+     * count reads: its result moves the input revision again when it lands. Lets `counts` keep a
+     * layer's answer while a run computes (issue #11593). Absent, {@link inputRevision}.
+     */
+    readonly inputRevisionBesidesExecutions?: () => number;
+    /** {@link inputRevisionBesidesPointer} less the executions; see `inputRevisionBesidesExecutions`. */
+    readonly inputRevisionBesidesPointerAndExecutions?: () => number;
     /** Moves on every commit of a set's members, which a `member` selector reads with no input move. */
     readonly setsRevision?: () => number;
     /**
@@ -2227,9 +2243,6 @@ const NOTHING_PAINTED: RepaintReport = Object.freeze({ nodes: 0, edges: 0 });
 
 /** What every folder id starts with, which no layer id can (a layer id has no colon). */
 const FOLDER = "folder:";
-
-/** A saved layer or folder id a document may give back: the form {@link mintLayerId} writes. */
-const SAVED_ID = /^[a-z][a-z0-9_-]*$/;
 
 /** The tree a consumer reads, per stack, so the same array comes back until the stack changes. */
 const treeCache = new WeakMap<readonly CompiledLayer[], readonly StyleRow[]>();
@@ -2625,9 +2638,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                       ],
             reading,
         );
-    const keptCounts = countCache(sources.inputRevision ?? ((): number => 0), sources.stateRevision);
+    // Counts read neither a run's status nor its execution, only its result: kept while one computes.
+    const countInput = sources.inputRevisionBesidesExecutions ?? sources.inputRevision ?? ((): number => 0);
+    const countInputBesidesPointer =
+        sources.inputRevisionBesidesPointerAndExecutions ?? sources.inputRevisionBesidesPointer;
+    const keptCounts = countCache(countInput, sources.stateRevision);
     /** {@link keptCounts} across selection, hover and pin changes, for a layer they cannot move ({@link pointerFree}). */
-    const keptCountsPointerFree = countCache(sources.inputRevisionBesidesPointer, sources.stateRevisionBesidesPointer);
+    const keptCountsPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
     /** Each kept count stamped with a later revision, so a kept answer still says when counts may have moved. */
     const restamped = new WeakMap<StyleCounts, StyleCounts>();
     /**
@@ -2650,12 +2667,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
     // What a layer selects among the drawn elements, kept as its counts are: what is drawn reads
     // the stack too (a hidden look, the time window's layer between ghost and hide).
-    const keptMembership = countCache(sources.inputRevision ?? ((): number => 0), sources.stateRevision);
+    const keptMembership = countCache(countInput, sources.stateRevision);
     /** {@link keptMembership} across selection, hover and pin changes, for a selector that does not follow them. */
-    const keptMembershipPointerFree = countCache(
-        sources.inputRevisionBesidesPointer,
-        sources.stateRevisionBesidesPointer,
-    );
+    const keptMembershipPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
 
     /** One disabled stand-in per element base layer, so a repaint sees the same object each time. */
     const baseStandIns = new WeakMap<CompiledLayer, CompiledLayer>();
@@ -3270,29 +3284,12 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @returns The ids, by place.
      */
-    const documentIds = (document: StyleDocument): LayerId[] => {
-        const taken = new Set(byId().keys());
-        const kept = document.layers.map((_spec, index) => {
-            const saved = document.ids?.[index];
-            if (typeof saved !== "string" || !SAVED_ID.test(saved) || taken.has(saved)) {
-                return undefined;
-            }
-
-            taken.add(saved);
-            return saved;
-        });
-
-        return document.layers.map((spec, index) => {
-            const own = kept[index];
-            if (own !== undefined) {
-                return own;
-            }
-
-            const id = mintLayerId(typeof spec.name === "string" ? spec.name : "", taken);
-            taken.add(id);
-            return id;
-        });
-    };
+    const documentIds = (document: StyleDocument): LayerId[] =>
+        documentLayerIds(
+            document.layers.map((spec) => spec.name),
+            document.ids,
+            new Set(byId().keys()),
+        );
 
     /**
      * The id a new layer gets, which is free of every id the stack already holds.
@@ -4340,7 +4337,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const taken = new Set(folderIdsOf(rows).map((id) => id.slice(FOLDER.length)));
         return (name: string, saved?: string): StyleRowId => {
             const own = typeof saved === "string" && saved.startsWith(FOLDER) ? saved.slice(FOLDER.length) : "";
-            const id = SAVED_ID.test(own) && !taken.has(own) ? own : mintLayerId(name, taken);
+            const id = SAVED_LAYER_ID.test(own) && !taken.has(own) ? own : mintLayerId(name, taken);
             taken.add(id);
             return `${FOLDER}${id}`;
         };

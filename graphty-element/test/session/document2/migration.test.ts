@@ -163,7 +163,38 @@ function isEdgeRef(value: unknown): boolean {
 
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
+/**
+ * Whether a value is a JSON object.
+ * @param value - The value.
+ * @returns True for a non-null, non-array object.
+ */
+function isObject(value: unknown): value is JsonObject {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 describe("a version 1 project file, migrated", () => {
+    it("validates for every file of the comparison corpus, a source-steps one with its steps read", () => {
+        const { files } = readJson("../test/session/document2/fixtures/version1-opens.json") as unknown as {
+            files: Record<string, { text: string }>;
+        };
+        for (const [name, { text }] of Object.entries(files)) {
+            const value = JSON.parse(text) as JsonObject & { members: JsonObject[] };
+            const data = value.members.find((member) => member.kind === "graphty-data")?.graph as
+                { nodes: JsonObject[]; links: JsonObject[] } | undefined;
+            const migrated = migrateDocument1(value, [], {
+                nodes: data?.nodes ?? [],
+                links: data?.links ?? [],
+                steps: true,
+            });
+            assert.isDefined(migrated, name);
+            const sections = Object.values((migrated as { sections: Record<string, JsonObject> }).sections);
+            assert.deepEqual(invalid(migrated), [], name);
+            for (const section of sections) {
+                assert.deepEqual(invalid(section), [], `${name}: ${String(section.kind)}`);
+            }
+        }
+    });
+
     it("reads a session layout named by its engine as the arrangement, the engine's own options in drawnBy", async () => {
         const session = await baseSession();
         const v1 = JSON.parse((await session.project.save({ format: 1 })).text) as JsonObject;
@@ -237,7 +268,7 @@ describe("a version 1 project file, migrated", () => {
         assert.strictEqual((selected[0] as { key: string }).key, "b|c#1");
 
         // Each run's edge values, by position in version 1, are now by reference, each an edge the data holds.
-        const run = (results.runs as Record<string, { edges: { refs: unknown[] }; bindsTo: JsonObject }>).reader__links;
+        const run = (results.runs as Record<string, { edges: { refs: unknown[] }; bindsTo: JsonObject }>).links;
         assert.lengthOf(run.edges.refs, 2);
         for (const ref of run.edges.refs) {
             assert.isTrue(isEdgeRef(ref));
@@ -266,36 +297,42 @@ describe("a version 1 project file, migrated", () => {
         const session = await busySession();
         const { sections } = await migrated(session, true);
         const { data, style, settings, results, view } = sections;
-        const [reader, source] = data.sources as JsonObject[];
-        const space = `source:${String(source.id)}`;
-        assert.match(String(source.id), /^src_[0-9A-HJKMNP-TV-Z]{26}$/);
-        assert.strictEqual(source.kind, "derived");
-        assert.match(String((source.origin as JsonObject).copy), ULID);
-        assert.deepStrictEqual(reader, {
-            id: "reader",
-            kind: "reader",
-            origin: reader.origin,
-            copy: { operations: [] },
-        });
-        assert.deepStrictEqual(data.joins, [{ op: "join.add", source: source.id }]);
-        const mapping = source.mapping as { nodes: JsonObject; edges: JsonObject };
-        assert.deepStrictEqual(mapping.nodes, { key: "id", space });
-        assert.include(mapping.edges, { sourceSpace: space, targetSpace: space });
+        // No load supplied the rows: the reader added each, as the version 2 writer writes it.
+        const [reader, ...loads] = data.sources as JsonObject[];
+        const space = "source:reader";
+        assert.deepStrictEqual(loads, []);
+        assert.strictEqual(reader.kind, "reader");
+        assert.match(String((reader.origin as JsonObject).copy), ULID);
+        const { operations } = reader.copy as { operations: JsonObject[] };
+        assert.deepStrictEqual(
+            operations.flatMap((operation) => (isObject(operation.node) ? [operation.node] : [])),
+            ["a", "b", "c"].map((key) => ({ space, key })),
+        );
+        assert.deepStrictEqual(
+            operations.flatMap((operation) => (isEdgeRef(operation.edge) ? [operation.edge] : [])),
+            [
+                { load: "reader", key: "a|b#1" },
+                { load: "reader", key: "b|c#1" },
+            ],
+        );
+        assert.deepStrictEqual(data.joins, []);
         assert.match(String(data.build), ULID);
 
-        // The style keeps the layers that name no element; the one picking node a moves to view.
+        // The style keeps the layers that name no element and read no run; the one picking node a,
+        // and the one reading a run (no recipe step makes a project's runs), move to view.
         assert.deepStrictEqual(
             (style.layers as JsonObject[]).map((layer) => layer.name),
-            ["Connections", "Dept 1"],
+            ["Dept 1"],
         );
         assert.deepStrictEqual(
             (style.valueLabels as JsonObject[]).map((label) => label.path),
             ["data.dept"],
         );
-        const picked = (view.layers as JsonObject[])[0];
+        const [connections, picked] = view.layers as JsonObject[];
+        assert.strictEqual(connections.name, "Connections");
         assert.deepStrictEqual(picked.selector, { match: "ids", nodes: [{ space, key: "a" }] });
         assert.notProperty(picked, "after");
-        assert.deepStrictEqual(view.order, [...(style.layers as JsonObject[]).map((layer) => layer.id), picked.id]);
+        assert.deepStrictEqual(view.order, [connections.id, (style.layers as JsonObject[])[0].id, picked.id]);
 
         // Every set is in the view, by a set_<ULID> id; every run is a view run record; no recipe.
         assert.deepStrictEqual(
@@ -310,9 +347,10 @@ describe("a version 1 project file, migrated", () => {
             assert.match(String(set.id), /^set_[0-9A-HJKMNP-TV-Z]{26}$/);
         }
 
+        // A hand-started run keeps its id; started with no scope, it runs again over the default.
         assert.deepStrictEqual(
-            (view.runs as JsonObject[]).map((run) => [run.id, run.algorithm, run.scope]),
-            [["reader__links", "degree", "graph"]],
+            (view.runs as JsonObject[]).map((run) => [run.id, run.algorithm, run.scope, run.defaultScope]),
+            [["links", "degree", "graph", true]],
         );
         assert.include(view.layout as JsonObject, { dimension: 3 });
         assert.notProperty(view.layout as JsonObject, "algorithm");
@@ -322,7 +360,7 @@ describe("a version 1 project file, migrated", () => {
 
         // Base64 columns are plain numbers; the pinned node is pinned, the rest is the layout's output.
         assert.deepStrictEqual(view.pinned, [{ node: { space, key: "a" }, position: { x: 1, y: 2, z: 3 } }]);
-        const run = (results.runs as Record<string, { nodes: { columns: { value: unknown[] } } }>).reader__links;
+        const run = (results.runs as Record<string, { nodes: { columns: { value: unknown[] } } }>).links;
         assert.deepStrictEqual(run.nodes.columns.value, [1, 2, 1]);
         // The filter in force in graph.filter's form (spec 4.7 rule 4).
         assert.deepStrictEqual(view.visibility, {
@@ -337,10 +375,18 @@ describe("a version 1 project file, migrated", () => {
         await session.data.import({ type: "gml", config: { data: GML } });
         const { v1, sections } = await migrated(session);
         assert.deepStrictEqual(invalid(sections.data), []);
+        // The load is a source of its own, keeping its version 1 key, its record and its facts.
         const source = (sections.data.sources as JsonObject[])[1];
-        const metadata = source.metadata as { "version-1": { loads: JsonObject } };
-        const v1Sources = (v1.members as JsonObject[]).find((member) => member.kind === "graphty-sources");
-        assert.deepStrictEqual(metadata["version-1"].loads, v1Sources);
+        const kept = (source.metadata as Record<string, JsonObject>)["version-1"];
+        const v1Data = (v1.members as JsonObject[]).find((member) => member.kind === "graphty-data") as JsonObject;
+        const [listed] = v1Data.sources as JsonObject[];
+        assert.strictEqual(kept.key, listed.key);
+        assert.include(kept.load as JsonObject, { key: listed.key, kind: listed.kind });
+        assert.isObject(kept.facts, "the sources member's facts for the load");
+        assert.deepStrictEqual(
+            (sections.data.joins as JsonObject[]).map((step) => step.source),
+            [source.id],
+        );
 
         // Two parallel 2-3 edges, told apart by their number. The graph is undirected and a multigraph.
         const graph = sections.data.graph as JsonObject;
@@ -474,19 +520,22 @@ describe("version 1 file styles, carried over as columns", () => {
         assert.isDefined(v2);
         assert.deepStrictEqual(invalid(v2), []);
         const sections = v2.sections as Record<string, JsonObject>;
-        const record = (sections.data.sources as JsonObject[]).find((each) => each.kind === "derived") as JsonObject;
-        const copy = record.copy as { nodes: Record<string, unknown[]>; edges: Record<string, unknown[]> };
-        assert.strictEqual(copy.nodes.color[copy.nodes.id.indexOf("a")], "#ff0000");
-        assert.deepStrictEqual(copy.edges.width, [null, 4]);
+        // The reader added the rows, so the merged graph shows each row's columns.
+        const graph = sections.data.graph as { nodes: JsonObject[]; links: JsonObject[] };
+        assert.strictEqual(graph.nodes.find((node) => node["graphty.key"] === "a")?.color, "#ff0000");
+        assert.deepStrictEqual(
+            graph.links.map((link) => link.width ?? null),
+            [null, 4],
+        );
         assert.include(JSON.stringify(sections.style.layers), "data.color");
         assert.notInclude(JSON.stringify(v2.sections), "graphty.style.");
         assert.notDeepInclude(problems, {
             code: "W_MEMBER_LEFT_OUT",
-            params: { kind: "graphty-session", pointer: "/fileStyles" },
+            params: { slice: "graph", pointer: "/fileStyles" },
         });
         assert.deepInclude(problems, {
             code: "W_MEMBER_LEFT_OUT",
-            params: { kind: "graphty-session", pointer: "/fileStyles/0/columns/0/ids/1" },
+            params: { slice: "graph", pointer: "/fileStyles/0/columns/0/ids/1" },
         });
     });
 
@@ -494,10 +543,10 @@ describe("version 1 file styles, carried over as columns", () => {
         return withLooks(true).then((text) => {
             const v2 = migrateDocument1(JSON.parse(text) as JsonObject, []) as JsonObject;
             const { data } = v2.sections as Record<string, JsonObject>;
-            const record = (data.sources as JsonObject[]).find((each) => each.kind === "derived") as JsonObject;
-            const { nodes } = record.copy as { nodes: Record<string, unknown[]> };
-            assert.strictEqual(nodes["color (gexf)"][nodes.id.indexOf("a")], "#ff0000");
-            assert.strictEqual(nodes.color[nodes.id.indexOf("b")], "blue");
+            const { nodes } = data.graph as { nodes: JsonObject[] };
+            const row = (key: string): JsonObject | undefined => nodes.find((node) => node["graphty.key"] === key);
+            assert.strictEqual(row("a")?.["color (gexf)"], "#ff0000");
+            assert.strictEqual(row("b")?.color, "blue");
         });
     });
 
@@ -772,7 +821,9 @@ describe("a version 1 document of one kind, migrated", () => {
         assert.closeTo(eye.y, 0, 1e-9);
         assert.closeTo(eye.z, 0, 1e-9);
         assert.notProperty(angles.camera, "fov", "version 1 had none");
-        assert.deepStrictEqual(rest, [], "a 2D zoom with no pan has no center, so it is left out");
+        // A 2D zoom with no pan has no center, so it has no pose; a version 1 open keeps it at the
+        // camera state saved, and so does the migration.
+        assert.deepStrictEqual(rest, [{ name: "Zoom only", cameraState: { zoom: 2 } }] as never);
         session.dispose();
     });
 
@@ -805,8 +856,9 @@ describe("a version 1 document of one kind, migrated", () => {
             conditions: {
                 version: 1,
                 list: [
-                    { id: "x", effect: "exclude", on: true, rule: { kind: "everything" } },
-                    { id: "y", effect: "keep", on: false, rule: { kind: "everything" } },
+                    // Rules a version 1 open can hold: one it refuses is skipped, as it skips it.
+                    { id: "x", effect: "exclude", on: true, rule: { kind: "degree", min: 1 } },
+                    { id: "y", effect: "keep", on: false, rule: { kind: "degree", min: 2 } },
                 ],
             },
         };
@@ -820,16 +872,20 @@ describe("a version 1 document of one kind, migrated", () => {
         assert.isDefined(migrated);
         const sections = migrated.sections as Record<string, JsonObject>;
 
-        // No data key is a setting: a known field naming no column of the data is reported.
+        // No data key is a setting: the data settings travel with the data section, as saved.
         const settings = sections.settings.settings as JsonObject;
         assert.isFalse(Object.keys(settings).some((key) => key.startsWith("data.")));
+        assert.deepInclude((sections.data.dataSettings as JsonObject).knownFields as JsonObject, {
+            timePath: "year",
+            edgeWeightPath: "w",
+        });
         assert.deepStrictEqual(invalid(sections.settings), []);
         // The first data member, and an explicit null kept as a json null rather than unset.
-        const copy = ((sections.data.sources as JsonObject[])[1].copy as JsonObject).nodes as JsonObject;
-        assert.deepEqual(copy.label, [null, "B"]);
-        const declared = (((sections.data.sources as JsonObject[])[1].columns as JsonObject).nodes as JsonObject)
-            .label as JsonObject;
-        assert.strictEqual(declared.dtype, "json");
+        const adds = ((sections.data.sources as JsonObject[])[0].copy as { operations: JsonObject[] }).operations;
+        const first = adds.find((operation) => isObject(operation.node) && operation.node.key === "a") as JsonObject;
+        assert.deepEqual((first.columns as JsonObject).label, null);
+        assert.strictEqual((first.dtypes as JsonObject).label, "json");
+        assert.notOk(adds.some((operation) => isObject(operation.node) && operation.node.key === "z"));
         // Every condition is kept as one plain list; the window's raw flag is not written.
         const visibility = sections.view.visibility as JsonObject;
         assert.isNull(visibility.filter);
@@ -840,9 +896,8 @@ describe("a version 1 document of one kind, migrated", () => {
         const leftOut = problems
             .filter((problem) => problem.code === "W_MEMBER_LEFT_OUT")
             .map((problem) => `${String(problem.params.kind)}${String(problem.params.pointer)}`);
+        assert.notInclude(leftOut, "graphty-session/config/data/knownFields/timePath");
         assert.includeMembers(leftOut, [
-            "graphty-session/config/data/knownFields/timePath",
-            "graphty-session/config/data/knownFields/edgeWeightPath",
             "graphty-session/valueLabels/0",
             `graphty-data/members/${String(members.length - 2)}`,
             `org.example.lab/members/${String(members.length - 1)}`,
@@ -851,13 +906,21 @@ describe("a version 1 document of one kind, migrated", () => {
 });
 
 describe("version 1 weight, time and location settings", () => {
-    it("become the migrated source's roles where its rows carry the column, unreported", async () => {
+    it("become the migrated source's roles where its rows carry the column, and are carried as saved", async () => {
         const session = createGraphSession();
-        await session.data.addNodes([
-            { id: "a", year: 1990, until: 2000, lat: 1, lon: 2 },
-            { id: "b", year: 1995, until: 2001, lat: 3, lon: 4 },
-        ]);
-        await session.data.addEdges([{ source: "a", target: "b", cost: 3 }]);
+        // A load supplied the rows, so a source of its own holds them and its mapping the roles.
+        await session.data.import({
+            type: "json",
+            config: {
+                data: JSON.stringify({
+                    nodes: [
+                        { id: "a", year: 1990, until: 2000, lat: 1, lon: 2 },
+                        { id: "b", year: 1995, until: 2001, lat: 3, lon: 4 },
+                    ],
+                    edges: [{ source: "a", target: "b", cost: 3 }],
+                }),
+            },
+        });
         const v1 = JSON.parse((await session.project.save()).text) as JsonObject;
         const state = (v1.members as JsonObject[]).find((each) => each.kind === "graphty-session") as JsonObject;
         ((state.config as JsonObject).data as JsonObject).knownFields = {
@@ -885,8 +948,11 @@ describe("version 1 weight, time and location settings", () => {
         });
         assert.deepInclude(mapping.edges as JsonObject, { weight: "cost", weightMeaning: "distance" });
         assert.notProperty(mapping.edges as JsonObject, "time", "no column, no role");
+        // A setting naming no column is no role, and is carried with the rest of the file's own
+        // data settings, as its version 1 open sets it.
+        assert.strictEqual(((data.dataSettings as JsonObject).knownFields as JsonObject).edgeTimePath, "missing");
         const leftOut = problems.map((problem) => String(problem.params.pointer));
-        assert.include(leftOut, "/config/data/knownFields/edgeTimePath");
+        assert.notInclude(leftOut, "/config/data/knownFields/edgeTimePath");
         assert.notInclude(leftOut, "/config/data/knownFields/nodeTimePath");
         assert.notInclude(leftOut, "/config/data/knownFields/edgeWeightMeaning");
         session.dispose();

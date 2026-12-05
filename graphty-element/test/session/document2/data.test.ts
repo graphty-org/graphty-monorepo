@@ -1122,7 +1122,7 @@ describe("data section version 2", () => {
                         "teleport"),
             ],
             ["no build stamp", (copy) => delete copy.build],
-            ["the removed issues.fixed", (copy) => (copy.issues = { fixed: [] })],
+            ["an unknown issues member", (copy) => (copy.issues = { extra: [] })],
             // A step that is off is checked only for its op, source and off, so these sit on a built one.
             ...(["compare", "membership", "action"] as const).map((member): [string, (copy: JsonObject) => void] => [
                 `the reserved step member ${member}`,

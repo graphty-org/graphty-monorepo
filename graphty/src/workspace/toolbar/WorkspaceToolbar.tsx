@@ -570,6 +570,10 @@ export function WorkspaceToolbar(): React.JSX.Element {
                                     focusPathValuesNext(run.id);
                                     store.set({ inspected: { kind: "measure-row", id: run.id } });
                                 }}
+                                onRunStarted={(run) => {
+                                    // The new row is selected, so the inspector shows it Running.
+                                    store.set({ inspected: { kind: "run-row", id: run.id } });
+                                }}
                             />
                         )}
                     </Popover.Dropdown>

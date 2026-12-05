@@ -4,6 +4,7 @@ import "@graphty/graphty-element";
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
+import { fixWallClock } from "../../test/fixedWallClock";
 import { Workspace } from "../Workspace";
 
 type GraphtyElement = HTMLElementTagNameMap["graphty-element"];
@@ -72,6 +73,9 @@ const meta: Meta<typeof Workspace> = {
     title: "Workspace/Toolbar",
     component: Workspace,
     parameters: { layout: "fullscreen" },
+    // A run Analyze starts opens in the inspector, whose header shows its start to the second,
+    // so runs start on a fixed clock. Its cleanup puts the real clock back when the story ends.
+    beforeEach: fixWallClock,
 };
 
 export default meta;

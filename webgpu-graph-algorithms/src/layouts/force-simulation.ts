@@ -55,6 +55,7 @@ import { ClusterStage } from "./clusters.js";
 import { CollisionStage, type CollisionUpdate } from "./collision.js";
 import { type DrawnRecord, DrawnStage, ENVELOPE_BYTES } from "./drawn.js";
 import { type ResolvedWeights } from "./inputs.js";
+import { attractionTierSpecs } from "./model-common.js";
 import { seedPositions } from "./seed.js";
 
 // ============================================================ the model hook interface
@@ -1702,6 +1703,33 @@ export class ForceSimulation<
         this.drawnStage?.write(index, output.rows.subarray(4 * index, 4 * index + 4));
     }
 
+    /**
+     * Writes consecutive nodes' drawn rows into every slot of the ring, one queue write a slot (queue-ordered before
+     * the next submit): what {@link ForceSimulation.writeDrawn} does a row, for many rows at once.
+     * @param first - the first node index
+     * @param rows - x, y, z and w per node, for nodes `first` onward (`first + rows.length / 4 <= n`)
+     */
+    writeDrawnRows(first: number, rows: Float32Array): void {
+        const output = this.drawnRows;
+        const count = rows.length / 4;
+        if (
+            output === null ||
+            !Number.isInteger(first) ||
+            first < 0 ||
+            !Number.isInteger(count) ||
+            first + count > this.n
+        ) {
+            throw invalidArgument(
+                "first",
+                first,
+                `rows of four floats within [0, ${this.n}) with a drawn ring`,
+                "writeDrawnRows",
+            );
+        }
+        output.rows.set(rows, 4 * first);
+        this.drawnStage?.write(first, output.rows.subarray(4 * first, 4 * (first + count)));
+    }
+
     // ---------------------------------------------------------------- dispose and device loss
 
     /**
@@ -2609,7 +2637,12 @@ export class ForceSimulation<
     ): Promise<void> {
         await assertDeviceComputes(this.ctx);
         const subgroups = this.ctx.caps.features.has("subgroups");
-        await this.ctx.pipelines.warm(this.model.specs(overrides, subgroups));
+        // One compile round for every pipeline the first batch needs: the K2 tiers of this graph and the drawn ring
+        // compile with the model's specs instead of one round each after them (issue #10909).
+        const specs = this.model.specs(overrides, subgroups);
+        const output = this.drawnRows;
+        const drawn = output !== null && output.rows.length === 4 * resources.n ? DrawnStage.specs() : [];
+        await this.ctx.pipelines.warm([...specs, ...attractionTierSpecs(resources, specs), ...drawn]);
         if (this.stateValue !== "loaded" || generation !== this.generationValue) {
             return;
         }
@@ -2720,7 +2753,7 @@ export class ForceSimulation<
             return;
         }
         this.drawnStage = stage;
-        stage.write(0, output.rows);
+        stage.write(0, output.rows, false);
         if (this.drawnTransform !== null) {
             stage.transform(this.drawnTransform);
         }

@@ -113,7 +113,12 @@ describe("pointer on rows", () => {
                 await hover(element, at(element, 7));
                 await element.waitForStableFrame();
 
-                assert.equal(nodeBehavior.dragHandlersBuilt() - before, 1, "the hovered node has one");
+                // A batched row is hovered as a row, with no `Node` and so no handler (issue #11213).
+                assert.equal(
+                    nodeBehavior.dragHandlersBuilt() - before,
+                    path === "batched" ? 0 : 1,
+                    path === "batched" ? "the hovered row has none" : "the hovered node has one",
+                );
                 assert.equal(element.session.selection.hovered, 7);
             });
 

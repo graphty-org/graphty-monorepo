@@ -156,6 +156,43 @@ describe("the K2 degree tiers inside the layout (P4-T6, PD-7)", () => {
         }
     });
 
+    it("a load compiles its tier and drawn-ring pipelines in the model's one compile round (issue #10909)", async (t) => {
+        const ctx = await fresh(t, "tiers-inspect/one-round");
+        const s = paritySnapshot("rmat14", gpuScale(), false);
+        const rounds: string[][] = [];
+        let afterRound = -1;
+        const warm = ctx.pipelines.warm.bind(ctx.pipelines);
+        ctx.pipelines.warm = async (specs) => {
+            rounds.push(
+                specs.map((spec) => `${spec.id}:${"TIER" in spec.overrides ? String(spec.overrides.TIER) : ""}`),
+            );
+            await warm(specs);
+            afterRound = ctx.pipelines.size;
+        };
+        try {
+            await withSeSim(ctx, SE_BASE_OPTIONS, SE_TUNING, async (sim) => {
+                sim.load(s, startPositions(s, SE_BASE_OPTIONS, false));
+                sim.setDrawn({ slots: 2, rows: new Float32Array(4 * s.nodeCount) });
+                await sim.step(1);
+                expect(rounds).toHaveLength(1);
+                expect(rounds[0]).toEqual(
+                    expect.arrayContaining([
+                        "fa2-attraction:0",
+                        "fa2-attraction:1",
+                        "fa2-attraction:2",
+                        "to-drawn:",
+                        "envelope:",
+                    ]),
+                );
+                // every pipeline the first batch used was compiled by that round: nothing compiled after it
+                expect(ctx.pipelines.size).toBe(afterRound);
+            });
+        } finally {
+            ctx.release(s);
+            ctx.dispose();
+        }
+    });
+
     it("hub10k with the hub pinned: its attraction is computed through its tier, the free count excludes it, K5 leaves it in place", async (t) => {
         const ctx = await fresh(t, "tiers-inspect/pinned-hub");
         const s = paritySnapshot("hub10k", gpuScale(), false);

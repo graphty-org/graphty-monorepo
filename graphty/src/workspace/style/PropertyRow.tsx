@@ -10,7 +10,7 @@ import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
 import { count } from "../inspector/words";
 import { useKeptEntry } from "../state/useKeptEntry";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
 import { useAssetLine } from "./ModelField";
@@ -1018,6 +1018,31 @@ function TextValue({
     );
 }
 
+/**
+ * Keeps the field just picked for a property of several layers edited together, so the vary glyph
+ * of another property of the same layers opens on it, as a single layer's property opens on its own
+ * binding.
+ * @param store - the workspace store
+ * @param ctx - the row
+ * @param choice - the field
+ */
+function keepBulkField(store: Store, ctx: RowContext, choice: DataChoice): void {
+    if (ctx.many === undefined) {
+        return;
+    }
+    const key = bulkFieldKey(ctx);
+    store.set((state) => ({ bulkFields: { ...state.bulkFields, [key]: choice } }));
+}
+
+/**
+ * Where the field last picked for several layers is kept: by side and the rows edited together.
+ * @param ctx - the row
+ * @returns the key
+ */
+function bulkFieldKey(ctx: RowContext): string {
+    return `${ctx.side}:${ctx.row.join(",")}`;
+}
+
 /** What a property row's vary column needs. */
 interface VarySlotProps {
     readonly ctx: RowContext;
@@ -1103,6 +1128,7 @@ function varySlotOf(props: VarySlotProps): React.ReactNode {
             descriptor={descriptor}
             onPick={props.bind}
             onLayer={props.onLayers}
+            remembers
             open={props.open}
             onOpenChange={props.onOpenChange}
         />
@@ -1235,6 +1261,10 @@ export function Field({
     useFocusKept(box);
     // The Shape (a model in place of a shape) and Picture lines.
     const asset = useAssetLine({ ctx, descriptor, pending, box, onCancel, fail });
+    // Several layers: the field last picked for them, which their own values' popover reads in one click.
+    const rememberedField = useWorkspaceState((state) =>
+        ctx.many === undefined ? undefined : (state.bulkFields[bulkFieldKey(ctx)] as DataChoice | undefined),
+    );
     const lines = fieldLines(ctx, channel, pending);
     const { own, partly, spread } = lines;
     if (own === undefined && partly === undefined && !pending && asset?.model === undefined) {
@@ -1269,7 +1299,13 @@ export function Field({
         });
     // Every layer a write reaches, those holding no value among them.
     const reachedLayers = ctx.many?.inOrder?.(channel) ?? [];
+    const pickedField = (choice: DataChoice): void => {
+        keepBulkField(store, ctx, choice);
+    };
     const openBulk = (start: DataChoice | "layer"): void => {
+        if (start !== "layer") {
+            pickedField(start);
+        }
         keepBulk(bulkOpened(session, descriptor, reachedLayers.length, start, start === "layer" ? spread : undefined));
     };
     const onLayers = (): void => {
@@ -1403,6 +1439,8 @@ export function Field({
                     layers={reachedLayers}
                     kept={bulk}
                     onKeep={keepBulk}
+                    onPicked={pickedField}
+                    remembered={rememberedField}
                     anchor={box}
                     onApplyEach={(sequence, combine, last) => {
                         bulkWrite((after) => ctx.many?.writeEach?.(channel, sequence, combine, after), last);
@@ -1498,6 +1536,7 @@ export function VarySlot({
  * @param props.label - the button's name, when not the channel's
  * @param props.onPick - binds the property to the picked value
  * @param props.onLayer - several layers: gives each its own value
+ * @param props.remembers - several layers: a click binds the field last picked for them
  * @param props.open - whether the picker is open
  * @param props.onOpenChange - opens or closes it
  * @returns The button and its pop-out
@@ -1509,6 +1548,7 @@ function VaryButton({
     label: named,
     onPick,
     onLayer,
+    remembers = false,
     open,
     onOpenChange: setOpen,
 }: Readonly<{
@@ -1521,13 +1561,29 @@ function VaryButton({
     onPick: (choice: DataChoice) => void;
     /** Several layers: gives each its own value ("Layer" in the list). */
     onLayer?: () => void;
+    /**
+     * Several layers: a click binds the field last picked for them, without the list. Only where the
+     * binding then opens in a popover whose Change source reaches the list again.
+     */
+    remembers?: boolean;
     /** Whether the picker is open; the field opens it on "=" too. */
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }>): React.JSX.Element {
     const { store } = useWorkspace();
     const channel = to ?? descriptor.channel;
+    // Several layers: the field last picked for any of their properties, which this one takes at
+    // once (the binding's own Change source picks another).
+    const lastField = useWorkspaceState((state) =>
+        !remembers || ctx.many === undefined
+            ? undefined
+            : (state.bulkFields[bulkFieldKey(ctx)] as DataChoice | undefined),
+    );
     const openList = (next: boolean): void => {
+        if (next && lastField !== undefined && propose(ctx.session, lastField, channel).ok) {
+            onPick(lastField);
+            return;
+        }
         if (!next) {
             openListNext(null);
         }
@@ -1586,6 +1642,7 @@ function VaryButton({
                         if (ctx.many === undefined) {
                             focusLineNext(ctx.session, channel, true);
                         }
+                        keepBulkField(store, ctx, choice);
                         onPick(choice);
                     }}
                     onClose={() => {
@@ -1810,7 +1867,7 @@ function dataView(
     // text field (Tooltip), whose words are the source's own values: it shows the source.
     // A pill with no swatch shows its detail in place of the source's name, so a shape or a
     // pattern by data shows the source ("Louvain"), never the property's own name.
-    let detail: string | undefined = palette === undefined ? word : paletteWord(palette.id);
+    let detail: string | undefined = palette === undefined ? word : paletteWord(palette.id, palette.plainName);
     if (descriptor.accepts !== "color") {
         detail = undefined;
     }

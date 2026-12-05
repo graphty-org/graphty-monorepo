@@ -12,7 +12,7 @@ import type { Graphty } from "../../index.js";
 const mounted: Graphty[] = [];
 
 /**
- * Mount an empty element and wait until it is ready: its first update done, its graph initialised
+ * Mount an empty element and wait until it is ready: its first update done, its graph initialized
  * and nothing queued ahead. Register {@link unmountElements} in `afterEach` to take it off.
  * @param options - The element's size in CSS pixels.
  * @param options.width - Its width, 400 by default.

@@ -122,9 +122,14 @@ export const ConnectedComponents: Story = {
  * Strongly Connected Components - for directed graphs
  * In a directed graph, an SCC is where every node can reach every other node
  *
- * This fixture has ten of them, which is more than any of the element's categorical palettes can
- * name -- the largest holds nine colors -- so the element falls back to a continuous palette
- * sampled once per piece rather than wrapping two pieces onto one color. Every other community
- * story here is under that ceiling and keeps the eight-color default.
+ * This fixture has ten of them. The story asks for Okabe-Ito keyed on each component's number, as
+ * graphty-element 1.x drew it, so components 8 and 9 share the colors of components 0 and 1:
+ * The Vet, a component of one, is drawn in the same orange as Bella Ballerina rather than in a
+ * color of its own.
  */
-export const SCC: Story = createAlgorithmStory("graphty:scc", { paints: "node", paintsAtLeast: 20 });
+export const SCC: Story = createAlgorithmStory("graphty:scc", {
+    paints: "node",
+    paintsAtLeast: 20,
+    palette: "okabe-ito",
+    overflow: "wrap",
+});

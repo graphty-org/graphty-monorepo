@@ -868,41 +868,42 @@ export function routeOutside(
 export function crossingOf(inside: Xyz, outside: Xyz, isOutside: (x: number, y: number, z: number) => boolean): Xyz {
     let lo = 0;
     let hi = 1;
-    const at = (t: number): Xyz => ({
-        x: inside.x + (outside.x - inside.x) * t,
-        y: inside.y + (outside.y - inside.y) * t,
-        z: inside.z + (outside.z - inside.z) * t,
-    });
+    // no point object per step: every curved edge with an arrowhead halves three segments a placement (issue #11330)
+    const { x, y, z } = inside;
+    const dx = outside.x - x;
+    const dy = outside.y - y;
+    const dz = outside.z - z;
     for (let i = 0; i < 20; i++) {
         const mid = (lo + hi) / 2;
-        const p = at(mid);
-        if (isOutside(p.x, p.y, p.z)) {
+        if (isOutside(x + dx * mid, y + dy * mid, z + dz * mid)) {
             hi = mid;
         } else {
             lo = mid;
         }
     }
-    return at(hi);
+    return { x: x + dx * hi, y: y + dy * hi, z: z + dz * hi };
 }
 
 /**
  * Where a path is cut so an end cap of a given length fits before its end: the last point along it that far, in a
  * straight line, from the end, as a program cuts a curved edge back for its arrowhead and draws the head along that
- * chord (Gephi, Cytoscape.js).
- * @param path - The path, start to end.
+ * chord (Gephi, Cytoscape.js). The path is flat x, y, z, so a caller holding its points flat makes no point objects.
+ * @param flat - The path, start to end, flat x, y, z.
  * @param length - How far from the end the cut is.
  * @returns The cut point and the index of the last path point kept before it, or null when the whole path lies
  *     nearer the end than that.
  */
-export function cutFromEnd(path: readonly Xyz[], length: number): { at: Xyz; keep: number } | null {
-    const end = path.at(-1);
-    if (end === undefined) {
+export function cutFromEnd(flat: ArrayLike<number>, length: number): { at: Xyz; keep: number } | null {
+    const n = flat.length / 3;
+    if (n < 1) {
         return null;
     }
-    const far = (x: number, y: number, z: number): boolean => Math.hypot(x - end.x, y - end.y, z - end.z) >= length;
-    for (let i = path.length - 2; i >= 0; i--) {
-        if (far(path[i].x, path[i].y, path[i].z)) {
-            return { at: crossingOf(path[i + 1], path[i], far), keep: i };
+    const [ex, ey, ez] = [flat[3 * n - 3], flat[3 * n - 2], flat[3 * n - 1]];
+    const far = (x: number, y: number, z: number): boolean => Math.hypot(x - ex, y - ey, z - ez) >= length;
+    for (let i = n - 2; i >= 0; i--) {
+        if (far(flat[3 * i], flat[3 * i + 1], flat[3 * i + 2])) {
+            const p = (k: number): Xyz => ({ x: flat[3 * k], y: flat[3 * k + 1], z: flat[3 * k + 2] });
+            return { at: crossingOf(p(i + 1), p(i), far), keep: i };
         }
     }
     return null;

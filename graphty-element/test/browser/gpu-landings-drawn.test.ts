@@ -54,6 +54,9 @@ const ADAPTER = (import.meta.env as Record<string, string | undefined>).GRAPHTY_
 /** Moving frames each case checks. */
 const MOVING_FRAMES = 30;
 
+/** Moving frames a drag checks, recorded while the pointer holds the node. */
+const DRAG_MOVING_FRAMES = 5;
+
 type Path = "objects" | "batched";
 type Renderer = "webgl" | "webgpu";
 
@@ -674,7 +677,10 @@ GPU_CASES.each(["batched", "objects"] as const)("GPU layout landings drawn on %s
         it("keeps a node under a real mouse drag mid-run, with its edges on it", async () => {
             const graph = fixture(300, false);
             const { element } = await mount(path, renderer, graph);
-            const [target] = graph.pairs[0];
+            // The last node added, which is drawn after every other: flat 2D nodes share one depth, so a press lands on
+            // the node drawn in front (issue #11209), and a node the layout moved over the first one took the drag
+            // (issue #11489). Its triangle gives it two edges.
+            const target = graph.ids[graph.ids.length - 1];
             await startGpuLayout(element, "forceatlas2");
             await framesOf(element, graph.ids, graph.pairs, 3);
             // pinned, so the pointer presses where the node is, and the camera still, so the node stays under the
@@ -686,14 +692,18 @@ GPU_CASES.each(["batched", "objects"] as const)("GPU layout landings drawn on %s
             assert.isDefined(from);
             const to = { x: Math.min(440, Math.max(40, from.x + 60)), y: Math.min(320, Math.max(40, from.y + 40)) };
             let dragging = true;
-            const reports: FrameReport[] = [];
+            const dragged: string[] = [];
+            element.addEventListener("graphty-node-drag-start", (event) => {
+                dragged.push(String(event.detail.nodeId));
+            });
             const recording = framesOf(element, graph.ids, graph.pairs, 1_000_000, {
                 until: () => !dragging,
             });
             await drag(element, from, to, 10, async () => {
-                // held at the end of the drag: the node is under the pointer while the rest still move
-                const frame = await framesOf(element, graph.ids, graph.pairs, 0, { max: 3 });
-                reports.push(...frame);
+                // held at the end of the drag until the rest have landed in five drawn frames: counted in frames, as
+                // ten pointer moves are drawn in fewer frames on a loaded machine
+                await framesOf(element, graph.ids, graph.pairs, DRAG_MOVING_FRAMES);
+                assert.deepEqual(dragged, [target], "the press started a drag on the target");
                 const held = element.nodeScreenPosition(target);
                 assert.isDefined(held);
                 assert.isBelow(
@@ -703,8 +713,7 @@ GPU_CASES.each(["batched", "objects"] as const)("GPU layout landings drawn on %s
                 );
             });
             dragging = false;
-            reports.push(...(await recording));
-            assertGoodFrames(reports, `${path} ${renderer} during a drag`, 5);
+            assertGoodFrames(await recording, `${path} ${renderer} during a drag`, DRAG_MOVING_FRAMES);
         });
     });
 });

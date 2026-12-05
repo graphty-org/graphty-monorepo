@@ -1673,7 +1673,7 @@
             "channel": "node.modelTint",
             "target": "node",
             "accepts": "enum",
-            "values": ["false", "true", "untextured", "replace"]
+            "values": ["false", "true", "untextured", "replace", "auto"]
         },
         {
             "channel": "node.modelAnimation",

@@ -82,6 +82,7 @@ function reopen(
         dialog: null,
         ...startOpening({
             name,
+            restores: true,
             load: async (session, element) => {
                 const report = await element.autosaver.restore(entry.id, { discard: true });
                 // Read before the store changes again, which stashes the place shown now.

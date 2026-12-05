@@ -29,6 +29,7 @@ import React, { useEffect, useState } from "react";
 import { type Meaning, weightName, weightRead } from "../analyze/words";
 import { GLYPHS } from "../glyphs";
 import { runName } from "../runWords";
+import { shortNumber } from "../settings/numberFormat";
 import { drawnYet } from "./notYetDrawn";
 import { splitOptions } from "./splitOptions";
 
@@ -434,7 +435,8 @@ export function RangeField({
                         <PanelField
                             label={label}
                             kind="number"
-                            value={value}
+                            // Short to read; the exact value stays the owner's until the reader edits it.
+                            value={shortNumber(value)}
                             min={min}
                             max={max}
                             step={step}
@@ -499,7 +501,7 @@ function NumberOption({ option, value, label, empty, onChange }: Readonly<Contro
                 label={label}
                 kind="number"
                 width="fill"
-                value={shown ?? null}
+                value={shown === undefined ? null : shortNumber(shown)}
                 // A default of no value (a sample size left to every node) is an empty box
                 // that says what empty means, never a 0 the run would not use.
                 placeholder={option.default === null ? (empty ?? "Not set") : undefined}

@@ -138,7 +138,7 @@ function useModalFocus(live: boolean, box: RefObject<HTMLElement | null>): void 
  * @param draft - the open draft
  * @param joins - the cards, and the open one, whose step's merges are ringed apart
  * @param colorOf - a card's color, by its place
- * @param colors - whether each card has a color; Styled (false) draws no view, only the graph's own style
+ * @param colors - whether each card has a color; Styled (false) draws the graph's own style and the rows picked
  * @param marked - the rows picked
  * @param version - counts the draft's changes
  * @returns the rings the preview draws wider than the merged ring, for the key
@@ -158,11 +158,18 @@ function useCardColors(
     const { cards } = joins;
     const openKey = open.map((step) => step.index).join();
     useEffect(() => {
-        // Styled draws the graph's own style and nothing else, as the selection workspace's Styled does: the change
-        // marks are Card colors' job (#11630).
+        const mark = marked.length > 0 ? { mark: { refs: marked } } : {};
+        // Styled draws the graph's own style, and the rows picked at full strength over it: the change marks are Card
+        // colors' job (#11630).
         if (!colors) {
             setRings(NO_RINGS);
-            return undefined;
+            if (marked.length === 0) {
+                return undefined;
+            }
+            const picked = session.styles.showDraft({ merged: MERGED_COLOR, new: NEW_COLOR, changes: false, ...mark });
+            return () => {
+                picked.end();
+            };
         }
         const all = draft.steps();
         const steps = cards.flatMap((card, at) =>
@@ -175,7 +182,7 @@ function useCardColors(
             // What the open card merges reads apart from what earlier cards merged; new nodes keep their own size.
             focus: { steps: stepsOf(all, open), ring: FOCUS_RING },
             steps,
-            ...(marked.length > 0 ? { mark: { refs: marked } } : {}),
+            ...mark,
         });
         setRings(shown.rings);
         return () => {
@@ -900,7 +907,7 @@ function WorkspaceBody({
         }
         // Said before the commit: the draft it ends closes the workspace by itself.
         onCommitted(changesOf(marks) > 0);
-        void commitWorkspace(store, session, draft, joins.refuse(""), undefined, true).then((ok) => {
+        void commitWorkspace(store, session, draft, { onError: joins.refuse(""), relayout: true }).then((ok) => {
             if (ok) {
                 onClose();
             } else {

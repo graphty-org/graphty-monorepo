@@ -711,7 +711,11 @@ describe("the join workspace (source-steps)", () => {
             await session.styles.settled();
             const name = styled ? "Styled" : "Card colors";
             assert.notStrictEqual(look("D1")["node.sizeSpace"], "screen", `a new door keeps its own size (${name})`);
-            assert.strictEqual(look("D1")["node.size"], look("B1")["node.size"], `as big as a person (${name})`);
+            // The layer that decides each size: a view sizing the new door alone would name its own layer for it.
+            const sizedBy = (id: string): string | null =>
+                session.styles.explain({ node: id }).channels.find((each) => each.channel === "node.size")?.layerId ??
+                null;
+            assert.strictEqual(sizedBy("D1"), sizedBy("B1"), `as big as a person (${name})`);
             assert.isUndefined(look("D1")["node.borderStyle"], `with no border (${name})`);
         }
         assert.isNull(session.styles.shownDraft, "Styled draws the graph's own style only");

@@ -27,6 +27,8 @@ import {
     pickableWays,
     pickFields,
     pickSources,
+    rowWith,
+    select,
     stageFile,
     waysToJoin,
 } from "./sourceSteps";
@@ -360,7 +362,7 @@ describe("the join workspace's preview (source-steps)", () => {
         assert.notStrictEqual(fresh["node.sizeSpace"], "screen", "and keeps its own size");
     });
 
-    it("draws only the graph's own style in Styled: no change marks on a new node or edge (#11630)", async () => {
+    it("draws only the graph's own style in Styled: no change marks on a new node or edge, nor in the key (#11630)", async () => {
         const { session, modal } = await opened();
         await pickSources(modal, "people", "entries");
         await pickFields(modal, "badge", "badge");
@@ -369,6 +371,12 @@ describe("the join workspace's preview (source-steps)", () => {
         await waitFor(() => {
             assert.isNotNull(session.styles.shownDraft, "Card colors marks the join");
         });
+        // Card colors' key draws a new node as the canvas does: filled, not a hollow ring.
+        const newMark = modal.querySelector<HTMLElement>('.jw-key-mark[data-mark="new"]');
+        assert.isNotNull(newMark, "the key marks the new nodes");
+        if (newMark !== null) {
+            assert.notStrictEqual(getComputedStyle(newMark).backgroundColor, "rgba(0, 0, 0, 0)", "filled");
+        }
         const own = (id: string): unknown => session.styles.explain({ node: id }).merged["node.color"];
         await userEvent.click(page.elementLocator(modal).getByText("Styled", { exact: true }));
         await waitFor(() => {
@@ -381,6 +389,17 @@ describe("the join workspace's preview (source-steps)", () => {
             throw new Error("the join made no edge to E0");
         }
         assert.notStrictEqual(session.styles.explain({ edge: edge.id }).merged["edge.style"], "dash", "a new edge");
+        assert.include(modal.textContent ?? "", "new node", "the key still counts what the join adds");
+        assert.lengthOf(modal.querySelectorAll(".jw-key-mark"), 0, "with no mark the canvas does not draw");
+        // A row picked in Styled is drawn at full strength over the graph's own style, with still no change mark.
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /new edges$/ }));
+        await select(rowWith(await within(modal).findByRole("grid", { name: "Rows" }), "E0"));
+        await waitFor(() => {
+            assert.isDefined(session.styles.shownDraft?.mark, "the picked row is marked");
+        });
+        assert.isFalse(session.styles.shownDraft?.changes, "and nothing the join changes");
+        await session.styles.settled();
+        assert.deepStrictEqual(own("E0"), own("B1"), "a new node keeps the graph's own style");
     });
 
     it("keeps the reader's camera while a join is made, even one that adds nodes out of view", async () => {

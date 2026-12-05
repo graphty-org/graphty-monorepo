@@ -312,7 +312,8 @@ const HELD_LOOK = { "node.onTop": true, "node.drawOrder": 100 } as const;
 
 /**
  * What a new node gets in a color: filled with it at its own size and shape, drawn in front of the edges. No border:
- * a screen-width border on a node drawn small or large reads as a broken ring, not as "new" (#11630).
+ * a screen-width border on a node drawn small or large reads as a broken ring, not as "new" (#11630; the renderer
+ * defect behind the broken ring is #11635).
  * @param color - The color.
  * @returns The channels.
  */
@@ -432,6 +433,9 @@ function focusLayers(view: DraftView, ids: DraftIds): LayerSpec[] {
  * @returns The kinds drawn on at least one node.
  */
 export function draftRings(view: DraftView, draftIds?: DraftIds): DraftRing[] {
+    if (view.changes === false) {
+        return [];
+    }
     const ids: DraftIds = draftIds ?? ((): null => null);
     const { focused, reached } = focusReach(view, ids);
     const focus = focused.length > 0 ? reached : new Set<NodeId>();
@@ -463,10 +467,6 @@ export function draftLayers(
     draftIds?: DraftIds,
 ): CompiledLayer[] {
     const ids: DraftIds = draftIds ?? ((): null => null);
-    const marked = (mark: "merged" | "new"): { match: "expression"; where: string } => ({
-        match: "expression",
-        where: `${DRAFT_PATH} == '${mark}'`,
-    });
     const strong =
         view.mark === undefined
             ? null
@@ -492,6 +492,27 @@ export function draftLayers(
         ...filteredOutInView(stack),
         ...heldLayers("ghosted", false),
         ...outsideInView(stack),
+        // `changes: false` draws the marked elements over the graph's own style, and nothing the commit changes.
+        ...(view.changes === false ? [] : changeLayers(view, ids)),
+    ];
+    if (strong !== null) {
+        specs.push(...idLayers("Marked", strong, { "node.opacity": 1 }, { "edge.opacity": 1 }));
+    }
+    return compiled(specs, "draft", check);
+}
+
+/**
+ * The layers a draft view draws for what its commit changes, bottom first: see {@link draftLayers}.
+ * @param view - The colors.
+ * @param ids - The session ids of the drawn draft's elements.
+ * @returns The layers.
+ */
+function changeLayers(view: DraftView, ids: DraftIds): LayerSpec[] {
+    const marked = (mark: "merged" | "new"): { match: "expression"; where: string } => ({
+        match: "expression",
+        where: `${DRAFT_PATH} == '${mark}'`,
+    });
+    const specs: LayerSpec[] = [
         ...(view.untouched === undefined
             ? []
             : idLayers("Untouched", ids({ untouched: true }), untouchedLook(view.untouched))),
@@ -536,8 +557,5 @@ export function draftLayers(
     if (view.removed !== undefined) {
         specs.push(...removedLayers(view.removed, view.newSize));
     }
-    if (strong !== null) {
-        specs.push(...idLayers("Marked", strong, { "node.opacity": 1 }, { "edge.opacity": 1 }));
-    }
-    return compiled(specs, "draft", check);
+    return specs;
 }

@@ -613,6 +613,12 @@ export interface DraftView {
      * keeps its own size.
      */
     readonly newSize?: number;
+    /**
+     * False draws none of what the commit changes -- no merged ring, new fill, untouched or removed mark, step
+     * color or wider ring -- only `mark` at full strength and `rest`, over the graph's own style: picking
+     * elements of a draft shown in its own look. Absent or true, the changes are drawn.
+     */
+    readonly changes?: boolean;
 }
 
 /**

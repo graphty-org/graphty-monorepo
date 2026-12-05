@@ -434,6 +434,18 @@ describe("source-steps drafts: drawing a draft", () => {
             "a merged node keeps its size",
         );
         sized.end();
+        // `changes: false`: the marked step at full strength over the graph's own style, and no change mark.
+        const own = session.styles.showDraft({ merged: "#7048E8", new: "#E8590C", changes: false, mark: { step: 0 } });
+        await session.styles.settled();
+        assert.deepStrictEqual(look("A-1"), { halo: 0, border: "none" }, "no merged ring");
+        assert.notStrictEqual(String(fill("A-9")).toUpperCase(), "#E8590C", "no new fill");
+        assert.strictEqual(
+            session.styles.explain({ node: "A-1" }).merged["node.opacity"],
+            1,
+            "the step's at full strength",
+        );
+        assert.deepStrictEqual(own.rings, [], "no ring to key");
+        own.end();
         assert.isFalse(session.styles.showingBranches, "not a branches view");
         assert.strictEqual(session.styles.list(), layers, "the layer list is unchanged");
         assert.strictEqual(session.history.steps.length, steps, "no undo step");

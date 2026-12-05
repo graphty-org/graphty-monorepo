@@ -1155,6 +1155,7 @@ export interface DraftTable {
 
 // @beta
 export interface DraftView {
+    readonly changes?: boolean;
     readonly focus?: {
         readonly steps: readonly number[];
         readonly ring: number;

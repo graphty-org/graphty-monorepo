@@ -160,6 +160,13 @@ export function refusedInThisMode(element: CommandContext["element"], name: stri
 }
 
 /**
+ * How Fit and Fit selection glide: fastest at the start, so the camera is seen moving on the first
+ * frames after the key or the click, and slowing as it arrives. A short framing move at a constant
+ * speed moved too little in its first frames to be seen (issue #10557).
+ */
+const FRAMING_GLIDE = { animate: true, easing: "easeOut" } as const;
+
+/**
  * Flies to a saved camera and remembers it as the last one applied (the Views place marks its card).
  * @param ctx - the command context.
  * @param name - the saved view's name.
@@ -299,7 +306,7 @@ export const registration = defineRegistration({
             keys: ["0"],
             disabled: (ctx) => cameraViewReason(ctx, "fitToGraph"),
             run: async ({ element }) => {
-                await element?.applyCameraView("fitToGraph", { params: { keepAngle: true }, animate: true });
+                await element?.applyCameraView("fitToGraph", { params: { keepAngle: true }, ...FRAMING_GLIDE });
             },
         },
         {
@@ -313,7 +320,7 @@ export const registration = defineRegistration({
                 await element?.applyCameraView("fitToGraph", {
                     scope: "selection",
                     params: { keepAngle: true },
-                    animate: true,
+                    ...FRAMING_GLIDE,
                 });
                 // The camera moving is seen, never heard, so what it framed is said.
                 if (session !== null) {

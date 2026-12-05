@@ -212,7 +212,8 @@ complete read counted them, so an application can show "100 of 28,455"; `session
 keeps it, and a saved project records it.
 
 `mode: "merge"` adds to the graph instead of replacing it. A node already there keeps its
-attributes unless you pass `existing: "update"`.
+attribute values and gains only the attributes it lacks, unless you pass `existing: "update"`,
+which makes the incoming values win.
 
 ## Showing what is loaded
 

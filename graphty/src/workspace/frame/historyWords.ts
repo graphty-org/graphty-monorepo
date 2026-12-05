@@ -243,6 +243,8 @@ const WORDS: Readonly<Record<HistoryCode, (params: Params, session: GraphSession
     "style.delete-row": (p) => `deleting ${text(p, "row", "a layer")}`,
     "style.duplicate-row": (p) => `duplicating ${text(p, "row", "a layer")}`,
     "style.add-default-rows": () => "adding the default rows",
+    "style.save-palette": (p) => `saving the palette ${text(p, "palette", "")}`.trimEnd(),
+    "style.remove-palette": (p) => `removing the palette ${text(p, "palette", "")}`.trimEnd(),
     "shader.add": (p, s) => `adding ${shaderName(s, p.id)}`,
     "shader.replace": (p, s) => `changing ${shaderName(s, p.id)}`,
     "shader.remove": (p, s) => `removing ${shaderName(s, p.id)}`,

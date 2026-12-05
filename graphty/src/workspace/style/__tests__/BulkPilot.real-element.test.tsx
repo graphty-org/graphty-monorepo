@@ -232,7 +232,13 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
             folderRows(session).every((each) => session.styles.get(each.id)?.set?.["node.shape"] === undefined),
             "adding Shape to several layers writes no shape yet",
         );
-        await varyByGroup(shape, "Node shape");
+        // Vary binds it to the group just picked for Fill, with no list to pick it from again.
+        await userEvent.hover(shape);
+        await userEvent.click(
+            page.elementLocator(shape).getByRole("button", { name: "Node shape by attribute", exact: true }),
+        );
+        await screen.findByRole("dialog", { name: / by / });
+        assert.isNull(screen.queryByRole("option", { name: /group|community|louvain/i }), "no list to pick from");
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             for (const each of folderRows(session)) {
@@ -279,10 +285,12 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
         });
         // Each shape row draws the shape beside its name: the picker's glyph at once, then the
         // node itself as graphty-element draws it (its nodeThumbnail).
-        const shapeKey = within(legend).getByRole("group", { name: "Shape: Louvain" });
-        const icons = within(shapeKey).getAllByTestId("data-row-icon");
-        assert.isNotEmpty(icons);
+        // Read the key afresh on every try: a row the key draws again is a new element, and one held
+        // from before would never show its picture.
         await waitFor(() => {
+            const shapeKey = within(legend).getByRole("group", { name: "Shape: Louvain" });
+            const icons = within(shapeKey).getAllByTestId("data-row-icon");
+            assert.isNotEmpty(icons);
             for (const icon of icons) {
                 const picture = icon.querySelector<HTMLImageElement>("img[data-node-picture]");
                 assert.match(picture?.src ?? "", /^data:image\/png/, "the node's own picture");

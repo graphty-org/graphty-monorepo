@@ -6,11 +6,11 @@
  */
 
 import { GraphtyError } from "../../../errors/GraphtyError";
-import { isSourceFactKey } from "../ids";
+import { isColumnEntry } from "../ids";
 import { sourceOf } from "./acts";
 import { isDate, isEmpty, isNumber, normalize, ownSpace, tableRows } from "./build";
-import { buildOf, type Copies, copyMap, type SourceSteps, type StepsSource } from "./project";
-import type { CellValue, Row, TableName, Value } from "./types";
+import { buildOf, type Copies, copyMap, declared, type SourceSteps, type StepsSource } from "./project";
+import type { CellValue, Row, TableName, TypeEntry, Value } from "./types";
 
 /** How many distinct values a profile lists as samples. */
 const SAMPLES = 5;
@@ -212,7 +212,7 @@ export function columnsOf(rows: readonly Row[], numbered: string | undefined): s
     const known = new Set<string>();
     const out: string[] = [];
     for (const row of rows) {
-        const keys = Object.keys(row).filter((k) => !isSourceFactKey(k) && k !== numbered);
+        const keys = Object.keys(row).filter((k) => isColumnEntry(k, row[k]) && k !== numbered);
         if (keys.every((k) => known.has(k))) {
             continue;
         }
@@ -261,6 +261,58 @@ function sourceProfile(
 }
 
 /**
+ * The registry with one node type per distinct filled value of a column of node rows: each type is
+ * named by the value and given by a rule `{ source, column, values: [value] }`, so one file whose rows
+ * are of several kinds splits into a node type per kind (design section 4.1, Type rules).
+ * @param value - The value.
+ * @param copies - The rows as read.
+ * @param column - The column, by its working name.
+ * @param source - The source; absent, every source whose node rows hold the column.
+ * @returns The new registry, and the types named, in the order first read.
+ * @throws A `GraphtyError` with `E_LOAD_UNKNOWN` for an unknown source, or `E_UNKNOWN_ATTRIBUTE`
+ *   `{ column, source? }` when no node row holds a value in the column.
+ */
+export function typedByValue(
+    value: SourceSteps,
+    copies: Copies,
+    column: string,
+    source?: string,
+): { readonly types: readonly TypeEntry[]; readonly names: readonly string[] } {
+    const map = copyMap(copies);
+    const ids = source === undefined ? Object.keys(value.sources) : [sourceOf(value, source).id];
+    let { types } = value;
+    const names = new Set<string>();
+    for (const id of ids) {
+        const seen = new Map<string, CellValue>();
+        for (const row of tableRows(value.sources[id], map, "nodes") ?? []) {
+            const v = row[column];
+            if (!isEmpty(v) && !seen.has(normalize(v))) {
+                seen.set(normalize(v), v);
+            }
+        }
+        for (const v of seen.values()) {
+            const name = String(v);
+            names.add(name);
+            types = declared(types, {
+                name,
+                kind: "node",
+                plainName: name,
+                rules: [{ source: id, column, values: [v] }],
+            });
+        }
+    }
+    if (names.size === 0) {
+        throw new GraphtyError({
+            code: "E_UNKNOWN_ATTRIBUTE",
+            message: `No node rows hold a value in the column ${JSON.stringify(column)}.`,
+            source: "data",
+            details: { column, ...(source === undefined ? {} : { source }) },
+        });
+    }
+    return { types, names: [...names] };
+}
+
+/**
  * The profile of the keys of the nodes one id space holds in a build (Field 1's Key), or of a column
  * they carry, each value of a list apart.
  * @param value - The value.
@@ -305,7 +357,7 @@ export function spaceColumns(value: SourceSteps, copies: Copies, space: string):
     for (const n of buildOf(value, copies).nodes.values()) {
         for (const [name, v] of n.space === space ? Object.entries(n.values) : []) {
             // a source's own value of a clash is no column of the space
-            if (!isEmpty(v) && !isSourceFactKey(name) && n.clashColumns?.[name] === undefined) {
+            if (!isEmpty(v) && isColumnEntry(name, v) && n.clashColumns?.[name] === undefined) {
                 const held = cells.get(name) ?? [];
                 held.push(v);
                 cells.set(name, held);

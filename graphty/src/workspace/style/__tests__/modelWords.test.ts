@@ -50,7 +50,7 @@ describe("the words for a model's problems", () => {
             [fact("E_MODEL_STRUCTURE", { rule: "delayLoad" }), "Not loaded", "meshes kept in other files"],
             [fact("E_MODEL_STRUCTURE", { rule: "other" }), "Not loaded", "file damaged"],
             [fact("E_MODEL_FORMAT_UNKNOWN", { fileName: "a.txt" }), "Not loaded", "a.txt not a 3D model"],
-            [fact("E_MODEL_EXTERNAL_URL"), "Not loaded", "parts on another site; export as GLB"],
+            [fact("E_MODEL_EXTERNAL_URL"), "Not loaded", "parts at addresses that cannot be fetched; export as GLB"],
             [fact("E_MODEL_DECODER_UNAVAILABLE", { reason: "other" }), "Not loaded", "compression not read"],
             [fact("E_MODEL_PARSE", { format: "obj" }), "Not loaded", "OBJ file damaged"],
             [fact("E_MODEL_ZIP"), "Not loaded", ".zip not opened"],

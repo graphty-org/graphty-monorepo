@@ -409,9 +409,10 @@ describe("the edge ID target", () => {
         await element.waitForStableFrame();
         const before = edgePickWork.measured;
         await hover(element, { x: 2, y: 2 });
-        assert.strictEqual(edgePickWork.measured - before, 1, "over empty canvas only the loop is measured");
+        // The loop is a curve, held as its box on screen, which is away from the corner (issue #10728).
+        assert.strictEqual(edgePickWork.measured - before, 0, "over empty canvas no edge is measured");
         const press = edgePickWork.measured;
         element.graph.elementAt({ x: 2, y: 2 });
-        assert.strictEqual(edgePickWork.measured - press, 1, "elementAt measures only the loop there too");
+        assert.strictEqual(edgePickWork.measured - press, 0, "elementAt measures none there either");
     });
 });

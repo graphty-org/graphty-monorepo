@@ -64,6 +64,7 @@ let refocusControl: string | null = null;
  * @returns The rows
  */
 function AttributeRows({ rows }: Readonly<{ rows: readonly (readonly [string, unknown])[] }>): React.JSX.Element {
+    // on reload: fresh: pointer: the rest of the attributes opened for a look
     const [all, setAll] = useState(false);
     const shown = all ? rows : rows.slice(0, ATTRIBUTES_SHOWN);
     return (
@@ -188,6 +189,7 @@ export function NodeValues({ id }: Readonly<{ id: NodeId }>): React.JSX.Element 
                     aria-label="Summary values"
                 >
                     <TypeRow session={session} kind="node" id={id} />
+                    <SourceRow session={session} kind="node" id={id} />
                     <AttributeRows rows={fileAttributes(session, "node", session.data.node(id))} />
                     {/* The row changes the selection, so it says so: in a tooltip for the pointer
                         and as its description for a screen reader; the command says the change. */}
@@ -443,10 +445,12 @@ export function NeighborList({
             s.rule.seeds.length === 1 &&
             s.rule.seeds[0] === center,
     );
-    const filtered = seeded.find((s) => s.rule.kind === "neighborhood" && s.rule.depth === reach) ?? seeded.at(0);
-    // That step already on at the reach shown: a press would change nothing, so the command is drawn
-    // disabled and its tooltip says why (data-disabled, so the tooltip still shows on hover).
-    const applied = filtered?.on === true && filtered.rule.kind === "neighborhood" && filtered.rule.depth === reach;
+    const shown = (rule: (typeof seeded)[number]["rule"]): boolean =>
+        rule.kind === "neighborhood" && rule.depth === reach && (rule.direction ?? "all") === follow;
+    const filtered = seeded.find((s) => shown(s.rule)) ?? seeded.at(0);
+    // That step already on at the reach and direction shown: a press would change nothing, so the command is
+    // drawn disabled and its tooltip says why (data-disabled, so the tooltip still shows on hover).
+    const applied = filtered?.on === true && shown(filtered.rule);
     const followLabel = `neighbor-follow-${nodeKey(center)}`;
 
     return (
@@ -519,39 +523,39 @@ export function NeighborList({
                             </FieldRow>
                         )}
                     </PanelLabelsProvider>
-                    {follow === "all" && (
-                        // Beside the button (the theme flips it left at the window's edge): below, it would cover
-                        // the first neighbor's name, part of the answer.
-                        <Tooltip
-                            position="right"
-                            label={applied ? NEIGHBOR_FILTER_APPLIED_WORDS : NEIGHBOR_FILTER_WORDS}
+                    {/* Beside the button (the theme flips it left at the window's edge): below, it would cover
+                        the first neighbor's name, part of the answer. */}
+                    <Tooltip position="right" label={applied ? NEIGHBOR_FILTER_APPLIED_WORDS : NEIGHBOR_FILTER_WORDS}>
+                        <Button
+                            variant="default"
+                            size="compact-xs"
+                            style={{ alignSelf: "flex-start" }}
+                            aria-disabled={applied || undefined}
+                            data-disabled={applied || undefined}
+                            onClick={() => {
+                                if (applied) {
+                                    return;
+                                }
+                                // A command, never a toggle: it adds this center's card at the
+                                // reach shown, or turns that card on; only the card's own checkbox
+                                // in Filters turns it off.
+                                const rule = {
+                                    kind: "neighborhood",
+                                    seeds: [center],
+                                    depth: reach,
+                                    ...(follow === "all" ? {} : { direction: follow }),
+                                } as const;
+                                const { visibility } = session;
+                                void writeCondition(store, () =>
+                                    filtered === undefined
+                                        ? visibility.addCondition({ effect: "keep", rule })
+                                        : visibility.updateCondition(filtered.id, { on: true, rule }),
+                                );
+                            }}
                         >
-                            <Button
-                                variant="default"
-                                size="compact-xs"
-                                style={{ alignSelf: "flex-start" }}
-                                aria-disabled={applied || undefined}
-                                data-disabled={applied || undefined}
-                                onClick={() => {
-                                    if (applied) {
-                                        return;
-                                    }
-                                    // A command, never a toggle: it adds this center's card at the
-                                    // reach shown, or turns that card on; only the card's own checkbox
-                                    // in Filters turns it off.
-                                    const rule = { kind: "neighborhood", seeds: [center], depth: reach } as const;
-                                    const { visibility } = session;
-                                    void writeCondition(store, () =>
-                                        filtered === undefined
-                                            ? visibility.addCondition({ effect: "keep", rule })
-                                            : visibility.updateCondition(filtered.id, { on: true, rule }),
-                                    );
-                                }}
-                            >
-                                Filter to neighbors
-                            </Button>
-                        </Tooltip>
-                    )}
+                            Filter to neighbors
+                        </Button>
+                    </Tooltip>
                 </Stack>
                 {tie !== undefined && <DataRowHeader label="Neighbor" unit={tie} />}
                 {rows}
@@ -604,6 +608,7 @@ export function EdgeValues({ id }: Readonly<{ id: string }>): React.JSX.Element 
                     }}
                 />
                 <TypeRow session={session} kind="edge" id={id} />
+                <SourceRow session={session} kind="edge" id={id} />
                 <AttributeRows rows={fileAttributes(session, "edge", edge)} />
             </ControlSection>
             {results.length > 0 && (
@@ -636,6 +641,29 @@ function TypeRow({
         return null;
     }
     return <DataRow stat name={value.plainName} value={session.data.typeOf(kind, id) ?? NO_VALUE} />;
+}
+
+/**
+ * The files a node or an edge came from, read from graphty-element's `session.data.sourcesOf`
+ * and named as `session.data.sources()` names them (#11540).
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @param props.kind - nodes or edges
+ * @param props.id - the node or edge
+ * @returns the row, "Sources" when several loads supplied it; nothing when no load recorded it
+ */
+function SourceRow({
+    session,
+    kind,
+    id,
+}: Readonly<{ session: GraphSession; kind: RecordKind; id: NodeId }>): React.JSX.Element | null {
+    const keys = session.data.sourcesOf(id, { kind });
+    if (keys.length === 0) {
+        return null;
+    }
+    const loads = session.data.sources();
+    const names = keys.map((key) => loads.find((each) => each.key === key)?.name ?? key);
+    return <DataRow stat name={names.length > 1 ? "Sources" : "Source"} value={names.join(", ")} />;
 }
 
 /** How many selected edges the list names before "N more edges". */

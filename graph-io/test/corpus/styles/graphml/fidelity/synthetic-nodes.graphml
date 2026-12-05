@@ -585,7 +585,7 @@
   <data key="d7">
     <y:Resources>
       <y:Resource id="1" type="java.lang.String">&lt;svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"&gt;&lt;circle cx="20" cy="20" r="18" fill="#3366FF" stroke="#000" stroke-width="2"/&gt;&lt;rect x="12" y="12" width="16" height="16" fill="#FFCC00"/&gt;&lt;/svg&gt;</y:Resource>
-      <y:Resource id="2" type="java.awt.image.BufferedImage">iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDK+mmyAAAAABJRU5ErkJggg==</y:Resource>
+      <y:Resource id="2" type="java.awt.image.BufferedImage">iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR42mP4z8DAAMIM/4EAAB/uBfvxq7p3AAAAAElFTkSuQmCC</y:Resource>
     </y:Resources>
   </data>
 </graphml>

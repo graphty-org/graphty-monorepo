@@ -18,7 +18,13 @@ import { batchUploadFrames } from "./FrameRoster";
 import type { MeshCache } from "./MeshCache";
 import { CURVE_STRIDE, curvePath, curveSpan, MAX_PIECES } from "./pulledCurve";
 import { type PulledHead, pulledHeadBatch, pulledHeadOf, roundRow } from "./pulledHead";
-import { holdStraightPieces, type LeanLines, type PulledLineBatch, type StraightPieceHolder } from "./PulledLineBatch";
+import {
+    holdStraightPieces,
+    type LeanLines,
+    type PulledLineBatch,
+    type PulledRowTextures,
+    type StraightPieceHolder,
+} from "./PulledLineBatch";
 
 /** Style keys a row line may set: any other needs an `Edge` (a label or a band is drawn by one). */
 const ROW_STYLE_KEYS = new Set(["line", "label", "tooltip", "arrowHead", "arrowTail", "band", "visible"]);
@@ -189,14 +195,12 @@ interface RowLook {
     readonly draws: boolean;
     readonly width: number;
     readonly color: string;
-    readonly rgb: Color3;
-    readonly opacity: number;
+    /** Its pieces' color, opacity and drawn width (`EdgeMesh.drawnLineWidth`). */
+    readonly piece: PulledLineOrder["look"];
     /** Whether it was judged for a 2D scene, whose head is placed at full size (`pulledHeadOf`). */
     readonly flat: boolean;
     /** Its head drawn from the row table, null for none; only judged when the style draws one. */
     readonly head: PulledHead | null;
-    /** Whether its line has a pattern (`EdgeMesh.pulledPattern`). */
-    readonly patterned: boolean;
     /** Whether its line is a lone curve ({@link EdgeRowLines.drawsCurve}), placed on the CPU from its rows. */
     readonly curve: boolean;
     /** Its head's cap batch, found once for every row the look paints. */
@@ -211,6 +215,86 @@ interface RowLook {
  * is made at its first row, which may come long after the first `Edge` of its width.
  */
 export const pulledLineSortsWith = new WeakMap<AbstractMesh, AbstractMesh>();
+
+/** What {@link pullLine} makes a pulled line from. */
+export interface PulledLineOrder {
+    readonly options: { styleId: string; width: number; color: string };
+    readonly style: EdgeStyleConfig;
+    readonly rows: () => PulledRowTextures;
+    /** How the line is routed and drawn (`EdgeMesh.pulledBatch`'s `edge`). */
+    readonly route: Parameters<typeof EdgeMesh.pulledBatch>[5];
+    /** Its piece's color, opacity and drawn width (`EdgeMesh.drawnLineWidth`). */
+    readonly look: { readonly color: Color3; readonly opacity: number; readonly width: number };
+    /** Whether it is a curve, which takes its draw slot when first placed (`PulledLineBatch.acquire`). */
+    readonly curve: boolean;
+    /** Where a caller keeps the 2D line batch of its look, so it is found once; unset, it is looked up each time. */
+    readonly held?: {
+        objectLine?: EdgeLineBatch | null;
+        /** The pulled batch the last line of this holder (one style's: a row line's look) was drawn into ({@link pullLine}). */
+        lineBatch?: {
+            readonly cache: MeshCache;
+            readonly batches: number;
+            readonly lean: LeanLines | undefined;
+            readonly straightInCurve: boolean | undefined;
+            readonly batch: PulledLineBatch;
+        };
+    };
+}
+
+/**
+ * Make a pulled line, the one way an `Edge` (`Edge.pullLine`) and a row line ({@link EdgeRowLines.paintRow}) both make
+ * one: in 2D, the line batch of its width first, and the pulled batch drawn where it draws ({@link pulledLineSortsWith}):
+ * the objects path draws a width's lines in the order their batches were made (#10083, #10387). Then a piece of the
+ * pulled batch, given the line's look. A caller makes a head's batch before calling this, as an object edge makes its
+ * cap before its line.
+ * @param scene - The scene.
+ * @param cache - The mesh cache.
+ * @param order - The line.
+ * @returns The batch and the piece; a null piece, with the error, when the card can hold no more of the batch.
+ */
+export function pullLine(
+    scene: Scene,
+    cache: MeshCache,
+    order: PulledLineOrder,
+): { batch: PulledLineBatch; piece: number } | { batch: PulledLineBatch; piece: null; refused: GraphtyError } {
+    const { options, style, look, held = {} } = order;
+    if (EdgeMesh.drawsFlat(scene) && (held.objectLine === undefined || held.objectLine?.disposed === true)) {
+        held.objectLine = EdgeMesh.lineBatch(cache, options, style, scene, false, true);
+    }
+
+    // Found once for the lines a holder (a row line's look) draws one after another: finding it builds its cache key
+    // from the style, and showing a layer over 100,000 row lines spent about 55 ms on those keys (issue #11470). The
+    // cache only grows until it is cleared, which disposes every batch, so the same cache at the same size, and a
+    // batch not disposed, finds the same batch.
+    const kept = held.lineBatch;
+    const { lean, straightInCurve } = order.route ?? {};
+    const batch =
+        kept?.cache === cache &&
+        kept.batches === cache.pulledBatchMap.size &&
+        kept.lean === lean &&
+        kept.straightInCurve === straightInCurve &&
+        !kept.batch.mesh.isDisposed()
+            ? kept.batch
+            : EdgeMesh.pulledBatch(cache, options, style, scene, order.rows, order.route);
+    held.lineBatch = { cache, batches: cache.pulledBatchMap.size, lean, straightInCurve, batch };
+    if (EdgeMesh.drawsFlat(scene) && held.objectLine) {
+        pulledLineSortsWith.set(batch.mesh, held.objectLine.mesh);
+    }
+
+    let piece: number;
+    try {
+        piece = batch.acquire(look.width, style.line?.drawOrder, order.curve);
+    } catch (error) {
+        if (error instanceof GraphtyError && error.code === "E_TOO_LARGE") {
+            return { batch, piece: null, refused: error };
+        }
+
+        throw error;
+    }
+
+    batch.setLook(piece, look.color, look.opacity, look.width);
+    return { batch, piece };
+}
 
 /** What {@link EdgeRowLines} reads from the graph. */
 export interface EdgeRowLinesHost {
@@ -578,6 +662,7 @@ export class EdgeRowLines implements StraightPieceHolder {
             const head = EdgeMesh.drawsNoCap(style.arrowHead) ? null : pulledHeadOf(style, flat);
             // a curve is pulled in 3D only, with a host that measures its ends (`Edge.pullsLine`)
             const curve = EdgeMesh.pullsCurve(style);
+            const width = style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH;
             this.lastLook = {
                 style,
                 // a head a 2D scene does not pull (`pulledHeadOf`) is drawn by an `Edge`
@@ -586,14 +671,15 @@ export class EdgeRowLines implements StraightPieceHolder {
                     (head !== null || EdgeMesh.drawsNoCap(style.arrowHead)) &&
                     (!curve || (!flat && this.host.outside !== undefined)),
                 curve,
-                width: style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH,
+                width,
                 color,
-                rgb: Color3.FromHexString(color),
-                opacity: EdgeMesh.opacityOf(style),
+                piece: {
+                    color: Color3.FromHexString(color),
+                    opacity: EdgeMesh.opacityOf(style),
+                    width: EdgeMesh.drawnLineWidth(style, this.host.scene, width).width,
+                },
                 flat,
                 head,
-                patterned:
-                    EdgeMesh.pulledPattern(style, style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH) !== undefined,
             };
         }
 
@@ -624,39 +710,28 @@ export class EdgeRowLines implements StraightPieceHolder {
         // a head's batch is made before its line's, as an object edge makes its cap first: a head and the line under
         // it are coplanar, and two opaque meshes draw in the order they were made
         const headBatch = head === null ? null : this.headBatchOf(look, head);
-        if (look.flat && (look.objectLine === undefined || look.objectLine?.disposed === true)) {
-            // ...and its line's batch after it, though this row draws none there: an `Edge` drawn later (one a layout
-            // routes) shares it, and a 2D scene draws coplanar meshes in the order they were made, so made only then
-            // it drew over every head made since, where the objects path draws it under them
-            look.objectLine = EdgeMesh.lineBatch(cache, { styleId: meshKey, width, color }, style, scene, false, true);
-        }
-
-        const batch = EdgeMesh.pulledBatch(cache, { styleId: meshKey, width, color }, style, scene, () => rows, {
-            route: "straight",
-            lean: this.host.lean(),
-            straightInCurve: this.joinsCurves(head, source, target),
+        // ...and in 2D its line's batch after it, though this row draws none there: an `Edge` drawn later (one a layout
+        // routes) shares it, and a 2D scene draws coplanar meshes in the order they were made, so made only then it drew
+        // over every head made since, where the objects path draws it under them
+        const made = pullLine(scene, cache, {
+            options: { styleId: meshKey, width, color },
+            style,
+            rows: () => rows,
+            route: {
+                route: "straight",
+                lean: this.host.lean(),
+                straightInCurve: this.joinsCurves(head, source, target),
+            },
+            look: look.piece,
+            curve: look.curve,
+            held: look,
         });
-        // as `Edge.pullLine` gives its piece the look: in 2D, or with a pattern, a world width
-        const drawnWidth = EdgeMesh.drawsFlat(scene) || look.patterned ? width / 40 : width * 20;
-        let piece: number;
-        try {
-            // a curve takes its draw slot when it is first placed, as an `Edge`'s does (`PulledLineBatch.acquire`)
-            piece = batch.acquire(drawnWidth, style.line?.drawOrder, look.curve);
-        } catch (error) {
+        if (made.piece === null) {
             // a batch the card cannot hold more of: the row's `Edge` draws it, and reports it (`Edge.refuseTooLarge`)
-            if (error instanceof GraphtyError && error.code === "E_TOO_LARGE") {
-                return false;
-            }
-
-            throw error;
+            return false;
         }
 
-        if (look.objectLine) {
-            // ...and its pieces draw where that batch draws, not where their own batch's material was made
-            pulledLineSortsWith.set(batch.mesh, look.objectLine.mesh);
-        }
-
-        batch.setLook(piece, look.rgb, look.opacity, drawnWidth);
+        const { batch, piece } = made;
         batch.setRows(piece, source, target);
         batch.restFrom(this.host);
         let at = this.batches.indexOf(batch);

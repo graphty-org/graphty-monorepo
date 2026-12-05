@@ -46,6 +46,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { hsv, near } from "./look-color.mjs";
+import { zoomUntilFound } from "./zoom-until.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -863,6 +864,46 @@ async function edgeTargets(page, k = 2) {
 }
 
 /**
+ * Runs `act` with the edges an edge case aims at and a point clear of nodes and edges to start from. At 50,000 nodes
+ * or more the framed view has no stretch of an edge clear of nodes (issue #11312): the camera then wheels in on the
+ * canvas middle, untimed, until one is (up to 40 ticks), and goes back to where it was after `act`. The zoomed-in
+ * camera and its targets are kept for the next repetition while the framed camera and the drawing hold still.
+ */
+async function onEdges(page, ctx, act) {
+    if (ctx.edges.length || ctx.cold) return act({ edges: ctx.edges, empty: ctx.empty });
+    const camera = (c) =>
+        page.evaluate((c) => document.querySelector("graphty-element").setCameraState(c), c).then(() => camStill(page));
+    const cam0 = await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
+    try {
+        let v = !ctx.moving && ctx.edgeView?.cam === ctx.cam ? ctx.edgeView : null;
+        if (v) await camera(v.zoomed);
+        else {
+            const { found, ticks } = await zoomUntilFound(
+                () => edgeTargets(page, 2),
+                async () => {
+                    await page.mouse.move(ctx.center.x, ctx.center.y);
+                    await page.mouse.wheel(0, -240);
+                    await frames(page, 3);
+                    await camStill(page);
+                },
+                40,
+            );
+            if (found.length) console.log(`wheeled in ${ticks} times for an edge clear of nodes`);
+            v = {
+                cam: ctx.cam,
+                zoomed: await page.evaluate(() => document.querySelector("graphty-element").getCameraState()),
+                edges: found,
+                empty: found.length ? ((await emptyPoint(page)) ?? (await emptyPoint(page, true))) : null,
+            };
+            ctx.edgeView = v;
+        }
+        return await act(v);
+    } finally {
+        await camera(cam0);
+    }
+}
+
+/**
  * Adds to `out` up to `k` edges found by hovering the clearest edge points `rest` (up to 8 tries).
  * A pick may not name an edge the pointer does hover (on the batched path a pick before the edge ID target has read
  * the point walks only built edges): these points are tried as a reader finds an edge, by moving the pointer there
@@ -1405,23 +1446,24 @@ const ELEMENT = [
     {
         id: "hover-edge",
         name: "Hover an edge",
-        async run(page, ctx, rep) {
-            const e = ctx.edges[rep % ctx.edges.length];
-            if (!e) return { skip: "no point of an edge clear of nodes" };
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
-            await frames(page, 3);
-            return timed(
-                page,
-                {
-                    type: "pointermove",
-                    cond: "s.tEvent !== null && String(s.detail?.edgeId) === p.id",
-                    params: { id: e.id },
-                    event: "graphty-edge-hover",
-                    pix: at(e, 30, 30),
-                },
-                () => page.mouse.move(e.x, e.y),
-            );
-        },
+        run: (page, ctx, rep) =>
+            onEdges(page, ctx, async ({ edges, empty }) => {
+                const e = edges[rep % edges.length];
+                if (!e || !empty) return { skip: "no point of an edge clear of nodes" };
+                await page.mouse.move(empty.x, empty.y);
+                await frames(page, 3);
+                return timed(
+                    page,
+                    {
+                        type: "pointermove",
+                        cond: "s.tEvent !== null && String(s.detail?.edgeId) === p.id",
+                        params: { id: e.id },
+                        event: "graphty-edge-hover",
+                        pix: at(e, 30, 30),
+                    },
+                    () => page.mouse.move(e.x, e.y),
+                );
+            }),
     },
     {
         id: "click-select-node",
@@ -1498,23 +1540,26 @@ const ELEMENT = [
         id: "click-select-edge",
         name: "Click an edge to select it",
         async run(page, ctx, rep) {
-            const e = ctx.edges[rep % ctx.edges.length];
-            if (!e) return { skip: "no point of an edge clear of nodes" };
+            // The selection is cleared in the framed view, before the case may zoom in for an edge.
             await clickEmptyUntimed(page, ctx);
-            await page.mouse.move(e.x, e.y);
-            await frames(page, 3);
-            return timed(
-                page,
-                {
-                    type: "pointerdown",
-                    cond: "el.session.selection.edges.map(String).includes(p.id)",
-                    params: e,
-                    pix: at(e, 30, 30),
-                    // A selected edge no frame shows is a visibility failure, not a latency.
-                    mustDraw: true,
-                },
-                () => clickHere(page),
-            );
+            return onEdges(page, ctx, async ({ edges }) => {
+                const e = edges[rep % edges.length];
+                if (!e) return { skip: "no point of an edge clear of nodes" };
+                await page.mouse.move(e.x, e.y);
+                await frames(page, 3);
+                return timed(
+                    page,
+                    {
+                        type: "pointerdown",
+                        cond: "el.session.selection.edges.map(String).includes(p.id)",
+                        params: e,
+                        pix: at(e, 30, 30),
+                        // A selected edge no frame shows is a visibility failure, not a latency.
+                        mustDraw: true,
+                    },
+                    () => clickHere(page),
+                );
+            });
         },
     },
     {
@@ -2471,23 +2516,24 @@ const TIPS = [
     {
         id: "hover-edge-tooltip",
         name: "Hover an edge until its tooltip is drawn",
-        async run(page, ctx, rep) {
-            const e = ctx.edges[rep % ctx.edges.length];
-            if (!e) return { skip: "no point of an edge clear of nodes" };
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
-            await frames(page, 30);
-            return timed(
-                page,
-                {
-                    type: "pointermove",
-                    cond: "s.tEvent !== null && String(s.detail?.edgeId) === p.id",
-                    params: { id: e.id },
-                    event: "graphty-edge-hover",
-                    pix: tipBox(e),
-                },
-                () => page.mouse.move(e.x, e.y),
-            );
-        },
+        run: (page, ctx, rep) =>
+            onEdges(page, ctx, async ({ edges, empty }) => {
+                const e = edges[rep % edges.length];
+                if (!e || !empty) return { skip: "no point of an edge clear of nodes" };
+                await page.mouse.move(empty.x, empty.y);
+                await frames(page, 30);
+                return timed(
+                    page,
+                    {
+                        type: "pointermove",
+                        cond: "s.tEvent !== null && String(s.detail?.edgeId) === p.id",
+                        params: { id: e.id },
+                        event: "graphty-edge-hover",
+                        pix: tipBox(e),
+                    },
+                    () => page.mouse.move(e.x, e.y),
+                );
+            }),
     },
 ];
 

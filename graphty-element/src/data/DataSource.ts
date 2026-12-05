@@ -28,6 +28,7 @@ import type { FileStylesRead } from "../session/styles/fileStyles/apply";
 import type { TimeField } from "../session/time/TimeApi";
 import { ErrorAggregator } from "./ErrorAggregator.js";
 import { filePositionsOf } from "./filePositions.js";
+import { noteNodesAhead } from "./lateRecords.js";
 import {
     aggregateErrors,
     columnsMapping,
@@ -880,6 +881,7 @@ export abstract class DataSource {
      * @yields DataSourceChunk objects containing chunked nodes and edges
      */
     protected *chunkData(nodes: AdHocData[], edges: AdHocData[]): Generator<DataSourceChunk, void, unknown> {
+        noteNodesAhead(this, nodes);
         // Yield nodes in chunks
         for (let i = 0; i < nodes.length; i += this.chunkSize) {
             const nodeChunk = nodes.slice(i, i + this.chunkSize);

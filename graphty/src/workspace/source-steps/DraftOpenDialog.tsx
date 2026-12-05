@@ -55,7 +55,7 @@ export function DraftOpenDialog(): React.JSX.Element | null {
                         void then(async () => {
                             const draft = session.data.currentDraft();
                             if (draft !== null) {
-                                await commitWorkspace(store, session, draft);
+                                await commitWorkspace(store, session, draft, undefined, undefined, true);
                             }
                         });
                     }}

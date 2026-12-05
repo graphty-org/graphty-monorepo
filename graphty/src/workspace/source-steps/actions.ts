@@ -96,6 +96,7 @@ export async function removeStaged(workspace: WorkspaceStore, session: GraphSess
  * @param draft - The workspace's draft.
  * @param onError - Shows a refusal where the reader is; default a notice.
  * @param words - What the undo notice says of it; default what the commit did, in general words.
+ * @param relayout - True lays the joined graph out again in the same undo step; default false keeps the arrangement.
  * @returns True once committed; false when the commit was refused, which leaves the draft open.
  */
 export async function commitWorkspace(
@@ -106,10 +107,11 @@ export async function commitWorkspace(
         workspace.set({ notice: { message: refusedWords(error), error: true } });
     },
     words?: string,
+    relayout = false,
 ): Promise<boolean> {
     const before = undoTarget(session);
     try {
-        await draft.commit();
+        await draft.commit({ relayout });
     } catch (error) {
         onError(error);
         return false;

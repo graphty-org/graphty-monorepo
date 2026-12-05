@@ -648,13 +648,18 @@ export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint
         return { id: held?.rows.idAt(batched.row) };
     }
 
-    if (held === undefined) {
-        return {};
+    let id: NodeIdType | undefined;
+    if (held !== undefined) {
+        const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
+        const hit = scan.shapeRayHit(x, y)?.row;
+        id = hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id;
     }
 
-    const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
-    const hit = scan.shapeRayHit(x, y)?.row;
-    return { id: hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id };
+    // A node drawn smaller than the pointer can land on is found within NODE_PICK_MIN_RADIUS_PX, as a click finds it
+    // (pickAsDrawn): a camera move under a still pointer re-picks here, and must not drop that hover.
+    return {
+        id: id ?? (smallNodeAnchorNear(scene, x, y)?.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId,
+    };
 }
 
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */

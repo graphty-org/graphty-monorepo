@@ -20,7 +20,7 @@ import type { RenderPath } from "../../src/meshes/NodeBatch";
 import * as nodeBehavior from "../../src/NodeBehavior";
 import type { SourceExpanded } from "../../src/session/sources/types";
 import { loadRecordedSeed, PEOPLE_SEED } from "../../stories/fixtures/expand/source";
-import { click, hover, type Point } from "../helpers/real-input";
+import { click, hover, type Point, wheel } from "../helpers/real-input";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -62,6 +62,28 @@ async function settled(element: Graphty): Promise<void> {
     await element.setViewMode("2d");
     await operationQueueOf(element.graph).waitForCompletion();
     await element.waitForStableFrame();
+}
+
+/**
+ * A settled element drawing a node smaller than a pixel, "tiny", between two others.
+ * @param path - The render path.
+ * @returns The element.
+ */
+async function tinyBetweenTwo(path: RenderPath): Promise<Graphty> {
+    const element = await mounted(path);
+    await element.session.data.addNodes([
+        { id: "left", position: { x: -6, y: -4, z: 0 } },
+        { id: "right", position: { x: 6, y: 4, z: 0 } },
+        { id: "tiny", position: { x: 0, y: 0, z: 0 } },
+    ]);
+    await element.session.styles.add({
+        name: "Tiny",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.size": 0.01 },
+    });
+    await settled(element);
+    return element;
 }
 
 /**
@@ -161,19 +183,7 @@ describe("pointer on rows", () => {
             // Issue #9915: hover, a click and elementAt agree about a node smaller than a pixel. Issue #10553: each
             // finds it within NODE_PICK_MIN_RADIUS_PX of its center, and none finds it past that.
             it("hovers a node smaller than a pixel only where a click finds it", async () => {
-                const element = await mounted(path);
-                await element.session.data.addNodes([
-                    { id: "left", position: { x: -6, y: -4, z: 0 } },
-                    { id: "right", position: { x: 6, y: 4, z: 0 } },
-                    { id: "tiny", position: { x: 0, y: 0, z: 0 } },
-                ]);
-                await element.session.styles.add({
-                    name: "Tiny",
-                    target: "node",
-                    selector: { match: "everything" },
-                    set: { "node.size": 0.01 },
-                });
-                await settled(element);
+                const element = await tinyBetweenTwo(path);
                 drawnOn(element, path, 3);
                 const tiny = element.nodeScreenPosition("tiny");
                 assert.isDefined(tiny);
@@ -197,6 +207,27 @@ describe("pointer on rows", () => {
                 await click(element, beside);
                 await element.waitForStableFrame();
                 assert.deepEqual(element.session.selection.nodes, [], "a click there selects nothing");
+            });
+
+            // Issue #11211 re-picks the hover when the camera moves under a still pointer; that re-pick finds a node
+            // smaller than a pixel where a click does, or a zoom drops the hover a click would still find.
+            it("keeps the hover on a node smaller than a pixel a zoom leaves under a still pointer", async () => {
+                const element = await tinyBetweenTwo(path);
+                const tiny = element.nodeScreenPosition("tiny");
+                assert.isDefined(tiny);
+                const point = { x: tiny.x + 1, y: tiny.y };
+                await hover(element, point);
+                await element.waitForStableFrame();
+                assert.equal(element.session.selection.hovered, "tiny", "a point a pixel off hovers it");
+
+                await wheel(element, point, -1);
+                await element.waitForStableFrame();
+                assert.deepEqual(
+                    element.elementAt(point),
+                    { kind: "node", id: "tiny" },
+                    "a click there still finds it",
+                );
+                assert.equal(element.session.selection.hovered, "tiny", "the zoom keeps the hover a click would find");
             });
 
             it("runs an action a consumer put on a node's mesh", async () => {

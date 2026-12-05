@@ -52,8 +52,7 @@ const SIZES: readonly { name: string; set: Record<string, unknown> }[] = [
  * Cases known to fail, keyed by path, view and case, each naming its issue. Such a case runs as `it.fails`: it passes
  * while the defect stands and fails once it is fixed, which tells the fix to take its entry out.
  */
-const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
-]);
+const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([]);
 
 /**
  * A mounted element on a render path and view, with nothing in it.

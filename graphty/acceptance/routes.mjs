@@ -83,12 +83,12 @@ async function newLayer(u) {
 
 /**
  * Which nodes (or Which edges): one layer's outline opens the selection workspace beside the
- * canvas with its Edit button; a folder's (several layers') collapsed line opens its condition
- * cards with a click.
+ * canvas with its Edit button (Select nodes... in the v2 Style panel); a folder's (several layers')
+ * collapsed line opens its condition cards with a click.
  * @param u the user's hands (README.md)
  */
 async function openWhich(u) {
-    const edit = u.page.getByRole("button", { name: /^Style (Nodes|Edges)\.\.\./ });
+    const edit = u.page.getByRole("button", { name: /^(Style (Nodes|Edges)|Select (nodes|edges))\.\.\./ });
     const line = u.page.getByRole("button", { name: /^Which (nodes|edges),/ });
     await edit.or(line).first().waitFor();
     if (await edit.isVisible()) {

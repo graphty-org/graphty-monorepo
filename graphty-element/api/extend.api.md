@@ -59,6 +59,7 @@ import { ImportError } from '@graphty/graph-io';
 import { ImportInput } from '@graphty/graph-io';
 import { ImportIssue } from '@graphty/graph-io';
 import type { InstancedMesh } from '@babylonjs/core';
+import type { InstancedMesh as InstancedMesh_2 } from '@babylonjs/core/Meshes/instancedMesh.js';
 import { IssueCategory } from '@graphty/graph-io';
 import { JSON_LOSS } from '@graphty/graph-io';
 import { LayoutResult } from '@graphty/layout';

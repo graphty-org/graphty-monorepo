@@ -1,6 +1,6 @@
 /**
- * @file Data specs at their edges: number lists with gaps, lists of objects, category colors that hold when a plain
- * entry is added, malformed options refused, gauges past their max, ring and slice empties, grouped Graph values that
+ * @file Data specs at their edges: number lists with gaps, lists of objects, category colors that hold when an
+ * entry is added, no black from the default palette, the largest node total, malformed options refused, gauges past their max, ring and slice empties, grouped Graph values that
  * meet no group, relative dates on patterns, numeric text in Graph sums, Other in the facts, fixed values keyed by
  * place, chart scales beside a data spec, facts on a hidden layer, samples painted over, boxes per series, node
  * renames that leave edge paths alone, slice opacity and slice texts on a turned pie.
@@ -95,6 +95,36 @@ describe("data specs at their edges", () => {
         const after = colors(two.session, two.layerId);
         assert.strictEqual(after.cat, before.cat);
         assert.strictEqual(after.dog, before.dog);
+    });
+
+    it("keeps the earlier entries' colors when a list entry is added after them, and draws no black part", async () => {
+        const nodes = [{ id: "a", x1: 1, x2: 2, x3: 3, v: ["cat", "dog", "emu", "fox", "gnu", "hen"] }];
+        const fields = [{ field: "data.x1" }, { field: "data.x2" }, { field: "data.x3" }];
+        const one = await withLayer(nodes, { "node.pieData": { entries: fields } });
+        const two = await withLayer(nodes, { "node.pieData": { entries: [...fields, { field: "data.v" }] } });
+        const colors = (session: Session, layerId: string): Record<string, string> =>
+            Object.fromEntries(
+                session.styles.dataFacts(layerId, "node.pieData", "a").categories.map((each) => [each.key, each.color]),
+            );
+        const before = colors(one.session, one.layerId);
+        const after = colors(two.session, two.layerId);
+        for (const key of ["data.x1", "data.x2", "data.x3"]) {
+            assert.strictEqual(after[key], before[key], `${key} keeps its color`);
+        }
+        assert.notInclude(
+            Object.values(after).map((color) => color.toUpperCase()),
+            "#000000",
+            "the default palette's black is left out of slices",
+        );
+    });
+
+    it("gives the largest node total over the layer's nodes, a gauge's natural max", async () => {
+        const { session, layerId } = await withLayer([{ id: "a", x: 1, y: 2 }, { id: "b", x: 4, y: 3 }, { id: "c" }], {
+            "node.pieData": { entries: [{ field: "data.x" }, { field: "data.y" }] },
+        });
+        assert.strictEqual(session.styles.dataFacts(layerId, "node.pieData", "a").largestTotal, 7);
+        const empty = await withLayer([{ id: "c" }], { "node.pieData": { entries: [{ field: "data.x" }] } });
+        assert.isUndefined(empty.session.styles.dataFacts(empty.layerId, "node.pieData", "c").largestTotal);
     });
 
     it("refuses malformed options with E_BAD_COMMAND and reason option, never an internal error", async () => {

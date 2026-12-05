@@ -9,7 +9,11 @@ import { afterEach, assert, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { PopoutManager } from "../../../src";
-import { type DataField, DataFieldPicker } from "../../../src/components/inputs/DataFieldPicker";
+import {
+    type DataField,
+    DataFieldPicker,
+    type DataFieldPickerMultiProps,
+} from "../../../src/components/inputs/DataFieldPicker";
 import { renderThemed, resetHarness } from "../../harness/measure";
 
 afterEach(resetHarness);
@@ -28,14 +32,17 @@ interface Seen {
     cancel: number;
     matched: [string, boolean][];
     actions: string[];
+    opened: boolean[];
 }
 
 /**
  * Render a multi picker holding its own draft, as a host does.
  * @returns the trigger and what the host saw
  */
-async function renderMulti(): Promise<{ trigger: HTMLElement; seen: Seen }> {
-    const seen: Seen = { changes: [], done: 0, cancel: 0, matched: [], actions: [] };
+async function renderMulti(
+    extra: Partial<Pick<DataFieldPickerMultiProps, "matchHint" | "matchExcept" | "trigger">> = {},
+): Promise<{ trigger: HTMLElement; seen: Seen }> {
+    const seen: Seen = { changes: [], done: 0, cancel: 0, matched: [], actions: [], opened: [] };
     /**
      * The host.
      * @returns the picker
@@ -68,6 +75,10 @@ async function renderMulti(): Promise<{ trigger: HTMLElement; seen: Seen }> {
                             seen.actions.push(id);
                         }}
                         shown="Fixed"
+                        onOpenChange={(opened) => {
+                            seen.opened.push(opened);
+                        }}
+                        {...extra}
                     />
                 </div>
                 {/* In the far corner: right under the trigger, the open pop-out covered it, and a real click on a
@@ -79,7 +90,11 @@ async function renderMulti(): Promise<{ trigger: HTMLElement; seen: Seen }> {
         );
     }
     await renderThemed(<Host />);
-    return { trigger: screen.getByRole("combobox", { name: "Pie data" }), seen };
+    const trigger =
+        extra.trigger === undefined
+            ? screen.getByRole("combobox", { name: "Pie data" })
+            : screen.getByRole("button", { name: "Pie by data" });
+    return { trigger, seen };
 }
 
 /**
@@ -110,6 +125,14 @@ describe("DataFieldPicker, multi mode", () => {
         );
         await userEvent.click(within(list).getByRole("option", { name: /^expr_1/ }));
         assert.deepEqual(seen.changes.at(-1), ["animals"]);
+        // A checked row's check is drawn in the row's ink, never the menus' white on this light list.
+        const check = within(list)
+            .getByRole("option", { name: /^animals/ })
+            .querySelector<HTMLElement>(".cm-menu-row-check");
+        assert.isNotNull(check);
+        const label = within(list).getByRole("option", { name: /^animals/ });
+        assert.strictEqual(getComputedStyle(check).color, getComputedStyle(label).color, "the check is the row's ink");
+        assert.notStrictEqual(getComputedStyle(check).color, "rgb(255, 255, 255)", "never white on the list");
         assert.isNotNull(screen.queryByRole("listbox", { name: "Pie data" }));
     });
 
@@ -175,5 +198,38 @@ describe("DataFieldPicker, multi mode", () => {
             outside.map((glyph) => glyph.getAttribute("data-field-type")),
             ["list"],
         );
+    });
+
+    it("offers a hint row that takes the reader to the search, and leaves out All except when asked", async () => {
+        const { trigger, seen } = await renderMulti({ matchHint: true, matchExcept: false });
+        const list = await open(trigger);
+        const hint = within(list).getByRole("option", { name: "Columns starting with..." });
+        // Focus leaves the search box first (the list opened with it there), so the hint is what brings it back.
+        (document.activeElement as HTMLElement | null)?.blur();
+        assert.notStrictEqual(document.activeElement, screen.getByRole("combobox", { name: "Find field" }));
+        await userEvent.click(hint);
+        await expect.poll(() => document.activeElement).toBe(screen.getByRole("combobox", { name: "Find field" }));
+        assert.lengthOf(seen.changes, 0, "the hint checks nothing");
+        await userEvent.keyboard("expr_");
+        assert.isNull(within(list).queryByRole("option", { name: "Columns starting with..." }), "gone while typed");
+        assert.isNull(within(list).queryByRole("option", { name: /All except/ }), "no All except row");
+        await userEvent.click(within(list).getByRole("option", { name: 'All starting with "expr_"' }));
+        assert.deepEqual(seen.matched, [["expr_", false]]);
+    });
+
+    it("opens from a trigger of the caller's in place of the field, and tells when it opens and closes", async () => {
+        const { trigger, seen } = await renderMulti({
+            trigger: (
+                <button type="button" aria-label="Pie by data">
+                    L
+                </button>
+            ),
+        });
+        assert.isNull(screen.queryByRole("combobox", { name: "Pie data" }), "no field");
+        await userEvent.click(trigger);
+        await screen.findByRole("listbox", { name: "Pie data" });
+        await userEvent.keyboard("{Escape}");
+        await expect.poll(() => screen.queryByRole("listbox", { name: "Pie data" })).toBeNull();
+        assert.deepEqual(seen.opened, [true, false]);
     });
 });

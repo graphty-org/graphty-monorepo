@@ -1,5 +1,5 @@
 import { Button } from "@mantine/core";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 
 import { PANEL_GRID } from "../../constants/panel";
 import { FieldGlyph } from "../../icons";
@@ -53,6 +53,8 @@ export interface DataFieldPickerLabels {
     allMatching: string;
     /** Multi mode: the row that checks every field whose name does not start with the search. */
     allExcept: string;
+    /** Multi mode, with `matchHint`: the row at the list's foot that takes the reader to the search box. */
+    matchHint: string;
 }
 
 /** The English words. */
@@ -73,6 +75,7 @@ export const DATA_FIELD_PICKER_LABELS: DataFieldPickerLabels = {
     done: "Done",
     allMatching: 'All starting with "{query}"',
     allExcept: 'All except starting with "{query}"',
+    matchHint: "Columns starting with...",
 };
 
 /** Props for the DataFieldPicker component. */
@@ -128,6 +131,17 @@ export interface DataFieldPickerMultiProps {
     labels?: Partial<DataFieldPickerLabels>;
     /** Whether the list is open when the field first draws (a row just added, waiting for its data). */
     defaultOpened?: boolean;
+    /**
+     * With `onMatch`: a row always shown at the list's foot (`labels.matchHint`) that puts focus in the search box, so
+     * a reader finds the starting-with rows without knowing to type first. @default false
+     */
+    matchHint?: boolean;
+    /** With `onMatch`: offer the "All except starting with" row too. @default true */
+    matchExcept?: boolean;
+    /** What opens the list in place of the field: a button of the caller's (a row's link icon). */
+    trigger?: React.ReactElement;
+    /** Called whenever the list opens or closes, however: a `trigger` states its own aria-expanded from it. */
+    onOpenChange?: (opened: boolean) => void;
 }
 
 // Row keys are prefixed so a field, an action and the None row never share one.
@@ -137,6 +151,7 @@ const ACTION = "action:";
 /** QuickActions' role inside a pop-out, which is already the dialog and names it. */
 const IN_POPOUT = "group";
 const MATCH = "match:";
+const HINT = "hint";
 const EXCEPT = "except:";
 
 /**
@@ -321,10 +336,14 @@ function MultiFieldPicker(props: Readonly<DataFieldPickerMultiProps>): React.JSX
         disabled,
         disabledReason,
         labels: labelsProp,
+        matchHint = false,
+        matchExcept = true,
     } = props;
     useCompactStyles();
     const labels = { ...DATA_FIELD_PICKER_LABELS, ...labelsProp };
     const [query, setQuery] = useState("");
+    // The list's box, whose search box the hint row focuses.
+    const box = useRef<HTMLDivElement>(null);
     const checked = new Set(values);
     const action = actionValue === undefined ? undefined : actions.find((a) => a.id === actionValue);
     // The trigger reads the first value in the host's order (its first entry), not the first checked row listed.
@@ -335,13 +354,26 @@ function MultiFieldPicker(props: Readonly<DataFieldPickerMultiProps>): React.JSX
         ...(onMatch !== undefined && typed !== ""
             ? [
                   { value: MATCH + typed, label: labels.allMatching.replace("{query}", typed), keywords: [typed] },
-                  { value: EXCEPT + typed, label: labels.allExcept.replace("{query}", typed), keywords: [typed] },
+                  ...(matchExcept
+                      ? [
+                            {
+                                value: EXCEPT + typed,
+                                label: labels.allExcept.replace("{query}", typed),
+                                keywords: [typed],
+                            },
+                        ]
+                      : []),
               ]
             : []),
         ...actions.map((a) => ({ value: ACTION + a.id, label: a.label, description: a.description, icon: a.icon })),
         ...fields.map((field) => ({ ...fieldRow(field, labels), selected: checked.has(field.id) })),
+        ...(onMatch !== undefined && matchHint && typed === "" ? [{ value: HINT, label: labels.matchHint }] : []),
     ];
     const run = (key: string, close: () => void): void => {
+        if (key === HINT) {
+            box.current?.querySelector<HTMLInputElement>("input")?.focus();
+            return;
+        }
         if (key.startsWith(MATCH) || key.startsWith(EXCEPT)) {
             onMatch?.(typed, key.startsWith(EXCEPT));
             return;
@@ -366,6 +398,8 @@ function MultiFieldPicker(props: Readonly<DataFieldPickerMultiProps>): React.JSX
             disabled={disabled}
             disabledReason={disabledReason}
             defaultOpened={props.defaultOpened}
+            trigger={props.trigger}
+            onOpenChange={props.onOpenChange}
             // Only a click outside or the close button dismisses it by itself: both keep what is checked.
             onDismiss={() => {
                 onDone();
@@ -374,6 +408,7 @@ function MultiFieldPicker(props: Readonly<DataFieldPickerMultiProps>): React.JSX
         >
             {(close) => (
                 <div // catches Escape (a cancel) and Tab (leaving keeps what is checked) before the list and the pop-out see them; the box is not drawn and takes no focus
+                    ref={box}
                     style={{ display: "contents" }}
                     onKeyDownCapture={(event) => {
                         if (event.key === "Escape") {
@@ -404,6 +439,7 @@ function MultiFieldPicker(props: Readonly<DataFieldPickerMultiProps>): React.JSX
                         activeOnOpen="none"
                         actions={rows}
                         filter={(row, search) =>
+                            row.value === HINT ||
                             row.value.startsWith(MATCH) ||
                             row.value.startsWith(EXCEPT) ||
                             [row.label, ...(row.keywords ?? [])].some((each) => matchesWordStart(each, search))

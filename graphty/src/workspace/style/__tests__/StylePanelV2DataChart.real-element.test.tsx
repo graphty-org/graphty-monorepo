@@ -9,7 +9,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
@@ -70,7 +70,7 @@ async function openChartSettings(tab: HTMLElement): Promise<HTMLElement> {
 describe("Style panel v2's chart from data", () => {
     withFeatures(["file-styles", "style-panel-v2"]);
 
-    it("picks a pattern with All starting with, and the line reads the pattern", async () => {
+    it('picks a pattern with All starting with, the line reads the pattern, and "-" leaves nothing behind', async () => {
         const { session, layer } = await withExpression();
         const tab = await openStyle("Key people");
         await addChart(tab);
@@ -85,6 +85,15 @@ describe("Style panel v2's chart from data", () => {
             const field = within(sectionOf(tab, "node-fill")).getByRole("combobox", { name: "Field" });
             assert.match((field as HTMLInputElement).value, /expr/);
         });
+        // The row's "-" takes off the chart and the place its data wrote, leaving nothing stale on the layer.
+        const row = sectionOf(tab, "node-fill").querySelector<HTMLElement>('[data-thing="chart"] .ws-row');
+        assert.isNotNull(row);
+        await userEvent.hover(page.elementLocator(row));
+        await userEvent.click(page.getByRole("button", { name: "Remove node chart", exact: true }));
+        await waitFor(() => {
+            assert.isUndefined(written(session, layer, "node.chartData"), "the chart is gone");
+        });
+        assert.isUndefined(written(session, layer, "node.chartPlace"), "and its place with it");
     });
 
     it("changes the kind in data mode with grouped icon buttons, writing the kind alone", async () => {
@@ -144,7 +153,7 @@ describe("Style panel v2's chart from data", () => {
         await session.styles.settled();
         const tab = await openStyle("Key people");
         await addChart(tab);
-        // "+" opens the entries picker; a Graph value is the row's link's, never an option of the picker.
+        // "+" opens the link's add list; it offers a Graph value, never a "Calculate..." choice.
         const list = await screen.findByRole("listbox", { name: "Node chart data" });
         assert.isNull(within(list).queryByRole("option", { name: "Calculate..." }), "no Calculate option");
         await userEvent.keyboard("{Escape}");
@@ -168,8 +177,12 @@ describe("Style panel v2's chart from data", () => {
         });
         const merged = session.styles.explain({ node: "a" }).merged as Record<string, unknown>;
         assert.strictEqual(merged["node.chartValues"], "3 5", "January 3, February 5");
-        // Once written, the entry's own Graph value opens its Calculate, which writes each change.
-        await userEvent.click(await screen.findByRole("button", { name: /^Graph value/ }));
+        // Once written, the entry's one control, its Field picker, names the Graph value; its row opens Calculate again,
+        // which writes each change.
+        await screen.findByRole("combobox", { name: "Field" });
+        await userEvent.click(page.getByRole("combobox", { name: "Field", exact: true }));
+        const own = await screen.findByRole("listbox", { name: "Field" });
+        await userEvent.click(page.elementLocator(own).getByRole("option").first());
         await userEvent.click(within(await waitFor(calculate)).getByRole("combobox", { name: "Period" }));
         await userEvent.click(await screen.findByRole("option", { name: "Year" }));
         await waitFor(() => {

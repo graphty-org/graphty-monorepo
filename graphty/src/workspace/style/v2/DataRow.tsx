@@ -1,13 +1,14 @@
 /**
- * A Pie, Chart or Record row drawing from data (tmp/entries-first/spec.md, Part 2, option C "Entries first"): the
- * row shows its fixed values until its link (`DataLink`) makes it draw from data, when its main control is the
- * entries picker; each entry is a line under
- * the row reading the sample node's value in its format, and the row's "..." holds the spec's own settings and the
- * Sample line. Every write is one `styles.update` of the spec (`dataEntries.ts`); graphty-element counts, formats and
- * colors, and the panel shows its facts (`styles.dataFacts`).
+ * A Pie, Stripes, Chart or Record row drawing from data. The row shows what draws: its fixed values, or the parts its
+ * data draws as swatches. Its link icon is the one way to add data: it opens the add list (columns, a Graph value,
+ * columns starting with a name), whose checks draw on the Graph as they are picked and are one undo step on Done
+ * (Escape takes them back). Each entry is a line under the row holding the one control that picks what it reads; the
+ * row's pop-over lists every part (each column, or each word of a list) with its color, name and opacity. Every write is
+ * one `styles.update` of the spec (`dataEntries.ts`); graphty-element counts, formats and colors, and the panel shows
+ * its facts (`styles.dataFacts`).
  */
 
-import { CompactColorInput, DataFieldPicker, PanelField } from "@graphty/compact-mantine";
+import { DataFieldPicker, PanelField, PopoutButton } from "@graphty/compact-mantine";
 import {
     type Channel,
     type DataChannel,
@@ -18,14 +19,15 @@ import {
     type GraphMeasure,
     writeChannelList,
 } from "@graphty/graphty-element/catalog";
-import type { NodeId } from "@graphty/graphty-element/session";
-import { Button, Group } from "@mantine/core";
-import React, { useId, useState } from "react";
+import type { HistoryStepId, NodeId } from "@graphty/graphty-element/session";
+import { Button, Group, Tooltip } from "@mantine/core";
+import React, { useId, useRef, useState } from "react";
 
+import { GLYPHS } from "../../glyphs";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { shownChannel } from "../offered";
 import type { RowContext } from "../PropertyRow";
-import { colorName, colorPalettes, dataUndrawnWords } from "../words";
+import { dataUndrawnWords, graphValueWords } from "../words";
 import { CalculateLines } from "./CalculatePopover";
 import {
     draftAfter,
@@ -37,17 +39,18 @@ import {
     moved,
     NONE,
     partKey,
+    plainKeys,
     pruned,
     sampleFacts,
+    setWith,
     type Spec,
     specOf,
     word,
     writeSpec,
 } from "./dataEntries";
-import { DataGroups, EmptyLine, KeepLine, PaletteLine } from "./DataGroups";
-import { BesidePopover, CommitText, OpacityLine, PopLine, PopPair, Segments, WordNumber } from "./dataLines";
-import { DataLink } from "./DataLink";
-import { FormatLines } from "./FormatPopover";
+import { ColorChip, DataGroups, EmptyLine, KeepLine, PaletteLine, TrackLine } from "./DataGroups";
+import { BesidePopover, CommitText, InfoTip, OpacityLine, PopLine, PopPair, Segments, WordNumber } from "./dataLines";
+import { FormatLines, MissingLine } from "./FormatPopover";
 import { PointPair } from "./ItemFields";
 import { coordinateDescriptor, firstColors, LISTS, type ListSpec } from "./lists";
 import { lineFor } from "./rubric";
@@ -86,94 +89,183 @@ type Find = "next" | "undrawn" | "missing";
 const NEW_MEASURE: GraphMeasure = { over: "edges", measure: "count" };
 /** A new Graph value entry. */
 const NEW_GRAPH: DataEntry = { graph: NEW_MEASURE };
+/** The add list's and an entry's picker's row that makes a Graph value (it opens Calculate). */
+const GRAPH_ROW = { id: "graph", label: "Graph value..." } as const;
+
+/** The add list's draft: the spec as it stood when the first pick was made, and the step its picks merge into. */
+interface Draft {
+    readonly base: Spec | undefined;
+    step: HistoryStepId | undefined;
+}
 
 /**
- * The row's entries picker, while it draws from data or its link's Field opened it: adds entries, a multi-pick of the
- * node's columns and results not yet in the list, kept as a draft and written after the entries there on Done (one
- * undo step); Escape writes nothing. It only adds: an entry's own Field picker changes which field it reads and its
- * minus removes it, so each has one path (owner, 2026-11-25: "there should only be one path to any control"). A
- * Record's "Text" adds a fixed text entry and keeps the list open. Fixed and a new Graph value are the row's link's
- * (`DataLink`), never options of this list (owner, 2026-11-28).
+ * The row's add list, opened by its link icon (layout rule 9): the one place entries are added. The columns and
+ * results not yet in the list, a Graph value (opening Calculate) and, always at its foot, columns starting with a name.
+ * Each check draws on the Graph at once, every check of one opening merged into one undo step; Done (or a click
+ * outside) keeps them and Escape takes them back. Unlink returns the thing to its fixed values. A Record's "Text" adds
+ * a fixed text entry and keeps the list open.
  * @param props - Component props
  * @param props.ctx - the row
  * @param props.channel - the data channel
  * @param props.title - the thing's name
- * @param props.picking - just linked or added: the list opens at once
- * @param props.onClosed - the list closed
- * @returns The picker
+ * @param props.picking - just added: the list opens at once
+ * @param props.onGraph - opens a new Graph value's Calculate
+ * @param props.onUnlink - returns the thing to its fixed values
+ * @returns The link and its list
  */
-function DataPicker({
+function AddPicker({
     ctx,
     channel,
     title,
     picking,
-    onClosed,
+    onGraph,
+    onUnlink,
 }: Readonly<{
     ctx: RowContext;
     channel: DataChannel;
     title: string;
     picking: boolean;
-    onClosed: () => void;
+    onGraph: () => void;
+    onUnlink: () => void;
 }>): React.JSX.Element {
     const { store } = useWorkspace();
     const spec = specOf(ctx, channel);
-    // The entries picked to add, not yet written.
-    // on reload: fresh: in flight: entries picked to add, not yet written
-    const [draft, setDraft] = useState<readonly DataEntry[] | null>(null);
-    const held = spec?.entries ?? [];
-    const added = draft ?? [];
-    const entries = [...held, ...added];
-    // The columns and patterns already listed; a Graph value, Text or Value is never one of the picker's fields.
+    // on reload: fresh: in flight: the entries this opening added, drawn but not yet kept
+    const [added, setAdded] = useState<readonly DataEntry[]>([]);
+    // on reload: fresh: pointer: the list held open by the link
+    const [open, setOpen] = useState(picking);
+    const draft = useRef<Draft | null>(null);
+    const chain = useRef<Promise<void>>(Promise.resolve());
+    const { session } = ctx;
+    const newest = (): HistoryStepId | undefined => session.history.steps[session.history.position - 1]?.id;
+    // Takes back what this opening drew, while it is still the newest step.
+    const takeBack = async (held: Draft): Promise<void> => {
+        if (held.step !== undefined && newest() === held.step) {
+            await session.undo();
+        }
+        held.step = undefined;
+    };
+    const draw = (next: readonly DataEntry[]): void => {
+        draft.current ??= { base: spec, step: undefined };
+        const held = draft.current;
+        setAdded(next);
+        chain.current = chain.current
+            .then(async () => {
+                const layer = holderOf(ctx, channel);
+                if (layer === undefined) {
+                    return;
+                }
+                if (next.length === 0 && held.base === undefined) {
+                    await takeBack(held);
+                    return;
+                }
+                const written: Spec = { ...held.base, entries: [...(held.base?.entries ?? []), ...next] };
+                const after = held.step !== undefined && newest() === held.step ? held.step : undefined;
+                await session.transaction(
+                    `changing ${title.toLowerCase()}`,
+                    async (tx) => {
+                        const now = tx.styles.get(layer.id) ?? layer;
+                        await tx.styles.update(layer.id, { set: setWith(now, channel, written) }, { keepEmpty: true });
+                    },
+                    after === undefined ? {} : { after },
+                );
+                held.step = after ?? newest();
+            })
+            .catch(failed(store, title));
+    };
+    const keep = (): void => {
+        draft.current = null;
+        setAdded([]);
+    };
+    // While picking, what the list opened on: the picks drawn since are the draft's, still checked in the list.
+    const held = (draft.current === null ? spec : draft.current.base)?.entries ?? [];
+    // The columns and patterns already listed when the list opened; a Graph value, Text or Value is never a field.
     const inList = new Set(
         held.filter((entry) => "field" in entry || "pattern" in entry).map((entry, at) => entryId(entry, at)),
     );
     const record = channel === "node.recordData";
+    const label = `${title} by data`;
     return (
         <DataFieldPicker
             multiple
             defaultOpened={picking}
             label={`${title} data`}
-            fields={fieldsFor(ctx.session, channel, added).filter((field) => !inList.has(field.id))}
+            fields={fieldsFor(session, channel, added).filter((field) => !inList.has(field.id))}
             values={added.map((entry, at) => entryId(entry, at))}
-            shown={shownEntries(ctx, held)}
-            actions={record ? [{ id: "text", label: "Text", keepsOpen: true }] : []}
+            actions={[
+                ...(spec === undefined ? [] : [{ id: "unlink", label: "Unlink", icon: <GLYPHS.unlink size={14} /> }]),
+                ...(record ? [{ id: "text", label: "Text", keepsOpen: true }] : [GRAPH_ROW]),
+            ]}
+            matchHint={!record}
+            matchExcept={false}
+            onOpenChange={setOpen}
+            trigger={
+                // The Tooltip passes the trigger's click and ref to the button, but not its ARIA: it states its own.
+                <Tooltip label={label}>
+                    <PopoutButton
+                        icon={<GLYPHS.link size={14} aria-hidden />}
+                        aria-label={label}
+                        aria-haspopup="dialog"
+                        aria-expanded={open}
+                        // Layout rules 9 and 12: a calculated value's link is drawn in the brand ink, shown at rest.
+                        data-linked={spec === undefined ? undefined : ""}
+                    />
+                </Tooltip>
+            }
             onChange={(checked) => {
-                setDraft(draftAfter(added, checked));
+                draw(draftAfter(added, checked));
             }}
-            onMatch={(query, except) => {
-                setDraft([...added, except ? { pattern: query, except: true } : { pattern: query }]);
+            onMatch={(query) => {
+                draw([...added, { pattern: query }]);
             }}
-            onAction={() => {
-                setDraft([...added, { text: "Text" }]);
-            }}
-            onDone={() => {
-                if (draft !== null && draft.length > 0) {
-                    writeSpec(ctx, channel, { ...spec, entries }).catch(failed(store, title));
+            onAction={(id) => {
+                if (id === "text") {
+                    draw([...added, { text: "Text" }]);
+                    return;
                 }
-                setDraft(null);
-                onClosed();
+                keep();
+                if (id === "unlink") {
+                    onUnlink();
+                } else {
+                    onGraph();
+                }
             }}
+            onDone={keep}
             onCancel={() => {
-                setDraft(null);
-                onClosed();
+                const back = draft.current;
+                keep();
+                if (back !== null) {
+                    chain.current = chain.current.then(async () => takeBack(back)).catch(failed(store, title));
+                }
             }}
         />
     );
 }
 
 /**
- * What the row's picker reads: "None" with no entries yet, its one entry's name, else how many entries it holds, so a
- * pie of two fields never reads as its first alone.
+ * A row's words when it draws no colors (a record): its entries' names, or "None" with none.
  * @param ctx - the row.
  * @param entries - the entries.
  * @returns the words.
  */
-function shownEntries(ctx: RowContext, entries: readonly DataEntry[]): string {
-    const first = entries.at(0);
-    if (first === undefined) {
-        return NONE.label;
-    }
-    return entries.length === 1 ? entryName(ctx.session, first) : `${String(entries.length)} entries`;
+function namesOf(ctx: RowContext, entries: readonly DataEntry[]): string {
+    return entries.length === 0 ? NONE.label : entries.map((entry) => entryName(ctx.session, entry)).join(", ");
+}
+
+/**
+ * The parts graphty-element draws for the sample, as the swatches a row's or the Slices line's button shows.
+ * @param facts - the sample's facts.
+ * @returns the CSS background, or "" with none.
+ */
+function partSwatches(facts: DataFacts | undefined): string {
+    const colors = (facts?.categories ?? [])
+        .filter((each) => each.role !== "missing" && each.unseen !== true)
+        .map((each) => each.color);
+    const stops = colors.flatMap((color, at) => [
+        `${color} ${String((at / colors.length) * 100)}%`,
+        `${color} ${String(((at + 1) / colors.length) * 100)}%`,
+    ]);
+    return colors.length === 0 ? "" : `linear-gradient(to right, ${stops.join(", ")})`;
 }
 
 /** Which pop-over an Entry pop-over has open beside it. */
@@ -204,62 +296,67 @@ function optionsOf(entry: DataEntry): Partial<DataEntry> {
 }
 
 /**
- * An entry's source control: a Field's picker, a Graph value's button (opening Calculate beside), a fixed Value or
- * Text. It is drawn on the entry's line under the row alone, never again in the Entry pop-over (owner, 2026-11-24:
- * one path to any control).
+ * An entry's one source control, on its line under the row and nowhere else (one path to any control): a Field's or a
+ * pattern's picker, whose "Graph value..." row makes it a Graph value (opening Calculate beside), a Graph value's
+ * picker naming it (its row opens Calculate again, a field switches it back), a fixed Value or Text.
  * @param props - Component props
  * @param props.args - the entry
  * @returns The control
  */
 function SourceControl({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Element {
     const { ctx, channel, entry, name, put, beside, setBeside } = args;
-    // The Calculate pop-over the Graph value opens, named by the button (aria-controls).
+    // The Calculate pop-over a Graph value opens.
     const calculateId = useId();
-    if ("field" in entry || "pattern" in entry) {
-        return (
-            <DataFieldPicker
-                label="Field"
-                fields={fieldsFor(ctx.session, channel, []).filter((field) => field.group !== "Calculated")}
-                value={"field" in entry ? entry.field : null}
-                actionValue={"pattern" in entry ? "pattern" : undefined}
-                actions={"pattern" in entry ? [{ id: "pattern", label: name }] : []}
-                onChange={(next) => {
-                    if (next !== null) {
-                        put({ ...optionsOf(entry), field: next });
-                    }
-                }}
-            />
-        );
-    }
-    if ("graph" in entry) {
+    if ("field" in entry || "pattern" in entry || "graph" in entry) {
+        const graph = "graph" in entry;
+        const own = graph ? [{ id: "graph", label: graphValueWords(entry.graph) }] : [GRAPH_ROW];
+        let actionValue: string | undefined;
+        if ("pattern" in entry) {
+            actionValue = "pattern";
+        } else if (graph) {
+            actionValue = "graph";
+        }
         return (
             <>
-                <ValueButton
-                    label="Graph value"
-                    words={entryName(ctx.session, { ...entry, label: undefined })}
-                    opens="dialog"
-                    controls={calculateId}
-                    expanded={beside === "calculate"}
-                    onClick={() => {
-                        setBeside(beside === "calculate" ? null : "calculate");
+                <DataFieldPicker
+                    label="Field"
+                    fields={fieldsFor(ctx.session, channel, []).filter((field) => field.group !== "Calculated")}
+                    value={"field" in entry ? entry.field : null}
+                    actionValue={actionValue}
+                    actions={["pattern" in entry ? [{ id: "pattern", label: name }] : [], own].flat()}
+                    onAction={(id) => {
+                        if (id !== "graph") {
+                            return;
+                        }
+                        if (!graph) {
+                            put({ ...optionsOf(entry), ...NEW_GRAPH });
+                        }
+                        setBeside("calculate");
+                    }}
+                    onChange={(next) => {
+                        if (next !== null) {
+                            put({ ...optionsOf(entry), field: next });
+                        }
                     }}
                 />
-                <BesidePopover
-                    id={calculateId}
-                    title="Calculate"
-                    opened={beside === "calculate"}
-                    onOpenChange={(open) => {
-                        setBeside(open ? "calculate" : null);
-                    }}
-                >
-                    <CalculateLines
-                        session={ctx.session}
-                        graph={entry.graph}
-                        put={(graph) => {
-                            put({ ...optionsOf(entry), graph });
+                {graph ? (
+                    <BesidePopover
+                        id={calculateId}
+                        title="Calculate"
+                        opened={beside === "calculate"}
+                        onOpenChange={(open) => {
+                            setBeside(open ? "calculate" : null);
                         }}
-                    />
-                </BesidePopover>
+                    >
+                        <CalculateLines
+                            session={ctx.session}
+                            graph={entry.graph}
+                            put={(next) => {
+                                put({ ...optionsOf(entry), graph: next });
+                            }}
+                        />
+                    </BesidePopover>
+                ) : null}
             </>
         );
     }
@@ -289,42 +386,6 @@ function SourceControl({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Eleme
 }
 
 /**
- * An entry's link: a fixed Value or Text becomes a Field or a Graph value from it, a Field a Graph value and a Graph
- * value a Field; Unlink returns a calculated entry to a fixed Value (a record's, Text). Calculated is the link, never
- * a tab of the entry (owner, 2026-11-28).
- * @param props - Component props
- * @param props.args - the entry
- * @returns The link
- */
-function EntryLink({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Element {
-    const { ctx, channel, entry, name, put, setBeside } = args;
-    const common = optionsOf(entry);
-    const record = channel === "node.recordData";
-    return (
-        <DataLink
-            ctx={ctx}
-            channel={channel}
-            label={`${name} by data`}
-            fixedLabel={record ? "Fixed text" : "Fixed value"}
-            linked={"field" in entry || "pattern" in entry || "graph" in entry}
-            inUse={"field" in entry ? [entry.field] : []}
-            onField={(field) => {
-                put({ ...common, field });
-            }}
-            onGraph={() => {
-                if (!("graph" in entry)) {
-                    put({ ...common, ...NEW_GRAPH });
-                }
-                setBeside("calculate");
-            }}
-            onUnlink={() => {
-                put(record ? { ...common, text: "Text" } : { ...common, value: 1 });
-            }}
-        />
-    );
-}
-
-/**
  * The Entry pop-over's "Each value" line, for a list field: Count or Equal share for a pie's or chart's words (a
  * record's: Count, Once or All), Each item or one statistic for numbers.
  * @param props - Component props
@@ -344,8 +405,11 @@ function EachLine({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Element | 
     const words = spread === "categories";
     // A record writes a list of words as text (graphty-element counts it): counted, each word once, or every item.
     const record = channel === "node.recordData";
+    const about = words
+        ? "Count: each word's part is as large as the times the word appears. Equal share: every word the same size."
+        : "Each item: every number of the list is its own part. Sum, Mean, Min, Max: one part from all of them.";
     return (
-        <PopLine line="entry.each" name="Each value">
+        <PopLine line="entry.each" name="Each value" modifier={<InfoTip about="Each value" text={about} />}>
             {words && record ? (
                 <Segments
                     label="Each value"
@@ -485,22 +549,50 @@ function FormatLine({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Element 
                     setBeside(open ? "format" : null);
                 }}
             >
-                <FormatLines channel={channel} entry={entry} numeric={numeric} put={put} />
+                <FormatLines channel={channel} entry={entry} numeric={numeric} put={put} missing={false} />
             </BesidePopover>
         </PopLine>
     );
 }
 
 /**
- * The Entry pop-over's lines (spec 2.1, at most six): its kind (its source is its line's under the row), how a list
- * spreads, its name, its format and, for a pie's or chart's plain entry, its color.
+ * A pattern entry's Match line: the columns starting with its words, or every other column.
+ * @param props - Component props
+ * @param props.args - the entry
+ * @returns The line, or nothing for an entry that is not a pattern
+ */
+function MatchLine({ args }: Readonly<{ args: EntryArgs }>): React.JSX.Element | null {
+    const { entry, put } = args;
+    if (!("pattern" in entry)) {
+        return null;
+    }
+    return (
+        <PopLine line="entry.except" name="Columns">
+            <Segments
+                label="Columns"
+                value={entry.except === true ? "except" : "starting"}
+                options={[
+                    ["starting", "Starting with"],
+                    ["except", "All but these"],
+                ]}
+                onPick={(next) => {
+                    put(pruned({ ...entry, except: next === "except" ? true : undefined }));
+                }}
+            />
+        </PopLine>
+    );
+}
+
+/**
+ * The Entry pop-over's lines (spec 2.1, at most six): which columns a pattern reads, how a list spreads, a record's
+ * name for it, its format and what a missing value does (a line of its own: it is not number formatting). A part's
+ * color, name and opacity are the Slices list's, the one place a part is edited.
  * @param props - Component props
  * @param props.ctx - the row
  * @param props.channel - the data channel
  * @param props.spec - the spec
  * @param props.at - the entry's place
  * @param props.fact - its facts on the sample
- * @param props.color - the color graphty-element draws it in, when it is one part
  * @returns The lines
  */
 function EntryLines({
@@ -509,14 +601,12 @@ function EntryLines({
     spec,
     at,
     fact,
-    color,
 }: Readonly<{
     ctx: RowContext;
     channel: DataChannel;
     spec: Spec;
     at: number;
     fact: DataEntryFact | undefined;
-    color: string | undefined;
 }>): React.JSX.Element {
     const { store } = useWorkspace();
     // on reload: fresh: pointer: a picker opened beside the entry
@@ -529,53 +619,26 @@ function EntryLines({
         );
     };
     const args: EntryArgs = { ctx, channel, entry, fact, name, put, beside, setBeside };
-    const spreads = (fact?.parts?.length ?? 0) > 0 || "pattern" in entry;
-    const colored = channel !== "node.recordData" && !spreads;
+    const record = channel === "node.recordData";
     return (
         <>
+            <MatchLine args={args} />
             <EachLine args={args} />
-            <PopLine line="entry.label" name="Name">
-                <CommitText
-                    label="Name"
-                    value={entry.label}
-                    unset={entryName(ctx.session, { ...entry, label: undefined })}
-                    onCommit={(words) => {
-                        put({ ...entry, label: words === "" ? undefined : words });
-                    }}
-                />
-            </PopLine>
-            <FormatLine args={args} />
-            {channel === "node.recordData" && spec.layout === "points" ? <PlaceLine args={args} /> : null}
-            {colored ? (
-                <PopLine line="entry.color" name={null}>
-                    <CompactColorInput
-                        palettes={colorPalettes(ctx.session)}
-                        variant="chip"
-                        aria-label={`${name} color`}
-                        // Layout rule 11: the chip is read by its color's word, never its hex.
-                        valueText={colorName((entry.color ?? color ?? "#888888").slice(0, 7))}
-                        color={entry.color ?? color ?? "#888888"}
-                        defaultColor={color ?? "#888888"}
-                        showOpacity={false}
-                        showReset={entry.color !== undefined}
-                        swatches={ctx.documentColors}
-                        onChange={(next) => {
-                            put({ ...entry, color: next });
+            {record ? (
+                <PopLine line="entry.label" name="Name">
+                    <CommitText
+                        label="Name"
+                        value={entry.label}
+                        unset={entryName(ctx.session, { ...entry, label: undefined })}
+                        onCommit={(words) => {
+                            put({ ...entry, label: words === "" ? undefined : words });
                         }}
                     />
                 </PopLine>
             ) : null}
-            {/* Its opacity inherits apart from its color, so it is a line of its own (owner, 2026-11-28). */}
-            {colored ? (
-                <OpacityLine
-                    line="entry.opacity"
-                    label={`${name} opacity`}
-                    value={entry.opacity}
-                    onWrite={(opacity) => {
-                        put({ ...entry, opacity });
-                    }}
-                />
-            ) : null}
+            <FormatLine args={args} />
+            <MissingLine channel={channel} entry={entry} put={put} />
+            {record && spec.layout === "points" ? <PlaceLine args={args} /> : null}
         </>
     );
 }
@@ -618,7 +681,16 @@ function SampleLine({
     const why = facts?.undrawn === null || facts === undefined ? "" : `: ${dataUndrawnWords(facts.undrawn)}`;
     const shown = facts === undefined ? "None" : facts.name + why;
     return (
-        <PopLine line="data.sample" name="Sample">
+        <PopLine
+            line="data.sample"
+            name="Sample"
+            modifier={
+                <InfoTip
+                    about="Sample"
+                    text="The node whose values the entries and the Slices list show. Pick another to check it."
+                />
+            }
+        >
             <PanelField
                 label="Sample"
                 kind="select"
@@ -659,7 +731,7 @@ interface SpecArgs {
  * @returns The line
  */
 function OrderLine({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
-    const { channel, spec, put } = args;
+    const { spec, put } = args;
     return (
         <PopLine line="data.order" name="Order">
             <Segments
@@ -667,7 +739,7 @@ function OrderLine({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
                 value={word(spec.order, "listed")}
                 options={[
                     ["listed", "Listed"],
-                    ["largest", channel === "node.chartData" ? "Value" : "Largest"],
+                    ["largest", "Largest"],
                     ["name", "Name"],
                 ]}
                 onPick={(next) => {
@@ -710,7 +782,9 @@ function WholeLine({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
                         ["max", "Set max"],
                     ]}
                     onPick={(next) => {
-                        put({ whole: next === "total" ? undefined : { max: 100 } });
+                        // A gauge starts out of the largest total the layer's nodes hold (graphty-element's facts),
+                        // so the fullest node fills its disc.
+                        put({ whole: next === "total" ? undefined : { max: args.facts?.largestTotal ?? 1 } });
                     }}
                 />
             </PopLine>
@@ -731,6 +805,204 @@ function WholeLine({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
     );
 }
 
+/** The list thing each drawn data channel is, whose name its parts' list takes ("Slices", "Stripes", "Values"). */
+const LIST_THING: Readonly<Partial<Record<DataChannel, string>>> = {
+    "node.pieData": "pie",
+    "node.stripeData": "stripes",
+    "node.chartData": "chart",
+};
+
+/** A part's own color, name and opacity, as the spec holds them. */
+type PartLook = { color?: string; label?: string; opacity?: number };
+
+/**
+ * One part of the Slices list: its color and its name on one line (two parts of one list item, layout rule 8) with
+ * its "-" when it is one entry, then its Opacity on a line of its own.
+ * @param props - Component props
+ * @param props.ctx - the row
+ * @param props.name - the part's name as drawn
+ * @param props.look - its own look, as set
+ * @param props.color - the color graphty-element draws it in
+ * @param props.opacity - whether it takes an opacity (Other takes none)
+ * @param props.onLook - writes its look
+ * @param props.onRemove - removes its entry, when it is one entry
+ * @returns The lines
+ */
+function PartLines({
+    ctx,
+    name,
+    look,
+    color,
+    opacity,
+    onLook,
+    onRemove,
+}: Readonly<{
+    ctx: RowContext;
+    name: string;
+    look: PartLook;
+    color: string;
+    opacity: boolean;
+    onLook: (patch: PartLook) => void;
+    onRemove: (() => void) | undefined;
+}>): React.JSX.Element {
+    return (
+        <>
+            <PopPair>
+                <LineFrame
+                    line={`data.part.${name}.color`}
+                    name={null}
+                    set
+                    rule="R15"
+                    control={
+                        <ColorChip
+                            ctx={ctx}
+                            label={`${name} color`}
+                            color={look.color}
+                            shown={color}
+                            onPick={(next) => {
+                                onLook({ color: next });
+                            }}
+                        />
+                    }
+                    modifier={null}
+                    removeName={onRemove === undefined ? undefined : `Remove ${name}`}
+                    onRemove={onRemove ?? (() => undefined)}
+                />
+                <PopLine line={`data.part.${name}.name`} name={null}>
+                    <CommitText
+                        label={`${name} name`}
+                        value={look.label}
+                        unset={name}
+                        onCommit={(words) => {
+                            onLook({ label: words === "" ? undefined : words });
+                        }}
+                    />
+                </PopLine>
+            </PopPair>
+            {opacity ? (
+                <OpacityLine
+                    line={`data.part.${name}.opacity`}
+                    label={`${name} opacity`}
+                    value={look.opacity}
+                    onWrite={(next) => {
+                        onLook({ opacity: next });
+                    }}
+                />
+            ) : null}
+        </>
+    );
+}
+
+/**
+ * The Slices (Stripes, Values) line: the parts graphty-element draws as swatches, opening the list of every part beside
+ * the pop-over: each column, Graph value or word of a list with its color, name and opacity. It is the one place a part
+ * is edited (design "Lists in pop-overs"): an entry's own look, a word's (`categories`) or Other's (`other`).
+ * @param props - Component props
+ * @param props.args - the spec
+ * @returns The line and its list
+ */
+function PartsList({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element | null {
+    const { ctx, channel, spec, facts, put } = args;
+    // on reload: fresh: pointer: the list open beside the pop-over
+    const [open, setOpen] = useState(false);
+    const listId = useId();
+    const thing = LIST_THING[channel];
+    if (thing === undefined) {
+        return null;
+    }
+    const listName = LISTS[thing].name;
+    const plain = plainKeys(spec, facts);
+    const overrides = (spec.categories ?? {}) as Readonly<Record<string, PartLook>>;
+    const lines = (facts?.categories ?? [])
+        .filter((part) => part.role !== "missing" && part.unseen !== true)
+        .map((part) => {
+            if (part.role === "other") {
+                const other = (spec.other ?? {}) as PartLook;
+                return (
+                    <PartLines
+                        key="other"
+                        ctx={ctx}
+                        name={part.name === "" ? "Other" : part.name}
+                        look={other}
+                        color={part.color}
+                        opacity={false}
+                        onLook={(patch) => {
+                            const next = pruned({ ...other, ...patch });
+                            put({ other: Object.keys(next).length === 0 ? undefined : next });
+                        }}
+                        onRemove={undefined}
+                    />
+                );
+            }
+            const at = plain.has(part.key) ? spec.entries.findIndex((each, i) => partKey(each, i) === part.key) : -1;
+            if (at >= 0) {
+                const entry = spec.entries[at];
+                return (
+                    <PartLines
+                        key={part.key}
+                        ctx={ctx}
+                        name={entryName(ctx.session, { ...entry, label: undefined })}
+                        look={{ color: entry.color, label: entry.label, opacity: entry.opacity }}
+                        color={part.color}
+                        opacity
+                        onLook={(patch) => {
+                            const next = pruned<DataEntry>({ ...entry, ...patch });
+                            put({ entries: spec.entries.map((each, i) => (i === at ? next : each)) });
+                        }}
+                        onRemove={() => {
+                            put({ entries: spec.entries.filter((_, i) => i !== at) });
+                        }}
+                    />
+                );
+            }
+            const own = overrides[part.key] ?? {};
+            return (
+                <PartLines
+                    key={part.key}
+                    ctx={ctx}
+                    name={part.name}
+                    look={own}
+                    color={part.color}
+                    opacity
+                    onLook={(patch) => {
+                        const next = pruned({ ...own, ...patch });
+                        const rest = Object.fromEntries(Object.entries(overrides).filter(([key]) => key !== part.key));
+                        const all = Object.keys(next).length === 0 ? rest : { ...rest, [part.key]: next };
+                        put({ categories: Object.keys(all).length === 0 ? undefined : all });
+                    }}
+                    onRemove={undefined}
+                />
+            );
+        });
+    const swatches = partSwatches(facts);
+    return (
+        <>
+            <PopLine line="data.parts" name={listName}>
+                <ValueButton
+                    label={`Edit ${listName.toLowerCase()}`}
+                    swatches={swatches === "" ? undefined : swatches}
+                    words={swatches === "" ? NONE.label : undefined}
+                    opens="dialog"
+                    controls={listId}
+                    expanded={open}
+                    onClick={() => {
+                        setOpen(!open);
+                    }}
+                />
+            </PopLine>
+            <BesidePopover id={listId} title={listName} opened={open} onOpenChange={setOpen}>
+                <div data-list-popover="" style={{ maxHeight: "calc(7 * 28px)", overflowY: "auto" }}>
+                    {/* Stripes and a chart have no Colors group (it would hold a line alone): their palette, and a
+                        gauge's track, head the list. */}
+                    {channel === "node.pieData" ? null : <PaletteLine args={args} />}
+                    {channel === "node.stripeData" ? <TrackLine args={args} /> : null}
+                    {lines}
+                </div>
+            </BesidePopover>
+        </>
+    );
+}
+
 /**
  * A pie's data lines: Hole, Whole, Order, Keep and On slices.
  * @param props - Component props
@@ -741,6 +1013,7 @@ function PieLines({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
     const { ctx, spec, put } = args;
     return (
         <>
+            <PartsList args={args} />
             <ChannelField ctx={ctx} channel="node.pieHole" />
             <WholeLine args={args} />
             <KeepLine args={args} partner={<OrderLine args={args} />} />
@@ -792,6 +1065,7 @@ function drawnExtent(ctx: RowContext, facts: DataFacts | undefined): { min: numb
 function StripeLines({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
     return (
         <>
+            <PartsList args={args} />
             <ChannelField ctx={args.ctx} channel="node.stripeDirection" />
             <WholeLine args={args} />
             <KeepLine args={args} partner={<OrderLine args={args} />} />
@@ -818,9 +1092,19 @@ function ChartLines({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
     }
     return (
         <>
+            <PartsList args={args} />
             <ChannelField ctx={ctx} channel="node.chartKind" />
             <PopPair>
-                <PopLine line="data.series" name="Series">
+                <PopLine
+                    line="data.series"
+                    name="Series"
+                    modifier={
+                        <InfoTip
+                            about="Series"
+                            text="Each: every value is its own series. Name part: columns named alike up to a mark (sales_2021, sales_2022) are one series."
+                        />
+                    }
+                >
                     <Segments
                         label="Series"
                         value={series === undefined ? "each" : "name"}
@@ -846,8 +1130,7 @@ function ChartLines({ args }: Readonly<{ args: SpecArgs }>): React.JSX.Element {
                     </PopLine>
                 )}
             </PopPair>
-            <OrderLine args={args} />
-            <PaletteLine args={args} />
+            <KeepLine args={args} partner={<OrderLine args={args} />} />
             <PopLine line="data.scale" name="Scale">
                 <Segments
                     label="Scale"
@@ -980,7 +1263,9 @@ function SpecLines({
 }
 
 /**
- * One entry's line under the row: its name above, its source control, its "..." (the Entry pop-over) and its "-". Alt+ArrowUp and Alt+ArrowDown move it.
+ * One entry's line under the row: its one source control, its "..." (the Entry pop-over) and its "-". It is captioned
+ * only by a name the reader gave it: the control already names the column it reads. Alt+ArrowUp and Alt+ArrowDown
+ * move it.
  * @param props - Component props
  * @param props.ctx - the row
  * @param props.channel - the data channel
@@ -988,7 +1273,6 @@ function SpecLines({
  * @param props.at - the entry's place
  * @param props.fact - its facts on the sample
  * @param props.write - writes the entries
- * @param props.color - the color graphty-element draws the entry in, when it is one part
  * @returns The line
  */
 function EntryLine({
@@ -998,7 +1282,6 @@ function EntryLine({
     at,
     fact,
     write,
-    color,
 }: Readonly<{
     ctx: RowContext;
     channel: DataChannel;
@@ -1006,10 +1289,10 @@ function EntryLine({
     at: number;
     fact: DataEntryFact | undefined;
     write: (entries: readonly DataEntry[]) => void;
-    color: string | undefined;
 }>): React.JSX.Element {
     const entry = spec.entries[at];
-    const name = entryName(ctx.session, entry);
+    const columns = "pattern" in entry ? (fact?.parts ?? []).filter((part) => part.column === true).length : undefined;
+    const name = entryName(ctx.session, entry, columns);
     // on reload: fresh: pointer: a pop-over held open by its control
     const [open, setOpen] = useState(false);
     // on reload: fresh: pointer: a picker opened beside the entry
@@ -1042,17 +1325,14 @@ function EntryLine({
         >
             <LineFrame
                 line={`${channel}.entries.${String(at)}`}
-                name={name}
+                name={entry.label ?? null}
                 set
                 rule="R12"
-                // What the entry reads, never one node's values: the sidebar holds controls. Its "..." is the one way
-                // to the Entry pop-over (owner, 2026-11-24: one path to any control).
                 control={<SourceControl args={args} />}
-                link={<EntryLink args={args} />}
                 modifier={
                     <RowSettings label={`${name} settings`} title={name} opened={open} onOpenChange={setOpen}>
                         <div data-thing-popover="">
-                            <EntryLines ctx={ctx} channel={channel} spec={spec} at={at} fact={fact} color={color} />
+                            <EntryLines ctx={ctx} channel={channel} spec={spec} at={at} fact={fact} />
                         </div>
                     </RowSettings>
                 }
@@ -1079,7 +1359,7 @@ function EntryLine({
  * @param props.onRemove - takes the whole thing off
  * @param props.fixedLines - while it holds fixed values: the fixed lines the layer sets, drawn under the row
  * @param props.fixedControl - while it holds fixed values: the row's control, showing them
- * @param props.picking - just added: its data picker opens at once
+ * @param props.picking - just added: its add list opens at once
  * @param props.heading - its data pop-over's title, when not its title
  * @returns The row and its entry lines
  */
@@ -1117,13 +1397,12 @@ export function DataRow({
     const [picked, setPicked] = useState<NodeId | null>(null);
     // on reload: fresh: pointer: a pop-over held open by its control
     const [open, setOpen] = useState(false);
-    // on reload: fresh: pointer: the entries picker open over the fixed values (just added)
-    const [linking, setLinking] = useState(picking);
     // A Graph value the link's Graph value is defining, not yet written: only Calculate's Done writes it.
     // on reload: fresh: in flight: a Graph value being defined, not yet written
     const [calculating, setCalculating] = useState<GraphMeasure | null>(null);
     const spec = specOf(ctx, channel);
     const facts = spec === undefined ? undefined : sampleFacts(ctx, channel, picked);
+    const swatches = partSwatches(facts);
     const write = (entries: readonly DataEntry[]): void => {
         if (spec !== undefined) {
             writeSpec(ctx, channel, { ...spec, entries }).catch(failed(store, title));
@@ -1155,16 +1434,19 @@ export function DataRow({
                 rule="R12"
                 control={
                     <>
-                        {spec === undefined && !linking ? (
+                        {spec === undefined ? (
                             fixedControl
                         ) : (
-                            <DataPicker
-                                ctx={ctx}
-                                channel={channel}
-                                title={title}
-                                picking={linking}
-                                onClosed={() => {
-                                    setLinking(false);
+                            // What draws: its parts as swatches (a record, which has no colors, its entries' names),
+                            // opening the row's pop-over and its Slices list.
+                            <ValueButton
+                                label={`Edit ${ctx.side} ${name.toLowerCase()}`}
+                                swatches={swatches === "" ? undefined : swatches}
+                                words={swatches === "" ? namesOf(ctx, spec.entries) : undefined}
+                                opens="dialog"
+                                expanded={open}
+                                onClick={() => {
+                                    setOpen(!open);
                                 }}
                             />
                         )}
@@ -1201,17 +1483,11 @@ export function DataRow({
                     </>
                 }
                 link={
-                    <DataLink
+                    <AddPicker
                         ctx={ctx}
                         channel={channel}
-                        label={`${title} by data`}
-                        fixedLabel="Fixed values"
-                        linked={spec !== undefined}
-                        inUse={(spec?.entries ?? []).flatMap((each) => ("field" in each ? [each.field] : []))}
-                        onField={(field) => {
-                            const entries = [...(spec?.entries ?? []), { field }];
-                            writeSpec(ctx, channel, { ...spec, entries }).catch(failed(store, title));
-                        }}
+                        title={title}
+                        picking={picking}
                         onGraph={() => {
                             setCalculating(NEW_MEASURE);
                         }}
@@ -1239,7 +1515,6 @@ export function DataRow({
                         at={at}
                         fact={facts?.entries[at]}
                         write={write}
-                        color={facts?.categories.find((each) => each.key === partKey(entry, at))?.color}
                     />
                 ),
             )}

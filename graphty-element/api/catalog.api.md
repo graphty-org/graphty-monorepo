@@ -845,6 +845,7 @@ export interface DataEntryFact {
 export interface DataFacts {
     readonly categories: readonly DataCategoryFact[];
     readonly entries: readonly DataEntryFact[];
+    readonly largestTotal?: number;
     readonly name: string;
     // (undocumented)
     readonly node: NodeId;

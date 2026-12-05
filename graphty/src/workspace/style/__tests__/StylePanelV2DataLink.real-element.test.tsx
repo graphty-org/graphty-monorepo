@@ -12,7 +12,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
+import { screen, waitFor, within } from "../../../test/test-utils";
 import { DATA_OF } from "../v2/dataEntries";
 import { openProject, openStyle, sectionOf, written } from "./v2Harness";
 
@@ -83,7 +83,7 @@ describe("Style panel v2: calculated is the link icon", () => {
             await session.styles.settled();
             const tab = await openStyle("Key people");
             await add(tab, name);
-            // A "+" that opens the entries picker at once offers fields only.
+            // "+" opens the link's add list at once; it offers no Fixed row, and Escape keeps the fixed values.
             const opened = screen.queryByRole("listbox", { name: `${title} data` });
             if (opened !== null) {
                 assert.notOk(
@@ -101,13 +101,11 @@ describe("Style panel v2: calculated is the link icon", () => {
             const link = screen.getByRole("button", { name: `${title} by data` });
             sameAsEveryLink(tab, link);
 
+            // The link opens the one add list: a Graph value (a record's Text) first, then the fields, no Fixed row.
             await userEvent.click(page.getByRole("button", { name: `${title} by data`, exact: true }));
-            const picker = await findValuePicker();
-            const rows = within(picker)
-                .getAllByRole("option")
-                .map((each) => each.textContent.trim());
-            // Layout rule 9 (owner, 2026-12-03): no "Fixed ..." row; a fixed value's list starts with a Graph value.
-            assert.equal(rows[0], "Graph value", "a Graph value first");
+            const picker = await screen.findByRole("listbox", { name: `${title} data` });
+            const rows = optionsOf(picker);
+            assert.match(rows[0], thing === "record" ? /^Text/ : /^Graph value/, "a Graph value first");
             assert.notOk(
                 rows.some((each) => SEPARATE.test(each)),
                 `no Fixed row: ${rows.join(" | ")}`,
@@ -122,8 +120,9 @@ describe("Style panel v2: calculated is the link icon", () => {
                     entries: [{ field: "data.amount" }],
                 });
             });
-            // The entry's own source is fixed or calculated by its own link, never by tabs in its pop-over.
-            sameAsEveryLink(tab, screen.getByRole("button", { name: "amount by data" }));
+            await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
+            // The entry's line holds one control, its Field picker: no link of its own, no tabs in its pop-over.
+            assert.isNull(screen.queryByRole("button", { name: "amount by data" }), "no second path to its field");
             const more = screen.getByRole("button", { name: "amount settings" });
             const settings = page.getByRole("button", { name: "amount settings", exact: true });
             await userEvent.hover(settings);
@@ -134,14 +133,21 @@ describe("Style panel v2: calculated is the link icon", () => {
                 return found;
             });
             for (const tabName of ["Field", "Graph", "Value", "Text"]) {
-                assert.isNull(within(pop).queryByRole("radio", { name: tabName }), `no ${tabName} tab`);
+                // A record's If missing line offers writing Text for a missing value: a choice of that line, no tab.
+                const radio = within(pop).queryByRole("radio", { name: tabName });
+                assert.isTrue(
+                    radio === null || radio.closest('[data-line="format.missing"]') !== null,
+                    `no ${tabName} tab`,
+                );
             }
             assert.isNull(pop.querySelector('[data-line="entry.kind"]'), "no kind tabs");
             await userEvent.keyboard("{Escape}");
 
-            // Calculated, its link's list leads with the unlink icon, which makes it fixed again.
+            // Calculated, its link's list leads with Unlink, which makes it fixed again.
             await userEvent.click(page.getByRole("button", { name: `${title} by data`, exact: true }));
-            await userEvent.click(page.getByRole("button", { name: "Unlink, back to fixed values", exact: true }));
+            const again = await screen.findByRole("listbox", { name: `${title} data` });
+            assert.strictEqual(optionsOf(again)[0], "Unlink");
+            await userEvent.click(page.elementLocator(again).getByRole("option", { name: /^Unlink/ }));
             await waitFor(() => {
                 assert.isUndefined(channel === undefined ? undefined : written(session, id, channel), "fixed again");
             });

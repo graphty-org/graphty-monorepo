@@ -443,8 +443,8 @@ value (E305). A list starts with two visible items. An inherited list is edited 
 | Drop shadow                                     | color and `opacity: 0.5`                                                                                                              |
 | Plate                                           | Behind, with a rounded-rectangle shape and a padding; switching to Over starts at opacity 30%                                         |
 | Outline (edge)                                  | Under line; switching to Over line starts at opacity 30% and the same width                                                           |
-| Pie, Stripes, Record, the inner lines           | the popover on its list; writes the first item                                                                                        |
-| Chart                                           | `kind: "bar"`, then the values picker; writes on pick                                                                                 |
+| Pie, Stripes, Chart                             | their fixed placeholder (a chart `kind: "bar"`), then the link's add list opens; picks draw at once (data entries, 2026-12-05)        |
+| Record, the inner lines                         | the popover on its list; writes the first item                                                                                        |
 | Annotation                                      | `kind: "text"` at the view center                                                                                                     |
 
 ### 5.2 Exclusions that are not families
@@ -755,6 +755,38 @@ Added 2026-11-28:
   table shrunk to fit its node scales with it.
 - **Data entries, one path each (owner, 2026-11-25).** A Pie's, Chart's or Record's entries picker only adds: it
   lists the columns not yet in the list. Which field an entry reads is its own line's Field picker; its minus removes it.
+  Changed after a first-time reader walked it (2026-12-05, tmp/style-data-walk; one line each, with its reason):
+    - The row's link icon is the add list (columns, "Graph value...", "Columns starting with..." at its foot, Unlink once
+      linked); the row's own drop-down is gone. Reason: two controls added entries, and the link added silently.
+    - Picks draw on the Graph as they are checked (one undo step; Escape takes them back) and the check is drawn in the
+      list's ink. Reason: a white check on a white list and an unchanged canvas made the first pick look broken.
+    - While it draws from data the row's control shows its parts as swatches and opens its pop-over. Reason: "3 entries"
+      and "None" said nothing about what draws.
+    - The pop-over's first line is the parts list (Slices, Stripes, Values): every column, Graph value or word with its
+      color, name and opacity, the one place a part is edited. A pie's Colors group keeps Palette, Track and No values;
+      stripes and a chart have no Colors group (it would hold one line), so their palette (and stripes' Track) heads the
+      list.
+      Reason: a word's color was four pop-overs deep and a field's was an unnamed swatch in another pop-over.
+    - An entry's line holds one control: its Field picker, whose "Graph value..." row makes it a Graph value; it has no
+      link, and no caption unless the reader named it. Reason: its drop-down and its link both picked its field, and its
+      caption repeated the field.
+    - Pie, Stripes and Chart all start the same way: "+" draws the fixed placeholder and opens the add list. Reason:
+      Stripes took two more clicks to reach its data.
+    - A pattern entry reads "sales... (3 columns)"; its Columns line (Starting with, All but these) is in its pop-over.
+      Reason: "sales*" is glob notation and the except row was cut.
+    - Set max starts at graphty-element's `largestTotal` (the largest node's total); an unset Track shows the node's fill
+      it draws. Reason: Max 100 drew slivers, and the gray chip was not what drew.
+    - If missing is a line of the entry's pop-over with every value graphty-element takes (Zero for a pie and stripes);
+      the full-disc No values option is "Full slice". Reason: it is not number formatting, and "Unknown" named nothing.
+    - Sample, Each value and Series carry an info icon; Shared scale uses a group glyph; Order says "Largest" in both
+      pie and chart; a chart's Keep sits beside its Order. Reason: each was read wrongly or not found.
+    - A Graph value's part is named by the panel's Calculate words ("Count of edges") in the Slices list; graphty-element
+      keeps its neutral default part name (`over`, "edges"), since words are the application's. Reason: presentation
+      neutrality.
+    - A chart row's "-" also unsets the place its data wrote (`node.chartPlace`). Reason: removal left a stale write.
+    - graphty-element colors parts in entry order (a list's words in name order within it) and leaves black out of its
+      default palette, and draws a pie one depth step over stripes and a chart over both. Reason: adding an entry
+      recolored every slice, and a pie over stripes shimmered; both are the element's, so every consumer gets them.
 - **Drop-downs of fewer than six (2026-11-24).** Fewer than six exclusive options are grouped buttons wherever
   their words fit the line (a Finish's Shading: Smooth, Flat, Unlit, across the sidebar row under its name);
   where the words do not fit, icons, when every option has a common-knowledge icon. Three stay drop-downs, each

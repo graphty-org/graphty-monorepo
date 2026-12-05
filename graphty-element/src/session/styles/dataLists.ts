@@ -817,6 +817,8 @@ export interface PreparedData {
     resolve(index: number, beneath: (channel: Channel) => unknown): DataResult;
     /** The categories over the nodes the layer covers, in color order. */
     categories(): readonly DataCategoryFact[];
+    /** The largest sum of one covered node's part values, or null when none holds a value. */
+    readonly largestTotal: number | null;
 }
 
 /**
@@ -1277,17 +1279,24 @@ export function prepareData(
 
     // Every key over the whole graph, in natural order: one category is one color on every node.
     const rawOf = (index: number): EntryRead[] => entries.map((entry, at) => readEntry(entry, at, index));
-    const { seen, covered, anyMissing, fixedAt } = isRecord
-        ? { seen: new Set<string>(), covered: new Set<string>(), anyMissing: false, fixedAt: new Map<string, number>() }
+    const { seen, covered, anyMissing, firstAt, largestTotal } = isRecord
+        ? {
+              seen: new Set<string>(),
+              covered: new Set<string>(),
+              anyMissing: false,
+              firstAt: new Map<string, number>(),
+              largestTotal: null,
+          }
         : keysOver(count, source, (index) => rawOf(index).flatMap((read) => read.parts), colorKey);
 
-    // The spread categories take the palette first, in natural name order; then each non-spreading entry's key, in
-    // entry order. So adding, removing or moving a plain entry never recolors a category.
-    const keys = [
-        ...[...seen].filter((key) => !fixedAt.has(key)).sort(naturalCompare),
-        ...[...fixedAt].sort(([a, i], [b, j]) => i - j || naturalCompare(a, b)).map(([key]) => key),
-    ];
-    const palette = list.colors ?? source.palette(list.palette ?? DEFAULT_CATEGORICAL_PALETTE)?.colors ?? [OTHER_GRAY];
+    // Every key takes the palette in the order of the entry it first comes from, a spreading entry's keys in natural
+    // name order among themselves. So an entry added after the others never recolors a part already drawn.
+    const keys = [...seen].sort((a, b) => (firstAt.get(a) ?? 0) - (firstAt.get(b) ?? 0) || naturalCompare(a, b));
+    // The default palette fills slices, bands and bars: its black would read as a hole or an outline, so it is left out.
+    const palette = list.colors ??
+        (list.palette === undefined
+            ? source.palette(DEFAULT_CATEGORICAL_PALETTE)?.colors.filter((color) => !isBlack(color))
+            : source.palette(list.palette)?.colors) ?? [OTHER_GRAY];
     const extra = keys.length > palette.length ? sequentialSamples(keys.length - palette.length) : [];
     const slot = new Map(keys.map((key, at) => [key, at < palette.length ? palette[at] : extra[at - palette.length]]));
     const otherColor = list.other?.color ?? list.categories?.[""]?.color ?? OTHER_GRAY;
@@ -1642,7 +1651,7 @@ export function prepareData(
         return out;
     };
 
-    return { channel, keys, extent, resolve, categories };
+    return { channel, keys, extent, resolve, categories, largestTotal };
 }
 
 /**
@@ -1758,27 +1767,57 @@ function spreadList(entry: DataEntry, items: readonly unknown[], makers: ListMak
 }
 
 /**
+ * The sum of a node's part values, each below 0 counted as 0, or null when no part holds a value.
+ * @param parts - The node's parts.
+ * @returns The total.
+ */
+function totalOf(parts: readonly Part[]): number | null {
+    const values = parts.flatMap((part) =>
+        part.role === undefined && part.value !== null && Number.isFinite(part.value) ? [Math.max(0, part.value)] : [],
+    );
+    return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0);
+}
+
+/**
+ * Whether a palette color is black.
+ * @param color - The color, as "#rrggbb".
+ * @returns True for black.
+ */
+function isBlack(color: string): boolean {
+    return /^#0{6}(f{2})?$/iu.test(color);
+}
+
+/**
  * Every color key the parts yield over the whole graph, and those on the nodes the layer covers.
  * @param count - How many nodes.
  * @param source - What it is resolved against.
  * @param partsOf - A node's parts.
  * @param keyOf - A part's color key.
- * @returns The keys, and whether a covered node draws a missing part.
+ * @returns The keys, those on covered nodes, whether a covered node draws a missing part, and the first entry each
+ *     key comes from.
  */
 function keysOver(
     count: number,
     source: DataSource,
     partsOf: (index: number) => readonly Part[],
     keyOf: (part: Part) => string,
-): { seen: Set<string>; covered: Set<string>; anyMissing: boolean; fixedAt: Map<string, number> } {
+): {
+    seen: Set<string>;
+    covered: Set<string>;
+    anyMissing: boolean;
+    firstAt: Map<string, number>;
+    largestTotal: number | null;
+} {
+    let largestTotal: number | null = null;
     const seen = new Set<string>();
     const covered = new Set<string>();
-    const spread = new Set<string>();
-    const fixedAt = new Map<string, number>();
+    const firstAt = new Map<string, number>();
     let anyMissing = false;
     for (let index = 0; index < count; index++) {
         const covers = source.covers(index);
-        for (const part of partsOf(index)) {
+        const parts = partsOf(index);
+        const total = covers ? totalOf(parts) : null;
+        for (const part of parts) {
             if (part.role === "missing") {
                 anyMissing ||= covers;
                 continue;
@@ -1790,19 +1829,15 @@ function keysOver(
                 covered.add(key);
             }
 
-            if (part.spread) {
-                spread.add(key);
-            } else if (!fixedAt.has(key) || (fixedAt.get(key) ?? 0) > part.entry) {
-                fixedAt.set(key, part.entry);
-            }
+            firstAt.set(key, Math.min(firstAt.get(key) ?? part.entry, part.entry));
+        }
+
+        if (total !== null) {
+            largestTotal = Math.max(largestTotal ?? total, total);
         }
     }
 
-    for (const key of spread) {
-        fixedAt.delete(key);
-    }
-
-    return { seen, covered, anyMissing, fixedAt };
+    return { seen, covered, anyMissing, firstAt, largestTotal };
 }
 
 /**

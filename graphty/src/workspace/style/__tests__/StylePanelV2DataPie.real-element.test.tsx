@@ -15,7 +15,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { clickOption, linkTo, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
+import { clickOption, openGroup, openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 /**
  * The project with an animals list on each node.
@@ -50,27 +50,27 @@ async function plus(section: HTMLElement, kind: "fill" | "text", thing: string):
 }
 
 /**
- * Makes a row read fields by name: a fixed row's link picks the first, its entries picker checks the rest, then Done.
- * @param name - the picker's name.
+ * Makes a row read fields by name: its link opens the one add list, each field is checked (drawn at once), then Done.
+ * @param name - the list's name ("Node pie data").
  * @param fields - the fields to check.
  */
 async function pick(name: string, fields: readonly string[]): Promise<void> {
-    let rest = fields;
-    if (screen.queryByRole("combobox", { name }) === null) {
-        // Fixed: the row's calculated link makes it read its first field.
-        await linkTo(name.replace(/ data$/, " by data"), fields[0]);
-        rest = fields.slice(1);
-        if (rest.length === 0) {
-            return;
-        }
-        await screen.findByRole("combobox", { name });
-    }
-    await userEvent.click(page.getByRole("combobox", { name, exact: true }));
+    await userEvent.click(page.getByRole("button", { name: name.replace(/ data$/, " by data"), exact: true }));
     const list = await screen.findByRole("listbox", { name });
-    for (const field of rest) {
+    for (const field of fields) {
         await userEvent.click(within(list).getByRole("option", { name: new RegExp(`^${field}\\b`) }));
     }
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
+}
+
+/**
+ * Starts a new Graph value from a row's link: its add list's "Graph value..." opens Calculate as a draft.
+ * @param title - the row's title ("Node pie").
+ */
+async function graphValue(title: string): Promise<void> {
+    await userEvent.click(page.getByRole("button", { name: `${title} by data`, exact: true }));
+    const list = await screen.findByRole("listbox", { name: `${title} data` });
+    await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^Graph value/ }));
 }
 
 /**
@@ -128,9 +128,9 @@ describe("Style panel v2's data entries", () => {
             assert.strictEqual(screen.queryByRole<HTMLInputElement>("combobox", { name: "Field" })?.value, "animals");
         });
         assert.isNull(screen.queryByRole("button", { name: /cat 1, dog 2, horse 1/ }));
-        // The row's picker only adds (one path to any control): the field listed is not offered again, so which
+        // The link's add list only adds (one path to any control): the field listed is not offered again, so which
         // field an entry reads is its own Field picker's alone.
-        await userEvent.click(page.getByRole("combobox", { name: "Node pie data", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Node pie by data", exact: true }));
         const list = await screen.findByRole("listbox", { name: "Node pie data" });
         assert.isNull(within(list).queryByRole("option", { name: /^animals\b/ }), "animals is not offered again");
         await userEvent.keyboard("{Escape}");
@@ -175,10 +175,11 @@ describe("Style panel v2's data entries", () => {
         });
         await session.styles.settled();
         await openStyle("Key people");
-        await screen.findByRole("combobox", { name: "Node pie data" });
-        // No "Fixed ..." row: the link's unlink icon makes it fixed (layout rule 9).
+        await screen.findByRole("button", { name: /^Edit node pie/ });
+        // No "Fixed ..." row: the link's Unlink makes it fixed (layout rule 9).
         await userEvent.click(page.getByRole("button", { name: "Node pie by data", exact: true }));
-        await userEvent.click(page.getByRole("button", { name: "Unlink, back to fixed values", exact: true }));
+        const list = await screen.findByRole("listbox", { name: "Node pie data" });
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^Unlink/ }));
         await waitFor(() => {
             assert.isUndefined(written(session, layer, "node.pieData"));
         });
@@ -205,14 +206,12 @@ describe("Style panel v2's data entries", () => {
             assert.deepEqual(written(session, layer, "node.chartData"), { entries: [{ field: "data.degreeish" }] });
         });
         assert.strictEqual(written(session, layer, "node.chartKind"), "bar", "the kind stays its own channel");
-        // Two entries: the row's control says how many it holds, never its first alone.
+        // Two entries: the row's control shows what draws (its parts' swatches), never a count of entries.
         await pick("Node chart data", ["animals"]);
         await waitFor(() => {
             assert.lengthOf((written(session, layer, "node.chartData") as { entries: unknown[] }).entries, 2);
-            assert.strictEqual(
-                screen.getByRole<HTMLInputElement>("combobox", { name: "Node chart data" }).value,
-                "2 entries",
-            );
+            const control = screen.getByRole("button", { name: /^Edit node chart/ });
+            assert.notMatch(control.textContent ?? "", /entries/);
         });
     });
 
@@ -230,7 +229,7 @@ describe("Style panel v2's data entries", () => {
         await session.styles.settled();
         const tab = await openStyle("Key people");
         await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
-        await linkTo("Node pie by data", "Graph value");
+        await graphValue("Node pie");
         // Calculate opened from the picker is a draft: nothing is written and no undo step is added until Done.
         const steps = session.history.position;
         const calculate = await beside("Calculate");
@@ -265,7 +264,7 @@ describe("Style panel v2's data entries", () => {
         const tab = await openStyle("Key people");
         await plus(sectionOf(tab, "node-fill"), "fill", "Pie");
         const steps = session.history.position;
-        await linkTo("Node pie by data", "Graph value");
+        await graphValue("Node pie");
         await userEvent.click(within(await beside("Calculate")).getByText("Neighbors"));
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
@@ -276,7 +275,7 @@ describe("Style panel v2's data entries", () => {
         assert.strictEqual(session.history.position, steps, "and adds no undo step");
     });
 
-    it('opens an entry from its "...", renames a category from Colors, and draws a ring from its No values', async () => {
+    it('opens an entry from its "...", renames a word from the Slices list, and draws a ring from its No values', async () => {
         const { session, layer } = await withAnimals();
         await session.styles.update(layer, {
             set: { "node.color": "#E8590C", "node.pieData": { entries: [{ field: "data.animals" }] } },
@@ -303,10 +302,9 @@ describe("Style panel v2's data entries", () => {
         });
         await userEvent.click(settings);
         const pop = await openFrom("Node pie settings");
-        const colors = await openGroup(pop, "Colors");
-        await userEvent.click(within(colors).getByRole("combobox", { name: "Category" }));
-        await userEvent.click(await screen.findByRole("option", { name: "dog" }));
-        const name = within(colors).getByRole("textbox", { name: "Name" });
+        // A word's name is its line of the Slices list, the one place a part is edited.
+        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /^Edit slices/ }));
+        const name = await screen.findByRole("textbox", { name: "dog name" });
         assert.strictEqual((name as HTMLInputElement).value, "dog", "unset, the name shows the category's name");
         await userEvent.clear(name);
         await userEvent.type(name, "Dogs{Enter}");
@@ -314,6 +312,7 @@ describe("Style panel v2's data entries", () => {
             const spec = written(session, layer, "node.pieData") as { categories?: unknown };
             assert.deepEqual(spec.categories, { dog: { label: "Dogs" } });
         });
+        const colors = await openGroup(pop, "Colors");
         // No values is a line of Colors, not a group of one line.
         await clickOption(colors, "Ring");
         await waitFor(() => {

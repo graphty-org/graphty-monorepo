@@ -2776,6 +2776,7 @@ export class SessionData implements SessionDataApi {
                 ? { refreshSteps: (load: string, tables: CopyTables) => this.refreshStepsSource(load, tables) }
                 : {}),
             labelPath: () => this.readConfig().knownFields.nodeLabelPath,
+            repeatedEdges: () => this.readConfig().knownFields.repeatedEdges,
             credentialSlotOf: (load) => {
                 const key = this.listed().find((each) => each.loadKey === load)?.key;
                 return key === undefined ? undefined : this.loadFacts.get(key)?.credentialSlot;

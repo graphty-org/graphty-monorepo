@@ -10,7 +10,6 @@ import {
 import { sourceStepsOn } from "../features";
 import { openJoinWorkspace } from "../source-steps/join";
 import type { WorkspaceStore } from "../state/store";
-import { panelsInView } from "../time/timeActions";
 import { openFilterDraft, selectRule } from "./filterCards";
 import { sourceName } from "./words";
 
@@ -264,7 +263,6 @@ const COLUMN_HEADER_COMMANDS: readonly ColumnHeaderCommand[] = [
                     page: "panels",
                     place: "data",
                     inspected: { kind: "attribute", id: attribute.path },
-                    ...panelsInView(),
                 });
             }
         },

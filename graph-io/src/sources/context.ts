@@ -206,6 +206,13 @@ export interface CreatedContext {
      * @returns the info
      */
     info(next: SourceCursor | null): SourceReportInfo;
+    /**
+     * A cap was reached: warn W_SOURCE_LIMIT once under "stop", throw E_SOURCE_LIMIT under "error".
+     * @param limit - the option name
+     * @param value - the value reached
+     * @returns true, so the caller stops
+     */
+    stopFor(limit: string, value: number): true;
     /** Clear the timeout and detach from the caller's signal. */
     dispose(): void;
 }
@@ -413,11 +420,18 @@ class SourceFetcher {
             ["maxRequests", this.state.requests, this.limitOptions.maxRequests],
         ];
         const hit = caps.find(([, value, cap]) => cap !== undefined && value >= cap);
-        if (hit === undefined) {
-            return false;
-        }
+        return hit === undefined ? false : this.stopFor(hit[0], hit[1]);
+    }
+
+    /**
+     * A cap was reached: warn once under "stop", throw under "error".
+     * @param limit - the option name
+     * @param value - the value reached
+     * @returns true, so the caller stops
+     */
+    stopFor(limit: string, value: number): true {
         try {
-            this.limitHit(hit[0], hit[1]);
+            this.limitHit(limit, value);
         } catch (err) {
             if (!(err instanceof LimitStop)) {
                 throw err;
@@ -963,6 +977,7 @@ export function createSourceContext(input: ContextInput): CreatedContext {
         ctx,
         state: f.state,
         info: (next) => f.info(next),
+        stopFor: (limit, value) => f.stopFor(limit, value),
         dispose: () => {
             f.dispose();
         },

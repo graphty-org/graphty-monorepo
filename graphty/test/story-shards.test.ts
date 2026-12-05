@@ -9,10 +9,12 @@ import {
     FILE_SECONDS,
     isRealElementProject,
     isStoryProject,
+    makesTouchScreen,
     REAL_ELEMENT_SECONDS,
     realElementSeconds,
     STORY_SECONDS,
     TEST_SECONDS,
+    TOUCH_SCREEN_HELPERS,
 } from "./story-shards";
 
 const seconds = (file: string): number => STORY_SECONDS[file] ?? DEFAULT_SECONDS;
@@ -96,6 +98,24 @@ describe("isRealElementProject", () => {
         for (const name of ["large-graph (chromium)", "browser (chromium)", "storybook (chromium)", "node"]) {
             assert.isFalse(isRealElementProject(name), name);
         }
+    });
+});
+
+describe("makesTouchScreen", () => {
+    it("takes a file importing a touch helper from real-pointer, and not one importing only mouse helpers", () => {
+        assert.isTrue(makesTouchScreen('import { dragTo, tap } from "../../../test/real-pointer";'));
+        assert.isTrue(makesTouchScreen('import {\n    onTouchScreen,\n    pinchOver,\n} from "../test/real-pointer";'));
+        assert.isFalse(makesTouchScreen('import { dragTo, hoverOver } from "../../../test/real-pointer";'));
+        assert.isFalse(makesTouchScreen('import { tap } from "./gestures";'));
+    });
+
+    it("lists every real-pointer helper that switches touch emulation on, and no other", () => {
+        const source = readFileSync(join(import.meta.dirname, "..", "src/test/real-pointer.ts"), "utf8");
+        const switching = source
+            .split(/^export /m)
+            .filter((part) => part.includes("setTouchEmulationEnabled"))
+            .map((part) => /^async function (\w+)/.exec(part)?.[1]);
+        assert.deepEqual(switching.sort(), [...TOUCH_SCREEN_HELPERS].sort());
     });
 });
 

@@ -155,7 +155,7 @@ describe("version 1 sets, migrated to the view", () => {
 });
 
 describe("version 1 runs, migrated", () => {
-    it("names runs by their namespace, keeps name, params and seed, and marks narrowed runs unreplayable", async () => {
+    it("keeps a hand-started run's id and a recipe-made one's namespace, keeps name, params and seed, and marks narrowed runs unreplayable", async () => {
         const file = await v1File();
         const results = member(file, "graphty-results");
         results.runs = [
@@ -179,10 +179,13 @@ describe("version 1 runs, migrated", () => {
             runs.map((run) => [run.namespace, run.id]),
             [
                 ["lab", "lab__deg"],
-                ["session", "session__made"],
+                // A hand-started run keeps its own id and names no namespace (spec 4.5 rule 1).
+                [undefined, "made"],
                 ["reader", `reader__${String(runs[2].as)}`],
             ],
         );
+        assert.strictEqual(runs[1].derived, true, "the element minted its id");
+        assert.notProperty(runs[1], "as");
         assert.notStrictEqual(runs[2].as, "Bad Name!");
 
         const [first, second, third] = runs;
@@ -209,7 +212,7 @@ describe("version 1 runs, migrated", () => {
         assert.strictEqual(entries.lab__deg.durationMs, 12);
         assert.deepStrictEqual(entries.lab__deg.graph, { nodes: 3, edges: 2 });
         assert.isNull(entries.lab__deg.seed);
-        assert.strictEqual(entries.session__made.seed, 3);
+        assert.strictEqual(entries.made.seed, 3);
         const thirdEntry = entries[String(third.id)];
         assert.notProperty(thirdEntry, "durationMs");
         assert.notProperty(thirdEntry, "graph");
@@ -245,10 +248,11 @@ describe("version 1 notes, migrated", () => {
         );
         assert.deepStrictEqual(targets[1], { "version-1": { node: null } });
         assert.deepStrictEqual(targets[3], { "version-1": { edge: { source: "a", target: "c" } } });
-        assert.strictEqual(targets[4].result, "reader__links");
-        assert.deepStrictEqual(targets[5].item, { result: "reader__links", key: { node: "a" } });
-        assert.deepStrictEqual(targets[6].item, { result: "reader__links", key: { node: "b" } });
-        assert.deepStrictEqual(note.cites, [{ result: "reader__links" }, { result: "lab__x" }]);
+        // A hand-started run is named by its own id.
+        assert.strictEqual(targets[4].result, "links");
+        assert.deepStrictEqual(targets[5].item, { result: "links", key: { node: "a" } });
+        assert.deepStrictEqual(targets[6].item, { result: "links", key: { node: "b" } });
+        assert.deepStrictEqual(note.cites, [{ result: "links" }, { result: "lab__x" }]);
     });
 });
 
@@ -262,7 +266,7 @@ describe("a version 1 session member's view, migrated", () => {
             showContext: true,
             // A node the data does not hold keeps its reference (spec 6.3); a value that is no id goes.
             hidden: ["c", "zz", { id: "c" }],
-            conditions: { list: [{ id: "c1", rule: { kind: "neighborhood", seeds: ["a"], depth: 1 } }] },
+            conditions: { version: 1, list: [{ id: "c1", rule: { kind: "neighborhood", seeds: ["a"], depth: 1 } }] },
             window: { attribute: "when", from: 1, to: 2, raw: { from: "x" } },
         };
         session.columns = { hidden: ["node:dept", "edge:weight", "dept", "graph:x", 5] };
@@ -284,7 +288,8 @@ describe("a version 1 session member's view, migrated", () => {
         assert.lengthOf(visibility.hidden as unknown[], 2);
         assert.lengthOf(visibility.conditions as unknown[], 1);
         assert.deepStrictEqual(visibility.window, { attribute: "data.when", from: 1, to: 2 });
-        assert.include(leftOut(problems), "graphty-session /visibility/steps");
+        // The conditions it can read are taken, as a version 1 open takes them, over the steps.
+        assert.notInclude(leftOut(problems), "graphty-session /visibility/steps");
 
         const selection = view.selection as JsonObject;
         assert.lengthOf(selection.nodes as unknown[], 1);
@@ -369,7 +374,7 @@ describe("a version 1 session member's view, migrated", () => {
 });
 
 describe("version 1 layers and value labels, migrated", () => {
-    it("names a layer with no id by its place and keeps run and data value labels", async () => {
+    it("names a layer with no id as a version 1 open does, and keeps run and data value labels", async () => {
         const file = await v1File();
         member(file, "graphty-style").layers = [
             { target: "node", selector: { match: "everything" }, set: { "node.size": 2 } },
@@ -386,8 +391,9 @@ describe("version 1 layers and value labels, migrated", () => {
         assert.deepStrictEqual(
             layers.map((layer) => [layer.id, layer.name]),
             [
-                ["layer-1", ""],
-                ["layer-2", ""],
+                // Minted from the name, as a version 1 open mints it; neither has a name.
+                ["layer_1", ""],
+                ["layer_2", ""],
             ],
         );
         assert.deepStrictEqual(sections.style.valueLabels, [
@@ -429,19 +435,22 @@ describe("the members of a version 1 file", () => {
         file.members = file.members.filter((each) => each.kind !== "graphty-style");
         file.members.push(
             { kind: "acme-extra", version: 1 },
-            { kind: "graphty-notes", version: 1, notes: [] },
+            { kind: "graphty-session", version: 1 },
             { kind: "graphty-assets", version: 1, assets: [] },
             "not a member" as unknown as JsonObject,
+            // A second notes member is read, as the version 1 open applied each in turn.
+            { kind: "graphty-notes", version: 1, notes: [] },
         );
         file.extensions = { acme: { keep: true } };
         file.name = "Saved";
         const count = file.members.length;
         const { v2, problems } = migrated(file);
         assert.includeMembers(leftOut(problems), [
-            `acme-extra /members/${String(count - 4)}`,
-            `graphty-notes /members/${String(count - 3)}`,
+            `acme-extra /members/${String(count - 5)}`,
+            `graphty-session /members/${String(count - 4)}`,
             "graphty-assets ",
         ]);
+        assert.notInclude(leftOut(problems), `graphty-notes /members/${String(count - 1)}`);
         assert.deepStrictEqual(v2.extensions, { acme: { keep: true } });
         assert.strictEqual(v2.name, "Saved");
     });

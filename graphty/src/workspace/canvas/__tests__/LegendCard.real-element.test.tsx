@@ -9,6 +9,7 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
+import { channelsFor } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import axe from "axe-core";
 import { assert, describe, it } from "vitest";
@@ -219,6 +220,27 @@ describe("the canvas key on the real element", () => {
         const names = [...line.querySelectorAll(".cm-data-row-name")].map((name) => name.textContent ?? "");
         assert.deepEqual(names, ["Solid"], "the row names the pattern, not the layer again");
         assert.notInclude(line.textContent, "SolidSolid", "the pattern is not printed twice");
+    });
+
+    it("keys an edge layer whose only paint is no arrowhead on some edges, with how many it holds", async () => {
+        const { session } = await scene(1440, 900);
+        const edges = session.data.edges().length;
+        await session.styles.add({
+            name: "Reversible",
+            target: "edge",
+            selector: {
+                match: "ids",
+                edges: session.data
+                    .edges()
+                    .slice(0, 2)
+                    .map((edge) => edge.id),
+            },
+            set: { "edge.arrowHead": "none" },
+        });
+        await session.styles.settled();
+        const legend = await screen.findByRole("region", { name: "Legend" });
+        const section = await within(legend).findByRole("group", { name: /Reversible/ });
+        assert.include(section.textContent, `2 of ${edges} edges`);
     });
 
     it("keys what encodes the data, never the Selected row's glow or halo, with a node selected", async () => {
@@ -530,5 +552,44 @@ vec4 shade(NodeInput n) {
         await waitFor(() => {
             assert.isNull(within(legend).queryByRole("group", { name: /^Shaders/ }));
         });
+    });
+});
+
+describe("the canvas key draws a list of colors as chips", () => {
+    it("draws a chip per color for stripes and every other list-of-colors property, never the color codes", async () => {
+        const { session } = await scene(1440, 900);
+        // Every property that holds a list of colors, as graphty-element ships them (some come with
+        // an experiment), so one the element adds later is swept too.
+        const lists = (["node", "edge"] as const).flatMap((target) =>
+            channelsFor(target).filter((descriptor) => descriptor.listOf === "color"),
+        );
+        assert.include(
+            lists.map((descriptor) => descriptor.channel),
+            "node.stripeColors",
+        );
+        for (const { channel, target } of lists) {
+            await session.styles.add({
+                name: `Bands ${channel}`,
+                target,
+                selector: { match: "everything" },
+                set: { [channel]: "#e69f00 #56b4e9 #009e73" },
+            });
+        }
+        await session.styles.settled();
+        const legend = await screen.findByRole("region", { name: "Legend" });
+        // Every property's row is up, whatever it draws for its colors.
+        await waitFor(() => {
+            for (const { channel } of lists) {
+                assert.include(legend.textContent, `Bands ${channel}`);
+            }
+        });
+        const rows = [...legend.querySelectorAll("[data-legend-colors]")];
+        assert.strictEqual(rows.length, lists.length, "a row of chips for each property");
+        for (const row of rows) {
+            const chips = [...row.querySelectorAll(".ws-legend-chit")].map((chip) => chip.getAttribute("aria-label"));
+            assert.strictEqual(chips.length, 3, "a chip per color");
+            assert.notInclude(chips, null);
+        }
+        assert.notMatch(legend.textContent, /#[\da-f]{3,8}\b/i, "no color code is printed");
     });
 });

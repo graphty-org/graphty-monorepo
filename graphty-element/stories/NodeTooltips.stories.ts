@@ -284,7 +284,7 @@ export const InItsOwnColours: Story = {
                 encode: { "node.tooltip": { by: "data.note", scale: "passthrough" } },
             },
             {
-                name: "in the reader's own colours",
+                name: "in the reader's own colors",
                 selector: { match: "everything" },
                 set: {
                     "node.tooltipStyle": {

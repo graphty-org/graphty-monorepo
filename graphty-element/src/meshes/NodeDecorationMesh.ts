@@ -144,11 +144,13 @@ export function createNodeDecorations(
     if (!hasDecoration(o)) {
         return { pieces: null, image: null, glyph: null };
     }
+    // the face and depth are the node's own mesh's: a model's are not the shape's drawn while it loads (issue #10784)
+    const drawnKey = `${key}${NodeMesh.modelKey(fill)}`;
     const face = NodeMesh.faceOf(o, size, fill);
     const z = frontOf(fill) - FRONT_STEP;
     const colored = coloredPieces(o, face);
     const pieces =
-        colored.length === 0 ? null : cache.get(`node-decoration-${key}`, () => buildColored(colored, z, scene));
+        colored.length === 0 ? null : cache.get(`node-decoration-${drawnKey}`, () => buildColored(colored, z, scene));
     const scale = NodeMesh.extentPerSize(o.shape);
     // a table's picture is drawn in its cell, in place of the node's own
     const cellImage = o.table?.image ?? null;
@@ -157,13 +159,13 @@ export function createNodeDecorations(
     const image =
         picture === undefined || (picture.src ?? "") === ""
             ? null
-            : cache.get(`node-image-${key}`, () =>
+            : cache.get(`node-image-${drawnKey}`, () =>
                   buildImage(picture, drawn.face, scale, z - FRONT_STEP, scene, onImageFailed),
               );
     const glyph =
         (o.glyph?.text ?? "") === ""
             ? null
-            : cache.get(`node-glyph-${key}`, () =>
+            : cache.get(`node-glyph-${drawnKey}`, () =>
                   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- checked just above
                   buildGlyph(o.glyph!, face, NodeMesh.extentPerSize(o.shape), z - 2 * FRONT_STEP, scene),
               );
@@ -626,7 +628,10 @@ function buildImage(
         const picture = new Image();
         // drawn on a canvas that is read back: a picture from another origin must not taint it
         picture.crossOrigin = "anonymous";
-        picture.onload = () => {
+        picture.src = src;
+        // `decode()`, not `load`: Chrome fires `load` on an SVG before it can be drawn, and a busy page then drew
+        // nothing onto the canvas, so the node showed a blank picture of the right size (#10969)
+        const draw = (): void => {
             const canvas = document.createElement("canvas");
             canvas.width = picture.naturalWidth;
             canvas.height = picture.naturalHeight;
@@ -644,10 +649,9 @@ function buildImage(
             }
             settle(png);
         };
-        picture.onerror = () => {
+        picture.decode().then(draw, () => {
             settle(null);
-        };
-        picture.src = src;
+        });
     };
     load([image.src ?? "", image.fallback ?? ""].filter((u) => u !== ""));
     mat.useAlphaFromDiffuseTexture = true;

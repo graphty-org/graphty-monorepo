@@ -747,6 +747,26 @@ describe("running a selection", () => {
         assert.equal(selectedCommand(ROOT, byName("graph-format"), []), null);
     });
 
+    it("runs a lane shard's files with its variables, without its filters, when asked (#11515)", () => {
+        const webgpu = byName("graphty-element-batched-webgpu-1");
+        const file = "graphty-element/test/browser/gpu-landings-drawn.test.ts";
+        assert.equal(selectedCommand(ROOT, webgpu, [file]), null);
+        assert.equal(
+            selectedCommand(ROOT, webgpu, [file], { lane: true }),
+            "cd graphty-element && GRAPHTY_BROWSER_GPU=swiftshader-unthrottled pnpm exec vitest run --project=forced-batched 'test/browser/gpu-landings-drawn.test.ts'",
+        );
+        assert.equal(selectedCommand(ROOT, webgpu, null, { lane: true }), null);
+        // a slice variable: one slice's run is not the shard's
+        const oracle = byName("graphty-element-fidelity-1");
+        assert.equal(selectedCommand(ROOT, oracle, [`${oracle.package}/test/a.test.ts`], { lane: true }), null);
+        // a plain shard is the same either way
+        const plain = byName("graphty-element-browser-2");
+        assert.equal(
+            selectedCommand(ROOT, plain, ["graphty-element/test/a.test.ts"], { lane: true }),
+            selectedCommand(ROOT, plain, ["graphty-element/test/a.test.ts"]),
+        );
+    });
+
     it("plans none, files and all, folds the slices of one family into one run, and runs an unreadable one whole", () => {
         const shards = [
             "graphty-1",
@@ -1998,7 +2018,7 @@ describe("the light check's plan (design/ci/channels-pipeline/merging.md section
         const lanes = SHARDS.filter((s) => s["pull-request"] === "stories").map((s) => s.shard);
         assert.deepEqual(
             lanes,
-            ["webgl", "webgpu-1", "webkit"].map((e) => `graphty-element-render-parity-${e}`),
+            ["webgl-1", "webgpu-1", "webkit"].map((e) => `graphty-element-render-parity-${e}`),
         );
         assert.deepEqual(
             bins.map((b) => [b.name, b.job, b.files]),

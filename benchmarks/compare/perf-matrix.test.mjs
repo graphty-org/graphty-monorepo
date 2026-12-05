@@ -79,7 +79,11 @@ test("a run past the shipped node ceiling asks the batched path to raise it", ()
     mkdirSync(join(tools, "tools"), { recursive: true });
     const seen = join(dir, "seen.txt");
     const fake = join(tools, "tools/with-browser.sh");
-    writeFileSync(fake, `#!/bin/sh\necho "$BENCH_RENDER_PATH \${BENCH_LIMITS:-none}" >> "${seen}"\n`);
+    const argv = join(dir, "argv.txt");
+    writeFileSync(
+        fake,
+        `#!/bin/sh\necho "$BENCH_RENDER_PATH \${BENCH_LIMITS:-none}" >> "${seen}"\necho "$@" >> "${argv}"\n`,
+    );
     chmodSync(fake, 0o755);
     const env = { BENCH_URL: "http://unused", BENCH_TOOLS: tools, PERF_LOCK: join(dir, "lock"), PERF_WRAP: "env" };
     const r = matrix(["run", join(dir, "r.jsonl"), "--only", "^size-plain-(1m|100k)$"], env);
@@ -90,4 +94,9 @@ test("a run past the shipped node ceiling asks the batched path to raise it", ()
         "objects none",
         'batched {"renderCeiling":1000000}',
     ]);
+    // The browser slot is taken first and the GPU lock only inside it, never held while a slot is waited for (#10908).
+    for (const line of readFileSync(argv, "utf8").trim().split("\n")) {
+        assert.ok(line.startsWith(`flock ${join(dir, "lock")} bash -c`), line);
+        assert.match(line, / _ env node \S+run\.mjs graphty /);
+    }
 });

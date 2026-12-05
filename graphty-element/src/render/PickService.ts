@@ -1338,9 +1338,8 @@ export class RowScan {
      * The rows whose padded bound a ray reaches: the one loop that sees every row.
      * @param origin - The ray's origin, in the rows' space.
      * @param direction - Its unit direction, in the rows' space.
-     * @returns How many rows it found: each one's row, how far along the ray its bound starts and its slot are written
-     *     to {@link RowScan.reachedRows}, {@link RowScan.reachedNear} and {@link RowScan.reachedOrder}, so the walk
-     *     makes no object per row (issue #11391).
+     * @returns How many rows it found: each one's row and how far along the ray its bound starts are written to
+     *     {@link RowScan.reachedRows} and {@link RowScan.reachedNear}, so the walk makes no object per row (#11391).
      */
     private candidates(origin: Vector3, direction: Vector3): number {
         const { rowBounds: bounds, rows } = this.table;
@@ -1361,7 +1360,6 @@ export class RowScan {
 
                 this.reachedRows[found] = row;
                 this.reachedNear[found] = along - Math.sqrt(reach);
-                this.reachedOrder[found] = found;
                 found++;
             }
         }
@@ -1378,6 +1376,10 @@ export class RowScan {
      */
     private sortReached(count: number): Int32Array {
         const order = this.reachedOrder;
+        for (let slot = 0; slot < count; slot++) {
+            order[slot] = slot;
+        }
+
         for (let start = (count >> 1) - 1; start >= 0; start--) {
             this.siftDown(start, count);
         }

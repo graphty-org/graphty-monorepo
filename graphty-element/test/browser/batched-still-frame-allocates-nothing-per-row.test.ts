@@ -228,13 +228,17 @@ async function bytesPerEmptyHover(count: number): Promise<number> {
     return bytes / EMPTY.length;
 }
 
+/** The row stacked nearest the camera in {@link bytesPerStackedPick}. */
+const NEAREST = 1;
+
 /** Picks counted per size, after as many warm ones. */
 const PICKS = 50;
 
 /**
  * The bytes one pick at the canvas's center allocates with `count` rows stacked along the camera's view under it,
  * each a unit sphere 3 apart: every row's bound is on the ray, so the scan finds and orders every row, and only
- * the nearest is tested exactly.
+ * the nearest is tested exactly. The nearest is the second row, so the very first pick, which outgrows the scan's
+ * room for the rows it reaches, must keep them all in order to find it.
  * @param count - The rows.
  * @returns The bytes per pick.
  */
@@ -255,7 +259,7 @@ async function bytesPerStackedPick(count: number): Promise<number> {
         const rowBounds = new Float32Array(count * 4);
         const rows: ScannedRow[] = [];
         for (let row = 0; row < count; row++) {
-            rowBounds.set([0, 0, row * 3, 1], row * 4);
+            rowBounds.set([0, 0, row === NEAREST ? 0 : (row + 1) * 3, 1], row * 4);
             rows.push({
                 index: row,
                 drawnPickMesh: null,
@@ -273,7 +277,7 @@ async function bytesPerStackedPick(count: number): Promise<number> {
             null,
         );
         const pick = (): void => {
-            assert.strictEqual(scan.shapeRayHit(200, 150)?.row, 0, "the nearest row is hit");
+            assert.strictEqual(scan.shapeRayHit(200, 150)?.row, NEAREST, "the nearest row is hit");
         };
         for (let warm = 0; warm < PICKS; warm++) {
             pick();

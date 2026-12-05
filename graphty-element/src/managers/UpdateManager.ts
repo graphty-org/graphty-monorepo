@@ -3118,11 +3118,8 @@ export class UpdateManager implements Manager {
         const floor = !ranked && this.inViewFirst ? Math.min(least, FIRST_VIEW_PAINT) : least;
         const { resized, rebuilt } = disposeLabelsTogether(() => {
             const start = performance.now();
-            const {
-                painted: batch,
-                taken,
-                ...painted
-            } = this.paintNodeBatch(painter, rows, this.nodeBatchSize(deadline - start, nodes), floor, deadline);
+            const size = this.nodeBatchSize(deadline - start, nodes);
+            const { painted: batch, taken, ...painted } = this.paintNodeBatch(painter, rows, size, floor, deadline);
             if (painter.nodesFromBuildsOnly) {
                 for (const [node] of batch) {
                     this.builtNodesPainted.add(node);
@@ -3132,7 +3129,12 @@ export class UpdateManager implements Manager {
             // Under "batched" a row the batches drew comes back with no `Node`, and counting only the
             // Nodes left the speed at 0, so every batch was the floor (a REPAINT_FRAMES-th of the graph).
             const counted = (this.graphContext.getNodeBatches?.() ?? null) !== null ? taken : batch.length;
-            this.nodePaintRate = spent > 0 ? counted / spent : 0;
+            // A batch that ran on past its size painted rows a few writes each (a recolor, a hide), far faster than the
+            // repaint after it may: sized from that speed, a show after a hide took 30,000 rows with 10,000 `Node`s
+            // into one frame of several hundred ms (issue #11470). The speed is the batches' that kept to their size.
+            if (taken <= size) {
+                this.nodePaintRate = spent > 0 ? counted / spent : 0;
+            }
             return { resized: new Set(painted.resized), rebuilt: painted.rebuilt };
         });
 

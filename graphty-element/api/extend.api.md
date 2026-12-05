@@ -781,7 +781,8 @@ export type DrawingMode = "2d" | "3d";
 export class Edge {
     constructor(graph: Graph | GraphContext, srcNodeId: NodeIdType, dstNodeId: NodeIdType, edgeId: number, paint: EdgePaint, data: AdHocData, opts?: EdgeOpts);
     applySessionPaint(paint: EdgePaint): void;
-    arrowCap: ArrowCap | null;
+    get arrowCap(): ArrowCap | null;
+    set arrowCap(cap: ArrowCap | null);
     get arrowHeadStackCaps(): readonly ArrowCap[];
     // (undocumented)
     arrowHeadText: RichTextLabel | null;
@@ -797,6 +798,8 @@ export class Edge {
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
+    // @internal
+    get builtMesh(): AbstractMesh | PatternedLineMesh | undefined;
     // @internal
     columnEnd(end: "source" | "target"): ColumnRow | undefined;
     get data(): AdHocData;
@@ -857,7 +860,8 @@ export class Edge {
     isSelected(): boolean;
     // (undocumented)
     label: RichTextLabel | null;
-    mesh: AbstractMesh | PatternedLineMesh;
+    get mesh(): AbstractMesh | PatternedLineMesh;
+    set mesh(mesh: AbstractMesh | PatternedLineMesh);
     // (undocumented)
     opts: EdgeOpts;
     get parallelCount(): number;

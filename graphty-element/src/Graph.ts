@@ -64,6 +64,8 @@ interface ClickModifiers {
 interface StableFrameWait {
     gaveUp: boolean;
     stop: (() => void) | undefined;
+    /** How many rounds found the canvas resized and went round again, for the reason a timeout names. */
+    resizes: number;
 }
 
 /**
@@ -603,9 +605,18 @@ function placesFraming(state: import("./screenshot/types.js").CameraState): bool
  * A batched line is not disposed here: clearing the cache disposed the batch it belongs to, and
  * `edge.mesh` then points at that disposed mesh, which is what tells `updateStyle()` to build the
  * line again. A line the cache does not track (Simple2DLineRenderer, a patterned line) is.
+ *
+ * An edge not painted yet has built nothing, and is left so: reading its line or its head builds its placeholder,
+ * which here, after the cache was cleared and before the scene's dimension is written, built a line of the old
+ * dimension into a live batch that its repaint below then kept. 3D lines drawn under the 2D camera filled the
+ * whole graph (issue #10725). Its first paint builds it in the new dimension.
  * @param edge - The edge.
  */
 function disposeEdgeMeshes(edge: Edge): void {
+    if (edge.builtMesh === undefined) {
+        return;
+    }
+
     if (!edge.drawnInBatch && (edge.mesh instanceof PatternedLineMesh || !edge.mesh.isDisposed())) {
         edge.mesh.dispose();
     }
@@ -8885,7 +8896,7 @@ export class Graph implements GraphContext {
         // drawing: a GPU far behind blocks the page for seconds per frame, and whatever the last
         // frame left unfinished is then all the reason names.
         const firstFrame = this.scene.getRenderId();
-        const wait: StableFrameWait = { gaveUp: false, stop: undefined };
+        const wait: StableFrameWait = { gaveUp: false, stop: undefined, resizes: 0 };
         let timer: ReturnType<typeof setTimeout> | undefined;
         let onTeardown: (() => void) | undefined;
         const teardown = this.#teardown.signal;
@@ -8918,7 +8929,7 @@ export class Graph implements GraphContext {
                         reject(
                             new Error(
                                 `The graph was still changing ${String(timeoutMs)} ms after ` +
-                                    `waitForStableFrame() was called: ${this.whyTheFrameIsNotStable()}; ` +
+                                    `waitForStableFrame() was called: ${this.whyTheFrameIsNotStable(wait)}; ` +
                                     `${String(frames)} ${frames === 1 ? "frame was" : "frames were"} drawn while it waited.`,
                             ),
                         );
@@ -8995,7 +9006,21 @@ export class Graph implements GraphContext {
             // ResizeObserver runs, after the page's animation frames, and a frame loop at rest does not look: the
             // picture is not final, and `nodeScreenPosition` and `elementAt` read a framing for the old size
             // (issue #10320). Taken now, a refit it starts is waited for by the next round.
-        } while (!wait.gaveUp && (this.renderManager.resize() || !this.updateManager.nothingIsOwed()));
+        } while (!wait.gaveUp && (this.resizedFor(wait) || !this.updateManager.nothingIsOwed()));
+    }
+
+    /**
+     * Take the canvas's box now, counting a change for the reason a timed-out wait names.
+     * @param wait - The wait asking.
+     * @returns Whether the canvas's render size changed.
+     */
+    private resizedFor(wait: StableFrameWait): boolean {
+        const resized = this.renderManager.resize();
+        if (resized) {
+            wait.resizes++;
+        }
+
+        return resized;
     }
 
     /**
@@ -9045,10 +9070,13 @@ export class Graph implements GraphContext {
     }
 
     /**
-     * What is still moving, for the message a timed-out wait carries.
+     * What is still moving, for the message a timed-out wait carries. Once the picture on screen is
+     * final it names what else held the wait -- the GPU still drawing that frame, a canvas resized
+     * round after round -- and never calls a wait that did not end "final" (issue #10721).
+     * @param wait - The wait that timed out.
      * @returns One phrase naming what has not finished.
      */
-    private whyTheFrameIsNotStable(): string {
+    private whyTheFrameIsNotStable(wait: StableFrameWait): string {
         if (this.operationsPending()) {
             const queue = this.operationQueue.getStats();
             const count = queue.pending + queue.size;
@@ -9059,7 +9087,18 @@ export class Graph implements GraphContext {
 
         if (this.updateManager.frameIsStable) {
             // Only `wait` work is left: the label counts, a load held behind the restore, ...
-            return this.updateManager.pending.firstPending("wait")?.reason ?? "the picture is final";
+            const held = this.updateManager.pending.firstPending("wait")?.reason ?? this.updateManager.whatTheGpuOwes();
+            if (held !== null) {
+                return held;
+            }
+
+            if (wait.resizes > 0) {
+                return `the canvas was resized ${String(wait.resizes)} ${wait.resizes === 1 ? "time" : "times"} while it waited`;
+            }
+
+            // Nothing is owed now, so the timer ran before any update pass or frame could end the wait:
+            // the page's main thread was held (a long task) past the timeout.
+            return "nothing was owed any more, but no update pass ran to end the wait before the timeout";
         }
 
         return this.updateManager.whyFrameIsNotStable();

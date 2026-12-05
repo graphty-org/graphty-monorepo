@@ -2305,6 +2305,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             srcNode: RENDER,
             data: READ,
             mesh: RENDER,
+            builtMesh: RENDER,
             arrowCap: RENDER,
             arrowTailCap: RENDER,
             arrowMiddleHeadCap: RENDER,

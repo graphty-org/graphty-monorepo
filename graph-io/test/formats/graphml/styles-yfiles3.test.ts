@@ -822,6 +822,20 @@ describe("yEd Live GraphML: a group's panel and tab band", () => {
         expect(p3.node("visible", "tab-height-30")).toBeNull();
     });
 
+    it("hides an edge inside a collapsed group and keeps one with an end outside, which yEd Live draws to the group", async () => {
+        const text = readFileSync(join(SHEETS, "specimen-groups-p3.graphml"), "utf8").replace(
+            /<\/graph>\s*<\/graphml>\s*$/,
+            '<edge id="inside" source="group-collapsed-m0" target="group-collapsed-m0"/>' +
+                '<edge id="outside" source="group-collapsed-m0" target="tab-height-30"/></graph></graphml>',
+        );
+        const { snapshot, styles } = await registry.importGraph(text, { format: "graphml", styles: true });
+        assert(styles);
+        const ids = Array.from({ length: snapshot.edgeCount }, (_, e) => snapshot.edges.byRole("id")?.value(e));
+        const visible = resolveStyles(styles, "edge", "visible", snapshot);
+        expect(visible[ids.indexOf("inside")]).toBe(false);
+        expect(visible[ids.indexOf("outside")]).toBeNull();
+    });
+
     it("draws the group's icon and its background at the tab, as yEd Live does", async () => {
         const svg = (n: (p: StyleProperty, id: string) => unknown, id: string): string =>
             decodeURIComponent(String(n("image", id)).split(",")[1]);

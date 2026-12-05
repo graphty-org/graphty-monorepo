@@ -150,7 +150,7 @@ class Visit {
             // v1's Style Nodes... button, or the v2 Style panel's Select nodes... line
             const many = `${this.many[0].toUpperCase()}${this.many.slice(1)}`;
             await this.page
-                .getByRole("button", { name: new RegExp(`^(Style ${many}|Select ${this.many})\\.\\.\\.`) })
+                .getByRole("button", { name: new RegExp(String.raw`^(Style ${many}|Select ${this.many})\.\.\.`) })
                 .first()
                 .click();
             await this.ws.waitFor();

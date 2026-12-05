@@ -1078,6 +1078,9 @@ async function loadFootball(canvasElement: HTMLElement): Promise<GraphtyElement>
  */
 export const FootballConference: Story = {
     ...freshStore(),
+    // The Style panel by part (the file-styles experiment) names Fill's Color "Solid": this story drives the one
+    // it replaces.
+    beforeEach: () => keepFeaturesOff(["style-panel-v2", "file-styles"]),
     play: async ({ canvasElement }) => {
         const element = await loadFootball(canvasElement);
         const { session } = element;

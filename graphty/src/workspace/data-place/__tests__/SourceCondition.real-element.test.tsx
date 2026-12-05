@@ -177,6 +177,11 @@ describe("picking nodes by a condition card from the Data place", () => {
             assert.lengthOf(session.data.sources(), 2);
         });
         const people = session.data.sources()[1];
+        // The new load is picked and its entry opens as Les Miserables' closes, a render after the
+        // element lists it: wait for that before newCard reads whether Les Miserables' entry is open.
+        await within(await screen.findByRole("group", { name: sourceName(people) })).findByRole("button", {
+            name: "Add filter",
+        });
 
         // Made in Les Miserables' own entry, it judges only that load's nodes: ticking people.json
         // keeps none of them.

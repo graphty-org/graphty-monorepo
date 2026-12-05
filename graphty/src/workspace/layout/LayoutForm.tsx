@@ -1,9 +1,9 @@
-import { FieldRow, PanelField, PanelLabelsProvider, Popout, SegmentedControl } from "@graphty/compact-mantine";
+import { FieldRow, PanelField, PanelLabelsProvider, Popout } from "@graphty/compact-mantine";
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { LayoutDescriptor, OptionDescriptor } from "@graphty/graphty-element/catalog";
 import type { BasemapConfig } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Button, Group, Input, Stack, Text, Tooltip } from "@mantine/core";
+import { Button, Checkbox, Group, Input, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
 import { costLine, optionWords } from "../analyze/words";
@@ -82,8 +82,7 @@ interface LayoutFormProps {
     /** Key handling of the host (the popover's Esc). */
     onKeyDown?: (event: React.KeyboardEvent) => void;
     /**
-     * Whether the form offers its own 3D | 2D Shape (the popover). Graph settings leaves it out:
-     * the toolbar's Mode menu is the one 3D | 2D control there.
+     * Whether the form offers its own Flat box (the popover). Graph settings leaves it out.
      */
     shapeChoice?: boolean;
 }
@@ -177,42 +176,43 @@ function shapePicked(
 }
 
 /**
- * Shape: whether the layout is drawn in 3D or flat in the 3D view.
+ * Flat: whether the layout is drawn flat in the 3D view (for the map, a flat map rather than a
+ * globe). A box, not a 2D | 3D choice: the Mode tool is the one place that switches the view
+ * between 2D and 3D, and this only flattens the drawing inside the 3D view.
  * @param props - Component props
  * @param props.shape - The shape asked for
  * @param props.onPick - Called with the shape picked
- * @param props.flat - Whether the layout only draws flat (Shape dimmed at 2D)
+ * @param props.isMap - Whether the layout is the map (its box is Flat map)
+ * @param props.flat - Whether the layout only draws flat (Flat ticked and dimmed)
  * @returns The field
  */
 function ShapeField({
     shape,
     onPick,
+    isMap = false,
     flat = false,
 }: Readonly<{
     shape: "2d" | "3d";
     onPick: (picked: "2d" | "3d") => void;
+    isMap?: boolean;
     flat?: boolean;
 }>): React.JSX.Element {
     const control = (
-        <SegmentedControl
-            label="Shape"
-            fullWidth
+        <Checkbox
             size="xs"
+            label={isMap ? "Flat map" : "Flat"}
             disabled={flat}
-            value={shape}
-            data={[
-                { value: "3d", label: "3D" },
-                { value: "2d", label: "2D" },
-            ]}
-            onChange={(picked) => {
-                onPick(picked === "2d" ? "2d" : "3d");
+            checked={shape === "2d"}
+            aria-description={flat ? "Draws flat" : undefined}
+            onChange={(event) => {
+                onPick(event.currentTarget.checked ? "2d" : "3d");
             }}
         />
     );
-    // A layout that only draws flat shows Shape dimmed at 2D, and says so on hover.
+    // A layout that only draws flat shows Flat ticked and dimmed, and says so on hover.
     return flat ? (
         <Tooltip label="Draws flat">
-            <div aria-description="Draws flat">
+            <div>
                 <FieldRow>{control}</FieldRow>
             </div>
         </Tooltip>
@@ -597,7 +597,7 @@ export function LayoutForm({
                     >
                         <PanelLabelsProvider showLabels>
                             <Stack gap={4}>
-                                {showShape ? <ShapeField shape={shape} onPick={pickShape} /> : null}
+                                {showShape ? <ShapeField shape={shape} onPick={pickShape} isMap={isMap} /> : null}
                                 {drawsFlat ? <ShapeField shape="2d" onPick={pickShape} flat /> : null}
                                 {isMap ? (
                                     <MapLocation

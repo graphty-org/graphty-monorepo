@@ -186,7 +186,10 @@ function removes(kind: "remove-nodes" | "remove-edges", ids: readonly string[]):
 /** The command emptying the graph. */
 const CLEAR: SessionCommand = { op: "data.apply", mutation: { kind: "clear" } };
 
-/** What merging merge-b into merge-a, with one edge between them, dispatches inside its batch. */
+/**
+ * What merging merge-b into merge-a, with one edge between them, dispatches inside its batch: the
+ * moved edge keeps its id.
+ */
 const MERGE_STEPS: readonly SessionCommand[] = [
     updateRow("node", "merge-a", { weight: 3 }),
     removes("remove-nodes", ["merge-b"]),
@@ -197,6 +200,7 @@ const MERGE_STEPS: readonly SessionCommand[] = [
             records: [{ source: "merge-a", target: "merge-a" }],
             source: "source",
             target: "target",
+            ids: ["0"],
         },
     },
 ];
@@ -808,6 +812,22 @@ const CAPTURE_DOORS: Readonly<Record<string, Door>> = {
     playTour: CAMERA,
     isAnimationCapturing: READ,
     estimateAnimationCapture: READ,
+};
+/** The camera reads and moves the element and its graph both expose. */
+const CAMERA_MOVE_DOORS: Readonly<Record<string, Door>> = {
+    getCameraState: READ,
+    setCameraState: CAMERA,
+    setCameraPosition: CAMERA,
+    setCameraTarget: CAMERA,
+    getOverview: READ,
+    centerOnOverview: CAMERA,
+    setCameraZoom: CAMERA,
+    setCameraPan: CAMERA,
+    resetCamera: CAMERA,
+    zoomStep: CAMERA,
+    cameraStep: CAMERA,
+    zoomToSelection: CAMERA,
+    zoomToNodes: CAMERA,
 };
 const VIEW_SETTING = exempt("A rendering preference of this view, not saved in a project file.");
 const WORKING_GRAPH = exempt(
@@ -1700,18 +1720,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             setViewMode: calls(["2d"], [DIMENSION_2D]),
             isVRSupported: READ,
             isARSupported: READ,
-            getCameraState: READ,
-            setCameraState: CAMERA,
-            setCameraPosition: CAMERA,
-            setCameraTarget: CAMERA,
-            getOverview: READ,
-            centerOnOverview: CAMERA,
-            setCameraZoom: CAMERA,
-            setCameraPan: CAMERA,
-            resetCamera: CAMERA,
-            zoomStep: CAMERA,
-            zoomToSelection: CAMERA,
-            zoomToNodes: CAMERA,
+            ...CAMERA_MOVE_DOORS,
             saveCameraPreset: calls(
                 ["door view", { zoom: 2 }],
                 [{ op: "view.save", views: [{ name: "door view", camera: { zoom: 2 } }] }],
@@ -2095,18 +2104,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             tourPlace: READ,
             resumeTour: CAMERA,
             applyCaptureCamera: CAMERA,
-            getCameraState: READ,
-            setCameraState: CAMERA,
-            setCameraPosition: CAMERA,
-            setCameraTarget: CAMERA,
-            getOverview: READ,
-            centerOnOverview: CAMERA,
-            setCameraZoom: CAMERA,
-            setCameraPan: CAMERA,
-            resetCamera: CAMERA,
-            zoomStep: CAMERA,
-            zoomToSelection: CAMERA,
-            zoomToNodes: CAMERA,
+            ...CAMERA_MOVE_DOORS,
             resolveCameraPreset: READ,
             viewProblem: READ,
             getCanvasSize: READ,
@@ -2279,6 +2277,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnScale: RENDER,
             // How the node's drawn size follows the camera, as its style sets it (`node.sizeSpace`).
             sizeSpace: READ,
+            // Whether an edge at the node was placed or cut at its outline yet: render bookkeeping (issue #11647).
+            edgeEndsMeasured: RENDER,
             drawShrunk: RENDER,
             drawnBoundingRadius: RENDER,
             drawnScene: RENDER,
@@ -2306,6 +2306,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             srcNode: RENDER,
             data: READ,
             mesh: RENDER,
+            builtMesh: RENDER,
             arrowCap: RENDER,
             arrowTailCap: RENDER,
             arrowMiddleHeadCap: RENDER,
@@ -2321,6 +2322,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             parallelCount: RENDER,
             drawnLine: READ,
             drawnCurve: READ,
+            appendDrawnCurve: READ,
             drawnEffects: READ,
             refreshShaderPaint: RENDER,
             shaderDataChanged: RENDER,
@@ -2442,6 +2444,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             // The store's own snapshot, whose coordinate columns are the lane.
             getSnapshot: LANE,
             undirected: READ,
+            peekUndirected: READ,
             nodeAtRow: READ,
             nodeIdAtRow: READ,
             positions: LANE,

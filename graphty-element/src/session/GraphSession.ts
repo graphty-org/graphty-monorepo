@@ -64,6 +64,7 @@ import { type EnabledFeatures, pageDefaultFeatures, resolveFeatures } from "../f
 import { graphvizAvailability } from "../layout/graphviz/availability";
 import { GRAPHVIZ_PACKAGE } from "../layout/graphviz/engines";
 import { GraphtyLogger } from "../logging/GraphtyLogger";
+import { pushAll } from "../utils/pushAll";
 import { eachAdjacentArc } from "./adjacency";
 import { type AssetsApiInternal, createAssetsApi } from "./assets/AssetsApi";
 import { dataRevisionOf, type InputCounters, inputCountersOf } from "./attributes";
@@ -3084,10 +3085,12 @@ function fieldKindsOf(
             .map((descriptor) => descriptor.kind);
     }
 
-    return data
-        .columns()
-        .filter((attribute) => attribute.path === path)
-        .map((attribute) => attribute.kind);
+    if (!path.startsWith(ATTRIBUTE_PREFIX)) {
+        return [];
+    }
+
+    const name = path.slice(ATTRIBUTE_PREFIX.length);
+    return (["node", "edge"] as const).filter((kind) => data.hasColumn(kind, name));
 }
 
 /**
@@ -3298,10 +3301,13 @@ function structureCandidate(name: string, data: SessionData): Path | undefined {
  * Whether a path names a value this session answers on one kind of element: an attribute, a
  * run's field or a node's structure.
  *
- * Every attribute's path, and an edge's endpoints, are `data.` paths. Anything else is a run's or
- * the structure's, so it is looked up without describing the attributes: that walks every record,
- * and a run's own suggested layer is checked just after the run has moved the tick the
- * description is cached on (3,214 nodes and 36,906 edges: over 200 ms at a 6x CPU throttle).
+ * Every attribute's path, and an edge's endpoints, are `data.` paths, and a structure value is
+ * never one. So no path is checked by describing the attributes, a walk of every node and edge
+ * record with its figures: a `data.` path asks the records for that one name, which stops at the
+ * first record carrying it (50,000 nodes and 500,000 edges: 70 ms on the first encode, issue
+ * #11585), and any other path is a run's or the structure's. A run's own suggested layer is
+ * checked just after the run has moved the tick the description is cached on (3,214 nodes and
+ * 36,906 edges: over 200 ms at a 6x CPU throttle).
  * @param data - The session's data surface.
  * @param runs - The runs.
  * @param path - The path.
@@ -3314,11 +3320,15 @@ function answersReadable(data: SessionData, runs: RunsApi, path: Path, target: "
         return true;
     }
 
-    if (path.startsWith("data.")) {
-        return answerablePaths(data, runs, target).includes(path);
+    if (runFieldPaths(runs, target).includes(path)) {
+        return true;
     }
 
-    return runFieldPaths(runs, target).includes(path) || (target === "node" && structurePaths(data).includes(path));
+    if (path.startsWith(ATTRIBUTE_PREFIX)) {
+        return data.hasColumn(target, path.slice(ATTRIBUTE_PREFIX.length));
+    }
+
+    return target === "node" && structurePaths(data).includes(path);
 }
 
 /**
@@ -3938,6 +3948,12 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         pointerTicks++;
         advanceTick();
     };
+    /** How many of its moves were a run's execution starting: its result, when it lands, moves the tick again. */
+    let executionTicks = 0;
+    const advanceExecutionTick = (): void => {
+        executionTicks++;
+        advanceTick();
+    };
     /** How many of its moves were a visibility mask or a peek moving: what no value of an element reads. */
     let viewTicks = 0;
     const advanceViewTick = (): void => {
@@ -4033,6 +4049,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 };
             },
             loadLine: loadLineOf(dispatcher),
+            holdDrawn: () => dispatcher.arrangement.engine?.holdDrawn?.(new Set(dispatcher.state.graph.nodes.keys())),
             edgeMeaning: (counter) => dispatcher.services.data?.edgeMeaning?.(counter),
             ceilings,
             slice,
@@ -4121,6 +4138,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 runs: dispatcher.state.runs,
                 visibility: dispatcher.state.visibility,
             }),
+            drawsLayout: () => dispatcher.services.layout !== undefined,
             drawing: {
                 // Once drawn and the events saying so are out, so a caller's next act comes after them.
                 active: () => afterDrawn,
@@ -4653,7 +4671,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // Read when a run is defined, so a run records the accelerator attached when it ran.
         engine: runsOptions.engine ?? runEngine,
         defaultScope,
-        onExecution: advanceTick,
+        onExecution: advanceExecutionTick,
         onRemoved: (id: RunId) => {
             resultsSeen.delete(id);
             advanceTick();
@@ -5766,6 +5784,34 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 .catch(repaintFailed("sets"));
         },
     });
+    // What a find and a type preview read once per data revision -- the find index, each kind's
+    // records -- is built once the data has moved and the page is idle, so the first Find
+    // keystroke or Data panel open after a load does not walk the graph (#10801). After the first
+    // data, each part prepares only once a find or preview has read since its last preparation, so
+    // edits nobody finds or previews after cost no walk of the graph.
+    let prepared: unknown;
+    let preparing = false;
+    const stopPreparing = inputs.tick.listen(() => {
+        if (preparing) {
+            return;
+        }
+        preparing = true;
+        whenIdle(() => {
+            preparing = false;
+            // A store disposed since the tick (the session's own, or a graph's cleared one) has nothing to read.
+            if (teardown.signal.aborted || (store.store as { readonly isDisposed?: boolean }).isDisposed === true) {
+                return;
+            }
+            const now = dataRevision();
+            if (now === prepared) {
+                return;
+            }
+            prepared = now;
+            engine.prepare();
+            data.prepareReads();
+        });
+    });
+    teardown.signal.addEventListener("abort", stopPreparing);
     teardown.signal.addEventListener("abort", () => {
         stopHearing();
         layerScopes.dispose();
@@ -6028,6 +6074,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         stateRevision: () => stateRevision,
         stateRevisionBesidesPointer: () => stateRevisionBesidesPointer,
         inputRevisionBesidesPointer: () => frozenTick() - pointerTicks,
+        inputRevisionBesidesExecutions: () => frozenTick() - executionTicks,
+        inputRevisionBesidesPointerAndExecutions: () => frozenTick() - pointerTicks - executionTicks,
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
@@ -6362,7 +6410,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     ROW_PAINTERS.set(dispatcher, async (layers, dirty, edgeRows) => {
         const graph = snapshot();
         const rows = editedRows(graph, dirty);
-        rows.edge.push(...edgeRows.filter((row) => row < graph.edgeCount));
+        pushAll(
+            rows.edge,
+            edgeRows.filter((row) => row < graph.edgeCount),
+        );
         if (layers.length > 0 && (rows.node.length > 0 || rows.edge.length > 0)) {
             // Under layers that paint each element from itself, the added rows are all that changed:
             // the renderer places them and walks nothing else (issue #9164).
@@ -7294,9 +7345,12 @@ function planningContext(
 function heldBySetsAndRuns(state: Pick<ProjectState, "sets" | "runs">, nodes: NodeId[], members: EdgeMember[]): void {
     for (const { definition } of state.sets.values()) {
         if (definition.kind === "fixed" || definition.kind === "path") {
-            nodes.push(...definition.nodes);
+            pushAll(nodes, definition.nodes);
             const edges: readonly (EdgeMember | readonly EdgeMember[] | null)[] = definition.edges ?? [];
-            members.push(...edges.flat().filter((edge) => edge !== null));
+            pushAll(
+                members,
+                edges.flat().filter((edge) => edge !== null),
+            );
         }
     }
     const algorithms = SESSION_CATALOG_TABLES.algorithms();

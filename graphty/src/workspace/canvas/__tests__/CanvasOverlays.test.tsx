@@ -110,6 +110,9 @@ function standIn(facts: StandInFacts = {}): {
         },
         status: { directed: true },
         selection: { nodes: [], edges: [] },
+        // The navigation pad reads the view and whether a headset presents it.
+        layout: { dimension: "3d" },
+        capabilities: { xr: { active: null } },
     } as unknown as GraphSession;
     const emit = (event: string, payload: unknown): void => {
         listeners.get(event)?.forEach((listener) => {
@@ -220,6 +223,58 @@ describe("the canvas's state cards", () => {
             progress({ ...LOAD, task: "run" });
         });
         assert.isNull(screen.queryByRole("status"));
+    });
+
+    it("keeps a change of layout's card when an analysis run ends, and clears it on its own end", () => {
+        const { session, progress } = standIn({ runs: { "run-1": "pagerank" } });
+        renderOver(session);
+        const long = { completed: 0, total: null, fraction: null } as const;
+        act(() => {
+            progress({ ...long, task: "layout", phase: "progress" });
+        });
+        assert.isNotNull(screen.getByRole("region", { name: "Arranging the graph" }));
+
+        // A run that started before the change of layout and ends during it.
+        act(() => {
+            progress({ ...long, task: "run", run: "run-1", phase: "end" });
+        });
+        assert.isNotNull(screen.getByRole("region", { name: "Arranging the graph" }), "a run's end left it");
+
+        act(() => {
+            progress({ ...long, task: "layout", phase: "end", outcome: "succeeded" });
+        });
+        assert.isNull(screen.queryByRole("region", { name: "Arranging the graph" }));
+    });
+
+    it("shows the card of the work still running when the last one started ends first", () => {
+        const { session, progress } = standIn({ runs: { "run-1": "pagerank" } });
+        renderOver(session);
+        const long = { completed: 0, total: null, fraction: null } as const;
+        act(() => {
+            progress({ ...long, task: "run", run: "run-1", phase: "progress", fraction: 0.25 });
+            progress({ ...long, task: "layout", phase: "progress" });
+        });
+        assert.isNotNull(screen.getByRole("region", { name: "Arranging the graph" }));
+
+        act(() => {
+            progress({ ...long, task: "layout", phase: "end", outcome: "succeeded" });
+        });
+        assert.isNull(screen.queryByRole("region", { name: "Arranging the graph" }));
+        assert.isNotNull(screen.getByRole("region", { name: /^Running / }), "the run's card is back");
+    });
+
+    it("shows a change of layout's card from its first frame, with no fade-in", () => {
+        const { session, progress } = standIn();
+        renderOver(session);
+        const long = { completed: 0, total: null, fraction: null } as const;
+        act(() => {
+            progress({ ...long, task: "layout", phase: "progress" });
+        });
+        const layoutCard = screen.getByRole("region", { name: "Arranging the graph" });
+        assert.strictEqual(getComputedStyle(layoutCard).opacity, "1");
+        act(() => {
+            progress({ ...long, task: "layout", phase: "end", outcome: "succeeded" });
+        });
     });
 
     it("shows No nodes to draw over an empty graph, with the Sources doors File... and Samples...", () => {

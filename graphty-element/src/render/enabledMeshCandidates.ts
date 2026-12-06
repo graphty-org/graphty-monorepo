@@ -1,6 +1,8 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
+import { sceneWrites } from "./sceneWrites";
+
 /**
  * Make Babylon's list of what may be drawn skip the meshes that are switched off (#6040).
  *
@@ -21,16 +23,46 @@ import type { Scene } from "@babylonjs/core/scene.js";
  * cached) and checked it before reading the mask, and on a 10,000-label graph that walk was most
  * of the frame after a layout switch (issue #11330). Whatever reads a plane's matrix computes it
  * when it reads it (`computeWorldMatrix`, `getWorldMatrix`), in the same frame, from the same camera.
+ *
+ * A hidden mesh (`isVisible` false) that is no instance's source is left out for the same reason: Babylon draws
+ * only a visible mesh, yet it still paid each one's readiness check and world matrix before reading the flag. On
+ * the batched path every labeled row keeps a hidden anchor mesh its label hangs from, so a camera move at 100,000
+ * labeled rows walked 100,000 meshes that draw nothing (issue #11604); a label the declutter hides is another. A
+ * hidden source of instances stays in: Babylon draws its instances through it.
  * @param scene - The scene whose candidate list is narrowed.
  */
 export function drawOnlyEnabledMeshes(scene: Scene): void {
     const data: AbstractMesh[] = [];
     const candidates = { data, length: 0 };
+    // The list is kept until a mesh is added or removed, or one is shown, hidden, switched or given a layer mask
+    // (`sceneWrites`): an unfrozen frame asks for it twice and a freeze once more, and each walk of 200,000 meshes (a
+    // label plane and an anchor a labeled row) was about 20 ms of every frame after a camera move (issue #11667).
+    // Counted where the scene's list changes: Babylon tells its observers of an added mesh only later (SetImmediate).
+    let added = 0;
+    const addMesh = scene.addMesh.bind(scene);
+    const removeMesh = scene.removeMesh.bind(scene);
+    scene.addMesh = (mesh, recursive): void => {
+        added++;
+        addMesh(mesh, recursive);
+    };
+    scene.removeMesh = (mesh, recursive): number => {
+        added++;
+        return removeMesh(mesh, recursive);
+    };
+    let listedAdded = -1;
+    let listedWrites = -1;
+    let listedFrom: AbstractMesh[] | null = null;
     scene.getActiveMeshCandidates = (): typeof candidates => {
         const { meshes } = scene;
+        if (listedAdded === added && listedWrites === sceneWrites.count && listedFrom === meshes) {
+            return candidates;
+        }
+        listedAdded = added;
+        listedWrites = sceneWrites.count;
+        listedFrom = meshes;
         let count = 0;
         for (const mesh of meshes) {
-            if (mesh.layerMask !== 0 && mesh.isEnabled(false)) {
+            if (mesh.layerMask !== 0 && (mesh.isVisible || mesh.hasInstances) && mesh.isEnabled(false)) {
                 data[count++] = mesh;
             }
         }

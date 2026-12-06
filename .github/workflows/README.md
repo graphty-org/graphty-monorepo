@@ -105,7 +105,9 @@ A link to graphty.app must point at something `tools/assemble-pages-site.sh` pub
 - **Red**: one "Full run red: <lane> on <sha>" issue (`bug`, `priority:critical`) and one `bisect.yml` run,
   which names the merge to revert or fix forward. A merge whose message says `Fixes #N` for that issue starts a
   restart at once (`mode: restart`, from ci.yml's `release-due`) and closes it; `Refs #N` lets the red run finish
-  its verdict and bisect first.
+  its verdict and bisect first. When the red names the CI lane, the restart first runs only the red run's failing
+  tests on the fix's commit (a one-round `bisect.yml` run with `restart_issue`); the full run restarts only when they
+  pass, and the tests that still fail are listed on the red issue instead.
 - **Green-clean**: promoted to nightly in the same run, unless a publish hold is open or the screenshot gate
   (`tools/channel/screenshot-gate.sh`) refuses the candidate's baselines: the version job versions it, the land
   job pushes the version merge, the `{projectName}@{version}` tags and `channel/nightly` with the release deploy

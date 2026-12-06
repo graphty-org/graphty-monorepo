@@ -19,9 +19,12 @@ import { afterAll, assert, beforeAll, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import type { RenderPath } from "../../src/meshes/NodeBatch";
+import { hoverUnderStillPointer } from "../../src/NodeBehavior";
 import { NODE_SHAPES } from "../../src/session/styles/fileStyles/shapes";
+import { sphereGlb } from "../fixtures/models/fixtures";
 import { type Pixel, rowAt } from "../helpers/canvas-pixels";
-import { click, drag, hover, type Point, wheel } from "../helpers/real-input";
+import { click, drag, hover, nextFrame, type Point, wheel } from "../helpers/real-input";
+import { nextModelEvent } from "./models/helpers";
 
 /** Inside the test frame's viewport, where the real pointer reaches. */
 const WIDTH = 400;
@@ -52,10 +55,7 @@ const SIZES: readonly { name: string; set: Record<string, unknown> }[] = [
  * Cases known to fail, keyed by path, view and case, each naming its issue. Such a case runs as `it.fails`: it passes
  * while the defect stands and fails once it is fixed, which tells the fix to take its entry out.
  */
-const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
-    ["objects wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
-    ["batched wheel", "#11211: hover stays on a node a wheel zoom moved out from under a still pointer"],
-]);
+const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([]);
 
 /**
  * A mounted element on a render path and view, with nothing in it.
@@ -456,6 +456,26 @@ describe("hover follows what is under the pointer", () => {
             },
         );
 
+        it(`drops the hover when a camera call moves the node out from under a still pointer, ${path} path`, async () => {
+            const element = await twoApart(path, "2d");
+            try {
+                const point = centerOf(element, "a");
+                assert.strictEqual(await hovered(element, point), "a", "the pointer starts on a");
+                await element.zoomToNodes(["b"]);
+                await drawn(element);
+                await element.waitForStableFrame();
+                const under = element.elementAt(point);
+                assert.notDeepEqual(under, { kind: "node", id: "a" }, "the camera moved a out from under the pointer");
+                assert.strictEqual(
+                    element.session.selection.hovered,
+                    under?.kind === "node" ? under.id : null,
+                    "hovered names what is under the still pointer",
+                );
+            } finally {
+                element.remove();
+            }
+        });
+
         for (const view of VIEWS) {
             (known(`${view} halo`) === undefined ? it : it.fails)(
                 `does not hover a node from its halo, which no click selects, ${path} path, ${view} view`,
@@ -493,6 +513,51 @@ describe("hover follows what is under the pointer", () => {
                     }
                 },
             );
+        }
+    }
+});
+
+describe("a pointer held still while a layout runs keeps the hover a click there gives (issue #11291)", () => {
+    for (const path of PATHS) {
+        for (const kind of ["model", "tiny"] as const) {
+            it(`${kind} node, ${path} path`, async () => {
+                const element = await twoApart(path, "3d");
+                try {
+                    if (kind === "model") {
+                        const asset = await element.session.assets.add(sphereGlb(24, 12));
+                        const landed = nextModelEvent(element, (change) => change.state === "drawn");
+                        await element.session.styles.add({
+                            name: "a model",
+                            target: "node",
+                            selector: { match: "ids", nodes: ["a"] },
+                            set: { "node.model": asset.id },
+                        });
+                        await landed;
+                    } else {
+                        // Drawn about a pixel across: hit within the small-node allowance, never exactly.
+                        await element.session.styles.add({
+                            name: "a tiny",
+                            target: "node",
+                            selector: { match: "ids", nodes: ["a"] },
+                            set: { "node.size": 0.02 },
+                        });
+                    }
+
+                    await drawn(element);
+                    const point = centerOf(element, "a");
+                    assert.deepEqual(element.elementAt(point), { kind: "node", id: "a" }, "elementAt names a");
+                    assert.strictEqual(await hovered(element, point), "a", "a pointer move hovers a");
+                    // What a running layout does each frame, the pointer never moving and nothing moving under it.
+                    for (let frame = 0; frame < 6; frame++) {
+                        hoverUnderStillPointer(element.graph.scene);
+                    }
+
+                    await nextFrame();
+                    assert.strictEqual(element.session.selection.hovered, "a", "the still pointer keeps hovering a");
+                } finally {
+                    element.remove();
+                }
+            });
         }
     }
 });

@@ -17,7 +17,7 @@ import type { NodeSizeSpace as NodeSizeSpaceValue } from "../config/NodeStyle";
 import { drawnText } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { gradientColorList, gradientStopList } from "../meshes/edgeGradient";
-import { drawnAgainstBox } from "../meshes/shapeOutlines";
+import { drawnAgainstBox, isFlatShape, isPatternedBorder } from "../meshes/shapeOutlines";
 import type { ModelDefaults } from "../session/assets/AssetsApi";
 import {
     asColorValue,
@@ -91,7 +91,8 @@ export type { NodeSizeSpace } from "../config/NodeStyle";
 /**
  * The shape options a batch draws: everything else about a shape waits for a wider batch. A z order
  * (`zIndex`, `drawOrder`) is baked into the source's vertices in 2D, which the batch's geometry copy keeps, and so
- * are a node's extents, its rotation and a polygon's corners (`NodeMesh` builds them into the source's geometry).
+ * are a node's extents, its rotation, a polygon's corners and a round rectangle's corners (`NodeMesh` builds them into
+ * the source's geometry).
  */
 const BATCHABLE_SHAPE_KEYS: ReadonlySet<string> = new Set([
     "type",
@@ -109,6 +110,9 @@ const BATCHABLE_SHAPE_KEYS: ReadonlySet<string> = new Set([
     "zIndex",
     "drawOrder",
     "sizeSpace",
+    "cornerRadius",
+    "exactCornerRadius",
+    "cornerFraction",
 ]);
 /** The effects a batch draws: both are in the geometry or the material. */
 const BATCHABLE_EFFECT_KEYS: ReadonlySet<string> = new Set(["wireframe", "flatShaded", "unlit"]);
@@ -120,7 +124,28 @@ const BATCHABLE_STYLE_KEYS: ReadonlySet<string> = new Set([
     "visible",
     "label",
     "tooltip",
+    "border",
 ]);
+
+/**
+ * Whether a batch draws a style's border: a second batch of the border's source over the row's place
+ * (`NodeBatches.syncBorder`). Only a flat shape's: a solid's ring turns to face the camera in 3D. Not one drawn in
+ * screen pixels, nor a dashed, dotted or dash-dot one, whose ring a `Node` rebuilds as the zoom changes. Nor a
+ * database's, whose border also draws a rim across its face as a decoration only a `Node` builds.
+ * @param style - The style.
+ * @returns True when it has no border, or one a batch draws.
+ */
+function batchableBorder(style: NodeStyleConfig): boolean {
+    const { border } = style;
+    const shape = style.shape?.type ?? "";
+    return (
+        border === undefined ||
+        (isFlatShape(shape) &&
+            shape !== "database" &&
+            border.screenWidth === undefined &&
+            !isPatternedBorder(border.style))
+    );
+}
 
 /**
  * Whether a node batch can draw a paint. An allow list, so a style option added later stays on the
@@ -146,6 +171,7 @@ export function batchableOf(paint: Pick<NodePaint, "style">, view: BatchView): b
     // A label or tooltip hangs from the row's geometry-free anchor (`Node.labelTarget`), so it keeps the row batched.
     return (
         set(style).every((key) => BATCHABLE_STYLE_KEYS.has(key)) &&
+        batchableBorder(style) &&
         set(style.shape).every((key) => BATCHABLE_SHAPE_KEYS.has(key)) &&
         // a polygon drawn against its box (`-1+24` corners) ends its edges at that box, which only a `Node` measures
         !(style.shape?.type === "polygon" && drawnAgainstBox(style.shape.points)) &&
@@ -173,7 +199,7 @@ export function withoutHalo(style: NodeStyleConfig): NodeStyleConfig {
 
 /**
  * The paint a row past `limits.objectRows` is drawn with: its own, less everything no batch draws
- * (a border, an outline, a model, a picture, a label or tooltip), so a batch draws it as a plain body.
+ * (an outline, a model, a picture, a label or tooltip, a border no batch draws), so a batch draws it as a plain body.
  * @param paint - The row's paint.
  * @returns The plain paint, keyed apart from the full one.
  */
@@ -186,6 +212,7 @@ export function plainNodePaint(paint: NodePaint): NodePaint {
         shape: only(style.shape, BATCHABLE_SHAPE_KEYS),
         texture: only(style.texture, PLAIN_TEXTURE_KEYS),
         effect: only(style.effect, BATCHABLE_EFFECT_KEYS),
+        ...(style.border !== undefined && batchableBorder(style) ? { border: style.border } : {}),
     };
     const labelled = drawnText(style.label) !== undefined;
     return {
@@ -2233,6 +2260,24 @@ export class StylePainter {
         this.lastEdgePaint = reusable ? { resolved, meshKey, directed, mesh, paint: made } : null;
 
         return made;
+    }
+
+    /**
+     * What one edge is painted, for a reader that applies it to an `Edge` outside the pass's own
+     * drain: null while a pass is painting, with the edge queued so the frame after the pass draws it.
+     *
+     * NOT WHILE A PASS IS PAINTING, for the reason {@link StylePainter.settledNodePaint} gives: the
+     * paint is then the mesh key from before the pass with a style from the middle of it (#10885).
+     * @param index - Its dense index.
+     * @returns The paint, or null while a pass is painting, when nothing is bound or the index is not an element's.
+     */
+    settledEdgePaint(index: number): EdgePaint | null {
+        if (this.isPainting) {
+            this.queue("edge", index);
+            return null;
+        }
+
+        return this.edgePaint(index);
     }
 
     /**

@@ -697,6 +697,9 @@ export interface CameraWaypoint {
 }
 
 // @public
+export type CanvasKeyAction = "zoom-in" | "zoom-out" | "pan-up" | "pan-down" | "pan-left" | "pan-right" | "turn-up" | "turn-down" | "turn-left" | "turn-right" | "roll-left" | "roll-right";
+
+// @public
 export interface Capabilities {
     readonly acceleration: AccelerationStatus;
     readonly calibration: CalibrationRecord | null;
@@ -941,6 +944,8 @@ export class DataManager implements Manager {
     notePainted(dirty: ReadonlySet<string> | null): void;
     // @internal
     notePaintQueued(): void;
+    // @internal
+    peekUndirected(snapshot: GraphSnapshot): DerivedGraph | undefined;
     get positions(): ReadonlyElementPositions;
     // @internal
     publishProgress(change: ProgressChange): void;
@@ -1151,8 +1156,11 @@ export type EasingName = "linear" | "easeIn" | "easeOut" | "easeInOut";
 // @public
 export class Edge {
     constructor(graph: Graph | GraphContext, srcNodeId: NodeIdType, dstNodeId: NodeIdType, edgeId: number, paint: EdgePaint, data: AdHocData, opts?: EdgeOpts);
+    // @internal
+    appendDrawnCurve(out: number[]): number;
     applySessionPaint(paint: EdgePaint): void;
-    arrowCap: ArrowCap | null;
+    get arrowCap(): ArrowCap | null;
+    set arrowCap(cap: ArrowCap | null);
     get arrowHeadStackCaps(): readonly ArrowCap[];
     // (undocumented)
     arrowHeadText: RichTextLabel | null;
@@ -1168,6 +1176,8 @@ export class Edge {
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
+    // @internal
+    get builtMesh(): AbstractMesh | PatternedLineMesh | undefined;
     // @internal
     columnEnd(end: "source" | "target"): ColumnRow | undefined;
     get data(): AdHocData;
@@ -1228,7 +1238,8 @@ export class Edge {
     isSelected(): boolean;
     // (undocumented)
     label: RichTextLabel | null;
-    mesh: AbstractMesh | PatternedLineMesh;
+    get mesh(): AbstractMesh | PatternedLineMesh;
+    set mesh(mesh: AbstractMesh | PatternedLineMesh);
     // (undocumented)
     opts: EdgeOpts;
     get parallelCount(): number;
@@ -1314,11 +1325,30 @@ export interface EdgeAddEvent {
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 // @public
-export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent;
+export interface EdgeClickEvent {
+    button: number;
+    edgeId: EdgeId;
+    modifiers: {
+        shift: boolean;
+        ctrl: boolean;
+        alt: boolean;
+        meta: boolean;
+    };
+    source: NodeId;
+    target: NodeId;
+    type: "edge-click";
+}
+
+// @public
+export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent | EdgeClickEvent;
 
 // @public
 export interface EdgeEventDetail {
+    button?: number;
     edgeId: EdgeId;
+    modifiers?: EdgeClickEvent["modifiers"];
+    source?: NodeId;
+    target?: NodeId;
     tooltip?: string;
 }
 
@@ -1580,6 +1610,7 @@ export const EdgeStyle: z.ZodObject<{
                 box: "box";
                 words: "words";
             }>>;
+            turnFirst: z.ZodOptional<z.ZodBoolean>;
             box: z.ZodOptional<z.ZodEnum<{
                 words: "words";
                 "words-at-side": "words-at-side";
@@ -1889,6 +1920,7 @@ export const EdgeStyle: z.ZodObject<{
                 box: "box";
                 words: "words";
             }>>;
+            turnFirst: z.ZodOptional<z.ZodBoolean>;
             box: z.ZodOptional<z.ZodEnum<{
                 words: "words";
                 "words-at-side": "words-at-side";
@@ -2364,6 +2396,7 @@ export const EdgeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -2618,6 +2651,7 @@ export const EdgeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -2872,6 +2906,7 @@ export const EdgeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -3131,7 +3166,7 @@ export type ExportScope = RuleTree | "all" | "shown" | "selection" | {
 export type ExportStyleLossCode = (typeof EXPORT_STYLE_LOSS_CODES)[number];
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references";
+export type FeatureId = "data-management" | "location-map" | "file-styles" | "source-steps" | "source-references";
 
 // @public
 export interface FigureOptions {
@@ -3354,6 +3389,7 @@ export class Graph implements GraphContext {
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     // (undocumented)
     camera: CameraManager;
+    cameraStep(action: CanvasKeyAction): void;
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
     cancelAiCommand(): void;
     cancelAnimationCapture(): boolean;
@@ -3945,6 +3981,7 @@ export class Graphty extends LitElement {
     set batchedAboveNodes(value: number | undefined);
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     get cameraPlaced(): boolean;
+    cameraStep(action: CanvasKeyAction): void;
     get cameraTransitionDuration(): number | undefined;
     set cameraTransitionDuration(value: number | undefined);
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
@@ -6412,6 +6449,8 @@ class Node_2 implements ModelUser {
     // @internal
     drawShrunk(scale: number, whole: number): void;
     // @internal
+    edgeEndsMeasured: boolean;
+    // @internal
     framingBounds(): {
         min: Vector3;
         max: Vector3;
@@ -6495,7 +6534,7 @@ class Node_2 implements ModelUser {
     resampleLabel(): void;
     get roundRadius(): number | null;
     // @internal
-    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean): {
+    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean, borderReach?: number): {
         source: Mesh;
         matrix: ArrayLike<number>;
     } | null;
@@ -7365,6 +7404,7 @@ export const NodeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -7619,6 +7659,7 @@ export const NodeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -7873,6 +7914,7 @@ export const NodeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -8350,7 +8392,7 @@ export interface ProgressChange {
         readonly name?: string;
         readonly url?: string;
     };
-    readonly task: "load" | "prepare" | "run" | "asset" | "paint";
+    readonly task: "load" | "prepare" | "run" | "asset" | "dimension" | "layout" | "paint";
     readonly total: number | null;
     readonly unit?: "bytes";
 }
@@ -8907,6 +8949,7 @@ export const RichTextStyle: z.ZodObject<{
         box: "box";
         words: "words";
     }>>;
+    turnFirst: z.ZodOptional<z.ZodBoolean>;
     box: z.ZodOptional<z.ZodEnum<{
         words: "words";
         "words-at-side": "words-at-side";
@@ -9838,6 +9881,8 @@ export class UpdateManager implements Manager {
     viewMoved(): void;
     // @internal
     viewSizedNodeDisposed(node: Node_2): void;
+    // @internal
+    whatTheGpuOwes(): string | null;
     whyFrameIsNotStable(): string;
     get zoomToFitCompleted(): boolean;
 }

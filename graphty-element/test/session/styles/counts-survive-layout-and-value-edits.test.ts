@@ -9,6 +9,8 @@ import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../../session";
 import type { LayerSpec } from "../../../src/catalog/types";
+import { createRunResult } from "../../../src/session/results";
+import type { RunExecutionContext, RunOutcome } from "../../../src/session/runs";
 import { countCounters, type StyleCounts } from "../../../src/session/styles/explain";
 import { drawnCounters } from "../../../src/session/styles/StylesApi";
 
@@ -34,11 +36,39 @@ const WINDOW: LayerSpec = {
 };
 
 /**
+ * A run that scores every node of the chain by its row.
+ * @param context - The run being executed.
+ * @returns The outcome.
+ */
+function scored(context: RunExecutionContext): Promise<RunOutcome> {
+    return Promise.resolve({
+        result: createRunResult({
+            runId: context.runId,
+            shape: "node-metric",
+            fields: [
+                {
+                    name: "score",
+                    plainName: "Score",
+                    technicalName: "score",
+                    kind: "node",
+                    type: "number",
+                    path: `results.${context.runId}.score`,
+                },
+            ],
+            measured: { nodes: NODES, edges: 0 },
+            nodes: Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}`, values: { score: i } })),
+            caveats: { exact: true, direction: "as-loaded", precision: "f64", method: "test", facts: [], notes: [] },
+            durationMs: 1,
+        }),
+    });
+}
+
+/**
  * A chain of nodes with a node layer, an edge layer and a time-window layer.
  * @returns The session.
  */
 async function chain(): Promise<GraphSession> {
-    const session = createGraphSession();
+    const session = createGraphSession({ runs: { execute: scored } });
     await session.config.set({ startingRows: true });
     const nodes = Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}`, kind: `k${String(i % 4)}` }));
     const edges = Array.from({ length: NODES - 1 }, (_unused, i) => ({
@@ -163,6 +193,66 @@ describe("styles.counts keeps what a change cannot move", () => {
         assert.deepEqual(kept, readAll(fresh));
         session.dispose();
         fresh.dispose();
+    });
+
+    it("walks only the layers that paint labels when a label is added to one (issue #11639)", async () => {
+        // The graphty app reads every layer's counts as the click that turns a label on redraws its
+        // panels: on 10,000 nodes that recount of every other layer was most of the click.
+        const label = async (session: GraphSession): Promise<void> => {
+            await session.styles.update(idOf(session, "Kind one"), {
+                set: KIND_ONE.set,
+                encode: { "node.label": { by: "data.kind" } },
+            });
+            await session.styles.settled();
+        };
+        // Every layer but those that write a label, whose counts the new label covers.
+        const others = (session: GraphSession): Record<string, Omit<StyleCounts, "revision">> =>
+            Object.fromEntries(
+                session.styles
+                    .list()
+                    .filter(
+                        (layer) =>
+                            layer.set?.["node.label"] === undefined && layer.encode?.["node.label"] === undefined,
+                    )
+                    .map((layer) => {
+                        const { revision: _revision, ...counts } = session.styles.counts(layer.id);
+                        return [layer.name, counts];
+                    }),
+            );
+        const session = await chain();
+        others(session);
+        const before = countCounters.walks + drawnCounters.walks;
+        await label(session);
+        const kept = others(session);
+        assert.strictEqual(countCounters.walks + drawnCounters.walks - before, 0, "no layer without a label walked");
+        const labeled = session.styles.counts(idOf(session, "Kind one")).painted["node.label"];
+        assert.strictEqual(labeled, NODES / 4, "the labeled layer is counted again");
+
+        const fresh = await chain();
+        await label(fresh);
+        assert.deepEqual(kept, others(fresh), "what a session that counted after the label answers");
+        session.dispose();
+        fresh.dispose();
+    });
+
+    it("walks nothing while a run computes: its start moves no value a count reads (issue #11593)", async () => {
+        const session = await chain();
+        readAll(session);
+        readAll(session);
+        // The graphty app redraws its layer list as a run starts, reading every layer's counts; on
+        // 100,000 nodes that walk held the frame that would draw the run's result.
+        const atStart: number[] = [];
+        const stop = session.on("run:changed", ({ phase }) => {
+            if (phase === "start") {
+                const before = countCounters.walks + drawnCounters.walks;
+                readAll(session);
+                atStart.push(countCounters.walks + drawnCounters.walks - before);
+            }
+        });
+        await session.runs.start("degree", undefined, { style: false });
+        stop();
+        assert.deepEqual(atStart, [0]);
+        session.dispose();
     });
 
     it("counts again after an edit of a value a count reads", async () => {

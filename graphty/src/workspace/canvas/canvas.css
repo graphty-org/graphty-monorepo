@@ -48,6 +48,35 @@
     pointer-events: auto;
 }
 
+/* The card for the element's long work (a 2D/3D switch, a change of layout) mounts a frame before
+   the work, which may hold the main thread until it ends, so it is faded in by an opacity
+   animation, which the compositor runs while script cannot: hidden for 0.5 s, then shown. It takes
+   no clicks: it may stand over the canvas while it is still transparent. */
+.ws-long-work {
+    display: contents;
+}
+
+.ws-long-work > .ws-state-card {
+    pointer-events: none;
+    animation: ws-long-work-in 150ms ease-out 500ms both;
+}
+
+/* A change of layout that is not animated is often done within 0.5 s: its card shows from the first
+   frame, so the reader sees a bar for every one. */
+.ws-long-work-now > .ws-state-card {
+    animation: none;
+}
+
+@keyframes ws-long-work-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
 .ws-state-card-icon {
     display: flex;
     color: var(--mantine-color-dimmed);
@@ -60,4 +89,21 @@
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
+}
+
+/* The navigation buttons, top right of the canvas: a pad of 28 px buttons, roll at its top
+   corners, the turn (3D) or pan (2D) arrows round its middle, zoom at its foot. */
+.ws-nav-controls {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: grid;
+    grid-template-columns: repeat(3, 28px);
+    grid-template-rows: repeat(3, 28px);
+    grid-template-areas:
+        "rl up rr"
+        "lt .  rt"
+        "zo dn zi";
+    margin: 0;
+    min-inline-size: 0;
 }

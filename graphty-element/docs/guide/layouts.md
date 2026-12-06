@@ -111,6 +111,7 @@ graph.setLayout("ngraph", {
     seed: 7, // Starting positions; unset, they differ on every load
     nodeGap: 2, // Space kept between nodes' drawn surfaces; unset, nodes may overlap
     nodeGapFront: false, // In 3D, measure that space as seen from the front
+    packComponents: false, // Set separate pieces of the graph in rows once it settles
 });
 ```
 
@@ -141,6 +142,18 @@ and on a hardware accelerator alike; `nodeGapFront` on all of them but `d3`. `fo
 fit a graph to `scalingFactor`, so a graph whose nodes do not fit in that radius is published wider
 rather than left overlapping. In a very crowded graph a run may end with a few pairs still overlapping
 by a small share of their size.
+
+### Keeping separate pieces together
+
+A graph in several pieces -- groups of nodes joined to nothing else -- is spread by the forces until
+the small pieces drift far from the rest, and the drawing is framed so wide that each node is small.
+Set `packComponents: true` on `ngraph` and, once the layout settles, each piece keeps the shape the
+forces gave it and the pieces are set in rows, largest first from the top. Off (the default), the
+pieces stay where the forces left them. A graph with a pinned node, or a group, is left unpacked.
+
+```typescript
+element.layoutConfig = { packComponents: true };
+```
 
 ### Pulling communities together
 
@@ -181,6 +194,15 @@ element.edgeData = edges;
 
 // Or seed it by name. A different seed gives a different, equally repeatable drawing.
 await element.setLayout("force", { seed: 7 });
+```
+
+A source refreshed, replaced or reloaded with more rows starts a seeded layout over, so every node
+moves to where the seed draws the grown graph. To keep the nodes the reader has been watching where
+they are instead, turn on `holdDrawnNodes`: the new nodes are laid out round the drawn ones, which
+stay put. Applying the layout again lays out every node.
+
+```typescript
+element.layoutBehavior = { layout: { holdDrawnNodes: true } };
 ```
 
 ### d3 (Force-Directed)

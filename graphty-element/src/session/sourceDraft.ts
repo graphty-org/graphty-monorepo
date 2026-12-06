@@ -123,9 +123,10 @@ export interface SourceDraftHost {
      * @param edit - The whole value.
      * @param copies - The rows as read of the sources the draft staged.
      * @param removed - The committed sources the draft removes.
+     * @param relayout - Whether the layout runs again from the start in the same step.
      * @returns Settles once it is recorded and drawn.
      */
-    send(edit: StepsEdit, copies: Copies, removed: readonly string[]): Promise<unknown>;
+    send(edit: StepsEdit, copies: Copies, removed: readonly string[], relayout: boolean): Promise<unknown>;
     /** The rows as read the committed project holds, by copy id. */
     committedCopies(): Copies;
     /** The references and filters the session holds, which a preview checks against the draft. */
@@ -888,7 +889,7 @@ export class SourceDraftHandle implements SourceDraft {
     }
 
     /** @inheritdoc */
-    async commit(): Promise<void> {
+    async commit(options: { readonly relayout?: boolean } = {}): Promise<void> {
         this.live("commit");
         const [open] = openQuestions(this.state);
         if (open !== undefined) {
@@ -920,6 +921,7 @@ export class SourceDraftHandle implements SourceDraft {
                     },
                     staged,
                     removed,
+                    options.relayout === true,
                 );
             } catch (error) {
                 // Nothing was applied: the draft stays open with everything it did, drawn as it was.

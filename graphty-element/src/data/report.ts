@@ -163,7 +163,6 @@ export interface LoadReport extends ImportReport {
      * Which path the load's rows took, under `render-path="batched"`: an `addEdges` (or an
      * `importColumns`) whose records qualify is read into columns and keeps no record object
      * per row. Absent under `"objects"`, and for a load from a data source.
-     * @experimental cosmograph
      */
     readonly path?: LoadPath;
     /** Edge rows naming a node no node row (nor the graph, for a merge) held, and how many distinct such names. */

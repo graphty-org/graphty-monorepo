@@ -186,6 +186,27 @@ describe("a label restyle on batched rows builds no instance mesh", () => {
         assert.strictEqual(nodes.filter((node) => node.label !== undefined).length, n, "every node has its label");
         assert.strictEqual(instances, 0, "instance meshes built by the restyle");
     });
+
+    // A Babylon mesh is about 7.5 KB of heap even with no geometry: the row's label hangs from an anchor that is no
+    // mesh, so its plane is the only mesh a labeled row adds (issue #10978).
+    it("adds one mesh per row, the label's plane", async () => {
+        const n = 500;
+        const element = await mounted(n);
+        const { scene } = element.graph;
+        let meshes = 0;
+        const added = scene.onNewMeshAddedObservable.add(() => {
+            meshes++;
+        });
+        try {
+            await label(element);
+        } finally {
+            scene.onNewMeshAddedObservable.remove(added);
+        }
+
+        const nodes = element.graph.getNodes();
+        assert.strictEqual(nodes.filter((node) => node.label !== undefined).length, n, "every node has its label");
+        assert.isAtMost(meshes, n + 16, "meshes the labels added");
+    });
 });
 
 describe("removing many labeled nodes at once", () => {

@@ -42,11 +42,11 @@ node graphty/acceptance/run.mjs --only t39a,t46 # routes whose id starts with on
 node graphty/acceptance/run.mjs --workers 1     # one browser
 node graphty/acceptance/run.mjs --list          # the routes and their checks; runs nothing
 node graphty/acceptance/run.mjs --dist <dir>    # another build of the app
-node graphty/acceptance/run.mjs --features cosmograph  # the app opened with an experiment on: tmp/dry-run-cosmograph/
+node graphty/acceptance/run.mjs --features file-styles  # the app opened with an experiment on: tmp/dry-run-file-styles/
 ```
 
-`--features` opens the app with experiments on (`?features=...`). With `cosmograph` on, graphty-element draws
-with its batched render path, so the same routes walk that path too.
+`--features` opens the app with experiments on (`?features=...`). The app draws every graph with
+graphty-element's batched render path, and a route drawn with any other path fails.
 
 `pnpm run check:quick --with-dry-run` runs the quick check, then builds the app and runs every route. When the
 quick check would run whole test shards (a change to root files), `pnpm exec nx run graphty:build` then
@@ -76,24 +76,20 @@ the GPU. A run started while those are busy waits for them, and its report says 
 A route takes 2 to 6 seconds once its browser is up. The routes are spread over the browsers as
 each frees up.
 
-## On both render paths
+## Comparing two runs
 
-graphty-element draws a graph one of two ways: its default render path, one mesh per node and edge,
-and the batched path, which draws every node and edge from tables on the GPU. The app switches to the
-batched path only with its `cosmograph` experiment on (`?features=cosmograph`). The dry run, the canvas
-test below and the selection workspace's test all take `--features` to open the app with experiments
-on, and `compare-reports.mjs` puts two runs side by side: it prints each route or scenario whose result
-differs, with both reasons, and exits 1 when one does. A route that passes on the default path and fails
-on the batched one is a defect in graphty-element's batched path, fixed there.
+The dry run, the canvas test below and the selection workspace's test all take `--features` to open the
+app with experiments on, and `compare-reports.mjs` puts two runs side by side: it prints each route or
+scenario whose result differs, with both reasons, and exits 1 when one does.
 
 ```bash
 node graphty/acceptance/run.mjs                          # tmp/dry-run/report.json
-node graphty/acceptance/run.mjs --features cosmograph    # tmp/dry-run-cosmograph/report.json
-node graphty/acceptance/compare-reports.mjs tmp/dry-run/report.json tmp/dry-run-cosmograph/report.json
+node graphty/acceptance/run.mjs --features file-styles   # tmp/dry-run-file-styles/report.json
+node graphty/acceptance/compare-reports.mjs tmp/dry-run/report.json tmp/dry-run-file-styles/report.json
 ```
 
-`pnpm run check:quick --with-dry-run` does all of it: the routes both ways and compared, the canvas test
-both ways, and the selection workspace's test both ways (in Chromium) and compared. With the app built,
+`pnpm run check:quick --with-dry-run` runs the routes, the canvas test and the selection workspace's test
+(in Chromium). With the app built,
 the whole walk takes about ten minutes, most of it the selection workspace's matrix, so it runs before a
 pull request that reaches the app or graphty-element's batched path, not on every one.
 
@@ -105,10 +101,8 @@ NVIDIA card, holding a browser slot and the GPU slot), moves and clicks the real
 graphty-element's public API in the page (`nodeScreenPosition`, `elementAt`, `session.selection`):
 
 ```bash
-node graphty/acceptance/canvas-uat.mjs                          # the default render path: tmp/canvas-uat/
-node graphty/acceptance/canvas-uat.mjs --features cosmograph    # the batched render path: tmp/canvas-uat-cosmograph/
+node graphty/acceptance/canvas-uat.mjs                          # every scenario: tmp/canvas-uat/
 node graphty/acceptance/canvas-uat.mjs --only c02               # scenarios whose id starts with this
-node graphty/acceptance/compare-reports.mjs tmp/canvas-uat/report.json tmp/canvas-uat-cosmograph/report.json
 ```
 
 - `c01-point-at-nodes-and-an-edge`: hovers and clicks Valjean, Javert and Fantine in Les Miserables,
@@ -120,7 +114,7 @@ node graphty/acceptance/compare-reports.mjs tmp/canvas-uat/report.json tmp/canva
 
 `elementAt` measures a straight edge from its two nodes' drawn centers, so the last two check picking
 during motion; a line drawn behind its moving nodes shows only in the canvas's pixels, which
-graphty-element's own in-motion tests read. It takes about 20 seconds a path, keeps each scenario's last
+graphty-element's own in-motion tests read. It takes about 20 seconds, keeps each scenario's last
 screen beside its report, and exits 1 when a check failed.
 
 ## The selection workspace's acceptance test
@@ -137,11 +131,9 @@ tools/with-browser.sh node graphty/acceptance/selection-workspace-uat.mjs --url 
 tools/with-browser.sh node graphty/acceptance/selection-workspace-uat.mjs --dist graphty/dist --browser webkit
 tools/with-browser.sh node graphty/acceptance/selection-workspace-uat.mjs --url <url> --only m012,settings   # some scenarios, by id or words
 node graphty/acceptance/selection-workspace-uat.mjs --list                                                   # the matrix, nothing run
-tools/with-browser.sh node graphty/acceptance/selection-workspace-uat.mjs --dist graphty/dist --browser chromium \
-    --features cosmograph --report tmp/sw-batched.json                                                       # on the batched render path
 ```
 
-`--features` opens the app with experiments on (`cosmograph` draws with the batched render path), and
+`--features` opens the app with experiments on, and
 `--report <file>` writes every scenario's result as JSON, for `compare-reports.mjs` beside a run without.
 
 It drives real clicks, drags and keys over a pairwise matrix of card kinds, verbs, starts, card shapes,

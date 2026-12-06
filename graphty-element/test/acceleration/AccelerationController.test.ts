@@ -733,6 +733,7 @@ describe("AccelerationController: the built-in floor of a traversal", () => {
                 forceAtlas2: (): string => "gpu",
                 breadthFirstSearch: (): string => "gpu",
                 sssp: (): string => "gpu",
+                connectedComponents: (): string => "gpu",
             },
         });
     // The table is partial by design -- a capability with no measured floor has no entry -- so a
@@ -786,13 +787,51 @@ describe("AccelerationController: the built-in floor of a traversal", () => {
         // none of the three may drop to the size where it was measured to be one and a half to ten
         // times slower.
         const measuredToLose = 50_000;
-        for (const capability of ["pageRank", "breadthFirstSearch", "sssp", "connectedComponents"] as const) {
-            assert.isAtMost(floorOf(capability), DEFAULT_LIMITS.renderCeiling, `${capability} reaches the device`);
-        }
-
+        assert.isAtMost(floorOf("pageRank"), DEFAULT_LIMITS.renderCeiling, "pageRank reaches the device");
         assert.isAbove(floorOf("breadthFirstSearch"), measuredToLose);
-        assert.isAbove(floorOf("sssp"), measuredToLose);
         assert.isAbove(floorOf("connectedComponents"), measuredToLose);
+        // Breadth-first search and connected components, measured in the element, lose at the
+        // ceiling too (issue #11598).
+        assert.isAbove(floorOf("breadthFirstSearch"), DEFAULT_LIMITS.renderCeiling);
+        assert.isAbove(floorOf("connectedComponents"), DEFAULT_LIMITS.renderCeiling);
+        // SSSP, measured in a drawing element, loses at the ceiling (issue #11593): only a raised
+        // ceiling, acceleration.minNodes or "required" sends it to the device.
+        assert.isAbove(floorOf("sssp"), DEFAULT_LIMITS.renderCeiling);
+    });
+
+    it("keeps a search and a component count on the CPU path where the device lost in the element", async () => {
+        const controller = new AccelerationController({ registry: registryWith(walker()) });
+        await controller.start();
+        const plan = (capability: "breadthFirstSearch" | "connectedComponents", nodeCount: number): boolean =>
+            controller.plan({ capability, nodeCount, edgeCount: 2 * nodeCount }).accelerated;
+
+        // Issue #11598, two edges a node: breadth-first search lost at 100,000 and 300,000 nodes
+        // and won at 1,000,000; connected components lost at 100,000 and won from 300,000.
+        assert.isFalse(plan("breadthFirstSearch", 100_000));
+        assert.isFalse(plan("breadthFirstSearch", 300_000));
+        assert.isTrue(plan("breadthFirstSearch", 1_000_000));
+        assert.isFalse(plan("connectedComponents", 100_000));
+        assert.isTrue(plan("connectedComponents", 300_000));
+        controller.setMinNodes(0);
+        assert.isTrue(plan("breadthFirstSearch", 100_000));
+        assert.isTrue(plan("connectedComponents", 100_000));
+        controller.dispose();
+    });
+
+    it("keeps a shortest path on 100,000 nodes on the CPU path, where the device lost in a drawing element", async () => {
+        const controller = new AccelerationController({ registry: registryWith(walker()) });
+        await controller.start();
+
+        // The graphty app's generated 100k graph: 100,000 nodes, 200,000 edges (issue #11593).
+        const work = { capability: "sssp", nodeCount: 100_000, edgeCount: 200_000 } as const;
+        const decision = controller.plan(work);
+        assert.isFalse(decision.accelerated);
+        assert.include(decision.accelerated ? "" : decision.reason, "sssp");
+        // The same work on the floor goes to the device, and a consumer's own threshold still does.
+        assert.isTrue(controller.plan({ ...work, nodeCount: floorOf("sssp") }).accelerated);
+        controller.setMinNodes(0);
+        assert.isTrue(controller.plan(work).accelerated);
+        controller.dispose();
     });
 
     it("leaves the layout on the accelerator at every size: the zero was measured for it", async () => {

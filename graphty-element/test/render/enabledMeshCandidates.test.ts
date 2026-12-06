@@ -53,6 +53,58 @@ describe("drawOnlyEnabledMeshes", () => {
         assert.deepEqual(names(scene), ["a", "b"]);
     });
 
+    test("skips a hidden mesh, which no camera draws, unless it is the source of instances (#11604)", () => {
+        scene = new Scene(engine);
+        const [, anchor, source] = ["a", "anchor", "source"].map((name) => new Mesh(name, scene));
+        anchor.isVisible = false;
+        source.isVisible = false;
+        source.createInstance("instance");
+        drawOnlyEnabledMeshes(scene);
+        assert.deepEqual(names(scene), ["a", "source", "instance"]);
+
+        anchor.isVisible = true;
+        assert.deepEqual(names(scene), ["a", "anchor", "source", "instance"]);
+    });
+
+    test("asks no mesh again until one is added, removed, shown, hidden, switched or masked (#11667)", () => {
+        scene = new Scene(engine);
+        const [a, b] = ["a", "b"].map((name) => new Mesh(name, scene));
+        drawOnlyEnabledMeshes(scene);
+        let asked = 0;
+        const mask = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Mesh.prototype), "layerMask");
+        Object.defineProperty(a, "layerMask", {
+            get(this: Mesh): number {
+                asked++;
+                return mask?.get?.call(this) as number;
+            },
+            set(this: Mesh, value: number) {
+                mask?.set?.call(this, value);
+            },
+        });
+        assert.deepEqual(names(scene), ["a", "b"]);
+        assert.strictEqual(asked, 1, "the first list asks every mesh");
+        assert.deepEqual(names(scene), ["a", "b"]);
+        assert.deepEqual(names(scene), ["a", "b"]);
+        assert.strictEqual(asked, 1, "an unchanged scene's list is the last one: no mesh is asked again");
+
+        b.isVisible = false;
+        assert.deepEqual(names(scene), ["a"]);
+        b.isVisible = true;
+        b.layerMask = 0;
+        assert.deepEqual(names(scene), ["a"]);
+        const c = new Mesh("c", scene);
+        assert.deepEqual(names(scene), ["a", "c"]);
+        scene.removeMesh(c);
+        assert.deepEqual(names(scene), ["a"]);
+        const instance = b.createInstance("instance");
+        b.layerMask = 0x0fffffff;
+        b.isVisible = false;
+        assert.deepEqual(names(scene), ["a", "b", "instance"]);
+        instance.dispose();
+        assert.deepEqual(names(scene), ["a"]);
+        assert.isAbove(asked, 1, "a change asks again");
+    });
+
     test("leaves an enabled mesh under a disabled parent for Babylon to skip", () => {
         scene = new Scene(engine);
         const parent = new Mesh("parent", scene);

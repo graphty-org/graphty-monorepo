@@ -447,6 +447,12 @@ export const layoutEngineInternals = {} as {
     rest(engine: LayoutEngine, resting: boolean): void;
     /** How many doubles the engine's publish scratch holds. */
     scratchHeld(engine: LayoutEngine): number;
+    /**
+     * Take one step unseen: whatever the engine publishes from inside its own `step()` leaves every
+     * placed row where it is, so the element alone decides when a reduced-motion run is drawn (issue
+     * #11628). A row with no coordinate yet is still placed.
+     */
+    stepUnseen(engine: LayoutEngine): void;
 };
 
 /**
@@ -639,6 +645,14 @@ export abstract class LayoutEngine {
             }
         };
         layoutEngineInternals.scratchHeld = (engine) => engine.scratchRows.length + engine.scratchCoords.length;
+        layoutEngineInternals.stepUnseen = (engine) => {
+            engine.#unseen = true;
+            try {
+                engine.step();
+            } finally {
+                engine.#unseen = false;
+            }
+        };
         // An edge the working graph hides is drawn and, by design, never held.
         layoutEngineInternals.edgeProblems = (engine, drawn) =>
             engine.edgeProblems(
@@ -793,6 +807,9 @@ export abstract class LayoutEngine {
     private scratchCoords = new Float64Array(0);
     /** Whether the element has stopped stepping this engine; see `layoutEngineInternals.rest`. */
     private resting = false;
+
+    /** Set while the element steps the engine unseen; see `layoutEngineInternals.stepUnseen`. */
+    #unseen = false;
 
     /**
      * The box the last {@link LayoutEngine.publishColumn} left the rows it was handed in: min x, y, z
@@ -1247,8 +1264,15 @@ export abstract class LayoutEngine {
         rows: ReadonlySet<number> | null,
         members: ReadonlyMap<number, readonly number[]> = new Map(),
     ): void {
-        this.followers = rows === null || rows.size === 0 ? null : rows;
+        const followers = rows === null || rows.size === 0 ? null : rows;
         this.followerMembers = members;
+        // No followers before or after: the hold stands as it is. Re-applied, it re-pins every body, which the first
+        // frame of every new engine paid for nothing (a 2D/3D switch at 10,000 nodes, issue #10226).
+        if (followers === null && this.followers === null) {
+            return;
+        }
+
+        this.followers = followers;
         this.setHoldMask(this.hold, this.holdRows);
     }
 
@@ -1288,6 +1312,10 @@ export abstract class LayoutEngine {
 
         if (pinned || (holds && placed && this.isHeld(row))) {
             return placed ? "kept" : "hidden";
+        }
+
+        if (placed && this.#unseen) {
+            return "kept";
         }
 
         return null;
@@ -1512,7 +1540,8 @@ export abstract class LayoutEngine {
         // drawn somewhere; from then on it stays where that put it.
         if (
             intent === "layout" &&
-            (positions.isPinned(index) || ((this.isHeld(index) || this.hidesRow(index)) && positions.isPlaced(index)))
+            (positions.isPinned(index) ||
+                ((this.isHeld(index) || this.hidesRow(index) || this.#unseen) && positions.isPlaced(index)))
         ) {
             return false;
         }

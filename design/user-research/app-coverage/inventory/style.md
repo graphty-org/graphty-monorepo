@@ -373,7 +373,7 @@ S/ShaderEditorDialog.stories.tsx) and run as story tests; they are not listed pe
 - **How to reach it:** Edge tab > Line > "+" > Fade end / Blending.
 - **Availability:** flag:cosmograph.
 - **Code:** S/words.ts 234-279; S/parts/parts.ts 424-428; W/features.ts.
-- **Browser tests:** W/**tests**/CosmographFlag.real-element.test.tsx; PartsPanelEdgesAndFind
+- **Browser tests:** W/**tests**/BatchedDrawing.real-element.test.tsx; PartsPanelEdgesAndFind
   checks only that Find a setting hides them with the flag off.
 
 ### edge-arrowheads -- arrowheads at either end

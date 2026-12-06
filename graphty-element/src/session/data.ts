@@ -504,6 +504,11 @@ interface DataWrites {
     progress?(change: ProgressChange): void;
     /** The session's load line, shared with the graph's own loads, so loads land in call order. */
     readonly loadLine: LoadLine;
+    /**
+     * A source the reader has been watching is about to grow: the layout may hold the nodes drawn
+     * now where they are (`behavior.layout.holdDrawnNodes`, issue #11626).
+     */
+    holdDrawn?(): void;
     /** The weight meaning an edge was stored under, from the ingest that stored it. */
     edgeMeaning?(counter: number): string | null | undefined;
     /** Dispatch any command: the network-source loads and expansions dispatch their own ops. */
@@ -2477,6 +2482,7 @@ export class SessionData implements SessionDataApi {
      */
     async refresh(load: string, options: SourceLoadOptions = {}): Promise<SourceRefreshReport> {
         this.requireLive("refresh");
+        this.writes.holdDrawn?.();
 
         // A source a version 2 open held is read again from its bytes; any other is a network load.
         const held = await this.heldRefresh?.(load, options);
@@ -6208,6 +6214,7 @@ export class SessionData implements SessionDataApi {
         choices: { readonly callerKey?: string },
         run: () => Promise<ReplaceReport>,
     ): Promise<ReplaceReport> {
+        this.writes.holdDrawn?.();
         const report = await run();
         const record = this.sources().find((each) => each.key === key);
         if (record !== undefined) {

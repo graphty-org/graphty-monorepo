@@ -1151,11 +1151,41 @@ export function nodeEventDetail(event: NodeEvent): NodeEventDetail | null {
 }
 
 // edge events
-// There is no edge-click event yet: a click on an edge selects it (the selection's own events say so).
-// Edge hover is read from the element's own edge picking, on both render paths, and its detail is
-// serializable (an id and the words), never a live `Edge`, so it can leave the element.
+// Edge hover and click are read from the element's own edge picking, on both render paths, and their
+// details are serializable (an id, the words, the button and keys), never a live `Edge`, so they can
+// leave the element.
 /** Every event about one edge. */
-export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent;
+export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent | EdgeClickEvent;
+
+/**
+ * Emitted when an edge is clicked, on both render paths, after the click has selected it. Mirrored
+ * to the DOM as `graphty-edge-click` with an {@link EdgeEventDetail}. A consumer reads the edge's
+ * other data with `session.data.edge(edgeId)`.
+ * @since 3.40.0
+ */
+export interface EdgeClickEvent {
+    /** The event's name. */
+    type: "edge-click";
+    /** The edge clicked. */
+    edgeId: EdgeId;
+    /** The node the edge leaves. */
+    source: NodeId;
+    /** The node the edge enters. */
+    target: NodeId;
+    /** Which pointer button made the click, in the DOM's own numbering. */
+    button: number;
+    /** The modifier keys held during the click. */
+    modifiers: {
+        /** Whether Shift was held. */
+        shift: boolean;
+        /** Whether Ctrl was held. */
+        ctrl: boolean;
+        /** Whether Alt was held. */
+        alt: boolean;
+        /** Whether Meta was held. */
+        meta: boolean;
+    };
+}
 
 /**
  * Emitted when the pointer moves onto an edge, on both render paths. Mirrored to the DOM as
@@ -1172,15 +1202,24 @@ export interface EdgeHoverEvent {
 }
 
 /**
- * What a `graphty-edge-hover` DOM event carries: the edge's id, and its tooltip's words when a
- * style layer gave it one. A consumer that draws its own tooltip in HTML reads the words here.
+ * What a `graphty-edge-hover` or `graphty-edge-click` DOM event carries: the edge's id; on a hover,
+ * its tooltip's words when a style layer gave it one (a consumer that draws its own tooltip in HTML
+ * reads the words here); on a click, its two ends, the button and the modifier keys.
  * @since 3.40.0
  */
 export interface EdgeEventDetail {
-    /** The edge the pointer is over. */
+    /** The edge the pointer is over or clicked. */
     edgeId: EdgeId;
     /** The words the edge's tooltip draws, only when a style layer gave it one (`edge.tooltip`). */
     tooltip?: string;
+    /** The node the edge leaves. Present on a click only. */
+    source?: NodeId;
+    /** The node the edge enters. Present on a click only. */
+    target?: NodeId;
+    /** Which pointer button made a click, in the DOM's own numbering. Present on a click only. */
+    button?: number;
+    /** The modifier keys held during a click. Present on a click only. */
+    modifiers?: EdgeClickEvent["modifiers"];
 }
 
 /** Emitted before and after an edge is repainted. */

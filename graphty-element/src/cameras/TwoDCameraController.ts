@@ -72,6 +72,8 @@ export class TwoDCameraController {
     public fitInsets: FitInsets = { top: 0, right: 0, bottom: 0, left: 0 };
     /** CSS pixels a fit keeps clear at each end of the free area's shorter side, in place of its margin. */
     public fitPadding: number | undefined = undefined;
+    /** The largest zoom a fit may use, in CSS pixels per world unit; undefined for no limit. */
+    public fitMaxZoom: number | undefined = undefined;
 
     /**
      * Creates a new TwoDCameraController instance.
@@ -366,7 +368,10 @@ export class TwoDCameraController {
         );
         // A small margin for visual comfort, unless a padding stands in for it
         const margin = this.fitPadding === undefined ? 1.1 : 1;
-        const orthoSize = Math.max(sizeX / (2 * free.width), sizeY / (2 * viewportAspect * free.height)) * margin;
+        const fitted = Math.max(sizeX / (2 * free.width), sizeY / (2 * viewportAspect * free.height)) * margin;
+        // No nearer than the largest zoom: the half-width spans half the canvas's CSS width
+        const orthoSize =
+            this.fitMaxZoom === undefined ? fitted : Math.max(fitted, clientWidth / (2 * this.fitMaxZoom));
 
         // Center the box on the free area rather than on the canvas.
         const [offsetX, offsetY] = this.toWorld(free.x * orthoSize, free.y * orthoSize * viewportAspect);

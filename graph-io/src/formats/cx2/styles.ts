@@ -1,7 +1,7 @@
 /**
  * The styles of CX2 files: the `visualProperties` aspect (defaults, `nodeMapping`, `edgeMapping`), the dependencies
  * in `visualEditorProperties`, and the `nodeBypasses` / `edgeBypasses` columns, resolved the way Cytoscape draws
- * them with Cytoscape desktop's default style beneath. The reading and writing CX version 1 shares are in
+ * them with Cytoscape desktop's default style beneath, or as Cytoscape Web draws them (the importer's `program`). The reading and writing CX version 1 shares are in
  * `../cx/styles.ts`.
  */
 
@@ -28,5 +28,6 @@ export function readCx2Styles(snapshot: GraphSnapshot, context: StyleReadContext
     return readDeclaredStyles(snapshot, context, style, "cx2.bypass", notes, "cx2", {
         weightFrom: kept?.weightFrom ?? null,
         fileOrder: true,
+        program: kept?.program ?? "cytoscape",
     });
 }

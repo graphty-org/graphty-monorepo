@@ -291,8 +291,17 @@ export default {
         },
         "'Diseases in-degree >= 3' leaves exactly the diseases with in-degree 3 and 4": async (g) =>
             assert.deepEqual(await shownWithOnly(g, "Diseases in-degree >= 3"), ["Disease 3", "Disease 4"]),
+        // with Shown nodes only on (the default), Columns by group laid out only what the cards
+        // showed then (the top 2 targets), and a hidden node keeps its place: with every card off,
+        // the layout places the whole graph, which is read settled, then the cards go back. The
+        // relayout a card change starts is queued, so the wait is the element's waitForSettled
+        // (it waits for queued work); layout.settle() plays at once and can return before it starts
         "Columns by group draws one x band per kind": async (g) => {
-            const bands = await g.session((s) => {
+            const bands = await g.element(async (e) => {
+                const s = e.session;
+                const was = s.visibility.conditions.map((c) => [c.id, c.on !== false]);
+                for (const [id] of was) await s.visibility.updateCondition(id, { on: false });
+                await e.waitForSettled();
                 const out = {};
                 for (const n of s.data.nodes({ scope: "graph" })) {
                     if (!n.kind) continue;
@@ -300,6 +309,8 @@ export default {
                     out[n.kind] ??= new Set();
                     out[n.kind].add(Math.round(at.x));
                 }
+                for (const [id, on] of was) await s.visibility.updateCondition(id, { on });
+                await e.waitForSettled();
                 return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, [...v]]));
             });
             assert.deepEqual(Object.keys(bands).sort(), ["compound", "herb", "target"]);

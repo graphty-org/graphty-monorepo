@@ -155,9 +155,15 @@ export default {
             for (const [group, seen] of per) assert.equal(seen.size, 2, `group ${group} holds both batches`);
         },
         "the sources name both files": async (g) => {
-            const names = JSON.stringify(await g.session((s) => s.data.sources().map((x) => x.name)));
-            assert.match(names, /knn-edges\.csv/);
-            assert.match(names, /knn-cells\.csv/);
+            // a node file and an edge file are one load (one source) that read two tables: the
+            // files' names are its tables, each with the rows it held; the source's own name is
+            // whatever the loader called it
+            const tables = await g.session((s) =>
+                Object.fromEntries(
+                    s.data.sources().flatMap((x) => x.tables.map((t, i) => [t, x.tableRows?.[i] ?? null])),
+                ),
+            );
+            assert.deepEqual(tables, { "knn-cells.csv": "nodes", "knn-edges.csv": "edges" });
         },
     },
 

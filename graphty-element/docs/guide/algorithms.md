@@ -405,7 +405,7 @@ weight nobody gave a meaning, or a capacity, is left unread and every edge count
 const tree = await element.session.runs.start("kruskal", {
     weight: { attribute: "proximity", meaning: "strength" },
 });
-console.log(tree.graph.totalWeight);
+const { totalWeight } = tree.graph;
 ```
 
 ### Flow Algorithms

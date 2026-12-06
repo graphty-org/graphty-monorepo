@@ -532,34 +532,25 @@ describe("a layer row's Values tab on the real element", () => {
         assert.deepEqual(values, [findName(session, layer.row ?? layer.id)]);
     });
 
-    it("Everything's Values tab reads the element's defaults, then the tree's row that paints every node", async () => {
+    it("Everything's Values tab reads the default look, the tree's row that paints every node", async () => {
         const { session, store } = await open();
-        const values = async (): Promise<HTMLElement> => {
-            store.set({ inspected: { kind: "everything-row" } });
-            const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-            await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
-            return inspector;
-        };
-        const matched = async (inspector: HTMLElement): Promise<(string | null)[]> => {
-            const covers = await within(inspector).findByRole("group", { name: "Covers" });
-            return [...covers.querySelectorAll("[data-testid=data-row-value]")].map((v) => v.textContent);
-        };
         const all = String(session.data.nodes().length);
 
-        // No row of the tree paints every node: the element's own defaults do.
-        assert.isTrue(session.styles.list().some((layer) => layer.selector.match === "everything"));
-        assert.include(await matched(await values()), all, "the defaults match every node");
-
-        // A row of the tree that paints every node: its own counts, and where its color shows.
-        const whole = await session.styles.add({
-            name: "Whole graph",
-            target: "node",
-            selector: { match: "everything" },
-            set: { "node.color": "#0072B2" },
-        });
-        await session.styles.settled();
-        const inspector = await values();
-        assert.include(await matched(inspector), all);
+        // A new project's default look is an ordinary row of the tree that paints every node: its
+        // own counts, and where its look shows.
+        const whole = session.styles
+            .list()
+            .find((layer) => layer.selector.match === "everything" && layer.target === "node");
+        assert.isDefined(whole, "the default look paints every node");
+        store.set({ inspected: { kind: "everything-row" } });
+        const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
+        const covers = await within(inspector).findByRole("group", { name: "Covers" });
+        assert.include(
+            [...covers.querySelectorAll("[data-testid=data-row-value]")].map((v) => v.textContent),
+            all,
+            "the default look matches every node",
+        );
         await waitFor(() => {
             assertPainted(session, inspector, whole);
         });

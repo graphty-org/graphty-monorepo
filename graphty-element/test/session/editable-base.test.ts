@@ -124,10 +124,17 @@ describe("editableBase", () => {
     it("writes nothing into the rows when turned on after they were written", async () => {
         const session = await triangle();
         await session.config.set({ startingRows: true });
-        await session.config.set({ editableBase: true });
         const row = everything(session);
+        const before = session.styles
+            .list()
+            .find((layer) => (layer.row ?? layer.id) === row && layer.target === "node");
+        await session.config.set({ editableBase: true });
         const node = session.styles.list().find((layer) => (layer.row ?? layer.id) === row && layer.target === "node");
-        assert.isUndefined(node?.set, "the default rows are data written once; a later setting rewrites none");
+        assert.strictEqual(
+            node?.set,
+            before?.set,
+            "the default rows are data written once; a later setting rewrites none",
+        );
         session.dispose();
     });
 

@@ -36,7 +36,7 @@ import type { JoinedPatternKind } from "./meshes/CustomLineRenderer";
 import type { EdgeEffectBatch, ShadedEdgeBatch } from "./meshes/EdgeEffectBatch";
 import { gradientColorList, gradientPieceColors } from "./meshes/edgeGradient";
 import { EDGE_STATE_BITS } from "./meshes/edgeJoinShader";
-import type { EdgeLineBatch, EdgeLineMeta } from "./meshes/EdgeLineBatch";
+import { type EdgeLineBatch, type EdgeLineMeta, nextMadeId, noteEdgeMeshes } from "./meshes/EdgeLineBatch";
 import { EdgeMesh } from "./meshes/EdgeMesh";
 import {
     arcThroughBend,
@@ -66,7 +66,7 @@ import {
     surfaceReach,
     type Xyz,
 } from "./meshes/edgeRoute";
-import { type PulledLineOrder, pullLine } from "./meshes/EdgeRowLines";
+import { type PulledLineOrder, pulledLineSortsWith, pullLine } from "./meshes/EdgeRowLines";
 import { EDGE_NEVER, EdgeShaderDrawing, type EdgeStaticLook, edgeStaticValues } from "./meshes/EdgeShaderDrawing";
 import {
     type EdgeTrimInput,
@@ -2779,6 +2779,7 @@ export class Edge {
      */
     private paintMarked(paint: EdgePaint): void {
         edgeDrawChanges.count++;
+        const since = nextMadeId();
         if (!this.paintFirst(paint.meshKey, paint.style)) {
             this.paintFrom(paint.meshKey, paint.style);
         }
@@ -2791,6 +2792,33 @@ export class Edge {
             this.styleHidden = hidden;
             this.applyRenderState();
         }
+
+        noteEdgeMeshes(this.drawnMeshes(), !hidden, since);
+    }
+
+    /**
+     * Every shared mesh this edge draws in: its slots' batches, its caps' and its pattern's, and a pulled line's (as the
+     * line batch it draws with, `pulledLineSortsWith`) and its head's.
+     * @returns The meshes.
+     */
+    private drawnMeshes(): AbstractMesh[] {
+        const meshes: AbstractMesh[] = [];
+        const add = (mesh: AbstractMesh | null | undefined): true => {
+            if (mesh) {
+                meshes.push(pulledLineSortsWith.get(mesh) ?? mesh);
+            }
+
+            return true;
+        };
+        this.everySlot((batch) => add(batch.mesh));
+        this.everyCap((cap) => add(cap.batchMesh));
+        for (const cap of this.drawnPattern) {
+            add(cap.batchMesh);
+        }
+
+        add(this.pulled?.batch.mesh);
+        add(this.pulled?.head?.batch.mesh);
+        return meshes;
     }
 
     /**

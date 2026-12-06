@@ -403,7 +403,7 @@ import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter"
 import { columnBoxes, type ColumnFraming, columnRowBox } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
-import { edgeDrawPlace } from "./meshes/EdgeLineBatch";
+import { edgeDrawPlace, edgeMeshMadeAt } from "./meshes/EdgeLineBatch";
 import { EdgeRowLines, pulledLineSortsWith } from "./meshes/EdgeRowLines";
 import { payLabelAnimations } from "./meshes/labelAnimationDebt";
 import { closeRectOnScreen, hasCloseLabels, inRect, isCloseLabel } from "./meshes/labelClose";
@@ -5678,6 +5678,12 @@ export class Graph implements GraphContext {
      * @internal
      */
     private async paintDrawn(): Promise<void> {
+        // Every paint queued so far is on the canvas already: waiting for one more frame drew each
+        // change twice, once for the change and once for its after-frame listeners (#11698).
+        if (!this.getStylePainter().hasPending && !this.#paintUndrawn) {
+            return;
+        }
+
         // ponytail: at most this many frames, so a paint rewritten every frame (an animation)
         // cannot starve the listeners; a longer repaint is heard after its first frames.
         for (let frame = 0; frame < PAINT_DRAWN_FRAMES; frame++) {
@@ -7462,7 +7468,10 @@ export class Graph implements GraphContext {
                 return Number(pa !== ma) - Number(pb !== mb);
             }
 
-            return pa.material && pb.material ? pa.material.uniqueId - pb.material.uniqueId : pa.uniqueId - pb.uniqueId;
+            // as made; an edge mesh a hidden edge made, as made when first shown, as the batched path makes it (#11165)
+            return pa.material && pb.material
+                ? edgeMeshMadeAt(pa, pa.material) - edgeMeshMadeAt(pb, pb.material)
+                : pa.uniqueId - pb.uniqueId;
         };
         const opaque = byRank(painter);
         const transparent = transparentOrder(this.scene);

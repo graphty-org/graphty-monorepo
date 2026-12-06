@@ -10,6 +10,7 @@ import { assert, describe, it } from "vitest";
 
 import type { GraphSession } from "../../../src/session";
 import { assistantSession, ScriptedAssistant } from "../../helpers/assistant";
+import { withoutDefaultLook } from "../../helpers/withoutDefaultLook";
 
 /** What the model read for one call. */
 interface Read {
@@ -26,7 +27,7 @@ async function styleAssistant(): Promise<{
     session: GraphSession;
     call: (args: Record<string, unknown>) => Promise<Read>;
 }> {
-    const session = await assistantSession();
+    const session = await withoutDefaultLook(await assistantSession());
     const assistant = new ScriptedAssistant(session);
     return {
         session,
@@ -150,6 +151,30 @@ describe("layers in the stack", () => {
         });
         assert.strictEqual(bottom.code, "style.add-layer");
         assert.deepStrictEqual(ownLayers(session), ["Small clients", "Big servers", "Reds", "Wide"]);
+    });
+
+    it("adds at the bottom of what the reader painted, above a new project's default look", async () => {
+        const session = await assistantSession();
+        const assistant = new ScriptedAssistant(session);
+        await assistant.say("add", [
+            {
+                tool: "style",
+                args: {
+                    action: "add",
+                    where: "all",
+                    values: { "node.color": "red" },
+                    name: "Reds",
+                    position: "bottom",
+                },
+            },
+        ]);
+        const [result] = assistant.lastResults();
+        assert.strictEqual(result.code, "style.add-layer", JSON.stringify(result));
+        assert.deepStrictEqual(
+            session.styles.tree().map((row) => row.name),
+            ["Everything", "Reds"],
+            "the default look stays the floor",
+        );
     });
 
     it("updates by merging values, removing a channel set to null, renaming, rescoping and hiding", async () => {

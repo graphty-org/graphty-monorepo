@@ -3563,6 +3563,11 @@ export interface LoadMappingRead {
 export interface LoadedChoices extends LoadChoices {
     /** The column roles, bare or by table id. */
     readonly mapping?: ByTableMapping;
+    /**
+     * How the load read an edge naming a node no node row held, the default (`"add"`) included,
+     * so a load replayed with these choices reads them the same way. Always set. @since 3.40.0
+     */
+    readonly unmatched: "add" | "leave-out";
 }
 
 /** What `import` and `LoadDraft.load` take. */
@@ -7935,7 +7940,9 @@ export interface SessionListenOptions {
      * back the frame that shows that repaint. With this set, the frames that apply it are drawn
      * first (a long repaint is applied over several) and the listener runs right after. Any event
      * may be heard this way: one that fires before its repaint has run (`history:changed` at an
-     * edit) waits for that repaint too, as `afterFrame()` does. Details are delivered in order, each once; with no frame
+     * edit) waits for that repaint too, as `afterFrame()` does. A detail with no repaint of its own (`history:changed`
+     * for `size`, `pending` or `evict`) waits only for the repaints queued before it, so it needs no new frame when
+     * those are drawn already. Details are delivered in order, each once; with no frame
      * coming (a hidden page, a stopped render loop, a session that draws nothing) they are
      * delivered in the next task.
      * @defaultValue false
@@ -9916,11 +9923,10 @@ export interface GraphSession {
      * it, and every layer is addressed by its id rather than by its place -- a position is what
      * goes wrong the moment anything else moves.
      *
-     * The bottom of every stack is the element's own: the layers that give a node and an edge
-     * their appearance before anything else is asked for. They carry `source.by === "element"`
-     * and `locked: true`, and removing, editing or moving one is refused. That is what a
-     * consumer tests rather than the layer's NAME, which two layers may share and a reader may
-     * change.
+     * A new project's stack starts with one ordinary row, Everything, that gives every node and
+     * edge its appearance before anything else is asked for. It is data written once, like any
+     * row a consumer adds: it can be edited, moved, hidden, locked or deleted, and a save keeps
+     * whatever was done to it.
      */
     readonly styles: StylesApi;
     /**

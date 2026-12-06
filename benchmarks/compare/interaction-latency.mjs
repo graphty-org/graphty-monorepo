@@ -46,7 +46,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { hsv, interleave, near } from "./look-color.mjs";
-import { zoomUntilFound } from "./zoom-until.mjs";
+import { emptyAt, emptyOrZoomOut, nodeAt, nodePair, zoomUntilFound } from "./zoom-until.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -787,19 +787,64 @@ function emptyPoint(page, nodesOnly = false) {
     }, nodesOnly);
 }
 
+/** Whether the element still picks nothing (no node, edge or group outline) at page point `p`. */
+function stillClear(page, p) {
+    return page.evaluate((p) => {
+        const el = document.querySelector("graphty-element");
+        const r = el.getBoundingClientRect();
+        const at = { x: p.x - r.left, y: p.y - r.top };
+        return el.elementAt(at) === null && !el.groupOutlineAt?.(at);
+    }, p);
+}
+
+/**
+ * Off a moving layout, with no empty point for this camera: looked for again, then the camera wheels out on the canvas
+ * middle, untimed, until the drawing leaves some canvas empty (up to 40 ticks; #11711). The camera before the first
+ * tick is kept in `ctx.wheeledFrom`, for a set-up click to put back (see clickEmptyUntimed).
+ */
+async function emptyOrWheelOut(page, ctx) {
+    ctx.wheeledFrom = null;
+    const { point, ticks } = await emptyOrZoomOut(
+        () => emptyPoint(page),
+        async () => {
+            ctx.wheeledFrom ??= await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
+            await page.mouse.move(ctx.center.x, ctx.center.y);
+            await page.mouse.wheel(0, 480);
+            await frames(page, 3);
+            await camStill(page);
+            ctx.dirty = true;
+        },
+        40,
+    );
+    if (ticks) console.log(`wheeled out ${ticks} times for empty canvas`);
+    return point;
+}
+
+/**
+ * Off a moving layout: the case's empty point, with the pointer moved there, or null. A point found before a glide, a
+ * camera move or a dragged node's layout restart can be under a node or an edge by now, and a press there selects it
+ * (issue #11756): it is picked again, and looked for anew (wheeling out if need be) when it is not clear.
+ */
+async function stillPoint(page, ctx) {
+    if (ctx.empty && !(await stillClear(page, ctx.empty))) {
+        console.log("the empty point found earlier is under a node or edge now: looked for again");
+        ctx.empty = null;
+    }
+    ctx.empty ??= await emptyOrWheelOut(page, ctx);
+    if (ctx.empty) await page.mouse.move(ctx.empty.x, ctx.empty.y);
+    return ctx.empty;
+}
+
 /**
  * A point to press on empty canvas now, with the pointer moved there and no node hovered under it, or null. Off a
- * moving layout that is the case's empty point. While a layout runs, the point is found again (the nodes have moved
- * since the case's targets were found), and zoomed in on 10k or 100k nodes none may be clear of nodes and edges: the
- * camera then wheels out on the canvas middle, untimed, two ticks at a time, until one is clear (up to 80 times: a
+ * moving layout that is the case's empty point (searched for again, and the camera wheeled out, when it has none).
+ * While a layout runs, the point is found again (the nodes have moved since the case's targets were found), and
+ * zoomed in on 10k or 100k nodes none may be clear of nodes and edges: the camera then wheels out on the canvas middle, untimed, two ticks at a time, until one is clear (up to 80 times: a
  * force layout started from scattered nodes spreads past the framed graph, and 100k nodes took about 52); `ctx.zoomedIn` keeps the camera the next case puts back. A node can still slide under
  * the point after the check; the caller tells that press from a slow one by its result.
  */
 async function clearPoint(page, ctx) {
-    if (!ctx.moving) {
-        if (ctx.empty) await page.mouse.move(ctx.empty.x, ctx.empty.y);
-        return ctx.empty;
-    }
+    if (!ctx.moving) return stillPoint(page, ctx);
     for (let i = 0; i <= 80; i++) {
         const p = (await emptyPoint(page)) ?? (await emptyPoint(page, true));
         if (p) {
@@ -973,10 +1018,29 @@ async function clickEmptyUntimed(page, ctx) {
         await frames(page, 2);
         await page.mouse.down();
         await page.mouse.up();
-        if (await until(page, "el.session.selection.nodes.length === 0 && el.session.selection.edges.length === 0"))
+        if (await until(page, "el.session.selection.nodes.length === 0 && el.session.selection.edges.length === 0")) {
+            await unwheel(page, ctx);
             return;
+        }
     }
-    throw new Error("set-up: a click on empty canvas did not clear the selection");
+    // What the press left selected, for the run's log: an element that drops the press, or a point that was not clear.
+    const left = await page.evaluate(() => {
+        const { nodes, edges } = document.querySelector("graphty-element").session.selection;
+        return `${nodes.length} nodes, ${edges.length} edges selected`;
+    });
+    throw new Error(`set-up: a click on empty canvas did not clear the selection (${left})`);
+}
+
+/**
+ * After a set-up click that had to wheel out for empty canvas: the camera goes back to where the case found its
+ * targets, so the timed input runs at the camera it would have had (the empty point, found zoomed out, is dropped).
+ */
+async function unwheel(page, ctx) {
+    if (ctx.moving || !ctx.wheeledFrom) return;
+    await page.evaluate((c) => document.querySelector("graphty-element").setCameraState(c), ctx.wheeledFrom);
+    await camStill(page);
+    ctx.wheeledFrom = null;
+    ctx.empty = null;
 }
 
 async function selectUntimed(page, t) {
@@ -1155,7 +1219,7 @@ function bursts(hzs) {
                 id: `burst-orbit-${hz}hz`,
                 name: `Orbit (3D) or pan (2D) by left-drag, ${hz} moves a second`,
                 async run(page, ctx, rep) {
-                    const s = ctx.empty;
+                    const s = emptyAt(ctx);
                     const dir = inCanvas(ctx, s, "x", 4, 30, rep);
                     const at = (i) => [s.x + dir * 4 * (i + 1), s.y + (i % 3)];
                     return burst(page, {
@@ -1177,7 +1241,7 @@ function bursts(hzs) {
                 id: `burst-pan-${hz}hz`,
                 name: `Pan (right-drag in 3D, left-drag in 2D), ${hz} moves a second`,
                 async run(page, ctx, rep) {
-                    const s = ctx.empty;
+                    const s = emptyAt(ctx);
                     const button = ctx.dim === "3d" ? "right" : "left";
                     const dir = inCanvas(ctx, s, "y", 4, 30, rep);
                     const at = (i) => [s.x + (i % 3), s.y + dir * 4 * (i + 1)];
@@ -1227,7 +1291,7 @@ function bursts(hzs) {
                 id: `burst-hover-sweep-${hz}hz`,
                 name: `Sweep the pointer across the drawing onto a node, ${hz} moves a second (hovered node)`,
                 async run(page, ctx, rep) {
-                    const t0 = ctx.nodes[rep % 2];
+                    const t0 = nodeAt(ctx, rep % 2);
                     const from = { x: t0.x - 300 * (t0.x > ctx.center.x ? 1 : -1), y: t0.y - 60 };
                     // Where the node is drawn when the burst starts, not where it was when the page was read.
                     let t = t0;
@@ -1399,8 +1463,8 @@ const ELEMENT = [
         id: "hover-node",
         name: "Hover a node",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
+            const t = nodeAt(ctx, rep % 2);
+            await page.mouse.move(emptyAt(ctx).x, emptyAt(ctx).y);
             await until(page, "el.session.selection.hovered === null");
             await frames(page, 2);
             await retarget(page, t);
@@ -1421,7 +1485,7 @@ const ELEMENT = [
         id: "pointer-leaves-node",
         name: "Move the pointer off a node",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             await hoverUntimed(page, t);
             await frames(page, 3);
             return timed(
@@ -1432,7 +1496,7 @@ const ELEMENT = [
                     pix: at(t, 40, 40),
                     moving: ctx.hoverRgb && { id: t.id, rgb: ctx.hoverRgb, absent: true },
                 },
-                () => page.mouse.move(ctx.empty.x, ctx.empty.y),
+                () => page.mouse.move(emptyAt(ctx).x, emptyAt(ctx).y),
             );
         },
     },
@@ -1462,7 +1526,7 @@ const ELEMENT = [
         id: "click-select-node",
         name: "Click a node to select it",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             await clickEmptyUntimed(page, ctx);
             await hoverUntimed(page, t);
             await frames(page, 3);
@@ -1475,7 +1539,7 @@ const ELEMENT = [
         id: "shift-click-add-node",
         name: "Shift-click a second node to add it",
         async run(page, ctx) {
-            const [a, b] = ctx.nodes;
+            const [a, b] = nodePair(ctx);
             await clickEmptyUntimed(page, ctx);
             await selectUntimed(page, a);
             await page.keyboard.down("Shift");
@@ -1499,7 +1563,7 @@ const ELEMENT = [
         id: "ctrl-click-toggle-node",
         name: "Ctrl-click a selected node to take it out",
         async run(page, ctx) {
-            const [a, b0] = ctx.nodes;
+            const [a, b0] = nodePair(ctx);
             await clickEmptyUntimed(page, ctx);
             await selectUntimed(page, a);
             // In the app a selection starts the Focus selected glide: find the second node where it is drawn now.
@@ -1559,12 +1623,12 @@ const ELEMENT = [
         id: "click-empty-deselect",
         name: "Click empty canvas to clear the selection",
         async run(page, ctx, rep) {
-            const t0 = ctx.nodes[rep % 2];
+            const t0 = nodeAt(ctx, rep % 2);
             await selectUntimed(page, t0);
             // The app glides to the selected node: find the node and an empty point where they are drawn now.
             await camStill(page);
             const t = await whereIs(page, t0.id);
-            const empty = (await emptyPoint(page)) ?? ctx.empty;
+            const empty = (await emptyPoint(page)) ?? emptyAt(ctx);
             await page.mouse.move(empty.x, empty.y);
             await frames(page, 3);
             return timed(
@@ -1583,7 +1647,7 @@ const ELEMENT = [
         id: "right-click-node",
         name: "Right-click an unselected node (selects it)",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             await clickEmptyUntimed(page, ctx);
             await hoverUntimed(page, t);
             await frames(page, 3);
@@ -1756,12 +1820,12 @@ const ELEMENT = [
             await clickEmptyUntimed(page, ctx);
             const to = ctx.center;
             await page.keyboard.down("Shift");
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
+            await page.mouse.move(emptyAt(ctx).x, emptyAt(ctx).y);
             await page.mouse.down();
             for (let i = 1; i <= 8; i++) {
                 await page.mouse.move(
-                    ctx.empty.x + ((to.x - ctx.empty.x) * i) / 8,
-                    ctx.empty.y + ((to.y - ctx.empty.y) * i) / 8,
+                    emptyAt(ctx).x + ((to.x - emptyAt(ctx).x) * i) / 8,
+                    emptyAt(ctx).y + ((to.y - emptyAt(ctx).y) * i) / 8,
                 );
                 await frames(page, 1);
             }
@@ -1885,7 +1949,7 @@ const ELEMENT_MORE = [
         id: "hover-neighbor",
         name: "Move the pointer straight from one node onto another",
         async run(page, ctx, rep) {
-            const [a, b] = rep % 2 ? [ctx.nodes[1], ctx.nodes[0]] : ctx.nodes;
+            const [a, b] = nodePair(ctx, rep, true);
             await hoverUntimed(page, a);
             await frames(page, 3);
             return timed(
@@ -1904,7 +1968,7 @@ const ELEMENT_MORE = [
         id: "pointer-leaves-element",
         name: "Move the pointer from a node out of the element",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             if (!ctx.outside) return { skip: "no point outside the element in the viewport" };
             await hoverUntimed(page, t);
             await frames(page, 3);
@@ -1919,8 +1983,8 @@ const ELEMENT_MORE = [
         id: "pen-hover",
         name: "Pen hover onto a node",
         async run(page, ctx, rep, cdp) {
-            const t = ctx.nodes[rep % 2];
-            await pen(cdp, "mouseMoved", ctx.empty);
+            const t = nodeAt(ctx, rep % 2);
+            await pen(cdp, "mouseMoved", emptyAt(ctx));
             await until(page, "el.session.selection.hovered === null");
             await frames(page, 2);
             return timed(
@@ -1939,7 +2003,7 @@ const ELEMENT_MORE = [
         id: "pen-tap-select",
         name: "Pen tap on a node selects it",
         async run(page, ctx, rep, cdp) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             await clickEmptyUntimed(page, ctx);
             await pen(cdp, "mouseMoved", t);
             await frames(page, 3);
@@ -2140,10 +2204,10 @@ const ELEMENT_MORE = [
             const OUTLINE =
                 "[...(el.shadowRoot ? [el.shadowRoot, el] : [el])].map((r) => r.querySelector('polygon[stroke-dasharray]')).find(Boolean)?.getAttribute('points') ?? ''";
             await page.keyboard.down("Shift");
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
+            await page.mouse.move(emptyAt(ctx).x, emptyAt(ctx).y);
             await page.mouse.down();
             const out = [];
-            let { x, y } = ctx.empty;
+            let { x, y } = emptyAt(ctx);
             const dx = (ctx.center.x - x) / 8,
                 dy = (ctx.center.y - y) / 8;
             for (let i = 0; i < this.moves + 1; i++) {
@@ -2241,7 +2305,9 @@ const ELEMENT_MORE = [
         dims: ["3d"],
         moves: 10,
         run: (page, ctx, rep) =>
-            measuredDrag(page, ctx.empty, 0, 8 * inCanvas(ctx, ctx.empty, "y", 8, 10, rep), 10, { button: "middle" }),
+            measuredDrag(page, emptyAt(ctx), 0, 8 * inCanvas(ctx, emptyAt(ctx), "y", 8, 10, rep), 10, {
+                button: "middle",
+            }),
     },
     {
         id: "focus-tab",
@@ -2354,7 +2420,7 @@ const ELEMENT_MORE = [
             });
             const c0 = await camOf(page);
             await until(page, "JSON.stringify(el.getCameraState()) !== p.c0", { c0 }, 120);
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
+            await page.mouse.move(emptyAt(ctx).x, emptyAt(ctx).y);
             const r = await timed(page, { type: "pointerdown", cond: CAM_HELD, camTrack: true }, () => pressHere(page));
             await page.evaluate(() => globalThis.__tour);
             await ctx.refit?.();
@@ -2369,7 +2435,7 @@ const ELEMENT_MORE = [
             await setBehavior(page, "camera", { autoRotate: 1, autoRotateResume: "never" });
             const c0 = await camOf(page);
             await until(page, "JSON.stringify(el.getCameraState()) !== p.c0", { c0 }, 120);
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
+            await page.mouse.move(emptyAt(ctx).x, emptyAt(ctx).y);
             const r = await timed(page, { type: "pointerdown", cond: CAM_HELD, camTrack: true }, () => pressHere(page));
             await setBehavior(page, "camera", { autoRotate: 0, autoRotateResume: 0 });
             await camStill(page);
@@ -2490,8 +2556,8 @@ const TIPS = [
         id: "hover-node-tooltip",
         name: "Hover a node until its tooltip is drawn",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
+            const t = nodeAt(ctx, rep % 2);
+            await page.mouse.move(emptyAt(ctx).x, emptyAt(ctx).y);
             await until(page, "el.session.selection.hovered === null");
             await frames(page, 30);
             return timed(
@@ -2608,7 +2674,7 @@ const TOUCH = [
         id: "touch-tap-select",
         name: "Tap a node to select it",
         async run(page, ctx, rep, cdp) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             return timed(
                 page,
                 { type: "pointerdown", cond: SEL_IS, params: { id: t.id }, pix: at(t, 40, 40), clock: "dispatch" },
@@ -2622,8 +2688,8 @@ const TOUCH = [
         moves: 8,
         async run(page, ctx, rep, cdp) {
             const out = [];
-            let { x, y } = ctx.empty;
-            const dir = inCanvas(ctx, ctx.empty, "x", 10, 8 + 4, rep);
+            let { x, y } = emptyAt(ctx);
+            const dir = inCanvas(ctx, emptyAt(ctx), "x", 10, 8 + 4, rep);
             await touch(cdp, "touchStart", [finger(x, y)]);
             // Chrome sends no touchmove until the finger has gone past its touch slop (about 15 px): crossed
             // untimed, in 2 px steps, and how far it took kept as slopPx.
@@ -2691,7 +2757,7 @@ const TOUCH = [
         id: "touch-tap-empty",
         name: "Tap empty canvas to clear the selection",
         async run(page, ctx, rep, cdp) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             await tap(cdp, t);
             if (!(await until(page, SEL_IS, { id: t.id })))
                 throw new Error(`set-up: a tap on node ${t.id} did not select it`);
@@ -2704,7 +2770,7 @@ const TOUCH = [
                     pix: at(t, 40, 40),
                     clock: "dispatch",
                 },
-                () => tap(cdp, ctx.empty),
+                () => tap(cdp, emptyAt(ctx)),
             );
         },
     },
@@ -4053,7 +4119,7 @@ async function setFocusSelected(page, on) {
 /** Selects a node and opens the Inspector's Style tab, which then stays open for every node selected after. */
 async function openStyleTab(page, ctx) {
     await clickEmptyUntimed(page, ctx);
-    await selectUntimed(page, ctx.nodes[0]);
+    await selectUntimed(page, nodeAt(ctx, 0));
     await page
         .getByRole("complementary", { name: "Inspector" })
         .getByRole("tab", { name: "Style", exact: true })
@@ -4127,7 +4193,7 @@ const APP = [
         id: "app-click-select-node",
         name: "Click a node (selection drawn; Focus selected glide starts)",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             await clickEmptyUntimed(page, ctx);
             await stable(page);
             await hoverUntimed(page, t);
@@ -4143,7 +4209,7 @@ const APP = [
         async run(page, ctx, rep) {
             // The Inspector keeps the last node after the selection clears, so the other node is selected first and
             // the heading must change from its name to this one's.
-            const [t, other] = rep % 2 ? [ctx.nodes[1], ctx.nodes[0]] : ctx.nodes;
+            const [t, other] = nodePair(ctx, rep, true);
             await clickEmptyUntimed(page, ctx);
             await selectUntimed(page, other);
             await stable(page);
@@ -4170,7 +4236,7 @@ const APP = [
         async run(page, ctx, rep) {
             await clickEmptyUntimed(page, ctx);
             await stable(page);
-            const u = (await nodeTargets(page, 2))[rep % 2] ?? ctx.nodes[rep % 2];
+            const u = (await nodeTargets(page, 2))[rep % 2] ?? nodeAt(ctx, rep % 2);
             await hoverUntimed(page, u);
             await frames(page, 3);
             const r = await timed(
@@ -4186,7 +4252,7 @@ const APP = [
         id: "app-shift-click-add",
         name: "Shift-click a second node (Inspector shows the summary)",
         async run(page, ctx) {
-            const [a, b] = ctx.nodes;
+            const [a, b] = nodePair(ctx);
             await clickEmptyUntimed(page, ctx);
             await selectUntimed(page, a);
             await stable(page);
@@ -4212,7 +4278,7 @@ const APP = [
         id: "app-escape-deselect",
         name: "Escape clears the selection",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             await selectUntimed(page, t);
             await stable(page);
             const u = await whereIs(page, t.id);
@@ -4227,7 +4293,7 @@ const APP = [
         id: "app-right-click-menu",
         name: "Right-click a node until the canvas menu shows (DOM)",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             await clickEmptyUntimed(page, ctx);
             await hoverUntimed(page, t);
             const r = await timed(
@@ -4271,7 +4337,7 @@ const APP = [
         name: "G grows the selection to the neighborhood",
         async run(page, ctx, rep) {
             await clickEmptyUntimed(page, ctx);
-            await selectUntimed(page, ctx.nodes[rep % 2]);
+            await selectUntimed(page, nodeAt(ctx, rep % 2));
             await stable(page);
             return timed(page, { type: "keydown", cond: "el.session.selection.nodes.length > 1", pix: "all" }, () =>
                 page.keyboard.press("g"),
@@ -4449,11 +4515,11 @@ const APP = [
         name: "Set the Everything layer's node color (Enter until the node is drawn in it)",
         async run(page, ctx) {
             // The pointer off every node, so the Hovered layer decides nothing below.
-            await page.mouse.move(ctx.empty.x, ctx.empty.y);
+            await page.mouse.move(emptyAt(ctx).x, emptyAt(ctx).y);
             await until(page, "el.session.selection.hovered === null");
             // Always a color the node is not drawn in now.
             const now = await page.evaluate(
-                `(() => { const el = document.querySelector("graphty-element"); return ${COLOR_OF(ctx.nodes[0].id)}; })()`,
+                `(() => { const el = document.querySelector("graphty-element"); return ${COLOR_OF(nodeAt(ctx, 0).id)}; })()`,
             );
             const [color, hex] = now === "#FF0000" ? ["blue", "#0000FF"] : ["red", "#FF0000"];
             // A layer above Everything (a file's styles) decides this node's color: the restyle draws no change.
@@ -4461,24 +4527,24 @@ const APP = [
                 const st = document.querySelector("graphty-element").session.styles;
                 const c = st.explain({ node: id }).channels.find((x) => x.channel === "node.color");
                 return c ? (st.get(c.layerId)?.name ?? null) : null;
-            }, ctx.nodes[0].id);
+            }, nodeAt(ctx, 0).id);
             if (decidedBy && decidedBy !== "Everything")
                 return { skip: `the ${decidedBy} layer, above Everything, decides the node's color` };
             await everythingStyle(page);
             const field = page.getByRole("textbox", { name: /^Node color/ });
             await field.click();
             await field.fill(color);
-            const t = await whereIs(page, ctx.nodes[0].id);
+            const t = await whereIs(page, nodeAt(ctx, 0).id);
             await frames(page, 3);
             // The new color at the node, wherever it is drawn this frame: a box that stays put cannot settle while
             // a layout still moves the nodes (a graph just opened), and its change would be the layout's.
-            const look = { id: ctx.nodes[0].id, rgb: hex === "#FF0000" ? [255, 0, 0] : [0, 0, 255], w: 16, h: 16 };
+            const look = { id: nodeAt(ctx, 0).id, rgb: hex === "#FF0000" ? [255, 0, 0] : [0, 0, 255], w: 16, h: 16 };
             const moving = await layoutMoving(page);
             const r = await timed(
                 page,
                 {
                     type: "keydown",
-                    cond: `${COLOR_OF(ctx.nodes[0].id)} === p.hex`,
+                    cond: `${COLOR_OF(nodeAt(ctx, 0).id)} === p.hex`,
                     params: { hex },
                     ...(moving ? { look } : { pix: at(t, 8, 8), look }),
                 },
@@ -4499,16 +4565,16 @@ const APP = [
             await page.keyboard.press("Enter");
             await stable(page);
             const changed = await page.evaluate(
-                `(() => { const el = document.querySelector("graphty-element"); return ${COLOR_OF(ctx.nodes[0].id)}; })()`,
+                `(() => { const el = document.querySelector("graphty-element"); return ${COLOR_OF(nodeAt(ctx, 0).id)}; })()`,
             );
             await clickEmptyUntimed(page, ctx);
-            const t = await whereIs(page, ctx.nodes[0].id);
+            const t = await whereIs(page, nodeAt(ctx, 0).id);
             await frames(page, 3);
             const r = await timed(
                 page,
                 {
                     type: "keydown",
-                    cond: `${COLOR_OF(ctx.nodes[0].id)} !== p.changed`,
+                    cond: `${COLOR_OF(nodeAt(ctx, 0).id)} !== p.changed`,
                     params: { changed },
                     pix: at(t, 8, 8),
                 },
@@ -4572,7 +4638,7 @@ const appKey = (id, name, key, cond, opts = {}) => ({
     name,
     async run(page, ctx, rep) {
         await clickEmptyUntimed(page, ctx);
-        if (opts.select) await selectUntimed(page, ctx.nodes[rep % 2]);
+        if (opts.select) await selectUntimed(page, nodeAt(ctx, rep % 2));
         const before = await page.evaluate(`(() => ${opts.before ?? "null"})()`);
         const r = await timed(page, { type: "keydown", cond, params: { before } }, () => page.keyboard.press(key));
         if (r.timeout && opts.skipOnTimeout) return { skip: opts.skipOnTimeout };
@@ -4627,12 +4693,12 @@ const APP_MORE = [
         id: "app-menu-clear-selection",
         name: "Canvas menu > Clear selection (the Selected look drawn gone)",
         async run(page, ctx, rep) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             await clickEmptyUntimed(page, ctx);
             await selectUntimed(page, t);
             await stable(page);
             const u = await whereIs(page, t.id);
-            await page.mouse.click(ctx.empty.x, ctx.empty.y, { button: "right" });
+            await page.mouse.click(emptyAt(ctx).x, emptyAt(ctx).y, { button: "right" });
             const item = page.getByRole("menuitem", { name: /^Clear selection/ });
             await item.waitFor();
             const r = await clickTimed(page, item, {
@@ -4667,7 +4733,7 @@ const APP_MORE = [
         name: "F fits the selection (first moved frame; settled)",
         async run(page, ctx, rep) {
             await clickEmptyUntimed(page, ctx);
-            await selectUntimed(page, ctx.nodes[rep % 2]);
+            await selectUntimed(page, nodeAt(ctx, rep % 2));
             await stable(page);
             await camStill(page);
             await page.mouse.move(ctx.center.x, ctx.center.y);
@@ -4770,15 +4836,15 @@ const APP_MORE = [
             await field.fill("purple");
             await page.keyboard.press("Enter");
             await stable(page);
-            const changed = await nodeColor(page, ctx.nodes[0].id);
+            const changed = await nodeColor(page, nodeAt(ctx, 0).id);
             await undoUntimed(page, ctx);
-            const t = await whereIs(page, ctx.nodes[0].id);
+            const t = await whereIs(page, nodeAt(ctx, 0).id);
             await frames(page, 3);
             const r = await timed(
                 page,
                 {
                     type: "keydown",
-                    cond: `${COLOR_OF(ctx.nodes[0].id)} === p.changed`,
+                    cond: `${COLOR_OF(nodeAt(ctx, 0).id)} === p.changed`,
                     params: { changed },
                     pix: at(t, 8, 8),
                 },
@@ -4913,7 +4979,7 @@ const APP_MORE = [
         name: "Click the Inspector's Values tab (tab content shown; DOM)",
         async run(page, ctx, rep) {
             await clickEmptyUntimed(page, ctx);
-            await selectUntimed(page, ctx.nodes[rep % 2]);
+            await selectUntimed(page, nodeAt(ctx, rep % 2));
             const tabs = page.getByRole("complementary", { name: "Inspector" });
             const style = tabs.getByRole("tab", { name: "Style", exact: true });
             if (await style.count()) await style.click();
@@ -4935,10 +5001,10 @@ const APP_MORE = [
             if (!(await field.count())) return { skip: "no Node size field" };
             await field.click();
             await field.fill(rep % 2 ? "3" : "2");
-            const t = await whereIs(page, ctx.nodes[0].id);
+            const t = await whereIs(page, nodeAt(ctx, 0).id);
             const SIZE = `JSON.stringify(el.session.styles.explain({ node: p.id }).merged['node.size'] ?? null)`;
             const before = await page.evaluate(
-                `(() => { const el = document.querySelector("graphty-element"); const p = ${JSON.stringify({ id: ctx.nodes[0].id })}; return ${SIZE}; })()`,
+                `(() => { const el = document.querySelector("graphty-element"); const p = ${JSON.stringify({ id: nodeAt(ctx, 0).id })}; return ${SIZE}; })()`,
             );
             await frames(page, 3);
             const r = await timed(
@@ -4946,7 +5012,7 @@ const APP_MORE = [
                 {
                     type: "keydown",
                     cond: `${SIZE} !== p.before`,
-                    params: { id: ctx.nodes[0].id, before },
+                    params: { id: nodeAt(ctx, 0).id, before },
                     pix: at(t, 40, 40),
                 },
                 () => page.keyboard.press("Enter"),
@@ -5097,7 +5163,7 @@ const APP_TOUCH = [
         id: "app-long-press-menu",
         name: "Touch-and-hold a node until the canvas menu shows (DOM; the 500 ms hold excluded)",
         async run(page, ctx, rep, cdp) {
-            const t = ctx.nodes[rep % 2];
+            const t = nodeAt(ctx, rep % 2);
             const tp = [{ x: t.x, y: t.y, id: 0, radiusX: 1, radiusY: 1, force: 1 }];
             await clickEmptyUntimed(page, ctx);
             const r = await timed(page, { type: "pointerdown", cond: MENU_SHOWN, capMs: 5000, clock: "dispatch" }, () =>
@@ -5148,7 +5214,7 @@ const COLD_APP = [
         id: "app-first-select-inspector",
         name: "First click on a node after opening: selection drawn and the Inspector names it (cold)",
         async run(page, ctx) {
-            const t = ctx.nodes[0];
+            const t = nodeAt(ctx, 0);
             await hoverUntimed(page, t);
             await frames(page, 3);
             const before = await page.evaluate(`(() => ${INSPECTOR})()`);
@@ -5206,7 +5272,7 @@ const APP_LATE = [
         id: "app-shortest-path",
         name: "Analyze > Shortest path > Find path between two nodes (its layer listed and drawn)",
         async run(page, ctx) {
-            const [a, b] = ctx.nodes;
+            const [a, b] = nodePair(ctx);
             await clickEmptyUntimed(page, ctx);
             await selectUntimed(page, a);
             await page.getByRole("button", { name: "Analyze", exact: true }).click();
@@ -5240,11 +5306,11 @@ const APP_LATE = [
             await page.getByRole("button", { name: "Node color by attribute" }).click();
             const opt = page.getByRole("listbox", { name: "Node color by attribute" }).getByRole("option").first();
             const before = await page.evaluate(
-                `(() => { const el = document.querySelector("graphty-element"); return ${COLOR_OF(ctx.nodes[0].id)}; })()`,
+                `(() => { const el = document.querySelector("graphty-element"); return ${COLOR_OF(nodeAt(ctx, 0).id)}; })()`,
             );
-            const t = await whereIs(page, ctx.nodes[0].id);
+            const t = await whereIs(page, nodeAt(ctx, 0).id);
             const r = await clickTimed(page, opt, {
-                cond: `${COLOR_OF(ctx.nodes[0].id)} !== p.before`,
+                cond: `${COLOR_OF(nodeAt(ctx, 0).id)} !== p.before`,
                 params: { before },
                 pix: at(t, 8, 8),
             });
@@ -5257,7 +5323,7 @@ const APP_LATE = [
         name: "Hide, then show, the Everything layer (its nodes drawn gone, then back)",
         async run(page, ctx) {
             await clickEmptyUntimed(page, ctx);
-            const t = await whereIs(page, ctx.nodes[0].id);
+            const t = await whereIs(page, nodeAt(ctx, 0).id);
             await frames(page, 3);
             const hide = await clickTimed(page, page.getByRole("button", { name: "Hide Everything" }), {
                 cond: "true",
@@ -5390,13 +5456,16 @@ const APP_LATE = [
             // a pixel, so no frame could show it. The camera before it is kept and put back before the undo, whose
             // click on empty canvas aims at a point found at that camera (zoomed in, it lands on a node: #11461).
             const cam0 = await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
-            await page.evaluate((id) => document.querySelector("graphty-element").zoomToNodes?.([id]), ctx.nodes[0].id);
+            await page.evaluate(
+                (id) => document.querySelector("graphty-element").zoomToNodes?.([id]),
+                nodeAt(ctx, 0).id,
+            );
             await stable(page);
             await camStill(page);
-            const t = await whereIs(page, ctx.nodes[0].id);
+            const t = await whereIs(page, nodeAt(ctx, 0).id);
             const r = await clickTimed(page, opt, {
                 cond: `el.session.styles.explain({ node: p.id }).merged['node.label'] !== undefined`,
-                params: { id: ctx.nodes[0].id },
+                params: { id: nodeAt(ctx, 0).id },
                 pix: { x: t.x, y: t.y, w: 200, h: 120 },
                 mustDraw: true,
             });
@@ -5638,8 +5707,12 @@ async function appPage(spec, out) {
         ctx.refit = async () => {
             await page.keyboard.press("Escape");
             // A camera left with no clear canvas point (the case refitting is for) has nowhere to click: fit
-            // through the element instead of the app's 0 key, which needs the canvas focused by that click.
-            if (ctx.empty) {
+            // through the element instead of the app's 0 key, which needs the canvas focused by that click. A point
+            // found at an earlier camera can be under a node now, and a click there would select it and glide.
+            const clear = ctx.empty && (await stillClear(page, ctx.empty));
+            // For the run's log: the old point would have selected what is drawn there now.
+            if (ctx.empty && !clear) console.log("refit: the empty point found earlier is under a node or edge now");
+            if (clear) {
                 await page.mouse.click(ctx.empty.x, ctx.empty.y);
                 await page.keyboard.press("0");
             } else await page.evaluate(() => document.querySelector("graphty-element").zoomToFit());
@@ -5658,7 +5731,7 @@ async function appPage(spec, out) {
         await newPhase(ctx);
         await roundRobin(page, ctx, wanted(bursts([60, 120]), sp), spec.reps, base, out, cdp);
         await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-        await page.mouse.move(ctx.empty.x, ctx.empty.y);
+        await page.mouse.move(offNode(ctx).x, offNode(ctx).y);
         await newPhase(ctx);
         await roundRobin(page, ctx, wanted([...TOUCH, ...APP_TOUCH], sp), spec.reps, base, out, cdp);
         await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });

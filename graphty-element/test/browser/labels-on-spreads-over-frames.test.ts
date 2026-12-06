@@ -44,6 +44,21 @@ const MOST_PER_FRAME = COUNT / 4;
 
 const cleanups: (() => void)[] = [];
 
+/**
+ * Label every node, and wait for the labels to be drawn.
+ * @param graph - The graph.
+ */
+async function turnLabelsOn(graph: Graph): Promise<void> {
+    await graph.getSession().styles.add({
+        name: "labels",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.label": "label" },
+    });
+    await graph.waitForPainted();
+    await graph.waitForStableFrame();
+}
+
 afterEach(() => {
     for (const cleanup of cleanups.splice(0)) {
         cleanup();
@@ -109,6 +124,49 @@ describe.each(["objects", "batched"] as const)("turning labels on for nodes draw
         assert.isAtMost(Math.max(...perFrame), MOST_PER_FRAME, `labels added per frame: ${JSON.stringify(perFrame)}`);
     });
 
+    // Under "batched" a labeled row builds its `Node` in the batch that paints it, and the build queued the row to be
+    // painted again: the queue stayed at every row but one for the whole label build, and every row was then painted a
+    // second time (issue #11649). Counted: the rows the repaint takes.
+    it("paints each node once when labels are turned on", async () => {
+        const container = document.createElement("div");
+        container.style.width = "480px";
+        container.style.height = "320px";
+        document.body.appendChild(container);
+        const graph = new Graph(container);
+        cleanups.push(() => {
+            graph.dispose();
+            container.remove();
+        });
+        await graph.init();
+        graph.setRenderPath(path);
+        const few = NODES.slice(0, 2000);
+        await graph.addNodes(few);
+        await graph.setLayout("fixed", { dim: 3 });
+        await graph.waitForStableFrame();
+
+        const painter = graph.getStylePainter();
+        let taken = 0;
+        const take = painter.takeNodes.bind(painter);
+        painter.takeNodes = (limit) => {
+            const rows = take(limit);
+            taken += rows.length;
+            return rows;
+        };
+
+        try {
+            await turnLabelsOn(graph);
+        } finally {
+            painter.takeNodes = take;
+        }
+
+        assert.strictEqual(
+            built(graph).filter((node) => node.label !== undefined).length,
+            few.length,
+            "every node has its label",
+        );
+        assert.strictEqual(taken, few.length, "rows the label repaint painted");
+    });
+
     it("builds the label of the node a reader zoomed in on first", async () => {
         const container = document.createElement("div");
         container.style.width = "480px";
@@ -144,14 +202,7 @@ describe.each(["objects", "batched"] as const)("turning labels on for nodes draw
         });
 
         try {
-            await graph.getSession().styles.add({
-                name: "labels",
-                target: "node",
-                selector: { match: "everything" },
-                set: { "node.label": "label" },
-            });
-            await graph.waitForPainted();
-            await graph.waitForStableFrame();
+            await turnLabelsOn(graph);
         } finally {
             graph.scene.onAfterRenderObservable.remove(observer);
         }

@@ -324,6 +324,41 @@ describe("a route judged where it runs between its own nodes", () => {
         assert.strictEqual(passRate(wide("oracle", 0), wide("graphty", 0), "edge.route"), 1);
         assert.strictEqual(passRate(wide("oracle", 0), wide("graphty", 45), "edge.route"), 0);
     });
+
+    it("cuts both lines at a hexagon's slanted side where the program stops there, past the ellipse its box holds", () => {
+        // cx2-imatinib-smpdb 11470 -> 11324: Cytoscape Web stops the line on the hexagon's outline, graphty's runs to
+        // the middle; cut at the ellipse, graphty's ended 4 px short on a short line (#11740)
+        const [sx, sy, hx, hy] = [240, 272, 200, 200];
+        const len = Math.hypot(sx - hx, sy - hy);
+        const [ux, uy] = [(sx - hx) / len, (sy - hy) / len];
+        // a 100 x 100 hexagon pointed left and right: its lower right side is 2x + y = 100 from its center
+        const onSide = 100 / (2 * ux + uy);
+        const leaves = 5 / uy;
+        const nodes = [
+            node("s", sx, sy, { w: 10, h: 10, shape: "rect" }),
+            node("h", hx, hy, { w: 100, h: 100, shape: "hexagon" }),
+        ];
+        const o = scene("oracle", nodes, [
+            edge("s", "h", [
+                [sx - leaves * ux, sy - leaves * uy],
+                [hx + onSide * ux, hy + onSide * uy],
+            ]),
+        ]);
+        const centers = (shape: PNode["shape"]): PScene =>
+            scene(
+                "graphty",
+                [nodes[0], { ...nodes[1], shape }],
+                [
+                    edge("s", "h", [
+                        [sx, sy],
+                        [hx, hy],
+                    ]),
+                ],
+            );
+        assert.strictEqual(passRate(o, centers("hexagon"), "edge.route"), 1);
+        // a node graphty draws as another shape is still cut at its ellipse, and the line judged short
+        assert.strictEqual(passRate(o, centers("ellipse"), "edge.route"), 0);
+    });
 });
 
 describe("an edge between two nodes the program drew on one another", () => {

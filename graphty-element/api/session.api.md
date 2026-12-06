@@ -3595,7 +3595,7 @@ export function isRunId(value: unknown): value is RunId;
 export function isRunStatus(value: unknown): value is RunStatus;
 
 // @public
-export type IssueCode = "not-a-number" | "decimal-comma" | "unknown-end" | "repeated-edge" | "repeated-id" | "padded-space" | "case-variant" | "blank-id" | "refused-row" | "rows-as-nodes" | "mixed-type" | "could-be-yes-no" | "location-unmatched" | "location-ambiguous";
+export type IssueCode = "not-a-number" | "decimal-comma" | "unknown-end" | "repeated-edge" | "repeated-id" | "padded-space" | "case-variant" | "blank-id" | "refused-row" | "rows-as-nodes" | "mixed-type" | "could-be-yes-no" | "location-unmatched" | "location-ambiguous" | "location-unplaced";
 
 // @public
 export type IssueId = string;
@@ -4097,6 +4097,7 @@ export interface LoadDraft {
 // @public
 export interface LoadedChoices extends LoadChoices {
     readonly mapping?: ByTableMapping;
+    readonly unmatched: "add" | "leave-out";
 }
 
 // @public
@@ -9352,6 +9353,7 @@ export interface StyleCounts {
 
 // @public
 export interface StyleDocument {
+    defaultLookInLayers?: true;
     ids?: readonly (LayerId | undefined)[];
     labelLooks?: readonly LabelLookDescriptor[];
     layers: readonly LayerSpec[];

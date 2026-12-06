@@ -138,6 +138,8 @@ describe("the Data page's choices", () => {
         };
         const choices = carriedChoices(draft, carried);
         assert.equal(choices.unmatched, "add");
+        // A load read with Leave out reopens on it.
+        assert.equal(carriedChoices(draft, { ...carried, unmatched: "leave-out" }).unmatched, "leave-out");
         assert.equal(roleOf(draft, table, "from_station", choices), "source");
         assert.equal(roleOf(draft, table, "to_station", choices), "target");
         assert.notEqual(roleOf(draft, table, "trips", choices), "weight");

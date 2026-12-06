@@ -2438,6 +2438,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             // The store's own snapshot, whose coordinate columns are the lane.
             getSnapshot: LANE,
             undirected: READ,
+            peekUndirected: READ,
             nodeAtRow: READ,
             nodeIdAtRow: READ,
             positions: LANE,

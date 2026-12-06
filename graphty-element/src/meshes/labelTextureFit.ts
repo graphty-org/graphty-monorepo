@@ -22,13 +22,28 @@ export interface ScreenFittedTexture {
 export const TEXTURE_FIT_CHECKS_PER_FRAME = 256;
 
 /**
- * The most frames one walk through a scene's labels takes: a scene with more than this many times
- * {@link TEXTURE_FIT_CHECKS_PER_FRAME} labels checks more a frame. A walk of a fixed 256 a frame took frames in
+ * The most frames one walk through a scene's labels takes while the camera is still: a scene with more than this
+ * many times {@link TEXTURE_FIT_CHECKS_PER_FRAME} labels redraws more a frame, and a walk that redraws nothing takes
+ * one. A walk of a fixed 256 a frame took frames in
  * proportion to the labels while the graph waits to settle, and each of those frames draws the whole graph, so
  * settling cost labels x graph: 3,000 labeled nodes and 12,000 arrows took 40 to 60 seconds, 750 and 3,000 took 5
  * (issue #9364).
  */
 const TEXTURE_FIT_FRAMES_PER_WALK = 4;
+
+/**
+ * The most labels checked in one frame while the camera is still. Each check works out the label's size on screen;
+ * at 100,000 labels the first still frame after a minimap or camera input checked all of them, 90 to 115 ms in that
+ * one frame (issue #11659). A walk through more labels than this takes more frames; one through fewer that redraws
+ * nothing still ends in one frame (issue #11650).
+ */
+export const TEXTURE_FIT_STILL_CHECKS_PER_FRAME = 16_384;
+
+/**
+ * The most labels redrawn in one frame while the camera is still: a walk's quarter of the labels, but never more than
+ * this, so a zoom across a scale step at 100,000 labels does not redraw 25,000 in one frame (issue #11659).
+ */
+export const TEXTURE_FIT_STILL_REDRAWS_PER_FRAME = 2048;
 
 /** One scene's sweep; see {@link fitTexturesToScreen}. */
 class Sweep {
@@ -97,18 +112,33 @@ class Sweep {
 
         // While the camera moves every fit is stale a frame later, so a moving frame checks the fixed
         // 256 and the walk's quarter of the labels waits for the camera to stop (orbiting 10,000 labels
-        // checked 2,500 a frame).
+        // checked 2,500 a frame). Once it is still, the budget counts redraws, not checks: a label whose
+        // texture already fits costs a look, and a walk that finds every texture fitted -- the one a mere
+        // announcement of change starts -- ends in one frame. Counted in checks, such a walk took four frames
+        // that redrew nothing, and under load, at 5 to 12 s a frame, missed the 30 s wait (issue #11650).
+        // A still frame also stops at a fixed number of checks, so no one frame pays for a whole walk through 100,000
+        // labels (issue #11659). The frame that pays labels' owed first uploads is the exception: spread over frames,
+        // it held back the final picture (issue #10552).
         let redrawn = false;
-        const checks = this.walkOwedUploads() ? this.labels.size : this.checksPerFrame(moving);
-        for (let i = 0; i < checks && this.unchecked > 0; i++) {
+        const [budget, checks] = this.walkOwedUploads()
+            ? [this.labels.size, this.labels.size]
+            : [this.checksPerFrame(moving), TEXTURE_FIT_STILL_CHECKS_PER_FRAME];
+        let spent = 0;
+        let checked = 0;
+        while (spent < budget && checked < checks && this.unchecked > 0) {
             const label = this.next();
             if (label === undefined) {
                 break;
             }
 
-            redrawn = label.fitTextureToScreen(camera) || redrawn;
+            const fitted = label.fitTextureToScreen(camera);
+            redrawn = fitted || redrawn;
+            checked++;
             this.unchecked--;
             this.owed = Math.max(0, this.owed - 1);
+            if (moving || fitted) {
+                spent++;
+            }
         }
 
         // A redrawn label changes the picture; the next frame checks every label again, and finds them matched.
@@ -144,14 +174,18 @@ class Sweep {
     }
 
     /**
-     * How many labels one frame checks: the fixed 256 while the camera moves, else a walk's share.
+     * One frame's budget: labels checked, the fixed 256, while the camera moves; else labels redrawn, a walk's share
+     * up to {@link TEXTURE_FIT_STILL_REDRAWS_PER_FRAME}.
      * @param moving - Whether the camera moved since the last frame.
      * @returns The number of labels.
      */
     private checksPerFrame(moving: boolean): number {
-        return moving
-            ? TEXTURE_FIT_CHECKS_PER_FRAME
-            : Math.max(TEXTURE_FIT_CHECKS_PER_FRAME, Math.ceil(this.labels.size / TEXTURE_FIT_FRAMES_PER_WALK));
+        if (moving) {
+            return TEXTURE_FIT_CHECKS_PER_FRAME;
+        }
+
+        const share = Math.ceil(this.labels.size / TEXTURE_FIT_FRAMES_PER_WALK);
+        return Math.max(TEXTURE_FIT_CHECKS_PER_FRAME, Math.min(share, TEXTURE_FIT_STILL_REDRAWS_PER_FRAME));
     }
 
     /**
@@ -179,8 +213,11 @@ const sweeps = new WeakMap<Scene, Sweep>();
  *
  * A label drawn from a texture with many more pixels than it covers on screen is shrunk by the GPU's
  * mipmaps, which blur its letters; one with fewer is magnified, which blurs them too. Before each frame the
- * sweep asks {@link TEXTURE_FIT_CHECKS_PER_FRAME} labels, or a {@link TEXTURE_FIT_FRAMES_PER_WALK}th of them when
- * that is more and the camera did not move this frame, whether their texture still matches, and each that does not redraws it. Until every label has
+ * sweep asks labels whether their texture still matches, and each that does not redraws it: while the camera moves,
+ * {@link TEXTURE_FIT_CHECKS_PER_FRAME} labels are asked; once it is still, labels are asked until
+ * {@link TEXTURE_FIT_CHECKS_PER_FRAME}, or a {@link TEXTURE_FIT_FRAMES_PER_WALK}th of them when that is more (at most
+ * {@link TEXTURE_FIT_STILL_REDRAWS_PER_FRAME}), have been redrawn, or {@link TEXTURE_FIT_STILL_CHECKS_PER_FRAME} have
+ * been asked. Until every label has
  * been asked since the picture last changed, the frame on screen is not final.
  * @param scene - The scene.
  * @param labels - The scene's labels; read live, so labels added later are swept too.

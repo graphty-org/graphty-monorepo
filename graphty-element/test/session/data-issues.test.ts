@@ -178,6 +178,47 @@ describe("session.data.issues", () => {
         session.dispose();
     });
 
+    it("finds node ids with stray spaces in an edge table's ends, and trim merges or renames the nodes", async () => {
+        const session = createGraphSession();
+        const csv = ["source,target,weight", "Ava,Ben,1", "Ava ,Chloe,2", "Ben ,Ava,3", "Chloe, Zed,4"].join("\n");
+        await session.data.import(
+            { type: "csv", config: { data: csv } },
+            { mapping: { rowsAre: "edges", source: "source", target: "target", weight: "weight" } },
+        );
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["Ava", "Ben", "Ava ", "Chloe", "Ben ", " Zed"],
+        );
+        assert.deepEqual(
+            session.data.issues().map((each) => each.id),
+            ["padded-space:node:id"],
+        );
+        const found = issue(session, "padded-space:node:id");
+        assert.strictEqual(found?.count, 3);
+        assert.deepEqual(found?.fixes, ["trim"]);
+        assert.sameMembers(found?.params.examples as unknown[], ["Ava ", "Ben ", " Zed"]);
+
+        const result = await session.data.fix("padded-space:node:id", "trim");
+        assert.deepEqual(result, { nodes: 3, edges: 3 });
+        assert.sameMembers(
+            session.data.nodes().map((node) => node.id),
+            ["Ava", "Ben", "Chloe", "Zed"],
+        );
+        assert.sameDeepMembers(
+            session.data.edges().map((edge) => [edge.source, edge.target, edge.weight]),
+            [
+                ["Ava", "Ben", 1],
+                ["Ava", "Chloe", 2],
+                ["Ben", "Ava", 3],
+                ["Chloe", "Zed", 4],
+            ],
+        );
+        assert.isUndefined(session.data.issues().find((each) => each.code === "padded-space"));
+        await session.undo();
+        assert.strictEqual(session.data.nodes().length, 6);
+        session.dispose();
+    });
+
     it("finds two case spellings of one node id in a node table's id column", async () => {
         const session = createGraphSession();
         await session.data.import(
@@ -300,6 +341,34 @@ describe("data.fix", () => {
         session.dispose();
     });
 
+    it("tells an exact repeated edge from a parallel edge, and remove-exact removes only the exact ones", async () => {
+        const session = createGraphSession();
+        const csv = [
+            "from,to,amount,date",
+            "a,b,15000,2024-01-15",
+            "a,b,15000,2024-01-15",
+            "a,b,900,2024-02-01",
+            "c,d,10,2024-03-01",
+            "c,d,20,2024-03-02",
+        ].join("\n");
+        await session.data.import(
+            { type: "csv", config: { data: csv } },
+            { mapping: { rowsAre: "edges", source: "from", target: "to" } },
+        );
+        const found = issue(session, "repeated-edge:edge");
+        assert.strictEqual(found?.count, 3);
+        assert.deepEqual(found?.params, { pairs: 2, exact: 1 });
+        assert.deepEqual(found?.fixes, ["remove-exact", "merge"]);
+
+        assert.deepEqual(await session.data.fix("repeated-edge:edge", "remove-exact"), { nodes: 0, edges: 1 });
+        assert.sameMembers(edgeValues(session, "amount"), [15000, 900, 10, 20]);
+        // The parallel edges are still repeats of their pair, and merge is the fix left.
+        const left = issue(session, "repeated-edge:edge");
+        assert.strictEqual(left?.count, 2);
+        assert.deepEqual(left?.fixes, ["merge"]);
+        session.dispose();
+    });
+
     it("refuses an issue the data does not have and a fix the issue does not take", async () => {
         const session = await fraud();
         const refusal = async (work: () => Promise<unknown>): Promise<unknown> =>
@@ -348,6 +417,44 @@ describe("fixed issues", () => {
         assert.isEmpty(session.data.issues({ includeFixed: true }).filter((each) => each.status === "fixed"));
         session.dispose();
         opened.dispose();
+    });
+});
+
+describe("location issues", () => {
+    /**
+     * A session holding a CSV of nodes.
+     * @param csv - The file's text.
+     * @returns The session.
+     */
+    async function nodesOf(csv: string): Promise<GraphSession> {
+        const session = createGraphSession();
+        await session.data.import({
+            type: "csv",
+            config: { file: new File([csv], "nodes.csv", { type: "text/csv" }) },
+            name: "nodes.csv",
+        });
+        return session;
+    }
+
+    it("names the rows whose latitude or longitude is blank or unreadable, before any map layout runs", async () => {
+        const session = await nodesOf("id,lat,lon\nG01,45.5,-122.6\nG09,,-122.7\nG10,45.6,\nG11,north,-122.8\n");
+        const found = session.data.issues().find((each) => each.code === "location-unplaced");
+        assert.deepInclude(found, { id: "location-unplaced:node:lat+lon", count: 3, fixes: [] });
+        assert.isUndefined(found?.column, "two columns: no one column holds the problem");
+        assert.deepEqual(found?.params, { ids: ["G09", "G10", "G11"], columns: ["lat", "lon"] });
+        session.dispose();
+    });
+
+    it("names the rows of a location column that give no point, and nothing when every row does", async () => {
+        const session = await nodesOf('id,where\na,"45.5,-122.6"\nb,"40.7,-74.0"\nc,\nd,"48.8,2.3"\n');
+        const found = session.data.issues().find((each) => each.code === "location-unplaced");
+        assert.deepInclude(found, { id: "location-unplaced:node:where", column: { kind: "node", name: "where" } });
+        assert.deepEqual(found?.params, { ids: ["c"], columns: ["where"] });
+        session.dispose();
+
+        const clean = await nodesOf("id,lat,lon\na,45.5,-122.6\n");
+        assert.isUndefined(clean.data.issues().find((each) => each.code === "location-unplaced"));
+        clean.dispose();
     });
 });
 

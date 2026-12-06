@@ -797,7 +797,8 @@ describe("view codec: opening", () => {
             },
             { style: true },
         );
-        assert.deepEqual(layerNames(opened), ["Top", "Low", "Mine"]);
+        // The project's floor, its default look, is not named and stays at the bottom.
+        assert.deepEqual(layerNames(opened), ["Everything", "Everything", "Top", "Low", "Mine"]);
     });
 
     it("with no style section, arranges only the view's own layers, above the rest", async () => {
@@ -809,13 +810,19 @@ describe("view codec: opening", () => {
             order: ["Top", "Mine", "Low"],
             layers: [viewLayer("Low"), viewLayer("Top")],
         });
-        assert.deepEqual(layerNames(opened), ["Mine", "Top", "Low"]);
+        assert.deepEqual(layerNames(opened), ["Everything", "Everything", "Mine", "Top", "Low"]);
         // Unchanged since the open, so written back as read, for the next open with a style section.
         assert.deepEqual((await save(opened)).order, ["Top", "Mine", "Low"]);
         const top = opened.styles.list().find((layer) => layer.name === "Top");
         assert.isDefined(top);
         await opened.styles.move(top.id, null);
-        assert.deepEqual((await save(opened)).order, [idOf(opened, "Mine"), "Low", "Top"]);
+        assert.deepEqual((await save(opened)).order, [
+            "everything_1",
+            "everything_2",
+            idOf(opened, "Mine"),
+            "Low",
+            "Top",
+        ]);
     });
 
     it("writes no source for a layer the reader made, and reads a layer with none as reader-made", async () => {
@@ -1259,6 +1266,24 @@ describe("view codec: what a hand-written or damaged section opens as", () => {
         assert.deepEqual(positions?.xyz.slice(0, 4), [1, 2, 3, 4]);
         assert.isNaN(positions?.xyz[4]);
         assert.strictEqual(positions?.xyz[5], 6);
+    });
+
+    it("opens every saved view the session takes, reporting the one it refuses alone", async () => {
+        const opened = await sessionWithData();
+        const problems = await open(
+            opened,
+            section({
+                views: [
+                    { name: "Before", camera },
+                    { name: "", camera },
+                    { name: "After", camera },
+                ],
+            }),
+        );
+        assert.deepEqual(problems, [
+            { code: "E_BAD_DOCUMENT", params: { section: "view", pointer: "/sections/view/views/1" } },
+        ]);
+        assert.deepEqual([...opened.views.keys()], ["Before", "After"]);
     });
 
     it("lists a run not run when its record has no algorithm, a scope it refuses, or a node it cannot bind", async () => {

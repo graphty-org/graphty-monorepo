@@ -824,6 +824,7 @@ export type Channel =
     | "node.labelShiftY"
     | "node.labelShiftOf"
     | "node.labelGapOf"
+    | "node.labelTurnFirst"
     | "node.labelBox"
     | "node.tooltip"
     | "node.tooltipStyle"
@@ -1178,6 +1179,7 @@ export type Channel =
     | "edge.labelShiftY"
     | "edge.labelShiftOf"
     | "edge.labelGapOf"
+    | "edge.labelTurnFirst"
     | "edge.labelBox"
     | "node.xlabel"
     | "node.xlabelStyle"
@@ -1759,6 +1761,14 @@ export interface StyleDocument {
     version: 1;
     /** The layers, bottom first. */
     layers: readonly LayerSpec[];
+    /**
+     * True when `layers` are a project's whole look, its default look included: `toDocument()`
+     * writes it. A project's default look is an ordinary row (Everything), so a document that
+     * holds none had it deleted. A document without this mark was written before that row was
+     * saved; a project opened from one gets its default look beneath the document's layers.
+     * @since 3.40.0
+     */
+    defaultLookInLayers?: true;
     /**
      * The id each layer had in the session that wrote it, by its place in `layers`. Applying the
      * document gives a layer this id again when no layer in the session already has it, and mints a
@@ -3059,10 +3069,11 @@ export type RuleTree =
  * What a reader is doing to an element now: selected, under the pointer, drawn while a held filter
  * condition would remove it (`"ghosted"`), left out by a filter but drawn because a layer selects
  * this state (`"filteredOut"`: that layer hides it, ghosts it, or draws it as any other), outside
- * the time window (`"outsideWindow"`), or pinned in place.
+ * the time window (`"outsideWindow"`), pinned in place, or shown by a `session.selection.peek`
+ * (`"peeked"`, since 3.40.0).
  * @since 3.36.0
  */
-export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned";
+export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
 
 /**
  * The elements in a state now, as a calculated value: what `{ match: "state", state }` paints,

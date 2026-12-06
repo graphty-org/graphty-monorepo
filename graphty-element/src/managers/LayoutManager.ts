@@ -28,7 +28,7 @@ import { WRITABLE_LANE } from "../data/lane";
 import type { Edge } from "../Edge";
 import { GraphtyError, isGraphtyError } from "../errors";
 import type { GraphSnapshotReplacedEvent, LayoutChangedEvent, LayoutWarningEvent } from "../events";
-import { D3GraphEngine, type D3RowSource, type RowExtent, spacingOf } from "../layout/D3GraphLayoutEngine";
+import { type D3RowSource, type RowExtent, spacingOf } from "../layout/D3GraphLayoutEngine";
 import { FixedLayout } from "../layout/FixedLayoutEngine";
 import { ForceAtlas2Layout } from "../layout/ForceAtlas2LayoutEngine";
 import { laidGroupMargins } from "../layout/groupMargins";
@@ -42,7 +42,7 @@ import {
     simpleLayoutInternals,
     StaticLayoutEngine,
 } from "../layout/LayoutEngine";
-import { NGraphEngine } from "../layout/NGraphLayoutEngine";
+import { NGRAPH_MAX_STEPS, NGraphEngine } from "../layout/NGraphLayoutEngine";
 import {
     SIMULATION_CAPABILITY,
     type SimulationEngineInit,
@@ -197,6 +197,7 @@ interface ParsedSimulationOptions {
     springCoefficient?: number;
     dragCoefficient?: number;
     timeStep?: number;
+    coolingIterations?: number | null;
     scale?: number;
     dim?: 2 | 3;
     seed?: number | null;
@@ -210,7 +211,27 @@ interface ParsedSimulationOptions {
  * The iteration cap of a spring-electrical layout with `nodeGap` and no `maxIter` of its own: a spring pulling against a
  * collision never stops moving, so without one that run would never end. The ngraph engine's cap for the same reason.
  */
-const NODE_GAP_MAX_ITERATIONS = 1000;
+const NODE_GAP_MAX_ITERATIONS = NGRAPH_MAX_STEPS;
+
+/**
+ * The options the accelerated driver draws ngraph's arrangement with when it stands in for ngraph
+ * ({@link FORCE_ACCELERATED_ENGINE}): ngraph's own, and ngraph's step cap when they set no `maxIter`. ngraph calls
+ * itself at rest after {@link NGRAPH_MAX_STEPS} steps; uncapped, its stand-in ran for good on a graph with a node no
+ * edge holds, pushed outward every step, and the camera framing it backed away with it until every node was smaller
+ * than a pixel and nothing on screen held still (issue #11311). `spring-electrical` asked for by name keeps its own
+ * meaning of no `maxIter`: no cap.
+ * @param type - The layout the consumer asked for.
+ * @param driver - The engine that draws it.
+ * @param options - The consumer's options.
+ * @returns The options the driver is built with.
+ */
+function standInOptions(type: string, driver: string, options: Record<string, unknown>): Record<string, unknown> {
+    if (type !== FORCE_CPU_ENGINE || driver !== FORCE_ACCELERATED_ENGINE || (options.maxIter ?? null) !== null) {
+        return options;
+    }
+
+    return { ...options, maxIter: NGRAPH_MAX_STEPS };
+}
 
 /**
  * Turn the options a reader set into the options the chosen simulation takes.
@@ -274,6 +295,7 @@ function simulationModel(
                 gravity: options.gravity,
                 dragCoefficient: options.dragCoefficient,
                 timeStep: options.timeStep,
+                coolingIterations: options.coolingIterations,
             };
         default: {
             const never: never = type;
@@ -489,6 +511,8 @@ interface BuildOptions {
      * it was (issue #9279).
      */
     readonly flatten?: boolean;
+    /** The same layout built again over a changed view: a fixed layout keeps its spread (`continueFixed`). */
+    readonly followsView?: boolean;
 }
 
 /**
@@ -569,6 +593,8 @@ export const layoutManagerInternals = {} as {
     holdDraft(manager: LayoutManager, ids: ReadonlySet<NodeIdType> | null, wake: boolean): void;
     /** Where the next nodes of these ids start; see `LayoutManager.seedPlaces`. */
     seedPlaces(manager: LayoutManager, places: ReadonlyMap<NodeIdType, Place>): void;
+    /** Hold the nodes a source drew before it grows; see `LayoutManager.holdDrawn`. */
+    holdDrawn(manager: LayoutManager, ids: ReadonlySet<NodeIdType>): void;
     /** The nodes a draft's preview holds, or null; see `LayoutManager.holdDraft`. */
     draftHeld(manager: LayoutManager): ReadonlySet<NodeIdType> | null;
     /** Put some of a held preview's other nodes somewhere and hold them there; see `LayoutManager.holdDraftAt`. */
@@ -764,6 +790,9 @@ export class LayoutManager implements Manager {
         layoutManagerInternals.seedPlaces = (manager, places) => {
             manager.seedPlaces(places);
         };
+        layoutManagerInternals.holdDrawn = (manager, ids) => {
+            manager.holdDrawn(ids);
+        };
         layoutManagerInternals.draftHeld = (manager) => manager.draftHeld;
         layoutManagerInternals.holdDraftAt = (manager, places) => {
             manager.holdDraftAt(places);
@@ -944,6 +973,13 @@ export class LayoutManager implements Manager {
      * when it holds none. Apart from {@link LayoutManager.members}, which stays the reader's own scope.
      */
     private draftHeld: ReadonlySet<NodeIdType> | null = null;
+
+    /**
+     * Under `behavior.layout.holdDrawnNodes`, the nodes a source had drawn before it was refreshed,
+     * replaced or reloaded: held where they are while the layout places what the source brought
+     * (issue #11626). Null when nothing is held this way. The next build of a layout lets them go.
+     */
+    private grownHeld: ReadonlySet<NodeIdType> | null = null;
 
     /** Where the next nodes of these ids start, instead of where the layout would drop them. */
     private seeds = new Map<NodeIdType, Place>();
@@ -1429,7 +1465,7 @@ export class LayoutManager implements Manager {
 
         // A FREEZE RENUMBERS THE ROWS the hold mask indexes, so it is rebuilt from the captured
         // members -- before a simulation reloads, so that its reload packs the new mask.
-        if (engine !== undefined && (this.members !== null || this.draftHeld !== null)) {
+        if (engine !== undefined && this.holdsAny()) {
             this.applyHoldMask(engine);
         }
 
@@ -1692,7 +1728,7 @@ export class LayoutManager implements Manager {
             this.replayPins(engine, nodeArray);
             this.members = members;
             this.membersOwed = members !== null && nodeArray.length === 0;
-            if (members !== null || this.draftHeld !== null) {
+            if (this.holdsAny()) {
                 this.applyHold(engine, nodeArray);
             }
 
@@ -1744,17 +1780,21 @@ export class LayoutManager implements Manager {
     /**
      * The same fixed layout, rebuilt for the other dimension, keeps every node where it is drawn:
      * a switch put each node moved by `positions.set` or a drag back at its data position (#9637).
+     * Rebuilt over a changed view, it keeps the spread it first drew the graph with, so a filter
+     * moves no shown node (#11716).
      * @param engine - The engine just built, not yet initialized.
-     * @param how - The build; only a 2D/3D switch of the same layout continues.
+     * @param how - The build; a 2D/3D switch of the same layout continues, a view change keeps the spread.
      */
     private continueFixed(engine: LayoutEngine, how: BuildOptions): void {
         const previous = this.layoutEngine;
-        if (
-            (how.lift === true || how.flatten === true) &&
-            engine instanceof FixedLayout &&
-            previous instanceof FixedLayout
-        ) {
+        if (!(engine instanceof FixedLayout && previous instanceof FixedLayout)) {
+            return;
+        }
+
+        if (how.lift === true || how.flatten === true) {
             engine.continueFrom(previous, how.lift === true);
+        } else if (how.followsView === true) {
+            engine.keepSpread(previous);
         }
     }
 
@@ -1925,7 +1965,11 @@ export class LayoutManager implements Manager {
                 const init: SimulationEngineInit = {
                     type: simulationType,
                     layoutType: type,
-                    options: resolveSimulationOptions(simulationType, layoutOpts, this.styles.config.behavior.layout),
+                    options: resolveSimulationOptions(
+                        simulationType,
+                        standInOptions(type, driver, layoutOpts),
+                        this.styles.config.behavior.layout,
+                    ),
                     controller: this.acceleration,
                     report: (error) => {
                         this.reportLayoutFailure(type, error, "stepped");
@@ -2157,9 +2201,10 @@ export class LayoutManager implements Manager {
      * @returns The hand-over, or null.
      */
     private lateRowsOf(engine: LayoutEngine | undefined): ((ids: readonly NodeIdType[]) => void) | null {
-        if (engine instanceof D3GraphEngine || engine instanceof NGraphEngine) {
+        const bodies = layoutEngineInternals.rowTaker(engine);
+        if (bodies) {
             return (ids) => {
-                engine.addRows(ids, {
+                bodies.addRows(ids, {
                     getSnapshot: () => wholeGraph(this.dataManager),
                     positions: this.dataManager[WRITABLE_LANE],
                     extentOf: (id) => this.rowExtent(wholeGraph(this.dataManager).ids.indexOf(id)),
@@ -2178,15 +2223,16 @@ export class LayoutManager implements Manager {
      * @returns The hand-over, or null.
      */
     private edgeRowsOf(engine: LayoutEngine | undefined): LayoutEdgeRows | null {
-        if (engine instanceof D3GraphEngine || engine instanceof NGraphEngine) {
+        const bodies = layoutEngineInternals.rowTaker(engine);
+        if (bodies) {
             return {
                 add: (rows) => {
-                    engine.addEdgeRows(rows);
+                    bodies.addEdgeRows(rows);
                 },
                 remove: (keys) => {
-                    engine.removeEdgeRows(keys);
+                    bodies.removeEdgeRows(keys);
                 },
-                adopt: (key, e) => engine.adoptEdgeRow(key, e),
+                adopt: (key, e) => bodies.adoptEdgeRow(key, e),
             };
         }
 
@@ -2224,7 +2270,7 @@ export class LayoutManager implements Manager {
      * @returns The rows; none for any other engine.
      */
     private unbuiltEdgeRowsFor(engine: LayoutEngine): EdgeRow[] {
-        if (!(engine instanceof D3GraphEngine || engine instanceof NGraphEngine)) {
+        if (layoutEngineInternals.rowTaker(engine) === null) {
             return [];
         }
 
@@ -2256,7 +2302,7 @@ export class LayoutManager implements Manager {
      * @returns The nodes.
      */
     private candidateNodes(engine: LayoutEngine): Node[] {
-        const byRow = engine instanceof D3GraphEngine || engine instanceof NGraphEngine || placesLateRows(engine);
+        const byRow = layoutEngineInternals.rowTaker(engine) !== null || placesLateRows(engine);
         const nodes = byRow
             ? [...dataManagerInternals.builtNodes(this.dataManager)]
             : [...this.dataManager.nodes.values()];
@@ -2275,7 +2321,8 @@ export class LayoutManager implements Manager {
      */
     private addBodies(engine: LayoutEngine, nodes: Node[]): void {
         const rows = this.columnRows();
-        if (!(engine instanceof D3GraphEngine || engine instanceof NGraphEngine) || rows === null) {
+        const bodies = layoutEngineInternals.rowTaker(engine);
+        if (!bodies || rows === null) {
             layoutEngineInternals.addNodes(engine, nodes);
             return;
         }
@@ -2305,7 +2352,7 @@ export class LayoutManager implements Manager {
             const n = byRow.get(row);
             if (n !== undefined) {
                 if (ids.length > 0) {
-                    engine.addRows(ids, source);
+                    bodies.addRows(ids, source);
                     ids = [];
                 }
 
@@ -2316,7 +2363,7 @@ export class LayoutManager implements Manager {
         }
 
         if (ids.length > 0) {
-            engine.addRows(ids, source);
+            bodies.addRows(ids, source);
         }
 
         layoutEngineInternals.addNodes(engine, later);
@@ -2441,7 +2488,7 @@ export class LayoutManager implements Manager {
      * @returns True to load the arrangement and skip the pre-steps.
      */
     private flattens(engine: LayoutEngine, how: BuildOptions): boolean {
-        return how.flatten === true && (engine instanceof NGraphEngine || engine instanceof D3GraphEngine);
+        return how.flatten === true && engine.startsFromArrangement;
     }
 
     /**
@@ -2790,6 +2837,7 @@ export class LayoutManager implements Manager {
     loadArrangement(restoring: boolean, wrote = false, byReader = restoring): boolean {
         // Coordinates written over a drawing rising into 3D end the rise where they put it.
         this.#rise = null;
+        this.#tookRows = false;
         if (restoring) {
             this.#generation++;
             this.#restoredByReader = byReader;
@@ -2822,10 +2870,68 @@ export class LayoutManager implements Manager {
             return false;
         }
 
-        engine.loadArrangement();
-        this.putOnPlane(engine);
+        if (!restoring && wrote && engine instanceof StaticLayoutEngine && this.takeRows(engine)) {
+            this.#tookRows = true;
+        } else {
+            engine.loadArrangement();
+            this.putOnPlane(engine);
+        }
+
         this.#agreed = { engine, changes: lane.changes, rows: this.#rowSets };
         return true;
+    }
+
+    /**
+     * A forward write of a few rows (a dropped node, a script's `positions.set` of some nodes) over a static engine
+     * that held the lane before it: the engine takes only the rows changed since it last held it, each through its
+     * `Node`, rather than every node. Taking every one was a walk of the whole graph for one drop (issue #10729).
+     * @param engine - The current engine.
+     * @returns False, taking nothing, when every row has to be taken: the engine has not held the lane since its
+     *     graph last changed, the lane cannot name the rows changed since, a row has no `Node` (a removed row, or
+     *     one drawn with none under renderPath "batched"), or the layout has a scope.
+     */
+    private takeRows(engine: StaticLayoutEngine): boolean {
+        const lane = this.dataManager[WRITABLE_LANE];
+        if (
+            engine.stale ||
+            engine.heldAt < 0 ||
+            layoutEngineInternals.positions(engine) !== lane ||
+            this.carriedScope !== undefined
+        ) {
+            return false;
+        }
+
+        const rows = lane.rowsChangedSince(engine.heldAt);
+        const nodes = rows?.map((row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row));
+        if (nodes === undefined || nodes.includes(undefined)) {
+            return false;
+        }
+
+        engine.keepArrangement();
+        const at = { x: 0, y: 0, z: 0 };
+        for (const node of nodes as Node[]) {
+            if (engine.readNodePosition(node, at)) {
+                layoutEngineInternals.setNodePosition(engine, node, this.onEnginePlane(at));
+            }
+        }
+
+        engine.holdArray();
+        return true;
+    }
+
+    /** Whether the last {@link loadArrangement} took only the rows a forward write changed; see {@link takeRows}. */
+    #tookRows = false;
+
+    /**
+     * Whether the last {@link loadArrangement} took only the rows a forward write changed, so a redraw need place only
+     * their nodes; read once, by the redraw that follows it.
+     * @returns True once after such a load.
+     * @internal
+     */
+    tookRowsOnly(): boolean {
+        const took = this.#tookRows;
+        this.#tookRows = false;
+        return took;
     }
 
     /** The engine, the lane's `changes` and the row set when the engine last took the lane; see {@link loadArrangement}. */
@@ -3022,6 +3128,25 @@ export class LayoutManager implements Manager {
     }
 
     /**
+     * A source the reader has been watching is about to grow -- a refresh, a replace, a reload: under
+     * `behavior.layout.holdDrawnNodes` the nodes it has drawn are held where they are, and the layout
+     * places only what it brings, round them; a seeded layout does not start over from its seed
+     * (issue #11626). Off, the default, nothing is held. Held until a layout is built again.
+     * @param ids - The nodes the graph holds before the source grows.
+     */
+    private holdDrawn(ids: ReadonlySet<NodeIdType>): void {
+        if (this.styles.config.behavior.layout.holdDrawnNodes !== true || ids.size === 0) {
+            return;
+        }
+
+        this.grownHeld = ids;
+        this.ownArrangement = false;
+        if (this.layoutEngine !== undefined) {
+            this.applyHoldMask(this.layoutEngine);
+        }
+    }
+
+    /**
      * Hold some nodes where they are, or let them go: a source draft's preview, so what the draft adds
      * is laid out round the graph the reader has, which stays put. The reader's own scope is untouched.
      * The arrangement is no longer the layout's alone to start over: a seeded start would move them.
@@ -3104,7 +3229,20 @@ export class LayoutManager implements Manager {
      * @returns True when it may not.
      */
     private holdsNode(id: NodeIdType): boolean {
-        return (this.members !== null && !this.members.has(id)) || this.draftHeld?.has(id) === true;
+        return (
+            (this.members !== null && !this.members.has(id)) ||
+            this.draftHeld?.has(id) === true ||
+            this.grownHeld?.has(id) === true
+        );
+    }
+
+    /**
+     * Whether any node is held: outside the running scope, by a draft's preview, or drawn before the
+     * source grew under `behavior.layout.holdDrawnNodes`.
+     * @returns True when the engine needs a hold mask.
+     */
+    private holdsAny(): boolean {
+        return this.members !== null || this.draftHeld !== null || this.grownHeld !== null;
     }
 
     /**
@@ -3113,7 +3251,7 @@ export class LayoutManager implements Manager {
      * @param engine - The engine.
      */
     private applyHoldMask(engine: LayoutEngine): void {
-        if (this.members === null && this.draftHeld === null) {
+        if (!this.holdsAny()) {
             engine.setHoldMask(null, 0);
         } else {
             engine.setHoldMask(...this.holdMaskOf());
@@ -3165,7 +3303,9 @@ export class LayoutManager implements Manager {
      */
     private holdBeforeInit(engine: LayoutEngine, members: ReadonlySet<NodeIdType> | null): void {
         this.members = members;
-        if (members !== null || this.draftHeld !== null) {
+        // A layout built again lays out every node: what an arrival held is let go.
+        this.grownHeld = null;
+        if (this.holdsAny()) {
             this.applyHoldMask(engine);
         }
     }
@@ -3185,7 +3325,7 @@ export class LayoutManager implements Manager {
             }
         }
 
-        if (this.members === null && this.draftHeld === null) {
+        if (!this.holdsAny()) {
             engine.setHoldMask(null, 0);
             return;
         }
@@ -3536,6 +3676,7 @@ export class LayoutManager implements Manager {
             live: () => this.#generation === now,
             explicitScope: false,
             transition: !atRest,
+            followsView: true,
         });
     }
 
@@ -3907,8 +4048,14 @@ export class LayoutManager implements Manager {
         }
 
         if (engine && this.running && !engine.isSettled) {
-            engine.step();
-            // Under reduced motion the layout runs unseen and is drawn once, settled.
+            // Under reduced motion the layout runs unseen and is drawn once, settled: an engine that
+            // publishes from its own step (ngraph, d3, a third party's) must not move the rows meanwhile.
+            if (this.reducedMotion) {
+                layoutEngineInternals.stepUnseen(engine);
+            } else {
+                engine.step();
+            }
+
             if (this.reducedMotion && !engine.isSettled && ++this.#unseenSteps < MAX_UNSEEN_STEPS) {
                 return;
             }
@@ -4187,8 +4334,7 @@ export class LayoutManager implements Manager {
         // "implemented it as a deliberate no-op" by looking for a property.
         // Reported, not thrown. This runs inside the derivation pass of the add, and a throw there
         // would abort the rest of that pass -- its repaint -- over a layout that cannot place the
-        // graph as it stands: bfs over nodes whose edges have not arrived yet is disconnected
-        // until they do. A frame that cannot step is reported the same way.
+        // graph as it stands: planar over the edges of K5. A frame that cannot step is reported the same way.
         // A layout built over an empty graph still owes its pre-steps, and the first frame spends
         // them over every node and edge there is by then. Blind steps here would run first, over
         // whatever part of the graph has arrived -- the nodes without their edges, when the edges
@@ -4196,7 +4342,7 @@ export class LayoutManager implements Manager {
         // data and seed then settled somewhere else than when the layout was built over it.
         // Batched: a row drawn with no `Node` reaches a static engine only through the freeze, which
         // marks it stale; with no freeze here the engine published its old answer and the add's
-        // placement -- and a refusal of it, such as bfs over a disconnected graph -- fell to a later
+        // placement -- and a refusal of it, such as planar over K5 -- fell to a later
         // frame, after the awaited add had resolved. Objects told it by `addNode` and keeps master's path.
         if (this.dataManager.renderLimits?.batched() === true) {
             wholeGraph(this.dataManager);

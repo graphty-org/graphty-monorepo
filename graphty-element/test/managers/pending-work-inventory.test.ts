@@ -46,9 +46,11 @@ interface Covered {
 
 const INVENTORY: Record<string, Covered> = {
     "src/Graph.ts": {
-        count: 13,
+        count: 14,
         kind: "load",
         reason:
+            "a long 2D/3D switch or change of layout waits one presented frame before its work (beginLongWork), " +
+            "holding the draw, so it draws nothing; " +
             "format detection runs inside a load that holds a place in the load line (a URL's download goes " +
             "through source-bytes' fetchBytes); " +
             "the rest (screenshot capability, video capture and estimation, AI, the XR camera and menu, the model " +
@@ -75,11 +77,11 @@ const INVENTORY: Record<string, Covered> = {
         reason: "kindOf loads the version 2 check to tell a file's kind; it returns a fact and draws nothing",
     },
     "src/session/projectFile.ts": {
-        count: 5,
+        count: 6,
         kind: "load",
         reason:
-            "a version 2 open's modules, loaded after the open took its place in the load line; " +
-            "save, describe and inspect read the session or a file and draw nothing",
+            "a version 2 open's modules, and a migrated version 1 open's, loaded after the open took its " +
+            "place in the load line; save, describe and inspect read the session or a file and draw nothing",
     },
     "src/session/GraphSession.ts": {
         count: 1,

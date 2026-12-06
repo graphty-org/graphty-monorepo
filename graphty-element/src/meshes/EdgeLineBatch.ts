@@ -4,7 +4,9 @@ import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 
 import { Buffer } from "@babylonjs/core/Buffers/buffer.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { UniqueIdGenerator } from "@babylonjs/core/Misc/uniqueIdGenerator.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { UNTIMED_AGE } from "../session/time/ageFade";
@@ -16,6 +18,7 @@ import {
     EDGE_STATIC_FLOATS,
     JOIN_FLOATS_PER_PIECE,
     JOIN_SLOT_ATTRIBUTES,
+    JOIN_TEMPLATE_INDICES,
     WIDENED_FLOATS_PER_PIECE,
 } from "./edgeJoinShader";
 import type { Xyz } from "./edgeRoute";
@@ -35,6 +38,13 @@ const FLOATS_PER_SLOT = JOIN_FLOATS_PER_PIECE;
  * a pattern's above 0.
  */
 const CURVE_MARK = -1;
+
+/**
+ * Indices of the join template's rectangle alone: its first two triangles (`JOIN_TEMPLATE_INDICES`). A piece that
+ * meets no neighbor puts every join vertex on a side vertex, so the template's other eight triangles have no area and
+ * draw no pixel; SwiftShader still spent most of a frame of 9,228 such pieces on them (issue #10725).
+ */
+const RECTANGLE_INDEX_COUNT = 6;
 
 /** Slots a new batch starts with, before the first doubling. */
 const INITIAL_SLOTS = 32;
@@ -102,6 +112,53 @@ const drawOrdered = new WeakSet();
  */
 export function edgeDrawPlace(mesh: { readonly alphaIndex: number }): number {
     return drawOrdered.has(mesh) ? mesh.alphaIndex : Infinity;
+}
+
+/** Edge meshes made by an edge a style hid, and drawn by no shown edge since ({@link noteEdgeMeshes}). */
+const madeHidden = new WeakSet<AbstractMesh>();
+/** When an edge mesh made hidden was first drawn by a shown edge: the place it was made at on the batched path. */
+const madeWhenShown = new WeakMap<AbstractMesh, number>();
+
+/**
+ * The next of the ids Babylon gives what it makes (a material's `uniqueId`): what {@link noteEdgeMeshes} reads a mesh
+ * made since against.
+ * @returns The id.
+ */
+export function nextMadeId(): number {
+    return UniqueIdGenerator.UniqueId;
+}
+
+/**
+ * When an edge mesh was made, as the graph draws it among the others of its rank in 2D (`Graph.#drawOverMap`): its
+ * material's `uniqueId`, or for one an edge a style hid made, when a shown edge first drew in it.
+ * @param mesh - The mesh, which has a material.
+ * @param material - Its material.
+ * @param material.uniqueId - The material's id.
+ * @returns The place, lowest drawn first.
+ */
+export function edgeMeshMadeAt(mesh: AbstractMesh, material: { readonly uniqueId: number }): number {
+    return madeWhenShown.get(mesh) ?? material.uniqueId;
+}
+
+/**
+ * Note the meshes an `Edge` was just painted into (#11165). In 2D every edge lies at one depth, so which of two crossing
+ * lines is on top is the order their meshes are drawn in, which is the order they were made in. The objects path makes
+ * an `Edge`'s meshes even while a style hides it, and the batched path makes nothing for it; so a mesh made by a hidden
+ * edge is drawn as made when the first shown edge draws in it, where the batched path makes it.
+ * @param meshes - The meshes (a pulled batch as the line batch it draws with).
+ * @param shown - Whether the edge is shown.
+ * @param since - {@link nextMadeId} before the paint: a mesh whose material's id is above it was made by it.
+ */
+export function noteEdgeMeshes(meshes: Iterable<AbstractMesh>, shown: boolean, since: number): void {
+    for (const mesh of meshes) {
+        if (shown) {
+            if (madeHidden.delete(mesh)) {
+                madeWhenShown.set(mesh, nextMadeId());
+            }
+        } else if ((mesh.material?.uniqueId ?? -1) > since && !madeWhenShown.has(mesh)) {
+            madeHidden.add(mesh);
+        }
+    }
 }
 
 /**
@@ -200,6 +257,25 @@ export function segmentMatrixToRef(srcPoint: Vector3, dstPoint: Vector3, out: Ma
 }
 
 /**
+ * Take the lowest number out of a free list.
+ *
+ * ponytail: a scan of the free list per number taken; keep it sorted if a profile shows the scan.
+ * @param free - The list.
+ * @param above - Take only a number above this one.
+ * @returns The number, or undefined when the list holds none above it.
+ */
+export function takeLowest(free: number[], above = -1): number | undefined {
+    let at = -1;
+    for (let i = 0; i < free.length; i++) {
+        if (free[i] > above && (at < 0 || free[i] < free[at])) {
+            at = i;
+        }
+    }
+
+    return at < 0 ? undefined : free.splice(at, 1)[0];
+}
+
+/**
  * Every edge line drawn with one appearance, as instances of a single mesh: one draw call however
  * many edges are in it.
  *
@@ -233,6 +309,16 @@ export class EdgeLineBatch {
      * ({@link EdgeLineBatch.fitCurveTemplate}, #10423).
      */
     private curves = 0;
+
+    /**
+     * Per slot, 1 while its piece meets a neighbor ({@link EdgeLineBatch.meetsNeighbor}); null for a batch whose mesh is
+     * not the one-piece join template. While no slot does, the mesh draws the template's rectangle alone
+     * ({@link EdgeLineBatch.fitTemplate}).
+     */
+    private meeting: Uint8Array | null;
+
+    /** Slots whose piece meets a neighbor: the slots marked in {@link EdgeLineBatch.meeting}. */
+    private meetings = 0;
 
     /** Every slot, live or free, packed end to end, {@link EdgeLineBatch.stride} floats each. */
     private slots: Float32Array;
@@ -401,6 +487,10 @@ export class EdgeLineBatch {
         this.statics = widened ? new Float32Array(INITIAL_SLOTS * EDGE_STATIC_FLOATS) : null;
         this.slots = new Float32Array(INITIAL_SLOTS * this.stride);
         this.matrices = meta.joinedLine === true ? null : new Float32Array(INITIAL_SLOTS * FLOATS_PER_MATRIX);
+        this.meeting =
+            meta.joinedLine === true && mesh.getTotalIndices() === JOIN_TEMPLATE_INDICES.length
+                ? new Uint8Array(INITIAL_SLOTS)
+                : null;
         this.ageState = batchUploadFrames.edgeAges(scene);
         this.ageable = meta.joinedLine === true && meta.opaque !== true;
         // A batch built while lines fade by age starts with the look: it has drawn nothing yet.
@@ -510,12 +600,14 @@ export class EdgeLineBatch {
      * @param owner - The edge it draws, whose row says how old it is when lines fade by age; a slot
      *     with none draws as the newest.
      * @param lowest - Take the lowest free slot rather than the last freed ({@link EdgeLineBatch.takeHeld}).
+     * @param above - With `lowest`, take the lowest free slot above this one, or a new slot: a curve's next part, drawn
+     *     right after the part before it.
      * @returns The slot's index, which the caller keeps until it releases it.
      */
-    acquire(owner?: SlotOwner, lowest = false): number {
+    acquire(owner?: SlotOwner, lowest = false, above = -1): number {
         this.live++;
 
-        let index = lowest ? this.takeLowestFree() : this.free.pop();
+        let index = lowest ? takeLowest(this.free, above) : this.free.pop();
         if (index === undefined) {
             if (this.highWater === this.slots.length / this.stride) {
                 this.grow();
@@ -686,24 +778,6 @@ export class EdgeLineBatch {
     }
 
     /**
-     * Take the lowest free slot off the free list.
-     *
-     * ponytail: a scan of the free list per slot taken; keep it sorted if a profile shows the scan.
-     * @returns The slot, or undefined when none is free.
-     */
-    private takeLowestFree(): number | undefined {
-        const { free } = this;
-        let at = -1;
-        for (let i = 0; i < free.length; i++) {
-            if (at < 0 || free[i] < free[at]) {
-                at = i;
-            }
-        }
-
-        return at < 0 ? undefined : free.splice(at, 1)[0];
-    }
-
-    /**
      * Hand a slot back, and stop drawing it.
      *
      * ponytail: the free list never shrinks and the slots are never compacted, so a graph that
@@ -871,6 +945,67 @@ export class EdgeLineBatch {
         const now = this.isCurve(index);
         if (now !== was) {
             this.curves += now ? 1 : -1;
+        }
+
+        const { meeting } = this;
+        if (meeting !== null) {
+            const meets = this.meetsNeighbor(index) ? 1 : 0;
+            if (meets !== meeting[index]) {
+                meeting[index] = meets;
+                this.meetings += meets === 1 ? 1 : -1;
+            }
+        }
+    }
+
+    /**
+     * Whether a slot's piece meets a neighbor at either end: its corner before is not its start, or its corner after
+     * not its end. Only then do the join template's triangles past its rectangle have area (`edgeJoinShader`); a
+     * straight edge and a zeroed slot meet none, and a whole curve's slot is counted by {@link EdgeLineBatch.curves}.
+     * @param index - The slot.
+     * @returns True when it meets one.
+     */
+    private meetsNeighbor(index: number): boolean {
+        if (this.isCurve(index)) {
+            return false;
+        }
+
+        const s = this.slots;
+        const at = index * this.stride;
+        for (let k = 0; k < 3; k++) {
+            if (s[at + k] !== s[at + 3 + k] || s[at + 9 + k] !== s[at + 6 + k]) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Draw the one-piece join template's rectangle alone while no slot's piece meets a neighbor, and the whole template
+     * once one does: the same pixels either way, since the rest of the template has no area then. Checked at each
+     * upload, after {@link EdgeLineBatch.fitCurveTemplate}.
+     *
+     * THE SUB-MESH'S COUNT, NOT THE INDICES. The rectangle is the template's first six indices, so only how many are
+     * drawn changes, with nothing uploaded. New indices would also make a new sub-mesh, and a frozen list of what is
+     * drawn (`UpdateManager.settleActiveMeshFreeze`) keeps drawing the old one, at its old count, from the new buffer.
+     */
+    private fitTemplate(): void {
+        if (this.meeting === null || this.copies !== 1) {
+            return;
+        }
+
+        const sub = this.mesh.subMeshes.at(0);
+        if (sub === undefined) {
+            return;
+        }
+
+        const count = this.meetings === 0 ? RECTANGLE_INDEX_COUNT : JOIN_TEMPLATE_INDICES.length;
+        if (sub.indexCount !== count) {
+            sub.indexCount = count;
+            // Drawing part of the indices makes the sub-mesh no longer "global", and a sub-mesh that is not answers
+            // its own box, which nothing ever computed: a transparent pass sorting by it read undefined. It answers
+            // the mesh's box, as it did while global.
+            sub.setBoundingInfo(this.mesh.getBoundingInfo());
         }
     }
 
@@ -1061,6 +1196,23 @@ export class EdgeLineBatch {
     }
 
     /**
+     * One end of the line in a slot, appended to `out` as x, y, z, as {@link EdgeLineBatch.endsOf} reads it, with no
+     * vector made: a fit reads every curve's points this way (issue #11330).
+     * @param index - The slot.
+     * @param end - 0 for its start, 1 for its end.
+     * @param out - Where the numbers go.
+     */
+    endInto(index: number, end: 0 | 1, out: number[]): void {
+        if (this.hiddenInPlace(index)) {
+            out.push(0, 0, 0);
+            return;
+        }
+
+        const at = index * this.stride + (this.isCurve(index) ? 0 : 3) + 3 * end;
+        out.push(this.slots[at], this.slots[at + 1], this.slots[at + 2]);
+    }
+
+    /**
      * Where a slot's two ends are among its floats: its piece's start and end, or a curve slot's two centers, which
      * its edge reads its drawn points from instead (`Edge.drawnCurve`).
      * @param index - The slot.
@@ -1103,6 +1255,7 @@ export class EdgeLineBatch {
         }
 
         this.fitCurveTemplate();
+        this.fitTemplate();
         this.followAges();
         const { uploads } = this;
         if (this.ageRuns.dirty && this.ages !== null) {
@@ -1662,6 +1815,12 @@ export class EdgeLineBatch {
             const statics = new Float32Array(this.statics.length * 2);
             statics.set(this.statics);
             this.statics = statics;
+        }
+
+        if (this.meeting !== null) {
+            const meeting = new Uint8Array(this.meeting.length * 2);
+            meeting.set(this.meeting);
+            this.meeting = meeting;
         }
 
         if (this.hidden !== null) {

@@ -51,7 +51,7 @@ describe("source-steps off: nothing changes", () => {
         assert.notInclude(saved, "join.add");
         assert.notInclude(saved, '"joins"', "no sources and steps in the sources member");
         const digest = createHash("sha256").update(JSON.stringify({ sources, events, saved })).digest("hex");
-        assert.strictEqual(digest, "79e500c1976195ca15216745da71d196532b1717704564fbdd3168bd140408b5");
+        assert.strictEqual(digest, "31191782f3279a897b754760fe622f1c4bd04bf58616a2d07e66fbd2667d9f06");
         session.dispose();
     });
 
@@ -86,12 +86,12 @@ describe("source-steps off: nothing changes", () => {
             .sort((x, y) => `${x.name}${x.target}`.localeCompare(`${y.name}${y.target}`));
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Filtered Out", "Selected", "Hovered"],
+            ["Everything", "Filtered Out", "Selected", "Hovered", "Peeked"],
         );
         assert.notInclude(JSON.stringify(rows), "graphty:source-draft");
         // Taken with the experiment off: the rows as every consumer gets them today.
         const digest = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
-        assert.strictEqual(digest, "9311d23f16a9a68f9e847fb9ffef8e99eb81e751b81917cd759879035775e972");
+        assert.strictEqual(digest, "0fcd6de5afccbd3c858287b2edca99aa2b29ba184ca87735f215beace10f5f03");
         const reads = await session.styles.add({
             name: "Draft",
             target: "node",

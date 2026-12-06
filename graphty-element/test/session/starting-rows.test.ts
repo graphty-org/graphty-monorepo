@@ -1,5 +1,5 @@
 /**
- * @file The starting rows (Everything, Selected and Hovered) behind the `startingRows` project
+ * @file The starting rows (Everything, Selected, Hovered and Peeked) behind the `startingRows` project
  * setting, the `{ match: "state" }` selector they read, that they are ordinary rows, and the
  * `runPlacement` setting that puts a run's layer on top of the reader's rows.
  */
@@ -93,10 +93,14 @@ describe("the starting rows", () => {
 
         assert.isFalse(session.config.startingRows);
         assert.strictEqual(session.config.runPlacement, "beneath");
-        assert.deepStrictEqual(session.styles.tree(), []);
+        assert.deepStrictEqual(
+            session.styles.tree().map((each) => [each.name, each.pin]),
+            [["Everything", "none"]],
+            "only the default look, an ordinary row",
+        );
     });
 
-    it("arrive with the setting in one step: Everything pinned to the bottom, Selected and Hovered to the top", async () => {
+    it("arrive with the setting in one step: Everything pinned to the bottom, Selected, Hovered and Peeked to the top", async () => {
         const session = await lesMis();
 
         await session.config.set({ startingRows: true });
@@ -109,6 +113,7 @@ describe("the starting rows", () => {
                 ["Filtered Out", "top"],
                 ["Selected", "top"],
                 ["Hovered", "top"],
+                ["Peeked", "top"],
             ],
             "bottom first",
         );
@@ -127,13 +132,17 @@ describe("the starting rows", () => {
         });
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Mine", "Filtered Out", "Selected", "Hovered"],
+            ["Everything", "Mine", "Filtered Out", "Selected", "Hovered", "Peeked"],
         );
 
         await session.undo();
         await session.undo();
         assert.isFalse(session.config.startingRows);
-        assert.deepStrictEqual(session.styles.tree(), [], "one undo takes the setting and its rows back");
+        assert.deepStrictEqual(
+            session.styles.tree().map((each) => [each.name, each.pin]),
+            [["Everything", "none"]],
+            "one undo takes the setting and its rows back, and gives back the default look they replaced",
+        );
     });
 
     it("Selected follows the selection with no step, and draws a halo and a band with no glow", async () => {
@@ -199,6 +208,7 @@ describe("the starting rows", () => {
                 ["Everything", "bottom"],
                 ["Filtered Out", "top"],
                 ["Pointer", "top"],
+                ["Peeked", "top"],
             ],
         );
         assert.strictEqual(session.styles.get(part(session, "Everything", "node"))?.set?.["node.color"], "#00ff00");
@@ -209,21 +219,31 @@ describe("the starting rows", () => {
         await session.undo();
         assert.deepStrictEqual(
             session.styles.tree().map((each) => each.name),
-            ["Everything", "Filtered Out", "Selected", "Hovered"],
+            ["Everything", "Filtered Out", "Selected", "Hovered", "Peeked"],
         );
     });
 });
 
 describe("run placement", () => {
     /**
-     * A session with the starting rows and a fixed node color on Everything, then a Louvain run.
+     * A session with the starting rows, a fixed node color on Everything and, when asked, on a
+     * reader's row above it, then a Louvain run.
      * @param placement - The run placement.
-     * @returns The session and how many nodes the run's color layer paints.
+     * @param mine - Whether a reader's row above Everything fixes the node color too.
+     * @returns How many nodes the run's color layer paints.
      */
-    async function louvainOverEverything(placement: "beneath" | "top"): Promise<number> {
+    async function louvainOverEverything(placement: "beneath" | "top", mine = true): Promise<number> {
         const session = await lesMis();
         await session.config.set({ startingRows: true, runPlacement: placement });
         await session.styles.writeRow(row(session, "Everything").id, { set: { color: "#888888" } });
+        if (mine) {
+            await session.styles.addRow({
+                name: "Mine",
+                target: "node",
+                selector: { match: "everything" },
+                set: { "node.color": "#444444" },
+            });
+        }
 
         await session.runs.start("louvain", {});
         await session.styles.settled();
@@ -239,11 +259,15 @@ describe("run placement", () => {
         return session.styles.counts(layer.id).painted["node.color"] ?? 0;
     }
 
-    it("beneath (the default) lets a fixed Everything color hold a run back", async () => {
+    it("beneath (the default) lets a reader's fixed color hold a run back", async () => {
         assert.strictEqual(await louvainOverEverything("beneath"), 0);
     });
 
-    it("top puts a run's groups over a fixed Everything color", async () => {
+    it("beneath never lets the floor, Everything, hold a run back: it is the base look", async () => {
+        assert.strictEqual(await louvainOverEverything("beneath", false), LES_MISERABLES.ids?.length);
+    });
+
+    it("top puts a run's groups over a reader's fixed color", async () => {
         assert.strictEqual(await louvainOverEverything("top"), LES_MISERABLES.ids?.length);
     });
 });

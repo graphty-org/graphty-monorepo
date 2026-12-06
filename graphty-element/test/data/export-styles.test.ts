@@ -274,6 +274,21 @@ describe("styles written into a file come back as the same layers", () => {
         );
     }
 
+    it("writes what the default look's row binds to data, not only its fixed values", async () => {
+        const session = await chain();
+        const [floor] = session.styles.tree();
+        await session.styles.writeRow(floor.id, {
+            set: { "node.color": undefined },
+            encode: { "node.color": { by: "data.w", palette: "viridis" } },
+        });
+        const result = exportSession(session, "gexf", { styles: true });
+
+        const back = await loadBack(await result.text(), "gexf");
+        assert.deepEqual(picture(back), picture(session), "the bound colors come back");
+        session.dispose();
+        back.dispose();
+    });
+
     it("writes a palette as the colors it paints, says so, and draws the same colors after a load", async () => {
         const session = await chain();
         await session.styles.add({

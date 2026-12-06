@@ -80,11 +80,22 @@ async function heavyLayout(graph: Graph): Promise<void> {
  * The tick watchers are added, and a tick that skipped its frame between two landings is waited
  * for, BEFORE acting: a newly added frame observer is itself a reason to draw, so watchers added
  * with the act would count their own frame as the act's.
+ *
+ * Input sent through the DevTools protocol reaches the page only after a round trip through the
+ * test server, which in a busy run took over a hundred ticks: counted from the send, the layout's
+ * next landing (drawn before the input even arrived) passed for the input's frame (issue #11708).
+ * So for input the ticks are counted from the tick its event reached the canvas.
  * @param graph - The graph.
  * @param act - What changes the picture; not awaited before ticks are watched.
+ * @param arrives - The canvas event the act's input reaches the page as; omitted for an act that
+ *     changes the picture as it is called.
  * @returns How many ticks it took, and whether a layout landing was published in the tick that drew.
  */
-async function firstDrawAfter(graph: Graph, act: () => unknown): Promise<{ ticks: number; landedInIt: boolean }> {
+async function firstDrawAfter(
+    graph: Graph,
+    act: () => unknown,
+    arrives?: "wheel" | "pointermove",
+): Promise<{ ticks: number; landedInIt: boolean }> {
     const engine = layoutOf(graph);
     const { ticks: counts } = renderManagerOf(graph);
     let ticks = 0;
@@ -112,13 +123,25 @@ async function firstDrawAfter(graph: Graph, act: () => unknown): Promise<{ ticks
         await nextFrame();
     }
 
-    acted = true;
+    const arrived = (): void => {
+        acted = true;
+    };
+    if (arrives === undefined) {
+        acted = true;
+    } else {
+        graph.canvas.addEventListener(arrives, arrived, { capture: true, once: true });
+    }
+
     const acting = act();
     while (first === null) {
         await nextFrame();
     }
 
     await acting;
+    if (arrives !== undefined) {
+        graph.canvas.removeEventListener(arrives, arrived, { capture: true });
+    }
+
     graph.scene.onAfterRenderObservable.remove(drew);
     graph.engine.onEndFrameObservable.remove(ended);
     return first;
@@ -174,22 +197,24 @@ describe("skipping the frames between two landings of a GPU layout", () => {
         graph.setLayoutBehavior({ rendering: { onDemand: false } });
         await heavyLayout(graph);
         const center = { x: 240, y: 180 };
-        const changes: Record<string, () => unknown> = {
-            "a camera move": () => wheel(graph.canvas, center, 120),
-            "a hover": () => hover(graph.canvas, nodePoint(graph, "n0")),
-            "a restyle": () =>
-                graph.getSession().styles.add({
-                    name: "blue",
-                    target: "node",
-                    selector: { match: "everything" },
-                    set: { "node.color": "#0000ff" },
-                }),
-            "a selection": () => graph.selectNode("n1"),
+        const changes: Record<string, [() => unknown, ("wheel" | "pointermove")?]> = {
+            "a camera move": [() => wheel(graph.canvas, center, 120), "wheel"],
+            "a hover": [() => hover(graph.canvas, nodePoint(graph, "n0")), "pointermove"],
+            "a restyle": [
+                () =>
+                    graph.getSession().styles.add({
+                        name: "blue",
+                        target: "node",
+                        selector: { match: "everything" },
+                        set: { "node.color": "#0000ff" },
+                    }),
+            ],
+            "a selection": [() => graph.selectNode("n1")],
         };
-        for (const [change, act] of Object.entries(changes)) {
-            const first = await firstDrawAfter(graph, act);
+        for (const [change, [act, arrives]] of Object.entries(changes)) {
+            const first = await firstDrawAfter(graph, act, arrives);
             // Drawn by the change itself, not left for the next landing: the first frame after it
-            // came within two ticks, or in a tick that landed nothing.
+            // reached the element came within two ticks, or in a tick that landed nothing.
             assert.isTrue(
                 first.ticks <= 2 || !first.landedInIt,
                 `${change} was first drawn ${String(first.ticks)} ticks later, with a landing`,

@@ -1,7 +1,9 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { noteSlabOutline } from "./convexHit";
@@ -31,15 +33,24 @@ export function setLabelBox(mesh: Mesh, outline: readonly Point2[]): void {
 }
 
 /**
- * Give a mesh the label box another mesh has, if it has one: a batched row's anchor stands in for
- * its source mesh.
- * @param from - The mesh whose box is shared.
- * @param to - The mesh that takes it.
+ * A batched row's anchor (design/rendering/row-renderer.md 4.7): a scene node with no mesh of its own, which the row's
+ * labels hang from and are placed against as they would be against the mesh the batch draws the row from. A
+ * geometry-free mesh in its place cost about 7.5 KB of heap for every labeled row, about 750 MB at 100,000 labeled
+ * nodes (issue #10978).
  */
-export function shareLabelBox(from: Mesh, to: Mesh): void {
-    const box = LABEL_BOXES.get(from);
-    if (box !== undefined) {
-        LABEL_BOXES.set(to, box);
+export class LabelAnchor extends TransformNode {
+    /**
+     * An anchor for one row.
+     * @param name - Its name.
+     * @param scene - Its scene.
+     * @param box - The mesh the row is drawn from, whose box the labels are placed against.
+     */
+    constructor(
+        name: string,
+        scene: Scene,
+        readonly box: () => AbstractMesh,
+    ) {
+        super(name, scene);
     }
 }
 

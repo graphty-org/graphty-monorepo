@@ -11,11 +11,9 @@ export { nodeBox } from "../r2-1-fraud-ring/bank.js";
 import { applyLayout } from "../r2-5b-and-more/more.js";
 
 /**
- * What every basics clip shares. Cosmograph is off: with it on, a 2D/3D switch lays the graph out
- * again from a jumble instead of flattening or lifting the drawing (README.md, "Known app defects");
- * file-styles is off as on the other Les Miserables clips.
+ * What every basics clip shares: file-styles is off as on the other Les Miserables clips.
  */
-export const BASICS_CLIP = { chapter: 1, featuresOff: ["file-styles", "cosmograph"] };
+export const BASICS_CLIP = { chapter: 1, featuresOff: ["file-styles"] };
 /** The clips that open the sample before setup. */
 export const BASICS_DATA = { ...BASICS_CLIP, dataset: "Les Miserables" };
 

@@ -119,7 +119,7 @@ await element.loadFromUrl(url, {
 | `labelSizes`   | `"proportional"` | `"proportional"` scales label sizes by the factor `lengths` scales every other length by, so each label keeps its size against its node; `"file"` keeps the file's label sizes as they are                                                                                                                                                                                                             |
 | `labelLayers`  | none             | Deprecated, and ignored: every label position the file sets is drawn, element by element, by one layer (`node.labelLocation`)                                                                                                                                                                                                                                                                          |
 | `toolDefaults` | `true`           | Passed to the file's reader: whether a property the file leaves unset gets the default the reader knows for it (below)                                                                                                                                                                                                                                                                                 |
-| `framing`      | `"element"`      | `"file"` frames a replacing load's node centers the padding the file states, or the box its program fits to its canvas (Pajek's 0..1 square), when it states one; `"element"` leaves the project's framing as it is                                                                                                                                                                                    |
+| `framing`      | `"element"`      | `"file"` frames a replacing load as the file's program does, as far as the file states it: its node centers the padding the file states in, the box its program fits to its canvas (Pajek's 0..1 square), and never past the largest zoom its program fits at (yEd's 100 percent); `"element"` leaves the project's framing as it is                                                                   |
 | `imageBaseUrl` | none             | The URL a picture the file names by a relative path (a node's image, a table cell's picture) is resolved against, usually the file's own URL; without it the path is loaded as written, which the browser resolves against the page. A file read from a `Blob` or from text has no URL, so only this gives one                                                                                         |
 
 Every 2D node shape is drawn as the element's flat shape of the same name (`ellipse`, `rectangle`, `hexagon`,
@@ -172,7 +172,8 @@ and sized by a `team` attribute gives:
   table does not list is left to the layers beneath; a Cytoscape continuous mapping becomes a
   `stops` binding (see [Styling](./styling#literal-values-and-bound-values)); label colors, sizes
   and fonts bind the label channels `node.labelColor`, `node.labelSize` and the rest.
-- **Where they sit**: directly above the element's base layers, under every layer you add, so
+- **Where they sit**: directly above the floor (the bottom row that selects everything, a new
+  project's default look), under every layer you add, so
   your own layers always paint over the file's.
 - **`source`** is `{ by: "user" }`, as for a layer you add yourself: once loaded, nothing on a
   layer says which file, format or program it came from. The load's report lists the layers it

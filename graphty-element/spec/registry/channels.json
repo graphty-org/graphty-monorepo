@@ -425,6 +425,12 @@
             "experimental": "file-styles"
         },
         {
+            "channel": "node.labelTurnFirst",
+            "target": "node",
+            "accepts": "boolean",
+            "experimental": "file-styles"
+        },
+        {
             "channel": "node.labelBox",
             "target": "node",
             "accepts": "enum",
@@ -3199,6 +3205,12 @@
             "target": "edge",
             "accepts": "enum",
             "values": ["box", "words"],
+            "experimental": "file-styles"
+        },
+        {
+            "channel": "edge.labelTurnFirst",
+            "target": "edge",
+            "accepts": "boolean",
             "experimental": "file-styles"
         },
         {

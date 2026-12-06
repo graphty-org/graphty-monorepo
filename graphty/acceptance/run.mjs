@@ -10,7 +10,7 @@
  *   node graphty/acceptance/run.mjs --workers 1        one browser
  *   node graphty/acceptance/run.mjs --list             the routes, nothing run
  *   node graphty/acceptance/run.mjs --dist <dir>       another build (default graphty/dist)
- *   node graphty/acceptance/run.mjs --features cosmograph  the app opened with these experiments on
+ *   node graphty/acceptance/run.mjs --features file-styles the app opened with these experiments on
  *                                                      (?features=...); writes tmp/dry-run-<features>/
  *
  * Every route ends with a reload that empties session storage as Safari does, and fails when the screen
@@ -474,12 +474,27 @@ async function walk(chromium, route, origin) {
         stage = "reloading as Safari does (session storage emptied)";
         await Promise.race([reloadKeepsScreen(b.page, lossesOf(route)), hang]);
         assert.deepEqual(pageErrors, [], "the page threw script errors after the reload");
-        // which of graphty-element's render paths drew the route (null: no graph open), so a run with the
-        // cosmograph experiment on fails when the app still draws with the default path
+        // which of graphty-element's render paths drew the route (null: no graph open). The app draws every
+        // graph on renderPath "batched" (#11671), so a route that ends on any other path fails, and so does
+        // one whose nodes the batches drew none of (a context that cannot batch draws every node as an object)
         stage = "reading the render path";
-        out.renderPath = await b.page.evaluate(() => document.querySelector("graphty-element")?.renderPath ?? null);
-        if (FEATURES.split(",").includes("cosmograph") && out.renderPath !== null)
-            assert.equal(out.renderPath, "batched", "the cosmograph experiment draws with the batched render path");
+        const drawn = await b.page.evaluate(() => {
+            const el = document.querySelector("graphty-element");
+            return el ? { path: el.renderPath, rows: el.rowCounts } : null;
+        });
+        out.renderPath = drawn?.path ?? null;
+        if (drawn) {
+            assert.equal(
+                drawn.path,
+                "batched",
+                "the app draws every graph on renderPath batched, not the objects path",
+            );
+            if (drawn.rows.batchedNodes + drawn.rows.objectNodes > 0)
+                assert.ok(
+                    drawn.rows.batchedNodes > 0,
+                    `the batches drew none of the nodes: ${drawn.rows.objectNodes} drawn as objects`,
+                );
+        }
         out.result = "pass";
     } catch (err) {
         out.reason = `${stage}: ${err.message.split("\n").slice(0, 6).join(" ").replaceAll(/\s+/g, " ")}`;

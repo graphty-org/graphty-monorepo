@@ -433,6 +433,9 @@ const ISSUE_WORDS: Readonly<Partial<Record<string, readonly [one: string, many: 
     "rows-as-nodes": ["row read as a node", "rows read as nodes"],
     "mixed-type": ["mixed types", "mixed types"],
     "could-be-yes-no": ["value could be yes/no", "values could be yes/no"],
+    "location-unmatched": ["place not found", "places not found"],
+    "location-ambiguous": ["ambiguous place", "ambiguous places"],
+    "location-unplaced": ["node with no location", "nodes with no location"],
 };
 
 /**
@@ -466,6 +469,7 @@ const FIX_WORDS: Readonly<Record<string, string>> = {
     // Leaving an unknown end out removes the node made for it and every edge that names it.
     "leave-out": "Remove nodes and edges",
     merge: "Merge",
+    "remove-exact": "Remove exact repeats",
     keep: "Keep",
     "keep-first": "Keep first",
     "merge-rows": "Merge rows",
@@ -490,6 +494,7 @@ const FIX_DONE: Readonly<Record<string, string>> = {
     "add-nodes": "added as nodes",
     "leave-out": "left out",
     merge: "merged",
+    "remove-exact": "removed",
     keep: "kept",
     "keep-first": "kept first",
     "merge-rows": "merged",

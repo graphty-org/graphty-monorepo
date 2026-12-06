@@ -427,6 +427,7 @@ const STATE_NAMES = {
     filteredOut: "Is filtered out",
     outsideWindow: "Is outside the time window",
     pinned: "Is pinned",
+    peeked: "Is peeked",
 } as const;
 
 /**
@@ -651,7 +652,8 @@ export function LayerValues({
                 state === "ghosted" ||
                 state === "filteredOut" ||
                 state === "outsideWindow" ||
-                state === "pinned" ? null : (
+                state === "pinned" ||
+                state === "peeked" ? null : (
                     <StateValues key={state} session={session} state={state} />
                 ),
             )}

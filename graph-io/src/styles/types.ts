@@ -598,6 +598,11 @@ export interface NodeStyleValues {
     readonly labelOnTop: boolean;
     /** How far the label is turned, in degrees clockwise on screen, 0 up to 360. */
     readonly labelRotation: number;
+    /**
+     * Whether a turned label outside its node is turned first and placed against the node by the box it is drawn in,
+     * as yEd places one; unset or false, it is placed unturned and then turned about its pivot (Cytoscape, Pajek).
+     */
+    readonly labelTurnFirst: boolean;
     /** The color of a box drawn behind the label's text (vis-network `font.background`). */
     readonly labelBackground: StyleColor;
     /** The opacity of that box, 0..1. */
@@ -1488,6 +1493,8 @@ export type StyleTool =
     | "cytoscape-fallbacks"
     /** Cytoscape.js 3.x. */
     | "cytoscape-js"
+    /** Cytoscape Web (web.cytoscape.org), which draws a CX2 file with Cytoscape.js. */
+    | "cytoscape-web"
     /** Graphviz. */
     | "graphviz"
     /** yEd and yFiles for Java 2.x. */
@@ -1834,6 +1841,17 @@ export interface StyleLengths {
      * a program whose layout lets nodes overlap.
      */
     readonly gap?: number;
+    /**
+     * The largest zoom the program's fit-to-content framing uses, in CSS px per one of the file's lengths: yEd never
+     * zooms past 100 percent (1), so a small drawing fills only part of its canvas. Absent for a program that enlarges
+     * a fit as far as the canvas allows.
+     */
+    readonly maxZoom?: number;
+    /**
+     * Whether the program's own layout of a file that stores no positions sets each connected component apart, in
+     * rows, largest first, rather than letting the components drift apart (Cytoscape desktop). Absent when it does not.
+     */
+    readonly packComponents?: boolean;
 }
 
 /**

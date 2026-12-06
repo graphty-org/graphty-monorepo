@@ -223,6 +223,12 @@ export interface WorkspaceState {
     readonly rightWidth: number;
     readonly dockHeight: number;
     readonly dockOpen: boolean;
+    /**
+     * Whether both side panels (the left panel and the inspector) are hidden. Only Hide panels hides
+     * them, at every window width; Show panels or going to any place brings them back (panelsRule).
+     * Nothing else, the timeline's dock included, opens or closes them.
+     */
+    readonly panelsHidden: boolean;
     /** How fast the timeline plays: 1, 2 or 4 steps a second. The reader's choice, not saved with the project. */
     readonly timeSpeed: 1 | 2 | 4;
     /**
@@ -444,7 +450,7 @@ export interface WorkspaceState {
     /** Camera > Auto-rotate: whether the 3D view turns on its own. A view preference, never saved. */
     readonly autoRotate: boolean;
     /**
-     * Camera > Focus selected: the camera glides to the selection and keeps it centered while it
+     * Views > Cameras > Focus selected: the camera glides to the selection and keeps it centered while it
      * moves (graphty-element's `camera.pivotOnSelection`). On by default; a view preference, never saved.
      */
     readonly followSelection: boolean;
@@ -557,7 +563,9 @@ export interface WorkspaceState {
      * so far, and whether its settings are open. Also the words typed and not yet written in a
      * property row's text field (`node:<row ids>:<channel>`, words only) and in a pop-out's text
      * field (`field:<channel>:<field name>`). And the table column being renamed (`dock:rename`,
-     * its id as `typing`) with the name typed so far (`dock:rename:words`).
+     * its id as `typing`) with the name typed so far (`dock:rename:words`). And the timeline's Time
+     * window pop-over, open (`time:window`, as `settings`), with the From and To typed in it
+     * (`time:window:from`, `time:window:to`), each for the range it opened on (as `typing`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
@@ -602,6 +610,22 @@ export interface WorkspaceState {
      * the column it is sorted by.
      */
     readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
+    /**
+     * The toolbar's Layout popover as the reader left it (`popover`): the layout row whose form is
+     * open beside the list (null: the list alone).
+     */
+    readonly layoutWork: Readonly<Record<string, { readonly picked: string | null }>>;
+    /**
+     * What the reader edited in each layout form and has not applied, by layout row
+     * (`<layout id>/<engine>`), with the values the form opened on: a form closed without Apply
+     * opens again on the edits while it would still open on the same values.
+     */
+    readonly layoutDrafts: Readonly<
+        Record<
+            string,
+            { readonly basis: Readonly<Record<string, unknown>>; readonly values: Readonly<Record<string, unknown>> }
+        >
+    >;
     /**
      * What the reader set in the Load custom model dialog: the address loaded, the layer's own
      * settings and each model's Name and settings (the loaded files cannot come back); null: nothing.
@@ -719,6 +743,7 @@ export const ON_RELOAD = {
     rightWidth: "this tab: changes on every drag step, too often to write to autosaved work",
     dockHeight: "this tab: changes on every drag step, too often to write to autosaved work",
     dockOpen: "kept",
+    panelsHidden: "kept",
     timeSpeed: "kept",
     dockTab: "kept",
     dockArrangement: "kept",
@@ -789,6 +814,8 @@ export const ON_RELOAD = {
     bulkFields: "kept",
     groupLists: "kept",
     matchesWork: "kept",
+    layoutWork: "kept",
+    layoutDrafts: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
@@ -904,6 +931,7 @@ const INITIAL: WorkspaceState = {
     rightWidth: PANEL_MIN,
     dockHeight: DOCK_DEFAULT,
     dockOpen: false,
+    panelsHidden: false,
     timeSpeed: 1,
     dockTab: "nodes",
     dockArrangement: {
@@ -982,6 +1010,8 @@ const INITIAL: WorkspaceState = {
     bulkFields: {},
     groupLists: {},
     matchesWork: {},
+    layoutWork: {},
+    layoutDrafts: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,
@@ -1042,6 +1072,21 @@ export function openRun(): { readonly opened: Promise<void>; readonly settle: Se
 export function startOpening(entry: Omit<Opening, "settle">): Pick<WorkspaceState, "opening" | "opened"> {
     const { opened, settle } = openRun();
     return { opening: { ...entry, settle }, opened };
+}
+
+/** Where the workspace folds for a phone: frame.css's narrow width. */
+export const PHONE_WIDTH = "(max-width: 720px)";
+
+/**
+ * What a write does to the side panels besides what it names, for every writer at once (owner,
+ * 2026-09-14: "remove the panel locks and remove autohide. the panels are always open unless the
+ * user clicks the button to hide them"): going to a place shows them. Nothing else hides or shows
+ * them, and showing or hiding them changes nothing else.
+ * @param fields - the write.
+ * @returns the fields to merge in besides the write's own.
+ */
+function panelsRule(fields: Partial<WorkspaceState>): Partial<WorkspaceState> {
+    return fields.panelsHidden === undefined && "place" in fields ? { panelsHidden: false } : {};
 }
 
 /** The store. */
@@ -1106,13 +1151,14 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
             // A notice that is not a failure is spoken once, politely, by the status line (its
             // toast is not an alert); a failure's toast is its own alert. A write that says its
             // own words keeps them.
-            const fields =
+            const spoken =
                 given.notice !== undefined &&
                 given.notice !== null &&
                 given.notice.error !== true &&
                 !("announcement" in given)
                     ? { ...given, announcement: given.notice.message }
                     : given;
+            const fields = { ...spoken, ...panelsRule(spoken) };
             // Opening a layer row selects that layer: a selection's Style tab goes on editing it.
             const opened = fields.inspected?.kind === "layer-row" ? fields.inspected.id : undefined;
             // A link that opens a row on a tab of its own (a layer's look opens on Style) wins over the last pick.

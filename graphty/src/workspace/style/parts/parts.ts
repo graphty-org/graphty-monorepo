@@ -281,6 +281,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "node.labelShiftY",
                             "node.labelShiftOf",
                             "node.labelGapOf",
+                            "node.labelTurnFirst",
                             "node.labelRotation",
                             "node.labelOnTop",
                         ],
@@ -567,6 +568,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "edge.labelShiftY",
                             "edge.labelShiftOf",
                             "edge.labelGapOf",
+                            "edge.labelTurnFirst",
                             "edge.labelRotation",
                             "edge.labelOnTop",
                         ],
@@ -697,27 +699,6 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
         { id: "shaders", title: "Shaders", items: [{ id: "shaders", name: "Shaders", main: ["edge.shaders"] }] },
     ],
 };
-
-/**
- * One kind's parts without the properties an experiment that is off keeps out (see
- * `experimentChannelsOff` in ../words): an item left with none is dropped.
- * @param side - nodes or edges.
- * @param off - the properties to leave out.
- * @returns the parts.
- */
-export function partsFor(side: "node" | "edge", off: ReadonlySet<Channel>): readonly PartSpec[] {
-    if (off.size === 0) {
-        return PARTS[side];
-    }
-    const keep = (channels: readonly Channel[] | undefined): readonly Channel[] =>
-        (channels ?? []).filter((channel) => !off.has(channel));
-    return PARTS[side].map((part) => ({
-        ...part,
-        items: part.items
-            .map((item) => ({ ...item, main: keep(item.main), tail: keep(item.tail) }))
-            .filter((item) => itemChannels(item).length > 0),
-    }));
-}
 
 /** The channels the panel offers nowhere, and why. */
 export const NOT_OFFERED: Readonly<Partial<Record<Channel, string>>> = {

@@ -147,7 +147,6 @@ import type { HiddenNotDrawn, SessionVisibilityApi, TimeWindow, VisibilityApi, V
 export type SessionCapabilities = Pick<Capabilities, "acceleration" | "xr" | "calibration"> & {
     /**
      * The limits in force.
-     * @experimental cosmograph
      */
     readonly limits: Readonly<DefaultableLimits>;
 };
@@ -533,12 +532,12 @@ export interface FindHitBase {
         readonly value: FindMatchValue;
     };
     /**
-     * Present when the element is in the graph but `session.visibility` hides it (the time window
-     * is part of that filter). Never present under `scope: "visible"`, which leaves hidden
-     * elements out.
+     * Present when the element is in the graph but `session.visibility`'s filters hide it. A time
+     * window never sets it: what lies outside the window is hidden by drawing, not by the filter.
+     * Never present under `scope: "visible"`, which leaves hidden elements out.
      */
     readonly excludedBy?: {
-        /** Hidden by the visibility filter, the time window included. */
+        /** Hidden by the visibility filter; the time window is never part of it. */
         readonly kind: "filter";
     };
     /**
@@ -792,12 +791,12 @@ export interface Neighbor {
     /** How many edges join the two along the direction followed, each counted once. */
     readonly edgeCount: number;
     /**
-     * Present when the neighbor is in the data but the session's visibility filter hides it.
-     * `"filter"` covers `visibility.set()` and `visibility.setWindow()` alike: the time window is
-     * part of the one visibility filter. Open: more kinds may be added.
+     * Present when the neighbor is in the data but the session's visibility filter hides it. A
+     * time window never sets it: what lies outside the window is hidden by drawing, not by the
+     * filter. Open: more kinds may be added.
      */
     readonly excludedBy?: {
-        /** Hidden by the visibility filter, the time window included. */
+        /** Hidden by the visibility filter; the time window is never part of it. */
         readonly kind: "filter";
     };
 }
@@ -1277,7 +1276,8 @@ export interface SessionStatus {
         /** Edges in the store, which mid-load can exceed the edges that have been drawn. */
         readonly edges: number;
         /**
-         * Nodes the filters and the time window have left showing.
+         * Nodes the filters have left showing. A time window never narrows this count: what lies
+         * outside it is hidden by drawing, and `session.time.inside` counts what lies inside it.
          *
          * This is the DATA scope, and it is the number a status bar means by "showing 1,204 of
          * 50,000". It is NOT the render set: above the renderer's ceiling fewer nodes are drawn
@@ -1285,7 +1285,7 @@ export interface SessionStatus {
          * whatever happened to reach a mesh.
          */
         readonly visibleNodes: number;
-        /** Edges the filters and the time window have left showing, on the same terms. */
+        /** Edges the filters have left showing, on the same terms. */
         readonly visibleEdges: number;
     };
     /** The direction the current snapshot is frozen with; false for a disposed session. */
@@ -1370,6 +1370,14 @@ export interface SessionRecordSource {
      * @returns the attribute bag, or undefined when nothing is held for that edge
      */
     edgeAttributes(index: number): SessionAttributes | undefined;
+    /**
+     * One attribute of the edge at this row: what `edgeAttributes(index)?.[key]` answers, without
+     * the copy that call may make of the record.
+     * @param index - the dense edge index in the current snapshot
+     * @param key - the attribute key
+     * @returns the value, or undefined when the edge carries none
+     */
+    edgeAttribute?(index: number, key: string): unknown;
 }
 
 /**
@@ -1461,9 +1469,11 @@ export interface SessionDataApi {
      * Every node, in the graph's order: the records {@link node} reads one at a time. Walks the
      * whole graph on every call, so read it when the graph changes, not every frame.
      * @param options - Which nodes.
-     * @param options.scope - `"visible"` for what the filter and the time window show, `"graph"` for
-     *     every node; absent, the working graph (what the filters show, the time window aside)
-     *     while the session's `workingGraph` is on, every node while it is off.
+     * @param options.scope - `"visible"` for what the filters show, `"graph"` for every node;
+     *     absent, the working graph (what the filters show) while the session's `workingGraph` is
+     *     on, every node while it is off. A time window never narrows any scope: it hides what lies
+     *     outside it by drawing (the element state `"outsideWindow"`, which a style layer selects),
+     *     and `session.time.inside` counts what lies inside it.
      * @returns the records, deep-frozen
      */
     nodes(options?: { readonly scope?: "graph" | "visible" }): readonly NodeRecord[];
@@ -1471,9 +1481,11 @@ export interface SessionDataApi {
      * Every edge, in the graph's order: the records {@link edge} reads one at a time. Walks the
      * whole graph on every call, so read it when the graph changes, not every frame.
      * @param options - Which edges.
-     * @param options.scope - `"visible"` for what the filter and the time window show, `"graph"` for
-     *     every edge; absent, the working graph (what the filters show, the time window aside)
-     *     while the session's `workingGraph` is on, every edge while it is off.
+     * @param options.scope - `"visible"` for what the filters show, `"graph"` for every edge;
+     *     absent, the working graph (what the filters show) while the session's `workingGraph` is
+     *     on, every edge while it is off. A time window never narrows any scope: it hides what lies
+     *     outside it by drawing (the element state `"outsideWindow"`, which a style layer selects),
+     *     and `session.time.inside` counts what lies inside it.
      * @returns the records, deep-frozen
      */
     edges(options?: { readonly scope?: "graph" | "visible" }): readonly EdgeRecord[];
@@ -1485,9 +1497,10 @@ export interface SessionDataApi {
      * const { nodes, edges } = session.data.count();
      * ```
      * @param options - What to count.
-     * @param options.scope - `"visible"` for what the filter and the time window show, `"graph"`
-     *     for the whole graph; absent, the working graph (what the filters show, the time window
-     *     aside) while the session's `workingGraph` is on (the default), the whole graph while it is off.
+     * @param options.scope - `"visible"` for what the filters show, `"graph"` for the whole graph;
+     *     absent, the working graph (what the filters show) while the session's `workingGraph` is on
+     *     (the default), the whole graph while it is off. A time window never narrows any scope;
+     *     `session.time.inside` counts what lies inside it.
      *     Under the `source-steps` experiment, `source` and `type` count only one source's or one
      *     type's elements (see {@link SourceElementsFilter}); naming either with the experiment off
      *     throws `E_FEATURE_OFF`.
@@ -1568,7 +1581,7 @@ export interface SessionDataApi {
      * run, in the session's order, whose primary field holds one value per record of that kind.
      * Exactly the runs `nodePage({ columns: [run] })` or `edgePage(...)` accepts, so a table
      * offers its result columns without trying each run. A run still computing is listed; its
-     * column comes back `pending`.
+     * column comes back `pending`. A run that stopped with no result (canceled or failed) is not.
      * @param kind - `"node"` for {@link nodePage}, `"edge"` for {@link edgePage}
      * @returns one entry per run, in the order `session.runs.list()` returns them
      */
@@ -2333,9 +2346,9 @@ export interface SessionDataApi {
      * @param id - The node.
      * @param path - A path {@link SessionDataApi.structureValues} lists (`graphty.degree`).
      * @param options - Where to measure.
-     * @param options.scope - `"visible"` measures among what the filter and the time window leave
-     *     shown, where a hidden node has no value; `"graph"` the whole graph. Default `"graph"`, or the
-     *     working graph (what the filters leave shown, the time window aside) while the session's
+     * @param options.scope - `"visible"` measures among what the filters leave shown (a time
+     *     window never narrows it), where a hidden node has no value; `"graph"` the whole graph.
+     *     Default `"graph"`, or the working graph (what the filters leave shown) while the session's
      *     `workingGraph` option is on (since 3.40.0).
      * @returns The value, or undefined for an unknown node or a path that is no structure value.
      * @throws A `GraphtyError` with `E_DISPOSED` when the session has been disposed.
@@ -2512,7 +2525,9 @@ export interface SessionDataApi {
      * @returns settles once the step is recorded
      * @throws A `GraphtyError` with `E_UNKNOWN_ATTRIBUTE` (`details.paths`) for a path nothing
      *     answers, and `E_BAD_COMMAND` (`details.reason` `"empty-name"`, `"name-taken"`,
-     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take.
+     *     `"reads-itself"`, `"no-terms"` or `"bad-weight"`) for a name or terms it cannot take,
+     *     and with `details.reason` `"not-numeric"` (`details.path`) for a term with no number
+     *     in any element, such as a text or yes-or-no field.
      * @since 3.57.0
      */
     deriveScore(name: string, terms: readonly ScoreTerm[], options?: DeriveOptions): Promise<void>;
@@ -2588,9 +2603,9 @@ export interface SessionDataApi {
      * @param column - the column; an attribute descriptor can be passed as it is
      * @param options - `bins`: how many bars, or how many values a categorical column lists (20
      *     by default, 1 to 100); `scale`: a numeric column's axis, as `RunResult.histogram` takes it;
-     *     `scope`: `"visible"` counts only what the filter and the time window leave shown,
-     *     `"graph"` every element -- default `"graph"`, or the working graph (what the filters
-     *     leave shown, the time window aside) while the session's `workingGraph` option is on
+     *     `scope`: `"visible"` counts only what the filters leave shown (a time window never
+     *     narrows it), `"graph"` every element -- default `"graph"`, or the working graph (what
+     *     the filters leave shown) while the session's `workingGraph` option is on
      *     (since 3.40.0). Under the `source-steps` experiment, `source` and `type` count only one
      *     source's or one type's elements (see {@link SourceElementsFilter}); with `source`, each
      *     reads that source's own value, so another source's value for the same column is not
@@ -2617,9 +2632,9 @@ export interface SessionDataApi {
      * @param options - What to count.
      * @param options.kind - Nodes or edges; by default the kind `readableValues()` lists the path
      *     on, nodes first.
-     * @param options.scope - `"visible"` counts only what the filter and the time window leave
-     *     shown (`total` included), `"graph"` every element. Default `"graph"`, or the working graph
-     *     (what the filters leave shown, the time window aside) while the session's `workingGraph`
+     * @param options.scope - `"visible"` counts only what the filters leave shown (`total`
+     *     included; a time window never narrows it), `"graph"` every element. Default `"graph"`, or
+     *     the working graph (what the filters leave shown) while the session's `workingGraph`
      *     option is on (since 3.40.0).
      * @param options.source - Under the `source-steps` experiment: count only the elements this
      *     source supplied, reading a data column as that source's own value. Throws `E_FEATURE_OFF`
@@ -2686,9 +2701,9 @@ export interface SessionDataApi {
     /**
      * The graph's shape. Walked once per snapshot and cached.
      * @param options - What to measure.
-     * @param options.scope - `"visible"` measures only what the filters and the time window leave
-     *     showing (the same as the whole graph while nothing is hidden). Default `"all"`, or the
-     *     working graph (what the filters leave shown, the time window aside) while the session's
+     * @param options.scope - `"visible"` measures only what the filters leave showing (the same as
+     *     the whole graph while nothing is hidden; a time window never narrows it). Default `"all"`,
+     *     or the working graph (what the filters leave shown) while the session's
      *     `workingGraph` option is on.
      * @param options.source - Under the `source-steps` experiment: measure only the nodes and edges
      *     this source supplied, with the ends of those edges. Throws `E_FEATURE_OFF`
@@ -3325,8 +3340,8 @@ export interface DraftColumn extends Pick<
  * `LoadChoices.kindIds` `"scoped"`, or an edge's, which loads as its `kind` attribute. Given in
  * place (`data.setRole`), `kind` names the column `data.kinds()` counts, without reading the rows
  * again. The {@link LocationKind}s (`latitude`, `longitude`, `coordinates`, `country`, `region`, `city`) are
- * where a node's location is read from, one column per kind (`data.setRole` only). `x`, `y` and
- * `z` are the columns a node's drawn position is read from (`data.setRole` only): with an `x` and a
+ * where a node's location is read from, one column per kind. `x`, `y` and
+ * `z` are the columns a node's drawn position is read from: with an `x` and a
  * `y` column, every node whose two values are finite numbers is placed there, as a record's
  * `position` places it (`z` is 0 without a `z` column).
  */
@@ -3464,6 +3479,28 @@ export interface TableMapping {
     readonly sourceKind?: string | Endpoint | null;
     /** An edge table's target nodes' kind, as {@link TableMapping.sourceKind}. */
     readonly targetKind?: string | Endpoint | null;
+    /**
+     * A node table's x position column, as `data.setRole` gives the `x` role: with an `x` and a
+     * `y` column, each node whose two values are finite numbers loads at that position. Written to
+     * `data.knownFields.nodeXPath`.
+     */
+    readonly x?: string | null;
+    /** A node table's y position column. Written to `data.knownFields.nodeYPath`. */
+    readonly y?: string | null;
+    /** A node table's z position column (z is 0 without one). Written to `data.knownFields.nodeZPath`. */
+    readonly z?: string | null;
+    /** A node table's latitude column. Written to `data.knownFields.nodeLatitudePath`. */
+    readonly latitude?: string | null;
+    /** A node table's longitude column. Written to `data.knownFields.nodeLongitudePath`. */
+    readonly longitude?: string | null;
+    /** A node table's coordinates column. Written to `data.knownFields.nodeCoordinatesPath`. */
+    readonly coordinates?: string | null;
+    /** A node table's country column. Written to `data.knownFields.nodeCountryPath`. */
+    readonly country?: string | null;
+    /** A node table's region column. Written to `data.knownFields.nodeRegionPath`. */
+    readonly region?: string | null;
+    /** A node table's city column. Written to `data.knownFields.nodeCityPath`. */
+    readonly city?: string | null;
 }
 
 /** An edge endpoint column. */
@@ -3800,6 +3837,14 @@ export interface LoadedSource extends DataSourceDescriptor {
      */
     readonly totalEdges?: number;
     /**
+     * For a network source's load: how many of its nodes were last expanded with a `limit` that
+     * stopped before every neighbor was fetched (the expansion's `partial: true`), so a consumer
+     * can mark the load as capped. Absent when none is; a collapse or an expansion that fetches
+     * the rest clears a node.
+     * @since 3.63.0
+     */
+    readonly capped?: number;
+    /**
      * Where the load stands in the build. Present only under the source-steps experiment.
      * @experimental source-steps
      */
@@ -4097,7 +4142,8 @@ export interface JoinChoices {
      * Reduce the rows of one key (for `"edges"`, of one source and target pair) to one value per
      * column instead of keeping one row: the reduction for each column named, written under the
      * column's name, or several, each written as `<column> (<reduction>)`. A column may be a key
-     * column (count the rows). A brought column named here takes its first value. When present,
+     * column (count the rows), always written as `<column> (<reduction>)`, since the key keeps its
+     * own name. A brought column named here takes its first value. When present,
      * `repeated` is ignored and every row of a key counts; for `"edges"`, one edge per pair.
      * @since 3.38.0
      */
@@ -7052,8 +7098,17 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
      *   when the draft opened landed first; the draft stays open, to be discarded. Or
      *   `E_OVERLAP_UNANSWERED { space, source }` while a key-overlap question is open; the draft
      *   stays open.
+     * @param options - What the commit does besides.
+     * @param options.relayout - True runs the current layout again from the start over the committed
+     *     graph, in the same undo step as the commit, so one Undo takes back both (as
+     *     `session.layout.rerun()` would, without a second step). Ignored in a session that draws
+     *     nothing. Default false: the layout goes on from where the drawn draft placed the nodes.
+     * @example
+     * ```ts
+     * await draft.commit({ relayout: true }); // the joined graph, laid out afresh
+     * ```
      */
-    commit(): Promise<void>;
+    commit(options?: { readonly relayout?: boolean }): Promise<void>;
     /** Close the draft, leaving the graph, the history and the saved file as they were. */
     dispose(): void;
     /** Whether the draft is drawn on the graph: set by {@link SourceDraft.display}, off at first. */
@@ -7525,7 +7580,9 @@ export interface ProjectConfig {
      * Whether the project draws with its default rows: Everything (pinned to the bottom, writing
      * nothing), Selected (pinned to the top, drawing a solid node halo and edge band in the selection
      * settings' colors and sizes, a blue ring and band by default) and Hovered (pinned to the
-     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set). False by default. Turning it on writes the rows once, in the same step,
+     * top, writing nothing unless {@link ProjectConfig.hoveredStyle} is set), and Peeked (pinned to
+     * the top, a slate node halo and edge band on what `session.selection.peek` shows, the state
+     * `"peeked"`). False by default. Turning it on writes the rows once, in the same step,
      * and the selection settings ({@link ProjectConfig.selectionStyle}) draw nothing themselves.
      * With {@link ProjectConfig.pinnedStyle} set, a Pinned row comes too. A Timeline Hidden row
      * (the elements outside the time window, the state `"outsideWindow"`, hidden or ghosted as
@@ -7687,6 +7744,14 @@ export interface GraphFraming {
         /** The largest x and y. */
         readonly max: readonly [number, number];
     };
+    /**
+     * The largest zoom a fit may use, in CSS pixels per unit node positions are drawn in, more than 0: a small drawing
+     * is framed at this zoom, centered, rather than enlarged to fill the canvas. Absent (the default), a fit zooms as
+     * far as it needs to. A yEd file is framed so on import with file style option `framing: "file"`, as yEd's Fit
+     * Content never zooms past 100 percent (1 pixel per unit).
+     * @since 3.65.0
+     */
+    readonly maxZoom?: number;
 }
 
 /** Where a finished run's layer lands: see {@link ProjectConfig.runPlacement}. */
@@ -7870,12 +7935,28 @@ export interface SessionListenOptions {
      * back the frame that shows that repaint. With this set, the frames that apply it are drawn
      * first (a long repaint is applied over several) and the listener runs right after. Any event
      * may be heard this way: one that fires before its repaint has run (`history:changed` at an
-     * edit) waits for that repaint too, as `afterFrame()` does. Details are delivered in order, each once; with no frame
+     * edit) waits for that repaint too, as `afterFrame()` does. A detail with no repaint of its own (`history:changed`
+     * for `size`, `pending` or `evict`) waits only for the repaints queued before it, so it needs no new frame when
+     * those are drawn already. Details are delivered in order, each once; with no frame
      * coming (a hidden page, a stopped render loop, a session that draws nothing) they are
      * delivered in the next task.
      * @defaultValue false
      */
     readonly afterFrame?: boolean;
+    /**
+     * How many of a task's progress steps to hear: `"every"` step as it is reported, or at most one
+     * a `"frame"` (16 ms) for each run or load. Applies to `run:changed` and `progress:changed`
+     * with `phase: "progress"`; a step that starts a new phase of the work, every other phase and
+     * every other event always arrive. A run reports a step every 1,024 elements, many of them in
+     * one task, so a listener that redraws on each (a legend, a progress bar) can ask for one a frame.
+     *
+     * ```ts
+     * session.on("run:changed", redraw, { progress: "frame" });
+     * ```
+     * @defaultValue "every"
+     * @since 3.63.0
+     */
+    readonly progress?: "every" | "frame";
 }
 
 /**
@@ -9815,7 +9896,9 @@ export interface GraphSession {
      */
     readonly selection: SelectionApi;
     /**
-     * What is visible: the DATA scope, produced by the filters and the time window.
+     * What is visible: the DATA scope, produced by the filters. A time window never narrows it:
+     * what lies outside the window is hidden by drawing (the element state `"outsideWindow"`), and
+     * `session.time.inside` counts what lies inside it.
      *
      * Never the render set. Above the renderer's ceiling fewer elements are drawn than are
      * visible here, and "analyse the visible graph" means this model rather than whatever
@@ -9835,11 +9918,10 @@ export interface GraphSession {
      * it, and every layer is addressed by its id rather than by its place -- a position is what
      * goes wrong the moment anything else moves.
      *
-     * The bottom of every stack is the element's own: the layers that give a node and an edge
-     * their appearance before anything else is asked for. They carry `source.by === "element"`
-     * and `locked: true`, and removing, editing or moving one is refused. That is what a
-     * consumer tests rather than the layer's NAME, which two layers may share and a reader may
-     * change.
+     * A new project's stack starts with one ordinary row, Everything, that gives every node and
+     * edge its appearance before anything else is asked for. It is data written once, like any
+     * row a consumer adds: it can be edited, moved, hidden, locked or deleted, and a save keeps
+     * whatever was done to it.
      */
     readonly styles: StylesApi;
     /**
@@ -10243,7 +10325,6 @@ export interface CreateGraphSessionOptions {
      * session with no renderer draws nothing, so it holds them as given; on the element,
      * `limits` is honored only under `render-path="batched"`. `capabilities.limits` reports
      * what is in force.
-     * @experimental cosmograph
      */
     readonly limits?: Readonly<LimitsOption>;
     /**

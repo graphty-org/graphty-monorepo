@@ -281,8 +281,8 @@ export function planReplace(input: ReplaceInput): ReplacePlan {
 
 /**
  * A joined table of edges as its newer copy has it: the copy's rows, and how many of them match
- * two nodes the graph holds. A join of values keeps its record: a newer copy of it is joined
- * again with `editJoin`.
+ * two nodes the graph holds. Only a join of edges is replaced row by row; replaceSource joins a
+ * newer copy of any other join again (`replaceJoined`), so its record is returned unchanged.
  * ponytail: an end only this join made counts as matched; subtract the join's own nodes if the
  * count must match `joinReport` exactly.
  * @param join - the join as recorded

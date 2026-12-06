@@ -137,6 +137,7 @@ import {
     draftStyles,
     fileName,
     type JoinedTable,
+    joinedTableOf,
     keyExpression,
     LABEL_COLUMNS,
     LOAD_ROLES,
@@ -378,6 +379,7 @@ import type {
     RecordSort,
     RemapOptions,
     RemoveSourceResult,
+    ReplaceCounts,
     ReplaceReport,
     ReplaceUnboundCode,
     ResultColumn,
@@ -5794,6 +5796,10 @@ export class SessionData implements SessionDataApi {
         if (src === undefined) {
             throw this.unknownSource(key);
         }
+        const joined = this.storedSources().find((each) => each.key === key);
+        if (rejoinsCopy(joined) && source.source === undefined) {
+            return this.replaceJoined(this.sender("replace a load"), joined, source);
+        }
         if (source.source !== undefined && source.source !== ADDRESS_SOURCE) {
             throw new GraphtyError({
                 code: "E_UNSUPPORTED",
@@ -6265,6 +6271,10 @@ export class SessionData implements SessionDataApi {
             return this.replaceWithNetwork(key, entry, { ...source, source: source.source }, choices);
         }
 
+        if (rejoinsCopy(entry)) {
+            return this.replaceJoined(send, entry, source, choices.signal);
+        }
+
         // The command a draft of the copy would load, held back here: its rows are the copy's rows.
         let captured: DataImportCommand | undefined;
         let config: SessionCommand | undefined;
@@ -6399,6 +6409,135 @@ export class SessionData implements SessionDataApi {
             ],
         });
         return frozen({ nodes: plan.nodes, edges: plan.edges, unbound });
+    }
+
+    /**
+     * Replace a table joined as values, a merge or links with a newer copy of it: the copy's rows
+     * joined again with the join's own choices, in place of the old join, as one undoable step.
+     * @param send - the dispatch, taken when the verb was called
+     * @param entry - the joined table's load
+     * @param source - the newer copy
+     * @param signal - abandons reading the copy
+     * @returns what changed
+     */
+    private async replaceJoined(
+        send: (command: SessionCommand) => Promise<unknown>,
+        entry: LoadedSource & { readonly join: JoinRecord },
+        source: DataSourceInput,
+        signal?: AbortSignal,
+    ): Promise<ReplaceReport> {
+        const read =
+            this.heldRead(source) ??
+            (await readWithProgress(source, signal, (change) => {
+                this.writes.progress?.(change);
+            }));
+        const table = joinedTableOf(read);
+        let report: ReplaceReport = frozen({
+            nodes: { added: 0, removed: 0, changed: 0 },
+            edges: { added: 0, removed: 0, changed: 0 },
+            unbound: [],
+        });
+        await this.applyJoin(send, table, entry.join.choices, entry.join.shape, entry, (plan, graph) => {
+            const counts = this.rejoinCounts(entry, plan, graph);
+            report = frozen({ ...counts, unbound: [] });
+            const sum = (name: keyof ReplaceCounts): number => counts.nodes[name] + counts.edges[name];
+            return {
+                label: `Replaced ${entry.name ?? entry.key}`,
+                fact: {
+                    code: "data.replace-source",
+                    params: {
+                        key: entry.key,
+                        name: describeSource(table.source).name ?? null,
+                        added: sum("added"),
+                        removed: sum("removed"),
+                        changed: sum("changed"),
+                    },
+                },
+            };
+        });
+        return report;
+    }
+
+    /**
+     * What joining a newer copy of a joined table in place of the old join changes, counted
+     * against the graph as it is: nodes the joins made, edges by their ends, and values written.
+     * ponytail: a value the old join wrote that the new one leaves out is not counted as a change.
+     * @param entry - the joined table's load
+     * @param plan - the new join's plan
+     * @param graph - the graph the plan was made against, the old join taken back
+     * @returns the counts
+     */
+    private rejoinCounts(
+        entry: LoadedSource,
+        plan: JoinPlan,
+        graph: JoinGraph,
+    ): { nodes: ReplaceCounts; edges: ReplaceCounts } {
+        const snapshot = this.current();
+        const space = edgeSpaceOf(snapshot);
+        const provenance = this.provenance();
+        const nodeValues = (id: NodeId | EdgeId): Readonly<Record<string, unknown>> | undefined => {
+            const row = rowOfEitherSpelling(snapshot.ids, id);
+            return row === INVALID_INDEX ? undefined : (this.records?.nodeAttributes(row, id) ?? {});
+        };
+        const edgeValues = (id: NodeId | EdgeId): Readonly<Record<string, unknown>> | undefined => {
+            const row = space.indexOf(String(id));
+            return row === INVALID_INDEX ? undefined : (this.records?.edgeAttributes(row) ?? {});
+        };
+        const differs = (
+            held: Readonly<Record<string, unknown>> | undefined,
+            values: Readonly<Record<string, unknown>>,
+        ): boolean =>
+            held !== undefined &&
+            Object.entries(values).some(
+                ([name, value]) => name !== "id" && JSON.stringify(held[name]) !== JSON.stringify(value),
+            );
+        // The nodes the old join made are the ones its load supplied that taking it back removes.
+        const kept = new Set(graph.nodes.map((node) => String(node.id)));
+        const oldMade = new Set((provenance?.[entry.key]?.nodes ?? []).map(String).filter((id) => !kept.has(id)));
+        if (plan.kind === "rows") {
+            return { nodes: { added: 0, removed: 0, changed: 0 }, edges: { added: 0, removed: 0, changed: 0 } };
+        }
+        const newMade = new Set(
+            (plan.kind === "edges" ? nodesEdgesMake(plan, graph) : plan.newNodes.map((row) => row.id)).map(String),
+        );
+        const changedRows = (
+            target: "node" | "edge",
+            read: (id: NodeId | EdgeId) => Readonly<Record<string, unknown>> | undefined,
+        ): number =>
+            plan.kind === "values" && plan.target === target
+                ? plan.rows.filter((row) => differs(read(row.id), row.values)).length
+                : 0;
+        const nodes: ReplaceCounts = {
+            added: [...newMade].filter((id) => !oldMade.has(id)).length,
+            removed: [...oldMade].filter((id) => !newMade.has(id)).length,
+            changed:
+                plan.kind === "edges"
+                    ? plan.nodes.filter((node) => differs(nodeValues(node.id as NodeId), node)).length
+                    : changedRows("node", nodeValues),
+        };
+        if (plan.kind === "values") {
+            return { nodes, edges: { added: 0, removed: 0, changed: changedRows("edge", edgeValues) } };
+        }
+        const pairOf = (source: unknown, target: unknown): string =>
+            pairKey(source as NodeId, target as NodeId, snapshot.directed);
+        const before = new Map(
+            (provenance?.[entry.key]?.edges ?? []).flatMap((id) => {
+                const record = this.edge(id);
+                return record === undefined ? [] : [[pairOf(record.source, record.target), edgeValues(id)] as const];
+            }),
+        );
+        const after = new Map(plan.edges.map((edge) => [pairOf(edge[plan.source], edge[plan.target]), edge] as const));
+        return {
+            nodes,
+            edges: {
+                added: [...after.keys()].filter((pair) => !before.has(pair)).length,
+                removed: [...before.keys()].filter((pair) => !after.has(pair)).length,
+                changed: [...after].filter(([pair, edge]) => {
+                    const { [plan.source]: _source, [plan.target]: _target, ...values } = edge;
+                    return before.has(pair) && differs(before.get(pair), values);
+                }).length,
+            },
+        };
     }
 
     /**
@@ -7376,6 +7515,7 @@ export class SessionData implements SessionDataApi {
      * @param choices - the join
      * @param shape - the shape when the choices give none
      * @param previous - the joined table's load, when the join is being edited
+     * @param as - the step's label and fact when it is not a join's own, from the plan
      * @returns settles once the step is recorded
      */
     private async applyJoin(
@@ -7384,9 +7524,10 @@ export class SessionData implements SessionDataApi {
         choices: JoinChoices,
         shape: JoinShape,
         previous?: LoadedSource,
+        as?: JoinStepAs,
     ): Promise<void> {
         if (this.stepsOn()) {
-            await this.joinAsSteps(send, table, choices, shape, previous);
+            await this.joinAsSteps(send, table, choices, shape, previous, as);
             return;
         }
         const undo = previous === undefined ? undefined : this.unjoin(previous);
@@ -7422,11 +7563,13 @@ export class SessionData implements SessionDataApi {
 
         await send({
             op: "batch",
-            label: `${previous === undefined ? "Joined" : "Joined again"} ${table.name}`,
-            fact: {
-                code: previous === undefined ? "data.join" : "data.edit-join",
-                params: { key, name: table.name, shape: planned.shape, matched: planned.matched },
-            },
+            ...(as?.(plan, graph) ?? {
+                label: `${previous === undefined ? "Joined" : "Joined again"} ${table.name}`,
+                fact: {
+                    code: previous === undefined ? "data.join" : "data.edit-join",
+                    params: { key, name: table.name, shape: planned.shape, matched: planned.matched },
+                },
+            }),
             steps,
         });
     }
@@ -7473,6 +7616,7 @@ export class SessionData implements SessionDataApi {
      * @param choices - The join.
      * @param shape - The shape when the choices give none.
      * @param previous - The joined table's load, when the join is being edited.
+     * @param as - The step's label and fact when it is not a join's own, from the plan.
      */
     private async joinAsSteps(
         send: (command: SessionCommand) => Promise<unknown>,
@@ -7480,6 +7624,7 @@ export class SessionData implements SessionDataApi {
         choices: JoinChoices,
         shape: JoinShape,
         previous?: LoadedSource,
+        as?: JoinStepAs,
     ): Promise<void> {
         const unjoined = previous === undefined ? undefined : this.stepsUnjoin(previous.key);
         const graph = this.joinGraph(unjoined?.restored, unjoined?.gone);
@@ -7516,7 +7661,7 @@ export class SessionData implements SessionDataApi {
             op: "data.steps-set",
             edit: { kind: "set", value },
             copies,
-            as: {
+            as: as?.(plan, graph) ?? {
                 label: `${previous === undefined ? "Joined" : "Joined again"} ${table.name}`,
                 fact: {
                     code: previous === undefined ? "data.join" : "data.edit-join",
@@ -10717,6 +10862,19 @@ function nodesJoinAdded(load: LoadedSource, provenance: Provenance | undefined):
 
     const held = new Set((entry?.held ?? []).map(String));
     return held.size === 0 ? supplied : supplied.filter((id) => !held.has(String(id)));
+}
+
+/** A join step's label and fact when it is not the join's own, made from the join's plan. */
+type JoinStepAs = (plan: JoinPlan, graph: JoinGraph) => Required<Pick<BatchCommand, "label" | "fact">>;
+
+/**
+ * Whether replacing a load with a newer copy joins the copy again: a table joined as values, a
+ * merge or links. A table joined as edges is replaced row by row, as a load is.
+ * @param entry - the load
+ * @returns whether it does
+ */
+function rejoinsCopy(entry: LoadedSource | undefined): entry is LoadedSource & { readonly join: JoinRecord } {
+    return entry?.join !== undefined && entry.join.shape !== "edges";
 }
 
 /**

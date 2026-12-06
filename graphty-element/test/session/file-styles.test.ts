@@ -373,7 +373,7 @@ describe("a file's styles drawn by the load", () => {
             assert.notProperty(session.data.lastImport() ?? {}, "styles");
             assert.deepEqual(
                 session.styles.list().map((layer) => layer.name),
-                ["Node defaults", "Edge defaults"],
+                ["Everything", "Everything"],
             );
         }
 

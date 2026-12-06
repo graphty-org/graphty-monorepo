@@ -46,7 +46,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { hsv, interleave, near } from "./look-color.mjs";
-import { zoomUntilFound } from "./zoom-until.mjs";
+import { emptyOrZoomOut, zoomUntilFound } from "./zoom-until.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -788,15 +788,39 @@ function emptyPoint(page, nodesOnly = false) {
 }
 
 /**
+ * Off a moving layout, with no empty point for this camera: looked for again, then the camera wheels out on the canvas
+ * middle, untimed, until the drawing leaves some canvas empty (up to 40 ticks; #11711). The camera before the first
+ * tick is kept in `ctx.wheeledFrom`, for a set-up click to put back (see clickEmptyUntimed).
+ */
+async function emptyOrWheelOut(page, ctx) {
+    ctx.wheeledFrom = null;
+    const { point, ticks } = await emptyOrZoomOut(
+        () => emptyPoint(page),
+        async () => {
+            ctx.wheeledFrom ??= await page.evaluate(() => document.querySelector("graphty-element").getCameraState());
+            await page.mouse.move(ctx.center.x, ctx.center.y);
+            await page.mouse.wheel(0, 480);
+            await frames(page, 3);
+            await camStill(page);
+            ctx.dirty = true;
+        },
+        40,
+    );
+    if (ticks) console.log(`wheeled out ${ticks} times for empty canvas`);
+    return point;
+}
+
+/**
  * A point to press on empty canvas now, with the pointer moved there and no node hovered under it, or null. Off a
- * moving layout that is the case's empty point. While a layout runs, the point is found again (the nodes have moved
- * since the case's targets were found), and zoomed in on 10k or 100k nodes none may be clear of nodes and edges: the
- * camera then wheels out on the canvas middle, untimed, two ticks at a time, until one is clear (up to 80 times: a
+ * moving layout that is the case's empty point (searched for again, and the camera wheeled out, when it has none).
+ * While a layout runs, the point is found again (the nodes have moved since the case's targets were found), and
+ * zoomed in on 10k or 100k nodes none may be clear of nodes and edges: the camera then wheels out on the canvas middle, untimed, two ticks at a time, until one is clear (up to 80 times: a
  * force layout started from scattered nodes spreads past the framed graph, and 100k nodes took about 52); `ctx.zoomedIn` keeps the camera the next case puts back. A node can still slide under
  * the point after the check; the caller tells that press from a slow one by its result.
  */
 async function clearPoint(page, ctx) {
     if (!ctx.moving) {
+        ctx.empty ??= await emptyOrWheelOut(page, ctx);
         if (ctx.empty) await page.mouse.move(ctx.empty.x, ctx.empty.y);
         return ctx.empty;
     }
@@ -973,10 +997,24 @@ async function clickEmptyUntimed(page, ctx) {
         await frames(page, 2);
         await page.mouse.down();
         await page.mouse.up();
-        if (await until(page, "el.session.selection.nodes.length === 0 && el.session.selection.edges.length === 0"))
+        if (await until(page, "el.session.selection.nodes.length === 0 && el.session.selection.edges.length === 0")) {
+            await unwheel(page, ctx);
             return;
+        }
     }
     throw new Error("set-up: a click on empty canvas did not clear the selection");
+}
+
+/**
+ * After a set-up click that had to wheel out for empty canvas: the camera goes back to where the case found its
+ * targets, so the timed input runs at the camera it would have had (the empty point, found zoomed out, is dropped).
+ */
+async function unwheel(page, ctx) {
+    if (ctx.moving || !ctx.wheeledFrom) return;
+    await page.evaluate((c) => document.querySelector("graphty-element").setCameraState(c), ctx.wheeledFrom);
+    await camStill(page);
+    ctx.wheeledFrom = null;
+    ctx.empty = null;
 }
 
 async function selectUntimed(page, t) {

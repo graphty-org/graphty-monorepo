@@ -9,6 +9,7 @@ import type { StyleDocument } from "../../src/catalog/types";
 import type { GraphStore } from "../../src/data/GraphStore";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
+import { withoutDefaultLook } from "../helpers/withoutDefaultLook";
 import { type Harness, makeSession } from "./helpers";
 
 /**
@@ -61,6 +62,7 @@ function withDegree(): Harness {
  */
 async function built(): Promise<Harness["session"]> {
     const { session } = withDegree();
+    await withoutDefaultLook(session);
     await session.data.addNodes([{ id: "a" }, { id: "b" }, { id: "c" }]);
     await session.data.addEdges([
         { source: "a", target: "b" },

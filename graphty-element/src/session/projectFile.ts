@@ -40,6 +40,7 @@ import { COLUMNS_VALUE, type ColumnSettings } from "./commands/data";
 import { shaderIdsIn } from "./commands/shaderCopies";
 import { type CameraService } from "./commands/view";
 import type { SessionData } from "./data";
+import { dispatcherOf } from "./dispatchers";
 // The rest of document2/ is imported on demand from
 // document2/onDemand.ts where a version 2 file is saved or opened, so it stays out of the main entry.
 import { newDocumentId } from "./document2/basics";
@@ -1011,8 +1012,12 @@ export function dataMember(
     const nodeRows: Record<string, unknown>[] = nodes.map((node) =>
         placeholder(node, { id: node.id }, leaveOut?.nodes.get(node.id), heldFor(session.data.sourcesOf(node.id))),
     );
+    // A record read from the session carries the element's edge id under `id`; the file's own
+    // `id` (an edge id column named so) is read beside it, or the save would drop it (#11739).
+    const identity = dispatcherOf(session).services.edgeIdentity;
     const links: Record<string, unknown>[] = edges.map(({ id, ...rest }) => {
-        const edge: Record<string, unknown> = rest;
+        const own = identity?.ownId(id);
+        const edge: Record<string, unknown> = own === undefined ? rest : { id: own, ...rest };
         return placeholder(
             edge,
             { source: edge.source, target: edge.target },
@@ -2098,7 +2103,7 @@ function runsNotRunAsVersion1(
 }
 
 /**
- * Delete every row of the style tree, folders with their layers; the element's own layers stay.
+ * Delete every row of the style tree, folders with their layers.
  * @param tx - The transaction.
  */
 export async function clearStyleRows(tx: TransactionScope): Promise<void> {

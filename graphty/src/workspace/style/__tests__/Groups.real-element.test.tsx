@@ -163,7 +163,8 @@ function nodeOf(session: GraphSession, path: string, value: string): string {
  * @returns the value, a color as `#rrggbb`.
  */
 function drawn(session: GraphSession, id: string, channel: "node.color" | "node.shape"): unknown {
-    const value = session.styles.explain({ node: id }).merged[channel];
+    // A channel no row sets is drawn with its default.
+    const value = session.styles.explain({ node: id }).merged[channel] ?? session.styles.defaultValue(channel);
     if (channel === "node.color") {
         return (value as { hex?: string } | undefined)?.hex?.slice(0, 7).toLowerCase();
     }

@@ -40,7 +40,13 @@ import type { MeshCache } from "./MeshCache";
 import { PatternedLineMesh } from "./PatternedLineMesh";
 import { PatternedLineRenderer, type PatternType } from "./PatternedLineRenderer";
 import { ANIMATED_TEMPLATE, createPulledAnimatedLineMesh, followRenderSize } from "./pulledAnimatedLine";
-import { LEAN_TEMPLATE, type LeanLines, PulledLineBatch, type PulledRowTextures } from "./PulledLineBatch";
+import {
+    LEAN_TEMPLATE,
+    type LeanLines,
+    PulledLineBatch,
+    type PulledRowTextures,
+    smoothsLines,
+} from "./PulledLineBatch";
 import type { WaveShape } from "./shapeOutlines";
 import { Simple2DLineRenderer } from "./Simple2DLineRenderer";
 
@@ -460,6 +466,32 @@ export class EdgeMesh {
     }
 
     /**
+     * The width a joined line program is handed for an edge's line, and whether it is in world units -- the one rule
+     * for every joined line drawn for an edge: its 3D static line, its pulled piece, a row line, and a shader surface
+     * or effect drawn along it. In 2D, or with a joined pattern ({@link EdgeMesh.pulledPattern}), the width is
+     * `width / 40` world units; otherwise it is the 3D line's screen width, `width * 20`. An animated greased line is
+     * no joined line: it takes `width / 40` in its own units (`createAnimatedLine`). A shader surface replaces the
+     * line, pattern and all, so it passes `patterned: false` and keeps the solid line's width whatever `line.type` is.
+     * @param style - The resolved style.
+     * @param scene - The scene.
+     * @param width - The line's width, as `EdgeMeshOptions` has it.
+     * @param options - Options.
+     * @param options.patterned - False when the program draws no pattern of the line's own (a shader surface).
+     * @returns The width handed to the program, and whether it is in world units.
+     */
+    static drawnLineWidth(
+        style: EdgeStyleConfig,
+        scene: Scene,
+        width: number,
+        { patterned = true }: { patterned?: boolean } = {},
+    ): { width: number; worldWidth: boolean } {
+        // a pattern no joined line draws (null) is drawn as pattern elements, never by a joined line
+        const pattern = patterned ? this.pulledPattern(style, width) : null;
+        const worldWidth = this.drawsFlat(scene) || (pattern !== null && pattern !== undefined);
+        return { width: worldWidth ? width / 40 : width * 20, worldWidth };
+    }
+
+    /**
      * The thin-instance batch that draws one edge appearance, or null for a patterned line.
      *
      * EVERY LINE BUT A PATTERNED ONE IS A SLOT HERE (issues #419 and #444), so a style draws what
@@ -557,12 +589,15 @@ export class EdgeMesh {
 
                 return mesh;
             };
-        const staticLine = made(() => this.createStaticLine(options, style, scene, widened));
         const curve = style.line?.bezier === true;
         // Only a widened batch knows the whole edge's length, and a band or a gradient's piece,
         // which is not one, does not fade.
         const fade = widened ? this.fadeOf(style) : undefined;
         const opaque = this.drawsOpaque(style);
+        // the edge's own line smooths its straight lines under `antialias` "shader", as a pulled one does
+        // (`pulledBatch`); an unblended line is painted at full alpha, which would throw the smoothed edge away
+        const smooth = this.smoothsIn(scene, style, shared);
+        const staticLine = made(() => this.createStaticLine(options, style, scene, widened, false, undefined, smooth));
 
         if (this.drawsAsPattern(style)) {
             return null;
@@ -615,7 +650,7 @@ export class EdgeMesh {
                         scene,
                         widened,
                         style.line?.minScreenWidth,
-                        { fade, opaque, hollow: options.hollow },
+                        { fade, opaque, hollow: options.hollow, smooth },
                     ),
                 ),
                 scene,
@@ -713,8 +748,9 @@ export class EdgeMesh {
 
     /**
      * Whether a plain 3D line's batch lets a slot draw a whole curve (`curveRun`, `EdgeLineBatch.placeCurve`, #10046).
-     * Once one slot of a batch draws a curve, the batch draws every slot from the curve's template of `MAX_PIECES`
-     * copies, so a slot laid as a run of a slot a piece costs 64 times its piece. Not for a style whose curves are
+     * Once one slot of a batch draws a curve, the batch draws every slot from the curve template, `CURVE_RUN_COPIES`
+     * (8) copies of the join template (#10423), so a slot laid as a run of a slot a piece costs 8 times its piece.
+     * Not for a style whose curves are
      * routed (`routed`): a center arc (`line.arcRadius`) or a line through bends is laid a slot a piece, and a batch of
      * them that took the template for its few lone curves drew some fifty times the vertices it needs.
      * @param style - The resolved style.
@@ -801,6 +837,9 @@ export class EdgeMesh {
         if (leanLine === "smooth" && pass === "unblended") {
             leanLine = true;
         }
+        // A curve batch smooths the straight lines it draws as the lean program does, so a straight line is drawn the
+        // same from either batch, and from the object path's line batch (#10593).
+        const smooth = lean === "smooth" && pattern === undefined && this.smoothsIn(scene, style);
         let kind: "curve" | "lean" | "smooth" | true = true;
         let suffix = "";
         if (curve) {
@@ -815,16 +854,20 @@ export class EdgeMesh {
         // a 2D batch a width, as an `Edge`'s line batch is (`EdgeMesh.lineBatch`), so it can draw where that batch
         // draws (`pulledLineSortsWith`)
         const width = flat ? `|w${String(options.width)}` : "";
-        const key = `edge-pulled|${String(style.line?.minScreenWidth ?? 0)}${width}|${pass}${suffix}${flat ? "|2d" : ""}${patterned}`;
-        const curves = straightInCurve && kind === true ? this.curveBatchFor(cache, key, pass, pattern) : undefined;
+        const keyOf = (kindSuffix: string): string =>
+            `edge-pulled|${String(style.line?.minScreenWidth ?? 0)}${width}|${pass}${kindSuffix}${flat ? "|2d" : ""}${patterned}`;
+        const key = keyOf(suffix);
+        // a patterned line keeps its own batch
+        const inCurves = straightInCurve && kind !== "curve" && kind !== "lean" && pattern === undefined;
+        const curves = inCurves ? cache.pulledBatchMap.get(keyOf("|curve")) : undefined;
         if (curves !== undefined) {
             return curves;
         }
 
         return cache.getPulledBatch(key, () => {
             const mesh = flat
-                ? this.createFlatPulledLine(options, style, scene, leanLine, pattern, curve)
-                : this.createStaticLine(options, style, scene, false, kind, pattern);
+                ? this.createFlatPulledLine(options, style, scene, leanLine, pattern, curve, curve && smooth)
+                : this.createStaticLine(options, style, scene, false, kind, pattern, curve && smooth);
             // The rows are in graph-root's space, as a line batch's slots are.
             mesh.parent = scene.getTransformNodeByName("graph-root");
             const batch = new PulledLineBatch(
@@ -836,27 +879,24 @@ export class EdgeMesh {
                 kind === true && pattern === undefined,
                 rows,
             );
-            this.takeStraightLines(cache, key, curve, pattern, batch);
+            if (curve && pattern === undefined) {
+                this.takeStraightLines(cache, [keyOf(""), keyOf("|smooth")], batch);
+            }
             return batch;
         });
     }
 
     /**
-     * The curve batch a plain straight line of a key is drawn from, when one exists ({@link EdgeMesh.pulledBatch}'s
-     * `straightInCurve`). A patterned line keeps its own batch.
-     * @param cache - The cache that keeps the batches.
-     * @param key - The straight line's batch key.
-     * @param pass - Its pass.
-     * @param pattern - Its pattern, if any.
-     * @returns The curve batch, or undefined.
+     * Whether a scene's line of a style smooths its own straight lines (`smoothsLines`, antialias "shader"): not an
+     * unblended line, painted at full alpha, which would throw the smoothed edge away.
+     * @param scene - The scene.
+     * @param style - The resolved style.
+     * @param ownLine - Whether the batch draws edges' own lines (a batch shared by shape), not a selection band, an
+     *     outline or a gradient's piece, which keep hard edges.
+     * @returns True to build its batch with `JoinedLineOptions.smooth`.
      */
-    private static curveBatchFor(
-        cache: MeshCache,
-        key: string,
-        pass: string,
-        pattern: JoinedLineOptions["pattern"] | undefined,
-    ): PulledLineBatch | undefined {
-        return pattern === undefined ? cache.pulledBatchMap.get(key.replace(`|${pass}`, `|${pass}|curve`)) : undefined;
+    private static smoothsIn(scene: Scene, style: EdgeStyleConfig, ownLine = true): boolean {
+        return ownLine && smoothsLines(scene) && !this.drawsOpaque(style);
     }
 
     /**
@@ -864,20 +904,13 @@ export class EdgeMesh {
      * made it takes a piece, so they stay under that curve and every later straight line of the key joins them
      * ({@link PulledLineBatch.moveStraightInto}).
      * @param cache - The cache that keeps the batches.
-     * @param key - The new batch's key.
-     * @param curve - Whether it is a curve batch.
-     * @param pattern - Its pattern, if any.
-     * @param batch - The new batch.
+     * @param keys - The keys of the straight batches of the new batch's key: the join template's and the smoothed
+     *     lean program's.
+     * @param batch - The new curve batch.
      */
-    private static takeStraightLines(
-        cache: MeshCache,
-        key: string,
-        curve: boolean,
-        pattern: JoinedLineOptions["pattern"] | undefined,
-        batch: PulledLineBatch,
-    ): void {
-        if (curve && pattern === undefined) {
-            cache.pulledBatchMap.get(key.replace("|curve", ""))?.moveStraightInto(batch);
+    private static takeStraightLines(cache: MeshCache, keys: readonly string[], batch: PulledLineBatch): void {
+        for (const key of keys) {
+            cache.pulledBatchMap.get(key)?.moveStraightInto(batch);
         }
     }
 
@@ -890,6 +923,7 @@ export class EdgeMesh {
      * @param lean - Whether it draws the lean program (`EDGE_PULLED_LEAN`), as a straight 3D batch does.
      * @param pattern - A dashed or dotted line's pattern, as the 2D joined line draws it (`lineBatch`).
      * @param curve - Whether it is a curve batch (`EDGE_PULLED_CURVE`), as a 3D one is (#10083).
+     * @param smooth - Whether a curve batch smooths the straight lines it draws (`JoinedLineOptions.smooth`).
      * @returns The mesh.
      */
     private static createFlatPulledLine(
@@ -899,6 +933,7 @@ export class EdgeMesh {
         lean: LeanLines,
         pattern: JoinedLineOptions["pattern"] | undefined,
         curve: boolean,
+        smooth: boolean,
     ): Mesh {
         return CustomLineRenderer.createJoinedLineMesh(
             {
@@ -912,6 +947,7 @@ export class EdgeMesh {
                 pulledCurve: curve,
                 pulledLean: lean,
                 pattern,
+                smooth,
             },
             scene,
         );
@@ -1168,7 +1204,7 @@ export class EdgeMesh {
         // calculateArrowPosition() uses actualSize = length * scaleFactor
         // So the sphere's diameter must be length * scaleFactor
         const sphereDotScaleFactor = EdgeMesh.getArrowGeometry("sphere-dot").scaleFactor ?? 1;
-        const sphereDiameter = length * sphereDotScaleFactor; // e.g., 0.5 * 0.25 = 0.125
+        const sphereDiameter = length * sphereDotScaleFactor; // as wide as a dot cap: the whole arrow length
 
         return FilledArrowRenderer.capOf(
             scene,
@@ -1287,14 +1323,14 @@ export class EdgeMesh {
         widened = false,
         pulled: boolean | "curve" | "lean" | "smooth" = false,
         pattern?: JoinedLineOptions["pattern"],
+        smooth = false,
     ): Mesh {
         // A joined line: a straight edge is one piece with square ends, as it always was; a
         // curve's or a bent edge's pieces meet at their corners (design/edges/sharp-corners.md).
         return CustomLineRenderer.createJoinedLineMesh(
             {
                 // a pattern's width is in world units, as `lineBatch` gives the object path's patterned line
-                width: pattern === undefined ? options.width * 20 : options.width / 40, // Scale factor to match GreasedLine sizing
-                worldWidth: pattern !== undefined,
+                ...this.drawnLineWidth(style, scene, options.width),
                 pattern,
                 color: options.color,
                 opacity: this.opacityOf(style),
@@ -1306,6 +1342,7 @@ export class EdgeMesh {
                 pulled: pulled !== false,
                 pulledCurve: pulled === "curve",
                 pulledLean: pulled === "smooth" ? "smooth" : pulled === "lean",
+                smooth,
                 // a plain 3D line's slot may draw a whole lone curve (`EdgeLineBatch.placeCurve`, #10046)
                 curveRun: pulled === false && !widened && pattern === undefined && this.drawsCurveRuns(style),
             },
@@ -1572,21 +1609,14 @@ export class EdgeMesh {
         cap?: { lineWidth?: number; size?: number; breadth?: number },
     ): ArrowGeometry {
         switch (arrowType) {
-            // Center-based arrows (all use same positioning, no scaling)
+            // Center-based arrows (all use same positioning, no scaling): a sphere dot is as wide as a dot
             case "dot":
             case "open-dot":
-                return {
-                    positioningMode: "center", // Symmetric, positioned by center
-                    needsRotation: false,
-                    positionOffset: 0,
-                };
-
             case "sphere-dot":
                 return {
                     positioningMode: "center", // Symmetric, positioned by center
                     needsRotation: false,
                     positionOffset: 0,
-                    scaleFactor: 0.25, // Small dot-sized sphere (1/4 size)
                 };
 
             // A crossed delta's line runs on through its bar to the back of its delta
@@ -1811,13 +1841,25 @@ export class EdgeMesh {
             Math.max(10, Math.ceil(estimatedLength * EDGE_CONSTANTS.BEZIER_POINT_DENSITY)),
         );
 
+        // The cubic Bezier's points, written as plain numbers: a vector per term per point was seven objects a point,
+        // about 450 a curved edge, on every placement (issue #11330). The sums run in the same order, so the points
+        // are the same to the bit.
+        const [p1, p2] = controls;
         const points: number[] = [];
-
-        // Generate cubic Bezier curve points
         for (let i = 0; i <= numPoints; i++) {
             const t = i / numPoints;
-            const point = this.cubicBezier(t, srcPoint, controls[0], controls[1], dstPoint);
-            points.push(point.x, point.y, point.z);
+            const u = 1 - t;
+            const tt = t * t;
+            const uu = u * u;
+            const uuu = uu * u;
+            const ttt = tt * t;
+            const b = 3 * uu * t;
+            const c = 3 * u * tt;
+            points.push(
+                srcPoint.x * uuu + p1.x * b + p2.x * c + dstPoint.x * ttt,
+                srcPoint.y * uuu + p1.y * b + p2.y * c + dstPoint.y * ttt,
+                srcPoint.z * uuu + p1.z * b + p2.z * c + dstPoint.z * ttt,
+            );
         }
 
         return points;
@@ -1855,29 +1897,6 @@ export class EdgeMesh {
         const control2 = Vector3.Lerp(midPoint, dst, 0.5).add(perpendicular.scale(offset));
 
         return [control1, control2];
-    }
-
-    /**
-     * Cubic Bezier formula: B(t) = (1-t)³P₀ + 3(1-t)²tP₁ + 3(1-t)t²P₂ + t³P₃
-     * @param t - Interpolation parameter (0-1)
-     * @param p0 - Start point
-     * @param p1 - First control point
-     * @param p2 - Second control point
-     * @param p3 - End point
-     * @returns Interpolated point on the bezier curve
-     */
-    private static cubicBezier(t: number, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3): Vector3 {
-        const u = 1 - t;
-        const tt = t * t;
-        const uu = u * u;
-        const uuu = uu * u;
-        const ttt = tt * t;
-
-        return p0
-            .scale(uuu)
-            .add(p1.scale(3 * uu * t))
-            .add(p2.scale(3 * u * tt))
-            .add(p3.scale(ttt));
     }
 
     /**

@@ -365,6 +365,32 @@ describe("a node's neighbors with their weights", () => {
         session.dispose();
     });
 
+    it("follows only the edges a filter shows, in the list and in the Neighborhood selection", async () => {
+        // Every node stays shown; b and d are reached from a only over a hidden edge.
+        const { session } = makeSession({ directed: true });
+        await session.data.addNodes([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e" }]);
+        await session.data.addEdges([
+            { source: "a", target: "b", importance: 1 },
+            { source: "a", target: "c", importance: 9 },
+            { source: "a", target: "d", importance: 2 },
+            { source: "c", target: "d", importance: 9 },
+            { source: "d", target: "e", importance: 9 },
+        ]);
+        await session.visibility.set({ kind: "edges", where: "data.importance >= `5`" });
+
+        const listed = session.data
+            .neighbors("a", { scope: "visible", direction: "out", weight: null, limit: Infinity })
+            .records.map((row) => row.node.id);
+        assert.deepStrictEqual(listed, ["c"], "a hidden edge makes no neighbor in the shown graph");
+
+        await session.selection.apply({ neighborsOf: ["a"], depth: 1, direction: "out" });
+        assert.sameMembers([...session.selection.nodes], ["a", "c"], "one hop over shown edges");
+
+        await session.selection.apply({ neighborsOf: ["a"], depth: 2, direction: "out" });
+        assert.sameMembers([...session.selection.nodes], ["a", "c", "d"], "two hops reach d only through c");
+        session.dispose();
+    });
+
     it('keeps ids 1 and "1" apart, and reads __proto__ as an ordinary id', async () => {
         const session = createGraphSession({ workingGraph: false });
         await session.data.addNodes([{ id: "hub" }, { id: 1 }, { id: "1" }, { id: "__proto__" }]);

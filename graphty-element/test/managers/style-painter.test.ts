@@ -507,19 +507,21 @@ describe("StylePainter shared edge paints", () => {
         assert.isTrue(held.painter.edgePaint(1) === after);
     });
 
-    it("never shares the paint of an edge that carries content of its own", async () => {
+    it("shares the paint of edges whose words are the same (#10323)", async () => {
+        // A tooltip layer over every edge made each edge build, and each built Edge deep-compare, a style of its own.
         const held = harness();
         await held.styles.add({
             name: "labels",
             target: "edge",
             selector: { match: "everything" },
-            set: { "edge.label": "wire" },
+            set: { "edge.label": "wire", "edge.tooltip": "a wire" },
         });
         await held.paintAll();
 
         const first = held.painter.edgePaint(0);
         assert.strictEqual(first?.style.label?.text, "wire");
-        assert.isFalse(held.painter.edgePaint(1) === first, "a label is per edge, so its paint is too");
+        assert.strictEqual(first?.style.tooltip?.text, "a wire");
+        assert.isTrue(held.painter.edgePaint(1) === first, "the same words paint the same");
     });
 });
 
@@ -575,19 +577,22 @@ describe("StylePainter row paints, one look per mesh key", () => {
         assert.strictEqual(styles.size, NODES.length);
     });
 
-    it("never shares the style of a row that carries content of its own", async () => {
+    it("shares the style of rows whose words are the same, and never of rows with words of their own", async () => {
         const held = harness();
         await held.styles.add({
             name: "labels",
             target: "node",
             selector: { match: "everything" },
-            set: { "node.label": "host" },
+            encode: { "node.label": { by: "data.kind" } },
         });
         await held.paintAll();
 
         const first = held.painter.rowPaint(0);
         assert.strictEqual(first?.style.label?.text, "host");
-        assert.isFalse(held.painter.rowPaint(1)?.style === first?.style, "a label is per row, so its style is too");
+        assert.isTrue(held.painter.rowPaint(1)?.style === first?.style, "another host row shares it (#10323)");
+        const other = held.painter.rowPaint(2);
+        assert.strictEqual(other?.style.label?.text, "switch");
+        assert.isFalse(other?.style === first?.style, "a row with other words has a style of its own");
     });
 
     it("hands rows of one halo one style, and rows of two halos two (#10048)", async () => {
@@ -617,6 +622,32 @@ describe("StylePainter row paints, one look per mesh key", () => {
         assert.isFalse(host === switchRow, "a row with another halo color shares no style");
         assert.strictEqual(host, otherHost);
         assert.strictEqual(switchRow, otherSwitch);
+    });
+
+    it("hands rows that differ only in their tooltip one style, and answers each tooltip on demand (#11206)", async () => {
+        const held = harness();
+        await held.styles.add({
+            name: "tooltips",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.tooltip": { by: "data.kind", scale: "passthrough" } },
+            set: { "node.tooltipStyle": { color: "#00ff00" } },
+        });
+        await held.paintAll();
+
+        // A tooltip is drawn only on hover, so it is no part of the row's look: a tooltip on every
+        // row built a style per row and compared each one deep in its Node (3.1 s at 50,000 rows).
+        const styles = new Set(NODES.map((_, index) => held.painter.rowPaint(index)?.style));
+        assert.strictEqual(styles.size, 1, "a tooltip restyle built one style per row");
+        assert.isUndefined(held.painter.rowPaint(0)?.style.tooltip?.text, "a row's paint carries no tooltip");
+
+        const host = held.painter.nodeTooltip(0);
+        const switchRow = held.painter.nodeTooltip(2);
+        assert.strictEqual(host?.text, "host");
+        assert.strictEqual(switchRow?.text, "switch");
+        assert.strictEqual(host?.textColor, "#00ff00");
+        assert.isDefined(host?.fontSize, "the tooltip is filled from the element's defaults");
+        assert.isUndefined(harness().painter.nodeTooltip(0), "no layer wrote a tooltip");
     });
 
     it("gives nodes of one look one style through nodePaint too, so a Node compares it by reference (#7966)", async () => {
@@ -941,6 +972,20 @@ describe("batchableOf", () => {
         ["a polygon drawn against its box", { shape: { type: "polygon", points: "-1,0 -1+1,0 -1+1,0+1" } }, false],
         ["a label, which hangs from the row's anchor", { label: { enabled: true } }, true],
         ["a tooltip", { tooltip: { enabled: true } }, true],
+        [
+            "a flat shape's border, by a border batch (issue #10928)",
+            { shape: { type: "round-rectangle" }, border: { color: "#000", width: 0.13, position: "center" } },
+            true,
+        ],
+        ["a round rectangle's corners, in its source", { shape: { type: "round-rectangle", cornerRadius: 3 } }, true],
+        ["a solid's border, which turns with the camera", { shape: { type: "box" }, border: { width: 1 } }, false],
+        ["a border in screen pixels", { shape: { type: "ellipse" }, border: { width: 1, screenWidth: 2 } }, false],
+        ["a dashed border", { shape: { type: "ellipse" }, border: { width: 1, style: "dashed" } }, false],
+        [
+            "a database's border, which draws its rim as a decoration",
+            { shape: { type: "database" }, border: { width: 1 } },
+            false,
+        ],
         ["a style option added later", { laterOption: true }, false],
     ])("%s", (_name, over, batchable) => {
         assert.equal(batchableOf({ style: style(over) }, plain), batchable);

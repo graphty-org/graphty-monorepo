@@ -15,8 +15,8 @@
  *     --workers <n>        scenarios at once, each in its own browser context (default 3)
  *     --out <dir>          where a failed scenario's screenshot goes (default tmp/selection-workspace-uat)
  *     --list               print the matrix and run nothing
- *     --features <a,b>     open the app with these experiments on (?features=...), e.g. cosmograph,
- *                          which draws with graphty-element's batched render path
+ *     --features <a,b>     open the app with these experiments on (?features=...), e.g.
+ *                          file-styles
  *     --report <file>      also write every scenario's result as JSON (compare-reports.mjs diffs two)
  *
  * What a selection should hold is worked out here from the graph and the runs' results, not read from
@@ -115,10 +115,9 @@ class Visit {
                 edges: s.data.edges().map((r) => ({ ...r })),
             };
         });
-        // The cosmograph experiment must really draw with the batched render path, or a run with it on
-        // checks the default path twice.
-        if (on.split(",").includes("cosmograph") && graph.renderPath !== "batched") {
-            throw new Error(`the cosmograph experiment drew with the ${graph.renderPath} render path, not batched`);
+        // The app draws every graph with the batched render path.
+        if (graph.renderPath !== "batched") {
+            throw new Error(`the app drew with the ${graph.renderPath} render path, not batched`);
         }
         this.nodes = graph.nodes;
         this.edges = graph.edges;
@@ -1387,10 +1386,12 @@ const cardKeys = async (page) => {
     const v = await visit(page, "karate", "style-nodes");
     await v.firstStep(KINDS.reference);
     await v.addCard(KINDS.touching);
-    await v
-        .card(0)
-        .getByRole("button", { name: /^More for / })
-        .click();
+    // Opened from the keyboard, so the menu's button holds focus (WebKit does not focus a clicked
+    // button) and the menu gives focus back to it when it closes.
+    const more = v.card(0).getByRole("button", { name: /^More for / });
+    await more.focus();
+    await v.page.keyboard.press("Enter");
+    await v.page.getByRole("menu").waitFor();
     // The app names Cmd and listens for it wherever the browser says it is on Apple's systems, as
     // Playwright's WebKit does on Linux too; Playwright's ControlOrMeta follows the host instead.
     const mac = await inPage(v.page, () => /Mac|iPhone|iPad/.test(navigator.userAgent));
@@ -1407,6 +1408,12 @@ const cardKeys = async (page) => {
         }
     }
     await v.page.keyboard.press("Escape");
+    // Mantine's Menu gives focus back to its button on a 10 ms timer after it closes: wait for that
+    // before focusing the grip, or the late return takes focus from the grip and the key lands on
+    // the button instead.
+    await v.page.waitForFunction(
+        () => document.activeElement?.getAttribute("aria-label")?.startsWith("More for ") === true,
+    );
     const grip = (at) => v.card(at).locator(".cm-card-grip");
     await grip(1).focus();
     await v.page.keyboard.press(`${mod}+]`);

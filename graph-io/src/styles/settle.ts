@@ -706,9 +706,13 @@ export function settleFor(
     }
     labelGrid(extracted, snapshot, work, options.frame ?? null);
     renameAll(extracted, snapshot, work, tool);
+    const maxZoom = defaults?.fitMaxZoom?.value;
     const lengths: StyleLengths = graphty
         ? { units: "scene" }
-        : lengthsOf(defaults, snapshot.nodeCount, () => medianHalfDiagonal(extracted, snapshot, work));
+        : {
+              ...lengthsOf(defaults, snapshot.nodeCount, () => medianHalfDiagonal(extracted, snapshot, work)),
+              ...(maxZoom === undefined ? {} : { maxZoom }),
+          };
     const notes = [...extracted.styles.notes, ...nearestNotes(work)];
     return {
         ...extracted,
@@ -971,7 +975,10 @@ function lengthsOf(defaults: ToolDefaults | null, nodes: number, halfDiagonal: (
     if (spacing === undefined || spacing <= 0) {
         return { units: "file" };
     }
-    return gap === undefined || radius === null ? { units: "file", spacing } : { units: "file", spacing, gap };
+    const packed = defaults?.layoutPacksComponents?.value === true ? { packComponents: true } : {};
+    return gap === undefined || radius === null
+        ? { units: "file", spacing, ...packed }
+        : { units: "file", spacing, gap, ...packed };
 }
 
 /**

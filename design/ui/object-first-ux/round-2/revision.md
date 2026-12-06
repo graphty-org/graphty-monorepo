@@ -464,7 +464,7 @@ Define | Style | Record (23 characters)
 
 | Tab | Rows | Max |
 |---|---|---|
-| About | leads with the material, because the novice's two questions are "what is it" and "who does it connect to": the first three attributes as key: value rows; "All 23 attributes >" (to the Attributes tab); "Connected to 17 nodes >" (to the Links tab; "In 9, out 8" on directed data); VALUES header: up to 3 rows, one per Measure and Grouping covering this node ("Bridges 0.031  rank 12 of 115 >", "Communities  Group 3 >", each a link to the object), then "and N more"; MEMBER OF: the header row carries the chips inline, one per Set, clickable (the header alone when empty); LOOK (disclosure, collapsed: its summary is the painted channels "Colour from Conference, Size from Bridges"; open, one row per painted channel from `session.styles.explain`, and its "+" is the door "Style this node..." which creates a one-node Set and opens the picker); NOTES header with "+" then up to 1 row | 14 |
+| About | leads with the material, because the novice's two questions are "what is it" and "who does it connect to": the first three attributes as key: value rows; "All 23 attributes >" (to the Attributes tab); "Connected to 17 nodes >" (to the Links tab; "In 9, out 8" on directed data); VALUES header: up to 3 rows, one per Measure and Grouping covering this node ("Bridges 0.031  rank 12 of 115 >", "Communities  Group 3 >", each a link to the object), then "and N more"; MEMBER OF: the header row carries the chips inline, one per Set, clickable (the header alone when empty); LOOK (disclosure, collapsed: its summary is the painted channels "Color from Conference, Size from Bridges"; open, one row per painted channel from `session.styles.explain`, and its "+" is the door "Style this node..." which creates a one-node Set and opens the picker); NOTES header with "+" then up to 1 row | 14 |
 | Attributes | a filter field (cond: more than 10 attributes); key: value rows, up to 12; "Show all 23" (expands in place) | 14 |
 | Links | Neighbors 17 (In 9 \| Out 8 on directed data), from a new `session.data.neighbours(id, {direction})` (section 8); up to 10 rows "label, edge label" with a note glyph per row; "See all 17 in table"; header actions: Select, Neighbors tool (E) prefilled | 12 |
 
@@ -533,7 +533,7 @@ A 56 px floating bar at the bottom center of the canvas (Figma's is 48; the extr
 a label under the icon of every tool that has no thirty-year-old icon). Radius 13, the panel
 surface, the 200-level shadow. **Tool buttons are 40 x 40 with an 8 px label** under a 16 px
 icon; Select and Hand, whose icons every reader knows, are 32 x 32 with no label. A label
-longer than 40 px ("Neighbours") may extend 4 px into each neighboring gap; nothing else is in
+longer than 40 px ("Neighbors") may extend 4 px into each neighboring gap; nothing else is in
 a gap. A 16 x 40 chevron follows a tool that has a flyout; groups 8 px apart; 1 px full-height
 dividers between the four groups. The active (armed) tool is the brand blue with a white icon;
 blue means nothing else on the toolbar. Tooltips carry the sentence and the key chip; the
@@ -674,7 +674,7 @@ The spanning-network tools (Kruskal, Prim) move from Path to Structure (3.6).
 | Communities by cutting bridges | Girvan-Newman | none | today (heavy) |
 | Communities, Markov / spectral / hierarchical | | none; hierarchical has "Groups [k]" which re-cuts live | proposed, #55 (in `@graphty/algorithms`, not registered) |
 | Steps away from a node | BFS levels | one pick | today (#160 for a depth cap) |
-| By attribute... | category column | a column select | the paint today in the element (`encode` by data path; no app UI, #190 "no way to colour or size nodes by a data attribute from the UI"); the Group children need a per-value scope: decision 2 or #149 |
+| By attribute... | category column | a column select | the paint today in the element (`encode` by data path; no app UI, #190 "no way to color or size nodes by a data attribute from the UI"); the Group children need a per-value scope: decision 2 or #149 |
 | Several... | batch | a checklist popover, one Create | today (`runs.batch`); batch members after the first are created with the eye off (section 5.7, A4), which replaces the element's current rule of coalescing a batch to one layer per channel (`styles/autoApply.ts` rule 3) |
 | Sweep... | parameter sweep | a popover: parameter, from, to, steps; a Findings table with "Make an object" per row | proposed, #194 "no parameter sweep for an algorithm" |
 
@@ -775,7 +775,7 @@ appears. On Karate Club steps 5, 6 and 7 pass in 80 ms and the reader sees only 
 | 4 Run | presses Run, or Enter | the tool snaps back to Select; what happens next depends on the cost gate |
 | 5 The cost gate | the estimate (4 min) is over the gate (30 s) | the row "Bridges (Betweenness)" appears at the top of the tree at once, selected, in the **waiting** state: a hollow circle glyph, and in the count slot a small secondary button "Run (about 4 min)". The inspector opens on Define with [Run (about 4 min)] and [Approximate instead (about 20 s)] as its first row, Run focused so Enter is the second click. Nothing computes. Under the gate, this step is skipped and the row appears computing. A waiting row is an object with no run yet: "defined, not started", a state the element's run model does not have today (section 8) |
 | 6 Computing | presses Run | **computing** state: a 12 px progress ring replaces the count, filling to "42%"; the inspector's summary row reads "Computing 42%, on the GPU [Cancel]" with the phase in secondary text ("sampling 1,200 of 2,000"); the status bar's computing chip reads "Computing 1 of 1 [Cancel]" (with a batch: "Computing 1 of 6 [Cancel all]", and queued rows read "queued, 3rd" in their count slot); the object's chip is empty. A run that blocks the frame (`CostEstimate.blocksFrame`) shows a static working glyph instead of a ring and the status bar says "the page will pause for about 8 s"; its Cancel is not drawn |
-| 7 Cancel (optional) | presses Cancel | a canceled creation removes the row (same as Ctrl+Z); a canceled re-run returns the row to its previous state; a canceled sampling run keeps what it has, lands current with the caveat "cancelled at 60% of the sample" and a "~" before its count (partial results on cancel are element work; today a canceled run has no result) |
+| 7 Cancel (optional) | presses Cancel | a canceled creation removes the row (same as Ctrl+Z); a canceled re-run returns the row to its previous state; a canceled sampling run keeps what it has, lands current with the caveat "canceled at 60% of the sample" and a "~" before its count (partial results on cancel are element work; today a canceled run has no result) |
 | 8 The object appears | the run ends | **current** state: the ring becomes "50,000 values"; the chip becomes a ramp; the summary row reads "50,000 values, ~ sampled"; the reading row reads "Node 812 sits on the most shortest paths; the top 1% carry 40% of them" with a "?"; the inspector switches to the Values tab (top 10, histogram) |
 | 9 First paint | nothing | the element's suggested encoding takes the first free channel **in the order for its kind** (section 5.7): a Measure tries Color, then Size, then Opacity; a Grouping Color, then Shape, then Outline; a Set Outline, then Color, then Glow. "Free" means no visible object above writes it; when none is free the first choice is taken anyway and the covered object's Style tab says "Covered by Bridges on 34 of 34 members". So Rank then Groups gives a Measure on Color and a Grouping on Shape, never four communities as four sizes. The legend switches itself on with the first Grouping or Measure (novice finding 7). The chip and the legend block show the ramp |
 | 10 The reading on request | clicks "?" | a popover with the longer explanation (audience "novice"), the caveats ("sampled 2,000 of 50,000, seed 42, on the GPU in single precision") and "Copy as methods text" |
@@ -828,7 +828,7 @@ never as a tab name.
 
 **One grammar on every Style tab.** Every kind's Style tab has the same two section headers,
 **NODES** and **EDGES**, each with a "+" listing the channels it can add, and every paint row
-and every encoding block begins with its channel name: "Colour [chit] D55E00 100%" on a Set,
+and every encoding block begins with its channel name: "Color [chit] D55E00 100%" on a Set,
 "Colour [ramp]" as the block header on a Measure, "Width [3]" under EDGES on a Path. The
 section says which element kind the row paints; the first word says which channel. "Edge
 color" is no longer a channel name anywhere; an edge Measure's Color block simply sits under
@@ -844,7 +844,7 @@ block, exactly:
 
 | Row | Control | Notes |
 |---|---|---|
-| Block header | "Colour [ramp chip]" with an eye and a minus at the right, and a chevron | the channel name leads; the block's eye stops this channel only; the minus removes the block; clicking the name changes the channel among those the section allows |
+| Block header | "Color [ramp chip]" with an eye and a minus at the right, and a chevron | the channel name leads; the block's eye stops this channel only; the minus removes the block; clicking the name changes the channel among those the section allows |
 | Scale | [Even steps v] | the catalog's nine scales by plain name (`graphty-element/src/catalog/scales.ts`): Even steps (linear), By order of magnitude (log), By significance (neglog10), By area (sqrt), Curved (pow, with an Exponent row), Equal ranges (bins, with a Bins row), Equal counts (quantile, with a Bins row), One color per value (ordinal), Use the value as it is (passthrough). The list offers only the scales that suit the value's kind (`scalesForDomain`) |
 | Palette | a 156 x 14 ramp swatch with a chevron | opens the palette picker (5.6): sequential first for a Measure; diverging when a Midpoint is set |
 | Values from \| to | [0.010] \| [0.101] | 9 px captions "from" and "to"; the value bounds the scale maps (the element's `domain`); scrubbable; commit on Enter, Tab or blur |
@@ -855,7 +855,7 @@ block, exactly:
 | Legend | a 208 x 14 preview strip of the ramp with the end labels | read-only; the on-canvas legend (L) draws the same block |
 
 The NODES "+" lists Color, Size, Opacity, Outline width, Glow, Label, and the preset "Color
-and size" that adds Colour and Size in one click (analyst F13); the EDGES "+" lists Width,
+and size" that adds Color and Size in one click (analyst F13); the EDGES "+" lists Width,
 Color, Opacity. Editing any row repaints at once; on a large graph the row shows "Restyling
 38%" in its summary row while the repaint runs and a second edit replaces the first in the
 queue.
@@ -869,16 +869,16 @@ authority or in versus out degree, and the Style follows the field.
 
 | Row | Control | Notes |
 |---|---|---|
-| Block header | "Colour [strip chip]" with eye and minus | the channel name leads; the NODES "+" offers Color, Shape (one of 25 meshes per group), Outline, Label (the group's name); the EDGES "+" offers Color (on the inside edges of each group, once the induced-edge selector exists) |
-| Palette | [Okabe-Ito v] | a categorical picker: Okabe-Ito, Tol vibrant, Tol muted, Pastel, Carbon, custom; the capacity ("8 colours") beside each; color-blind-safe marked |
+| Block header | "Color [strip chip]" with eye and minus | the channel name leads; the NODES "+" offers Color, Shape (one of 25 meshes per group), Outline, Label (the group's name); the EDGES "+" offers Color (on the inside edges of each group, once the induced-edge selector exists) |
+| Palette | [Okabe-Ito v] | a categorical picker: Okabe-Ito, Tol vibrant, Tol muted, Pastel, Carbon, custom; the capacity ("8 colors") beside each; color-blind-safe marked |
 | Group swatches | one row per Group, in group order: [chit] Group 1  12 | five rows, then "and 7 more" which expands in place; a chit click opens the picker and writes an **override** on that Group (below); an overridden chit carries a small dot |
-| Other | [chit] | the overflow color for groups past the palette's capacity (#201 "the legend's Other swatch shows the default node colour") |
+| Other | [chit] | the overflow color for groups past the palette's capacity (#201 "the legend's Other swatch shows the default node color") |
 | Overflow | [Other v] | Other (paint the largest N, the rest gray), Shape (cycle node shapes past the colors: shown as a second block bound to the same field), Extend (keep inventing colors) |
 | Show the largest | [8 v] | mirrored from the Groups tab; decides which Groups get their own color and their own tree row (the rest collapse to one "Other" row, `critique/rough-edges.md` section 8) |
 
 **A Group's Style tab** has exactly two rows under NODES: the override paint row when one
-exists ("Colour [chit #d55e00] D55E00  100%  [eye] [-]"), and under it the inherited row
-"Colour [chit #56b4e9] Inherited from Communities" with a lock glyph and no fields. Clicking
+exists ("Color [chit #d55e00] D55E00  100%  [eye] [-]"), and under it the inherited row
+"Color [chit #56b4e9] Inherited from Communities" with a lock glyph and no fields. Clicking
 the inherited chit creates the override and opens the picker (novice finding 2: the locked
 swatch was the natural first click and did nothing). The override is a layer inserted directly
 above the Grouping's encoding layer in the element's flat stack (the objects API projects tree
@@ -1340,9 +1340,9 @@ amends; the mocks in `../mocks/v2/` were regenerated from the amended rules.
 | **A suggestion row runs at once** ("Find groups (G)" under a fresh Dataset), under the cost gate, with the cost in its tooltip; it is a flyout row drawn in the tree | 3.2, screen 2 | a row that names the verb and then asks for Run is a speed bump on the novice's first click |
 | **The bar's Run dims while the parameters popover is open**; Enter presses the popover's | 3.5, screen 4 | two live Run buttons at once |
 | **A flyout row's tooltip says what a click does** ("Click runs; ... asks first"); a flyout row clicked while the secondary bar is open behaves as the bar's select (chooses, does not run) | 3.2, 3.4 | a novice opening the chevron to look was starting a run |
-| **The several-elements tab's first row says what happened** after a double-click: "16 neighbours of node 1 selected" | 2.4 Several elements, 3.2 | the gesture was kept (decision T6); the panel of verbs it opens now explains itself |
+| **The several-elements tab's first row says what happened** after a double-click: "16 neighbors of node 1 selected" | 2.4 Several elements, 3.2 | the gesture was kept (decision T6); the panel of verbs it opens now explains itself |
 | **The Export menu is two groups**: Export image... and Copy image above a divider; data, video, report, styles, bundle, methods text and recipe below | 6.8 | the novice wants one of nine rows |
-| **An encoding block's channel name is drawn as a select** with a chevron ("Colour v [ramp]") | 5.2 block header | it was a hidden select, and it is the repair when a channel is taken |
+| **An encoding block's channel name is drawn as a select** with a chevron ("Color v [ramp]") | 5.2 block header | it was a hidden select, and it is the repair when a channel is taken |
 | **The eye's tooltip reads "Stop painting (nothing is hidden)"**, and Set and Group rows carry a Focus glyph beside the eye on hover | 0 (the eye), 2.4 | in the app this frame borrows from, the eye hides; here the verb the novice wants is Focus |
 | **The find field's placeholder is "Find an object or a node"** and its second section is headed "Nodes (by label or id)" | 1.5 table (the find glyph) | the magnifier sits in a header that says "Objects" |
 | **A time glyph in the status bar's counts** ("2,300 nodes  41,000 edges  over 12 months") opens the transport bar on click, a third door to the timeline | 1.6, 6.1 | the Findings door can sit near the bottom of the Overview tab |
@@ -1365,7 +1365,7 @@ amends; the mocks in `../mocks/v2/` were regenerated from the amended rules.
 | Screen 1 omitted both left "..." buttons instead of disabling them | drawn disabled; the left panel is one box on all app screens |
 | The canvas token was #f0f0f0; the kind line and name were 11/14 and 13/20; the dark selected pill tab was written as #444 | #f5f5f5; 11/16 and 13/22; #383838 |
 | `screen-11.html` and `toolbar-reference.html` were byte-identical | the copy is gone; screen 11 is the toolbar reference |
-| Values drifted between `screens.md` and the mocks (FloridaState for BrighamYoung, conference 7 for 4, "Tol vibrant 7 colours" for the element's nine-color palette, "Inherited from" for "From", "Undirected, from file" for "Undirected (file)") | `screens.md` now states the mocks' values, which are the real ones from `football.gml` and the element's palette list |
+| Values drifted between `screens.md` and the mocks (FloridaState for BrighamYoung, conference 7 for 4, "Tol vibrant 7 colors" for the element's nine-color palette, "Inherited from" for "From", "Undirected, from file" for "Undirected (file)") | `screens.md` now states the mocks' values, which are the real ones from `football.gml` and the element's palette list |
 
 Not done, and recorded: the group-swatch rows ("[chit] 4  10") keep the chit at the label's
 x rather than the control's, because the chit is the row's subject, not its control; the
@@ -1380,7 +1380,7 @@ px); and screen 8's note row is 64 px because the sentence wraps to three lines.
 |---|---|---|
 | `session.data.peek(file \| url \| text)`: column names, detected types, five sample rows, the row count, before a load | small | screen 14 |
 | A reload that keeps the objects: the objects API records the tree, reloads with the new role and replays every definition under the stale rule, as one undo step | small, on the objects API | screen 15; until in-place re-mapping lands |
-| The first-paint rule gains "categorical wins Colour" (a Grouping displaces a Measure's Color to Size) | small, in the per-kind order rule | 9.1 |
+| The first-paint rule gains "categorical wins Color" (a Grouping displaces a Measure's Color to Size) | small, in the per-kind order rule | 9.1 |
 | Repeat naming by what differs (window, parameter) in the objects API | tiny | 9.1 |
 | A per-canvas mask for Compare, from a View | part of the second-renderer work (#186, large) | 6.7 |
 | Text search for the Path bar's name field | part of the query engine (#149, large) | 9.1 |

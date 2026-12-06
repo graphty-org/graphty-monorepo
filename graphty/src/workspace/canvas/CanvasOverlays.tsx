@@ -1,7 +1,7 @@
 import "./canvas.css";
 
 import type { BasemapStatusEvent, LayoutWarningEvent } from "@graphty/graphty-element";
-import type { GraphSession, LegendBlock, ProgressChange, RunStatus } from "@graphty/graphty-element/session";
+import type { GraphSession, LegendBlock, ProgressChange, RunId, RunStatus } from "@graphty/graphty-element/session";
 import { Button, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -16,6 +16,7 @@ import { useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceC
 import { LegendCard } from "./LegendCard";
 import { legendSections } from "./legendSections";
 import { dataBlocks, isEffectBlock, keyBlocks } from "./legendWords";
+import { NavigationControls } from "./NavigationControls";
 import { runNotice } from "./runNotice";
 import { StateCard } from "./StateCard";
 
@@ -87,15 +88,11 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             readOpen.current ||= nodeCount > 0 && blocks.length > 0;
             // An effect is listed in a key that shows, and never opens it: a style write of an
             // effect is no reason for the key to appear. Nor is a file's own drawing, the layers its
-            // styles made: the reader opens its key with Legend. Read before the same-reading check:
-            // the load's report arrives after the blocks it keys.
+            // styles made, which the load's report names from the moment they are drawn: the reader
+            // opens its key with Legend.
             const fileLayers = new Set(session.data.lastImport()?.styles?.layers ?? []);
             const keyHasEntries = blocks.some((block) => !isEffectBlock(block) && !fileLayers.has(block.layerId));
-            // While a load's step is still pending the stack already draws the file's layers, but
-            // `lastImport()` names them only once the step commits (#11051, temporary until it is fixed): the key is decided by
-            // the read at the commit, not opened over a file's own drawing for the seconds between.
-            const loading = session.history.pending.some((step) => step.fact.code === "data.import");
-            if (!loading && store.get().keyHasEntries !== keyHasEntries) {
+            if (store.get().keyHasEntries !== keyHasEntries) {
                 store.set({ keyHasEntries });
             }
             // The card names and groups each block from the session (a layer's or a run's name, a
@@ -116,7 +113,7 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
         };
         read();
         const offs = [
-            ...REDRAW_EVENTS.map((event) => session.on(event, read, { afterFrame: true })),
+            ...REDRAW_EVENTS.map((event) => session.on(event, read, { afterFrame: true, progress: "frame" })),
             session.on("selection:changed", () => {
                 const { nodes, edges } = session.selection;
                 // While a selection editor is open its own count is what is said, never this one.
@@ -365,9 +362,131 @@ export function LoadingCard({
 }
 
 /**
+ * How long work the element reports runs before its card shows, in ms: work that ends sooner shows
+ * nothing, so a quick input never flashes a card. Anything over 1.5 s shows a bar (owner,
+ * 2026-12-02).
+ */
+const WORK_CARD_DELAY_MS = 500;
+
+/** The tasks whose progress has a card of its own elsewhere: the load card, the Data page, the model dialog. */
+const OWN_CARD: ReadonlySet<string> = new Set(["load", "prepare", "asset"]);
+
+/** One piece of the element's work in flight, as its progress reports it. */
+interface Work {
+    /** The run, when the work is one. */
+    readonly run?: RunId;
+    /** How far it has got, from 0 to 1, or null when the element cannot say. */
+    readonly fraction: number | null;
+}
+
+/**
+ * The work the element reports in flight once it has run past {@link WORK_CARD_DELAY_MS}: a
+ * repaint drawn over several frames (`task: "paint"`, such as labels turned on at 10,000 nodes) or
+ * a run, from its `run:changed` start to its end, with its `progress:changed` fraction. A load is
+ * the loading card's. Null while nothing has run that long.
+ * @param session - the element's session, or null.
+ * @returns the newest such work, or null.
+ */
+function useLongWork(session: GraphSession | null): Work | null {
+    // on reload: fresh: in flight: the work in flight is reported again by graphty-element
+    const [shown, setShown] = useState<Work | null>(null);
+    useEffect(() => {
+        setShown(null);
+        if (session === null) {
+            return undefined;
+        }
+        const going = new Map<string, Work>();
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let showing = false;
+        const update = (): void => {
+            if (going.size === 0) {
+                if (timer !== null) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+                showing = false;
+                setShown(null);
+                return;
+            }
+            if (showing) {
+                setShown([...going.values()].at(-1) ?? null);
+            } else {
+                timer ??= setTimeout(() => {
+                    timer = null;
+                    showing = true;
+                    setShown([...going.values()].at(-1) ?? null);
+                }, WORK_CARD_DELAY_MS);
+            }
+        };
+        const offs = [
+            session.on("progress:changed", (change) => {
+                if (OWN_CARD.has(change.task)) {
+                    return;
+                }
+                const key = `${change.task}:${change.run ?? ""}`;
+                if (change.phase === "end") {
+                    going.delete(key);
+                } else {
+                    going.set(key, {
+                        ...(change.run === undefined ? {} : { run: change.run }),
+                        fraction: change.fraction,
+                    });
+                }
+                update();
+            }),
+            session.on("run:changed", ({ run, phase }) => {
+                const key = `run:${run.id}`;
+                if (phase === "start") {
+                    going.set(key, { run: run.id, fraction: null });
+                } else if (phase === "end" || phase === "removed") {
+                    going.delete(key);
+                } else {
+                    return;
+                }
+                update();
+            }),
+        ];
+        return () => {
+            if (timer !== null) {
+                clearTimeout(timer);
+            }
+            offs.forEach((off) => {
+                off();
+            });
+        };
+    }, [session]);
+    return shown;
+}
+
+/**
+ * The state card the canvas shows while the element reports work that has run past a short
+ * delay: a run by its name, or the drawing of a change of look.
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @returns The card in its slot, or null while no such work runs
+ */
+function LongWorkCard({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element | null {
+    const work = useLongWork(session);
+    if (work === null) {
+        return null;
+    }
+    const run = work.run === undefined ? undefined : session.runs.get(work.run);
+    return (
+        <div className="ws-state-card-slot">
+            <StateCard
+                icon={<GLYPHS.loading size={20} />}
+                title={run === undefined ? "Drawing" : `Running ${runName(session, run)}`}
+                progress={work.fraction}
+            />
+        </div>
+    );
+}
+
+/**
  * What the canvas draws over the element (tier1-design.md section 2.4): the legend card at its
  * top left, and one state card at its center -- loading while the element reports a load, empty
- * while it holds no node, with Add data... and Open a sample. The canvas has no other buttons.
+ * while it holds no node, with Add data... and Open a sample, and otherwise a bar while the element
+ * reports a run or a repaint that has gone on past a short delay. The canvas has no other buttons.
  *
  * Not drawn yet, because graphty-element cannot report them: the loading card's Cancel (#296);
  * the file name on the loading card and the too-large card (#902: a load event names no source,
@@ -446,7 +565,9 @@ export function CanvasOverlays(): React.JSX.Element | null {
                 {legendShown && !workspaceOpen && (keyed || legendAsked) ? (
                     <LegendCard blocks={blocks} session={session} />
                 ) : null}
-                {card === null ? null : <div className="ws-state-card-slot">{card}</div>}
+                {card === null ? <LongWorkCard session={session} /> : <div className="ws-state-card-slot">{card}</div>}
+                {/* The selection workspace lies over the canvas, and its own preview is not moved here. */}
+                {workspaceOpen ? null : <NavigationControls />}
             </>
         </RenderCount>
     );

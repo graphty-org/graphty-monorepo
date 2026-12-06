@@ -7,7 +7,7 @@
  * build the lazy rows on the batched path and would hide the very defect they look for.
  */
 
-import type { Graphty } from "../../index.js";
+import type { Graphty, NodeScreenPosition } from "../../index.js";
 import { type Frame, readFrame } from "./paint-assertions";
 
 /** How far from the expected point a pixel may be, in CSS pixels. */
@@ -236,7 +236,7 @@ function toSegment(x: number, y: number, a: { x: number; y: number }, b: { x: nu
  * @param id - The node.
  * @returns Its center in CSS pixels, or undefined when the element places it nowhere.
  */
-function center(element: Graphty, id: string): { x: number; y: number } | undefined {
+function center(element: Graphty, id: string): NodeScreenPosition | undefined {
     return element.nodeScreenPosition(id);
 }
 
@@ -390,6 +390,15 @@ export async function strayInk(
     const radius = drawnRadius(pic, nodes);
     // An arrowhead's wing is about a node's radius from its line; a plain line is narrower.
     const nodeBand = radius + SLACK;
+    // A node whose center is past the canvas's edge cannot be measured on it, and in 3D it can be
+    // near the camera and drawn far larger than any node on it (#11443): its ink may reach as far as
+    // the rectangle it covers.
+    const offCanvas = nodes.filter((c) => pic.at(c.x, c.y) === undefined);
+    const underOffCanvas = (x: number, y: number): boolean =>
+        offCanvas.some(
+            ({ bounds: b }) =>
+                x >= b.left - SLACK && x <= b.right + SLACK && y >= b.top - SLACK && y <= b.bottom + SLACK,
+        );
     const edgeBand = radius + SLACK;
     const segments = pairs.flatMap(([src, dst]) => {
         const a = end(src);
@@ -405,6 +414,7 @@ export async function strayInk(
         if (
             (magentaHue(p) || blueHue(p)) &&
             !nodes.some((c) => Math.hypot(x - c.x, y - c.y) <= nodeBand) &&
+            !underOffCanvas(x, y) &&
             !segments.some(([a, b]) => toSegment(x, y, a, b) <= edgeBand) &&
             !loops.some((c) => Math.hypot(x - c.x, y - c.y) <= radius * LOOP_REACH + SLACK)
         ) {

@@ -352,8 +352,6 @@ export const SKIP = new RegExp(
         String.raw`^tools/(check-test-integrity|test-quarantine)\.mjs$`,
         String.raw`^compact-mantine/(design/figma-spec\.md|tests/figma/|tests/harness/(figma|measure)\.ts|src/theme/(tokens|colors|styles/size-scale)\.ts)`,
         "^tools/check-spelling",
-        // temporary: owned by another session; three British words in their shader comments (issue #10980)
-        String.raw`^graphty-element/src/meshes/(CustomLineRenderer|pulledCurve)\.ts$`,
         String.raw`^graphty-element/jsx\.ts$`, // generated from graphty-element.ts by scripts/generate-jsx-types.ts
     ].join("|"),
 );
@@ -361,19 +359,54 @@ const KEEP =
     /```[\s\S]*?```|@(?:param|arg|argument|property|prop|template|typeParam)\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?\[?[\w.$]+|@\w+\s+\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|`[^`\n]*`|"[^"\n]*"|\{@link[^}]*\}|https?:\/\/[^\s)>\]"'`]+|\]\([^)\s]+\)|\b[\w./-]+\.(?:md|tsx?|mjs|js|json|png|html|ya?ml)\b|\b\w*(?:[a-z][A-Z]|_)\w*\b|\b(?![A-Z]+\b)[A-Z0-9]{2,}[A-Za-z0-9]*\b|\b[\w-]+-cancelled\b|\bcancelled\(\)|\bcompleted\/cancelled\b|Graph Modelling Language|[Ll]abelled[Bb]y|\b[a-z]+\/[\w.]*-[\w./-]*/g;
 
 const MARK = String.fromCodePoint(0); // a character no text holds, around each kept piece
+// its number, in control characters no KEEP pattern matches (a digit would be read again as a name: "10")
+const DIGIT = Array.from({ length: 10 }, (_, d) => String.fromCodePoint(d + 14));
+const KEPT = new RegExp(`${MARK}([${DIGIT.join("")}]+)${MARK}`, "g");
+
+/** KEEP without its "..." quotes: Markdown decides quote by quote (MD_KEEP). */
+const KEEP_MD = new RegExp(KEEP.source.replace(String.raw`|"[^"\n]*"`, ""), "g");
+/**
+ * In Markdown prose, what keeps its spelling besides KEEP_MD: a `>` block quote (someone else's words), and a quoted
+ * span that is a name or a value (one lower-case word, code), a source quote (a link, a citation such as [3] or [^2],
+ * a year "(1996)" or a venue such as IEEE follows it on its line), or a quote on a line about British spelling.
+ * Other quotes are our own words, such as a UI label we designed ("Node Colour").
+ */
+const MD_KEEP = /^ {0,3}>[^\n]*|"([^"\n]*)"/gm;
+/**
+ * Markdown whose quotes are other people's words, kept as written: research notes quoting users, products and papers,
+ * the design studio's personas, session transcripts and the owner's verbatim decisions, and recorded tool output.
+ */
+export const QUOTES_KEPT =
+    /^design\/(user-research|ui\/framework\/research|ui\/studio)\/|^webgpu-graph-algorithms\/docs\/(research|decisions)\/|HEADLESS_GPU_REPORT\.md$/;
+const CITED = /\]\(|https?:\/\/|\[\^?\w+\]|\(\d{4}\)|\b(?:IEEE|ACM)\b/;
+const ABOUT_SPELLING = /british|spelling/i;
 
 /**
  * Like fix, but leaves code, quotes, names and links alone.
  * @param text - prose
+ * @param md - whether `text` is Markdown prose, whose own quoted words are read (MD_KEEP)
  * @returns the prose in American spelling
  */
-export function fixProse(text) {
+export function fixProse(text, md = false) {
     const kept = [];
-    const masked = text.replaceAll(KEEP, (m) => {
+    const keep = (m) => {
         kept.push(m);
-        return `${MARK}${kept.length - 1}${MARK}`;
-    });
-    return fix(masked).replaceAll(new RegExp(String.raw`${MARK}(\d+)${MARK}`, "g"), (_, i) => kept[Number(i)]);
+        return MARK + [...String(kept.length - 1)].map((d) => DIGIT[d]).join("") + MARK;
+    };
+    let masked = text;
+    if (md) {
+        masked = text.replaceAll(MD_KEEP, (m, inner, at) => {
+            const rest = text.slice(at + m.length).split("\n", 1)[0];
+            const line = text.slice(text.lastIndexOf("\n", at) + 1, at) + m + rest;
+            const read = inner !== undefined && readerText(inner) && !CITED.test(rest) && !ABOUT_SPELLING.test(line);
+            return read ? m : keep(m);
+        });
+    }
+    masked = masked.replaceAll(md ? KEEP_MD : KEEP, keep);
+    // a kept piece can hold an earlier one (a quote inside `code`), so restore until none is left
+    const restore = (t) =>
+        t.replaceAll(KEPT, (_, i) => restore(kept[Number([...i].map((c) => DIGIT.indexOf(c)).join(""))]));
+    return restore(fix(masked));
 }
 
 /**
@@ -426,9 +459,11 @@ function codeComments(file, text) {
 const spans = (text, re) => [...text.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
 
 /**
- * The prose of a Markdown file: all of it outside code blocks; all of a block with no language (a quoted comment,
- * a sketch of a screen, a draft); a markdown block read as Markdown; and only the comments inside a block of code or
- * of `text`, which is a program's recorded output (a guide's examples are read as closely as its paragraphs). A fence is three or more backticks or tildes, closed by a run of
+ * The prose of a Markdown file: all of it outside code blocks (flagged true: its own quoted words are read, see
+ * MD_KEEP); all of a block with no language (a quoted comment, a sketch of a screen, a draft); a markdown block read as
+ * Markdown; a block of TypeScript or JavaScript read as such a file is (its comments and the words a reader sees in
+ * its strings), of JSON its comments and prose members; and only the comments inside a block of other code or of
+ * `text`, which is a program's recorded output (a guide's examples are read as closely as its paragraphs). A fence is three or more backticks or tildes, closed by a run of
  * the same character at least as long, so a four-backtick block can hold three-backtick ones.
  * @param text - the file's text
  * @param base - where `text` starts in the whole file
@@ -442,13 +477,32 @@ function markdownRanges(text, base = 0) {
         const body = m.index + m[0].length + 1;
         const close = new RegExp(String.raw`^ {0,3}${m[1][0]}{${m[1].length},}[ \t]*$`, "m").exec(text.slice(body));
         const end = close ? body + close.index : text.length;
-        out.push([base + at, base + m.index], ...blockRanges(m[2].toLowerCase(), text.slice(body, end), base + body));
+        out.push(
+            [base + at, base + m.index, true],
+            ...blockRanges(m[2].toLowerCase(), text.slice(body, end), base + body),
+        );
         at = close ? end + close[0].length : text.length;
         open.lastIndex = at;
     }
-    out.push([base + at, base + text.length]);
+    out.push([base + at, base + text.length, true]);
     return out;
 }
+
+/** Code that is a test: a describe, it or test call naming its case. */
+const TEST_CODE = /\b(?:describe|it|test)\(\s*["'`]/;
+/** A code block's language, and the kind of file it is read as (its strings and comments, as codeComments reads them). */
+const CODE_LANG = {
+    ts: "ts",
+    typescript: "ts",
+    mts: "ts",
+    cts: "ts",
+    tsx: "tsx",
+    js: "js",
+    javascript: "js",
+    mjs: "js",
+    cjs: "js",
+    jsx: "jsx",
+};
 
 /**
  * The prose of one fenced block of Markdown, by its language.
@@ -460,9 +514,16 @@ function markdownRanges(text, base = 0) {
 function blockRanges(lang, inner, base) {
     if (/^(md|mdx|markdown)$/.test(lang)) return markdownRanges(inner, base);
     if (lang === "") return [[base, base + inner.length]];
-    const local = /^(html?|xml|svg|vue)$/.test(lang)
-        ? htmlRanges(inner)
-        : spans(inner, /(?<=^|\s)(?:\/\/|#)[^\n]*|\/\*[\s\S]*?\*\//gm);
+    const ext = CODE_LANG[lang];
+    let local;
+    // a block of test code is read as a test file is: its names and messages are ours, and it pins outside messages
+    if (ext) local = codeComments(`example${TEST_CODE.test(inner) ? ".test" : ""}.${ext}`, inner);
+    else if (/^(html?|xml|svg|vue)$/.test(lang)) local = htmlRanges(inner);
+    else if (/^(css|scss)$/.test(lang)) local = spans(inner, /\/\*[\s\S]*?\*\//g);
+    else {
+        local = spans(inner, /(?<=^|\s)(?:\/\/|#)[^\n]*|\/\*[\s\S]*?\*\//gm);
+        if (/^json[c5]?$/.test(lang)) local = [...local, ...jsonRanges(inner)].sort((a, b) => a[0] - b[0]);
+    }
     return local.map(([s, e]) => [base + s, base + e]);
 }
 
@@ -506,7 +567,7 @@ const JSON_PROSE =
  * The ranges of `text` that are prose or comments.
  * @param file - the file's path, which picks its kind
  * @param text - the file's text
- * @returns [start, end) pairs, or null for a file this check does not read
+ * @returns [start, end) pairs (with true when the range is Markdown prose), or null for a file this check does not read
  */
 export function proseRanges(file, text) {
     if (/\.(md|mdx|rst)$/i.test(file)) return markdownRanges(text);
@@ -532,9 +593,9 @@ export function proseRanges(file, text) {
 export function fixFile(file, text) {
     let out = "";
     let at = 0;
-    for (const [s, e] of proseRanges(file, text) ?? []) {
+    for (const [s, e, md] of proseRanges(file, text) ?? []) {
         if (s < at) continue;
-        out += text.slice(at, s) + fixProse(text.slice(s, e));
+        out += text.slice(at, s) + fixProse(text.slice(s, e), md && !QUOTES_KEPT.test(file));
         at = e;
     }
     return out + text.slice(at);

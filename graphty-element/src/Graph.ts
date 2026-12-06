@@ -58,12 +58,15 @@ interface ClickModifiers {
     button?: number;
     shiftKey?: boolean;
     ctrlKey?: boolean;
+    altKey?: boolean;
     metaKey?: boolean;
 }
 
 interface StableFrameWait {
     gaveUp: boolean;
     stop: (() => void) | undefined;
+    /** How many rounds found the canvas resized and went round again, for the reason a timeout names. */
+    resizes: number;
 }
 
 /**
@@ -272,6 +275,7 @@ import { type OverviewInputs, OverviewSource, watchOverview } from "./cameras/ov
 import { TwoDCameraController } from "./cameras/TwoDCameraController";
 import { algorithmByKey, algorithmByLegacyKey } from "./catalog/algorithms";
 import { onCameraViewRegistered } from "./catalog/cameraRegistry";
+import type { CanvasKeyAction } from "./catalog/canvasKeys";
 import { undetectedFormat } from "./catalog/detect";
 import { layoutIdForEngine } from "./catalog/layouts";
 import { registeredAlgorithmByKey } from "./catalog/registry";
@@ -385,7 +389,7 @@ import {
     type RendererStatus,
 } from "./managers/RenderManager";
 import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter";
-import { columnCenter, type ColumnFraming } from "./managers/UpdateManager";
+import { columnBoxes, type ColumnFraming, columnRowBox } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
 import { edgeDrawPlace } from "./meshes/EdgeLineBatch";
@@ -414,7 +418,7 @@ import {
     type NodeThumbnailOptions,
 } from "./meshes/NodeThumbnail";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
-import { type Antialias, type LeanLines, pulledEdgesDefault } from "./meshes/PulledLineBatch";
+import { type Antialias, type LeanLines, pulledEdgesDefault, smoothLinesIn } from "./meshes/PulledLineBatch";
 import { keepLabelDepth, RichTextLabel } from "./meshes/RichTextLabel";
 import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
@@ -428,9 +432,9 @@ import {
     releaseNodeMesh,
     SELECTION_HALO_MESH,
 } from "./Node";
-import { nodeActionManagerOf, nodePointerRosterOf, pointerEventTime } from "./NodeBehavior";
+import { leaveRow, nodeActionManagerOf, nodePointerRosterOf, pointerEventTime, type RowHover } from "./NodeBehavior";
 import { EdgeIdTarget } from "./render/EdgeIdTarget";
-import { NodeIdTarget } from "./render/NodeIdTarget";
+import { HOVER_RADIUS_PX, NodeIdTarget } from "./render/NodeIdTarget";
 import {
     type CanvasPoint,
     clickEdgeAt,
@@ -603,9 +607,18 @@ function placesFraming(state: import("./screenshot/types.js").CameraState): bool
  * A batched line is not disposed here: clearing the cache disposed the batch it belongs to, and
  * `edge.mesh` then points at that disposed mesh, which is what tells `updateStyle()` to build the
  * line again. A line the cache does not track (Simple2DLineRenderer, a patterned line) is.
+ *
+ * An edge not painted yet has built nothing, and is left so: reading its line or its head builds its placeholder,
+ * which here, after the cache was cleared and before the scene's dimension is written, built a line of the old
+ * dimension into a live batch that its repaint below then kept. 3D lines drawn under the 2D camera filled the
+ * whole graph (issue #10725). Its first paint builds it in the new dimension.
  * @param edge - The edge.
  */
 function disposeEdgeMeshes(edge: Edge): void {
+    if (edge.builtMesh === undefined) {
+        return;
+    }
+
     if (!edge.drawnInBatch && (edge.mesh instanceof PatternedLineMesh || !edge.mesh.isDisposed())) {
         edge.mesh.dispose();
     }
@@ -1508,7 +1521,6 @@ export class Graph implements GraphContext {
      * How the canvas multisamples: the constructor's `antialias`, or what {@link Graph.setAntialias}
      * changed it to. WebGPU, when it opens, is built the same way.
      * @returns The setting.
-     * @experimental cosmograph
      */
     get antialias(): Antialias {
         const above = this.#atRestAboveEdges;
@@ -1545,7 +1557,6 @@ export class Graph implements GraphContext {
      * {@link Graph.antialias} reads changes nothing.
      * @param value - The setting.
      * @returns Whether it was changed (or already was the setting).
-     * @experimental cosmograph
      */
     setAntialias(value: Antialias): boolean {
         // Writing back what `antialias` reads changes nothing: past `atRestAboveEdges` it reads "at-rest" while the
@@ -1674,6 +1685,7 @@ export class Graph implements GraphContext {
         // Get references from RenderManager for backward compatibility
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
+        this.#smoothLinesUnderShader();
         this.#notePaintDrawnOnFrames();
         this.camera = this.renderManager.camera;
         this.#hookCamera();
@@ -1880,6 +1892,9 @@ export class Graph implements GraphContext {
             },
             seed: (places) => {
                 layoutManagerInternals.seedPlaces(this.layoutManager, places);
+            },
+            holdDrawn: (ids) => {
+                layoutManagerInternals.holdDrawn(this.layoutManager, ids);
             },
             pin: (id, pinned) => {
                 const node = this.getNode(id);
@@ -2724,25 +2739,10 @@ export class Graph implements GraphContext {
         // accelerator ever uploaded, which would become the resident one.
         //
         // Its undirected copy is looked up here too, while the data manager still holds the store
-        // that cached it: disposing that manager replaces that store, and a lookup afterwards
-        // would build a fresh copy no accelerator had ever seen -- so the release would free
-        // nothing and the real buffers would leak. It is looked up only when
-        // there is an accelerator with a `release` to hand it to: deriving it is a full CSR
-        // symmetrization of the whole edge list, and a graph that ran on the CPU must not pay for
-        // one at teardown to feed a release that does nothing.
+        // that cached it: disposing that manager replaces that store, and the copy the accelerator
+        // was handed would no longer be found -- so the real buffers would leak.
         const resident = this.#resident;
-        let residentUndirected: GraphSnapshot | undefined;
-        try {
-            if (resident !== null && typeof this.acceleration.accelerator?.release === "function") {
-                residentUndirected = this.dataManager.undirected(resident).snapshot;
-            }
-        } catch (error) {
-            // Symmetrizing a whole edge list is the one step here that can throw, and a throw would
-            // skip the manager teardown and the controller dispose below -- a leaked scene and a
-            // device that is never destroyed, to avoid leaking one buffer. The release that follows
-            // still frees the snapshot itself.
-            graphLogger.warn("An undirected copy could not be derived for release", { error });
-        }
+        const residentUndirected = resident === null ? undefined : this.residentCopy(resident);
 
         return () => {
             // The buffers go after the layout: disposing it is what stops the running simulation,
@@ -2757,6 +2757,19 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * The undirected copy of a snapshot that something derived, and so an accelerator can hold.
+     *
+     * Only one already derived: a copy derived for the release is a new object no accelerator ever
+     * saw, so freeing it frees nothing, and deriving it is a full symmetrization of every edge --
+     * on every freeze, which made each pause of a paced million-edge load derive one (issue #11665).
+     * @param snapshot - The snapshot.
+     * @returns Its derived undirected copy, or undefined when none was derived.
+     */
+    private residentCopy(snapshot: GraphSnapshot): GraphSnapshot | undefined {
+        return this.dataManager.peekUndirected(snapshot)?.snapshot;
+    }
+
+    /**
      * Frees the accelerator's device buffers for a snapshot the graph has stopped showing.
      *
      * `release` is feature-tested, never required: `GraphAccelerator` declares it through the index
@@ -2765,9 +2778,8 @@ export class Graph implements GraphContext {
      * layout simulation loads the undirected view of every snapshot -- and is skipped when the
      * graph is undirected already, where the two are one object.
      * @param snapshot - The snapshot to release; null before the first freeze, and nothing is done.
-     * @param undirected - Its undirected copy, when the caller already holds it. Left out, it is
-     * looked up here -- and only once there is something to release it to, so a graph running on
-     * the CPU never derives a copy nobody asked for.
+     * @param undirected - Its undirected copy when one was derived ({@link residentCopy}); left
+     * out, it is looked up here, from the store that holds the snapshot now.
      */
     private releaseSnapshot(snapshot: GraphSnapshot | null, undirected?: GraphSnapshot): void {
         const { accelerator } = this.acceleration;
@@ -2793,8 +2805,8 @@ export class Graph implements GraphContext {
 
         free(snapshot);
 
-        const copy = undirected ?? this.dataManager.undirected(snapshot).snapshot;
-        if (copy !== snapshot) {
+        const copy = undirected ?? this.residentCopy(snapshot);
+        if (copy !== undefined && copy !== snapshot) {
             free(copy);
         }
     }
@@ -3144,6 +3156,7 @@ export class Graph implements GraphContext {
         });
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
+        this.#smoothLinesUnderShader();
         this.#notePaintDrawnOnFrames();
         this.#tellPicksTheRows();
         this.camera = this.renderManager.camera;
@@ -3165,6 +3178,9 @@ export class Graph implements GraphContext {
         shadersControllerOf(this.session)?.attach(createLazyShaderHost(this.scene, this.renderManager.shaderGuard));
         this.bindRenderManager();
         this.renderManager.applyLighting(this.#lighting);
+        // The color scheme and a globe's background follow too, or the next background drawn is the light one.
+        this.renderManager.darkScheme = this.#darkScheme;
+        this.#lookOfFrame(this.#geoFrame());
         NodeEffects.setOutlineWidth(this.scene, this.styles.config.behavior.node.outlineWidth);
         this.scene.clearColor = background;
         this.scene.animationsEnabled = animates;
@@ -3206,7 +3222,8 @@ export class Graph implements GraphContext {
                 return lane.view(lane.count);
             },
             nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
-            idAt: (row) => this.dataManager.nodeAtRow(row)?.id,
+            idAt: (row) => this.dataManager.nodeIdAtRow(row),
+            held: () => this.updateManager.nodesWithHeldMeshes(),
         });
     }
 
@@ -3472,7 +3489,8 @@ export class Graph implements GraphContext {
         const batches = this.#nodeBatches;
         for (const index of batches?.columnRowIndices() ?? []) {
             const row = batches?.columnRowOf(index);
-            if (row !== undefined && batches?.draws(row) === true) {
+            // A row the visibility filter hides stays in its batch, drawn as nothing.
+            if (row !== undefined && batches?.draws(row) === true && this.#rowTable?.isHidden(index) !== true) {
                 nodesDrawn++;
             }
         }
@@ -5822,6 +5840,16 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * Under `antialias` "shader", have the scene's edge lines smooth their own straight lines on either render path
+     * (`smoothsLines`), so the object path draws the picture the batched path's lean program draws (#10593).
+     */
+    #smoothLinesUnderShader(): void {
+        if (this.#antialias === "shader") {
+            smoothLinesIn(this.scene);
+        }
+    }
+
+    /**
      * Whether a straight pulled line draws the lean program, each piece's rectangle alone:
      * `antialias` false under renderPath "batched" (design/rendering/cosmos-gap.md, G12); and
      * `"smooth"`, the rectangle a pixel wider with its edges smoothed by the fragment shader, under
@@ -6127,19 +6155,36 @@ export class Graph implements GraphContext {
                         sizeSpace: this.styles.config.behavior.node.sizeSpace ?? "scene",
                     }),
                     nodes: () => dataManagerInternals.builtNodes(this.dataManager),
-                    sourceOf: ({ meshKey, style }) =>
-                        NodeMesh.source(
+                    sourceOf: ({ meshKey, style }) => {
+                        const options = {
+                            styleId: meshKey,
+                            is2D: this.getViewMode() === "2d",
+                            size: style.shape?.size ?? 0,
+                        };
+                        const { shape, border } = style;
+                        const source = NodeMesh.source(
                             this.dataManager.meshCache,
-                            { styleId: meshKey, is2D: this.getViewMode() === "2d", size: style.shape?.size ?? 0 },
-                            {
-                                shape: style.shape,
-                                texture: style.texture,
-                                effect: style.effect,
-                                border: style.border,
-                                picture: null,
-                            },
+                            options,
+                            { shape, texture: style.texture, effect: style.effect, border, picture: null },
                             this.scene,
-                        ),
+                        );
+                        // Its ring is built right after its fill, as a `Node` builds its border, so it draws between
+                        // this look's fill and the next look's as on the objects path (issue #10928).
+                        if (border !== undefined) {
+                            const { meshCache } = this.dataManager;
+                            const ring = NodeMesh.borderSourceOf(
+                                meshCache,
+                                options,
+                                { shape, border },
+                                source,
+                                this.scene,
+                            );
+                            if (ring !== null) {
+                                meshCache.ringOf.set(source, ring.source);
+                            }
+                        }
+                        return source;
+                    },
                     meshesChanged: () => {
                         this.updateManager.thawActiveMeshes();
                         this.updateManager.meshesShownOrHidden();
@@ -6169,7 +6214,20 @@ export class Graph implements GraphContext {
                             row.paint.style.effect?.halo,
                             this.styles.config.graph.selection ?? DEFAULT_SELECTION_STYLE,
                             this.getViewMode() === "2d",
+                            row.borderReach,
                         ),
+                    borderOf: ({ sourcePaint: paint, paintedSourceMesh }) =>
+                        NodeMesh.borderSourceOf(
+                            this.dataManager.meshCache,
+                            {
+                                styleId: paint.meshKey,
+                                is2D: this.getViewMode() === "2d",
+                                size: paint.style.shape?.size ?? 0,
+                            },
+                            { shape: paint.style.shape, border: paint.style.border },
+                            paintedSourceMesh,
+                            this.scene,
+                        )?.source ?? null,
                 },
                 this.scene,
             );
@@ -6205,10 +6263,11 @@ export class Graph implements GraphContext {
             this.#nodeIds = target;
             useNodeIdTarget(this.scene, {
                 target,
-                // Builds the hovered row's Node on purpose: hover is delivered to its pointer handler.
-                nodeIdAt: (row) => this.dataManager.nodeAtRow(row)?.id,
+                // The id alone: a row with no `Node` is hovered as a row (`#rowHover`), building none (issue #11213).
+                nodeIdAt: (row) => this.dataManager.nodeIdAtRow(row),
                 hiddenRows: () => batches.hiddenRows(),
             });
+            nodePointerRosterOf(this.scene).rows = this.#rowHover();
             this.#edgeIds = new EdgeIdTarget(this.scene, {
                 positionTexture: () => places.positionTexture,
                 edges: () => this.builtEdges(),
@@ -6222,6 +6281,9 @@ export class Graph implements GraphContext {
             useEdgeIdTarget(this.scene, this.#edgeIds);
         } else if (!batched && this.#nodeBatches !== null) {
             pulledCapHosts.delete(this.scene);
+            const roster = nodePointerRosterOf(this.scene);
+            leaveRow(roster);
+            roster.rows = undefined;
             useEdgeIdTarget(this.scene, null);
             this.#edgeIds?.dispose();
             this.#edgeIds = null;
@@ -6249,6 +6311,40 @@ export class Graph implements GraphContext {
         }
 
         this.renderManager.requestFrame();
+    }
+
+    /**
+     * How a hover reaches a row the batches draw with no `Node`: the selection and the `node-hover` event hear it from
+     * the row's own data, building no `Node` unless the row's tooltip needs one to be drawn (issue #11213).
+     * @returns The row hover.
+     */
+    #rowHover(): RowHover {
+        const rowOf = (id: NodeIdType): number => dataManagerInternals.rowOf(this.dataManager, id);
+        return {
+            nodeFor: (id) => {
+                const row = rowOf(id);
+                // A tooltip is no part of a row's paint (issue #11206): asked of the painter, as `Node.tooltipText` asks.
+                return drawnText(this.getStylePainter().nodeTooltip(row)) === undefined
+                    ? undefined
+                    : this.dataManager.nodeAtRow(row);
+            },
+            enter: (id, drawn) => {
+                // Where a `Node` drawn by a batch says it is (`NodeDragHandler.drawnNow`), read off the row table.
+                const at = drawn === undefined ? this.nodeScreenPosition(id) : undefined;
+                const least = HOVER_RADIUS_PX * this.engine.getHardwareScalingLevel();
+                this.selectionManager.hover(
+                    id,
+                    drawn ?? (at === undefined ? undefined : { x: at.x, y: at.y, radius: Math.max(at.radius, least) }),
+                );
+                this.eventManager.emitNodeEvent("node-hover", {
+                    nodeId: id,
+                    data: dataManagerInternals.unbuiltRecord(this.dataManager, rowOf(id)) ?? {},
+                });
+            },
+            leave: (id) => {
+                this.selectionManager.leave(id);
+            },
+        };
     }
 
     /**
@@ -6925,6 +7021,19 @@ export class Graph implements GraphContext {
             }
             this.session.selection.applyNow({ edges: [edgeId] }, op, "user");
         }
+        const ends = this.session.data.edge(edgeId);
+        this.eventManager.emitEdgeEvent("edge-click", {
+            edgeId,
+            source: ends?.source,
+            target: ends?.target,
+            button: event.button ?? 0,
+            modifiers: {
+                shift: event.shiftKey === true,
+                ctrl: event.ctrlKey === true,
+                alt: event.altKey === true,
+                meta: event.metaKey === true,
+            },
+        });
         this.session.elementClick({ edge: edgeId });
     }
 
@@ -8530,12 +8639,9 @@ export class Graph implements GraphContext {
                 continue;
             }
 
-            // A batched row is never turned: its box is its half extents about its source's box center.
-            const local = columnCenter(table, row);
-            const half = column.drawnHalfExtents;
-            const off = column.drawnBoxCenter;
-            const corners = boxCorners(local.add(new Vector3(off.x, off.y, off.z)), half, world);
-            const centre = world === undefined ? local : Vector3.TransformCoordinates(local, world);
+            const { place, center, half } = columnRowBox(table, row, column.drawnBoxCenter);
+            const corners = boxCorners(center, half, world);
+            const centre = world === undefined ? place : Vector3.TransformCoordinates(place, world);
             const worldRadius = Math.max(half.x, half.y, half.z) * rootScale;
             // A row whose source is off its batch (an object row of that look) is drawn by nothing.
             const at = this.#screenSpot(centre, worldRadius, corners, batches.draws(column) && !table.isHidden(row));
@@ -8847,7 +8953,7 @@ export class Graph implements GraphContext {
         // drawing: a GPU far behind blocks the page for seconds per frame, and whatever the last
         // frame left unfinished is then all the reason names.
         const firstFrame = this.scene.getRenderId();
-        const wait: StableFrameWait = { gaveUp: false, stop: undefined };
+        const wait: StableFrameWait = { gaveUp: false, stop: undefined, resizes: 0 };
         let timer: ReturnType<typeof setTimeout> | undefined;
         let onTeardown: (() => void) | undefined;
         const teardown = this.#teardown.signal;
@@ -8880,7 +8986,7 @@ export class Graph implements GraphContext {
                         reject(
                             new Error(
                                 `The graph was still changing ${String(timeoutMs)} ms after ` +
-                                    `waitForStableFrame() was called: ${this.whyTheFrameIsNotStable()}; ` +
+                                    `waitForStableFrame() was called: ${this.whyTheFrameIsNotStable(wait)}; ` +
                                     `${String(frames)} ${frames === 1 ? "frame was" : "frames were"} drawn while it waited.`,
                             ),
                         );
@@ -8957,7 +9063,21 @@ export class Graph implements GraphContext {
             // ResizeObserver runs, after the page's animation frames, and a frame loop at rest does not look: the
             // picture is not final, and `nodeScreenPosition` and `elementAt` read a framing for the old size
             // (issue #10320). Taken now, a refit it starts is waited for by the next round.
-        } while (!wait.gaveUp && (this.renderManager.resize() || !this.updateManager.nothingIsOwed()));
+        } while (!wait.gaveUp && (this.resizedFor(wait) || !this.updateManager.nothingIsOwed()));
+    }
+
+    /**
+     * Take the canvas's box now, counting a change for the reason a timed-out wait names.
+     * @param wait - The wait asking.
+     * @returns Whether the canvas's render size changed.
+     */
+    private resizedFor(wait: StableFrameWait): boolean {
+        const resized = this.renderManager.resize();
+        if (resized) {
+            wait.resizes++;
+        }
+
+        return resized;
     }
 
     /**
@@ -9007,10 +9127,13 @@ export class Graph implements GraphContext {
     }
 
     /**
-     * What is still moving, for the message a timed-out wait carries.
+     * What is still moving, for the message a timed-out wait carries. Once the picture on screen is
+     * final it names what else held the wait -- the GPU still drawing that frame, a canvas resized
+     * round after round -- and never calls a wait that did not end "final" (issue #10721).
+     * @param wait - The wait that timed out.
      * @returns One phrase naming what has not finished.
      */
-    private whyTheFrameIsNotStable(): string {
+    private whyTheFrameIsNotStable(wait: StableFrameWait): string {
         if (this.operationsPending()) {
             const queue = this.operationQueue.getStats();
             const count = queue.pending + queue.size;
@@ -9021,7 +9144,18 @@ export class Graph implements GraphContext {
 
         if (this.updateManager.frameIsStable) {
             // Only `wait` work is left: the label counts, a load held behind the restore, ...
-            return this.updateManager.pending.firstPending("wait")?.reason ?? "the picture is final";
+            const held = this.updateManager.pending.firstPending("wait")?.reason ?? this.updateManager.whatTheGpuOwes();
+            if (held !== null) {
+                return held;
+            }
+
+            if (wait.resizes > 0) {
+                return `the canvas was resized ${String(wait.resizes)} ${wait.resizes === 1 ? "time" : "times"} while it waited`;
+            }
+
+            // Nothing is owed now, so the timer ran before any update pass or frame could end the wait:
+            // the page's main thread was held (a long task) past the timeout.
+            return "nothing was owed any more, but no update pass ran to end the wait before the timeout";
         }
 
         return this.updateManager.whyFrameIsNotStable();
@@ -11173,6 +11307,24 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * Move the camera one step of a canvas key's action, as one tap of that key on the focused
+     * canvas does: an on-screen navigation button calls this.
+     *
+     * The actions and their keys are `CANVAS_KEY_DESCRIPTORS` (`@graphty/graphty-element/catalog`).
+     * An action the drawing's camera has no key for (a turn in 2D, a pan in 3D) does nothing. The
+     * camera is view state, so this is not an undoable step.
+     * @param action - The action, such as `"turn-left"` or `"roll-right"`.
+     * @since 3.40.0
+     * @example
+     * ```typescript
+     * graph.cameraStep("turn-left");
+     * ```
+     */
+    cameraStep(action: CanvasKeyAction): void {
+        this.camera.tap(action);
+    }
+
+    /**
      * Center the camera on the selection, keeping where it stands.
      *
      * The camera turns to look at the center of the box around the selected nodes and the ends
@@ -11442,14 +11594,11 @@ export class Graph implements GraphContext {
         const boxes: { min: GraphBounds["min"]; max: GraphBounds["max"] }[] =
             extent === "drawn" ? nodes.map((node) => node.framingBounds()) : [];
 
-        // Each visible row drawn with no `Node` is a spot as wide as its widest half, as zoom-to-fit frames them.
-        for (const { pos, half } of columns ? (nodeFramingBox([], extent, columns)?.spots ?? []) : []) {
-            points.push(pos);
+        // Each visible row drawn with no `Node`, by the box zoom-to-fit and picking measure it by.
+        for (const box of columns === undefined ? [] : columnBoxes(columns, extent)) {
+            points.push(box.min.add(box.max).scaleInPlace(0.5));
             if (extent === "drawn") {
-                boxes.push({
-                    min: { x: pos.x - half, y: pos.y - half, z: pos.z - half },
-                    max: { x: pos.x + half, y: pos.y + half, z: pos.z + half },
-                });
+                boxes.push(box);
             }
         }
 

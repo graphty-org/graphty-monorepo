@@ -17,6 +17,7 @@ import type {
 import type { GraphOverview, OverviewOptions } from "./camera/overview";
 import type { SkippedPreset } from "./camera/presets";
 import type { CameraViewExtent, ViewInsets } from "./camera/types";
+import type { CanvasKeyAction } from "./catalog/canvasKeys";
 import { layoutDescriptor, layoutIdForEngine } from "./catalog/layouts";
 import type {
     AlgorithmKey,
@@ -255,8 +256,9 @@ export class Graphty extends LitElement {
         }
 
         /* The ring is for keyboard focus. A press focuses the canvas from script (its pointerdown
-           default is prevented), and Chrome then draws the ring whenever a key was the last input
-           anywhere on the page; see the constructor. */
+           default is prevented), and so does a dialog handing focus back as it closes; Chrome then
+           draws the ring by its own reading of the input before. Hidden while the page's last
+           input was a pointer press; see #watchInputKind. */
         [data-pointer-focus] canvas:focus-visible {
             outline: none;
         }
@@ -316,6 +318,8 @@ export class Graphty extends LitElement {
     #unwatchProgress: (() => void) | null = null;
     /** Unsubscribes the three shader mirrors. */
     #unwatchShaders: (() => void) | null = null;
+    /** Removes the page listeners that track whether the last input was a pointer or a key. */
+    #unwatchInputKind: (() => void) | null = null;
     /** See {@link Graphty.accessibleDescription}. */
     #accessibleDescription: ((facts: AccessibleGraphFacts) => string) | undefined;
     /** See {@link Graphty.accessibleAnnouncement}. */
@@ -356,14 +360,30 @@ export class Graphty extends LitElement {
         // the host's box, never from the canvas's intrinsic 2:1 ratio; being positioned also
         // anchors the absolutely positioned XR UI overlay.
         this.#element.setAttribute("style", "position: absolute; inset: 0; display: block;");
-        // A press on the drawing hides the keyboard focus ring until a key is pressed in it or
-        // focus leaves it. On the container, so a replaced canvas is covered too.
-        const pointerFocus = (on: boolean) => (): void => {
-            this.#element.toggleAttribute("data-pointer-focus", on);
+    }
+
+    /**
+     * Hides the canvas's keyboard focus ring while the reader's last input anywhere on the page was
+     * a pointer press, and shows it again after a key. Watched on the whole page, not the drawing:
+     * a menu or dialog opened from the drawing takes focus and hands it back from script when it
+     * closes, and Chrome would draw the ring on that return whenever the dialog's own field had
+     * shown one (#10992). The flag sits on the container, so a replaced canvas is covered too.
+     * @returns Removes the listeners.
+     */
+    #watchInputKind(): () => void {
+        const view = this.ownerDocument.defaultView ?? globalThis;
+        const pointer = (): void => {
+            this.#element.toggleAttribute("data-pointer-focus", true);
         };
-        this.#element.addEventListener("pointerdown", pointerFocus(true), { capture: true });
-        this.#element.addEventListener("keydown", pointerFocus(false), { capture: true });
-        this.#element.addEventListener("focusout", pointerFocus(false));
+        const key = (): void => {
+            this.#element.toggleAttribute("data-pointer-focus", false);
+        };
+        view.addEventListener("pointerdown", pointer, { capture: true });
+        view.addEventListener("keydown", key, { capture: true });
+        return () => {
+            view.removeEventListener("pointerdown", pointer, { capture: true });
+            view.removeEventListener("keydown", key, { capture: true });
+        };
     }
 
     /**
@@ -914,6 +934,7 @@ export class Graphty extends LitElement {
         }
 
         this.#wired = true;
+        this.#unwatchInputKind = this.#watchInputKind();
         this.renderRoot.appendChild(this.#element);
         if (this.#minimapOn) {
             this.#minimapView.attach(this.renderRoot);
@@ -1147,6 +1168,18 @@ export class Graphty extends LitElement {
             );
         });
         this.#graph.eventManager.onEdgeEvent.add((event) => {
+            if (event.type === "edge-click") {
+                const detail: EdgeEventDetail = {
+                    edgeId: event.edgeId,
+                    source: event.source,
+                    target: event.target,
+                    button: event.button,
+                    modifiers: event.modifiers,
+                };
+                this.dispatchEvent(new CustomEvent("graphty-edge-click", { detail, bubbles: true, composed: true }));
+                return;
+            }
+
             if (event.type !== "edge-hover") {
                 return;
             }
@@ -1553,6 +1586,8 @@ export class Graphty extends LitElement {
      */
     #shutDown(): void {
         this.#wired = false;
+        this.#unwatchInputKind?.();
+        this.#unwatchInputKind = null;
         this.#carried = new Map(
             [...Graphty.elementProperties.keys()].map((name) => [String(name), Reflect.get(this, name) as unknown]),
         );
@@ -5141,6 +5176,29 @@ export class Graphty extends LitElement {
     }
 
     /**
+     * Move the camera one step of a canvas key's action, as one tap of that key on the focused
+     * canvas does, so an on-screen navigation button moves the camera the way its key does.
+     * The actions and their keys are `CANVAS_KEY_DESCRIPTORS` (`@graphty/graphty-element/catalog`);
+     * one the drawing's camera has no key for (a turn in 2D, a pan in 3D) does nothing. Not an
+     * undoable step: the camera is view state.
+     * @param action - The action, such as `"turn-left"` or `"roll-right"`.
+     * @since 3.40.0
+     * @example
+     * ```typescript
+     * import { CANVAS_KEY_DESCRIPTORS } from "@graphty/graphty-element/catalog";
+     * for (const key of CANVAS_KEY_DESCRIPTORS.filter((entry) => entry.view === "3d")) {
+     *     const button = document.createElement("button");
+     *     button.textContent = key.plainName;
+     *     button.onclick = () => element.cameraStep(key.action);
+     *     document.body.append(button);
+     * }
+     * ```
+     */
+    cameraStep(action: CanvasKeyAction): void {
+        this.#graph.cameraStep(action);
+    }
+
+    /**
      * Center the camera on the selection -- its nodes and the ends of its edges -- keeping where
      * it stands. With nothing selected
      * the camera does not move. Not an undoable step: the camera is view state.
@@ -7594,11 +7652,11 @@ export class Graphty extends LitElement {
      * drawing again until something changes, as `layoutBehavior.rendering.onDemand` does, whether or
      * not that is set. A screenshot taken at any time is the multisampled picture.
      *
-     * `"shader"` builds the canvas without multisampling, as `false` does, and under renderPath
-     * "batched" draws plain straight edges with the cheaper line program, their edges smoothed by
-     * the line shader itself: smooth lines, still or moving, at close to `false`'s cost. Everything
-     * else -- nodes, curved, looped, bent, arc, animated, dashed and capped lines, lines with
-     * `blending` off, and every line on renderPath "objects" -- is smoothed after the frame is drawn,
+     * `"shader"` builds the canvas without multisampling, as `false` does, and draws plain straight
+     * edges with their edges smoothed by the line shader itself: smooth lines, still or moving, at
+     * close to `false`'s cost (under renderPath "batched", with the cheaper line program). Both render
+     * paths draw the same picture. Everything else -- nodes, curved, looped, bent, arc, animated,
+     * dashed and capped lines, and lines with `blending` off -- is smoothed after the frame is drawn,
      * by one full-canvas FXAA pass, whose cost does not grow with the graph.
      * @remarks
      * Set it as an attribute, in any position in the tag, or as a property before using any other
@@ -7609,7 +7667,6 @@ export class Graphty extends LitElement {
      *
      * With `atRestAboveEdges` set, a `true` reads and draws as `"at-rest"` while the graph holds
      * more edges than that.
-     * @experimental cosmograph
      * @example
      * ```html
      * <graphty-element render-path="batched" antialias="at-rest"></graphty-element>
@@ -7729,7 +7786,6 @@ export class Graphty extends LitElement {
      * Past it a node no style layer gives a `node.meshDetail` is drawn `"low"`; a layer that sets
      * one keeps it. Raise it for full detail on a larger graph on a fast GPU, lower it for a slow one.
      * @returns The limits asked for.
-     * @experimental cosmograph
      * @example
      * ```js
      * graph.renderPath = "batched";
@@ -8019,6 +8075,8 @@ declare global {
         "graphty-node-drag-end": CustomEvent<NodeEventDetail>;
         /** Emitted when the pointer moves onto an edge, with the edge's id and its tooltip's words. */
         "graphty-edge-hover": CustomEvent<EdgeEventDetail>;
+        /** Emitted when an edge is clicked, with the edge's id and ends, the button and the modifier keys. */
+        "graphty-edge-click": CustomEvent<EdgeEventDetail>;
         /** Emitted when how many node labels are drawn, or hidden and why, changes. */
         "graphty-label-change": CustomEvent<NodeLabelCounts>;
         /** Emitted once the element has started, with the experiments it switched on and the ids it did not recognize. */

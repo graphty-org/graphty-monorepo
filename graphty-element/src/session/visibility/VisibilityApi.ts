@@ -97,6 +97,7 @@ import { sealedSet } from "../sealed";
 import { type DependencySources, visibilityCycle } from "../sets/dependencies";
 import type { SetWatch } from "../sets/notify";
 import type { CodedFact } from "../shared";
+import { PROVENANCE_VALUE } from "../sources/provenance";
 import type { HistoryCause } from "../types";
 import {
     assertConditions,
@@ -471,9 +472,9 @@ export interface VisibilityApi {
      * {@link VisibilityApi.set}.
      *
      * A window changes only how elements are drawn: what lies outside it is in the element state
-     * `outsideWindow`, which style layers select, and the visible masks, every count, run,
-     * selection and export stay as the filter leaves them. Moving the window never re-layouts,
-     * rebuilds or removes data.
+     * `outsideWindow`, which style layers select, and the visible masks, every count, selection
+     * and export stay as the filter leaves them; a run over `"visible"` reads what the filter keeps
+     * inside the window. Moving the window never re-layouts, rebuilds or removes data.
      * @param window - The stretch of the timeline to keep, or null to stop windowing.
      * @param options - A signal to cancel with, and a progress handler.
      * @returns The run, which resolves with the counts.
@@ -1526,7 +1527,15 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         const signature = signatureOf(filter);
         // ponytail: every entry rather than the ones the filter's paths name, so any run change
         // re-evaluates a filter; name the read runs if that ever costs a pass that matters.
-        return [...dispatcher.state.runs.values(), signature ?? {}];
+        // Which source supplied which element too: a condition made for a source judges only its
+        // elements, and a staged source's add writes its nodes, then its provenance. A read in
+        // between (under "batched" the layout reads the shown nodes as the rows arrive) evaluated
+        // the new rows as no source's and kept them all, under a tag the provenance did not move.
+        return [
+            ...dispatcher.state.runs.values(),
+            signature ?? {},
+            dispatcher.state.graph.values.get(PROVENANCE_VALUE),
+        ];
     };
 
     /**
@@ -1903,8 +1912,9 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
     let outsideStamp: readonly unknown[] | null = null;
 
     // What every filter keeps inside the time window: what `outsideWindow` is read against, and
-    // what a play moves, a frame at a time. Never what is visible: a timeline window hides by
-    // style, so the visible masks, and every count, run and export over them, ignore it.
+    // what a play moves, a frame at a time, and what a run over "visible" reads. Never what is
+    // visible: a timeline window hides by style, so the visible masks, and every count and export
+    // over them, ignore it.
     const inNodes = new ElementMask<NodeId>(() => currentFrame().nodeSpace, 1);
     const inEdges = new ElementMask<EdgeId>(() => currentFrame().edgeSpace, 1);
     /** The graph, filter, window and inputs the in-window masks were last moved to. */

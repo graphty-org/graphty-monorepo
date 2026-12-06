@@ -159,6 +159,7 @@ import {
     channelDescriptor,
     labelStyleFieldChannels,
     mergeShaderUses,
+    parseShaderParamAddress,
     placeOfUse,
     readRenamedChannels,
     toColorValue,
@@ -195,6 +196,7 @@ import {
 } from "./EncodingSpec";
 import {
     type AgreementElements,
+    countedChannels,
     createSelectorMatches,
     type ExplainSources,
     explainStyle,
@@ -214,6 +216,7 @@ import {
 import {
     checkLayerSpec,
     type CompiledLayer,
+    documentLayerIds,
     isElementSource,
     type Layer,
     type LayerCheck,
@@ -225,6 +228,7 @@ import {
     type RepaintContext,
     type RepaintReason,
     type RepaintReport,
+    SAVED_LAYER_ID,
     sourceOf,
     specOf,
     type ValidationResult,
@@ -408,6 +412,14 @@ export interface TemplateOptions extends RunOptions {
      * @since 3.36.0
      */
     readonly shaders?: "run" | "hold" | "refuse";
+    /**
+     * Keep every layer's own `enabled`, as the document writes it, even for a layer that reads
+     * nothing this session answers (still reported in `unbound`). For a document that holds layers
+     * somebody left on or off, a saved project or a saved view, where turning one off would undo a
+     * choice nobody undid. Absent: such a layer is added disabled.
+     * @since 4.0.0
+     */
+    readonly keepEnabled?: boolean;
 }
 
 /** Where `applyTemplate` puts a document's layers. */
@@ -543,7 +555,7 @@ export interface BranchesView {
 export interface DraftView {
     /** The ring's color, on each node the commit would merge into one already in the graph. */
     readonly merged: string;
-    /** The dashed border's color on each node the commit would add, and each edge it would add. */
+    /** The fill of each node the commit would add, at its own size, and the color of each edge it would add. */
     readonly new: string;
     /**
      * A dotted border's color on each node of a space a step joins into that no row of the step
@@ -551,7 +563,7 @@ export interface DraftView {
      */
     readonly untouched?: string;
     /**
-     * While Before shows: the dashed border's color on each node the commit would remove, and each edge
+     * While Before shows: the fill of each node the commit would remove, and the color of each edge
      * it would remove, both drawn at 0.4 opacity. Absent, they keep the base look.
      */
     readonly removed?: string;
@@ -573,7 +585,7 @@ export interface DraftView {
           };
     /**
      * Colors by step instead of by what the commit does: each listed step's merged nodes get a ring,
-     * its new nodes and edges a dashed border, and, with an `untouched` color, its untouched nodes a
+     * its new nodes a fill and its new edges a color, and, with an `untouched` color, its untouched nodes a
      * dotted border, all in the step's color; `merged`, `new` and `untouched` then draw only what no
      * listed step drew. Read when the view is shown: show it again after the draft changes.
      */
@@ -603,6 +615,12 @@ export interface DraftView {
      * keeps its own size.
      */
     readonly newSize?: number;
+    /**
+     * False draws none of what the commit changes -- no merged ring, new fill, untouched or removed mark, step
+     * color or wider ring -- only `mark` at full strength and `rest`, over the graph's own style: picking
+     * elements of a draft shown in its own look. Absent or true, the changes are drawn.
+     */
+    readonly changes?: boolean;
 }
 
 /**
@@ -659,8 +677,8 @@ export interface StylesApi {
     /**
      * Draw a displayed source draft's join preview (`draft.display(true)`, under the `source-steps`
      * experiment): every layer of the stack is suspended (kept, listed, and not an undo step), as a
-     * branches view suspends it; a ring is drawn on each node the commit would merge, a dashed
-     * border round a hollow node, in front of the edges and behind every node the graph holds (so the
+     * branches view suspends it; a ring is drawn on each node the commit would merge, a fill in
+     * `new` at the node's own size, in front of the edges and behind every node the graph holds (so the
      * graph the reader has stays in sight under hundreds of new nodes), on each node it would add, and each edge it
      * would add is drawn dashed, read from `graphty.draft`; with `steps`, a node two listed steps
      * merge gets a wider ring; with `removed`, what it would remove is marked while Before shows. The selection ring and the hover mark stay. It shares the one view with
@@ -1746,12 +1764,6 @@ export interface StylesSources {
      * layer the element ships is the element's bug and not the caller's.
      */
     readonly base?: readonly ElementLayerSpec[];
-    /**
-     * Element layers painted above the whole stack and never part of it: not listed, saved or
-     * undone, so a passing look (a peek) costs the project nothing. Answer the same array until
-     * they change: each new one is compiled once.
-     */
-    readonly transient?: () => readonly ElementLayerSpec[];
     /** Which paths this session answers. Absent means it cannot say, and none are reported. */
     readonly paths?: PathDirectory;
     /**
@@ -1966,6 +1978,14 @@ export interface StylesSources {
     readonly stateRevisionBesidesPointer?: () => number;
     /** {@link inputRevision} less its moves for the selection, the hover and the pins; see `stateRevisionBesidesPointer`. */
     readonly inputRevisionBesidesPointer?: () => number;
+    /**
+     * {@link inputRevision} less its moves for a run's execution starting, which changes no value a
+     * count reads: its result moves the input revision again when it lands. Lets `counts` keep a
+     * layer's answer while a run computes (issue #11593). Absent, {@link inputRevision}.
+     */
+    readonly inputRevisionBesidesExecutions?: () => number;
+    /** {@link inputRevisionBesidesPointer} less the executions; see `inputRevisionBesidesExecutions`. */
+    readonly inputRevisionBesidesPointerAndExecutions?: () => number;
     /** Moves on every commit of a set's members, which a `member` selector reads with no input move. */
     readonly setsRevision?: () => number;
     /**
@@ -2225,9 +2245,6 @@ const NOTHING_PAINTED: RepaintReport = Object.freeze({ nodes: 0, edges: 0 });
 
 /** What every folder id starts with, which no layer id can (a layer id has no colon). */
 const FOLDER = "folder:";
-
-/** A saved layer or folder id a document may give back: the form {@link mintLayerId} writes. */
-const SAVED_ID = /^[a-z][a-z0-9_-]*$/;
 
 /** The tree a consumer reads, per stack, so the same array comes back until the stack changes. */
 const treeCache = new WeakMap<readonly CompiledLayer[], readonly StyleRow[]>();
@@ -2550,22 +2567,90 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      */
     const keptShape = createReadingCache(readingToken, reading);
     /**
-     * What a layer's counts read of the stack. A fixed value is read only for whether it paints
-     * and how the element adjusts it, except on the channels a count reads by value; a bound one
-     * is its prepared binding. So a color or size edit, which moves the reading token, leaves the
-     * shape where it was (issue #10296).
-     * @returns The shape, one part per layer and per binding.
+     * The legend, kept while nothing it prints can move: the reading token, plus what a key reads
+     * beside the stack -- the working graph, set commits (a painted count), the columns' and the
+     * runs' names, and the values' names, a slice written in place and so read by content.
+     * A legend reader hears every style batch, catch-up and run report, and on 50,000 nodes one
+     * build took seconds (issue #10227).
      */
-    const countShape = (): readonly unknown[] =>
-        keptShape("countShape", () =>
-            basePainting(current()).flatMap(({ layer }) => [
-                JSON.stringify({ ...layer, set: shapeOfSet(layer.set) }),
-                ...encodingOf(layer.id).flatMap((binding): readonly unknown[] =>
-                    binding.path === null && !COUNTED_BY_VALUE(binding.channel)
-                        ? [binding.channel, binding.paint(undefined) === undefined, binding.adjustment(undefined)]
-                        : [binding],
-                ),
-            ]),
+    const keptLegend = createReadingCache((): readonly unknown[] | null => {
+        const token = readingToken();
+        return token === null
+            ? null
+            : [
+                  ...token,
+                  sources.workingGraph?.() === true,
+                  sources.setsRevision?.() ?? 0,
+                  sources.columns?.attributes(),
+                  JSON.stringify([...dispatcher.state.valueLabels]),
+              ];
+    }, reading);
+    /**
+     * What one layer's counts read of the stack: the layers of its kind that write a channel its
+     * counts read ({@link countedChannels}), each with only those channels, and the layer itself
+     * whole. A fixed value is read only for whether it paints and how the element adjusts it,
+     * except on the channels a count reads by value; a bound one is its prepared binding. So a
+     * color or size edit leaves the shape where it was (issue #10296), and a label added to one
+     * layer leaves every other layer's counts kept (issue #11639).
+     * @param id - The layer.
+     * @returns The shape, spelled as text.
+     */
+    const countShapeOf = (id: LayerId): string =>
+        keptShape(JSON.stringify(["countShape", id]), () => {
+            const stack = basePainting(current());
+            const own = stack.find(({ layer }) => layer.id === id)?.layer;
+            if (own === undefined) {
+                return "";
+            }
+            const reads = countedChannels(own);
+            const read = (channel: string): boolean =>
+                reads.has((parseShaderParamAddress(channel)?.channel ?? channel) as Channel);
+            // A layer left with none of them reads as one that never had any.
+            const only = <T>(values: Readonly<Record<string, T>> | undefined): Record<string, T> | undefined => {
+                const kept = Object.entries(values ?? {}).filter(([channel]) => read(channel));
+                return kept.length === 0 ? undefined : Object.fromEntries(kept);
+            };
+            return JSON.stringify(
+                stack.flatMap(({ layer }) => {
+                    if (layer.target !== own.target) {
+                        return [];
+                    }
+                    const mine = layer.id === id;
+                    const bindings = encodingOf(layer.id).filter((binding) => mine || reads.has(binding.channel));
+                    if (!mine && bindings.length === 0) {
+                        return [];
+                    }
+                    const shown = mine ? layer : { ...layer, set: only(layer.set), encode: only(layer.encode) };
+                    return [
+                        JSON.stringify({ ...shown, set: shapeOfSet(shown.set) }),
+                        ...bindings.flatMap((binding): readonly unknown[] =>
+                            binding.path === null && !COUNTED_BY_VALUE(binding.channel)
+                                ? [
+                                      binding.channel,
+                                      binding.paint(undefined) === undefined,
+                                      binding.adjustment(undefined),
+                                  ]
+                                : [binding],
+                        ),
+                    ];
+                }),
+            );
+        });
+    /**
+     * What decides which elements are drawn, which every count reads (`visible`, the drawn
+     * elements a count is taken over): each layer of the stack as it paints, with only its
+     * `visible` values. A label or a color written on a layer leaves it where it was.
+     * @returns The shape, spelled as text.
+     */
+    const drawnShape = (): string =>
+        keptShape("drawnShape", () =>
+            JSON.stringify(
+                basePainting(current()).map(({ layer }) => {
+                    const visible = (values: Readonly<Record<string, unknown>> | undefined): unknown =>
+                        values?.[`${layer.target}.visible`];
+                    return { ...layer, set: visible(layer.set), encode: visible(layer.encode) };
+                }),
+            ),
         );
     /**
      * Whether any layer paints `edge.lift`, the one channel whose count reads the layout.
@@ -2579,8 +2664,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         );
     /**
      * Counts kept while nothing they read moves: the reading token less the stack's identity, the
-     * style and binding revisions and the layout, with the stack's {@link countShape} instead. A
-     * layout switch or an edit of a value no count reads keeps every layer's counts.
+     * style and binding revisions and the layout, with {@link drawnShape} instead; each count is
+     * kept under its layer's {@link countShapeOf} too. A layout switch or an edit of a value no
+     * count reads keeps every layer's counts.
      * @param input - The input revision to read.
      * @param state - The state revision to read.
      * @returns The cache.
@@ -2600,13 +2686,17 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                           state(),
                           sources.setsRevision?.() ?? 0,
                           dispatcher.state.config.get("editableBase"),
-                          ...countShape(),
+                          drawnShape(),
                       ],
             reading,
         );
-    const keptCounts = countCache(sources.inputRevision ?? ((): number => 0), sources.stateRevision);
+    // Counts read neither a run's status nor its execution, only its result: kept while one computes.
+    const countInput = sources.inputRevisionBesidesExecutions ?? sources.inputRevision ?? ((): number => 0);
+    const countInputBesidesPointer =
+        sources.inputRevisionBesidesPointerAndExecutions ?? sources.inputRevisionBesidesPointer;
+    const keptCounts = countCache(countInput, sources.stateRevision);
     /** {@link keptCounts} across selection, hover and pin changes, for a layer they cannot move ({@link pointerFree}). */
-    const keptCountsPointerFree = countCache(sources.inputRevisionBesidesPointer, sources.stateRevisionBesidesPointer);
+    const keptCountsPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
     /** Each kept count stamped with a later revision, so a kept answer still says when counts may have moved. */
     const restamped = new WeakMap<StyleCounts, StyleCounts>();
     /**
@@ -2629,12 +2719,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
     // What a layer selects among the drawn elements, kept as its counts are: what is drawn reads
     // the stack too (a hidden look, the time window's layer between ghost and hide).
-    const keptMembership = countCache(sources.inputRevision ?? ((): number => 0), sources.stateRevision);
+    const keptMembership = countCache(countInput, sources.stateRevision);
     /** {@link keptMembership} across selection, hover and pin changes, for a selector that does not follow them. */
-    const keptMembershipPointerFree = countCache(
-        sources.inputRevisionBesidesPointer,
-        sources.stateRevisionBesidesPointer,
-    );
+    const keptMembershipPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
 
     /** One disabled stand-in per element base layer, so a repaint sees the same object each time. */
     const baseStandIns = new WeakMap<CompiledLayer, CompiledLayer>();
@@ -2648,27 +2735,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param stack - The stack.
      * @returns The stack the repaint and every reading of it use.
      */
-    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] => {
-        const shown =
-            branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
-        const specs = sources.transient?.() ?? [];
-        return specs.length === 0 ? shown : [...shown, ...transientLayers(specs)];
-    };
-
-    /** The transient layers last compiled, by the array that named them. */
-    let compiledTransient: { specs: readonly ElementLayerSpec[]; layers: readonly CompiledLayer[] } | undefined;
-    /**
-     * The transient layers, compiled.
-     * @param specs - The layers.
-     * @returns Them, bottom first.
-     */
-    const transientLayers = (specs: readonly ElementLayerSpec[]): readonly CompiledLayer[] => {
-        if (compiledTransient?.specs !== specs) {
-            compiledTransient = { specs, layers: compileElementLayers(specs, minter()) };
-        }
-
-        return compiledTransient.layers;
-    };
+    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] =>
+        branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
 
     /** The branches view drawn now, and the layers it draws. */
     // A draft view (`showDraft`) is held here too, with no branches view to tell.
@@ -3268,29 +3336,12 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @returns The ids, by place.
      */
-    const documentIds = (document: StyleDocument): LayerId[] => {
-        const taken = new Set(byId().keys());
-        const kept = document.layers.map((_spec, index) => {
-            const saved = document.ids?.[index];
-            if (typeof saved !== "string" || !SAVED_ID.test(saved) || taken.has(saved)) {
-                return undefined;
-            }
-
-            taken.add(saved);
-            return saved;
-        });
-
-        return document.layers.map((spec, index) => {
-            const own = kept[index];
-            if (own !== undefined) {
-                return own;
-            }
-
-            const id = mintLayerId(typeof spec.name === "string" ? spec.name : "", taken);
-            taken.add(id);
-            return id;
-        });
-    };
+    const documentIds = (document: StyleDocument): LayerId[] =>
+        documentLayerIds(
+            document.layers.map((spec) => spec.name),
+            document.ids,
+            new Set(byId().keys()),
+        );
 
     /**
      * The id a new layer gets, which is free of every id the stack already holds.
@@ -3886,7 +3937,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 // is asked about.
                 selector: { match: "expression", where },
                 set,
-                source: { by: "run", runId: run.id, algorithm: run.algorithm, params: run.params },
+                source: {
+                    by: "run",
+                    runId: run.id,
+                    algorithm: run.algorithm,
+                    params: run.params,
+                    ...(exclusive ? { exclusive: true as const } : {}),
+                },
                 ...(row === undefined ? {} : { row }),
             };
             const checked = check(layerSpec, ids[index]);
@@ -3986,12 +4043,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @param templateId - What to record as the template.
      * @param at - Where the layers go.
+     * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`.
      * @returns The plan.
      */
     const planTemplate = (
         document: StyleDocument,
         templateId: string | undefined,
         at: TemplatePosition | undefined,
+        keepEnabled: boolean,
     ): EditPlan<TemplateReport> => {
         checkDocument(document);
         const index = templateIndex(at);
@@ -4034,11 +4093,15 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
         // Asked of the imported layers ALONE, so a layer that was already in the stack and has
         // been waiting for its run is not reported as this import's problem.
-        const unbound = unboundLayers({
-            ...explainSources,
-            stack: () => imported.map((entry) => entry.compiled),
-        });
-        const disabled = new Set(unbound.map((entry) => entry.layerId));
+        // A layer kept as it was left is still reported when it reads nothing (#10843, #11404).
+        const unbound = unboundLayers(
+            {
+                ...explainSources,
+                stack: () => imported.map((entry) => entry.compiled),
+            },
+            !keepEnabled,
+        );
+        const disabled = new Set(keepEnabled ? [] : unbound.map((entry) => entry.layerId));
         const final = imported.map((entry): CompiledLayer => {
             if (!disabled.has(entry.compiled.layer.id)) {
                 return entry.compiled;
@@ -4326,7 +4389,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const taken = new Set(folderIdsOf(rows).map((id) => id.slice(FOLDER.length)));
         return (name: string, saved?: string): StyleRowId => {
             const own = typeof saved === "string" && saved.startsWith(FOLDER) ? saved.slice(FOLDER.length) : "";
-            const id = SAVED_ID.test(own) && !taken.has(own) ? own : mintLayerId(name, taken);
+            const id = SAVED_LAYER_ID.test(own) && !taken.has(own) ? own : mintLayerId(name, taken);
             taken.add(id);
             return `${FOLDER}${id}`;
         };
@@ -4813,12 +4876,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param document - The document.
      * @param templateId - What to record as the template.
      * @param at - Where the layers go.
+     * @param keepEnabled - Whether a layer that reads nothing keeps its own `enabled`.
      * @returns The plan.
      */
     const planCarrying = (
         document: StyleDocument,
         templateId: string | undefined,
         at: TemplatePosition | undefined,
+        keepEnabled: boolean,
     ): EditPlan<TemplateReport> => {
         checkCarried(document);
         // The document's saved palettes first, so its layers resolve the ones they name, under the
@@ -4835,7 +4900,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         );
         pendingPalettes = palettes;
         try {
-            const plan = planTemplate(settled, templateId, at);
+            const plan = planTemplate(settled, templateId, at, keepEnabled);
             return palettes === undefined ? plan : { ...plan, palettes };
         } catch (error) {
             restore();
@@ -4877,7 +4942,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             });
             document = layers.every((spec, at) => spec === document.layers[at]) ? document : { ...document, layers };
 
-            const plan = planCarrying(document, command.templateId, command.at);
+            const plan = planCarrying(document, command.templateId, command.at, command.keepEnabled === true);
             const unknown = dropped.flatMap((uses, at) =>
                 uses.map((use): CodedFact<"shader.unknown"> => ({
                     code: "shader.unknown",
@@ -6025,17 +6090,18 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                     ...(options.templateId === undefined ? {} : { templateId: options.templateId }),
                     ...(options.at === undefined ? {} : { at: options.at }),
                     ...(options.shaders === undefined ? {} : { shaders: options.shaders }),
+                    ...(options.keepEnabled === true ? { keepEnabled: true } : {}),
                 },
                 options,
             );
         },
 
         legend(): readonly LegendBlock[] {
-            return buildLegend(legendSources);
+            return keptLegend("legend", () => buildLegend(legendSources));
         },
 
         legendOf(id: LayerId): readonly LegendBlock[] {
-            const blocks = buildLayerLegend(legendSources, id);
+            const blocks = keptLegend(JSON.stringify(["legendOf", id]), () => buildLayerLegend(legendSources, id));
 
             if (blocks === undefined) {
                 throw new GraphtyError({
@@ -6222,7 +6288,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             // layer paints a lift at all.
             const lift =
                 byId().get(id)?.layer.target === "edge" && liftPainted() ? (sources.liftDrawn?.() ?? false) : null;
-            const key = JSON.stringify(["counts", id, scope, lift]);
+            const key = JSON.stringify(["counts", id, scope, lift, countShapeOf(id)]);
             const counts = (pointerFree(id) ? keptCountsPointerFree : keptCounts)(key, () => countsOf(id, scope));
             return stampedWith(counts, countsRevision());
         },

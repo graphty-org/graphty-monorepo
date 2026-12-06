@@ -85,8 +85,11 @@ graph to hold still again before the next case finds its targets. A hover sweep 
 when the burst starts, and a sweep whose node moved away during it is an error ("target moved away"), not a
 timeout.
 
-While a layout runs, the click, hover and drag cases aim only at nodes drawn at least 3 px in radius, move onto the
-node where it is drawn just before the press, and time the node the element then says is under the pointer. A
+While a layout runs, the click, hover and drag cases aim only at nodes drawn at least 3 px in radius, and hold the
+node they aim at still: before the case, untimed, the ten candidates that moved least are pinned through
+`session.positions.pin` (and unpinned after it), while the layout keeps moving every other node. Left to the layout,
+a node moved its own width between being found and being pressed, and these cells timed nothing. The cases move
+onto the node where it is drawn just before the press, and time the node the element then says is under the pointer. A
 press that lands on another node or on none is a `missed` sample, skipped rather than counted at the cap. The
 running drag must grab the node (`graphty-node-drag-start`), then each move ends when the node is drawn at its grab
 offset from the pointer (the camera may follow the layout, so it is never just under the pointer's page point).
@@ -189,8 +192,7 @@ WaveNet diagram, generated GraphML files of 1k, 10k, 50k and 100k nodes (and 1k,
 shapes, for file styles at scale; the runner writes them next to the results file), and staff-50k.graphml. Each
 page runs the canvas inputs, the panels and dialogs, the table, the Style-tab-open and Focus-selected-off variants,
 the inputs that change the graph for good (tooltips, analyses, restyles, the timeline, layouts), and on pages with a
-running layout the canvas inputs again while it runs. The batched path runs only with `?features=cosmograph`, which
-is how the app turns it on.
+running layout the canvas inputs again while it runs. The app draws every graph on the batched path.
 
 ## Tiers
 

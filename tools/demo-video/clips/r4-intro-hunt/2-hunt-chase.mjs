@@ -15,6 +15,7 @@ let keys;
 
 export default {
     id: "hunt-chase",
+    undercrank: K,
     ...CINE_CLIP,
     ...HUNT,
     async setup(h) {

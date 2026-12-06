@@ -10,7 +10,7 @@
  *   node graphty/acceptance/run.mjs --workers 1        one browser
  *   node graphty/acceptance/run.mjs --list             the routes, nothing run
  *   node graphty/acceptance/run.mjs --dist <dir>       another build (default graphty/dist)
- *   node graphty/acceptance/run.mjs --features cosmograph  the app opened with these experiments on
+ *   node graphty/acceptance/run.mjs --features file-styles the app opened with these experiments on
  *                                                      (?features=...); writes tmp/dry-run-<features>/
  *
  * Every route ends with a reload that empties session storage as Safari does, and fails when the screen

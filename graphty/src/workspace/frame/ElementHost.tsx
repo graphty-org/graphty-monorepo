@@ -8,7 +8,6 @@ import { APP_HIGHLIGHT_COLOR } from "../../constants/highlight";
 import { siteConfig } from "../../siteConfig";
 import { useElementDefined } from "../../useElementDefined";
 import { WORKSPACE_AUTOSAVE_KEY, WORKSPACE_AUTOSAVE_OPTIONS } from "../autosave/autosave";
-import { cosmographOn } from "../features";
 import { LAYOUT_SEED, MAP_LAYOUT } from "../layout/methods";
 import { ACCELERATION, readPreference } from "../settings/preferences";
 import { bindShaderSettings } from "../settings/shaderPreferences";
@@ -32,10 +31,17 @@ const LAYOUT_CONFIG = { seed: LAYOUT_SEED } as const;
 const XR_CONFIG = { enabled: true, ui: { enabled: false } } as const;
 
 /**
- * The element's limits under the Cosmograph-inspired rendering experiment (#6389): a million nodes
- * and a million edges may load, and each may draw as an object of its own, on the batched path.
+ * The app draws every graph on graphty-element's batched render path, one draw per look instead of
+ * a mesh per node (issue #3247): on "objects" a 50,000-node graph costs 200-300 ms a frame while its
+ * layout runs (issue #10557). A look no batch draws still gets its own object.
  */
-const COSMOGRAPH_LIMITS = {
+const RENDER_PATH = "batched";
+
+/**
+ * The app's limits on that path (#6389): a million nodes and a million edges may load, and each may
+ * draw as an object of its own.
+ */
+const APP_LIMITS = {
     renderCeiling: 1_000_000,
     edgesDrawn: 1_000_000,
     objectRows: 1_000_000,
@@ -48,13 +54,6 @@ const COSMOGRAPH_LIMITS = {
  * of a smoothed frame (owner, 2026-11-15).
  */
 export const AT_REST_ABOVE_EDGES = 100_000;
-
-/**
- * Above this many nodes the element draws on renderPath "batched", one draw per look, instead of a
- * mesh per node: on "objects" a 50,000-node graph costs 200-300 ms a frame while its layout runs
- * (issue #10557). The element makes the switch, one way.
- */
-export const BATCHED_ABOVE_NODES = 10_000;
 
 /** How fast Camera > Auto-rotate turns the 3D view, in radians per second: the start page's turn. */
 const AUTO_ROTATE_SPEED = 0.15;
@@ -72,8 +71,6 @@ interface ElementHostProps {
     loadElement?: () => Promise<void>;
     /** See {@link AT_REST_ABOVE_EDGES}; a test hands in a smaller one. */
     atRestAboveEdges?: number;
-    /** See {@link BATCHED_ABOVE_NODES}; a test hands in a smaller one. */
-    batchedAboveNodes?: number;
 }
 
 /**
@@ -84,7 +81,6 @@ interface ElementHostProps {
  * @param props.autosave - Whether the element autosaves
  * @param props.loadElement - Loads graphty-element's code (the app's loader by default)
  * @param props.atRestAboveEdges - The edge count above which the element smooths only at rest
- * @param props.batchedAboveNodes - The node count above which the element draws batched
  * @returns The element, filling its region
  */
 export function ElementHost({
@@ -92,7 +88,6 @@ export function ElementHost({
     autosave = false,
     loadElement,
     atRestAboveEdges = AT_REST_ABOVE_EDGES,
-    batchedAboveNodes = BATCHED_ABOVE_NODES,
 }: Readonly<ElementHostProps>): React.JSX.Element {
     const ref = useRef<GraphtyElement>(null);
     // Every label a style asks for is drawn, overlapping or not, unless the reader turns on Graph
@@ -127,7 +122,9 @@ export function ElementHost({
             labels: { declutter: !allLabelsShown, avoidNodesAndEdges: labelsAvoid },
             node: { sizeSpace },
             rendering: { onDemand: true },
-            layout: { visibleOnly: layoutShownOnly },
+            // The app seeds every layout; a refresh or replace that grows a drawn graph keeps the
+            // nodes the reader was watching and lays out only the new ones (#11626).
+            layout: { visibleOnly: layoutShownOnly, holdDrawnNodes: true },
             // A pick moves the camera; a filter card's Select or an undo does not. The inspector
             // opens beside the canvas and narrows it, before or after the first framing is final;
             // framing again on a resize draws the same picture either way (#5097). Camera > Follow
@@ -167,11 +164,6 @@ export function ElementHost({
         if (defined && element !== null && session?.status.ready === true) {
             // The app keeps one highlight color, a presentation choice (constants/highlight.ts).
             session.styles.setHighlightColor(APP_HIGHLIGHT_COLOR);
-            // The Cosmograph-inspired rendering experiment draws with the batched render path (#3247).
-            if (cosmographOn(session)) {
-                element.renderPath = "batched";
-                element.limits = COSMOGRAPH_LIMITS;
-            }
             // The reader's shader preferences and remembered approvals (Graph settings).
             const unbindShaders = bindShaderSettings(element);
             // The app's XR layer: Analyze from inside the headset, on the element's in-headset menu.
@@ -236,9 +228,12 @@ export function ElementHost({
             // window leave shown (design/working-graph/design.md).
             workingGraph
             zoomToPointer
-            // A large graph is drawn batched and smoothed only once the view is still: the app
-            // chooses the thresholds, the element watches the counts and switches.
-            batchedAboveNodes={batchedAboveNodes}
+            // On the tag, so the path and its limits are in force before any load, an autosave
+            // restore included; the path before the limits, which only it honors.
+            renderPath={RENDER_PATH}
+            limits={APP_LIMITS}
+            // A large graph is smoothed only once the view is still: the app chooses the threshold,
+            // the element watches the count and switches.
             atRestAboveEdges={atRestAboveEdges}
             xr={XR_CONFIG}
             {...(autosave ? { autosave: WORKSPACE_AUTOSAVE_KEY, autosaveOptions: WORKSPACE_AUTOSAVE_OPTIONS } : {})}

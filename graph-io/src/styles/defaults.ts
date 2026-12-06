@@ -785,6 +785,9 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                         `${MEASURED}yed-graphml-specimen-node-fills-borders.svg, gml-specimen-node-fills-borders-p2.svg)`,
                     ),
                     shape: v("rectangle", "yFiles for Java 2.19 ShapeNodeRealizer API docs"),
+                    // a node whose file stores no size (a GML graphics record without w and h)
+                    width: v(30, `${MEASURED}gml-specimen-node-shapes-p2.svg: the "default" node, a 30 x 30 rect)`),
+                    height: v(30, `${MEASURED}gml-specimen-node-shapes-p2.svg: the "default" node, a 30 x 30 rect)`),
                     borderColor: v("#000000", `${YED_CORPUS} of y:BorderStyle`),
                     borderWidth: v(1, `${YED_CORPUS} of y:BorderStyle`),
                     borderStyle: v("solid", `${YED_CORPUS} of y:BorderStyle`),

@@ -7935,7 +7935,9 @@ export interface SessionListenOptions {
      * back the frame that shows that repaint. With this set, the frames that apply it are drawn
      * first (a long repaint is applied over several) and the listener runs right after. Any event
      * may be heard this way: one that fires before its repaint has run (`history:changed` at an
-     * edit) waits for that repaint too, as `afterFrame()` does. Details are delivered in order, each once; with no frame
+     * edit) waits for that repaint too, as `afterFrame()` does. A detail with no repaint of its own (`history:changed`
+     * for `size`, `pending` or `evict`) waits only for the repaints queued before it, so it needs no new frame when
+     * those are drawn already. Details are delivered in order, each once; with no frame
      * coming (a hidden page, a stopped render loop, a session that draws nothing) they are
      * delivered in the next task.
      * @defaultValue false

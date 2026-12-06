@@ -157,9 +157,12 @@ export default {
                 assert.ok(prepared.ids.includes(id), `${id} in ${JSON.stringify(prepared.ids)}`);
             assert.ok(!prepared.ids.includes("7") && !prepared.ids.includes(7), "no id lost its zeros");
         },
-        "on reposts, account 101 has the highest in-degree, 5": () => {
+        "on reposts, account 101 has the highest in-degree, 4 (five reposts from four accounts)": () => {
+            // graphty-element's Degree counts each group of parallel edges once, as every run reads
+            // the graph (graphty-element/src/algorithms/DegreeAlgorithm.ts): 007's two reposts of 101
+            // are one tie, so 101's reposters are 007, 008, 010 and 011; 102 and 201 have three each
             assert.equal(prepared.top, "101");
-            assert.equal(prepared.in101, 5);
+            assert.equal(prepared.in101, 4);
         },
         "each Louvain community is drawn in its own color": () => {
             const groups = prepared.groupColors;

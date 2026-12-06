@@ -196,20 +196,23 @@ export default {
             assert.notEqual(byLink.causal[0], byLink.assumption[0]);
         },
         "the rationale note is on the Skills -> Job offers arrow": async (g) => {
-            const notes = await g.session((s) =>
-                s.notes.list().map((n) => {
-                    // a note saves an edge by its ends (an EdgeMember), not by its session id
-                    const e = n.targets[0]?.edge;
-                    return { text: n.text, tags: n.tags, edge: e && [e.source, e.target] };
-                }),
-            );
-            assert.deepEqual(notes, [
-                {
-                    text: "Assumes employers recruit from the program",
-                    tags: ["rationale"],
-                    edge: ["Skills", "Job offers"],
-                },
-            ]);
+            // the note is listed under that edge's session id: a note saves an edge by its ends, and
+            // on a graph whose pairs were latched unordered (the file opened before it was declared
+            // directed) the saved ends are in id order, so they are not read back as from and to
+            const notes = await g.session((s) => {
+                const edge = s.data
+                    .edges({ scope: "graph" })
+                    .find((e) => e.source === "Skills" && e.target === "Job offers");
+                const brief = (n) => ({ text: n.text, tags: n.tags });
+                return {
+                    all: s.notes.list().length,
+                    on: s.notes.list({ target: { edge: edge.id } }).map((n) => brief(n)),
+                };
+            });
+            assert.deepEqual(notes, {
+                all: 1,
+                on: [{ text: "Assumes employers recruit from the program", tags: ["rationale"] }],
+            });
         },
         "the Tree layout from Training takes the whole map with no error (Networking left unreached)": async (g) =>
             assert.deepEqual(await g.session(() => globalThis.treeErrors), []),

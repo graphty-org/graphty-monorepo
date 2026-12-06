@@ -119,8 +119,12 @@ export default {
         });
         await u.step("2. Watch the large load progress", () => openLargeFromStart(u, "staff-50k.graphml"));
         await u.step("12. Pan and zoom a 50,000-node network interactively", async () => {
+            // the reader zooms once the large graph has stopped moving, and reads the canvas once
+            // Fit's animated camera has arrived: Fit frames the nodes where they are when it runs
+            await u.still();
             await wheelZoomIn(u);
             await u.key("0");
+            await u.still();
         });
     },
 

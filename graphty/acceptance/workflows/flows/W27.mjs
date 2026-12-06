@@ -126,6 +126,11 @@ export default {
                 .getByText("Non-respondents")
                 .first()
                 .waitFor({ state: "detached" });
+            // With its only keyed row hidden, the key closes unless the reader asked for it: the
+            // Legend button read pressed while the row was drawn, so the first showLegend never
+            // clicked it (graphty/src/workspace/canvas/CanvasOverlays.tsx, keyed || legendAsked).
+            // The reader presses Legend now to see the key with the card on.
+            await showLegend(u);
         });
     },
 

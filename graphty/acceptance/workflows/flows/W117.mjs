@@ -95,7 +95,10 @@ export default {
                 if (!layer) return null;
                 const painted = s.data
                     .edges()
-                    .filter((e) => s.styles.explain({ edge: e.id }).merged["edge.color"] === "#D62728")
+                    // a painted color reads back as a color value, its hex in lower case
+                    .filter(
+                        (e) => s.styles.explain({ edge: e.id }).merged["edge.color"]?.hex?.toUpperCase() === "#D62728",
+                    )
                     .map((e) => `${e.source}->${e.target}`)
                     .sort();
                 return { matched: s.styles.counts(layer.id).matched, painted };

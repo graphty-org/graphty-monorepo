@@ -119,10 +119,17 @@ export default {
             assert.notEqual(look[1], "dash");
         },
         "the Acme fact ends when the Globex fact starts": async (g) => {
-            const [f1, f2] = await g.session((s) =>
-                ["F-1", "F-2"].map((id) => s.data.edges().find((e) => e.fact_id === id)),
-            );
-            assert.equal(String(f1.invalid_at), String(f2.valid_at));
+            // the time field's start (valid_at) became a date column, its end (invalid_at) keeps its
+            // text: compare the instants both name, read the way the field reads them
+            const [ends, starts] = await g.session((s) => {
+                const [f1, f2] = ["F-1", "F-2"].map((id) => s.data.edges().find((e) => e.fact_id === id));
+                return [
+                    { text: String(f1.invalid_at), at: s.time.parse(String(f1.invalid_at)) },
+                    { text: String(f2.valid_at), at: s.time.parse(String(f2.valid_at)) },
+                ];
+            });
+            assert.ok(Number.isFinite(ends.at), JSON.stringify(ends));
+            assert.equal(ends.at, starts.at, `${ends.text} vs ${starts.text}`);
         },
         "the shortest path runs Alice, then the episode that mentions her": async (g) => {
             const on = await g.session((s) => {

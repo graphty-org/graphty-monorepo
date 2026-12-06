@@ -367,7 +367,11 @@ export default {
         "after the Refresh, h4 and seed1->h4 exist": async (g) => {
             const facts = await g.session((s) => ({
                 h4: s.data.node("h4") !== undefined,
-                edge: s.data.edges().some((e) => String(e.source) === "seed1" && String(e.target) === "h4"),
+                // the 'Material hops' card keeps edges dated 2026-01-01 to 2026-01-06, and seed1->h4 is
+                // dated 2026-01-08: it exists in the graph while that card hides it
+                edge: s.data
+                    .edges({ scope: "graph" })
+                    .some((e) => String(e.source) === "seed1" && String(e.target) === "h4"),
             }));
             assert.deepEqual(facts, { h4: true, edge: true });
         },

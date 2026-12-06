@@ -57,6 +57,11 @@ const drawnSide = (g) =>
         };
     });
 
+// the reader's own look of four outlets, read at the end of the prepare: step 3 leaves the Join
+// workspace open, and its draft view (styles.showDraft) suspends every layer of the stack and draws
+// each node at the base look, so explain() read in a check sees that view, not the styling
+let looks = null;
+
 export default {
     id: "W214",
     name: "Media Ecosystem Map of Outlets by Hyperlinks or Shared Audiences",
@@ -100,6 +105,13 @@ export default {
             if (!/no suggested match for outlet-links-2024\.csv/.test(err.message)) throw err;
             await p.session((s) => s.data.currentDraft()?.dispose());
         });
+        looks = await p.session((s) => {
+            const merged = (id) => s.styles.explain({ node: id }).merged;
+            return {
+                size: ["outlet30.com", "outlet32.com"].map((id) => merged(id)["node.size"]),
+                color: ["nytimes.com", "outlet38.com"].map((id) => JSON.stringify(merged(id)["node.color"])),
+            };
+        });
     },
 
     async walk(u) {
@@ -133,20 +145,10 @@ export default {
             assert.equal(st.drawn.length, st.after, JSON.stringify({ drawn: st.drawn.length, after: st.after }));
             assert.notEqual(st.after, st.before, JSON.stringify({ before: st.before, after: st.after }));
         },
-        "the outlet with the most inlinks is drawn larger than the one with the fewest": async (g) => {
-            const size = await g.session((s) =>
-                ["outlet30.com", "outlet32.com"].map((id) => s.styles.explain({ node: id }).merged["node.size"]),
-            );
-            assert.ok(size[0] > size[1], JSON.stringify(size));
-        },
-        "outlets leaning -0.9 and 0.9 get different colors": async (g) => {
-            const colors = await g.session((s) =>
-                ["nytimes.com", "outlet38.com"].map((id) =>
-                    JSON.stringify(s.styles.explain({ node: id }).merged["node.color"]),
-                ),
-            );
-            assert.notEqual(colors[0], colors[1]);
-        },
+        "the outlet with the most inlinks is drawn larger than the one with the fewest": () =>
+            assert.ok(looks.size[0] > looks.size[1], JSON.stringify(looks.size)),
+        "outlets leaning -0.9 and 0.9 get different colors": () =>
+            assert.notEqual(looks.color[0], looks.color[1], JSON.stringify(looks.color)),
         "every shown outlet carries inlinks, partisanship and Degree": async (g) => {
             const degree = await resultValues(g, "degree");
             const missing = await g.session(

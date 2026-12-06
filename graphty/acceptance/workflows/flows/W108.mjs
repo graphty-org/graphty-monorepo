@@ -12,6 +12,8 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
+
 const PATH = ["alice", "helpdesk", "ws01", "svc-sql", "srv01", "it-admins", "domain-admins"];
 
 export default {
@@ -26,7 +28,7 @@ export default {
             [9, 11],
             "the fixture is 9 directory objects and 11 relations",
         );
-        await p.session(async (s) => {
+        const runs = await p.session(async (s) => {
             const owned = await s.sets.createFrom({ where: "data.owned == 'yes'" }, { name: "Owned" });
             const hit = s.find("alice").records.find((r) => r.kind === "node");
             await s.selection.apply({ nodes: [hit.id] }, "replace", { cause: "user" });
@@ -42,7 +44,7 @@ export default {
                 { style: { name: "Shortest path" } },
             );
             await s.selection.apply({ nodes: ["alice", "domain-admins"] }, "replace");
-            await s.runs.start(
+            const routes = await s.runs.start(
                 "all-paths",
                 { source: "alice", target: "domain-admins", direction: "out", maxLength: 8 },
                 { style: { name: "Every route" } },
@@ -86,7 +88,12 @@ export default {
             await s.visibility.updateCondition(id, { on: false });
             // hover-a-node, prepared last: a real pointer move would replace it
             s.selection.hover("svc-sql");
+            return [path.runId, routes.runId];
         });
+        // the runs' layers paint every node on the path vermilion over the Everything layer's type
+        // colors (alice, helpdesk and ws01 all lie on it): the reader switches them off to read the
+        // type colors, as the Style tree's switch does
+        await hideRunLayers(p, runs);
     },
 
     // every runnable step is a shared step: nothing is walked here

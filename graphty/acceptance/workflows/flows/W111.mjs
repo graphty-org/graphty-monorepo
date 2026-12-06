@@ -161,8 +161,18 @@ export default {
             assert.ok(p45.from >= w.from && p45.from < w.to, JSON.stringify(facts));
             assert.ok(p46.from >= w.to, JSON.stringify(facts));
         },
-        "the selection is p4 and its neighbors p3, p5 and p6": async (g) =>
-            assert.deepEqual(await g.session((s) => s.selection.nodes.map(String).sort()), ["p3", "p4", "p5", "p6"]),
+        // p4's neighbors are p3, p5 and p6, but the 'Process events' card, added after the selection,
+        // hides the network process p6, and while the app's Shown nodes only (graphty-element's
+        // workingGraph) is on a filter drops what it hides from the selection
+        // (graphty-element/src/session/GraphSession.ts, dropsHiddenSelection)
+        "the selection is p4 and its shown neighbors p3 and p5, and the hidden p6 left it": async (g) =>
+            assert.deepEqual(
+                await g.session((s) => ({
+                    selected: s.selection.nodes.map(String).sort(),
+                    p6Shown: s.visibility.isVisible("p6"),
+                })),
+                { selected: ["p3", "p4", "p5"], p6Shown: false },
+            ),
     },
 
     pending: [],

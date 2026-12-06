@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 
 import { hideRunLayers } from "../prepare-analysis.mjs";
 import { cardHistogram, fileText, legendMatches } from "../prepare-data.mjs";
-import { cardShows, edgeCondition, newLayer, toggleLegend } from "../steps.mjs";
+import { cardShows, edgeCondition, filterCard, newLayer, toggleLegend } from "../steps.mjs";
 
 /**
  * The At least 2 shared card's switch in the Data place's Filters, clicked and seen to move.
@@ -28,8 +28,11 @@ import { cardShows, edgeCondition, newLayer, toggleLegend } from "../steps.mjs";
  */
 async function thresholdSwitch(u, on) {
     await u.page.getByRole("toolbar", { name: "Places" }).getByRole("button", { name: "Data", exact: true }).click();
-    await u.click(u.page.getByRole("checkbox", { name: "Use At least 2 shared", checked: !on }));
-    await u.page.getByRole("checkbox", { name: "Use At least 2 shared", checked: on }).waitFor();
+    // a resting card's box is named "Use" (graphty/src/workspace/data-place/Filters.tsx), inside the
+    // card's group, which carries the card's name
+    const card = filterCard(u, "At least 2 shared");
+    await u.click(card.getByRole("checkbox", { name: "Use", exact: true, checked: !on }));
+    await card.getByRole("checkbox", { name: "Use", exact: true, checked: on }).waitFor();
 }
 
 // graphty-element's histogram of the shared count over all 7 projected ties, read at the end of the

@@ -78,7 +78,9 @@ export default {
                     { file: "from_account", graph: "id" },
                     { file: "to_account", graph: "id" },
                 ],
-                aggregate: { amount: "sum", from_account: "count" },
+                // a single reduction is written under the column's own name; a list of them as
+                // "<column> (<reduction>)", which names can rename (JoinChoices.aggregate)
+                aggregate: { amount: "sum", from_account: ["count"] },
                 names: { "from_account (count)": "rows" },
             },
         });

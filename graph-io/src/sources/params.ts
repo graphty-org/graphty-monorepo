@@ -4,6 +4,7 @@
  */
 
 import { type CypherParams } from "./cypher/params.js";
+import { type GremlinParams } from "./gremlin/params.js";
 import { type NdexParams } from "./ndex/params.js";
 import { type OpenAlexParams, type RestParams } from "./rest/params.js";
 import { type SparqlParams } from "./sparql/params.js";
@@ -30,6 +31,8 @@ export interface SourceParamsMap {
     openalex: OpenAlexParams;
     /** Any SPARQL 1.1 endpoint. */
     sparql: SparqlParams;
+    /** Gremlin Server, JanusGraph or Amazon Neptune's Gremlin endpoint. */
+    gremlin: GremlinParams;
     /** A graph file at a web address. */
     url: UrlParams;
 }

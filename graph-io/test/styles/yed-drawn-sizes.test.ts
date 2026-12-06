@@ -231,3 +231,12 @@ describe("yEd's default node fill", () => {
         expect(gml.nodes("fill")).toContain("#ccccff");
     });
 });
+
+describe("yEd's default node size", () => {
+    it("draws a GML node whose graphics store no w and h 30 x 30", async () => {
+        const gml = await specimen("gml", "gml/specimen-node-shapes-p2.gml");
+        // node 4, "default": graphics [ x 120.0 y 162.6667 ], drawn by yEd as a 30 x 30 rect
+        expect(gml.nodes("width")[4]).toBe(30);
+        expect(gml.nodes("height")[4]).toBe(30);
+    });
+});

@@ -14,6 +14,7 @@ import type { GraphSnapshot } from "@graphty/graph-format";
 import { afterEach, assert, describe, it } from "vitest";
 
 import { acceleratorRegistry, type GraphAccelerator } from "../../src/acceleration";
+import { storeCounters } from "../../src/data/GraphStore";
 import { Graph } from "../../src/Graph";
 import { createFakeAccelerator, type FakeAccelerator } from "../../src/testing/fakeAccelerator";
 import { cleanupE2EGraph, createE2EGraph } from "../helpers/e2e-graph-setup";
@@ -60,16 +61,13 @@ describe("the release list", () => {
         const data = graph.getDataManager();
 
         const previous = data.getSnapshot();
+        // Derived before the freeze, as a layout derives the copy it hands the accelerator.
+        const previousUndirected = data.undirected(previous).snapshot;
+        assert.notStrictEqual(previousUndirected, previous, "a directed graph has a distinct undirected copy");
 
         await graph.addNodes([{ id: "d" }]);
         const next = data.getSnapshot();
         assert.notStrictEqual(next, previous, "adding a node froze a new snapshot");
-
-        // Read AFTER the freeze, deliberately. The derived copy is cached per snapshot, so reading
-        // it first would build the copy the release list is supposed to have built itself, and the
-        // case could not tell a released resident copy from one made for the occasion.
-        const previousUndirected = data.undirected(previous).snapshot;
-        assert.notStrictEqual(previousUndirected, previous, "a directed graph has a distinct undirected copy");
 
         const released: GraphSnapshot[] = fake.calls.release;
         assert.include(released, previous, "the superseded snapshot was released");
@@ -80,6 +78,24 @@ describe("the release list", () => {
             "the snapshot is released before the copy derived from it",
         );
         assert.notInclude(released, next, "the snapshot the graph is now showing is NOT released");
+    });
+
+    it("derives no undirected copy to release when nothing derived one", async () => {
+        // A copy derived for the release is one no accelerator was handed, and deriving it walks
+        // every edge: each pause of a paced million-edge load paid for one (issue #11665).
+        const { graph, fake } = await graphWithFake(["a", "b", "c"]);
+        const data = graph.getDataManager();
+        data.getSnapshot();
+        const derived = storeCounters.undirectedDerivations;
+
+        const freezes = 5;
+        for (let step = 0; step < freezes; step++) {
+            await graph.addNodes([{ id: `n${String(step)}` }]);
+            data.getSnapshot();
+        }
+
+        assert.strictEqual(storeCounters.undirectedDerivations, derived, "five freezes derived no undirected copy");
+        assert.strictEqual(fake.calls.release.length, freezes, "each freeze released the snapshot it replaced");
     });
 
     it("leaves an accelerator that implements no release alone", async () => {

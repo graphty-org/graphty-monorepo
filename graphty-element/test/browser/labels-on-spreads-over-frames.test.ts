@@ -165,3 +165,44 @@ describe.each(["objects", "batched"] as const)("turning labels on for nodes draw
         );
     });
 });
+
+// Labels kept off the nodes and edges they cover (`labels.avoidNodesAndEdges`, on in the graphty app) are placed
+// against every node and edge on screen. Read through the graph's node and edge maps, that built a `Node` (with its
+// label) for every batched row, and an `Edge` for every edge, in one frame: 0.7 s at 1,000 rows and 2 s at 5,000 the
+// first time labels were turned on. Counted: the Nodes built to label one row.
+describe("labels avoiding nodes and edges, on nodes drawn batched", () => {
+    it("builds no Node for a row it does not label", async () => {
+        const container = document.createElement("div");
+        container.style.width = "480px";
+        container.style.height = "320px";
+        document.body.appendChild(container);
+        const graph = new Graph(container);
+        cleanups.push(() => {
+            graph.dispose();
+            container.remove();
+        });
+        await graph.init();
+        graph.setRenderPath("batched");
+        graph.setLayoutBehavior({ labels: { declutter: false, avoidNodesAndEdges: true } });
+        const few = NODES.slice(0, 1000);
+        await graph.addNodes(few);
+        await graph.addEdges(few.slice(1).map((node, at) => ({ src: few[at].id, dst: node.id })));
+        await graph.setLayout("fixed", { dim: 3 });
+        await graph.waitForStableFrame();
+        const manager = graph.getDataManager();
+        assert.strictEqual(dataManagerInternals.nodesBuilt(manager), 0, "every row is drawn with no Node");
+
+        await graph.getSession().styles.add({
+            name: "one label",
+            target: "node",
+            selector: { match: "ids", nodes: ["n0"] },
+            set: { "node.label": "label" },
+        });
+        await graph.waitForPainted();
+        await graph.waitForStableFrame();
+
+        assert.strictEqual(built(graph).find((node) => node.id === "n0")?.label !== undefined, true, "n0 is labeled");
+        assert.isAtMost(dataManagerInternals.nodesBuilt(manager), 1, "Nodes built to label one row");
+        assert.strictEqual(dataManagerInternals.edgesBuilt(manager), 0, "Edges built to label one row");
+    });
+});

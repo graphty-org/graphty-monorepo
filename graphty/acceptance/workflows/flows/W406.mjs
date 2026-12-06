@@ -122,7 +122,10 @@ export default {
                 const link = s.data
                     .edges({ scope: "graph" })
                     .find((e) => String(e.source) === "Trust" && String(e.target) === "Risk");
-                return s.notes.list().map((n) => ({ text: n.text, on: n.targets.some((t) => t.edge === link.id) }));
+                // a note keeps an edge target by its ends ({ source, target, id }), not by the edge id
+                // the element gave it, so the notes on the link are asked for by that id
+                const on = new Set(s.notes.list({ target: { edge: link.id } }).map((n) => n.id));
+                return s.notes.list().map((n) => ({ text: n.text, on: on.has(n.id) }));
             });
             assert.deepEqual(facts, [{ text: NOTE, on: true }]);
         },
@@ -143,9 +146,12 @@ export default {
                 return {
                     savedPins: savedPins.map(String),
                     pinned: [...s.positions.pinned].map(String),
-                    notes: s.notes
-                        .list()
-                        .map((n) => ({ text: n.text, on: n.targets.some((t) => t.edge === link?.id) })),
+                    notes: s.notes.list().map((n) => ({
+                        text: n.text,
+                        on:
+                            link !== undefined &&
+                            s.notes.list({ target: { edge: link.id } }).some((m) => m.id === n.id),
+                    })),
                     view: s.views.has("Concept map"),
                 };
             });

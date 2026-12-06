@@ -91,6 +91,14 @@ export default {
             });
             assert.deepEqual(sizes, [9, 3, 2]);
         },
+        // before the Dead ends check: turning a filter on drops the nodes it hides from the selection
+        "the selected repeats carry their depth": async (g) => {
+            const sel = await g.session((s) => s.selection.nodes.map((id) => [String(id), s.data.node(id).depth]));
+            assert.deepEqual(
+                sel.sort(),
+                SEGMENTS.filter((r) => r.id === "s09" || r.id === "s10").map((r) => [r.id, r.depth]),
+            );
+        },
         "turning 'Dead ends' on shows exactly the 2 dead ends": async (g) => {
             const shown = await g.session(async (s) => {
                 const card = s.visibility.conditions.find((c) => c.name === "Dead ends");
@@ -103,13 +111,6 @@ export default {
                 return ids;
             });
             assert.deepEqual(shown, ["s11", "s12"]);
-        },
-        "the selected repeats carry their depth": async (g) => {
-            const sel = await g.session((s) => s.selection.nodes.map((id) => [String(id), s.data.node(id).depth]));
-            assert.deepEqual(
-                sel.sort(),
-                SEGMENTS.filter((r) => r.id === "s09" || r.id === "s10").map((r) => [r.id, r.depth]),
-            );
         },
     },
 

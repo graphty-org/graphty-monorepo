@@ -220,5 +220,16 @@ export default {
             reason: "shared-fixed-layout (missing): no side-by-side view with shared positions",
         },
     ],
-    knownBugs: [],
+    // kruskal reads only a distance weight: over proximity, a strength, it reads no weight and
+    // returns an unweighted tree, and no option takes the maximum tree
+    knownBugs: [
+        {
+            check: "the spanning tree is the maximum spanning tree over proximity",
+            bug: 11717,
+        },
+        {
+            check: "the backbone shows the 30 strong links plus the tree's",
+            bug: 11717,
+        },
+    ],
 };

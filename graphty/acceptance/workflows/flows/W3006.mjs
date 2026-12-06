@@ -18,7 +18,7 @@
 import assert from "node:assert/strict";
 
 import { run } from "../fixtures/prepared-state.mjs";
-import { legendNames } from "../prepare-analysis.mjs";
+import { hideRunLayers, legendNames } from "../prepare-analysis.mjs";
 import { bindStyle } from "../prepare-data.mjs";
 import { canvasTool, legend } from "../steps.mjs";
 
@@ -58,6 +58,9 @@ export default {
         });
         await bindStyle(p, "node.color", "sector");
         SAVED.degree = await run(p, "degree", "Degree");
+        // the run's color layer paints over the sector binding (and keeps it off the legend); the
+        // reader switches it off, and a rerun keeps the run's id and so its layers as they are
+        await hideRunLayers(p, [SAVED.degree]);
         SAVED.first = await p.session((s, id) => {
             const path = s.results.path(id);
             return s.data

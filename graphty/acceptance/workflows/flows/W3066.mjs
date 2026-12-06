@@ -150,5 +150,12 @@ export default {
             reason: "missing capability annotation-coverage-flags",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // The Isolated rule reads the whole graph, so the 20 sites (S21-S40) linked only to K4-K6,
+        // which the first card hides, are not dropped: they stay shown with no shown edge, and the
+        // shown-nodes-only Layered layout puts them on the kinases' top rank. Fixed on master by
+        // pull request #11414, not yet merged into this branch: remove both markers once it is
+        { check: "the shown kinases are K1-K3, and every shown site links to one of them", bug: 11397 },
+        { check: "the kinases sit on another rank than the sites", bug: 11397 },
+    ],
 };

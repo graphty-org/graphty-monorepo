@@ -233,12 +233,22 @@ export default {
             );
             assert.equal(n, 44);
         },
-        "every target's Score is its Degree plus its Betweenness": async (g) => {
+        // deriveScore rescales each term to 0..1 by its smallest and largest value over every node
+        // that has one (a term whose values are all the same counts 0), then sums them
+        "every target's Score is its rescaled Degree plus its rescaled Betweenness": async (g) => {
             const rows = await g.session((s, t) => {
                 const run = (key) => s.runs.list().find((r) => r.algorithm === key && r.params?.direction !== "in");
-                const d = s.results.get(run("degree").id);
-                const b = s.results.get(run("betweenness").id);
-                return t.map((id) => [id, s.data.node(id).Score, d.node(id).value + b.node(id).value]);
+                const all = s.data.nodes({ scope: "graph" }).map((n) => n.id);
+                const rescaled = (key) => {
+                    const r = s.results.get(run(key).id);
+                    const values = all.map((id) => r.node(id)?.value).filter((v) => Number.isFinite(v));
+                    const min = Math.min(...values);
+                    const span = Math.max(...values) - min;
+                    return (id) => (span > 0 ? (r.node(id).value - min) / span : 0);
+                };
+                const d = rescaled("degree");
+                const b = rescaled("betweenness");
+                return t.map((id) => [id, s.data.node(id).Score, d(id) + b(id)]);
             }, TARGETS);
             for (const [id, got, want] of rows) assert.ok(Math.abs(got - want) < 1e-9, `${id}: ${got} is ${want}`);
         },

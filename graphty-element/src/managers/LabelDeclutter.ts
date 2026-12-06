@@ -2,8 +2,8 @@ import type { Observer } from "@babylonjs/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
-import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import type { LabelDeclutterOrder } from "../catalog/label-style";
@@ -962,7 +962,7 @@ export class LabelDeclutter {
         // An edge text hangs from a point, not a mesh, so its own position is in the world; a text
         // that does have a parent is placed through the parent's world matrix.
         const { parent } = mesh;
-        const anchored = parent instanceof AbstractMesh ? parent : null;
+        const anchored = parent instanceof TransformNode ? parent : null;
         const centre = anchored
             ? Vector3.TransformCoordinatesToRef(mesh.position, anchored.computeWorldMatrix(true), this.centre)
             : this.centre.copyFrom(mesh.position);

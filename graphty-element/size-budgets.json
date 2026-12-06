@@ -15,7 +15,7 @@
         "./webgpu": 13184,
         "./ai": 268634,
         "./credentials": 6437,
-        "./bundle": 5624194
+        "./bundle": 6188847
     },
     "lazyChunks": {
         "models": {

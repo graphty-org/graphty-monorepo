@@ -213,8 +213,9 @@ function* framedBoxes(
 
 /**
  * A row drawn with no `Node`, boxed in the transform the batches draw in: the one box zoom-to-fit, the camera views
- * and picking all measure such a row by. A batched row is never turned and carries no border, so its box is its half
- * extents about its source's box center, which a shape not centered on its origin holds off its place.
+ * and picking all measure such a row by. A batched row is never turned, so its box is its half extents about its
+ * source's box center, which a shape not centered on its origin holds off its place, grown by its border as
+ * `Node.framingBounds` grows a node's.
  * @param table - The row table.
  * @param row - The row.
  * @param off - Where its source's box is centered about its place, unscaled; the place itself when not given.
@@ -226,13 +227,17 @@ export function columnRowBox(
     off: Readonly<{ x: number; y: number; z: number }> | undefined,
 ): { place: Vector3; center: Vector3; half: Vector3 } {
     const place = columnCenter(table, row);
-    const { half, scale } = table.extentOf(row);
+    const { half, scale, border } = table.extentOf(row);
     const center = place.clone();
     if (off !== undefined) {
         center.addInPlaceFromFloats(off.x * scale, off.y * scale, off.z * scale);
     }
 
-    return { place, center, half: new Vector3(half.x, half.y, half.z) };
+    return {
+        place,
+        center,
+        half: new Vector3(Math.fround(half.x + border), Math.fround(half.y + border), Math.fround(half.z + border)),
+    };
 }
 
 /**

@@ -1893,6 +1893,9 @@ export class Graph implements GraphContext {
             seed: (places) => {
                 layoutManagerInternals.seedPlaces(this.layoutManager, places);
             },
+            holdDrawn: (ids) => {
+                layoutManagerInternals.holdDrawn(this.layoutManager, ids);
+            },
             pin: (id, pinned) => {
                 const node = this.getNode(id);
                 const engine = this.layoutManager.layoutEngine;

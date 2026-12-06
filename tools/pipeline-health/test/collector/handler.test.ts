@@ -47,7 +47,7 @@ vi.mock("@aws-sdk/lib-dynamodb", () => ({
     BatchWriteCommand: command("BatchWrite"),
 }));
 
-vi.mock("../../src/dynamo.ts", () => ({ dynamoStore: () => mem }));
+vi.mock("../../src/dynamo.ts", () => ({ dynamoStore: () => mem, takeReadUnits: () => 0 }));
 
 describe("collector handler", () => {
     afterEach(() => {

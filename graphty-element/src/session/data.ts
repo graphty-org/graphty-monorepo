@@ -1374,6 +1374,8 @@ export class SessionData implements SessionDataApi {
     /** `previewType`'s answers, by column and type, for the current data revision (#10801). */
     private readonly typePreviews: RevisionCache<TypeChangePreview>;
     /** Each kind's records in graph order, for the current data revision: read once for every column previewed. */
+    /** Whether a type preview has read since the last {@link SessionData.prepareReads}, or none has run yet. */
+    private previewsRead = true;
     private readonly previewRecords: RevisionCache<readonly (Readonly<Record<string, unknown>> | undefined)[]>;
     /** The descriptors with their declarations and roles laid over, and what they were laid from. */
     private attributeOverlay: {
@@ -8495,6 +8497,7 @@ export class SessionData implements SessionDataApi {
      * @returns each record's value, undefined for none, in the graph's order
      */
     private columnValues(kind: "node" | "edge", name: string): unknown[] {
+        this.previewsRead = true;
         return this.recordsOf(kind).map((record) => record?.[name]);
     }
 
@@ -8522,9 +8525,15 @@ export class SessionData implements SessionDataApi {
 
     /**
      * Read now what every type preview of this data revision reads, each kind's records, so the
-     * first preview after the data moves does not (#10801). The session calls it while idle.
+     * first preview after the data moves does not (#10801). The session calls it while idle. Only
+     * the first data, or data after a preview has read since the last time: an edit nobody previews
+     * after must not cost a read of every record (test/browser/single-edit-counted-work.test.ts).
      */
     prepareReads(): void {
+        if (!this.previewsRead) {
+            return;
+        }
+        this.previewsRead = false;
         this.recordsOf("node");
         this.recordsOf("edge");
     }

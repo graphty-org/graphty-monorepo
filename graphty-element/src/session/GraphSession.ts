@@ -5785,7 +5785,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     });
     // What a find and a type preview read once per data revision -- the find index, each kind's
     // records -- is built once the data has moved and the page is idle, so the first Find
-    // keystroke or Data panel open after a load does not walk the graph (#10801).
+    // keystroke or Data panel open after a load does not walk the graph (#10801). After the first
+    // data, each part prepares only once a find or preview has read since its last preparation, so
+    // edits nobody finds or previews after cost no walk of the graph.
     let prepared: unknown;
     let preparing = false;
     const stopPreparing = inputs.tick.listen(() => {

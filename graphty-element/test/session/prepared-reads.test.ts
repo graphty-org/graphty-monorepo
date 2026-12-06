@@ -65,7 +65,7 @@ describe("reads prepared while idle (#10801)", () => {
         });
     }
 
-    it("prepares again once the data moves, and not when only the selection does", async () => {
+    it("prepares again once the data moves while Find is in use, and not when only the selection does", async () => {
         const session = await people(1000);
         await idle();
         const builds = findCounters.indexBuilds;
@@ -74,14 +74,43 @@ describe("reads prepared while idle (#10801)", () => {
         await idle();
         assert.strictEqual(findCounters.indexBuilds - builds, 0, "a selection moves no data");
 
+        // An edit nobody finds after costs no index over every element.
+        await session.data.addNodes([{ id: "early", name: "Early Bird", dept: "Legal", year: 2020 }]);
+        await idle();
+        assert.strictEqual(findCounters.indexBuilds - builds, 0, "no find since the last prepare");
+
+        session.find("early bird");
+        assert.strictEqual(findCounters.indexBuilds - builds, 1, "the find builds the index it reads");
+
         await session.data.addNodes([{ id: "late", name: "Late Comer", dept: "Legal", year: 2020 }]);
         await idle();
-        assert.strictEqual(findCounters.indexBuilds - builds, 1, "built once for the new data");
+        assert.strictEqual(findCounters.indexBuilds - builds, 2, "built once for the new data, Find being in use");
         const found = session.find("late comer");
-        assert.strictEqual(findCounters.indexBuilds - builds, 1, "and read by the next find");
+        assert.strictEqual(findCounters.indexBuilds - builds, 2, "and read by the next find");
         assert.deepEqual(
             found.records.map((hit) => hit.id),
             ["late"],
         );
+    });
+
+    it("reads the records again once the data moves while previews are in use, and not otherwise", async () => {
+        const session = await people(1000);
+        await idle();
+        const reads = previewCounters.recordReads;
+
+        await session.data.addNodes([{ id: "early", name: "Early Bird", dept: "Legal", year: 2020 }]);
+        await idle();
+        assert.strictEqual(previewCounters.recordReads - reads, 0, "no preview since the last prepare");
+
+        session.data.previewType({ kind: "node", name: "dept" }, "number");
+        const read = previewCounters.recordReads;
+        assert.isAbove(read, reads, "the preview reads the records it needs");
+
+        await session.data.addNodes([{ id: "late", name: "Late Comer", dept: "Legal", year: 2020 }]);
+        await idle();
+        assert.isAbove(previewCounters.recordReads, read, "read again for the new data, previews being in use");
+        const prepared = previewCounters.recordReads;
+        session.data.previewType({ kind: "node", name: "dept" }, "number");
+        assert.strictEqual(previewCounters.recordReads, prepared, "and the next preview reads none");
     });
 });

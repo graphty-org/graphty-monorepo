@@ -193,7 +193,8 @@ export interface QueryEngine {
     search(text: string, request: SearchRequest): SearchAnswer;
     /**
      * Build the find index for this revision now, with the edge names of every joiner a find has
-     * used, so the next `search` reads it rather than walking the graph.
+     * used, so the next `search` reads it rather than walking the graph. Only for the first data, or
+     * when a find has run since the last prepare.
      */
     prepare(): void;
     /**
@@ -221,6 +222,9 @@ export function createQueryEngine(parts: QueryEngineParts): QueryEngine {
         findIndex.get(`${parts.labelPath?.() ?? ""}\0${parts.idPath?.() ?? ""}`, () => buildIndex(parts));
     /** The edge-name joiners finds have used, built ahead by `prepare`. */
     const joiners = new Set<string>();
+    // Whether a find has run since the last `prepare`, or none has prepared yet: an edit nobody finds
+    // after must not rebuild an index over every element (test/browser/single-edit-counted-work.test.ts).
+    let searched = true;
 
     const compile = (where: Query, target: SelectorTarget): ReturnType<typeof compileExpressionPredicate> =>
         compileExpressionPredicate(where, columnsFor(elements, target));
@@ -439,12 +443,17 @@ export function createQueryEngine(parts: QueryEngineParts): QueryEngine {
         textTest,
         textMatch: (text, mode, target, only) => textMatch(text, mode, target, only, true),
         search: (text, request) => {
+            searched = true;
             if (request.edgeNameJoiner !== undefined) {
                 joiners.add(request.edgeNameJoiner);
             }
             return search(parts, indexNow(), text, request);
         },
         prepare: () => {
+            if (!searched) {
+                return;
+            }
+            searched = false;
             const index = indexNow();
             for (const joiner of joiners) {
                 edgeNameColumn(index, joiner);

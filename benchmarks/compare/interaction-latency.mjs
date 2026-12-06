@@ -4046,12 +4046,12 @@ const TREE_COUNT = `document.querySelectorAll('[role=tree][aria-label="Style lay
 const TABLE = `document.querySelector('section[aria-label="Table"]')`;
 const TABLE_FIRST_ROW = `[...(${TABLE}?.querySelectorAll('[role=grid] [role=row]') ?? [])].slice(1, 6).map((r) => r.textContent).join('|')`;
 
+/** Sets the app's Focus selected box, in the Views place's Cameras section, then goes back to the Graph place. */
 async function setFocusSelected(page, on) {
-    await page.getByRole("button", { name: /^Camera\b/ }).click();
-    const item = page.getByRole("menuitemcheckbox", { name: "Focus selected" });
-    const checked = (await item.getAttribute("aria-checked")) === "true";
-    if (checked !== on) await item.click();
-    else await page.keyboard.press("Escape");
+    const rail = page.getByRole("toolbar", { name: "Places" });
+    await rail.getByRole("button", { name: "Views", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Focus selected" }).setChecked(on);
+    await rail.getByRole("button", { name: "Graph", exact: true }).click();
     await frames(page, 5);
 }
 

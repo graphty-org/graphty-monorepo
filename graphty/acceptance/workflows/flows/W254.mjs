@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { bindStyle, loadTables, look, runAlgorithm } from "../prepare-data.mjs";
 import { filterDone, filterStep, filterValues, find, newFilter, table } from "../steps.mjs";
 
@@ -30,8 +31,11 @@ export default {
             directed: false,
         });
         lowRun = await runAlgorithm(p, "leiden", "Leiden", { resolution: 0.5 });
-        await runAlgorithm(p, "leiden", "Leiden", { resolution: 1.5 });
+        const highRun = await runAlgorithm(p, "leiden", "Leiden", { resolution: 1.5 });
         await bindStyle(p, "node.color", "batch");
+        // each run's group layers sit above the Everything layer and would paint the Leiden groups
+        // over the batch colors: the reader switches them off, as the Style tree's switch does
+        await hideRunLayers(p, [lowRun, highRun]);
         clusterRule = await p.session(
             (s, id) => `= ${s.results.path(id, "group")} == \`${s.results.get(id).node("C001").group}\``,
             lowRun,

@@ -91,10 +91,14 @@ export default {
                         names: { shared: "weight" },
                     },
                 });
+                // a keep condition on an edge column keeps by default only the nodes at the ends of
+                // the edges it keeps (graphty-element's visibility/conditions.ts), which would hide a6
+                // and a7 before the components run; the threshold prunes ties, not accounts, so it
+                // keeps every node ("all") and the singletons are left for "No singletons" to hide
                 await s.visibility.addCondition({
                     name: "At least 2 shared",
                     effect: "keep",
-                    rule: { kind: "range", attribute: "data.weight", min: 2 },
+                    rule: { kind: "range", attribute: "data.weight", min: 2, nodes: "all" },
                 });
                 const components = await s.runs.start("components", {}, { style: style("Connected components") });
                 await s.visibility.addCondition({

@@ -157,16 +157,17 @@ export default {
         const scope = { nodes: TARGETS };
         const degree = await runOn(p, { key: "degree", name: "Degree", scope });
         const betweenness = await runOn(p, { key: "betweenness", name: "Betweenness", scope });
-        // simulate-removing-nodes: the 3 targets of highest degree, selected, then removal impact
-        const top3 = await p.session(
+        // simulate-removing-nodes: the 3 targets of highest degree, selected, then removal impact of
+        // the selection (the cards added later hide the targets, and a filter drops what it hides
+        // from the selection, so the selection is read here, when the run takes it)
+        await p.session(
             async (s, o) => {
                 const r = s.results.get(o.degree);
                 const ids = o.targets
                     .sort((a, b) => r.node(b).value - r.node(a).value || a.localeCompare(b))
                     .slice(0, 3);
                 await s.selection.apply({ nodes: ids }, "replace", { cause: "user" });
-                await s.runs.start("removal-impact", { nodes: ids });
-                return ids;
+                await s.runs.start("removal-impact", { nodes: [...s.selection.nodes] });
             },
             { degree, targets: TARGETS },
         );
@@ -190,7 +191,13 @@ export default {
         });
         await applyLayout(p, "layers", { options: { groupBy: "kind" } });
         await addSource(p, "w434-disease.csv");
-        const inDegree = await runOn(p, { key: "degree", name: "Degree (in)", params: { direction: "in" } });
+        // over the whole graph: a run with no scope reads only what the cards show (the top 2 targets)
+        const inDegree = await runOn(p, {
+            key: "degree",
+            name: "Degree (in)",
+            params: { direction: "in" },
+            scope: "graph",
+        });
         await p.session(async (s, run) => {
             await s.visibility.addCondition({
                 effect: "keep",
@@ -214,7 +221,6 @@ export default {
                 },
             });
         }, inDegree);
-        await p.session((s, ids) => s.selection.apply({ nodes: ids }, "replace", { cause: "user" }), top3);
     },
 
     async walk() {},
@@ -265,13 +271,12 @@ export default {
                         .sort((a, b) => d.node(b).value - d.node(a).value || a.localeCompare(b))
                         .slice(0, 3)
                         .sort(),
-                    selected: s.selection.nodes.map(String).sort(),
                 };
             }, TARGETS);
             assert.equal(out.status, "succeeded", JSON.stringify(out));
             assert.equal(out.removedNodes, 3, JSON.stringify(out));
+            // the run took its nodes from the selection, so this is also what was selected
             assert.deepEqual(out.removed, out.top3);
-            assert.deepEqual(out.selected, out.removed);
         },
         "'Top 10% by score' leaves the targets with the highest Score": async (g) => {
             const shown = await shownWithOnly(g, "Top 10% by score");

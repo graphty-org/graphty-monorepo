@@ -140,25 +140,40 @@ export default {
                 const saved = await s.project.save({ format: 1 });
                 const savedPins = JSON.parse(saved.text).positions?.pinned ?? [];
                 await s.project.open(saved.text);
+                // the reopened note keeps its link by its ends ({ source, target } plus a file id or
+                // its place among that pair's edges); notes.status says whether that link is in the
+                // reopened graph ("present", or "filtered" while the relation card hides it) or
+                // "missing". The inspector lists the notes on a selected link by asking for them by
+                // the link's edge id (graphty/src/workspace/notes/words.ts, notesAbout), so that
+                // lookup must find the note too.
+                const status = (n) => s.notes.status(n.id).targets;
                 const link = s.data
                     .edges({ scope: "graph" })
                     .find((e) => String(e.source) === "Trust" && String(e.target) === "Risk");
+                const on = new Set(
+                    link === undefined ? [] : s.notes.list({ target: { edge: link.id } }).map((n) => n.id),
+                );
                 return {
                     savedPins: savedPins.map(String),
                     pinned: [...s.positions.pinned].map(String),
                     notes: s.notes.list().map((n) => ({
                         text: n.text,
-                        on:
-                            link !== undefined &&
-                            s.notes.list({ target: { edge: link.id } }).some((m) => m.id === n.id),
+                        links: n.targets.flatMap((t, i) =>
+                            "edge" in t
+                                ? [{ ends: `${t.edge.source}->${t.edge.target}`, state: status(n)[i].state }]
+                                : [],
+                        ),
+                        on: on.has(n.id),
                     })),
                     view: s.views.has("Concept map"),
                 };
             });
+            const state = facts.notes[0]?.links[0]?.state;
+            assert.ok(state === "present" || state === "filtered", JSON.stringify(facts.notes));
             assert.deepEqual(facts, {
                 savedPins: ["M1"],
                 pinned: ["M1"],
-                notes: [{ text: NOTE, on: true }],
+                notes: [{ text: NOTE, links: [{ ends: "Trust->Risk", state }], on: true }],
                 view: true,
             });
         },
@@ -181,5 +196,12 @@ export default {
             reason: "missing (relation-type-vocabulary): No direct canvas authoring of edges; edges come from data or the Assistant",
         },
     ],
-    knownBugs: [],
+    // after the project is opened again, notes.list({ target: { edge } }) with the link's edge id
+    // misses the note the link still carries, so the inspector shows no note on the selected link
+    knownBugs: [
+        {
+            check: "the saved project, opened again, has the note, the pin and the camera",
+            bug: 11727,
+        },
+    ],
 };

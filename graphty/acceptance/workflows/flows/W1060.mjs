@@ -143,7 +143,7 @@ export default {
         {
             step: 2,
             action: "Open the large pooled file with GPU acceleration on",
-            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case); nothing else proves a large load yet, since open-a-sample's Large case is itself pending (offline)",
+            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case, #11728); nothing else proves a large load yet, since open-a-sample's Large case is itself pending (offline)",
         },
         {
             step: 3,

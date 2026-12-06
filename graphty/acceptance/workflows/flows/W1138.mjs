@@ -200,7 +200,7 @@ export default {
         {
             step: 1,
             action: "Keep the network two-mode and draw it in two columns",
-            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case); in this page the two-mode load would replace the projection the checks read",
+            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case, #11728); in this page the two-mode load would replace the projection the checks read",
         },
         {
             step: 2,

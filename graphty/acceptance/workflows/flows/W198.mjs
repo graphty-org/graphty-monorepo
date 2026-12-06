@@ -12,7 +12,7 @@
  *  - Undo and Redo of the last prepared change (step 20) are pending: the runner clears the element's
  *    history once the prepare is done (run.mjs, walkAndCheck), so no prepared change can be undone,
  *    and the plan's exception for that one call cannot be made in a test file (recorded as the runner
- *    gap runner-clears-history-the-plan-keeps).
+ *    gap runner-clears-history-the-plan-keeps, #11728).
  *  - The comparison needs the source-steps experiment, which a run turns on with
  *    `--features source-steps`; in a run without it that step is reported pending. The drafted merge
  *    is the last prepared call: while a source draft is open graphty-element refuses other data writes.
@@ -286,7 +286,7 @@ const plain = {
         {
             step: 20,
             action: "Roll back the last edit with Undo, then Redo it",
-            reason: "runner gap runner-clears-history-the-plan-keeps: the runner clears the element's history after every prepare (run.mjs, walkAndCheck), so the layer the plan keeps undoable cannot be undone",
+            reason: "runner gap runner-clears-history-the-plan-keeps, #11728: the runner clears the element's history after every prepare (run.mjs, walkAndCheck), so the layer the plan keeps undoable cannot be undone",
         },
         ...(SOURCE_STEPS
             ? []

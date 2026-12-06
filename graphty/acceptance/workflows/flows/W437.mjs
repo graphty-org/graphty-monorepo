@@ -159,7 +159,7 @@ export default {
         {
             step: 1,
             action: "Open a large file and watch the load progress",
-            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case); nothing else proves the load progress yet, since open-a-sample's Large case is itself pending (offline)",
+            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case, #11728); nothing else proves the load progress yet, since open-a-sample's Large case is itself pending (offline)",
         },
         {
             step: 2,

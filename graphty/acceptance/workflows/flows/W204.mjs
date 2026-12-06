@@ -15,7 +15,7 @@
  *
  * Undoing the merge (step 8) is pending: the runner clears the element's history once the prepare is
  * done (run.mjs, walkAndCheck) and has no way to keep the last prepared call's history, which the
- * plan asks for; the gap is recorded as runner-clears-history-the-plan-keeps.
+ * plan asks for; the gap is recorded as runner-clears-history-the-plan-keeps, #11728.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-07.json, W204.
  */
 import assert from "node:assert/strict";
@@ -123,7 +123,7 @@ const plain = {
         {
             step: 8,
             action: "Undo the merge of two variables",
-            reason: "runner gap runner-clears-history-the-plan-keeps: the runner clears the element's history after every prepare (run.mjs, walkAndCheck), so the prepared merge the plan keeps undoable cannot be undone",
+            reason: "runner gap runner-clears-history-the-plan-keeps, #11728: the runner clears the element's history after every prepare (run.mjs, walkAndCheck), so the prepared merge the plan keeps undoable cannot be undone",
         },
         {
             step: 12,

@@ -7,7 +7,7 @@
  *
  * Against the plan: the Before / After switch of step 10 is the source-steps experiment's join
  * workspace, and the runner opens the app with no experiment for one test (tracked as bug
- * workflow-test-cannot-declare-features), so that part is pending; the replace and its receipt are
+ * workflow-test-cannot-declare-features, #11728), so that part is pending; the replace and its receipt are
  * walked, and the receipt is read inside step 10, before the search's announcements.
  * Plan: design/user-research/app-coverage/acceptance/workflow-plans/batch-09.json, W250.
  */
@@ -178,7 +178,7 @@ export default {
         {
             step: 10,
             action: "Read PFK as the only changed node on the Before / After switch (key B)",
-            reason: "the plan runs with ?features=source-steps (the join workspace's Before / After switch), and the runner opens the app with no experiment unless the whole run is given --features source-steps (tracked as bug workflow-test-cannot-declare-features)",
+            reason: "the plan runs with ?features=source-steps (the join workspace's Before / After switch), and the runner opens the app with no experiment unless the whole run is given --features source-steps (tracked as bug workflow-test-cannot-declare-features, #11728)",
         },
     ],
     knownBugs: [],

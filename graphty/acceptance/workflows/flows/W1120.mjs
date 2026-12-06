@@ -94,7 +94,7 @@ export default {
         {
             step: 2,
             action: "Pan and zoom a large graph",
-            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case); in this page staff-50k.graphml would replace the tables the checks read",
+            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case, #11728); in this page staff-50k.graphml would replace the tables the checks read",
         },
         {
             step: 3,

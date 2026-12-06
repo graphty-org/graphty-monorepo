@@ -127,7 +127,7 @@ export default {
         {
             step: 2,
             action: "Open a 10,000-gene module and threshold it",
-            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case); the plan walks it because thresholding at 10,000 genes is this workflow's own scale need, and its file w1126-module-10k.csv is made when the step can run",
+            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case, #11728); the plan walks it because thresholding at 10,000 genes is this workflow's own scale need, and its file w1126-module-10k.csv is made when the step can run",
         },
     ],
     knownBugs: [],

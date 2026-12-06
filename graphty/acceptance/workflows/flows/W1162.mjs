@@ -183,7 +183,7 @@ export default {
         {
             step: 18,
             action: "Open an egocentric survey session's person and edge tables",
-            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case); in this page the survey tables would replace the XGMML network the checks read",
+            reason: "a runner limit, not a plan gap: the plan walks this step in its own short test from the start page, and the runner gives a workflow test one case with one base open (tracked as bug workflow-test-has-one-case, #11728); in this page the survey tables would replace the XGMML network the checks read",
         },
     ],
     knownBugs: [],

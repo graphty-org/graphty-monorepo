@@ -8,7 +8,7 @@
  * The Join card is the source-steps experiment, which a run turns on with
  * `--features source-steps`. In a run without it the test has no walk and no checks, so the runner
  * reports its case pending (not a pass): the runner cannot yet open the app with an experiment for
- * one test (tracked as bug workflow-test-cannot-declare-features). With it, B is staged in the prepare (as "Open a file" stages a second file)
+ * one test (tracked as bug workflow-test-cannot-declare-features, #11728). With it, B is staged in the prepare (as "Open a file" stages a second file)
  * and left waiting for its Join card.
  *
  * Difference from the plan, from the source: select-by-source cannot be prepared after the walk, so
@@ -27,7 +27,7 @@ const SOURCE_STEPS = FEATURES.split(",").includes("source-steps");
 
 const B = "w1012-system-b.csv";
 const NEEDS =
-    "the plan runs with ?features=source-steps (its notes; the Join card), and the runner opens the app with no experiment unless the whole run is given --features source-steps (tracked as bug workflow-test-cannot-declare-features)";
+    "the plan runs with ?features=source-steps (its notes; the Join card), and the runner opens the app with no experiment unless the whole run is given --features source-steps (tracked as bug workflow-test-cannot-declare-features, #11728)";
 
 const plain = {
     id: "W1012",

@@ -2156,6 +2156,21 @@ export class Edge {
     }
 
     /**
+     * Tell this edge's ends it was placed or cut at their outlines, so a later resize of either measures its ends
+     * again ({@link Node.edgeEndsMeasured}). An end this edge has not read a `Node` for (a row under "batched") is
+     * left unmarked rather than built.
+     */
+    #noteEndsMeasured(): void {
+        if (this.#srcNode !== undefined) {
+            this.#srcNode.edgeEndsMeasured = true;
+        }
+
+        if (this.#dstNode !== undefined) {
+            this.#dstNode.edgeEndsMeasured = true;
+        }
+    }
+
+    /**
      * Invalidates the position cache, forcing the edge to be recalculated on the next update.
      * Call this when a connected node's size changes (e.g., due to selection).
      */
@@ -2345,6 +2360,10 @@ export class Edge {
         this.setTextsDrawn(true);
 
         // Cache positions for next frame
+        if (this._lastSrcPos === null || this._lastDstPos === null) {
+            this.#noteEndsMeasured();
+        }
+
         this._lastSrcPos = this._lastSrcPos?.copyFrom(srcPos) ?? srcPos.clone();
         this._lastDstPos = this._lastDstPos?.copyFrom(dstPos) ?? dstPos.clone();
         this.endsMoving = false;
@@ -5641,10 +5660,19 @@ export class Edge {
             this.takeLineSlot(batch);
         }
 
-        // a slot for each CURVE_RUN_COPIES pieces, so the batch's other slots run that many copies, not 64 (#10423)
-        Edge.sizeRun(this, batch, this.lineSlots, Math.ceil(span.pieces / CURVE_RUN_COPIES), (fresh) => {
-            this.prepareLineSlot(fresh);
-        });
+        // a slot for each CURVE_RUN_COPIES pieces, so the batch's other slots run that many copies, not 64 (#10423),
+        // each part in the lowest free slot after the part before it, so the curve draws in one piece of the batch's
+        // order, as a pulled curve batch draws a curve from its one slot (#10593)
+        Edge.sizeRun(
+            this,
+            batch,
+            this.lineSlots,
+            Math.ceil(span.pieces / CURVE_RUN_COPIES),
+            (fresh) => {
+                this.prepareLineSlot(fresh);
+            },
+            true,
+        );
         this.lineSlots.forEach((part, k) => {
             batch.placeCurve(part, src, to, span, k);
         });
@@ -6578,6 +6606,8 @@ export class Edge {
      * @param slots - The run's slots, grown or shrunk in place.
      * @param segments - How many slots it takes.
      * @param fresh - Called with each slot the run takes.
+     * @param following - Take each new slot as the lowest free one after the run's last
+     *     ({@link EdgeLineBatch.acquire}'s `above`), not the last one freed.
      */
     private static sizeRun(
         owner: Edge,
@@ -6585,11 +6615,13 @@ export class Edge {
         slots: number[],
         segments: number,
         fresh?: (slot: number) => void,
+        following = false,
     ): void {
         // Grow before shrinking, and never below one slot: the batch disposes itself when its last
         // slot goes, which must not happen in the middle of re-sizing a run.
         while (slots.length < segments) {
-            const slot = batch.acquire(owner);
+            const last = slots.at(-1);
+            const slot = following && last !== undefined ? batch.acquire(owner, true, last) : batch.acquire(owner);
             // A piece the run grows by is drawn in the run's color (a batch keyed by shape).
             if (slots.length > 0) {
                 batch.copyColor(slot, slots[0]);

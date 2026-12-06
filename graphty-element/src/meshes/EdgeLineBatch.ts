@@ -208,6 +208,25 @@ export function segmentMatrixToRef(srcPoint: Vector3, dstPoint: Vector3, out: Ma
 }
 
 /**
+ * Take the lowest number out of a free list.
+ *
+ * ponytail: a scan of the free list per number taken; keep it sorted if a profile shows the scan.
+ * @param free - The list.
+ * @param above - Take only a number above this one.
+ * @returns The number, or undefined when the list holds none above it.
+ */
+export function takeLowest(free: number[], above = -1): number | undefined {
+    let at = -1;
+    for (let i = 0; i < free.length; i++) {
+        if (free[i] > above && (at < 0 || free[i] < free[at])) {
+            at = i;
+        }
+    }
+
+    return at < 0 ? undefined : free.splice(at, 1)[0];
+}
+
+/**
  * Every edge line drawn with one appearance, as instances of a single mesh: one draw call however
  * many edges are in it.
  *
@@ -532,12 +551,14 @@ export class EdgeLineBatch {
      * @param owner - The edge it draws, whose row says how old it is when lines fade by age; a slot
      *     with none draws as the newest.
      * @param lowest - Take the lowest free slot rather than the last freed ({@link EdgeLineBatch.takeHeld}).
+     * @param above - With `lowest`, take the lowest free slot above this one, or a new slot: a curve's next part, drawn
+     *     right after the part before it.
      * @returns The slot's index, which the caller keeps until it releases it.
      */
-    acquire(owner?: SlotOwner, lowest = false): number {
+    acquire(owner?: SlotOwner, lowest = false, above = -1): number {
         this.live++;
 
-        let index = lowest ? this.takeLowestFree() : this.free.pop();
+        let index = lowest ? takeLowest(this.free, above) : this.free.pop();
         if (index === undefined) {
             if (this.highWater === this.slots.length / this.stride) {
                 this.grow();
@@ -705,24 +726,6 @@ export class EdgeLineBatch {
 
         const at = index * FLOATS_PER_COLOR;
         return [c[at], c[at + 1], c[at + 2], c[at + 3]];
-    }
-
-    /**
-     * Take the lowest free slot off the free list.
-     *
-     * ponytail: a scan of the free list per slot taken; keep it sorted if a profile shows the scan.
-     * @returns The slot, or undefined when none is free.
-     */
-    private takeLowestFree(): number | undefined {
-        const { free } = this;
-        let at = -1;
-        for (let i = 0; i < free.length; i++) {
-            if (at < 0 || free[i] < free[at]) {
-                at = i;
-            }
-        }
-
-        return at < 0 ? undefined : free.splice(at, 1)[0];
     }
 
     /**

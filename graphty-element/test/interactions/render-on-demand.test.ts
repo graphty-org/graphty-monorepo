@@ -20,7 +20,7 @@ import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf, renderManagerOf } from "../../src/Graph";
-import { click, drag, holdKey, nextFrame, type Point, releaseKey, wheel } from "../helpers/real-input";
+import { click, drag, nextFrame, type Point, tapKey, wheel } from "../helpers/real-input";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -521,8 +521,7 @@ describe("renderOnDemand", () => {
                 });
             });
             const before = engine.getRenderHeight();
-            await holdKey("t");
-            await releaseKey("t");
+            await tapKey("t");
             const at = await step;
 
             assert.notStrictEqual(engine.getRenderHeight(), before, "the canvas has its new size");

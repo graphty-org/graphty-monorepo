@@ -140,6 +140,8 @@ export class OrbitCameraController {
     public fitBounds: FitBounds = "box";
     /** CSS pixels a fit keeps clear at each end of the free area's shorter side, in place of its margin. */
     public fitPadding: number | undefined = undefined;
+    /** The largest zoom a fit may use, in CSS pixels per world unit at the pivot; undefined for no limit. */
+    public fitMaxZoom: number | undefined = undefined;
 
     private readonly pivotController: PivotController;
 
@@ -827,7 +829,9 @@ export class OrbitCameraController {
 
         // Only the floor applies: a fit that the configured ceiling cut short would put the
         // camera inside the graph. The ceiling stays a zoom-out limit, not a framing limit.
-        this.cameraDistance = this.clampDistance(required * (1 + PADDING_PERCENT / 100));
+        // No nearer than the largest zoom: at distance d the canvas's CSS height spans 2 * tanY * d units at the pivot
+        const farthest = this.fitMaxZoom === undefined ? 0 : this.#canvas.clientHeight / (2 * tanY * this.fitMaxZoom);
+        this.cameraDistance = this.clampDistance(Math.max(required * (1 + PADDING_PERCENT / 100), farthest));
 
         if (!turning) {
             // The camera stands `offset` sideways of the center and the pivot is drawn at the fit

@@ -51,12 +51,6 @@ describe("a held batched load's node batches", () => {
 
     it("grow past the floor once the first batch has been timed", async () => {
         const painter = graph.getStylePainter();
-        const limits: number[] = [];
-        const takeNodes = painter.takeNodes.bind(painter);
-        vi.spyOn(painter, "takeNodes").mockImplementation((limit?: number) => {
-            limits.push(limit ?? Number.POSITIVE_INFINITY);
-            return takeNodes(limit);
-        });
 
         await graph.getSession().data.importColumns({ nodeCount: COUNT, sources: [0], targets: [1] });
         await graph.waitForSettled();
@@ -66,16 +60,18 @@ describe("a held batched load's node batches", () => {
         const manager = graph.getUpdateManager();
         let now = Math.ceil(performance.now());
         const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += CLOCK_STEP_MS));
-        let frames = 0;
-        while (painter.hasPending && frames < COUNT) {
+        // A frame takes its batch in chunks, looking at the clock between them, so the batch is what the frame took.
+        const batches: number[] = [];
+        while (painter.hasPending && batches.length < COUNT) {
+            const waiting = painter.pendingNodeCount;
             manager.update(16);
-            frames++;
+            batches.push(waiting - painter.pendingNodeCount);
         }
         clock.mockRestore();
         assert.isFalse(painter.hasPending, "the whole repaint was applied");
 
-        assert.isAtLeast(limits.length, 2, "the paint took more than one batch");
-        assert.strictEqual(limits[0], FLOOR, "the first batch, untimed, is the floor");
-        assert.isAbove(limits[1], FLOOR, "the second batch is sized by the first one's speed");
+        assert.isAtLeast(batches.length, 2, "the paint took more than one batch");
+        assert.strictEqual(batches[0], FLOOR, "the first batch, untimed, is the floor");
+        assert.isAbove(batches[1], FLOOR, "the second batch is sized by the first one's speed");
     });
 });

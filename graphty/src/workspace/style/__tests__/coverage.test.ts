@@ -52,7 +52,7 @@ const SOURCES: Readonly<Record<string, string>> = Object.fromEntries(
 const COLOR_BRANCH = /accepts [!=]== "color"|\bisColor\b/g;
 
 /** Every section of the Style tab, the experiments' included. */
-const ALL_SECTIONS = [...sectionsFor("node", { cosmograph: true }), ...sectionsFor("edge", { cosmograph: true })];
+const ALL_SECTIONS = [...sectionsFor("node"), ...sectionsFor("edge")];
 
 /** Every channel a section of the Style tab draws as a line, the experiments' included. */
 const DRAWN = new Set<string>(ALL_SECTIONS.flatMap((section) => section.channels));

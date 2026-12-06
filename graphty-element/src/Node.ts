@@ -65,6 +65,14 @@ import {
     type TableDecoration,
 } from "./meshes/NodeDecorationMesh";
 import { NodeEffects } from "./meshes/NodeEffects";
+import {
+    batchLookOf,
+    boundingRadiusOf,
+    halfExtentsOf,
+    repaintEffect,
+    ROUND_SHAPES,
+    roundRadiusOf,
+} from "./meshes/nodeMeasures";
 import { NodeMesh, paintedBodyOpacity } from "./meshes/NodeMesh";
 import {
     NodeShaderDrawing,
@@ -72,7 +80,7 @@ import {
     type NodeShaderState,
     type SurfacePath,
 } from "./meshes/NodeShaderDrawing";
-import { shareLabelBox } from "./meshes/NodeShapeGeometry";
+import { LabelAnchor } from "./meshes/NodeShapeGeometry";
 import { createOverlayMaterial, keepBehindMiddle } from "./meshes/overlayMaterial";
 import { pictureSize } from "./meshes/pictureSize";
 import { readColor } from "./meshes/readColor";
@@ -101,7 +109,7 @@ import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
 import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
-import { keepPicturePick, nodeMeshMoves, rowScanOf } from "./render/PickService";
+import { keepPicturePick, nodeMeshMoves, notePickRow, rowScanOf } from "./render/PickService";
 import { exactOf, type RowTable } from "./render/RowTable";
 import { sceneWrites } from "./render/sceneWrites";
 import { dispatcherOf } from "./session/GraphSession";
@@ -542,6 +550,9 @@ export function nodeKeepsMeshFor(node: Node, paint: NodePaint): boolean {
 /** Tells a node its geometry changed; see {@link nodeResizedFrom}. */
 let resizeNode: (node: Node) => void;
 
+/** Tells a node's edges to measure their ends again; see {@link nodeResizedFrom}. */
+let endsOfNode: (node: Node) => void;
+
 /**
  * Tell the layout and a node's edges that it is drawn at another size or shape than its row was
  * drawn at before the node was built. A row a batch drew is built straight from the paint it is
@@ -557,12 +568,25 @@ export function nodeResizedFrom(node: Node, before: NodeStyleConfig, after: Node
         after.shape?.labelFit !== undefined ||
         after.shape?.labelTable !== undefined ||
         after.shape?.imageAspect === true;
-    if (
-        !isEqual(before.shape, after.shape) ||
-        !isEqual(before.border, after.border) ||
-        (fitsLabel && !isEqual(before.label, after.label))
-    ) {
+    const effect = repaintEffect(
+        {
+            shape: before.shape,
+            border: before.border,
+            size: fitsLabel ? before.label : undefined,
+            opacity: paintedBodyOpacity(before),
+        },
+        {
+            shape: after.shape,
+            border: after.border,
+            size: fitsLabel ? after.label : undefined,
+            opacity: paintedBodyOpacity(after),
+        },
+    );
+    if (effect === "resize") {
         resizeNode(node);
+    } else if (effect === "edgeEnds") {
+        // a translucent row built as an opaque node (or the other way): a plain line leaves it elsewhere (`Edge.bareEnd`)
+        endsOfNode(node);
     }
 }
 
@@ -618,14 +642,6 @@ export function collectResizedNodes(work: () => void): Set<Node> {
 
     return resized;
 }
-
-/**
- * Node shapes whose outline is a circle from every direction.
- *
- * Deliberately short. A cone, a box or a torus looks different from different sides, so there is
- * no single radius that describes where its surface is.
- */
-const ROUND_SHAPES: ReadonlySet<string> = new Set(["sphere", "icosphere"]);
 
 /** The shapes whose mesh is its box, see {@link Node.surfaceIsClosedForm}. */
 const CLOSED_FORM_SHAPES: ReadonlySet<string> = new Set(["box", "rectangle"]);
@@ -728,6 +744,9 @@ export class Node implements ModelUser {
         ownAnchor = (node) => node.#anchor;
         keptOf = (node) => node.#kept;
         keepForDimension = (node) => node.keepForDimension();
+        endsOfNode = (node) => {
+            node.edgeEndsChanged();
+        };
         resizeNode = (node) => {
             node.geometryChanged();
         };
@@ -880,6 +899,7 @@ export class Node implements ModelUser {
         this.#mesh = value;
         this.#anchor = value;
         nodeMeshMoves.count++;
+        notePickRow(this);
     }
 
     /** The shared mesh a batch draws this node from, or null while it has its own. */
@@ -999,6 +1019,15 @@ export class Node implements ModelUser {
     get sizeSpace(): NodeSizeSpace | undefined {
         return this.#drawnStyle?.shape?.sizeSpace;
     }
+
+    /**
+     * Whether an edge at this node was ever placed or cut at its outline. Until one is, a change of this node's size or
+     * shape leaves no edge end to measure again: the first paint of a load resized every node, and walking every edge
+     * end of a million edges to forget measurements none of them had took 2.7 s (issue #11647). Read only on the
+     * "objects" path, where an edge always holds its ends' `Node`s to mark.
+     * @internal
+     */
+    edgeEndsMeasured = false;
 
     /** The last answer of {@link Node.compareDrawn}, and the two styles it compared. */
     private comparedDrawn: {
@@ -1920,44 +1949,14 @@ export class Node implements ModelUser {
         }
 
         // An unnamed shape is not assumed to be anything. `NodeMesh.create` throws for a type it
-        // does not know, so a node that is drawn always has one.
+        // does not know, so a node that is drawn always has one. The box is read only for a round
+        // shape: a disposed mesh's bounds are not read for a box.
         if (this.shapeType === undefined || !ROUND_SHAPES.has(this.shapeType)) {
             return null;
         }
 
-        // THE BOX'S HALF-WIDTH, NOT THE BOUNDING SPHERE'S RADIUS. Babylon fits its bounding
-        // sphere around the bounding BOX, so for a node drawn at radius 0.75 it reads 1.299 --
-        // the half-diagonal. Trimming a line there stops it well outside its node with a visible
-        // gap, which is what the first version of this did.
-        const box = this.bounds().boundingBox;
-        const { extendSize } = box;
-        const radius = extendSize.x;
-
-        if (radius <= 0) {
-            return null;
-        }
-
-        const tolerance = radius * 0.01;
-
-        if (Math.abs(extendSize.y - radius) > tolerance || Math.abs(extendSize.z - radius) > tolerance) {
-            return null;
-        }
-
-        const { center } = box;
-
-        if (Math.abs(center.x) > tolerance || Math.abs(center.y) > tolerance || Math.abs(center.z) > tolerance) {
-            return null;
-        }
-
-        const { scaling } = this.#anchor;
-
         // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
-        const depthDiffers = !this.context.is2D() && Math.abs(scaling.x - scaling.z) > 1e-6;
-        if (Math.abs(scaling.x - scaling.y) > 1e-6 || depthDiffers) {
-            return null;
-        }
-
-        return radius * Math.abs(scaling.x);
+        return roundRadiusOf(this.shapeType, this.bounds().boundingBox, this.#anchor.scaling, this.context.is2D());
     }
 
     /**
@@ -2054,6 +2053,7 @@ export class Node implements ModelUser {
         const stretch = this.#anchor.scaling;
         const before = stretch.clone();
         stretch.set(scale(half.x * grow, extendSize.x), scale(half.y * grow, extendSize.y), scale(thin, extendSize.z));
+        notePickRow(this);
         this.setMeshPosition(center.x, center.y, back);
         this.measureRow();
         const refit =
@@ -2094,6 +2094,7 @@ export class Node implements ModelUser {
         }
 
         moveInstance(mesh, fill);
+        notePickRow(this);
         // The same box as the shared source's, which it is but for float32 rounding of the rebuilt vertices: the
         // group's size is read off it (drawAsGroup's stretch, drawnHalfExtents), and must not move by a rebuild.
         const { minimum, maximum } = shared.getBoundingInfo();
@@ -2208,6 +2209,7 @@ export class Node implements ModelUser {
         const at = this.#anchor.position;
         if (at.x !== x || at.y !== y || at.z !== z) {
             nodeMeshMoves.count++;
+            notePickRow(this);
         }
 
         at.set(x, y, z);
@@ -2307,6 +2309,8 @@ export class Node implements ModelUser {
             this.halo?.isEnabled() === true ||
             this.contextPoint?.isEnabled() === true ||
             this.batchTable?.isHeld(this.row) === true ||
+            // A border hangs from the anchor too, now that a bordered node is batched (issue #10928).
+            (this.border !== null && !this.border.isDisposed()) ||
             // A label hangs from the anchor, which only a visit moves while the layout moves the row.
             this.labels().length > 0
         );
@@ -2327,7 +2331,7 @@ export class Node implements ModelUser {
      * @param to - The new one.
      */
     private retargetLabels(from: TransformNode, to: TransformNode): void {
-        if (to instanceof AbstractMesh) {
+        if (to instanceof AbstractMesh || to instanceof LabelAnchor) {
             for (const label of this.labels()) {
                 label.retarget(from, to);
             }
@@ -2335,21 +2339,15 @@ export class Node implements ModelUser {
     }
 
     /**
-     * A batched row's anchor that a label can hang from (design/rendering/row-renderer.md 4.7): a
-     * mesh with no geometry, boxed as its source, so `attachTo`, the label's box and the declutter
-     * read it as they read a node mesh. It draws nothing and takes no pick.
+     * A batched row's anchor that a label can hang from (design/rendering/row-renderer.md 4.7): a scene node with no
+     * mesh, boxed as its source, so `attachTo`, the label's box and the declutter read it as they read a node mesh.
+     * It draws nothing and takes no pick.
      * @param name - Its name.
      * @param scene - Its scene.
      * @returns The anchor.
      */
-    private boxAnchor(name: string, scene: Scene): Mesh {
-        const anchor = new Mesh(name, scene);
-        anchor.isPickable = false;
-        anchor.isVisible = false;
-        const { minimum, maximum } = this.#source.getBoundingInfo();
-        anchor.setBoundingInfo(new BoundingInfo(minimum, maximum));
-        shareLabelBox(this.#source as Mesh, anchor);
-        return anchor;
+    private boxAnchor(name: string, scene: Scene): LabelAnchor {
+        return new LabelAnchor(name, scene, () => this.#source);
     }
 
     /** The table's `moves` when a batched row's anchor last followed its row. */
@@ -2403,6 +2401,7 @@ export class Node implements ModelUser {
         // Drawn from its row, or from its mesh again: `drawnPosition` reads the other one now.
         if ((source === null) !== (this.batchSource === null)) {
             nodeMeshMoves.count++;
+            notePickRow(this);
         }
 
         this.batchSource = source;
@@ -2423,6 +2422,7 @@ export class Node implements ModelUser {
             disposeLater(this.#mesh);
             this.#anchor = anchor;
             this.#mesh = null;
+            notePickRow(this);
             this.forgetMeasuredMesh();
         } else if (source === null && this.#mesh === null && !this.disposed) {
             const anchor = this.#anchor;
@@ -2512,6 +2512,7 @@ export class Node implements ModelUser {
         drawInRowOrder(mesh, this);
         this.#anchor = this.#mesh = mesh;
         this.#source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
+        notePickRow(this);
         return mesh;
     }
 
@@ -2541,6 +2542,7 @@ export class Node implements ModelUser {
         anchor.rotationQuaternion = source.rotationQuaternion?.clone() ?? null;
         this.#anchor = anchor;
         this.#mesh = null;
+        notePickRow(this);
         return anchor;
     }
 
@@ -2722,15 +2724,7 @@ export class Node implements ModelUser {
      * @internal
      */
     get batchLook(): string {
-        const style = this.drawnStyle;
-        // Whether the picture is drawn too: while it loads, or when it failed, the row draws the plain shape's material.
-        return JSON.stringify([
-            style?.shape?.type,
-            style?.shape?.detail,
-            style?.texture,
-            style?.effect,
-            this.drawnImage !== null,
-        ]);
+        return batchLookOf(this.drawnStyle, this.drawnImage !== null);
     }
 
     /**
@@ -2917,6 +2911,7 @@ export class Node implements ModelUser {
      * @param whole - Its scale when it is not shrunk.
      */
     private drawScaled(scale: number, whole: number): void {
+        notePickRow(this);
         const built = this.builtScale();
         if (built === null) {
             this.#anchor.scaling.setAll(scale);
@@ -2963,10 +2958,7 @@ export class Node implements ModelUser {
             return 0;
         }
 
-        const { boundingSphere } = this.bounds();
-        const { x, y, z } = this.#anchor.scaling;
-        const reach = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
-        return (boundingSphere.center.length() + boundingSphere.radius) * reach;
+        return boundingRadiusOf(this.bounds().boundingSphere, this.#anchor.scaling);
     }
 
     /**
@@ -3041,6 +3033,7 @@ export class Node implements ModelUser {
         if (this.#mesh !== null) {
             this.#mesh.isPickable = true;
             this.#mesh.actionManager = actions;
+            notePickRow(this);
         }
     }
 
@@ -3963,6 +3956,7 @@ export class Node implements ModelUser {
             scene,
         );
         moveInstance(mesh, source);
+        notePickRow(this);
         drawInRowOrder(mesh, this);
         this.#fit = { meshKey: fit.meshKey, style: fit.style };
         this.#source = source;
@@ -4088,7 +4082,7 @@ export class Node implements ModelUser {
      */
     private paintFrom(meshKey: string, style: NodeStyleConfig, color: Rgba | null): void {
         this.drawnAsGroup = this.context.getLayoutManager().groupBox(this.id) !== undefined;
-        const seenThrough = this.paintedOpacity < 1;
+        const opacityBefore = this.paintedOpacity;
         if (this.drawnAsGroup) {
             const region = groupRegionPaint(meshKey, style);
             this.drawPaint(region.meshKey, region.style, color);
@@ -4098,8 +4092,8 @@ export class Node implements ModelUser {
 
         // A body turning translucent (or opaque) moves where a plain line leaves it (`Edge.bareEnd`, #8281) though
         // the node did not move, so its edges measure their ends again (issue #9875). Its size did not change, so a
-        // settled `nodeGap` layout is not woken.
-        if (seenThrough !== this.paintedOpacity < 1) {
+        // settled `nodeGap` layout is not woken. Its outline is decided where the mesh is rebuilt (`drawShadedPaint`).
+        if (repaintEffect({ opacity: opacityBefore }, { opacity: this.paintedOpacity }) === "edgeEnds") {
             this.edgeEndsChanged();
         }
 
@@ -4234,10 +4228,10 @@ export class Node implements ModelUser {
         const fittedBefore = this.fittedExtent;
         const fit = this.fitToLabel(meshKey, o);
         const geometryChanged =
-            !isEqual(this.drawnStyle?.shape, o.shape) ||
-            !isEqual(this.drawnStyle?.border, o.border) ||
-            !isEqual(fittedBefore, this.fittedExtent) ||
-            this.modelFor(o) !== this.drawnModel;
+            repaintEffect(
+                { shape: this.drawnStyle?.shape, border: this.drawnStyle?.border, size: fittedBefore },
+                { shape: o.shape, border: o.border, size: this.fittedExtent },
+            ) === "resize" || this.modelFor(o) !== this.drawnModel;
 
         this.meshKey = meshKey;
         this.drawnStyle = o;
@@ -4580,6 +4574,7 @@ export class Node implements ModelUser {
             // context point is background rather than a target.
             if (this.#mesh !== null) {
                 this.#mesh.isPickable = drawn;
+                notePickRow(this);
             }
         }
 
@@ -5122,9 +5117,11 @@ export class Node implements ModelUser {
             seen.x = own.x;
             seen.y = own.y;
             seen.z = own.z;
-            value.x = (box?.x ?? extent?.x ?? 0) * Math.abs(own.x);
-            value.y = (box?.y ?? extent?.y ?? 0) * Math.abs(own.y);
-            value.z = extent ? extent.z * Math.abs(own.z) : 0;
+            // measured into `value` in place: no object per recompute, which a node measured 0 wide does on every read
+            value.x = box?.x ?? extent?.x ?? 0;
+            value.y = box?.y ?? extent?.y ?? 0;
+            value.z = extent?.z ?? 0;
+            halfExtentsOf(value, own, value);
         }
 
         if (value.x > 0 || value.y > 0 || value.z > 0) {
@@ -5522,13 +5519,14 @@ export class Node implements ModelUser {
     /**
      * The halo a row drawn with no `Node` carries, as a `Node` painted the same would draw it ({@link Node.showOverlay}):
      * its source, and its matrix against the row's place -- the shape stretched to an even band, and a 2D halo
-     * lifted in front of the edges. Such a row has no border, sits at its source's own size, and is never selected
-     * itself: the selection draws on it only through a layer.
+     * lifted in front of the edges. Such a row sits at its source's own size, and is never selected itself: the
+     * selection draws on it only through a layer. Its band starts past the row's border, as a `Node`'s does.
      * @param cache - The mesh cache.
      * @param shape - The row's source mesh.
      * @param layer - The halo its paint carries.
      * @param selection - The selection style.
      * @param is2D - Whether the view is 2D.
+     * @param borderReach - How far the row's border reaches past its fill.
      * @returns The two, or null when the row draws no halo.
      * @internal
      */
@@ -5538,6 +5536,7 @@ export class Node implements ModelUser {
         layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined,
         selection: GraphSelectionStyleConfig,
         is2D: boolean,
+        borderReach = 0,
     ): { source: Mesh; matrix: ArrayLike<number> } | null {
         const look = haloLookOf(layer, selection, false);
         if (look === null || look.opacity === 0) {
@@ -5548,7 +5547,7 @@ export class Node implements ModelUser {
         // a 2D halo is grown from the outline in its source already (applyFlatHalo)
         const grow = isGrownHalo(source)
             ? { x: 1, y: 1, z: 1 }
-            : haloAxisScale(source.getBoundingInfo().boundingBox.extendSize, look.scale);
+            : haloAxisScale(source.getBoundingInfo().boundingBox.extendSize, look.scale, borderReach);
         const matrix = Matrix.Scaling(grow.x, grow.y, grow.z);
         // the 2D camera looks along +z, so toward it is down z (`syncOverlayPositions`)
         matrix.setTranslationFromFloats(0, 0, -sourceHaloLift(source, 1));
@@ -5958,12 +5957,12 @@ export class Node implements ModelUser {
     }
 
     /**
-     * The mesh a label hangs from: the node's own, or for a row a batch draws, its anchor made a
-     * geometry-free mesh ({@link Node.boxAnchor}), so the row stays batched. The batch is told
+     * What a label hangs from: the node's own mesh, or for a row a batch draws, its anchor made a
+     * {@link LabelAnchor} ({@link Node.boxAnchor}), so the row stays batched. The batch is told
      * first: a paint that keeps its mesh labels the node before it re-sorts it.
      * @returns The mesh, or undefined for a removed node with no mesh, or one still being built.
      */
-    private labelTarget(): AbstractMesh | undefined {
+    private labelTarget(): AbstractMesh | LabelAnchor | undefined {
         if (!this.#constructed) {
             return undefined;
         }
@@ -5978,7 +5977,7 @@ export class Node implements ModelUser {
         }
 
         const held = this.#anchor;
-        if (held instanceof AbstractMesh) {
+        if (held instanceof AbstractMesh || held instanceof LabelAnchor) {
             return held;
         }
 
@@ -5986,6 +5985,7 @@ export class Node implements ModelUser {
         Node.moveOnto(held, anchor);
         held.dispose();
         this.#anchor = anchor;
+        notePickRow(this);
         return anchor;
     }
 

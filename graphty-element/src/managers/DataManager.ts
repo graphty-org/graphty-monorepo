@@ -1,5 +1,6 @@
 import type { AbstractActionManager, Node as SceneNode } from "@babylonjs/core";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import {
     type DerivedGraph,
@@ -29,6 +30,7 @@ import { disposeSwappedTogether, whileListsSetAside } from "../meshes/handOverTo
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { MeshCache } from "../meshes/MeshCache";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
+import { LabelAnchor } from "../meshes/NodeShapeGeometry";
 import { armPoolReserve, clearPoolReserve } from "../meshes/poolReserve";
 import { SupportPoints } from "../meshes/supportPoints";
 import {
@@ -166,7 +168,7 @@ function setAsideAndDispose<T>(
     teardown: () => T,
     keep?: ReadonlySet<AbstractMesh>,
 ): T {
-    const doomed = new Set<AbstractMesh>();
+    const doomed = new Set<TransformNode>();
     collectDoomed(nodes, edges, doomed);
     for (const mesh of keep ?? []) {
         doomed.delete(mesh);
@@ -179,7 +181,7 @@ function setAsideAndDispose<T>(
     for (const mesh of doomed) {
         scene ??= mesh.getScene();
         const { parent } = mesh;
-        if (parent !== null && !doomed.has(parent as AbstractMesh)) {
+        if (parent !== null && !doomed.has(parent as TransformNode)) {
             parents.add(parent);
         }
     }
@@ -189,17 +191,7 @@ function setAsideAndDispose<T>(
     }
 
     dropAll(scene.meshes, doomed);
-    // An action manager goes with its mesh only when no mesh that stays uses it (AbstractMesh.dispose).
-    const kept = new Set(scene.meshes.map((mesh) => mesh.actionManager));
-    const managers = new Set<AbstractActionManager>();
-    for (const mesh of doomed) {
-        const manager = mesh.actionManager;
-        if (manager && kept.has(manager)) {
-            mesh.actionManager = null;
-        } else if (manager?.disposeWhenUnowned) {
-            managers.add(manager);
-        }
-    }
+    const managers = unownedManagers(scene, doomed);
 
     // Read through a plain shape: `Scene` declares this list itself, undeprecated, but also inherits
     // the deprecation `IAssetContainer` puts on it for asset containers, and lint sees only that.
@@ -234,6 +226,29 @@ function setAsideAndDispose<T>(
             restore(children, kept, (child) => child.parent === parent && !child.isDisposed());
         }
     }
+}
+
+/**
+ * The action managers the doomed meshes take with them: an action manager goes with its mesh only when no mesh that
+ * stays uses it (AbstractMesh.dispose). One a surviving mesh shares is unhooked from the doomed mesh instead.
+ * @param scene - The scene, its meshes already less the doomed.
+ * @param doomed - What is about to be disposed.
+ * @returns The managers to drop from the scene's list.
+ */
+function unownedManagers(scene: Scene, doomed: ReadonlySet<TransformNode>): Set<AbstractActionManager> {
+    const kept = new Set(scene.meshes.map((mesh) => mesh.actionManager));
+    const managers = new Set<AbstractActionManager>();
+    for (const mesh of doomed) {
+        // a batched row's label anchor is no mesh and has no action manager
+        const manager = mesh instanceof AbstractMesh ? mesh.actionManager : null;
+        if (manager && kept.has(manager)) {
+            (mesh as AbstractMesh).actionManager = null;
+        } else if (manager?.disposeWhenUnowned) {
+            managers.add(manager);
+        }
+    }
+
+    return managers;
 }
 
 /**
@@ -281,11 +296,12 @@ function restore<T>(list: T[], survivors: readonly T[], alive: (item: T) => bool
  * @param edges - The edges about to be disposed.
  * @param doomed - Receives the meshes.
  */
-function collectDoomed(nodes: Iterable<Node>, edges: Iterable<Edge>, doomed: Set<AbstractMesh>): void {
+function collectDoomed(nodes: Iterable<Node>, edges: Iterable<Edge>, doomed: Set<TransformNode>): void {
     // Anything that is not a live Babylon mesh is skipped: a patterned line, whose segments go by
-    // their own dispose.
+    // their own dispose. A batched row's label anchor is no mesh but hangs from the graph root like one, its label
+    // plane under it, so it goes the same way (issue #10978).
     const add = (mesh: unknown): void => {
-        if (mesh instanceof AbstractMesh && !mesh.isDisposed()) {
+        if ((mesh instanceof AbstractMesh || mesh instanceof LabelAnchor) && !mesh.isDisposed()) {
             doomed.add(mesh);
             for (const child of mesh.getChildMeshes(false)) {
                 doomed.add(child);
@@ -528,6 +544,11 @@ export const dataManagerInternals = {} as {
      * when the work returns.
      */
     buildRowsTogether<T>(manager: DataManager, work: () => T): T;
+    /**
+     * Inside {@link buildRowsTogether}: paint the rows built so far now, rather than when the work returns, so a
+     * caller that watches the clock sees what their paint cost. What their paint lets go is still disposed together.
+     */
+    paintBuiltSoFar(manager: DataManager): void;
     /** Build the `Node` of every row stored with no `Node` yet, then the `Edge` of every edge stored with none. */
     buildAll(manager: DataManager): void;
     /**
@@ -988,6 +1009,11 @@ export class DataManager implements Manager {
         };
         dataManagerInternals.buildRow = (manager, id) => manager.buildRow(id);
         dataManagerInternals.buildRowsTogether = (manager, work) => manager.buildRowsTogether(work);
+        dataManagerInternals.paintBuiltSoFar = (manager) => {
+            if (manager.builtTogether !== null) {
+                paintBuilt(manager.builtTogether.splice(0));
+            }
+        };
         dataManagerInternals.nodeList = (manager) => manager.nodeMap.lazyValues();
         dataManagerInternals.edgeList = (manager) => manager.edgeMap.lazyValues();
         dataManagerInternals.buildAll = (manager) => {
@@ -1111,11 +1137,22 @@ export class DataManager implements Manager {
      * Note where an `Edge` about to enter the edge map falls in its order: last, or where the edge it
      * replaces under the same id stood, as a `Map` keeps a key's place.
      * @param edge - The edge.
+     * @param counter - Its counter when the caller holds it: one above every counter built before has no `Edge` to
+     *   replace, so the edge map is not asked. A load of a million edges asked it once per edge, 5.8 s (issue #11647).
      */
-    private noteBuilt(edge: Edge): void {
+    private noteBuilt(edge: Edge, counter = edgeCounterOf(edge.id)): void {
+        if (counter !== INVALID_INDEX && counter > this.highestBuiltCounter) {
+            this.highestBuiltCounter = counter;
+            setEdgeBuildSerial(edge, ++this.builtSerial);
+            return;
+        }
+
         const prior = this.edgeMap.builtOf(edge.id);
         setEdgeBuildSerial(edge, prior === undefined ? ++this.builtSerial : edgeBuildSerial(prior));
     }
+
+    /** The highest edge counter an `Edge` was ever built for; see {@link noteBuilt}. */
+    private highestBuiltCounter = -1;
 
     /** The pairs each tracked {@link edgeVersion} change touched. */
     private readonly edgeSetLog = new EdgeSetLog();
@@ -1128,7 +1165,7 @@ export class DataManager implements Manager {
     private edgeSetChanged(source: NodeIdType, target: NodeIdType): void {
         const before = this.edgeVersion;
         this.edgeVersion++;
-        this.edgeSetLog.record(before, this.edgeVersion, [source, target]);
+        this.edgeSetLog.record(before, this.edgeVersion, [source, target], this.edgeMap.size);
     }
 
     /**
@@ -1460,6 +1497,16 @@ export class DataManager implements Manager {
     }
 
     /**
+     * The undirected view of a snapshot if one was derived, deriving none.
+     * @param snapshot - a snapshot this manager produced
+     * @returns the derived graph, or undefined when none was derived
+     * @internal
+     */
+    peekUndirected(snapshot: GraphSnapshot): DerivedGraph | undefined {
+        return this.store.peekUndirected(snapshot);
+    }
+
+    /**
      * The element-owned node coordinates: a stride-3 Float32Array indexed by `Node.index`.
      *
      * The element owns these, not the snapshot -- every freeze lends the array to the new snapshot
@@ -1582,6 +1629,27 @@ export class DataManager implements Manager {
                 if (mutation.kind === "add-nodes" || mutation.kind === "add-edges") {
                     hooks.rowsAdded(after);
                 }
+            },
+            applyPaced: (mutation, draft, signal, after) => {
+                // As `importOne` does, the cause is the command's for the whole write, pauses included.
+                const { cause } = this;
+                this.cause = "command";
+                const paced = this.ingest.applyPaced(mutation, this.graph.writer(draft, this.store), signal);
+                if (paced === null) {
+                    this.cause = cause;
+                    return null;
+                }
+
+                return paced.then(
+                    () => {
+                        this.cause = cause;
+                        hooks.rowsAdded(after);
+                    },
+                    (error: unknown) => {
+                        this.cause = cause;
+                        throw error;
+                    },
+                );
             },
             values: (values, draft) => {
                 this.graph.writer(draft, this.store).setGraphValues(values);
@@ -1947,8 +2015,12 @@ export class DataManager implements Manager {
             return 0;
         }
 
-        const edge = this.edges.get(id);
         const counter = edgeCounterOf(id);
+        // A stored edge's `Edge` from its row: a forward add of a million edges reconciles each one it already drew, and
+        // asking the edge map by id string for each took 1.8 s (issue #11656).
+        const row = record === undefined ? INVALID_INDEX : this.store.edgeIndexOf(counter);
+        const atRow = row === INVALID_INDEX ? undefined : this.edgeRows[row];
+        const edge = atRow?.id === id ? atRow : this.edges.get(id);
         const pending = waiting.get(counter);
         if (record === undefined) {
             if (edge !== undefined) {
@@ -1965,7 +2037,7 @@ export class DataManager implements Manager {
 
         if (edge !== undefined) {
             adoptEdgeRecord(edge, record as AdHocData);
-            this.placeKept("edge", edge, this.store.edgeIndexOf(counter));
+            this.placeKept("edge", edge, row);
             return 0;
         }
 
@@ -1974,7 +2046,6 @@ export class DataManager implements Manager {
             return 0;
         }
 
-        const row = this.store.edgeIndexOf(counter);
         if (row === INVALID_INDEX) {
             return 0;
         }
@@ -3081,7 +3152,10 @@ export class DataManager implements Manager {
             this.builtUnpainted(`n:${JSON.stringify(nodeId)}`, "node", index);
         } else {
             this.graphContext.getStylePainter?.()?.queue("node", index);
-            this.paintUndrawn = true;
+            // A `Node` built with its row's paint is painted before any frame (`paintBuiltRow`), so no frame need wait
+            // for it. Held until the painter's queue empties, a label build spread over frames under "batched" (each
+            // labeled row builds its `Node`) drew no frame until its last row: 0.5-1 s at 1,000-5,000 nodes.
+            this.paintUndrawn ||= late.paint === null;
         }
 
         // A row stored earlier is built from the paint it is about to take, so that paint keeps the
@@ -3416,7 +3490,7 @@ export class DataManager implements Manager {
             record as AdHocData,
             opts,
         );
-        this.registerEdge(e, edgeIndex);
+        this.registerEdge(e, edgeIndex, edgeId);
         this.builtUnpainted(`e:${edgeIdOf(edgeId)}`, "edge", edgeIndex);
 
         // Add to layout engine if it exists
@@ -3430,12 +3504,13 @@ export class DataManager implements Manager {
      * @param edge - the new render object
      * @param edgeIndex - the index the builder gave this edge. Never INVALID_INDEX: an edge whose
      *     endpoint ids graph-format will not store is rejected before it reaches here
+     * @param counter - the edge's counter, the number its id prints
      */
-    private registerEdge(edge: Edge, edgeIndex: number): void {
+    private registerEdge(edge: Edge, edgeIndex: number, counter: number): void {
         this.builtEdges++;
         placeEdgeRow(edge, edgeIndex, this.edgeRenumbering);
         this.edgeRows[edgeIndex] = edge;
-        this.noteBuilt(edge);
+        this.noteBuilt(edge, counter);
         this.edgeMap.set(edge.id, edge);
         this.indexBuiltEdge(edge);
         this.edgeSetChanged(edge.srcId, edge.dstId);
@@ -3904,7 +3979,7 @@ export class DataManager implements Manager {
             edge as AdHocData,
             opts,
         );
-        this.registerEdge(e, edgeIndex);
+        this.registerEdge(e, edgeIndex, edgeId);
         if (announce) {
             this.builtUnpainted(`e:${edgeIdOf(edgeId)}`, "edge", edgeIndex);
         } else if (queue) {
@@ -4182,13 +4257,26 @@ export class DataManager implements Manager {
         pairs: Iterable<readonly [NodeIdType, NodeIdType]>,
     ): { readonly a: NodeIdType; readonly b: NodeIdType; readonly members: (Edge | number)[] }[] {
         const snapshot = this.getSnapshot();
+        // Stored pairs by their rows, as one number: a frame after a slice of a paced load reads hundreds of thousands of
+        // pairs, and a string key for each took most of the 8 s those reads cost (issue #11656).
+        const seenRows = new Set<number>();
         const seen = new Set<string>();
         const found: { readonly a: NodeIdType; readonly b: NodeIdType; readonly members: (Edge | number)[] }[] = [];
         for (const [a, b] of pairs) {
-            const key = pairKey(a, b);
-            if (!seen.has(key)) {
-                seen.add(key);
-                found.push({ a, b, members: this.pairMembers(snapshot, a, b) });
+            const u = isStorableId(a) ? snapshot.ids.indexOf(a) : INVALID_INDEX;
+            const v = isStorableId(b) ? snapshot.ids.indexOf(b) : INVALID_INDEX;
+            if (u === INVALID_INDEX || v === INVALID_INDEX) {
+                const key = pairKey(a, b);
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    found.push({ a, b, members: [] });
+                }
+            } else {
+                const key = Math.min(u, v) * snapshot.nodeCount + Math.max(u, v);
+                if (!seenRows.has(key)) {
+                    seenRows.add(key);
+                    found.push({ a, b, members: this.pairMembers(snapshot, u, v) });
+                }
             }
         }
 
@@ -4200,17 +4288,11 @@ export class DataManager implements Manager {
      * {@link drawnBundle} gathers them: the `Edge` of each that has one, in build order on the
      * objects path, and the row of each stored with none.
      * @param snapshot - The current snapshot.
-     * @param a - One node.
-     * @param b - The other.
+     * @param u - One node's row.
+     * @param v - The other's.
      * @returns The members.
      */
-    private pairMembers(snapshot: GraphSnapshot, a: NodeIdType, b: NodeIdType): (Edge | number)[] {
-        const u = isStorableId(a) ? snapshot.ids.indexOf(a) : INVALID_INDEX;
-        const v = isStorableId(b) ? snapshot.ids.indexOf(b) : INVALID_INDEX;
-        if (u === INVALID_INDEX || v === INVALID_INDEX) {
-            return [];
-        }
-
+    private pairMembers(snapshot: GraphSnapshot, u: number, v: number): (Edge | number)[] {
         const rows = snapshotRowsBetween(snapshot, u, v);
         const built: Edge[] = [];
         const unbuilt: number[] = [];

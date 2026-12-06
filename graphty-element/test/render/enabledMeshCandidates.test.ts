@@ -53,6 +53,19 @@ describe("drawOnlyEnabledMeshes", () => {
         assert.deepEqual(names(scene), ["a", "b"]);
     });
 
+    test("skips a hidden mesh, which no camera draws, unless it is the source of instances (#11604)", () => {
+        scene = new Scene(engine);
+        const [, anchor, source] = ["a", "anchor", "source"].map((name) => new Mesh(name, scene));
+        anchor.isVisible = false;
+        source.isVisible = false;
+        source.createInstance("instance");
+        drawOnlyEnabledMeshes(scene);
+        assert.deepEqual(names(scene), ["a", "source", "instance"]);
+
+        anchor.isVisible = true;
+        assert.deepEqual(names(scene), ["a", "anchor", "source", "instance"]);
+    });
+
     test("leaves an enabled mesh under a disabled parent for Babylon to skip", () => {
         scene = new Scene(engine);
         const parent = new Mesh("parent", scene);

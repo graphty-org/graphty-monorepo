@@ -1168,6 +1168,18 @@ export class Graphty extends LitElement {
             );
         });
         this.#graph.eventManager.onEdgeEvent.add((event) => {
+            if (event.type === "edge-click") {
+                const detail: EdgeEventDetail = {
+                    edgeId: event.edgeId,
+                    source: event.source,
+                    target: event.target,
+                    button: event.button,
+                    modifiers: event.modifiers,
+                };
+                this.dispatchEvent(new CustomEvent("graphty-edge-click", { detail, bubbles: true, composed: true }));
+                return;
+            }
+
             if (event.type !== "edge-hover") {
                 return;
             }
@@ -7640,11 +7652,11 @@ export class Graphty extends LitElement {
      * drawing again until something changes, as `layoutBehavior.rendering.onDemand` does, whether or
      * not that is set. A screenshot taken at any time is the multisampled picture.
      *
-     * `"shader"` builds the canvas without multisampling, as `false` does, and under renderPath
-     * "batched" draws plain straight edges with the cheaper line program, their edges smoothed by
-     * the line shader itself: smooth lines, still or moving, at close to `false`'s cost. Everything
-     * else -- nodes, curved, looped, bent, arc, animated, dashed and capped lines, lines with
-     * `blending` off, and every line on renderPath "objects" -- is smoothed after the frame is drawn,
+     * `"shader"` builds the canvas without multisampling, as `false` does, and draws plain straight
+     * edges with their edges smoothed by the line shader itself: smooth lines, still or moving, at
+     * close to `false`'s cost (under renderPath "batched", with the cheaper line program). Both render
+     * paths draw the same picture. Everything else -- nodes, curved, looped, bent, arc, animated,
+     * dashed and capped lines, and lines with `blending` off -- is smoothed after the frame is drawn,
      * by one full-canvas FXAA pass, whose cost does not grow with the graph.
      * @remarks
      * Set it as an attribute, in any position in the tag, or as a property before using any other
@@ -7655,7 +7667,6 @@ export class Graphty extends LitElement {
      *
      * With `atRestAboveEdges` set, a `true` reads and draws as `"at-rest"` while the graph holds
      * more edges than that.
-     * @experimental cosmograph
      * @example
      * ```html
      * <graphty-element render-path="batched" antialias="at-rest"></graphty-element>
@@ -7775,7 +7786,6 @@ export class Graphty extends LitElement {
      * Past it a node no style layer gives a `node.meshDetail` is drawn `"low"`; a layer that sets
      * one keeps it. Raise it for full detail on a larger graph on a fast GPU, lower it for a slow one.
      * @returns The limits asked for.
-     * @experimental cosmograph
      * @example
      * ```js
      * graph.renderPath = "batched";
@@ -8065,6 +8075,8 @@ declare global {
         "graphty-node-drag-end": CustomEvent<NodeEventDetail>;
         /** Emitted when the pointer moves onto an edge, with the edge's id and its tooltip's words. */
         "graphty-edge-hover": CustomEvent<EdgeEventDetail>;
+        /** Emitted when an edge is clicked, with the edge's id and ends, the button and the modifier keys. */
+        "graphty-edge-click": CustomEvent<EdgeEventDetail>;
         /** Emitted when how many node labels are drawn, or hidden and why, changes. */
         "graphty-label-change": CustomEvent<NodeLabelCounts>;
         /** Emitted once the element has started, with the experiments it switched on and the ids it did not recognize. */

@@ -1,7 +1,7 @@
 import type { GraphSession, StyleRow, StyleRowPin } from "@graphty/graphty-element/session";
 
 import { type Command, type CommandContext, defineRegistration } from "../commands/registry";
-import { focusInspectorTitle, focusIsLost } from "../frame/focus";
+import { focusInspectorTitle, focusIsLost, focusOnceDrawn } from "../frame/focus";
 import type { GLYPHS } from "../glyphs";
 import { errorWords } from "../project/words";
 import { addLayer, deleteRow, duplicateRow, orNotice, selectWhatItPaints, ungroup } from "./actions";
@@ -362,16 +362,17 @@ export const registration = defineRegistration({
             keywords: ["search", "node", "name"],
             disabled: ({ session }) => (session === null ? "Nothing is open" : null),
             run: ({ workspace }) => {
-                workspace.set({ page: "panels", place: "graph" });
-                // The Graph place may only now be drawn; focus once it is. Text already in the box
-                // is selected, so the next search replaces it, as every find key does.
-                requestAnimationFrame(() => {
-                    const box = document.getElementById(FIND_BOX_ID);
-                    box?.focus();
-                    if (box instanceof HTMLInputElement) {
-                        box.select();
-                    }
-                });
+                // Focus moves at once, so letters typed right after "/" land in the box. Text
+                // already in it is selected, so the next search replaces it, as every find key does.
+                const box = focusOnceDrawn(
+                    () => {
+                        workspace.set({ page: "panels", place: "graph" });
+                    },
+                    () => document.getElementById(FIND_BOX_ID),
+                );
+                if (box instanceof HTMLInputElement) {
+                    box.select();
+                }
             },
         },
         {

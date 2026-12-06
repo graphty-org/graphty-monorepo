@@ -5299,8 +5299,8 @@ export class UpdateManager implements Manager {
      *
      * Undefined, so the walk runs, on a graph small enough that the walk is cheap
      * ({@link WALKED_FRAMING_NODES}), and whenever the box would not be the drawn picture's: a hidden node, a layout
-     * transition easing the nodes, a layout holding nodes outside its publish, or a box with no room in it; under
-     * "batched" a node drawn as an object, and under "objects" a group, a node sized for the view or a node shader
+     * transition easing the nodes, a layout holding nodes outside its publish, or a box with no room in it; and for
+     * the nodes drawn as objects (every node under "objects"), a group, a node sized for the view or a node shader
      * still loading.
      * @returns The box, or undefined.
      */
@@ -5345,22 +5345,26 @@ export class UpdateManager implements Manager {
     }
 
     /**
-     * Under "batched", the widest row's half extent, for {@link UpdateManager.envelopeFraming}.
-     * @returns The half extent, or undefined when a row is hidden or a node is drawn as an object.
+     * Under "batched", the widest row's half extent, for {@link UpdateManager.envelopeFraming}; with nodes drawn as
+     * objects, the farthest any of them reaches too ({@link UpdateManager.widestObject}). A style no batch draws (a
+     * border) puts every node on an object: framed by the walk, a 50,000-node yEd file walked every node's world box
+     * on every frame of its layout, about a third of each frame (issue #11311).
+     * @returns The half extent, or undefined when a row or a node is hidden.
      */
     private widestRow(): number | undefined {
         const batches = this.graphContext.getNodeBatches?.() ?? null;
         const table = this.graphContext.getRowTable?.() ?? null;
-        if (
-            batches === null ||
-            table === null ||
-            table.hiddenRows > 0 ||
-            this.dataManager.nodes.size > batches.batchedNodes
-        ) {
+        if (batches === null || table === null || table.hiddenRows > 0) {
             return undefined;
         }
 
-        return table.widestHalf;
+        const rows = batches.batchedNodes > 0 ? table.widestHalf : 0;
+        if (this.dataManager.nodes.size <= batches.batchedNodes) {
+            return rows;
+        }
+
+        const objects = this.widestObject();
+        return objects === undefined ? undefined : Math.max(rows, objects);
     }
 
     /**

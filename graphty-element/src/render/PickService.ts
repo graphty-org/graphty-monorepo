@@ -991,6 +991,15 @@ export class RowScan {
     }
 
     /**
+     * Every row's center and bounding radius, x, y, z and radius a row, in the space of {@link RowScan.rootMatrix}: a
+     * row hidden or not placed has a radius of 0. Brought up to date when read, so a walk reads it once.
+     * @returns The table.
+     */
+    bounds(): Readonly<Float32Array> {
+        return this.table.rowBounds;
+    }
+
+    /**
      * {@link RowScan.worldCenter} into a vector it is given, for a walk that must not allocate.
      * @param row - The row.
      * @param root - {@link RowScan.rootMatrix}.

@@ -1797,6 +1797,18 @@ export class NodeBatches {
      * @param paint - Its new paint.
      * @returns False when the paint changes more than the color, or the row is not drawn by a batch alone.
      */
+    /**
+     * Whether a paint only recolors a row drawn with no `Node`: one color write, which a frame applies to every such
+     * row at once (`UpdateManager.paintNodeBatch`), so painting it ahead of the others gains nothing.
+     * @param index - The row.
+     * @param paint - The new paint.
+     * @returns True when it is a recolor.
+     */
+    recolors(index: number, paint: NodePaint): boolean {
+        const had = this.columnRows.get(index);
+        return had !== undefined && had.paint.style === paint.style && had.paint.meshKey === paint.meshKey;
+    }
+
     private recolor(had: ColumnRow, paint: NodePaint): boolean {
         if (
             had.paint.style !== paint.style ||

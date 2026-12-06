@@ -17,6 +17,8 @@
 import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph } from "../../src/Graph";
+import { dataManagerInternals } from "../../src/managers/DataManager";
+import type { Node } from "../../src/Node";
 
 const COUNT = 10_000;
 const SIDE = Math.ceil(Math.sqrt(COUNT));
@@ -150,5 +152,86 @@ describe("turning labels on for nodes drawn as objects", () => {
             0,
             `the zoomed-in node's label is built on the first frame that builds labels (labels so far by frame: ${JSON.stringify(perFrame)})`,
         );
+    });
+});
+
+/**
+ * Turn labels on for a graph on the "batched" path, zoomed in on a node in the middle of the rows, and count what the
+ * first frame that builds labels builds.
+ * @param count - How many nodes.
+ * @returns The labels built on that frame, and whether the zoomed-in node's label is one of them.
+ */
+async function firstBatchedLabelFrame(count: number): Promise<{ built: number; target: boolean; frames: number[] }> {
+    const side = Math.ceil(Math.sqrt(count));
+    const container = document.createElement("div");
+    container.style.width = "480px";
+    container.style.height = "320px";
+    document.body.appendChild(container);
+    const graph = new Graph(container);
+    cleanups.push(() => {
+        graph.dispose();
+        container.remove();
+    });
+    await graph.init();
+    graph.setRenderPath("batched");
+    await graph.addNodes(
+        Array.from({ length: count }, (_unused, index) => ({
+            id: `n${String(index)}`,
+            position: { x: (index % side) * 2, y: Math.floor(index / side) * 2, z: 0 },
+        })),
+    );
+    await graph.setLayout("fixed", { dim: 3 });
+    await graph.waitForStableFrame();
+    const manager = graph.getDataManager();
+    assert.strictEqual(dataManagerInternals.nodesBuilt(manager), 0, "every row is drawn with no Node");
+    const target = `n${String(Math.floor(count / 2 + side / 2))}`;
+    await graph.zoomToNodes([target]);
+    await graph.waitForStableFrame();
+
+    // Read from the built nodes only: listing every node would build a Node for each row.
+    const labeled = (): Node[] =>
+        [...dataManagerInternals.builtNodes(manager)].filter((node) => node.label !== undefined);
+    const frames: number[] = [];
+    let first: { built: number; target: boolean } | null = null;
+    const engine = graph.scene.getEngine();
+    const observer = engine.onEndFrameObservable.add(() => {
+        const now = labeled();
+        if (now.length > 0) {
+            frames.push(now.length);
+        }
+        if (first === null && now.length > 0) {
+            first = { built: now.length, target: now.some((node) => node.id === target) };
+        }
+    });
+
+    try {
+        // Each node's own text, as the graphty app's Label binding reads a column: one look per node.
+        await graph.getSession().styles.add({
+            name: "labels",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.label": { by: "data.id", scale: "passthrough" } },
+        } as never);
+        await graph.waitForPainted();
+        await graph.waitForStableFrame();
+    } finally {
+        engine.onEndFrameObservable.remove(observer);
+    }
+
+    assert.strictEqual(labeled().length, count, "every node has its label in the end");
+    assert.isNotNull(first, "some frame built labels");
+    return { ...(first as unknown as { built: number; target: boolean }), frames };
+}
+
+// Issue #10557: at 50,000 nodes on "batched" the label of the node a reader zoomed in on came seconds after the click,
+// after the rows before it, 1,563 labels a frame. The nodes in view now go first there too, and the first frame builds
+// only those, however large the graph.
+describe("turning labels on for nodes drawn by batches", () => {
+    it("builds the zoomed-in node's label on the first frame, which builds as many labels at 2,500 nodes as at 10,000", async () => {
+        const small = await firstBatchedLabelFrame(2500);
+        const large = await firstBatchedLabelFrame(10_000);
+        const said = `first frame at 2,500: ${JSON.stringify(small)}; at 10,000: ${JSON.stringify(large)}`;
+        assert.isTrue(small.target && large.target, `the zoomed-in node's label is on the first frame. ${said}`);
+        assert.strictEqual(large.built, small.built, `labels the first frame builds. ${said}`);
     });
 });

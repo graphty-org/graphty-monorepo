@@ -1412,7 +1412,17 @@ export const styleCodec: SectionCodec = {
     version: 2,
     reads: [2],
     bound: false,
-    members: ["palettes", "labelLooks", "shaders", "layers", "defaultLookInLayers", "tree", "valueLabels", "assets", "savedPalettes"],
+    members: [
+        "palettes",
+        "labelLooks",
+        "shaders",
+        "layers",
+        "defaultLookInLayers",
+        "tree",
+        "valueLabels",
+        "assets",
+        "savedPalettes",
+    ],
     write(context: WriteContext) {
         return Promise.resolve(
             compose(context.session, context.problems, context.sections.has("view"), context.assets),

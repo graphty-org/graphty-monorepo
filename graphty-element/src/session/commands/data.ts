@@ -639,6 +639,13 @@ export interface EdgeIdentityService {
      * @returns One entry per member: its edge's id, or undefined when it binds no single edge.
      */
     idsOf(members: readonly EdgeMember[]): (EdgeId | undefined)[];
+    /**
+     * An edge's own `id` value, as its record arrived: the record a session read gives carries the
+     * element's edge id under `id` instead, so a writer saving the record reads the file's here.
+     * @param id - The session edge id.
+     * @returns The value, or undefined when the record holds none or the graph no such edge.
+     */
+    ownId(id: EdgeId): unknown;
 }
 
 /** The graph value naming where the graph was last loaded from. */

@@ -1324,11 +1324,30 @@ export interface EdgeAddEvent {
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 // @public
-export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent;
+export interface EdgeClickEvent {
+    button: number;
+    edgeId: EdgeId;
+    modifiers: {
+        shift: boolean;
+        ctrl: boolean;
+        alt: boolean;
+        meta: boolean;
+    };
+    source: NodeId;
+    target: NodeId;
+    type: "edge-click";
+}
+
+// @public
+export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent | EdgeClickEvent;
 
 // @public
 export interface EdgeEventDetail {
+    button?: number;
     edgeId: EdgeId;
+    modifiers?: EdgeClickEvent["modifiers"];
+    source?: NodeId;
+    target?: NodeId;
     tooltip?: string;
 }
 

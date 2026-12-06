@@ -3378,6 +3378,8 @@ export class RichTextLabel {
             return false;
         }
 
+        // A hidden anchor is not in the frame's walk (`drawOnlyEnabledMeshes`): its world box is brought up to date here.
+        target.computeWorldMatrix();
         const { extendSizeWorld, centerWorld } = target.getBoundingInfo().boundingBox;
         const across = 2 * Math.min(extendSizeWorld.x, extendSizeWorld.y);
         return across * pixelsPerUnit(camera, centerWorld) < minTarget;

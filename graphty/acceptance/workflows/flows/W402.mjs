@@ -58,6 +58,10 @@ export default {
             await filterDone(u);
         });
         await u.step("rerun the out-of-date Connected components result", () => rerunResult(u, "Connected components"));
+        // the rerun leaves Data on its Calculated tab; the card lives in the source's Filters on Sources
+        await u.step("read the threshold card in Filters", () =>
+            u.page.getByRole("tab", { name: "Sources", exact: true }).click(),
+        );
     },
 
     checks: {

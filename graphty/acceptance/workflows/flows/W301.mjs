@@ -115,9 +115,14 @@ export default {
         });
         await u.step("2. Read where a node came from", async () => {
             await u.key("Escape");
+            // a source opens in the inspector from its entry's header toggle (graphty/src/workspace/
+            // data-place/Sources.tsx onOpenChange): opening it picks it, and the picked entry, open
+            // by default, shows in the inspector again when its header closes it; a click elsewhere
+            // on the entry inspects nothing
             await u.page
                 .getByRole("list", { name: "Data sources" })
                 .getByRole("listitem", { name: /^Neo4j items\.example/ })
+                .getByRole("button", { name: /^(Collapse|Expand) Neo4j items\.example\b/ })
                 .click();
         });
     },

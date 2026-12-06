@@ -119,12 +119,14 @@ export default {
         });
         await u.step("2. Watch the large load progress", () => openLargeFromStart(u, "staff-50k.graphml"));
         await u.step("12. Pan and zoom a 50,000-node network interactively", async () => {
-            // the reader zooms once the large graph has stopped moving, and reads the canvas once
-            // Fit's animated camera has arrived: Fit frames the nodes where they are when it runs
+            // Fit frames the nodes where they are when it runs, so the reader zooms and fits once the
+            // large graph has stopped moving; the check's retry waits out Fit's animated camera.
+            // Fails on a known bug (#11552: the 50,000-node force layout never settles, so the
+            // drawing never holds still; a Fit while it runs frames a layout that keeps spreading,
+            // and the earlier run without this wait found 49,885 of 50,000 nodes off the canvas)
             await u.still();
             await wheelZoomIn(u);
             await u.key("0");
-            await u.still();
         });
     },
 
@@ -192,5 +194,5 @@ export default {
             reason: "missing capability: no aggregation with a minimum group size",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ step: "12. Pan and zoom a 50,000-node network interactively", bug: 11552 }],
 };

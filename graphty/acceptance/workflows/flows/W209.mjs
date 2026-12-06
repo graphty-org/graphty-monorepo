@@ -130,7 +130,11 @@ export default {
                 "weight",
                 histogram.bins.map((bin) => bin.count),
             );
-            await u.key("Escape");
+            // Escape closes only the innermost open thing (the value picker the condition left focus
+            // in), so the editor, a modal over the Places toolbar, stays open: its Cancel closes it
+            const editor = u.page.getByRole("dialog", { name: /^Layer 1 \/ Which edges/ });
+            await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+            await editor.waitFor({ state: "detached" });
             await thresholdSwitch(u, true);
         });
         await u.step("16. Show the legend for the color and size encodings", async () => {

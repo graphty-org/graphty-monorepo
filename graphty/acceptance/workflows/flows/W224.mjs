@@ -68,7 +68,14 @@ export default {
         await bindStyle(p, "edge.width", "volume");
         await bindStyle(p, "node.color", "type");
         const flow = await p.session(async (s) => {
-            const run = s.runs.start("max-flow", { source: "P1", sink: "C1" }, { style: { name: "Most flow" } });
+            // the lanes' volume was loaded as a weight with no meaning, which a capacity reader leaves
+            // unread (weight.meaning-mismatch, so every lane carries 1): the run is told volume is
+            // the capacity
+            const run = s.runs.start(
+                "max-flow",
+                { source: "P1", sink: "C1", weight: { attribute: "volume", meaning: "capacity" } },
+                { style: { name: "Most flow" } },
+            );
             await run;
             await s.views.save([{ name: "Gulf region" }]);
             return run.id;

@@ -133,9 +133,10 @@ export default {
         },
         "the shortest path runs Alice, then the episode that mentions her": async (g) => {
             const on = await g.session((s) => {
-                const result = s.results.get("shortest-path");
+                // results.get takes the run's id, not the algorithm's
+                const result = s.results.get(s.runs.list().find((r) => r.algorithm === "shortest-path").id);
                 return s.data
-                    .nodes()
+                    .nodes({ scope: "graph" })
                     .filter((n) => result.node(n.id)?.onPath === true)
                     .map((n) => String(n.id))
                     .sort();

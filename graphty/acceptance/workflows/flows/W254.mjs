@@ -189,5 +189,14 @@ export default {
             reason: "collapse-a-group (pending: assistant only): Only the AI Assistant reaches group collapse (graphty-element's collapse); no form or menu does. The node menu's Collapse undoes a server Expand, not a grouping.",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // the fixed layout spreads data positions by one factor read from the median edge of the
+            // graph it is built over (FixedLayoutEngine.ts spreadFor). With Shown nodes only on, the
+            // sample filter rebuilds it over the 150 shown cells, whose median edge is shorter, so they
+            // are redrawn at 1.443 x UMAP while the hidden cells keep 1.402 x UMAP
+            check: "the graph is 300 cells and 2,400 links at the UMAP positions",
+            bug: 11716,
+        },
+    ],
 };

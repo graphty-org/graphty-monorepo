@@ -1111,11 +1111,22 @@ export class DataManager implements Manager {
      * Note where an `Edge` about to enter the edge map falls in its order: last, or where the edge it
      * replaces under the same id stood, as a `Map` keeps a key's place.
      * @param edge - The edge.
+     * @param counter - Its counter when the caller holds it: one above every counter built before has no `Edge` to
+     *   replace, so the edge map is not asked. A load of a million edges asked it once per edge, 5.8 s (issue #11647).
      */
-    private noteBuilt(edge: Edge): void {
+    private noteBuilt(edge: Edge, counter = edgeCounterOf(edge.id)): void {
+        if (counter !== INVALID_INDEX && counter > this.highestBuiltCounter) {
+            this.highestBuiltCounter = counter;
+            setEdgeBuildSerial(edge, ++this.builtSerial);
+            return;
+        }
+
         const prior = this.edgeMap.builtOf(edge.id);
         setEdgeBuildSerial(edge, prior === undefined ? ++this.builtSerial : edgeBuildSerial(prior));
     }
+
+    /** The highest edge counter an `Edge` was ever built for; see {@link noteBuilt}. */
+    private highestBuiltCounter = -1;
 
     /** The pairs each tracked {@link edgeVersion} change touched. */
     private readonly edgeSetLog = new EdgeSetLog();
@@ -1128,7 +1139,7 @@ export class DataManager implements Manager {
     private edgeSetChanged(source: NodeIdType, target: NodeIdType): void {
         const before = this.edgeVersion;
         this.edgeVersion++;
-        this.edgeSetLog.record(before, this.edgeVersion, [source, target]);
+        this.edgeSetLog.record(before, this.edgeVersion, [source, target], this.edgeMap.size);
     }
 
     /**
@@ -1593,6 +1604,27 @@ export class DataManager implements Manager {
                     hooks.rowsAdded(after);
                 }
             },
+            applyPaced: (mutation, draft, signal, after) => {
+                // As `importOne` does, the cause is the command's for the whole write, pauses included.
+                const { cause } = this;
+                this.cause = "command";
+                const paced = this.ingest.applyPaced(mutation, this.graph.writer(draft, this.store), signal);
+                if (paced === null) {
+                    this.cause = cause;
+                    return null;
+                }
+
+                return paced.then(
+                    () => {
+                        this.cause = cause;
+                        hooks.rowsAdded(after);
+                    },
+                    (error: unknown) => {
+                        this.cause = cause;
+                        throw error;
+                    },
+                );
+            },
             values: (values, draft) => {
                 this.graph.writer(draft, this.store).setGraphValues(values);
             },
@@ -1957,8 +1989,12 @@ export class DataManager implements Manager {
             return 0;
         }
 
-        const edge = this.edges.get(id);
         const counter = edgeCounterOf(id);
+        // A stored edge's `Edge` from its row: a forward add of a million edges reconciles each one it already drew, and
+        // asking the edge map by id string for each took 1.8 s (issue #11656).
+        const row = record === undefined ? INVALID_INDEX : this.store.edgeIndexOf(counter);
+        const atRow = row === INVALID_INDEX ? undefined : this.edgeRows[row];
+        const edge = atRow?.id === id ? atRow : this.edges.get(id);
         const pending = waiting.get(counter);
         if (record === undefined) {
             if (edge !== undefined) {
@@ -1975,7 +2011,7 @@ export class DataManager implements Manager {
 
         if (edge !== undefined) {
             adoptEdgeRecord(edge, record as AdHocData);
-            this.placeKept("edge", edge, this.store.edgeIndexOf(counter));
+            this.placeKept("edge", edge, row);
             return 0;
         }
 
@@ -1984,7 +2020,6 @@ export class DataManager implements Manager {
             return 0;
         }
 
-        const row = this.store.edgeIndexOf(counter);
         if (row === INVALID_INDEX) {
             return 0;
         }
@@ -3426,7 +3461,7 @@ export class DataManager implements Manager {
             record as AdHocData,
             opts,
         );
-        this.registerEdge(e, edgeIndex);
+        this.registerEdge(e, edgeIndex, edgeId);
         this.builtUnpainted(`e:${edgeIdOf(edgeId)}`, "edge", edgeIndex);
 
         // Add to layout engine if it exists
@@ -3440,12 +3475,13 @@ export class DataManager implements Manager {
      * @param edge - the new render object
      * @param edgeIndex - the index the builder gave this edge. Never INVALID_INDEX: an edge whose
      *     endpoint ids graph-format will not store is rejected before it reaches here
+     * @param counter - the edge's counter, the number its id prints
      */
-    private registerEdge(edge: Edge, edgeIndex: number): void {
+    private registerEdge(edge: Edge, edgeIndex: number, counter: number): void {
         this.builtEdges++;
         placeEdgeRow(edge, edgeIndex, this.edgeRenumbering);
         this.edgeRows[edgeIndex] = edge;
-        this.noteBuilt(edge);
+        this.noteBuilt(edge, counter);
         this.edgeMap.set(edge.id, edge);
         this.indexBuiltEdge(edge);
         this.edgeSetChanged(edge.srcId, edge.dstId);
@@ -3914,7 +3950,7 @@ export class DataManager implements Manager {
             edge as AdHocData,
             opts,
         );
-        this.registerEdge(e, edgeIndex);
+        this.registerEdge(e, edgeIndex, edgeId);
         if (announce) {
             this.builtUnpainted(`e:${edgeIdOf(edgeId)}`, "edge", edgeIndex);
         } else if (queue) {
@@ -4192,13 +4228,26 @@ export class DataManager implements Manager {
         pairs: Iterable<readonly [NodeIdType, NodeIdType]>,
     ): { readonly a: NodeIdType; readonly b: NodeIdType; readonly members: (Edge | number)[] }[] {
         const snapshot = this.getSnapshot();
+        // Stored pairs by their rows, as one number: a frame after a slice of a paced load reads hundreds of thousands of
+        // pairs, and a string key for each took most of the 8 s those reads cost (issue #11656).
+        const seenRows = new Set<number>();
         const seen = new Set<string>();
         const found: { readonly a: NodeIdType; readonly b: NodeIdType; readonly members: (Edge | number)[] }[] = [];
         for (const [a, b] of pairs) {
-            const key = pairKey(a, b);
-            if (!seen.has(key)) {
-                seen.add(key);
-                found.push({ a, b, members: this.pairMembers(snapshot, a, b) });
+            const u = isStorableId(a) ? snapshot.ids.indexOf(a) : INVALID_INDEX;
+            const v = isStorableId(b) ? snapshot.ids.indexOf(b) : INVALID_INDEX;
+            if (u === INVALID_INDEX || v === INVALID_INDEX) {
+                const key = pairKey(a, b);
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    found.push({ a, b, members: [] });
+                }
+            } else {
+                const key = Math.min(u, v) * snapshot.nodeCount + Math.max(u, v);
+                if (!seenRows.has(key)) {
+                    seenRows.add(key);
+                    found.push({ a, b, members: this.pairMembers(snapshot, u, v) });
+                }
             }
         }
 
@@ -4210,17 +4259,11 @@ export class DataManager implements Manager {
      * {@link drawnBundle} gathers them: the `Edge` of each that has one, in build order on the
      * objects path, and the row of each stored with none.
      * @param snapshot - The current snapshot.
-     * @param a - One node.
-     * @param b - The other.
+     * @param u - One node's row.
+     * @param v - The other's.
      * @returns The members.
      */
-    private pairMembers(snapshot: GraphSnapshot, a: NodeIdType, b: NodeIdType): (Edge | number)[] {
-        const u = isStorableId(a) ? snapshot.ids.indexOf(a) : INVALID_INDEX;
-        const v = isStorableId(b) ? snapshot.ids.indexOf(b) : INVALID_INDEX;
-        if (u === INVALID_INDEX || v === INVALID_INDEX) {
-            return [];
-        }
-
+    private pairMembers(snapshot: GraphSnapshot, u: number, v: number): (Edge | number)[] {
         const rows = snapshotRowsBetween(snapshot, u, v);
         const built: Edge[] = [];
         const unbuilt: number[] = [];

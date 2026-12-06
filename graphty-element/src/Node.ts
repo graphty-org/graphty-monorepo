@@ -1019,6 +1019,15 @@ export class Node implements ModelUser {
         return this.#drawnStyle?.shape?.sizeSpace;
     }
 
+    /**
+     * Whether an edge at this node was ever placed or cut at its outline. Until one is, a change of this node's size or
+     * shape leaves no edge end to measure again: the first paint of a load resized every node, and walking every edge
+     * end of a million edges to forget measurements none of them had took 2.7 s (issue #11647). Read only on the
+     * "objects" path, where an edge always holds its ends' `Node`s to mark.
+     * @internal
+     */
+    edgeEndsMeasured = false;
+
     /** The last answer of {@link Node.compareDrawn}, and the two styles it compared. */
     private comparedDrawn: {
         style: NodeStyleConfig;

@@ -950,6 +950,8 @@ export class DataManager implements Manager {
     notePainted(dirty: ReadonlySet<string> | null): void;
     // @internal
     notePaintQueued(): void;
+    // @internal
+    peekUndirected(snapshot: GraphSnapshot): DerivedGraph | undefined;
     get positions(): ReadonlyElementPositions;
     // @internal
     publishProgress(change: ProgressChange): void;
@@ -1328,11 +1330,30 @@ export interface EdgeAddEvent {
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 // @public
-export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent;
+export interface EdgeClickEvent {
+    button: number;
+    edgeId: EdgeId;
+    modifiers: {
+        shift: boolean;
+        ctrl: boolean;
+        alt: boolean;
+        meta: boolean;
+    };
+    source: NodeId;
+    target: NodeId;
+    type: "edge-click";
+}
+
+// @public
+export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent | EdgeClickEvent;
 
 // @public
 export interface EdgeEventDetail {
+    button?: number;
     edgeId: EdgeId;
+    modifiers?: EdgeClickEvent["modifiers"];
+    source?: NodeId;
+    target?: NodeId;
     tooltip?: string;
 }
 
@@ -6438,6 +6459,8 @@ class Node_2 implements ModelUser {
     get drawnWorldScaling(): Vector3;
     // @internal
     drawShrunk(scale: number, whole: number): void;
+    // @internal
+    edgeEndsMeasured: boolean;
     readonly extraLabels: Map<string, RichTextLabel>;
     // @internal
     framingBounds(): {

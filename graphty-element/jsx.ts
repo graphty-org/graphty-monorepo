@@ -732,6 +732,10 @@ export interface GraphtyElementJSXProps {
      */
     "ongraphty-capabilities-change"?: (event: GraphtyElementEventMap["graphty-capabilities-change"]) => void;
     /**
+     * Emitted when an edge is clicked, with the edge's id and ends, the button and the modifier keys.
+     */
+    "ongraphty-edge-click"?: (event: GraphtyElementEventMap["graphty-edge-click"]) => void;
+    /**
      * Emitted when the pointer moves onto an edge, with the edge's id and its tooltip's words.
      */
     "ongraphty-edge-hover"?: (event: GraphtyElementEventMap["graphty-edge-hover"]) => void;

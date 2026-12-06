@@ -114,6 +114,7 @@ export const CONFIG_KEYS: ReadonlyMap<string, ConfigKey> = new Map<string, Confi
                         })
                         .refine((b) => b.min[0] < b.max[0] && b.min[1] < b.max[1], "box.min must be below box.max")
                         .optional(),
+                    maxZoom: z.number().positive().optional(),
                 })
                 .optional(),
         },

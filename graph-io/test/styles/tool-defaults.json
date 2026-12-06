@@ -208,6 +208,8 @@
         "node": {
             "fill": "#ccccff",
             "shape": "rectangle",
+            "width": 30,
+            "height": 30,
             "borderColor": "#000000",
             "borderWidth": 1,
             "borderStyle": "solid",

@@ -1909,6 +1909,7 @@ export interface GraphFraming {
         readonly max: readonly [number, number];
     };
     readonly extent: FramingExtent;
+    readonly maxZoom?: number;
     readonly padding?: number;
 }
 

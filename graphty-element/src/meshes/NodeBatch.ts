@@ -27,6 +27,7 @@ import { batchUploadFrames } from "./FrameRoster";
 import { handOverTogether } from "./handOverTogether";
 import { blendsRows, sourceDrawOrder, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
+import { batchLookOf, boundingRadiusOf, halfExtentsOf, repaintEffect, roundRadiusOf } from "./nodeMeasures";
 import { NodeMesh, paintedBodyOpacity, watchRingRows } from "./NodeMesh";
 import { attachRowPull, glowRowsInPlace, isUnpickedRowBatch } from "./RowPullPlugin";
 import type { Point2 } from "./shapeOutlines";
@@ -760,11 +761,12 @@ function drawSpan(first: Mesh, sources: Mesh[]): [Mesh, Mesh] {
 /** A view in which nothing keeps a row out of a batch: what a plain paint is drawn in. */
 const UNLIT_VIEW: BatchView = { flatOutline: false, sizeSpace: "scene" };
 
-/** The shapes a row can be round from every side as, as `Node` keeps them. */
-const ROUND_TYPES: ReadonlySet<string> = new Set(["sphere", "icosphere"]);
-
 /** Each source mesh's reach outline ({@link ColumnRow.reachOutline}): every row of a look shares it. */
 const REACH_OUTLINES = new WeakMap<Mesh, Point2[] | null>();
+/** How far each source's outline reaches past its fill drawn in by a border ({@link ColumnRow.outlineHalfExtents}). */
+const OUTLINE_GROWTH = new WeakMap<Mesh, { x: number; y: number }>();
+/** The smallest size a node is measured at, as `Node.fillInset` floors it. */
+const MIN_SIZE = 1e-3;
 
 /**
  * A row with no `Node`, drawn from its paint alone: the look, color and size the style stack
@@ -895,8 +897,7 @@ export class ColumnRow implements RowMeasure {
      * @returns The look, as a key.
      */
     get batchLook(): string {
-        const { style } = this.paint;
-        return JSON.stringify([style.shape?.type, style.shape?.detail, style.texture, style.effect, false]);
+        return batchLookOf(this.paint.style, false);
     }
 
     /**
@@ -921,25 +922,21 @@ export class ColumnRow implements RowMeasure {
      * @returns The radius, or null when the row is not round.
      */
     get roundRadius(): number | null {
-        if (!ROUND_TYPES.has(this.paint.style.shape?.type ?? "")) {
-            return null;
-        }
-
-        const { extendSize, center } = this.paintedSourceMesh.getBoundingInfo().boundingBox;
-        const radius = extendSize.x;
-        const tolerance = radius * 0.01;
-        const off = (a: number, b: number): boolean => Math.abs(a - b) > tolerance;
-        return radius <= 0 || off(extendSize.y, radius) || off(extendSize.z, radius) || center.length() > tolerance
-            ? null
-            : radius;
+        const { boundingBox } = this.paintedSourceMesh.getBoundingInfo();
+        return roundRadiusOf(this.paint.style.shape?.type, boundingBox, Vector3.OneReadOnly);
     }
 
     /**
-     * A drawable paint has no border.
-     * @returns 0.
+     * How far its border reaches past its fill, as `Node.borderReach` measures a node's: none when it draws none.
+     * @returns The ring's width.
      */
     get borderReach(): number {
-        return 0;
+        const { shape, border } = this.paint.style;
+        if (border === undefined || shape?.type === undefined || shape.type === "none" || (border.opacity ?? 1) <= 0) {
+            return 0;
+        }
+
+        return NodeMesh.borderFit(shape, border, NodeMesh.extentsOf(shape, Math.max(shape.size ?? 0, MIN_SIZE))).ring;
     }
 
     /**
@@ -947,8 +944,8 @@ export class ColumnRow implements RowMeasure {
      * @returns The half-extents.
      */
     get drawnHalfExtents(): Readonly<{ x: number; y: number; z: number }> {
-        const { x, y, z } = this.paintedSourceMesh.getBoundingInfo().boundingBox.extendSize;
-        return { x, y, z };
+        const { extendSize } = this.paintedSourceMesh.getBoundingInfo().boundingBox;
+        return halfExtentsOf(extendSize, Vector3.OneReadOnly, { x: 0, y: 0, z: 0 });
     }
 
     /**
@@ -962,11 +959,30 @@ export class ColumnRow implements RowMeasure {
     }
 
     /**
-     * With no border, its outline is its drawn surface.
+     * Its outline's box half-size: its drawn surface, out by what a border drawn in from the outline (inside or
+     * centered) drew its fill in by, measured from its outline and its fill as `Node.outlineHalfExtents` measures them.
      * @returns The half-extents.
      */
     get outlineHalfExtents(): Readonly<{ x: number; y: number; z: number }> {
-        return this.drawnHalfExtents;
+        const half = this.drawnHalfExtents;
+        const source = this.paintedSourceMesh;
+        let grow = OUTLINE_GROWTH.get(source);
+        if (grow === undefined) {
+            grow = { x: 0, y: 0 };
+            const { shape, border } = this.paint.style;
+            if (this.borderReach > 0 && shape !== undefined) {
+                const size = shape.size ?? 0;
+                const { outline } = NodeMesh.faceOf({ shape }, size, source);
+                const fill = NodeMesh.faceOf({ shape, border }, size, source).outline;
+                const span = (points: readonly Point2[], axis: 0 | 1): number =>
+                    Math.max(...points.map((pt) => pt[axis])) - Math.min(...points.map((pt) => pt[axis]));
+                grow = { x: (span(outline, 0) - span(fill, 0)) / 2, y: (span(outline, 1) - span(fill, 1)) / 2 };
+            }
+
+            OUTLINE_GROWTH.set(source, grow);
+        }
+
+        return grow.x === 0 && grow.y === 0 ? half : { x: half.x + grow.x, y: half.y + grow.y, z: half.z };
     }
 
     /**
@@ -1006,8 +1022,7 @@ export class ColumnRow implements RowMeasure {
      * @returns The radius.
      */
     get drawnBoundingRadius(): number {
-        const { boundingSphere } = this.paintedSourceMesh.getBoundingInfo();
-        return boundingSphere.center.length() + boundingSphere.radius;
+        return boundingRadiusOf(this.paintedSourceMesh.getBoundingInfo().boundingSphere, Vector3.OneReadOnly);
     }
 
     /** The row has no mesh to give up or take back. */
@@ -1114,6 +1129,13 @@ export interface NodeBatchHost {
      * @returns The instance, or null when the row draws no ring.
      */
     ringOf?(row: ColumnRow): InstancedMesh | null;
+    /**
+     * The border source a row drawn with no `Node` carries, the one a `Node` of its paint would draw an instance
+     * of, drawn at the row's place as it is.
+     * @param row - The row.
+     * @returns The source, or null when it draws none.
+     */
+    borderOf?(row: ColumnRow): Mesh | null;
 }
 
 /** Decides which rows are batched and keeps the batches up to date, once a frame. */
@@ -1151,6 +1173,8 @@ export class NodeBatches {
      * does not wake a `nodeGap` layout (issue #10730).
      */
     private readonly hiddenLooks = new RowMap<ColumnRow>();
+    /** Of the rows drawn with no `Node`, each whose border a batch draws, and that batch; flushed with the rings. */
+    private readonly borderRows = new RowMap<NodeBatch>();
 
     /**
      * Whether any row drawn with no `Node` has been painted below z-index 0, which a 2D view draws behind edges.
@@ -1482,6 +1506,33 @@ export class NodeBatches {
             this.ringChanges++;
             this.watchRing(source, batch);
         }
+
+        this.syncBorder(row, drawn);
+    }
+
+    /**
+     * Draw a row's border from a border batch while the row's own batch draws it, or take it down, as
+     * {@link NodeBatches.syncRing} draws its ring: from the source a `Node`'s border would be an instance of, at the
+     * row's place (issue #10928).
+     * @param row - The row.
+     * @param drawn - Whether the row is drawn by its batch.
+     */
+    private syncBorder(row: ColumnRow, drawn: boolean): void {
+        const had = this.borderRows.get(row.index);
+        const source = drawn && row.paint.style.border !== undefined ? (this.host.borderOf?.(row) ?? null) : null;
+        const batch =
+            source === null ? undefined : this.host.cache.batchFor(source, this.host.places, this.host.root());
+        if (had !== undefined && had !== batch) {
+            had.free(row.index);
+            this.ringFlushes.add(had);
+            this.borderRows.delete(row.index);
+        }
+
+        if (batch !== undefined) {
+            batch.put(row.index, null);
+            this.borderRows.set(row.index, batch);
+            this.ringFlushes.add(batch);
+        }
     }
 
     /**
@@ -1587,6 +1638,17 @@ export class NodeBatches {
         RING_WORLD.invertToRef(RING_UNROOT);
         RING_LOCAL.multiplyToRef(RING_UNROOT, RING_OUT);
         batch.put(row, null, 1, 0, RING_OUT.m);
+    }
+
+    /**
+     * The batch mesh that draws a row's border, for a row with no `Node` whose border a batch draws: its geometry is
+     * the border source's, about the row's place, in the border's material.
+     * @param row - The row.
+     * @returns The mesh, or null when no batch draws the row's border.
+     * @internal
+     */
+    borderMeshOf(row: number): Mesh | null {
+        return this.borderRows.get(row)?.mesh ?? null;
     }
 
     /**
@@ -1781,16 +1843,23 @@ export class NodeBatches {
         this.host.places.measure(row);
         // as `Node.paintFrom` decides it: a new shape or border is a new outline (a star's, not the sphere's it was
         // painted over), even at the same size (#9872), which a `nodeGap` layout spaces by
-        if (
-            measured === undefined ||
-            !sameSize(measured, row) ||
-            !sameDeep(measured.paint.style.shape, paint.style.shape) ||
-            !sameDeep(measured.paint.style.border, paint.style.border)
-        ) {
+        const effect =
+            measured === undefined || !sameSize(measured, row)
+                ? "resize"
+                : repaintEffect(
+                      {
+                          shape: measured.paint.style.shape,
+                          border: measured.paint.style.border,
+                          opacity: measured.paintedOpacity,
+                      },
+                      { shape: paint.style.shape, border: paint.style.border, opacity: row.paintedOpacity },
+                      sameDeep,
+                  );
+        if (effect === "resize") {
             // as `Node` tells the layout when it is resized: nothing else re-reads a row's size
             this.host.resized?.(index);
-        } else if (had !== undefined && had.paintedSourceMesh !== source) {
-            // a translucent source in place of an opaque one keeps the outline: only the edges measure their ends
+        } else if (effect === "edgeEnds" && had !== undefined) {
+            // a translucent paint in place of an opaque one keeps the outline: only the edges measure their ends
             // again, and a settled layout is not woken (#10084, as `Node.edgeEndsChanged`, #9875)
             this.host.edgeEndsChanged?.(index);
         }
@@ -1978,6 +2047,12 @@ export class NodeBatches {
 
             this.ringRows.clear();
             this.ringChanges++;
+            for (const [index, batch] of this.borderRows) {
+                batch.free(index);
+                this.ringFlushes.add(batch);
+            }
+
+            this.borderRows.clear();
         }
 
         for (const row of rows) {
@@ -2354,6 +2429,15 @@ export class NodeBatches {
      */
     private splitsDrawOrder(family: RowFamily, source: Mesh): boolean {
         const [low, high] = drawSpan(source, [family.canonical, ...[...family.groups].map((member) => member.source)]);
+        // A border's ring draws between its look's fill and the next look's on the objects path (a `Node` builds its
+        // ring right after its fill, as `NodeBatches.host.sourceOf` does a row's): one batch of both fills would draw
+        // the second under the ring (issue #10928).
+        for (const ring of this.host.cache.meshCacheMap.values()) {
+            if (ring.name === "node-border" && drawsBetween(low, ring, high)) {
+                return true;
+            }
+        }
+
         for (const other of this.families.values()) {
             const [head, ...rest] = [...other.groups]
                 .filter((member) => member.restVisibility >= 1)

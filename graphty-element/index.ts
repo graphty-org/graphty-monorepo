@@ -347,6 +347,7 @@ export type {
     DataLoadingErrorSummaryEvent,
     DataLoadingProgressEvent,
     EdgeAddEvent,
+    EdgeClickEvent,
     EdgeEvent,
     EdgeEventDetail,
     EdgeEventType,

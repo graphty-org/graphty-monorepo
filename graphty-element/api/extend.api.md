@@ -2531,6 +2531,8 @@ class Node_2 implements ModelUser {
     get drawnWorldScaling(): Vector3;
     // @internal
     drawShrunk(scale: number, whole: number): void;
+    // @internal
+    edgeEndsMeasured: boolean;
     readonly extraLabels: Map<string, RichTextLabel>;
     // @internal
     framingBounds(): {

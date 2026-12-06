@@ -6,6 +6,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import { VertexBuffer } from "@babylonjs/core/Meshes/buffer.js";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
@@ -61,6 +62,9 @@ export const EDGE_TEXT_BAND_LINES = 6;
 const depthFadeFrames = new FrameRoster();
 /** The labels with a `minScreenSize`, each shown or hidden by its size on screen before every frame. */
 const minScreenSizeFrames = new FrameRoster();
+
+/** Where a label drawn from the atlas is, for its size on screen; see `screenFit`. */
+const unturnedAt = new Vector3();
 
 /** What a label hangs beside before it has been placed. */
 const NO_BOUNDS: PlacementBounds = { min: Vector3.Zero(), max: Vector3.Zero(), z: 0 };
@@ -726,6 +730,9 @@ export class RichTextLabel {
 
     /** Whether the scene's label atlas draws the label, its plane drawing nothing; see {@link drawInAtlas}. */
     private inAtlas = false;
+    /** The plane's half height, and the position buffer it was read from: a resized plane gets a new one. */
+    private planeHalfHeight = 0;
+    private heightOf: VertexBuffer | null = null;
 
     /**
      * Draw every label of a scene with as many texture pixels as a capture of `scale` output pixels per
@@ -1613,10 +1620,12 @@ export class RichTextLabel {
             return undefined;
         }
 
-        // Its world matrix as of now: the node it hangs from may have been rescaled this frame
-        // (`node.sizeSpace`), after Babylon last computed the label's.
-        mesh.computeWorldMatrix(true);
         // Pixels of the drawn frame: the canvas's CSS pixels times the element's pixel ratio.
+        if (!this.inAtlas) {
+            // Its world matrix as of now: the node it hangs from may have been rescaled this frame
+            // (`node.sizeSpace`), after Babylon last computed the label's.
+            mesh.computeWorldMatrix(true);
+        }
         const onScreen = this.screenFontPx(camera);
         if (onScreen <= 0) {
             return undefined;
@@ -3429,9 +3438,41 @@ export class RichTextLabel {
             return 0;
         }
 
-        const planeHeight = mesh.getBoundingInfo().boundingBox.extendSize.y * 2 * Math.abs(mesh.absoluteScaling.y);
+        // A label drawn from the atlas is read from the atlas's matrix without the camera's turn, kept up to date as
+        // of now: computing its camera-facing world matrix was about 3 microseconds a label, and a walk of the texture
+        // sweep after a camera move checks every label (issue #11659). Nothing else computes that plane's matrix.
+        const unturned = this.inAtlas ? LabelAtlas.unturnedOf(this.scene, mesh) : null;
+        if (unturned !== null) {
+            unturnedAt.set(unturned[9], unturned[10], unturned[11]);
+            return this.fontPxAt(camera, Math.hypot(unturned[3], unturned[4], unturned[5]), unturnedAt);
+        }
+        const at = mesh.getAbsolutePosition();
+        return this.fontPxAt(camera, Math.abs(mesh.absoluteScaling.y), at);
+    }
+
+    /**
+     * How tall the letters are drawn on screen, in pixels, with the plane at a place and world scale.
+     * @param camera - The camera the frame is drawn from.
+     * @param scaleY - The plane's world scale up the screen.
+     * @param at - Where the plane is.
+     * @returns The height, or 0 when the label has no plane or sits behind the camera.
+     */
+    private fontPxAt(camera: Camera, scaleY: number, at: Vector3): number {
+        const { mesh } = this;
+        if (!mesh || this.actualDimensions.height <= 0) {
+            return 0;
+        }
+
+        // The plane's own height, read again only when its vertices change: `getBoundingInfo` also rebuilds its world
+        // box, which a label refitted after every camera move paid each time for a height that had not changed.
+        const positions = mesh.getVertexBuffer(VertexBuffer.PositionKind);
+        if (positions !== this.heightOf) {
+            this.heightOf = positions;
+            this.planeHalfHeight = mesh.getBoundingInfo().boundingBox.extendSize.y;
+        }
+        const planeHeight = this.planeHalfHeight * 2 * scaleY;
         const perPixel = planeHeight / this.actualDimensions.height;
-        return this.options.fontSize * perPixel * pixelsPerUnit(camera, mesh.getAbsolutePosition());
+        return this.options.fontSize * perPixel * pixelsPerUnit(camera, at);
     }
 
     /**
@@ -3453,6 +3494,8 @@ export class RichTextLabel {
             return false;
         }
 
+        // A hidden anchor is not in the frame's walk (`drawOnlyEnabledMeshes`): its world box is brought up to date here.
+        target.computeWorldMatrix();
         const { extendSizeWorld, centerWorld } = target.getBoundingInfo().boundingBox;
         const across = 2 * Math.min(extendSizeWorld.x, extendSizeWorld.y);
         return across * pixelsPerUnit(camera, centerWorld) < minTarget;

@@ -1,0 +1,21 @@
+icpsr,name,party,state,seniority
+10001,Member 1,R,TX,2
+10002,Member 2,D,NY,3
+10003,Member 3,R,OH,4
+10004,Member 4,D,CA,5
+10005,Member 5,R,TX,6
+10006,Member 6,D,NY,7
+10007,Member 7,R,OH,8
+10008,Member 8,D,CA,9
+10009,Member 9,R,TX,10
+10010,Member 10,D,NY,1
+10011,Member 11,R,OH,2
+10012,Member 12,D,CA,3
+10013,Member 13,R,TX,4
+10014,Member 14,D,NY,5
+10015,Member 15,R,OH,6
+10016,Member 16,D,CA,7
+10017,Member 17,R,TX,8
+10018,Member 18,D,NY,9
+10019,Member 19,R,OH,10
+10020,Member 20,D,CA,1

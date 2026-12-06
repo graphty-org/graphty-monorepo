@@ -1,0 +1,121 @@
+item,itemLabel,linkTo,linkToLabel,rgb,size,edgeLabel
+Q1,Item 1,Q4,Item 4,ff7f0e,6,influenced
+Q2,Item 2,Q11,Item 11,2ca02c,7,student of
+Q3,Item 3,Q18,Item 18,1f77b4,8,member of
+Q4,Item 4,Q25,Item 25,ff7f0e,9,influenced
+Q5,Item 5,Q32,Item 32,2ca02c,10,student of
+Q6,Item 6,Q39,Item 39,1f77b4,11,member of
+Q7,Item 7,Q46,Item 46,ff7f0e,12,influenced
+Q8,Item 8,Q53,Item 53,2ca02c,13,student of
+Q9,Item 9,Q60,Item 60,1f77b4,14,member of
+Q10,Item 10,Q67,Item 67,ff7f0e,15,influenced
+Q11,Item 11,Q74,Item 74,2ca02c,16,student of
+Q12,Item 12,Q81,Item 81,1f77b4,17,member of
+Q13,Item 13,Q3,Item 3,ff7f0e,18,influenced
+Q14,Item 14,Q10,Item 10,2ca02c,19,student of
+Q15,Item 15,Q17,Item 17,1f77b4,20,member of
+Q16,Item 16,Q24,Item 24,ff7f0e,21,influenced
+Q17,Item 17,Q31,Item 31,2ca02c,22,student of
+Q18,Item 18,Q38,Item 38,1f77b4,23,member of
+Q19,Item 19,Q45,Item 45,ff7f0e,24,influenced
+Q20,Item 20,Q52,Item 52,2ca02c,5,student of
+Q21,Item 21,Q59,Item 59,1f77b4,6,member of
+Q22,Item 22,Q66,Item 66,ff7f0e,7,influenced
+Q23,Item 23,Q73,Item 73,2ca02c,8,student of
+Q24,Item 24,Q80,Item 80,1f77b4,9,member of
+Q25,Item 25,Q2,Item 2,ff7f0e,10,influenced
+Q26,Item 26,Q9,Item 9,2ca02c,11,student of
+Q27,Item 27,Q16,Item 16,1f77b4,12,member of
+Q28,Item 28,Q23,Item 23,ff7f0e,13,influenced
+Q29,Item 29,Q30,Item 30,2ca02c,14,student of
+Q30,Item 30,Q37,Item 37,1f77b4,15,member of
+Q31,Item 31,Q44,Item 44,ff7f0e,16,influenced
+Q32,Item 32,Q51,Item 51,2ca02c,17,student of
+Q33,Item 33,Q58,Item 58,1f77b4,18,member of
+Q34,Item 34,Q65,Item 65,ff7f0e,19,influenced
+Q35,Item 35,Q72,Item 72,2ca02c,20,student of
+Q36,Item 36,Q79,Item 79,1f77b4,21,member of
+Q37,Item 37,Q1,Item 1,ff7f0e,22,influenced
+Q38,Item 38,Q8,Item 8,2ca02c,23,student of
+Q39,Item 39,Q15,Item 15,1f77b4,24,member of
+Q40,Item 40,Q22,Item 22,ff7f0e,5,influenced
+Q41,Item 41,Q29,Item 29,2ca02c,6,student of
+Q42,Item 42,Q36,Item 36,1f77b4,7,member of
+Q43,Item 43,Q44,Item 44,ff7f0e,8,influenced
+Q44,Item 44,Q50,Item 50,2ca02c,9,student of
+Q45,Item 45,Q57,Item 57,1f77b4,10,member of
+Q46,Item 46,Q64,Item 64,ff7f0e,11,influenced
+Q47,Item 47,Q71,Item 71,2ca02c,12,student of
+Q48,Item 48,Q78,Item 78,1f77b4,13,member of
+Q49,Item 49,Q85,Item 85,ff7f0e,14,influenced
+Q50,Item 50,Q7,Item 7,2ca02c,15,student of
+Q51,Item 51,Q14,Item 14,1f77b4,16,member of
+Q52,Item 52,Q21,Item 21,ff7f0e,17,influenced
+Q53,Item 53,Q28,Item 28,2ca02c,18,student of
+Q54,Item 54,Q35,Item 35,1f77b4,19,member of
+Q55,Item 55,Q42,Item 42,ff7f0e,20,influenced
+Q56,Item 56,Q49,Item 49,2ca02c,21,student of
+Q57,Item 57,Q56,Item 56,1f77b4,22,member of
+Q58,Item 58,Q63,Item 63,ff7f0e,23,influenced
+Q59,Item 59,Q70,Item 70,2ca02c,24,student of
+Q60,Item 60,Q77,Item 77,1f77b4,5,member of
+Q61,Item 61,Q84,Item 84,ff7f0e,6,influenced
+Q62,Item 62,Q6,Item 6,2ca02c,7,student of
+Q63,Item 63,Q13,Item 13,1f77b4,8,member of
+Q64,Item 64,Q20,Item 20,ff7f0e,9,influenced
+Q65,Item 65,Q27,Item 27,2ca02c,10,student of
+Q66,Item 66,Q34,Item 34,1f77b4,11,member of
+Q67,Item 67,Q41,Item 41,ff7f0e,12,influenced
+Q68,Item 68,Q48,Item 48,2ca02c,13,student of
+Q69,Item 69,Q55,Item 55,1f77b4,14,member of
+Q70,Item 70,Q62,Item 62,ff7f0e,15,influenced
+Q71,Item 71,Q69,Item 69,2ca02c,16,student of
+Q72,Item 72,Q76,Item 76,1f77b4,17,member of
+Q73,Item 73,Q83,Item 83,ff7f0e,18,influenced
+Q74,Item 74,Q5,Item 5,2ca02c,19,student of
+Q75,Item 75,Q12,Item 12,1f77b4,20,member of
+Q76,Item 76,Q19,Item 19,ff7f0e,21,influenced
+Q77,Item 77,Q26,Item 26,2ca02c,22,student of
+Q78,Item 78,Q33,Item 33,1f77b4,23,member of
+Q79,Item 79,Q40,Item 40,ff7f0e,24,influenced
+Q80,Item 80,Q47,Item 47,2ca02c,5,student of
+Q81,Item 81,Q54,Item 54,1f77b4,6,member of
+Q82,Item 82,Q61,Item 61,ff7f0e,7,influenced
+Q83,Item 83,Q68,Item 68,2ca02c,8,student of
+Q84,Item 84,Q75,Item 75,1f77b4,9,member of
+Q85,Item 85,Q82,Item 82,ff7f0e,10,influenced
+Q1,Item 1,Q4,Item 4,ff7f0e,6,student of
+Q2,Item 2,Q11,Item 11,2ca02c,7,member of
+Q3,Item 3,Q18,Item 18,1f77b4,8,influenced
+Q4,Item 4,Q25,Item 25,ff7f0e,9,student of
+Q5,Item 5,Q32,Item 32,2ca02c,10,member of
+Q6,Item 6,Q39,Item 39,1f77b4,11,influenced
+Q7,Item 7,Q46,Item 46,ff7f0e,12,student of
+Q8,Item 8,Q53,Item 53,2ca02c,13,member of
+Q9,Item 9,Q60,Item 60,1f77b4,14,influenced
+Q10,Item 10,Q67,Item 67,ff7f0e,15,student of
+Q11,Item 11,Q74,Item 74,2ca02c,16,member of
+Q12,Item 12,Q81,Item 81,1f77b4,17,influenced
+Q13,Item 13,Q3,Item 3,ff7f0e,18,student of
+Q14,Item 14,Q10,Item 10,2ca02c,19,member of
+Q15,Item 15,Q17,Item 17,1f77b4,20,influenced
+Q16,Item 16,Q24,Item 24,ff7f0e,21,student of
+Q17,Item 17,Q31,Item 31,2ca02c,22,member of
+Q18,Item 18,Q38,Item 38,1f77b4,23,influenced
+Q19,Item 19,Q45,Item 45,ff7f0e,24,student of
+Q20,Item 20,Q52,Item 52,2ca02c,5,member of
+Q21,Item 21,Q59,Item 59,1f77b4,6,influenced
+Q22,Item 22,Q66,Item 66,ff7f0e,7,student of
+Q23,Item 23,Q73,Item 73,2ca02c,8,member of
+Q24,Item 24,Q80,Item 80,1f77b4,9,influenced
+Q25,Item 25,Q2,Item 2,ff7f0e,10,student of
+Q26,Item 26,Q9,Item 9,2ca02c,11,member of
+Q27,Item 27,Q16,Item 16,1f77b4,12,influenced
+Q28,Item 28,Q23,Item 23,ff7f0e,13,student of
+Q29,Item 29,Q30,Item 30,2ca02c,14,member of
+Q30,Item 30,Q37,Item 37,1f77b4,15,influenced
+Q31,Item 31,Q44,Item 44,ff7f0e,16,student of
+Q32,Item 32,Q51,Item 51,2ca02c,17,member of
+Q33,Item 33,Q58,Item 58,1f77b4,18,influenced
+Q34,Item 34,Q65,Item 65,ff7f0e,19,student of
+Q35,Item 35,Q72,Item 72,2ca02c,20,member of

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="label" for="node" attr.name="label" attr.type="string"/>
+  <key id="kind" for="node" attr.name="kind" attr.type="string"/>
+  <key id="package" for="node" attr.name="package" attr.type="string"/>
+  <key id="kind" for="edge" attr.name="kind" attr.type="string"/>
+  <key id="count" for="edge" attr.name="count" attr.type="int"/>
+  <graph id="G" edgedefault="directed">
+    <node id="pkg.ui"><data key="label">pkg.ui</data><data key="kind">package</data><data key="package">ui</data></node>
+    <node id="pkg.core"><data key="label">pkg.core</data><data key="kind">package</data><data key="package">core</data></node>
+    <node id="pkg.db"><data key="label">pkg.db</data><data key="kind">package</data><data key="package">db</data></node>
+    <node id="ui.View"><data key="label">ui.View</data><data key="kind">class</data><data key="package">ui</data></node>
+    <node id="ui.Controller"><data key="label">ui.Controller</data><data key="kind">class</data><data key="package">ui</data></node>
+    <node id="core.Service"><data key="label">core.Service</data><data key="kind">class</data><data key="package">core</data></node>
+    <node id="core.Cache"><data key="label">core.Cache</data><data key="kind">class</data><data key="package">core</data></node>
+    <node id="db.Repo"><data key="label">db.Repo</data><data key="kind">class</data><data key="package">db</data></node>
+    <node id="db.Pool"><data key="label">db.Pool</data><data key="kind">class</data><data key="package">db</data></node>
+    <edge id="e1" source="pkg.ui" target="ui.View"><data key="kind">contains</data></edge>
+    <edge id="e2" source="pkg.ui" target="ui.Controller"><data key="kind">contains</data></edge>
+    <edge id="e3" source="pkg.core" target="core.Service"><data key="kind">contains</data></edge>
+    <edge id="e4" source="pkg.core" target="core.Cache"><data key="kind">contains</data></edge>
+    <edge id="e5" source="pkg.db" target="db.Repo"><data key="kind">contains</data></edge>
+    <edge id="e6" source="pkg.db" target="db.Pool"><data key="kind">contains</data></edge>
+    <edge id="e7" source="ui.View" target="ui.Controller"><data key="kind">calls</data><data key="count">120</data></edge>
+    <edge id="e8" source="ui.Controller" target="core.Service"><data key="kind">calls</data><data key="count">80</data></edge>
+    <edge id="e9" source="core.Service" target="core.Cache"><data key="kind">calls</data><data key="count">200</data></edge>
+    <edge id="e10" source="core.Service" target="db.Repo"><data key="kind">calls</data><data key="count">60</data></edge>
+    <edge id="e11" source="db.Repo" target="db.Pool"><data key="kind">calls</data><data key="count">60</data></edge>
+  </graph>
+</graphml>

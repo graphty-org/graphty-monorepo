@@ -1,0 +1,10 @@
+id,type,tier0,owned
+alice,User,no,yes
+bob,User,no,no
+helpdesk,Group,no,no
+ws01,Computer,no,no
+srv01,Computer,no,no
+it-admins,Group,no,no
+svc-sql,User,no,no
+domain-admins,Group,yes,no
+dc01,Computer,yes,no

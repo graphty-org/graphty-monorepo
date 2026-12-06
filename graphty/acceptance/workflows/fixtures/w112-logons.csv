@@ -1,0 +1,7 @@
+source_host,target_host,account,logon_type,time
+wks1,jump1,alice,RemoteInteractive,2026-11-02T01:00
+jump1,db1,svc-db,Network,2026-11-02T01:30
+db1,dc1,admin,RemoteInteractive,2026-11-02T02:00
+wks2,jump1,bob,Interactive,2026-11-01T09:00
+wks1,wks2,alice,Batch,2026-11-02T03:00
+wks1,jump1,alice,RemoteInteractive,2026-11-02T01:00

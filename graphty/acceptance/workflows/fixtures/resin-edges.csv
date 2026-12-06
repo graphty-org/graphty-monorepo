@@ -1,0 +1,13 @@
+source,target,weight
+abort_yes,guns_yes,0.62
+abort_yes,tax_yes,0.55
+guns_yes,tax_yes,0.58
+tax_yes,imm_yes,0.51
+abort_yes,imm_yes,0.50
+abort_no,guns_no,0.66
+abort_no,tax_no,0.57
+guns_no,tax_no,0.60
+tax_no,imm_no,0.53
+guns_no,imm_no,0.52
+tax_yes,tax_no,0.12
+imm_yes,guns_no,0.20

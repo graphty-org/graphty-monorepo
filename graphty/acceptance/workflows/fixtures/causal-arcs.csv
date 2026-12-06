@@ -1,0 +1,8 @@
+from,to,strength,direction
+Age,Smoking,0.95,0.9
+SES,Smoking,0.8,0.55
+Smoking,Tar,0.99,0.97
+Tar,Cancer,0.92,0.88
+Diet,Cancer,0.45,0.6
+SES,Diet,0.7,0.4
+Age,Cancer,0.6,0.52

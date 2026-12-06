@@ -1,0 +1,9 @@
+id,name,email,phone
+CU01,Customer 1,c1@b.example,555-0101
+CU02,Customer 2,c2@b.example,555-0102
+CU03,Customer 3,c3@b.example,555-0103
+CU04,Customer 4,c4@a.example,555-0104
+CU05,Dana Other,dana@b.example,555-0999
+CU11,Customer 11,c11@b.example,555-0111
+CU12,Customer 12,c12@b.example,555-0112
+CU13,Customer 13,c13@b.example,555-0113

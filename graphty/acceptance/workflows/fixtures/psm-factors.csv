@@ -1,0 +1,11 @@
+id,kind,controllability
+Subsidy,intervention,high
+Campaign,intervention,high
+Regulation,intervention,medium
+Awareness,factor,medium
+Uptake,factor,low
+Price,factor,low
+Installer demand,factor,low
+Emissions,outcome,low
+Isolated factor,factor,low
+Lonely sink,outcome,low

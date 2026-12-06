@@ -1,0 +1,2423 @@
+{
+    "about": "Workflow test plans for W151-W180 with the shared steps removed. 's' in a call is document.querySelector('graphty-element[aria-label=\"Graph drawing\"]').session after the base open. 'prepared' is set up without the UI in a prepare(page) phase, in order (the first entry is the base open); 'steps' are walked through the real UI, each with its check; 'origStep' is the step's number in tmp/app-workflow-tests/steps/batch-06.json; a step with 'sharedStep' is a shared step kept in the walk (app-only state such as the legend, or a read that is the workflow's own deliverable) or a pending shared step to move into 'prepared' when it lands. New fixtures named in 'data' go in design/ui/studio/tool/files/.",
+    "workflows": [
+        {
+            "id": "W151",
+            "name": "From Warehouse Tables to a Drawn Graph",
+            "scope": "in scope",
+            "deliverable": "a drawn answer to a multi-hop question (a path or neighborhood between two entities) over warehouse data, with the result exportable as a table",
+            "data": "A mocked Cypher endpoint (Playwright page.route on http://cypher.test/db) over 8 accounts A1-A8 (node property name) and 8 TRANSFERRED edges (amount): the chain A1-A2-A3-A4-A5 plus A1-A6, A6-A7, A7-A5, A5-A8. The path query's Limit is 8 rows, and the mock returns exactly 8 path rows, so the answer is capped: [A1-A2], [A1-A2-A3], [A1-A2-A3-A4], [A1-A2-A3-A4-A5], [A1-A6], [A1-A6-A7], [A1-A6-A7-A5], [A1-A6-A7-A5-A8] (together every edge). An expand request for A8 answers 2 more accounts A9, A10 with edges A8-A9 and A8-A10",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Florentine families",
+                        "why": "a project must be open before a network source can be imported"
+                    }
+                },
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "Cypher (Neo4j / Memgraph)",
+                        "endpoint": "http://cypher.test/db (page.route mock)",
+                        "query": "MATCH p=(:Account)-[:TRANSFERRED*1..5]->(:Account) RETURN p",
+                        "limit": 8,
+                        "mode": "replace",
+                        "call": "s.data.import({ source: <Cypher source id from listSources()>, config: { endpoint, query, limit }, name: 'transfers' }, { mode: 'replace' })"
+                    }
+                },
+                {
+                    "sharedStep": "expand-a-node-from-a-network-source",
+                    "params": {
+                        "call": "s.data.expand(['A8'], { depth: 1, direction: 'out', limit: 10 })"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('force', { engine: 'forceatlas2', options: { seed: 1 } }); s.layout.settle()"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "call": "s.runs.start('shortest-path', { source: 'A1', target: 'A5', ... the params PathForm.tsx passes }, { style: { name: 'Shortest path' } })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "refresh-a-network-source",
+                "apply-a-layout",
+                "expand-a-node-from-a-network-source",
+                "find-a-path",
+                "inspect-a-node-or-edge",
+                "export-data",
+                "open-a-sample"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 1,
+                    "action": "Declare the graph over warehouse tables (property graph over BigQuery, Spanner, Fabric or Oracle tables)",
+                    "uiPath": "none",
+                    "check": "the app connects to the warehouse and lists node and edge tables",
+                    "status": "pending",
+                    "pendingReason": "missing: capability schema-meta-graph; no warehouse connector (BigQuery, Spanner, Fabric, Oracle) in the Network data form; only Neo4j/Memgraph, Gremlin, SPARQL, NDEx and REST kinds"
+                },
+                {
+                    "n": 2,
+                    "origStep": 2,
+                    "action": "Look at the schema as node types joined by edge types with counts",
+                    "uiPath": "none",
+                    "check": "a schema view drawing labels and relationship types",
+                    "status": "pending",
+                    "pendingReason": "missing: capability schema-meta-graph; no schema meta-graph view in the app or graphty-element"
+                }
+            ],
+            "deliverableCheck": "The capped answer, the expansion and the path are all in the element: s.data.loads() lists one network source whose report says it hit the limit; s.data.nodes() holds A1-A10 (10 nodes) after the expansion; the shortest-path result (s.results.get(run)) run unweighted (PathForm.tsx's default) lists exactly A1, A6, A7, A5 (3 hops), in order, and a 'Shortest path' layer is in s.styles.list(); s.data.nodes({ scope: 'visible' }) is what Export > Data > CSV would write.",
+            "notes": "Every runnable step of this workflow is a shared step, so the test walks nothing and checks the combined state. The warehouse steps (declare a property graph over BigQuery, Spanner, Fabric or Oracle tables; view the schema meta-graph) stay pending. The Cypher kind stands in for GQL. The 'read the capped mark' step routes to refresh-a-network-source, whose variant 'read the capped mark' proves the UI reading once. The mock must also answer Test (a preview request) if the shared test needs it; this test does not walk Test."
+        },
+        {
+            "id": "W152",
+            "name": "From a Matrix and Atlas Coordinates to a 3D Ball-and-Stick Brain Figure",
+            "scope": "in scope",
+            "deliverable": "a publication image (PNG at 2x or 4x) of a 3D ball-and-stick brain network with nodes at atlas coordinates, colored by module and sized by a value, plus a reusable style file",
+            "data": "brain-network.graphty.json (new project fixture): built once by the fixture builder from a Data page load of brain-edges.csv (From = source, To = target, Weight = weight, undirected) plus brain-regions.csv as the node table (Key = id, X = x, Y = y, Z = z; Unmatched ends: Leave out), opened on Keep positions, saved with session.project.save({ format: 1 }). The test checks 12 nodes, 34 edges and the layers Everything / Hovered / Selected / Pinned before using it. Sources: brain-regions.csv (new fixture, 12 rows): columns id,label,x,y,z,module,hemisphere,value. ids L01-L06 and R01-R06; x = -40 for L rows and +40 for R rows; for rows 01-06 of each hemisphere y = 20,0,-20,20,0,-20 and z = 10,10,10,40,40,40; module = A for 01-02, B for 03-04, C for 05-06; hemisphere = L or R; value = 1..12 in row order (L01 = 1 ... R06 = 12); label = '<hemisphere> region <n>'; brain-edges.csv (new fixture, 34 rows): columns source,target,weight,length. Every pair of regions inside one hemisphere (15 per hemisphere, 30 rows) with weight 0.9 when both regions share a module and 0.3 otherwise, plus 4 cross-hemisphere rows L0i-R0i for i = 1..4 with weight -0.2; length = the straight-line distance between the two regions' x,y,z, rounded to one decimal. 12 nodes, 34 edges; 6 edges have weight 0.9; brain-matrix.net (new fixture, Pajek): '*Vertices 12' with vertex labels L01..L06, R01..R06 in brain-regions.csv order, then '*Matrix' with 12 rows of 12 values, cell (i, j) = the brain-edges.csv weight of that pair (both (i, j) and (j, i) for the symmetric pairs) and 0 elsewhere, diagonal 0",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "brain-network.graphty.json",
+                        "covers": "load-tables-with-column-roles (node table + edge table as two files), add-a-second-source, declare-a-field-role (X / Y / Z, opens on Keep positions)"
+                    }
+                },
+                {
+                    "sharedStep": "switch-2d-and-3d",
+                    "params": {
+                        "call": "s.layout.setDimension('3d')"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <edges where weight >= 0.5>, name: 'Strong edges' })"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "module",
+                            "node.size": "value"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "edge.width": "weight",
+                            "edge.color": "weight"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "call": "s.views.save([{ name: 'Lateral' }]); then move the camera with s.camera (or the default) and s.views.save([{ name: 'Medial' }])"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "declare-a-field-role",
+                "switch-2d-and-3d",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "save-and-open-a-camera-view",
+                "show-the-legend",
+                "export-an-image",
+                "export-and-reuse-styles",
+                "open-a-saved-project",
+                "open-a-graph-file"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 2,
+                    "action": "Load the connectivity matrix as edges (in node-file order)",
+                    "uiPath": "none walked: brain-matrix.net is opened through the shared open-a-graph-file prepare in a separate fresh page (it would replace the prepared project)",
+                    "check": "s.data.edges() equals the nonzero off-diagonal cells (68 directed arcs, since the Pajek reader reads each nonzero *Matrix cell as an arc from the row's vertex), each weight equal to its cell value, and the 12 nodes are in node-file order with labels L01..R06",
+                    "status": "runnable",
+                    "sharedStep": "open-a-graph-file"
+                },
+                {
+                    "n": 2,
+                    "origStep": 9,
+                    "action": "Show a translucent brain surface (ICBM152 or Colin27) around the nodes",
+                    "uiPath": "none",
+                    "check": "a translucent context mesh drawn around the nodes",
+                    "status": "pending",
+                    "pendingReason": "missing: capability anatomical-context-mesh; no context mesh; 3D models load only as node shapes"
+                }
+            ],
+            "deliverableCheck": "Read through the element after the walk: every node's drawn position equals its x, y, z columns up to one scale factor (the layout is Keep positions and the dimension is 3d); s.data.edges({ scope: 'visible' }).length is 6; nodeLook 'node.color' gives one color per module (3 colors, equal for equal modules) and 'node.size' rises with value; edgeLook 'edge.width' is equal for the 6 shown edges (all weight 0.9); s.views.list() names Lateral and Medial. The PNG and the .style.json are proven by export-an-image and export-and-reuse-styles; here s.styles.list() is the content Export > Styles would write. The legend card shows without a press: page.getByRole('region', { name: 'Legend' }) is visible after prepare (the prepared style bindings open it: graphty/src/workspace/canvas/CanvasOverlays.tsx keys the card for any non-effect block not made by the file, and legendShown starts true), and its entries match s.styles.legend(). If the bound layer is listed in s.data.lastImport()?.styles?.layers (a file's own drawing does not open the key), press L once first.",
+            "notes": "The connectivity matrix is read as a Pajek *Vertices + *Matrix file (graph-io/src/formats/pajek/importer.ts reads *Matrix rows; .net is a registered import extension); only a bare CSV or ASCII N x N matrix stays pending. The anatomical context mesh is pending. The legend is not walked: the prepared bindings already show the card, so pressing Legend (L) would hide it (graphty/src/workspace/toolbar/commands.ts view.legend); show-the-legend is proven once."
+        },
+        {
+            "id": "W153",
+            "name": "Threshold Sweep and Graph Metrics Across Densities",
+            "scope": "in scope",
+            "deliverable": "a subjects x thresholds x metrics table (CSV) with metric-versus-density curves",
+            "data": "brain-edges.csv (new fixture, 34 rows): columns source,target,weight,length. Every pair of regions inside one hemisphere (15 per hemisphere, 30 rows) with weight 0.9 when both regions share a module and 0.3 otherwise, plus 4 cross-hemisphere rows L0i-R0i for i = 1..4 with weight -0.2; length = the straight-line distance between the two regions' x,y,z, rounded to one decimal. 12 nodes, 34 edges; 6 edges have weight 0.9. Loaded alone (one subject) through 'Open a file' (source,target are guessed).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: brain-edges.csv",
+                        "roles": {
+                            "From": "source",
+                            "To": "target",
+                            "Weight": "weight"
+                        },
+                        "directed": false,
+                        "note": "the guessed roles already match; no draft.load needed"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <edges where weight > 0>, name: 'Positive' }) then a second card <edges where weight >= 0.5> named 'Threshold 0.5'"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree", "clustering-coefficient", "betweenness", "louvain"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)",
+                        "order": "after the filters, so they run on the thresholded graph"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "read-a-result-in-the-inspector",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 1,
+                    "action": "Load one matrix per subject with group ids",
+                    "uiPath": "none",
+                    "check": "a set of per-subject graphs with a covariate table",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step load-a-graph-set): a project holds one combined graph; no per-subject graph set",
+                    "sharedStep": "load-a-graph-set"
+                },
+                {
+                    "n": 2,
+                    "origStep": 4,
+                    "action": "Sweep thresholds 0.05 to 0.5 in steps and recompute metrics at each",
+                    "uiPath": "none",
+                    "check": "one metric row per threshold",
+                    "status": "pending",
+                    "pendingReason": "missing: capability threshold-sweep; no automatic sweep; each threshold is set by hand"
+                },
+                {
+                    "n": 3,
+                    "origStep": 5,
+                    "action": "Generate degree-preserving random networks for normalized clustering and small-worldness",
+                    "uiPath": "none",
+                    "check": "a null distribution per metric",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step generate-a-null-ensemble): only an Erdos-Renyi Generator exists; no degree-preserving rewiring or ensembles",
+                    "sharedStep": "generate-a-null-ensemble"
+                },
+                {
+                    "n": 4,
+                    "origStep": 10,
+                    "action": "Read global efficiency, rich club and assortativity",
+                    "uiPath": "none",
+                    "check": "global efficiency, rich club and assortativity values",
+                    "status": "pending",
+                    "pendingReason": "missing: capability statistics-panel; these measures are not in the app, graphty-element or algorithms"
+                }
+            ],
+            "deliverableCheck": "s.data.statistics({ scope: 'visible' }) reports 6 edges and the density and component count of the thresholded graph (6 components: three same-module pairs per hemisphere); each run's result (s.results.get(run)) has a value for every shown node and s.runs.get(id).scope says it ran on what was showing; s.data.nodes({ scope: 'visible' }) carries the four result columns, which is what Export > Data > CSV writes as the per-node metric table.",
+            "notes": "The sweep, the null ensemble, the graph set and the global measures (efficiency, rich club, assortativity) are pending: no source for them in graphty-element or algorithms (grep found none). A subjects x thresholds table cannot be made; the test proves one subject at one threshold."
+        },
+        {
+            "id": "W154",
+            "name": "Patient versus Control Comparison with the Network-Based Statistic",
+            "scope": "in scope",
+            "deliverable": "a significant component (edges and nodes) drawn in 3D with an edge table of region labels and t-values",
+            "data": "brain-tstats.csv (new fixture, 34 rows): the 34 pairs of brain-edges.csv with columns source,target,t: t = 4.0 for L01-L02, L01-L03, L02-L03 and L03-R03, t = 1.0 for every other row; plus brain-regions.csv (new fixture, 12 rows): columns id,label,x,y,z,module,hemisphere,value. ids L01-L06 and R01-R06; x = -40 for L rows and +40 for R rows; for rows 01-06 of each hemisphere y = 20,0,-20,20,0,-20 and z = 10,10,10,40,40,40; module = A for 01-02, B for 03-04, C for 05-06; hemisphere = L or R; value = 1..12 in row order (L01 = 1 ... R06 = 12); label = '<hemisphere> region <n>'",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "brain-tstats.csv (source,target guessed)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "brain-regions.csv",
+                        "call": "s.data.import({ config: { file }, name: 'brain-regions.csv' }, { mode: 'merge' })"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "roles": {
+                            "X": "x",
+                            "Y": "y",
+                            "Z": "z"
+                        },
+                        "then": "s.layout.set('fixed'); s.layout.settle()"
+                    }
+                },
+                {
+                    "sharedStep": "switch-2d-and-3d",
+                    "params": {
+                        "call": "s.layout.setDimension('3d')"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <edges where t >= 3>, name: 'Primary threshold' })"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["components"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <largest component>, name: 'Largest component' })"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "edge.color": "t"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "add-a-second-source",
+                "declare-a-field-role",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "bind-an-edge-style-to-a-column",
+                "show-the-legend",
+                "export-an-image",
+                "export-data",
+                "switch-2d-and-3d"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 1,
+                    "action": "Load per-subject matrices and a design matrix with a contrast",
+                    "uiPath": "none",
+                    "check": "a subject set with groups",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step load-a-graph-set): no per-subject graph sets",
+                    "sharedStep": "load-a-graph-set"
+                },
+                {
+                    "n": 2,
+                    "origStep": 2,
+                    "action": "Threshold per-edge t-statistics, run 5,000 permutations, read the component p-value",
+                    "uiPath": "none",
+                    "check": "a component p-value",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step compare-networks-side-by-side): no permutation statistics in the app or packages",
+                    "sharedStep": "compare-networks-side-by-side"
+                }
+            ],
+            "deliverableCheck": "s.data.nodes({ scope: 'visible' }) is exactly L01, L02, L03, R03 and s.data.edges({ scope: 'visible' }) is the 4 edges with t = 4.0, each still carrying its t; the nodes carry their label column from brain-regions.csv (so the exported edge table can name regions); the dimension is 3d and positions follow x, y, z. The legend card shows without a press: page.getByRole('region', { name: 'Legend' }) is visible after prepare (the prepared style bindings open it: graphty/src/workspace/canvas/CanvasOverlays.tsx keys the card for any non-effect block not made by the file, and legendShown starts true), and its entries match s.styles.legend(). If the bound layer is listed in s.data.lastImport()?.styles?.layers (a file's own drawing does not open the key), press L once first.",
+            "notes": "The permutation test (network-based statistic) and the subject set are pending. If importing brain-regions.csv as a second source makes separate nodes instead of adding columns to L01..R06, the test fails on the label check: that is an element finding to file, not a test to adjust. The legend is not walked: the prepared bindings already show the card, so pressing Legend (L) would hide it (graphty/src/workspace/toolbar/commands.ts view.legend); show-the-legend is proven once."
+        },
+        {
+            "id": "W155",
+            "name": "Group-Representative Brain Network, Consensus Modules and Hubs",
+            "scope": "in scope",
+            "deliverable": "a group network colored by consensus module in 3D at anatomical positions, with a hub table (within-module degree z and participation coefficient)",
+            "data": "brain-network.graphty.json (new project fixture): built once by the fixture builder from a Data page load of brain-edges.csv (From = source, To = target, Weight = weight, undirected) plus brain-regions.csv as the node table (Key = id, X = x, Y = y, Z = z; Unmatched ends: Leave out), opened on Keep positions, saved with session.project.save({ format: 1 }). The test checks 12 nodes, 34 edges and the layers Everything / Hovered / Selected / Pinned before using it. Sources: brain-regions.csv (new fixture, 12 rows): columns id,label,x,y,z,module,hemisphere,value. ids L01-L06 and R01-R06; x = -40 for L rows and +40 for R rows; for rows 01-06 of each hemisphere y = 20,0,-20,20,0,-20 and z = 10,10,10,40,40,40; module = A for 01-02, B for 03-04, C for 05-06; hemisphere = L or R; value = 1..12 in row order (L01 = 1 ... R06 = 12); label = '<hemisphere> region <n>'; brain-edges.csv (new fixture, 34 rows): columns source,target,weight,length. Every pair of regions inside one hemisphere (15 per hemisphere, 30 rows) with weight 0.9 when both regions share a module and 0.3 otherwise, plus 4 cross-hemisphere rows L0i-R0i for i = 1..4 with weight -0.2; length = the straight-line distance between the two regions' x,y,z, rounded to one decimal. 12 nodes, 34 edges; 6 edges have weight 0.9",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "brain-network.graphty.json",
+                        "covers": "load-tables-with-column-roles, add-a-second-source, declare-a-field-role (X / Y / Z)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["louvain (resolution 1)", "degree"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "the Louvain result column"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "switch-2d-and-3d",
+                    "params": {
+                        "call": "s.layout.setDimension('3d')",
+                        "why": "the deliverable is a 3D figure; the fixture opens in its saved dimension"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "declare-a-field-role",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "export-an-image",
+                "open-a-saved-project",
+                "switch-2d-and-3d"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 1,
+                    "action": "Average subject matrices (or keep edges present in a share of subjects) into one group network",
+                    "uiPath": "none",
+                    "check": "a group-representative graph",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step load-a-graph-set): no per-subject sets or averaging",
+                    "sharedStep": "load-a-graph-set"
+                },
+                {
+                    "n": 2,
+                    "origStep": 6,
+                    "action": "Run Louvain many times, build an agreement matrix and a consensus partition; sweep gamma",
+                    "uiPath": "none",
+                    "check": "a consensus partition stable over a gamma range",
+                    "status": "pending",
+                    "pendingReason": "missing: capability community-detection; one run per click; no consensus or resolution sweep"
+                },
+                {
+                    "n": 3,
+                    "origStep": 9,
+                    "action": "Compute participation coefficient and within-module degree z-score",
+                    "uiPath": "none",
+                    "check": "per-node participation coefficient and z",
+                    "status": "pending",
+                    "pendingReason": "missing: capability computed-attributes; neither measure exists; Combine into a score only sums results"
+                },
+                {
+                    "n": 4,
+                    "origStep": 11,
+                    "action": "Show the matrix reordered by module with block outlines",
+                    "uiPath": "none",
+                    "check": "an adjacency matrix view ordered by a node column (none exists in the app or graphty-element)",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step show-an-adjacency-matrix): no matrix view",
+                    "sharedStep": "show-an-adjacency-matrix"
+                }
+            ],
+            "deliverableCheck": "The Louvain result (s.results.get(run)) is exactly two groups, {L01..L06} and {R01..R06} (on this fixture the hemispheres have weighted modularity about 0.57 against about 0.29 for the six same-module pairs, so the modules A, B, C are not separated); nodeLook 'node.color' is equal inside each group and different between them; the Degree result has a value for all 12 nodes; positions follow x, y, z in 3d.",
+            "notes": "Consensus over many runs and a gamma sweep, participation coefficient and within-module degree z, and the module-ordered matrix view are pending. switch-2d-and-3d is added to prepared for the 3D deliverable even though the workflow's steps name no mode switch. Louvain takes no seed (graphty-element/src/algorithms/LouvainAlgorithm.ts options: resolution, maxIterations, tolerance, useOptimized) and the app's Run form passes none, so the workflow's 'with a recorded seed' part does not apply."
+        },
+        {
+            "id": "W156",
+            "name": "Neuron-Centric Exploration of a Fly Connectome",
+            "scope": "deferred",
+            "deliverable": "a partner network around a chosen neuron with shortest pathways, exported as tables",
+            "data": "The 'C. elegans neural network' sample (297 nodes, 2345 edges, directed, weighted; node column label only, so there is no cell-type column: color by a computed result instead)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "C. elegans neural network"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <edges where weight >= 2>, name: 'Synapses 2+' })"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "call": "const hit = s.find('<the label of the node with the highest degree>'); s.selection.apply({ nodes: hit ids }, 'replace', { cause: 'user' })"
+                    }
+                },
+                {
+                    "sharedStep": "select-a-neighborhood",
+                    "params": {
+                        "call": "s.selection.apply({ neighborsOf: [id], depth: 1 }, 'replace', { cause: 'user' })"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <within 1 hop of id> })"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)",
+                        "why": "a stand-in category to color partners by"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "the Degree result"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "call": "s.runs.start('shortest-path', { source: <a partner id>, target: <the chosen node>, weighted, follow direction }, { style: { name: 'Shortest path' } })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "find-a-node",
+                "select-a-neighborhood",
+                "add-a-filter-card",
+                "filter-to-a-neighborhood",
+                "bind-a-node-style-to-a-column",
+                "find-a-path",
+                "inspect-a-node-or-edge",
+                "export-data",
+                "run-an-algorithm"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 9,
+                    "action": "Record the dataset release / materialization version with the source",
+                    "uiPath": "none",
+                    "check": "the source shows its dataset version",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step record-a-dataset-version): no dataset version field",
+                    "sharedStep": "record-a-dataset-version"
+                }
+            ],
+            "deliverableCheck": "The shown nodes (s.data.nodes({ scope: 'visible' })) are exactly the chosen neuron and its 1-hop neighbors over all edges, either direction (the neighborhood rule reads the whole graph, and an edge-attribute range rule keeps every node by default: graphty-element/src/catalog/types.ts AttributeLeafNodes 'all'); the shown edges are those with weight 2 or more between shown nodes; both expected lists are computed in the test from s.data.edges() before asserting; the path result lists its nodes in order from the source to the chosen neuron and every node on it is a shown node; the shown nodes and edges are the partner and path tables Export > Data would write.",
+            "notes": "Deferred workflow, planned in full. Recording the dataset release or materialization version is pending. The sample stands in for a fly connectome."
+        },
+        {
+            "id": "W157",
+            "name": "Querying a Versioned Mouse Cortex Connectome",
+            "scope": "deferred",
+            "deliverable": "a weighted cell-to-cell (or cell-type) edge list joined with cell attributes, pinned to a dataset version",
+            "data": "design/ui/studio/tool/files/messages.csv (from,to,emails; 23 rows over ids p01-p12) as the synapse table pre,post,count, with one added self-loop row p05,p05,2 and one row p01,p99,1 (p99 unknown) in a copy named synapses.csv (new fixture, 25 rows); design/ui/studio/tool/files/people.csv (id,name,team) as the cell table, team standing in for cell type",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: synapses.csv",
+                        "roles": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "emails"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'except', rule: <self-loops>, name: 'No autapses' })"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "people.csv",
+                        "call": "add it (add-a-second-source) then s.data.editJoin(sourceKey, <key id = node id; fields name, team onto nodes>)"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "call": "for the unknown-end issue on p99: s.data.fix(issue, <the fix code the issue offers to leave it out>)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <team == 'Programs'>, name: 'Programs' })"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "team"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)",
+                        "why": "a run whose methods record the workflow copies"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "join-columns-onto-nodes",
+                "fix-a-data-issue",
+                "bind-a-node-style-to-a-column",
+                "copy-a-methods-record",
+                "export-data",
+                "run-an-algorithm"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 1,
+                    "action": "Connect to the datastack and pin a materialization version",
+                    "uiPath": "none",
+                    "check": "the source records its version and expiry",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step record-a-dataset-version): no CAVE connector and no version field",
+                    "sharedStep": "record-a-dataset-version"
+                }
+            ],
+            "deliverableCheck": "No shown edge has equal ends; s.data.issues() lists no open unknown-end issue; every shown node carries name and team from people.csv (p13 from messages.csv has no row there and is left without them) and team is Programs; s.runs.get(id).record names the algorithm and the node and edge counts (what Copy methods text writes); s.data.edges({ scope: 'visible' }) carries the weight column for the exported edge list.",
+            "notes": "Deferred workflow, planned in full. Connecting to a CAVE datastack and pinning a materialization version is pending. join-columns-onto-nodes is partial: the join workspace changes in open pull requests 10393 and 10427 are not on master."
+        },
+        {
+            "id": "W158",
+            "name": "Building and Inspecting a Structural Connectome from Diffusion MRI",
+            "scope": "in scope",
+            "deliverable": "a figure of the structural connectome with nodes at region positions and connections of interest inspected, plus a check that the matrix shows two hemisphere blocks",
+            "data": "brain-network.graphty.json (new project fixture): built once by the fixture builder from a Data page load of brain-edges.csv (From = source, To = target, Weight = weight, undirected) plus brain-regions.csv as the node table (Key = id, X = x, Y = y, Z = z; Unmatched ends: Leave out), opened on Keep positions, saved with session.project.save({ format: 1 }). The test checks 12 nodes, 34 edges and the layers Everything / Hovered / Selected / Pinned before using it. Sources: brain-regions.csv (new fixture, 12 rows): columns id,label,x,y,z,module,hemisphere,value. ids L01-L06 and R01-R06; x = -40 for L rows and +40 for R rows; for rows 01-06 of each hemisphere y = 20,0,-20,20,0,-20 and z = 10,10,10,40,40,40; module = A for 01-02, B for 03-04, C for 05-06; hemisphere = L or R; value = 1..12 in row order (L01 = 1 ... R06 = 12); label = '<hemisphere> region <n>'; brain-edges.csv (new fixture, 34 rows): columns source,target,weight,length. Every pair of regions inside one hemisphere (15 per hemisphere, 30 rows) with weight 0.9 when both regions share a module and 0.3 otherwise, plus 4 cross-hemisphere rows L0i-R0i for i = 1..4 with weight -0.2; length = the straight-line distance between the two regions' x,y,z, rounded to one decimal. 12 nodes, 34 edges; 6 edges have weight 0.9 (its length column stands for the joined mean edge length)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "brain-network.graphty.json",
+                        "covers": "load-tables-with-column-roles, join-columns-onto-nodes (edge length already a column), add-a-second-source, declare-a-field-role (X / Y / Z)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "edge.width": "weight",
+                            "edge.color": "length"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "call": "s.selection.apply({ nodes: ['L01', 'L02', 'R01'] }, 'replace', { cause: 'user' })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "add-a-second-source",
+                "declare-a-field-role",
+                "bind-an-edge-style-to-a-column",
+                "select-nodes-on-the-canvas",
+                "read-the-selection-summary",
+                "export-an-image",
+                "open-a-saved-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 1,
+                    "action": "Preprocess diffusion images, track streamlines and build weight and length matrices",
+                    "uiPath": "none",
+                    "check": "matrices produced",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step import-an-adjacency-matrix): out of the app: done in MRtrix; the app starts from the matrices",
+                    "sharedStep": "import-an-adjacency-matrix"
+                },
+                {
+                    "n": 2,
+                    "origStep": 6,
+                    "action": "Inspect the matrix as a heatmap expecting two hemisphere blocks",
+                    "uiPath": "none",
+                    "check": "an adjacency matrix view ordered by a node column (none exists in the app or graphty-element)",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step show-an-adjacency-matrix): no matrix view",
+                    "sharedStep": "show-an-adjacency-matrix"
+                },
+                {
+                    "n": 3,
+                    "origStep": 10,
+                    "action": "Draw nodes as parcel meshes and edges as exemplar streamline tubes",
+                    "uiPath": "none",
+                    "check": "regions drawn as parcel surfaces",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step draw-parcel-nodes): no atlas meshes; edge bends (Style > Edge > Route) cannot take streamline geometry",
+                    "sharedStep": "draw-parcel-nodes"
+                }
+            ],
+            "deliverableCheck": "edgeLook 'edge.width' is wider for weight 0.9 than 0.3 and 'edge.color' varies with length; s.selection.statistics() counts 3 selected nodes and 2 edges joining them (L01-L02 and L01-R01); positions follow x, y, z.",
+            "notes": "Tractography and matrix building are outside the app. The hemisphere-block matrix check and parcel meshes are pending. The edge-length join is folded into the fixture's edge table; join-columns-onto-nodes proves joins once (partial: pull requests 10393 and 10427)."
+        },
+        {
+            "id": "W159",
+            "name": "Nodal Metric Map on the Cortex",
+            "scope": "in scope",
+            "deliverable": "a publication figure of cortical parcels colored by a per-node value with one color bar, beside a matching ball-and-stick view",
+            "data": "brain-network.graphty.json (new project fixture): built once by the fixture builder from a Data page load of brain-edges.csv (From = source, To = target, Weight = weight, undirected) plus brain-regions.csv as the node table (Key = id, X = x, Y = y, Z = z; Unmatched ends: Leave out), opened on Keep positions, saved with session.project.save({ format: 1 }). The test checks 12 nodes, 34 edges and the layers Everything / Hovered / Selected / Pinned before using it. Sources: brain-regions.csv (new fixture, 12 rows): columns id,label,x,y,z,module,hemisphere,value. ids L01-L06 and R01-R06; x = -40 for L rows and +40 for R rows; for rows 01-06 of each hemisphere y = 20,0,-20,20,0,-20 and z = 10,10,10,40,40,40; module = A for 01-02, B for 03-04, C for 05-06; hemisphere = L or R; value = 1..12 in row order (L01 = 1 ... R06 = 12); label = '<hemisphere> region <n>'; brain-edges.csv (new fixture, 34 rows): columns source,target,weight,length. Every pair of regions inside one hemisphere (15 per hemisphere, 30 rows) with weight 0.9 when both regions share a module and 0.3 otherwise, plus 4 cross-hemisphere rows L0i-R0i for i = 1..4 with weight -0.2; length = the straight-line distance between the two regions' x,y,z, rounded to one decimal. 12 nodes, 34 edges; 6 edges have weight 0.9",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "brain-network.graphty.json",
+                        "covers": "load-tables-with-column-roles, add-a-second-source, declare-a-field-role (X / Y / Z)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "the Degree result, diverging palette"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "call": "s.views.save([{ name: 'Left lateral' }]); s.views.save([{ name: 'Left medial' }])"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "declare-a-field-role",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "save-and-open-a-camera-view",
+                "show-the-legend",
+                "export-and-reuse-styles",
+                "export-an-image",
+                "open-a-saved-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 5,
+                    "action": "Join the value to atlas labels and render parcels colored by it",
+                    "uiPath": "none",
+                    "check": "parcel surfaces colored by the value",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step draw-parcel-nodes): no parcel rendering",
+                    "sharedStep": "draw-parcel-nodes"
+                }
+            ],
+            "deliverableCheck": "nodeLook 'node.color' follows the Degree result (equal degrees give equal colors); the legend card shows one color bar for that binding; s.views.list() names both views; s.styles.list() is the style file content. The legend card shows without a press: page.getByRole('region', { name: 'Legend' }) is visible after prepare (the prepared style bindings open it: graphty/src/workspace/canvas/CanvasOverlays.tsx keys the card for any non-effect block not made by the file, and legendShown starts true), and its entries match s.styles.legend(). If the bound layer is listed in s.data.lastImport()?.styles?.layers (a file's own drawing does not open the key), press L once first.",
+            "notes": "Parcel surfaces colored by the value are pending; the ball-and-stick drawing is the stand-in. The legend is not walked: the prepared bindings already show the card, so pressing Legend (L) would hide it (graphty/src/workspace/toolbar/commands.ts view.legend); show-the-legend is proven once."
+        },
+        {
+            "id": "W160",
+            "name": "Laying Out a Traced Neural Circuit Outside CATMAID and Bringing It Back",
+            "scope": "deferred",
+            "deliverable": "a GraphML file with the layout positions written in, readable back in CATMAID",
+            "data": "design/ui/studio/tool/files/florentine.gml (15 nodes, 20 edges, undirected; node column name) standing in for a CATMAID circuit; Degree stands in for a neuron type column",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "florentine.gml"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "call": "none expected: assert s.data.issues() is empty (the file is clean)"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('force', { engine: 'forceatlas2', options: { seed: 1 } }); s.layout.settle()"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)",
+                        "why": "a stand-in category column"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "the Degree result"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "fix-a-data-issue",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "export-data",
+                "run-an-algorithm"
+            ],
+            "steps": [],
+            "deliverableCheck": "After the layout settles, every node has a drawn position; exporting GraphML is proven once by export-data (GraphML variant), and this test checks the content it would write: the GraphML text produced by the element's export of the open graph (the call DataOutput.tsx makes) carries x and y for every node, and reads back: opening that text in a fresh page on Keep positions draws every node where it was drawn before, within a small tolerance. (The exporter divides scene positions by positionScale and the layout's spread factor, graphty-element/src/data/export.ts writePositions, so the raw x/y are not the scene positions.)",
+            "notes": "Deferred workflow, planned in full. Every step is shared, so the test walks nothing. Reading the file back into CATMAID is outside the app."
+        },
+        {
+            "id": "W161",
+            "name": "EEG/MEG Band-Specific and Spectral Connectivity Networks",
+            "scope": "in scope",
+            "deliverable": "a circle or scalp figure of band-specific connectivity thresholded to the strongest links, with directed arrows where needed",
+            "data": "eeg-band.csv (new fixture, 12 rows, directed): columns source,target,value: Fz,Cz,0.9; Cz,Pz,0.8; Pz,Oz,0.7; F3,Fz,0.6; F4,Fz,0.5; F3,F4,0.4; Cz,F3,0.3; Cz,F4,0.3; Oz,Fz,0.2; Pz,F3,0.2; Pz,F4,0.1; Oz,Cz,0.1. eeg-sensors.csv (new fixture, 6 rows): columns id,hemisphere,lobe,order,x,y: Fz,mid,frontal,1,0,60; F3,L,frontal,2,-40,50; F4,R,frontal,3,40,50; Cz,mid,central,4,0,0; Pz,mid,parietal,5,0,-50; Oz,mid,occipital,6,0,-90",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: eeg-band.csv",
+                        "roles": {
+                            "From": "source",
+                            "To": "target",
+                            "Weight": "value"
+                        },
+                        "directed": true,
+                        "call": "s.config.set({ data: { directed: true } }) after the base open"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "eeg-sensors.csv",
+                        "call": "s.data.import({ config: { file }, name: 'eeg-sensors.csv' }, { mode: 'merge' })"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <top 25 percent of edges by value>, name: 'Strongest' })"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('circular'); s.layout.settle()",
+                        "alternative": "declare-a-field-role X = x, Y = y then Keep positions (the scalp variant)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "edge.color": "value"
+                        },
+                        "arrowheads": "target-end arrowheads on (directed)",
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "select-a-neighborhood",
+                    "params": {
+                        "call": "s.selection.apply({ neighborsOf: ['Cz'], depth: 1 }, 'replace', { cause: 'user' })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "declare-a-field-role",
+                "bind-an-edge-style-to-a-column",
+                "select-a-neighborhood",
+                "show-the-legend",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 1,
+                    "action": "Compute connectivity per band from epochs (PLI, wPLI, Granger)",
+                    "uiPath": "none",
+                    "check": "connectivity matrices per band",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step import-an-adjacency-matrix): out of the app: done in MNE; the app starts from the edge lists",
+                    "sharedStep": "import-an-adjacency-matrix"
+                },
+                {
+                    "n": 2,
+                    "origStep": 9,
+                    "action": "Step through frequency bins or bands as a stack of networks",
+                    "uiPath": "none",
+                    "check": "one network per band, stepped",
+                    "status": "pending",
+                    "pendingReason": "missing: capability matrix-stack-navigation; one graph at a time; Timeline only steps timestamped edges"
+                }
+            ],
+            "deliverableCheck": "The shown edges are the 3 strongest (Fz-Cz, Cz-Pz, Pz-Oz); the layout is circular; edgeLook 'edge.color' differs between 0.9 and 0.7; the selection is exactly {Cz, Fz, Pz, F3, F4, Oz} (a neighborhood follows every edge, both directions, unless a time window is given: graphty-element/src/session/selection/targets.ts NeighborhoodTarget). The legend card shows without a press: page.getByRole('region', { name: 'Legend' }) is visible after prepare (the prepared style bindings open it: graphty/src/workspace/canvas/CanvasOverlays.tsx keys the card for any non-effect block not made by the file, and legendShown starts true), and its entries match s.styles.legend(). If the bound layer is listed in s.data.lastImport()?.styles?.layers (a file's own drawing does not open the key), press L once first.",
+            "notes": "Steps 5 and 6 are alternatives (circle or scalp positions); the test prepares the circle and leaves the scalp variant to declare-a-field-role. A circle ordered by hemisphere and front-to-back order is not offered. Stepping through frequency bands as a stack of networks is pending. The legend is not walked: the prepared bindings already show the card, so pressing Legend (L) would hide it (graphty/src/workspace/toolbar/commands.ts view.legend); show-the-legend is proven once."
+        },
+        {
+            "id": "W162",
+            "name": "Dynamic Brain Connectivity with Multilayer Communities",
+            "scope": "in scope",
+            "deliverable": "per-node flexibility and module allegiance with a node-by-window community figure",
+            "data": "brain-windows.csv (new fixture, 90 rows): the 30 within-hemisphere rows of brain-edges.csv repeated for three windows, columns source,target,weight,window_start with window_start 2026-01-01, 2026-01-02 and 2026-01-03 (30 rows each). 12 nodes",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: brain-windows.csv",
+                        "roles": {
+                            "From": "source",
+                            "To": "target",
+                            "Weight": "weight",
+                            "Time": "window_start"
+                        },
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "call": "s.time.setField({ edges: <window_start, unit day> }, { asDates: true })"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "call": "s.time.window({ from: '2026-01-01', to: '2026-01-01T23:59:59' })"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["louvain"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)",
+                        "order": "after the window is set, so it runs on window 1"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "the Louvain result"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 5,
+                    "action": "Maximize multilayer modularity with inter-window coupling omega",
+                    "uiPath": "none",
+                    "check": "one partition per window linked across windows",
+                    "status": "pending",
+                    "pendingReason": "missing: capability community-detection; no multilayer modularity"
+                },
+                {
+                    "n": 2,
+                    "origStep": 6,
+                    "action": "Compute flexibility and module allegiance per node",
+                    "uiPath": "none",
+                    "check": "per-node flexibility",
+                    "status": "pending",
+                    "pendingReason": "missing: capability computed-attributes"
+                },
+                {
+                    "n": 3,
+                    "origStep": 8,
+                    "action": "Show a node-by-window community heatmap or allegiance matrix",
+                    "uiPath": "none",
+                    "check": "an adjacency matrix view ordered by a node column (none exists in the app or graphty-element)",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step show-an-adjacency-matrix): no matrix view",
+                    "sharedStep": "show-an-adjacency-matrix"
+                }
+            ],
+            "deliverableCheck": "s.data.edges({ scope: 'visible' }).length is 30 (one window); the Louvain result covers all 12 nodes; s.runs.get(id).scope says it ran on the window; nodeLook 'node.color' follows the groups; the shown nodes with the result column are the per-node table Export > Data writes.",
+            "notes": "Multilayer modularity, flexibility and module allegiance, and the node-by-window heatmap are pending. The app runs Louvain on one window at a time."
+        },
+        {
+            "id": "W163",
+            "name": "From Field Observations to a Plotted Bipartite Web and Index Table",
+            "scope": "in scope",
+            "deliverable": "a two-row web figure (plants below, animals above, link width by visits) and an index table per site",
+            "data": "pollination-web.graphty.json (new project fixture): built once from a Data page load of pollination-visits.csv (From = plant, To = pollinator, Weight = visits, undirected; site and date kept as edge columns) plus pollination-species.csv as the node table (Key = id), saved with session.project.save({ format: 1 }); the test checks 9 nodes and 12 edges before using it. Sources: pollination-visits.csv (new fixture, 12 rows): columns plant,pollinator,visits,site,date: P1,A1,5,S1,2026-05-01; P1,A2,3,S1,2026-05-01; P1,A3,1,S2,2026-05-08; P2,A1,4,S1,2026-05-08; P2,A4,2,S2,2026-05-15; P3,A2,6,S1,2026-05-15; P3,A5,1,S2,2026-05-22; P4,A3,2,S2,2026-05-22; P4,A4,3,S1,2026-06-01; P4,A5,2,S2,2026-06-01; P2,A3,1,S1,2026-06-08; P3,A1,2,S2,2026-06-08. 9 nodes, 12 edges; site S1 has 6 rows; pollination-species.csv (new fixture, 9 rows): columns id,level,group: P1-P4 level plant group herb; A1-A3 level animal group bee; A4-A5 level animal group fly. For the name-variant merge, a copy pollination-visits-variants.csv (new fixture) adds row 13: P1,a1,1,S1,2026-06-15 (a1 is A1 written in lower case). This workflow uses its own project fixture pollination-web-variants.graphty.json: built the same way from pollination-visits-variants.csv plus pollination-species.csv with Unmatched ends: Add (the Data page default, Leave out, would never create a1), saved with session.project.save({ format: 1 }); the test checks 10 nodes and 13 edges before using it",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "pollination-web-variants.graphty.json (built from pollination-visits-variants.csv with Unmatched ends: Add; check 10 nodes and 13 edges)",
+                        "covers": "load-tables-with-column-roles"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "call": "s.data.mergeNodes(['A1', 'a1'])",
+                        "reroute": "the step file routed this to join-columns-onto-nodes; merging two spellings of one species is merge-matching-nodes"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <edges where site == 'S1'>, name: 'Site S1' })"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('bipartite', { options: { <partition option>: 'level' } }); s.layout.settle()",
+                        "note": "read the partition option's name from s.catalog.optionsFor('bipartite')"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "edge.width": "visits"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.size": "the Degree result"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-display-options",
+                    "params": {
+                        "how": "app-storage: page.addInitScript seeds the app's kept store with 'Hide overlapping labels' and 'Move labels off nodes and edges' on, from the value the shared-step test saved"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "read-the-data-page-preview",
+                "add-a-filter-card",
+                "merge-matching-nodes",
+                "apply-a-layout",
+                "bind-an-edge-style-to-a-column",
+                "bind-a-node-style-to-a-column",
+                "set-graph-display-options",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "export-an-image",
+                "export-data",
+                "open-a-saved-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 9,
+                    "action": "Draw the matrix sorted by totals (nestedness)",
+                    "uiPath": "none",
+                    "check": "an adjacency matrix view ordered by a node column (none exists in the app or graphty-element)",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step show-an-adjacency-matrix): no matrix view",
+                    "sharedStep": "show-an-adjacency-matrix"
+                },
+                {
+                    "n": 2,
+                    "origStep": 11,
+                    "action": "Compute connectance, nestedness, H2', d'",
+                    "uiPath": "none",
+                    "check": "a two-mode index table",
+                    "status": "pending",
+                    "pendingReason": "missing: capability bipartite-metrics; no two-mode indices"
+                }
+            ],
+            "deliverableCheck": "s.data.nodes() has 9 nodes and s.data.edges() 13 edges (a1 merged into A1); s.data.issues() holds a repeated-edge issue for the pair P1-A1 (rows 1 and 13); the shown edges are the 7 S1 rows (the 6 of the 12-row web plus row 13, now a second P1-A1 edge); plants and animals sit in two separate rows (all plant y equal, all animal y equal, the two values different, or x if the layout runs sideways); edgeLook 'edge.width' rises with visits; s.data.statistics({ scope: 'visible' }) gives the counts and density for the index table.",
+            "notes": "The nestedness-sorted matrix and the two-mode indices (connectance as such, nestedness, H2', d') are pending; density stands in for connectance. read-the-data-page-preview is a read step proven once."
+        },
+        {
+            "id": "W164",
+            "name": "Null-Model Testing and Module Detection",
+            "scope": "in scope",
+            "deliverable": "a table of observed index, null mean, null standard deviation, z and p, plus module membership per species",
+            "data": "pollination-web.graphty.json (new project fixture): built once from a Data page load of pollination-visits.csv (From = plant, To = pollinator, Weight = visits, undirected; site and date kept as edge columns) plus pollination-species.csv as the node table (Key = id), saved with session.project.save({ format: 1 }); the test checks 9 nodes and 12 edges before using it. Sources: pollination-visits.csv (new fixture, 12 rows): columns plant,pollinator,visits,site,date: P1,A1,5,S1,2026-05-01; P1,A2,3,S1,2026-05-01; P1,A3,1,S2,2026-05-08; P2,A1,4,S1,2026-05-08; P2,A4,2,S2,2026-05-15; P3,A2,6,S1,2026-05-15; P3,A5,1,S2,2026-05-22; P4,A3,2,S2,2026-05-22; P4,A4,3,S1,2026-06-01; P4,A5,2,S2,2026-06-01; P2,A3,1,S1,2026-06-08; P3,A1,2,S2,2026-06-08. 9 nodes, 12 edges; site S1 has 6 rows; pollination-species.csv (new fixture, 9 rows): columns id,level,group: P1-P4 level plant group herb; A1-A3 level animal group bee; A4-A5 level animal group fly",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "pollination-web.graphty.json",
+                        "covers": "load-tables-with-column-roles"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["louvain (resolution 1)"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('bipartite', { options: { <partition option>: 'level' } }); s.layout.settle()"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "the Louvain result"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "open-a-generated-graph",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "cancel-a-running-analysis",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "copy-a-methods-record",
+                "export-a-report",
+                "export-data",
+                "open-a-saved-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 2,
+                    "action": "Generate 1,000 randomized webs keeping row and column totals, with a recorded seed",
+                    "uiPath": "none",
+                    "check": "an ensemble of null webs",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step generate-a-null-ensemble): only an Erdos-Renyi Generator exists",
+                    "sharedStep": "generate-a-null-ensemble"
+                },
+                {
+                    "n": 2,
+                    "origStep": 4,
+                    "action": "Compute the index on each replicate and read z and p against a null histogram",
+                    "uiPath": "none",
+                    "check": "z and p",
+                    "status": "pending",
+                    "pendingReason": "missing: capability metric-histograms"
+                }
+            ],
+            "deliverableCheck": "The Louvain result puts each of the 9 species in a module; s.runs.get(id).record names louvain and its resolution 1 (what Copy methods text writes); nodeLook 'node.color' follows the modules; the shown nodes with the result column are the membership table.",
+            "notes": "Null webs keeping row and column totals and their z and p are pending; the Erdos-Renyi graph (open-a-generated-graph) is a crude stand-in proven once and is not prepared here because it would replace the web. Bipartite modularity is not offered; Louvain is unipartite. Louvain takes no seed (graphty-element/src/algorithms/LouvainAlgorithm.ts options: resolution, maxIterations, tolerance, useOptimized) and the app's Run form passes none, so the workflow's 'with a recorded seed' part does not apply."
+        },
+        {
+            "id": "W165",
+            "name": "Comparing Networks Across Sites, Seasons and Treatments",
+            "scope": "in scope",
+            "deliverable": "a multi-panel figure with aligned species and a per-network index table",
+            "data": "pollination-web.graphty.json (new project fixture): built once from a Data page load of pollination-visits.csv (From = plant, To = pollinator, Weight = visits, undirected; site and date kept as edge columns) plus pollination-species.csv as the node table (Key = id), saved with session.project.save({ format: 1 }); the test checks 9 nodes and 12 edges before using it. Sources: pollination-visits.csv (new fixture, 12 rows): columns plant,pollinator,visits,site,date: P1,A1,5,S1,2026-05-01; P1,A2,3,S1,2026-05-01; P1,A3,1,S2,2026-05-08; P2,A1,4,S1,2026-05-08; P2,A4,2,S2,2026-05-15; P3,A2,6,S1,2026-05-15; P3,A5,1,S2,2026-05-22; P4,A3,2,S2,2026-05-22; P4,A4,3,S1,2026-06-01; P4,A5,2,S2,2026-06-01; P2,A3,1,S1,2026-06-08; P3,A1,2,S2,2026-06-08. 9 nodes, 12 edges; site S1 has 6 rows; pollination-species.csv (new fixture, 9 rows): columns id,level,group: P1-P4 level plant group herb; A1-A3 level animal group bee; A4-A5 level animal group fly. A style file pollination.style.json (new fixture) saved by the fixture builder from s.styles.list() after binding node color to group",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "pollination-web.graphty.json",
+                        "covers": "load-tables-with-column-roles"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <edges where site == 'S2'>, name: 'Site S2' })"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "call": "s.time.setField({ edges: <date, unit day> }, { asDates: true })"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "call": "s.time.window({ from: '2026-05-01', to: '2026-05-31' })"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('bipartite', { options: { <partition option>: 'level' } }); s.layout.settle()"
+                    }
+                },
+                {
+                    "sharedStep": "export-and-reuse-styles",
+                    "params": {
+                        "call": "s.styles.applyTemplate(<pollination.style.json>)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "read-the-graph-overview",
+                "apply-a-layout",
+                "export-and-reuse-styles",
+                "export-an-image",
+                "export-data",
+                "open-a-saved-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 9,
+                    "action": "Show sites side by side with shared ordering",
+                    "uiPath": "none",
+                    "check": "several graphs drawn side by side with shared colors and scales (the app shows one graph at a time)",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step compare-networks-side-by-side): one graph at a time",
+                    "sharedStep": "compare-networks-side-by-side"
+                },
+                {
+                    "n": 2,
+                    "origStep": 10,
+                    "action": "Partition link turnover into species turnover and rewiring",
+                    "uiPath": "none",
+                    "check": "beta-diversity components",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step compare-networks-side-by-side)",
+                    "sharedStep": "compare-networks-side-by-side"
+                }
+            ],
+            "deliverableCheck": "Shown edges are the S2 rows dated in May 2026 (P1-A3, P2-A4, P3-A5, P4-A3: 4 edges); s.data.statistics({ scope: 'visible' }) gives that site's counts and density; the style file's layers are in s.styles.list() and nodeLook 'node.color' gives bees one color and flies another.",
+            "notes": "Side-by-side panels with shared ordering and link turnover partitioning are pending (one graph at a time)."
+        },
+        {
+            "id": "W166",
+            "name": "Extinction and Robustness Simulation",
+            "scope": "in scope",
+            "deliverable": "a robustness value (area under the survival curve) per web and a replayable removal sequence",
+            "data": "pollination-web.graphty.json (new project fixture): built once from a Data page load of pollination-visits.csv (From = plant, To = pollinator, Weight = visits, undirected; site and date kept as edge columns) plus pollination-species.csv as the node table (Key = id), saved with session.project.save({ format: 1 }); the test checks 9 nodes and 12 edges before using it. Sources: pollination-visits.csv (new fixture, 12 rows): columns plant,pollinator,visits,site,date: P1,A1,5,S1,2026-05-01; P1,A2,3,S1,2026-05-01; P1,A3,1,S2,2026-05-08; P2,A1,4,S1,2026-05-08; P2,A4,2,S2,2026-05-15; P3,A2,6,S1,2026-05-15; P3,A5,1,S2,2026-05-22; P4,A3,2,S2,2026-05-22; P4,A4,3,S1,2026-06-01; P4,A5,2,S2,2026-06-01; P2,A3,1,S1,2026-06-08; P3,A1,2,S2,2026-06-08. 9 nodes, 12 edges; site S1 has 6 rows; pollination-species.csv (new fixture, 9 rows): columns id,level,group: P1-P4 level plant group herb; A1-A3 level animal group bee; A4-A5 level animal group fly",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "pollination-web.graphty.json",
+                        "covers": "load-tables-with-column-roles"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "call": "s.selection.apply({ nodes: ['A1', 'A3'] }, 'replace', { cause: 'user' })",
+                        "why": "the two animals with the highest degree (3 partners each)"
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "call": "s.runs.start('removal-impact', { nodes: ['A1', 'A3'] })"
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "call": "s.runs.start('removal-impact', { nodes: ['P1', 'P3'] })",
+                        "why": "a second removal that must cut something off, so an empty result cannot pass by accident"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "run-an-algorithm",
+                "select-nodes-on-the-canvas",
+                "simulate-removing-nodes",
+                "read-the-graph-overview",
+                "export-an-image",
+                "export-data",
+                "open-a-saved-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 5,
+                    "action": "Run removal sequences with replicates and plot survival against species removed",
+                    "uiPath": "none",
+                    "check": "a survival curve and its area",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step run-a-removal-sweep): one simulated removal block at a time; no sequence, replicates or curve",
+                    "sharedStep": "run-a-removal-sweep"
+                }
+            ],
+            "deliverableCheck": "The A1 + A3 removal-impact result reports componentsBefore = 1 and componentsAfter = 1 and an empty cut-off set (P1-A2, P2-A4, P3-A2, P3-A5, P4-A4 and P4-A5 keep every survivor in one piece); the P1 + P3 result reports componentsBefore = 1, componentsAfter = 2 and the cut-off set exactly {A2}; the graph is unchanged (9 nodes, 12 edges in s.data.statistics()).",
+            "notes": "Removal sequences with replicates, the survival curve and its area are pending; one simulated removal is all the app does."
+        },
+        {
+            "id": "W167",
+            "name": "Drawing and Analyzing a Food Web by Trophic Level",
+            "scope": "in scope",
+            "deliverable": "a trophic-level figure (basal species at the bottom, size by body mass) and a property table",
+            "data": "foodweb-links.csv (new fixture, 20 rows, directed resource -> consumer) over 12 species S01-S12 (S01-S03 basal), with row 19 repeating row 1 and row 20 naming an unknown consumer S99; foodweb-species.csv (new fixture, 12 rows): id,body_mass,abundance,group with body_mass 1,2,4,...,2048 (doubling), group plant for S01-S03, herbivore for S04-S08, predator for S09-S12. foodweb.graphty.json (new project fixture) built from a Data page load of both (From = resource, To = consumer, directed; node table Key = id; Unmatched ends: Add)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "foodweb.graphty.json",
+                        "covers": "load-tables-with-column-roles, add-a-second-source"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "call": "for each issue in s.data.issues(): the repeated edge -> its merge fix; the unknown end S99 -> the fix that leaves it out"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('graphviz-dot', { options: { rankdir: 'BT' } }); s.layout.settle()"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.size": "body_mass"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree (in and out)"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <group == 'herbivore'>, name: 'Herbivores' })",
+                        "order": "last, so the runs and the layout used the whole web"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "fix-a-data-issue",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "add-a-filter-card",
+                "export-an-image",
+                "export-data",
+                "open-a-saved-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 4,
+                    "action": "Compute trophic level",
+                    "uiPath": "none",
+                    "check": "a trophic level per node",
+                    "status": "pending",
+                    "pendingReason": "missing: capability trophic-level-layout; no trophic level algorithm"
+                }
+            ],
+            "deliverableCheck": "s.data.issues() has no open issue; 12 species and 18 links remain; S01-S03 are drawn lowest (their y is below every consumer's); nodeLook 'node.size' rises with body_mass; the Degree result has inDegree and outDegree per species; s.data.statistics() density is the connectance; the shown nodes are S04-S08.",
+            "notes": "Trophic level is pending (no algorithm); Layered (Graphviz dot, rank direction bottom to top) ranks by longest path instead, so the check is only that basal species are lowest."
+        },
+        {
+            "id": "W168",
+            "name": "Ecosystem Network Analysis of Flows",
+            "scope": "in scope",
+            "deliverable": "index tables (throughflow, cycling, ascendency) and a trophic spine plot for each model",
+            "data": "design/ui/studio/tool/files/flows.csv (from,to,km; 15 rows over gauges G01-G11) standing in for a flow model (km as flow); design/ui/studio/tool/files/gauges.csv as the node table (depth_cm standing in for storage)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "flows.csv"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "gauges.csv",
+                        "call": "s.data.import({ config: { file }, name: 'gauges.csv' }, { mode: 'merge' })"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "edge.width": "km"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.size": "depth_cm"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('graphviz-dot'); s.layout.settle()"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "add-a-second-source",
+                "bind-an-edge-style-to-a-column",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "export-a-report",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 3,
+                    "action": "Check node balance (inputs equal outputs within a tolerance)",
+                    "uiPath": "none",
+                    "check": "a per-node balance flag",
+                    "status": "pending",
+                    "pendingReason": "missing: capability boundary-flows; no boundary flows"
+                },
+                {
+                    "n": 2,
+                    "origStep": 6,
+                    "action": "Compute throughflow, cycling index, ascendency, mixed trophic impacts",
+                    "uiPath": "none",
+                    "check": "ENA indices",
+                    "status": "pending",
+                    "pendingReason": "missing: capability computed-attributes"
+                }
+            ],
+            "deliverableCheck": "edgeLook 'edge.width' rises with km; nodeLook 'node.size' rises with depth_cm (so the gauge columns reached the flow nodes); the layout is Layered. The report and table exports are proven once by export-a-report and export-data.",
+            "notes": "Boundary flows, node balance and the ecosystem indices (throughflow, cycling, ascendency, mixed trophic impacts) are pending. flows.csv names G12, which gauges.csv lacks (it gets no depth_cm), and repeats G03,G04 once; the size check covers G01-G11 only. Whether flows.csv's ends are directed as from -> to on 'Open a file' is guessed from values; set s.config.set({ data: { directed: true } }) if not."
+        },
+        {
+            "id": "W169",
+            "name": "Qualitative Network Models and Press Perturbations",
+            "scope": "in scope",
+            "deliverable": "a signed digraph diagram and an impact table of the share of positive and negative responses per node",
+            "data": "signed-digraph.csv (new fixture, 9 rows, directed): columns from,to,sign: N1,N2,1; N2,N3,1; N3,N1,-1; N2,N4,-1; N4,N5,1; N5,N6,1; N6,N4,-1; N1,N1,-1; N4,N4,-1 (two self-limiting loops). 6 nodes",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: signed-digraph.csv",
+                        "roles": {
+                            "From": "from",
+                            "To": "to"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "calls": [
+                            "s.styles.add({ name: 'Negative', target: 'edge', selector: <sign == -1>, set: { 'edge.color': '#D32F2F', <tee end> } })",
+                            "s.styles.add({ name: 'Positive', target: 'edge', selector: <sign == 1>, set: { <arrow end> } })"
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "call": "s.selection.apply({ nodes: ['N2'] }, 'replace', { cause: 'user' })"
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "call": "s.runs.start('removal-impact', { nodes: ['N2'] })"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "call": "s.notes.add({ text: 'Observed: N3 rises after pressing N2', tags: ['validation'], targets: [{ node: 'N3' }] })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-style-layer-with-a-condition",
+                "show-the-legend",
+                "select-nodes-on-the-canvas",
+                "simulate-removing-nodes",
+                "add-a-note",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 6,
+                    "action": "Simulate 1,000 signed community matrices and read the share of positive and negative outcomes",
+                    "uiPath": "none",
+                    "check": "a per-node impact table",
+                    "status": "pending",
+                    "pendingReason": "missing: capability perturbation-simulation; no press perturbation simulation"
+                }
+            ],
+            "deliverableCheck": "Layers Negative and Positive are in s.styles.list(); edgeLook 'edge.color' is red on exactly the 5 sign -1 edges; the legend card lists both layers; the removal-impact result for N2 reports componentsBefore = 1, componentsAfter = 2 and the cut-off set exactly {N1, N3} (the element keeps the largest surviving part, {N4, N5, N6}, and counts every other survivor as cut off: graphty-element/src/algorithms/RemovalImpactAlgorithm.ts); s.notes.list() holds the note on N3. The legend card shows without a press: page.getByRole('region', { name: 'Legend' }) is visible after prepare (the prepared style bindings open it: graphty/src/workspace/canvas/CanvasOverlays.tsx keys the card for any non-effect block not made by the file, and legendShown starts true), and its entries match s.styles.legend(). If the bound layer is listed in s.data.lastImport()?.styles?.layers (a file's own drawing does not open the key), press L once first.",
+            "notes": "Press perturbations over 1,000 signed community matrices are pending; removal is the nearest the app offers. Check that a 'tee' arrowhead shape exists in graphty-element's edge arrowheads when writing the selector; if not, that part of the deliverable is a finding. The legend is not walked: the prepared bindings already show the card, so pressing Legend (L) would hide it (graphty/src/workspace/toolbar/commands.ts view.legend); show-the-legend is proven once."
+        },
+        {
+            "id": "W170",
+            "name": "Building, Thresholding and Drawing a Microbial Co-occurrence Network",
+            "scope": "in scope",
+            "deliverable": "a figure per condition (color by module, sign-colored edges) and a keystone list, with threshold and method stated",
+            "data": "cooccurrence-edges.csv (new fixture, 14 rows, undirected): columns taxon_a,taxon_b,r,p over 10 taxa T01-T10: 8 rows with |r| >= 0.3 and p < 0.05 (5 positive, 3 negative) and 6 rows failing one test; taxa.csv (new fixture, 10 rows): id,phylum with phylum Firmicutes for T01-T05 and Bacteroidetes for T06-T10",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: cooccurrence-edges.csv",
+                        "roles": {
+                            "From": "taxon_a",
+                            "To": "taxon_b"
+                        },
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "taxa.csv",
+                        "call": "s.data.import({ config: { file }, name: 'taxa.csv' }, { mode: 'merge' })"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <abs(r) >= 0.3 and p < 0.05>, name: 'Threshold' })"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree", "betweenness", "louvain"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "phylum"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "calls": [
+                            "s.styles.add({ name: 'Positive', target: 'edge', selector: <r > 0>, set: { 'edge.color': '#2E7D32' } })",
+                            "s.styles.add({ name: 'Negative', target: 'edge', selector: <r < 0>, set: { 'edge.color': '#D32F2F' } })"
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('force', { engine: 'forceatlas2', options: { seed: 1 } }); s.layout.settle()"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "add-a-filter-card",
+                "read-the-graph-overview",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "add-a-style-layer-with-a-condition",
+                "apply-a-layout",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 8,
+                    "action": "Compute within-module degree Zi and participation Pi; flag keystone taxa",
+                    "uiPath": "none",
+                    "check": "Zi and Pi per node",
+                    "status": "pending",
+                    "pendingReason": "missing: capability computed-attributes"
+                },
+                {
+                    "n": 2,
+                    "origStep": 12,
+                    "action": "Compare conditions side by side",
+                    "uiPath": "none",
+                    "check": "several graphs drawn side by side with shared colors and scales (the app shows one graph at a time)",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step compare-networks-side-by-side)",
+                    "sharedStep": "compare-networks-side-by-side"
+                }
+            ],
+            "deliverableCheck": "Shown edges are the 8 passing rows; switching the Threshold card off (s.visibility.updateCondition(id, { on: false })) shows 14 and back on shows 8; the three results cover every shown node and ran on what was showing; edgeLook 'edge.color' is green on the 5 positive and red on the 3 negative shown edges; nodeLook 'node.color' gives one color per phylum.",
+            "notes": "Within-module degree Zi, participation Pi and keystone flags are pending, and so are side-by-side conditions. The card switch is part of the deliverable check through the API because the UI switch is proven by add-a-filter-card."
+        },
+        {
+            "id": "W171",
+            "name": "Retrieving Published Networks and Predicting Missing Interactions",
+            "scope": "in scope",
+            "deliverable": "a metaweb drawing with observed and predicted links styled apart and filtered by probability",
+            "data": "pollination-web.graphty.json (new project fixture): built once from a Data page load of pollination-visits.csv (From = plant, To = pollinator, Weight = visits, undirected; site and date kept as edge columns) plus pollination-species.csv as the node table (Key = id), saved with session.project.save({ format: 1 }); the test checks 9 nodes and 12 edges before using it. Sources: pollination-visits.csv (new fixture, 12 rows): columns plant,pollinator,visits,site,date: P1,A1,5,S1,2026-05-01; P1,A2,3,S1,2026-05-01; P1,A3,1,S2,2026-05-08; P2,A1,4,S1,2026-05-08; P2,A4,2,S2,2026-05-15; P3,A2,6,S1,2026-05-15; P3,A5,1,S2,2026-05-22; P4,A3,2,S2,2026-05-22; P4,A4,3,S1,2026-06-01; P4,A5,2,S2,2026-06-01; P2,A3,1,S1,2026-06-08; P3,A1,2,S2,2026-06-08. 9 nodes, 12 edges; site S1 has 6 rows; pollination-species.csv (new fixture, 9 rows): columns id,level,group: P1-P4 level plant group herb; A1-A3 level animal group bee; A4-A5 level animal group fly. A second web pollination-web-b.csv (new fixture, 5 rows, same columns): P1,A4,2; P2,A2,1; P5,A1,3; P5,A6,1; P4,A1,2 (sharing P1, P2, P4, A1, A2, A4 with the first web)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "fixture": "pollination-web.graphty.json",
+                        "covers": "load-tables-with-column-roles"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "second": "pollination-web-b.csv",
+                        "call": "add it as a second source and merge nodes on id (s.data.merge(<SourceMergeOptions key id>))",
+                        "reroute": "the step file routed this to join-columns-onto-nodes; merging a second web's species into the metaweb is merge-matching-nodes"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["link-prediction"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "load-tables-with-column-roles",
+                "merge-matching-nodes",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "export-data",
+                "open-a-saved-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 5,
+                    "action": "Style predicted links apart from observed ones",
+                    "uiPath": "none",
+                    "check": "predicted links drawn as edges in a color apart from observed links",
+                    "status": "pending",
+                    "pendingReason": "missing: predicted pairs are a graph-level table (link-prediction has shape 'pair-list' and draws nothing, graphty-element/src/catalog/algorithms.ts and session/results/types.ts); graphty-element cannot draw them as edges. File a graphty-element issue for drawing pair-list results as edges."
+                },
+                {
+                    "n": 2,
+                    "origStep": 6,
+                    "action": "Filter predicted links by probability",
+                    "uiPath": "none",
+                    "check": "only predicted links at or over a threshold are shown beside the observed ones",
+                    "status": "pending",
+                    "pendingReason": "missing: predicted pairs are a graph-level table; graphty-element cannot draw them as edges, so no filter card can keep them"
+                }
+            ],
+            "deliverableCheck": "The metaweb has 11 species (P1-P5, A1-A6) and 17 observed links; the link-prediction result s.results.get(run).graph.pairs is non-empty, no listed pair is already an edge in s.data.edges(), and every score is greater than 0. In a bipartite plant-pollinator web a plant and an animal share no neighbors, so every listed pair is plant-plant or animal-animal: the result is not yet a predicted interaction.",
+            "notes": "Downloading from Web of Life, Mangal, IWDB or GloBI is pending (no connector; the REST kind of Network data may reach some). Placing sites on a map does not apply to a species web: apply-a-layout's Map variant proves it once. How link prediction exposes scores (as edges or as a pair table) must be read from its result before writing the filter; if predicted pairs cannot be drawn or filtered, that is a finding. Link prediction returns a graph-level table of node pairs (graph.pairs: source, target, score) and writes no edges or edge column, so styling and filtering predicted links are pending."
+        },
+        {
+            "id": "W172",
+            "name": "Animal Social and Contact Networks",
+            "scope": "in scope",
+            "deliverable": "a social network colored by sex and sized by strength, with node measures tested against null networks",
+            "data": "dolphin-associations.csv (new fixture, 24 rows, undirected): columns id1,id2,weight,date over 12 named dolphins D01-D12 with dates 2026-01-01 to 2026-12-01 (2 rows a month); dolphins.csv (new fixture, 12 rows): id,sex with F for D01-D06 and M for D07-D12. The 'Doubtful Sound dolphins' sample (62 nodes, 159 edges) has no sex column, so it is proven by open-a-sample only",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: dolphin-associations.csv",
+                        "roles": {
+                            "From": "id1",
+                            "To": "id2",
+                            "Weight": "weight",
+                            "Time": "date"
+                        },
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "dolphins.csv",
+                        "call": "s.data.import({ config: { file }, name: 'dolphins.csv' }, { mode: 'merge' })"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "call": "s.time.setField({ edges: <date, unit day> }, { asDates: true })"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "call": "s.time.window({ from: '2026-01-01', to: '2026-06-30' })"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree", "eigenvector", "clustering-coefficient", "louvain"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "sex",
+                            "node.size": "the Degree result (weighted: strength)"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "load-tables-with-column-roles",
+                "project-shared-value-edges",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-an-image",
+                "export-data",
+                "add-a-second-source"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 8,
+                    "action": "Test observed effects against permuted null networks",
+                    "uiPath": "none",
+                    "check": "a null distribution",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step generate-a-null-ensemble)",
+                    "sharedStep": "generate-a-null-ensemble"
+                }
+            ],
+            "deliverableCheck": "Shown edges are the 12 rows dated January to June; the four results have a value per shown node; nodeLook 'node.color' gives F one color and M another, and 'node.size' rises with the Degree result. The legend card shows without a press: page.getByRole('region', { name: 'Legend' }) is visible after prepare (the prepared style bindings open it: graphty/src/workspace/canvas/CanvasOverlays.tsx keys the card for any non-effect block not made by the file, and legendShown starts true), and its entries match s.styles.legend(). If the bound layer is listed in s.data.lastImport()?.styles?.layers (a file's own drawing does not open the key), press L once first.",
+            "notes": "Building associations from group sightings (project-shared-value-edges, source-steps experiment) is proven once and not needed with a ready association table. Null-network tests are pending. Step 1 (open the sample) and step 2 (load sightings) are alternatives; the test uses step 2's data because the deliverable colors by sex. The legend is not walked: the prepared bindings already show the card, so pressing Legend (L) would hide it (graphty/src/workspace/toolbar/commands.ts view.legend); show-the-legend is proven once."
+        },
+        {
+            "id": "W173",
+            "name": "Landscape Connectivity Graph with Graphab",
+            "scope": "out of scope",
+            "deliverable": "a habitat patch graph on a map with node color and link width by metric, and a ranked list of patches",
+            "data": null,
+            "prepared": [],
+            "coveredByShared": [],
+            "steps": [],
+            "deliverableCheck": null,
+            "notes": "Out of scope: the workflow starts from a land-cover raster and least-cost links, which need a GIS engine; no test is planned."
+        },
+        {
+            "id": "W174",
+            "name": "From a Historical Source to Node and Edge Tables (Manual Coding)",
+            "scope": "in scope",
+            "deliverable": "clean node and edge CSVs with source citations, ids normalized and duplicates merged",
+            "data": "correspondents.csv (new fixture, 12 rows): columns id,name,group,lat,lon,died: ids p01-p12 with the names of design/ui/studio/tool/files/people.csv, group = its team column, lat/lon = 51.5,-0.1 (London) for p01-p04, 52.2,0.1 (Cambridge) for p05-p08, 40.0,-75.2 (Philadelphia) for p09-p12; died = 1690 + the row number; letters.csv (new fixture, 20 rows): columns from,to,date,form,citation,certainty. Rows 1-19 join ids p01-p12 (each id at least once), dates 1650-01-01 to 1699-01-01 in steps of about 2.6 years, form = letter or visit, citation = 'Box <n>, f. <row>', certainty = 100 for rows 1-14 and 60 for rows 15-19; row 20 is p03 to p13 (p13 is in no node table: an unknown edge end). For the duplicate person, correspondents.csv gets row 13: p01b,Alma  Reyes (one id for a second row of the same person). letters-v2.csv (new fixture): letters.csv with row 20 fixed to p03,p12 and row 5's certainty set to 99 (the sentinel for an uncertain tie)",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: correspondents.csv",
+                        "roles": {
+                            "Key": "id"
+                        },
+                        "rows": "each row is a node"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "letters.csv",
+                        "call": "s.data.import({ config: { file }, name: 'letters.csv' }, { mode: 'merge' })"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "call": "the unknown end p13: s.data.fix(issue, <the fix code that adds or leaves out the end>)"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "call": "s.data.mergeNodes(['p01', 'p01b'])",
+                        "reroute": "the step file routed this to join-columns-onto-nodes; merging duplicate persons is merge-matching-nodes"
+                    }
+                },
+                {
+                    "sharedStep": "replace-a-source-with-a-file",
+                    "params": {
+                        "how": "the app's Replace with file... drives the element's source replacement with letters-v2.csv; prepared through the same element call replace/commands.ts makes"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "call": "s.styles.add({ name: 'Uncertain', target: 'edge', selector: <certainty == 99 or certainty < 80>, set: { 'edge.style': 'dash' } })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "read-the-data-page-preview",
+                "fix-a-data-issue",
+                "merge-matching-nodes",
+                "inspect-a-node-or-edge",
+                "replace-a-source-with-a-file",
+                "add-a-style-layer-with-a-condition",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 6,
+                    "action": "Read an edge's citation in the inspector",
+                    "uiPath": "Click the edge p01 - p02 on the canvas (or find it with /) > inspector 'Values' tab",
+                    "check": "the inspector shows citation 'Box <n>, f. <row>' and date equal to s.data.edges() for that edge",
+                    "status": "runnable",
+                    "sharedStep": "inspect-a-node-or-edge"
+                }
+            ],
+            "deliverableCheck": "12 people (p01b merged into p01) and 20 letters with no open issue in s.data.issues(); the merged p01 keeps every letter of both rows; the edges carry citation; after the replace, row 20 joins p03 and p12; edgeLook 'edge.style' is 'dash' on exactly the edges the Uncertain selector matches (row 5 with certainty 99 and rows 15-19 under 80) and 'solid' on the others; s.data.nodes() and s.data.edges() are the two CSVs Export > Data > CSV tables writes.",
+            "notes": "Reading a citation is the workflow's own check of provenance, so inspect-a-node-or-edge is walked here as its caveat allows. read-the-data-page-preview is a read step proven once. A dashed edge is set through 'edge.style' ('dash'); graphty-element has no 'edge.pattern' property."
+        },
+        {
+            "id": "W175",
+            "name": "Quick Network, Map and Timeline Exploration (Palladio Style)",
+            "scope": "in scope",
+            "deliverable": "linked network, map and timeline views of letters, exported as an image and a project file",
+            "data": "letters.csv (new fixture, 20 rows): columns from,to,date,form,citation,certainty. Rows 1-19 join ids p01-p12 (each id at least once), dates 1650-01-01 to 1699-01-01 in steps of about 2.6 years, form = letter or visit, citation = 'Box <n>, f. <row>', certainty = 100 for rows 1-14 and 60 for rows 15-19; row 20 is p03 to p13 (p13 is in no node table: an unknown edge end) (with row 20 left out: letters-clean.csv, 19 rows, new fixture); correspondents.csv (new fixture, 12 rows): columns id,name,group,lat,lon,died: ids p01-p12 with the names of design/ui/studio/tool/files/people.csv, group = its team column, lat/lon = 51.5,-0.1 (London) for p01-p04, 52.2,0.1 (Cambridge) for p05-p08, 40.0,-75.2 (Philadelphia) for p09-p12; died = 1690 + the row number",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: letters-clean.csv",
+                        "roles": {
+                            "From": "from",
+                            "To": "to",
+                            "Date or Time": "date"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "correspondents.csv",
+                        "call": "add it (add-a-second-source) then s.data.editJoin(sourceKey, <key id = node id; name, lat, lon, died onto nodes>)"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('force', { engine: 'forceatlas2', options: { seed: 1 } }); s.layout.settle()"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)",
+                        "why": "letter counts per person"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.size": "the Degree result"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "calls": [
+                            "s.data.declare('lat', <Latitude>)",
+                            "s.data.declare('lon', <Longitude>)",
+                            "s.time.setField({ edges: <date, unit year> }, { asDates: true })"
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "call": "s.time.window({ from: '1650-01-01', to: '1675-01-01' })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "read-the-data-page-preview",
+                "join-columns-onto-nodes",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "project-shared-value-edges",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "inspect-a-node-or-edge",
+                "export-an-image",
+                "save-and-reopen-a-project",
+                "run-an-algorithm"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 7,
+                    "action": "Switch the same project to the map view",
+                    "uiPath": "Canvas toolbar 'Layout' > 'Map' > Apply",
+                    "check": "the element's active layout is location-map and the London, Cambridge and Philadelphia groups are placed apart; the time window is unchanged (linked views)",
+                    "status": "runnable",
+                    "sharedStep": "apply-a-layout"
+                }
+            ],
+            "deliverableCheck": "The project holds the network, the map and the time window together: shown letters are those dated 1650 to 1675; nodes carry lat and lon from correspondents.csv; after the walk the layout is Map; node size follows letter count. Saving and reopening is proven by save-and-reopen-a-project; here session.project.save({ format: 1 }) succeeds and its text holds the time window and the layers.",
+            "notes": "The deliverable is linked network, map and timeline views, so switching the same graph from force to Map with a time window already set is walked once here: it is the one thing this workflow checks that the shared apply-a-layout test does not (a map over a filtered time window). Splitting multi-valued cells (split-a-multi-value-column) and the two-mode projection (project-shared-value-edges) need the source-steps experiment and are proven once; the projection is not prepared because it would replace the letters graph."
+        },
+        {
+            "id": "W176",
+            "name": "Metrics, Communities and a Publication Figure for a Historical Network (Gephi Style)",
+            "scope": "in scope",
+            "deliverable": "a publication figure colored by community and sized by centrality with a top-20 broker table",
+            "data": "correspondents.csv (new fixture, 12 rows): columns id,name,group,lat,lon,died: ids p01-p12 with the names of design/ui/studio/tool/files/people.csv, group = its team column, lat/lon = 51.5,-0.1 (London) for p01-p04, 52.2,0.1 (Cambridge) for p05-p08, 40.0,-75.2 (Philadelphia) for p09-p12; died = 1690 + the row number; letters.csv (new fixture, 20 rows): columns from,to,date,form,citation,certainty. Rows 1-19 join ids p01-p12 (each id at least once), dates 1650-01-01 to 1699-01-01 in steps of about 2.6 years, form = letter or visit, citation = 'Box <n>, f. <row>', certainty = 100 for rows 1-14 and 60 for rows 15-19; row 20 is p03 to p13 (p13 is in no node table: an unknown edge end). letters-network.graphty.json is not used: the unknown end must surface on load",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: correspondents.csv",
+                        "roles": {
+                            "Key": "id"
+                        },
+                        "rows": "each row is a node"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "letters.csv",
+                        "call": "s.data.import({ config: { file }, name: 'letters.csv' }, { mode: 'merge' })"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "call": "the unknown end p13: s.data.fix(issue, <the fix code that leaves it out>)"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "call": "s.layout.set('force', { engine: 'forceatlas2', options: { seed: 1 } }); s.layout.settle()"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree", "betweenness", "closeness", "eigenvector", "louvain"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "the Louvain result",
+                            "node.size": "the Betweenness result"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "edge.opacity": "0.7 fixed",
+                            "edge.curvature": true
+                        },
+                        "how": "the Edge tab's Line opacity and curve on the edge Everything layer (s.styles.update)",
+                        "call": "s.styles.update(<edge Everything layer>, { set: { 'edge.opacity': 0.7, 'edge.curvature': true } })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "fix-a-data-issue",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "show-the-legend",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 6,
+                    "action": "Read the top brokers",
+                    "uiPath": "Data place > Calculated > the Betweenness result > inspector: histogram and Top 10",
+                    "check": "the Top 10 names, in order, the ten nodes with the highest Betweenness values in s.results.get(run), ties kept together",
+                    "status": "runnable",
+                    "sharedStep": "read-a-result-in-the-inspector"
+                }
+            ],
+            "deliverableCheck": "nodeLook 'node.color' follows Louvain groups and 'node.size' rises with Betweenness; the legend card shows; the Top 10 read matches the result; s.data.nodes() carries all five result columns for the metric table. The legend card shows without a press: page.getByRole('region', { name: 'Legend' }) is visible after prepare (the prepared style bindings open it: graphty/src/workspace/canvas/CanvasOverlays.tsx keys the card for any non-effect block not made by the file, and legendShown starts true), and its entries match s.styles.legend(). If the bound layer is listed in s.data.lastImport()?.styles?.layers (a file's own drawing does not open the key), press L once first. edgeLook 'edge.opacity' is 0.7 and 'edge.curvature' is true on every shown edge.",
+            "notes": "The broker table is what the reader learns from the result, so reading the Top 10 is walked here (the caveat of read-a-result-in-the-inspector). Placing nodes by lat/lon on a map is the Map variant of apply-a-layout, proven once; the figure uses ForceAtlas2. 'Prevent overlap' is a ForceAtlas2 option; set it if the catalog offers it. The legend is not walked: the prepared bindings already show the card, so pressing Legend (L) would hide it (graphty/src/workspace/toolbar/commands.ts view.legend); show-the-legend is proven once."
+        },
+        {
+            "id": "W177",
+            "name": "Scripted Historical Network Analysis Handed to an Interactive View (NetworkX or R)",
+            "scope": "in scope",
+            "deliverable": "a GEXF (or JSON) file with computed measures and communities, opened as an interactive view",
+            "data": "design/ui/studio/tool/files/messages.csv (from,to,emails; 23 rows over ids p01-p12), loaded as an undirected weighted edge list, standing in for the Quakers node and edge lists",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: messages.csv",
+                        "roles": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "emails"
+                        },
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "call": "s.runs.start('shortest-path', { source: 'p07', target: 'p10', ... the params PathForm.tsx passes }, { style: { name: 'Shortest path' } })"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["degree", "betweenness", "eigenvector", "clustering-coefficient", "louvain"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)"
+                    }
+                },
+                {
+                    "sharedStep": "combine-results-into-a-score",
+                    "params": {
+                        "call": "s.data.deriveScore('Broker score', [{ path: s.results.path(betweenness), weight: 1 }, { path: s.results.path(eigenvector), weight: 1 }], { kind: 'node' })"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channels": {
+                            "node.color": "the Louvain result"
+                        },
+                        "how": "written into the Everything layer with s.styles.proposeEncoding + s.styles.update, as the Style panel does"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "read-the-graph-overview",
+                "find-a-path",
+                "run-an-algorithm",
+                "combine-results-into-a-score",
+                "bind-a-node-style-to-a-column",
+                "inspect-a-node-or-edge",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 6,
+                    "action": "Check robustness of centrality under subsampling",
+                    "uiPath": "none",
+                    "check": "rank stability",
+                    "status": "pending",
+                    "pendingReason": "pending: element-only (shared step check-result-stability): no subsampling or rerun spread",
+                    "sharedStep": "check-result-stability"
+                }
+            ],
+            "deliverableCheck": "s.data.statistics() gives density, components and the largest component; the path result runs p07 to p10 in 3 hops (for example p07, p06, p12, p10); every node carries the five results and Broker score (per node equal to (b - minB)/(maxB - minB) + (e - minE)/(maxE - minE), with b and e read from s.results.get(run) for the Betweenness and Eigenvector runs, within 1e-9: deriveScore rescales each term to 0..1 before the weighted sum); the GEXF that export-data's GEXF variant writes is checked here by its content: the element's GEXF export of the open graph carries those columns.",
+            "notes": "Robustness of centrality under subsampling is element-only (check-result-stability) and pending in the app."
+        },
+        {
+            "id": "W178",
+            "name": "Temporal Change and Brokerage Across Historical Periods",
+            "scope": "in scope",
+            "deliverable": "figures per period and a table of betweenness rank changes",
+            "data": "ties-periods.csv (new fixture, 16 rows, undirected): columns source,target,start,end,uncertain over 10 people H01-H10. First period (inside 1600-1650): H01,H02,1605,1620,no; H02,H03,1610,1630,no; H03,H04,1612,1640,yes; H03,H05,1615,1645,no; H05,H06,1620,1640,no; H06,H07,1622,1648,yes; H07,H08,1625,1645,no; H06,H09,1630,1649,no. Second period (inside 1660-1700): H01,H10,1660,1680,no; H02,H10,1662,1690,no; H03,H08,1665,1685,yes; H04,H09,1670,1695,no; H05,H10,1672,1690,no; H06,H08,1675,1699,no; H08,H09,1680,1699,no; H09,H10,1685,1700,no. Every first-period tie ends before 1650 and every second-period tie starts after it; uncertain = yes on 3 rows (H03-H04, H06-H07, H03-H08). people-died.csv is not needed: removal order is H03 then H07",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: ties-periods.csv",
+                        "roles": {
+                            "From": "source",
+                            "To": "target"
+                        },
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "call": "s.time.setField({ edges: <start, end: end, unit year> }, { asDates: true })"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "call": "s.time.window({ from: '1600-01-01', to: '1650-01-01' })"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "runs": ["betweenness"],
+                        "style": "the style the app's Run passes (graphty/src/workspace/analyze/run.ts: layer named after the algorithm, 'Group N' layers for a grouping)",
+                        "order": "after the window"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "call": "s.selection.apply({ nodes: ['H03', 'H07'] }, 'replace', { cause: 'user' })"
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "call": "s.runs.start('removal-impact', { nodes: ['H03', 'H07'] })"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "call": "s.styles.add({ name: 'Uncertain', target: 'edge', selector: <uncertain == 'yes'>, set: { 'edge.style': 'dash' } })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "select-nodes-on-the-canvas",
+                "simulate-removing-nodes",
+                "add-a-style-layer-with-a-condition",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 7,
+                    "action": "Recompute betweenness after each ordered removal",
+                    "uiPath": "none",
+                    "check": "a rank change table",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step run-a-removal-sweep)",
+                    "sharedStep": "run-a-removal-sweep"
+                },
+                {
+                    "n": 2,
+                    "origStep": 9,
+                    "action": "Filmstrip of periods",
+                    "uiPath": "none",
+                    "check": "several graphs drawn side by side with shared colors and scales (the app shows one graph at a time)",
+                    "status": "pending",
+                    "pendingReason": "pending: missing (shared step compare-networks-side-by-side)",
+                    "sharedStep": "compare-networks-side-by-side"
+                }
+            ],
+            "deliverableCheck": "Shown ties are exactly the 8 first-period rows; Betweenness ran on that window (s.runs.get(id).scope); the removal-impact result (run on the visible graph, the default scope) has the cut-off set exactly {H01, H02, H04, H08} (removing H03 and H07 leaves {H01, H02}, {H04}, {H05, H06, H09} and {H08}; the largest part is kept), with componentsBefore 1 and componentsAfter 4 among H01-H09 (H10 has no tie in the window and, if it stays shown, adds one piece to both counts); edgeLook 'edge.style' is 'dash' on exactly H03-H04, H06-H07 and H03-H08 and 'solid' on the others, so the shown dashed ties are exactly H03-H04 and H06-H07.",
+            "notes": "Recomputing betweenness after each ordered removal and the period filmstrip are pending. A dashed edge is set through 'edge.style' ('dash'); graphty-element has no 'edge.pattern' property."
+        },
+        {
+            "id": "W179",
+            "name": "Uncertainty, Provenance and Two-Mode Data in a Historical Database",
+            "scope": "in scope",
+            "deliverable": "geographic, social and chronological views where uncertain statements are visibly marked and filterable, and a person-person projection of two-mode data",
+            "data": "Phase 1: letters.csv (new fixture, 20 rows): columns from,to,date,form,citation,certainty. Rows 1-19 join ids p01-p12 (each id at least once), dates 1650-01-01 to 1699-01-01 in steps of about 2.6 years, form = letter or visit, citation = 'Box <n>, f. <row>', certainty = 100 for rows 1-14 and 60 for rows 15-19; row 20 is p03 to p13 (p13 is in no node table: an unknown edge end) as statements (certainty is the score, citation the source), and letters-b.csv (new fixture, 5 rows, same columns, certainty 50-90) as the second source. Phase 2: the 'Davis Southern Women' sample (32 nodes, 89 edges, side 0 woman / 1 event) for the person-person projection",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "base": "Open a file: letters.csv",
+                        "roles": {
+                            "From": "from",
+                            "To": "to"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "letters-b.csv",
+                        "call": "s.data.import({ config: { file }, name: 'letters-b.csv' }, { mode: 'merge' })"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <certainty >= 80>, name: 'Certain' })"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "call": "s.styles.add({ name: 'Uncertain', target: 'edge', selector: <certainty < 80>, set: { 'edge.style': 'dash' } })"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "call": "s.time.setField({ edges: <date, unit year> }, { asDates: true })"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "call": "s.time.window({ from: '1650-01-01', to: '1700-01-01' })"
+                    }
+                },
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Davis Southern Women",
+                        "phase": 2,
+                        "why": "a second base open in a fresh page for the two-mode part"
+                    }
+                },
+                {
+                    "sharedStep": "project-shared-value-edges",
+                    "params": {
+                        "phase": 2,
+                        "experiment": "source-steps",
+                        "call": "s.data.editJoin(source, <edge between women sharing an event>)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "inspect-a-node-or-edge",
+                "add-a-filter-card",
+                "add-a-style-layer-with-a-condition",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "open-a-sample",
+                "project-shared-value-edges",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 3,
+                    "action": "Read an item's source",
+                    "uiPath": "Click an edge on the canvas (or find it with /) > inspector 'Values' tab",
+                    "check": "the inspector shows the edge's citation and certainty equal to s.data.edges() for that edge, and which source file it came from",
+                    "status": "runnable",
+                    "sharedStep": "inspect-a-node-or-edge"
+                }
+            ],
+            "deliverableCheck": "Phase 1: with the Certain card on, no shown edge has certainty under 80, and with it off edgeLook 'edge.style' is 'dash' on exactly the edges with certainty under 80 and 'solid' on the others; every edge records which of the two sources it came from (s.data.loads()); the time window shows only statements dated 1650-1700. Phase 2: the projection has only the 18 women as nodes, joined when they share an event.",
+            "notes": "Reading provenance is this workflow's purpose, so inspect-a-node-or-edge is walked (its caveat). The projection needs the source-steps experiment (?features=source-steps) and is partial. A dashed edge is set through 'edge.style' ('dash'); graphty-element has no 'edge.pattern' property."
+        },
+        {
+            "id": "W180",
+            "name": "Review Machine-Extracted Historical Ties (NER and LLM Extraction)",
+            "scope": "in scope",
+            "deliverable": "a reviewed tie list with confidence and links back to source passages, errors flagged",
+            "data": "extracted-ties.csv (new fixture, 15 rows, directed): columns subject,object,type,confidence,page,method; confidence 0.2-0.99 with 5 rows under 0.5; method = rule for 10 rows and llm for 5; rows 14-15 use 'Wm. Penn' where the others use 'William Penn'; page = 1-15",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "extracted-ties.csv",
+                        "note": "subject/object may not be guessed as ends; if the Data dock opens on the From/To picker, use load-tables-with-column-roles' prepare (From = subject, To = object)"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "call": "none expected: s.data.issues() is read and must hold no unknown ends"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "call": "s.data.mergeNodes(['William Penn', 'Wm. Penn'])",
+                        "reroute": "the step file routed this to join-columns-onto-nodes; merging two spellings is merge-matching-nodes"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <confidence >= 0.5>, name: 'Confident' })"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "call": "s.styles.add({ name: 'Inferred', target: 'edge', selector: <method == 'llm'>, set: { 'edge.style': 'dash' } })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "fix-a-data-issue",
+                "merge-matching-nodes",
+                "add-a-filter-card",
+                "inspect-a-node-or-edge",
+                "add-a-style-layer-with-a-condition",
+                "add-a-note",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "origStep": 5,
+                    "action": "Read an edge's evidence",
+                    "uiPath": "Click an edge on the canvas (or find it with /) > inspector 'Values' tab",
+                    "check": "the inspector shows page, method and confidence equal to s.data.edges() for that edge",
+                    "status": "runnable",
+                    "sharedStep": "inspect-a-node-or-edge"
+                },
+                {
+                    "n": 2,
+                    "origStep": 7,
+                    "action": "Flag an error on an edge",
+                    "uiPath": "With the edge selected, press N (or inspector '...' > 'Add note') > text 'Wrong relation type', tag 'error' > save",
+                    "check": "s.notes.list() holds the note on that edge with tag 'error', and the Notes place lists it",
+                    "status": "runnable",
+                    "sharedStep": "add-a-note"
+                },
+                {
+                    "n": 3,
+                    "origStep": 8,
+                    "action": "Measure extraction error on a sample",
+                    "uiPath": "none",
+                    "check": "precision/recall",
+                    "status": "pending",
+                    "pendingReason": "pending: element-only (shared step check-result-stability)",
+                    "sharedStep": "check-result-stability"
+                }
+            ],
+            "deliverableCheck": "'Wm. Penn' is merged into 'William Penn'; the shown ties have confidence 0.5 or more; edgeLook 'edge.style' is 'dash' on exactly the 5 llm rows and 'solid' on the others; the error note sits on the edge the walk flagged; s.data.edges({ scope: 'visible' }) with page and confidence is the reviewed list Export > Data writes.",
+            "notes": "Reviewing evidence and flagging errors on what was read is the workflow's purpose, so the edge read and the note are walked (inspect-a-node-or-edge's caveat; the note depends on the edge the reader just read). Measuring extraction precision and recall is pending (check-result-stability is element-only). A dashed edge is set through 'edge.style' ('dash'); graphty-element has no 'edge.pattern' property."
+        }
+    ]
+}

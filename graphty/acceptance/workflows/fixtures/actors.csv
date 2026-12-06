@@ -1,0 +1,9 @@
+id,type,sector,alignment
+Mayor,person,government,supportive
+Council,organization,government,neutral
+Developer Co,organization,business,opposed
+Chamber,organization,business,opposed
+Tenants union,organization,civil society,supportive
+Ana Ruiz,person,civil society,supportive
+Ben Cho,person,business,neutral
+Press,organization,media,neutral

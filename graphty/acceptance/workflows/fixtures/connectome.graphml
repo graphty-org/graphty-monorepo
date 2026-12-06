@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="region" for="node" attr.name="region" attr.type="string"/>
+  <key id="module" for="node" attr.name="module" attr.type="string"/>
+  <key id="x" for="node" attr.name="x" attr.type="double"/>
+  <key id="y" for="node" attr.name="y" attr.type="double"/>
+  <key id="z" for="node" attr.name="z" attr.type="double"/>
+  <key id="weight" for="edge" attr.name="weight" attr.type="double"/>
+  <graph id="G" edgedefault="undirected">
+    <node id="r01"><data key="region">r01</data><data key="module">A</data><data key="x">0</data><data key="y">0</data><data key="z">0</data></node>
+    <node id="r02"><data key="region">r02</data><data key="module">A</data><data key="x">10</data><data key="y">0</data><data key="z">5</data></node>
+    <node id="r03"><data key="region">r03</data><data key="module">A</data><data key="x">20</data><data key="y">0</data><data key="z">0</data></node>
+    <node id="r04"><data key="region">r04</data><data key="module">A</data><data key="x">30</data><data key="y">0</data><data key="z">5</data></node>
+    <node id="r05"><data key="region">r05</data><data key="module">B</data><data key="x">0</data><data key="y">10</data><data key="z">0</data></node>
+    <node id="r06"><data key="region">r06</data><data key="module">B</data><data key="x">10</data><data key="y">10</data><data key="z">5</data></node>
+    <node id="r07"><data key="region">r07</data><data key="module">B</data><data key="x">20</data><data key="y">10</data><data key="z">0</data></node>
+    <node id="r08"><data key="region">r08</data><data key="module">B</data><data key="x">30</data><data key="y">10</data><data key="z">5</data></node>
+    <node id="r09"><data key="region">r09</data><data key="module">C</data><data key="x">0</data><data key="y">20</data><data key="z">0</data></node>
+    <node id="r10"><data key="region">r10</data><data key="module">C</data><data key="x">10</data><data key="y">20</data><data key="z">5</data></node>
+    <node id="r11"><data key="region">r11</data><data key="module">C</data><data key="x">20</data><data key="y">20</data><data key="z">0</data></node>
+    <node id="r12"><data key="region">r12</data><data key="module">C</data><data key="x">30</data><data key="y">20</data><data key="z">5</data></node>
+    <edge source="r01" target="r02"><data key="weight">0.8</data></edge>
+    <edge source="r02" target="r03"><data key="weight">0.8</data></edge>
+    <edge source="r03" target="r04"><data key="weight">0.8</data></edge>
+    <edge source="r04" target="r01"><data key="weight">0.8</data></edge>
+    <edge source="r05" target="r06"><data key="weight">0.8</data></edge>
+    <edge source="r06" target="r07"><data key="weight">0.8</data></edge>
+    <edge source="r07" target="r08"><data key="weight">0.8</data></edge>
+    <edge source="r08" target="r05"><data key="weight">0.8</data></edge>
+    <edge source="r09" target="r10"><data key="weight">0.8</data></edge>
+    <edge source="r10" target="r11"><data key="weight">0.8</data></edge>
+    <edge source="r11" target="r12"><data key="weight">0.8</data></edge>
+    <edge source="r12" target="r09"><data key="weight">0.8</data></edge>
+    <edge source="r04" target="r05"><data key="weight">0.2</data></edge>
+    <edge source="r08" target="r09"><data key="weight">0.2</data></edge>
+    <edge source="r12" target="r01"><data key="weight">0.2</data></edge>
+  </graph>
+</graphml>

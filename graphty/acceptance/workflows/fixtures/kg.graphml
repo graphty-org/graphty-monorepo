@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="label" for="node" attr.name="label" attr.type="string"/>
+  <key id="type" for="node" attr.name="type" attr.type="string"/>
+  <key id="predicate" for="edge" attr.name="predicate" attr.type="string"/>
+  <graph id="G" edgedefault="directed">
+    <node id="Aspirin"><data key="label">Aspirin</data><data key="type">drug</data></node>
+    <node id="Headache"><data key="label">Headache</data><data key="type">condition</data></node>
+    <node id="Fever"><data key="label">Fever</data><data key="type">condition</data></node>
+    <node id="COX1"><data key="label">COX1</data><data key="type">protein</data></node>
+    <node id="COX2"><data key="label">COX2</data><data key="type">protein</data></node>
+    <node id="Drug01"><data key="label">Drug01</data><data key="type">drug</data></node>
+    <node id="Drug02"><data key="label">Drug02</data><data key="type">drug</data></node>
+    <node id="Drug03"><data key="label">Drug03</data><data key="type">drug</data></node>
+    <node id="Drug04"><data key="label">Drug04</data><data key="type">drug</data></node>
+    <node id="Drug05"><data key="label">Drug05</data><data key="type">drug</data></node>
+    <node id="Drug06"><data key="label">Drug06</data><data key="type">drug</data></node>
+    <node id="Drug07"><data key="label">Drug07</data><data key="type">drug</data></node>
+    <node id="Drug08"><data key="label">Drug08</data><data key="type">drug</data></node>
+    <node id="Drug09"><data key="label">Drug09</data><data key="type">drug</data></node>
+    <node id="Drug10"><data key="label">Drug10</data><data key="type">drug</data></node>
+    <node id="Drug11"><data key="label">Drug11</data><data key="type">drug</data></node>
+    <node id="Drug12"><data key="label">Drug12</data><data key="type">drug</data></node>
+    <node id="Drug13"><data key="label">Drug13</data><data key="type">drug</data></node>
+    <node id="Drug14"><data key="label">Drug14</data><data key="type">drug</data></node>
+    <node id="Drug15"><data key="label">Drug15</data><data key="type">drug</data></node>
+    <node id="Drug16"><data key="label">Drug16</data><data key="type">drug</data></node>
+    <node id="Drug17"><data key="label">Drug17</data><data key="type">drug</data></node>
+    <node id="Drug18"><data key="label">Drug18</data><data key="type">drug</data></node>
+    <node id="Drug19"><data key="label">Drug19</data><data key="type">drug</data></node>
+    <node id="Drug20"><data key="label">Drug20</data><data key="type">drug</data></node>
+    <node id="Drug21"><data key="label">Drug21</data><data key="type">drug</data></node>
+    <node id="Drug22"><data key="label">Drug22</data><data key="type">drug</data></node>
+    <node id="Drug23"><data key="label">Drug23</data><data key="type">drug</data></node>
+    <node id="Drug24"><data key="label">Drug24</data><data key="type">drug</data></node>
+    <node id="Drug25"><data key="label">Drug25</data><data key="type">drug</data></node>
+    <node id="Drug26"><data key="label">Drug26</data><data key="type">drug</data></node>
+    <node id="Drug27"><data key="label">Drug27</data><data key="type">drug</data></node>
+    <node id="Drug28"><data key="label">Drug28</data><data key="type">drug</data></node>
+    <node id="Drug29"><data key="label">Drug29</data><data key="type">drug</data></node>
+    <node id="Drug30"><data key="label">Drug30</data><data key="type">drug</data></node>
+    <edge id="e1" source="Aspirin" target="Headache"><data key="predicate">treats</data></edge>
+    <edge id="e2" source="Aspirin" target="Fever"><data key="predicate">treats</data></edge>
+    <edge id="e3" source="Aspirin" target="COX1"><data key="predicate">inhibits</data></edge>
+    <edge id="e4" source="Aspirin" target="COX2"><data key="predicate">inhibits</data></edge>
+    <edge id="e5" source="Aspirin" target="Drug01"><data key="predicate">similar_to</data></edge>
+    <edge id="e6" source="Aspirin" target="Drug02"><data key="predicate">similar_to</data></edge>
+    <edge id="e7" source="Aspirin" target="Drug03"><data key="predicate">similar_to</data></edge>
+    <edge id="e8" source="Aspirin" target="Drug04"><data key="predicate">similar_to</data></edge>
+    <edge id="e9" source="Aspirin" target="Drug05"><data key="predicate">similar_to</data></edge>
+    <edge id="e10" source="Aspirin" target="Drug06"><data key="predicate">similar_to</data></edge>
+    <edge id="e11" source="Aspirin" target="Drug07"><data key="predicate">similar_to</data></edge>
+    <edge id="e12" source="Aspirin" target="Drug08"><data key="predicate">similar_to</data></edge>
+    <edge id="e13" source="Aspirin" target="Drug09"><data key="predicate">similar_to</data></edge>
+    <edge id="e14" source="Aspirin" target="Drug10"><data key="predicate">similar_to</data></edge>
+    <edge id="e15" source="Aspirin" target="Drug11"><data key="predicate">similar_to</data></edge>
+    <edge id="e16" source="Aspirin" target="Drug12"><data key="predicate">similar_to</data></edge>
+    <edge id="e17" source="Aspirin" target="Drug13"><data key="predicate">similar_to</data></edge>
+    <edge id="e18" source="Aspirin" target="Drug14"><data key="predicate">similar_to</data></edge>
+    <edge id="e19" source="Aspirin" target="Drug15"><data key="predicate">similar_to</data></edge>
+    <edge id="e20" source="Aspirin" target="Drug16"><data key="predicate">similar_to</data></edge>
+    <edge id="e21" source="Aspirin" target="Drug17"><data key="predicate">similar_to</data></edge>
+    <edge id="e22" source="Aspirin" target="Drug18"><data key="predicate">similar_to</data></edge>
+    <edge id="e23" source="Aspirin" target="Drug19"><data key="predicate">similar_to</data></edge>
+    <edge id="e24" source="Aspirin" target="Drug20"><data key="predicate">similar_to</data></edge>
+    <edge id="e25" source="Aspirin" target="Drug21"><data key="predicate">similar_to</data></edge>
+    <edge id="e26" source="Aspirin" target="Drug22"><data key="predicate">similar_to</data></edge>
+    <edge id="e27" source="Aspirin" target="Drug23"><data key="predicate">similar_to</data></edge>
+    <edge id="e28" source="Aspirin" target="Drug24"><data key="predicate">similar_to</data></edge>
+    <edge id="e29" source="Aspirin" target="Drug25"><data key="predicate">similar_to</data></edge>
+    <edge id="e30" source="Aspirin" target="Drug26"><data key="predicate">similar_to</data></edge>
+    <edge id="e31" source="Aspirin" target="Drug27"><data key="predicate">similar_to</data></edge>
+    <edge id="e32" source="Aspirin" target="Drug28"><data key="predicate">similar_to</data></edge>
+    <edge id="e33" source="Aspirin" target="Drug29"><data key="predicate">similar_to</data></edge>
+    <edge id="e34" source="Aspirin" target="Drug30"><data key="predicate">similar_to</data></edge>
+  </graph>
+</graphml>

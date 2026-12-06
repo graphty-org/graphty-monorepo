@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gexf xmlns="http://gexf.net/1.3" xmlns:viz="http://gexf.net/1.3/viz" version="1.3">
+  <graph defaultedgetype="directed" mode="static">
+    <attributes class="node" mode="static">
+      <attribute id="type" title="type" type="string"/>
+      <attribute id="out_bytes" title="out_bytes" type="integer"/>
+    </attributes>
+    <attributes class="edge" mode="static">
+      <attribute id="sessions" title="sessions" type="integer"/>
+      <attribute id="bytes" title="bytes" type="integer"/>
+    </attributes>
+    <nodes>
+      <node id="X1" label="X1"><attvalues><attvalue for="type" value="external"/><attvalue for="out_bytes" value="900"/></attvalues><viz:position x="-20" y="0" z="0"/></node>
+      <node id="X2" label="X2"><attvalues><attvalue for="type" value="external"/><attvalue for="out_bytes" value="300"/></attvalues><viz:position x="-20" y="8" z="0"/></node>
+      <node id="W1" label="W1"><attvalues><attvalue for="type" value="workstation"/><attvalue for="out_bytes" value="700"/></attvalues><viz:position x="-5" y="-6" z="0"/></node>
+      <node id="W2" label="W2"><attvalues><attvalue for="type" value="workstation"/><attvalue for="out_bytes" value="500"/></attvalues><viz:position x="-5" y="0" z="0"/></node>
+      <node id="W3" label="W3"><attvalues><attvalue for="type" value="workstation"/><attvalue for="out_bytes" value="100"/></attvalues><viz:position x="-5" y="6" z="0"/></node>
+      <node id="W4" label="W4"><attvalues><attvalue for="type" value="workstation"/><attvalue for="out_bytes" value="50"/></attvalues><viz:position x="-5" y="12" z="0"/></node>
+      <node id="S1" label="S1"><attvalues><attvalue for="type" value="server"/><attvalue for="out_bytes" value="20"/></attvalues><viz:position x="10" y="6" z="5"/></node>
+      <node id="S2" label="S2"><attvalues><attvalue for="type" value="server"/><attvalue for="out_bytes" value="400"/></attvalues><viz:position x="10" y="0" z="5"/></node>
+      <node id="S3" label="S3"><attvalues><attvalue for="type" value="server"/><attvalue for="out_bytes" value="10"/></attvalues><viz:position x="20" y="0" z="5"/></node>
+    </nodes>
+    <edges>
+      <edge id="e1" source="X1" target="W1"><attvalues><attvalue for="sessions" value="40"/><attvalue for="bytes" value="8000"/></attvalues></edge>
+      <edge id="e2" source="X1" target="W2"><attvalues><attvalue for="sessions" value="12"/><attvalue for="bytes" value="2400"/></attvalues></edge>
+      <edge id="e3" source="X2" target="W3"><attvalues><attvalue for="sessions" value="5"/><attvalue for="bytes" value="900"/></attvalues></edge>
+      <edge id="e4" source="W1" target="W2"><attvalues><attvalue for="sessions" value="8"/><attvalue for="bytes" value="1500"/></attvalues></edge>
+      <edge id="e5" source="W1" target="S1"><attvalues><attvalue for="sessions" value="20"/><attvalue for="bytes" value="5000"/></attvalues></edge>
+      <edge id="e6" source="W2" target="S2"><attvalues><attvalue for="sessions" value="15"/><attvalue for="bytes" value="4200"/></attvalues></edge>
+      <edge id="e7" source="S2" target="S3"><attvalues><attvalue for="sessions" value="6"/><attvalue for="bytes" value="3000"/></attvalues></edge>
+      <edge id="e8" source="W3" target="S1"><attvalues><attvalue for="sessions" value="3"/><attvalue for="bytes" value="400"/></attvalues></edge>
+      <edge id="e9" source="W4" target="S1"><attvalues><attvalue for="sessions" value="2"/><attvalue for="bytes" value="100"/></attvalues></edge>
+    </edges>
+  </graph>
+</gexf>

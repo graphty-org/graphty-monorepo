@@ -1,0 +1,8 @@
+node,type
+Stress,latent
+Health,latent
+s1,observed
+s2,observed
+s3,observed
+h1,observed
+h2,observed

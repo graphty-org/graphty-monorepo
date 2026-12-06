@@ -1,0 +1,11 @@
+parent,child,length,gamma,hybrid
+R,n1,1.0,,false
+R,n2,1.2,,false
+n1,A,2.0,,false
+n1,h1,0.5,0.72,true
+n2,h1,0.6,0.28,true
+h1,B,1.5,,false
+n2,n3,0.4,,false
+n3,C,1.1,,false
+n3,D,1.3,,false
+n2,E,2.2,,false

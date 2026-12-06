@@ -1,0 +1,8 @@
+source,target,kind
+Ana,Ben,day
+Ana,Cara,day
+Ben,Cara, day
+Cara,Dev,night
+Dev,Eli,Night
+Eli,Ana,night
+Ana,Ben,day

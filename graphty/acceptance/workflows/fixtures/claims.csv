@@ -1,0 +1,12 @@
+interview,from,to,sign,quote
+I1,Rent,Stress,+,"Rent eats everything we earn."
+I1,Stress,Sleep,-,"I lie awake doing sums."
+I2,Rent,Stress,+,"Every rise in rent is a new worry."
+I2,Stress,Work hours,+,"I took a second job."
+I2,Work hours,Sleep,-,"Night shifts ruin my sleep."
+I3,Rent,Stress,+,"The rent letter is the worst day of the month."
+I3,Sleep,Health,+,"When I sleep I cope."
+I3,Health,Work hours,+,"Healthy weeks I can do more shifts."
+I3,Work hours,Income,+,"More hours, more money."
+I3,Income,Stress,-,"A good month calms everything."
+I3,Anxiety,Sleep,-,"Worry keeps me up."

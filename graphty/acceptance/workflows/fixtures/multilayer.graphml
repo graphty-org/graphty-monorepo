@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="label" for="node" attr.name="label" attr.type="string"/>
+  <key id="layer" for="node" attr.name="layer" attr.type="string"/>
+  <key id="kind" for="edge" attr.name="kind" attr.type="string"/>
+  <graph id="G" edgedefault="undirected">
+    <node id="D1"><data key="label">Metformin</data><data key="layer">drug</data></node>
+    <node id="D2"><data key="label">Aspirin</data><data key="layer">drug</data></node>
+    <node id="P1"><data key="label">AMPK</data><data key="layer">protein</data></node>
+    <node id="P2"><data key="label">COX2</data><data key="layer">protein</data></node>
+    <node id="P3"><data key="label">mTOR</data><data key="layer">protein</data></node>
+    <node id="P4"><data key="label">TNF</data><data key="layer">protein</data></node>
+    <node id="Z1"><data key="label">Diabetes</data><data key="layer">disease</data></node>
+    <node id="Z2"><data key="label">Inflammation</data><data key="layer">disease</data></node>
+    <node id="Z3"><data key="label">Cancer</data><data key="layer">disease</data></node>
+    <edge id="e1" source="D1" target="P1"><data key="kind">inter</data></edge>
+    <edge id="e2" source="D2" target="P2"><data key="kind">inter</data></edge>
+    <edge id="e3" source="P1" target="P3"><data key="kind">intra</data></edge>
+    <edge id="e4" source="P2" target="P4"><data key="kind">intra</data></edge>
+    <edge id="e5" source="P3" target="P4"><data key="kind">intra</data></edge>
+    <edge id="e6" source="P1" target="Z1"><data key="kind">inter</data></edge>
+    <edge id="e7" source="P4" target="Z2"><data key="kind">inter</data></edge>
+    <edge id="e8" source="P3" target="Z3"><data key="kind">inter</data></edge>
+    <edge id="e9" source="Z1" target="Z3"><data key="kind">intra</data></edge>
+  </graph>
+</graphml>

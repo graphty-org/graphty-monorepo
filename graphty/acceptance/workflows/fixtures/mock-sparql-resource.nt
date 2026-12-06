@@ -1,0 +1,183 @@
+<http://example.org/Ada> <http://www.w3.org/2000/01/rdf-schema#label> "Ada Lovelace"@en .
+<http://example.org/Ada> <http://www.w3.org/2000/01/rdf-schema#label> "Ada Lovelace"@de .
+<http://example.org/Ada> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P01> .
+<http://example.org/P01> <http://www.w3.org/2000/01/rdf-schema#label> "Person P01" .
+<http://example.org/P01> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P02> .
+<http://example.org/P02> <http://www.w3.org/2000/01/rdf-schema#label> "Person P02" .
+<http://example.org/P02> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P03> .
+<http://example.org/P03> <http://www.w3.org/2000/01/rdf-schema#label> "Person P03" .
+<http://example.org/P03> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P04> .
+<http://example.org/P04> <http://www.w3.org/2000/01/rdf-schema#label> "Person P04" .
+<http://example.org/P04> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P05> .
+<http://example.org/P05> <http://www.w3.org/2000/01/rdf-schema#label> "Person P05" .
+<http://example.org/P05> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P06> .
+<http://example.org/P06> <http://www.w3.org/2000/01/rdf-schema#label> "Person P06" .
+<http://example.org/P06> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P07> .
+<http://example.org/P07> <http://www.w3.org/2000/01/rdf-schema#label> "Person P07" .
+<http://example.org/P07> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P08> .
+<http://example.org/P08> <http://www.w3.org/2000/01/rdf-schema#label> "Person P08" .
+<http://example.org/P08> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P09> .
+<http://example.org/P09> <http://www.w3.org/2000/01/rdf-schema#label> "Person P09" .
+<http://example.org/P09> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P10> .
+<http://example.org/P10> <http://www.w3.org/2000/01/rdf-schema#label> "Person P10" .
+<http://example.org/P10> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P11> .
+<http://example.org/P11> <http://www.w3.org/2000/01/rdf-schema#label> "Person P11" .
+<http://example.org/P11> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P12> .
+<http://example.org/P12> <http://www.w3.org/2000/01/rdf-schema#label> "Person P12" .
+<http://example.org/P12> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P13> .
+<http://example.org/P13> <http://www.w3.org/2000/01/rdf-schema#label> "Person P13" .
+<http://example.org/P13> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P14> .
+<http://example.org/P14> <http://www.w3.org/2000/01/rdf-schema#label> "Person P14" .
+<http://example.org/P14> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P15> .
+<http://example.org/P15> <http://www.w3.org/2000/01/rdf-schema#label> "Person P15" .
+<http://example.org/P15> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P16> .
+<http://example.org/P16> <http://www.w3.org/2000/01/rdf-schema#label> "Person P16" .
+<http://example.org/P16> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P17> .
+<http://example.org/P17> <http://www.w3.org/2000/01/rdf-schema#label> "Person P17" .
+<http://example.org/P17> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P18> .
+<http://example.org/P18> <http://www.w3.org/2000/01/rdf-schema#label> "Person P18" .
+<http://example.org/P18> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P19> .
+<http://example.org/P19> <http://www.w3.org/2000/01/rdf-schema#label> "Person P19" .
+<http://example.org/P19> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P20> .
+<http://example.org/P20> <http://www.w3.org/2000/01/rdf-schema#label> "Person P20" .
+<http://example.org/P20> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P21> .
+<http://example.org/P21> <http://www.w3.org/2000/01/rdf-schema#label> "Person P21" .
+<http://example.org/P21> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P22> .
+<http://example.org/P22> <http://www.w3.org/2000/01/rdf-schema#label> "Person P22" .
+<http://example.org/P22> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P23> .
+<http://example.org/P23> <http://www.w3.org/2000/01/rdf-schema#label> "Person P23" .
+<http://example.org/P23> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P24> .
+<http://example.org/P24> <http://www.w3.org/2000/01/rdf-schema#label> "Person P24" .
+<http://example.org/P24> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/knows> <http://example.org/P25> .
+<http://example.org/P25> <http://www.w3.org/2000/01/rdf-schema#label> "Person P25" .
+<http://example.org/P25> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W01> .
+<http://example.org/W01> <http://www.w3.org/2000/01/rdf-schema#label> "Work W01" .
+<http://example.org/W01> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W02> .
+<http://example.org/W02> <http://www.w3.org/2000/01/rdf-schema#label> "Work W02" .
+<http://example.org/W02> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W03> .
+<http://example.org/W03> <http://www.w3.org/2000/01/rdf-schema#label> "Work W03" .
+<http://example.org/W03> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W04> .
+<http://example.org/W04> <http://www.w3.org/2000/01/rdf-schema#label> "Work W04" .
+<http://example.org/W04> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W05> .
+<http://example.org/W05> <http://www.w3.org/2000/01/rdf-schema#label> "Work W05" .
+<http://example.org/W05> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W06> .
+<http://example.org/W06> <http://www.w3.org/2000/01/rdf-schema#label> "Work W06" .
+<http://example.org/W06> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W07> .
+<http://example.org/W07> <http://www.w3.org/2000/01/rdf-schema#label> "Work W07" .
+<http://example.org/W07> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W08> .
+<http://example.org/W08> <http://www.w3.org/2000/01/rdf-schema#label> "Work W08" .
+<http://example.org/W08> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W09> .
+<http://example.org/W09> <http://www.w3.org/2000/01/rdf-schema#label> "Work W09" .
+<http://example.org/W09> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W10> .
+<http://example.org/W10> <http://www.w3.org/2000/01/rdf-schema#label> "Work W10" .
+<http://example.org/W10> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W11> .
+<http://example.org/W11> <http://www.w3.org/2000/01/rdf-schema#label> "Work W11" .
+<http://example.org/W11> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W12> .
+<http://example.org/W12> <http://www.w3.org/2000/01/rdf-schema#label> "Work W12" .
+<http://example.org/W12> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W13> .
+<http://example.org/W13> <http://www.w3.org/2000/01/rdf-schema#label> "Work W13" .
+<http://example.org/W13> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W14> .
+<http://example.org/W14> <http://www.w3.org/2000/01/rdf-schema#label> "Work W14" .
+<http://example.org/W14> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/wrote> <http://example.org/W15> .
+<http://example.org/W15> <http://www.w3.org/2000/01/rdf-schema#label> "Work W15" .
+<http://example.org/W15> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Work> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I01> .
+<http://example.org/I01> <http://www.w3.org/2000/01/rdf-schema#label> "Person I01" .
+<http://example.org/I01> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I02> .
+<http://example.org/I02> <http://www.w3.org/2000/01/rdf-schema#label> "Person I02" .
+<http://example.org/I02> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I03> .
+<http://example.org/I03> <http://www.w3.org/2000/01/rdf-schema#label> "Person I03" .
+<http://example.org/I03> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I04> .
+<http://example.org/I04> <http://www.w3.org/2000/01/rdf-schema#label> "Person I04" .
+<http://example.org/I04> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I05> .
+<http://example.org/I05> <http://www.w3.org/2000/01/rdf-schema#label> "Person I05" .
+<http://example.org/I05> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I06> .
+<http://example.org/I06> <http://www.w3.org/2000/01/rdf-schema#label> "Person I06" .
+<http://example.org/I06> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I07> .
+<http://example.org/I07> <http://www.w3.org/2000/01/rdf-schema#label> "Person I07" .
+<http://example.org/I07> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I08> .
+<http://example.org/I08> <http://www.w3.org/2000/01/rdf-schema#label> "Person I08" .
+<http://example.org/I08> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I09> .
+<http://example.org/I09> <http://www.w3.org/2000/01/rdf-schema#label> "Person I09" .
+<http://example.org/I09> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I10> .
+<http://example.org/I10> <http://www.w3.org/2000/01/rdf-schema#label> "Person I10" .
+<http://example.org/I10> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I11> .
+<http://example.org/I11> <http://www.w3.org/2000/01/rdf-schema#label> "Person I11" .
+<http://example.org/I11> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/influenced> <http://example.org/I12> .
+<http://example.org/I12> <http://www.w3.org/2000/01/rdf-schema#label> "Person I12" .
+<http://example.org/I12> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/Ada> <http://example.org/memberOf> <http://example.org/O01> .
+<http://example.org/O01> <http://www.w3.org/2000/01/rdf-schema#label> "Organization O01" .
+<http://example.org/O01> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/Ada> <http://example.org/memberOf> <http://example.org/O02> .
+<http://example.org/O02> <http://www.w3.org/2000/01/rdf-schema#label> "Organization O02" .
+<http://example.org/O02> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/Ada> <http://example.org/memberOf> <http://example.org/O03> .
+<http://example.org/O03> <http://www.w3.org/2000/01/rdf-schema#label> "Organization O03" .
+<http://example.org/O03> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/Ada> <http://example.org/memberOf> <http://example.org/O04> .
+<http://example.org/O04> <http://www.w3.org/2000/01/rdf-schema#label> "Organization O04" .
+<http://example.org/O04> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/Ada> <http://example.org/memberOf> <http://example.org/O05> .
+<http://example.org/O05> <http://www.w3.org/2000/01/rdf-schema#label> "Organization O05" .
+<http://example.org/O05> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/Ada> <http://example.org/memberOf> <http://example.org/O06> .
+<http://example.org/O06> <http://www.w3.org/2000/01/rdf-schema#label> "Organization O06" .
+<http://example.org/O06> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/Ada> <http://example.org/memberOf> <http://example.org/O07> .
+<http://example.org/O07> <http://www.w3.org/2000/01/rdf-schema#label> "Organization O07" .
+<http://example.org/O07> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/Ada> <http://example.org/memberOf> <http://example.org/O08> .
+<http://example.org/O08> <http://www.w3.org/2000/01/rdf-schema#label> "Organization O08" .
+<http://example.org/O08> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .

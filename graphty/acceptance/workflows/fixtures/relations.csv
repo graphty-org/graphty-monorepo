@@ -1,0 +1,10 @@
+from,to,kind,amount,date
+P1,A1,owns,,2023-12-01
+P2,A2,owns,,2023-12-01
+P3,A3,owns,,2023-12-01
+P4,A4,owns,,2023-12-01
+A1,A2,transfer,900,2024-01-05
+A2,A3,transfer,850,2024-01-20
+A3,A4,transfer,800,2024-02-10
+A4,A1,transfer,780,2024-03-01
+A1,A3,transfer,50,2024-06-15

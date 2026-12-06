@@ -1,0 +1,41 @@
+source,target,count
+IBM Corp,Samsung Electronics,5
+IBM Corp,Siemens AG,1
+IBM Corp,Google LLC,4
+IBM Corp,Philips,2
+IBM Corp,Google Inc,4
+International Business Machines,Samsung Electronics,1
+International Business Machines,Bosch,4
+International Business Machines,Toyota,1
+Samsung Electronics,Qualcomm,5
+Samsung Electronics,Huawei,2
+Samsung Electronics,Google LLC,1
+Samsung Electronics,Philips,4
+Canon Inc,Toyota,3
+Canon Inc,Google Inc,2
+Sony Group,Panasonic,3
+Sony Group,Toyota,4
+Sony Group,Apple Inc,5
+Sony Group,Ericsson,4
+Intel Corp,Panasonic,4
+Intel Corp,Nokia,3
+Qualcomm,Ericsson,1
+Huawei,Siemens AG,3
+Huawei,Apple Inc,3
+Huawei,Nokia,5
+Huawei,Philips,4
+LG Electronics,Panasonic,2
+LG Electronics,Bosch,1
+Panasonic,Siemens AG,5
+Panasonic,Google LLC,3
+Siemens AG,Nokia,3
+Siemens AG,Philips,2
+Bosch,Nokia,4
+Bosch,Philips,3
+Toyota,Apple Inc,3
+Toyota,Nokia,5
+Microsoft,Google Inc,2
+Google LLC,Google Inc,3
+Apple Inc,Ericsson,5
+Nokia,Ericsson,1
+Toyota,Bosch ,3

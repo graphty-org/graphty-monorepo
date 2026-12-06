@@ -1,0 +1,17 @@
+[{"CXVersion":"2.0","hasFragments":false},
+{"metaData":[{"name":"attributeDeclarations","elementCount":1},{"name":"nodes","elementCount":5},{"name":"edges","elementCount":6}]},
+{"attributeDeclarations":[{"nodes":{"name":{"d":"string"},"team":{"d":"string"}}}]},
+{"nodes":[
+{"id":1,"v":{"name":"Ana","team":"red"}},
+{"id":2,"v":{"name":"Ben","team":"red"}},
+{"id":3,"v":{"name":"Cara","team":"blue"}},
+{"id":4,"v":{"name":"Dev","team":"blue"}},
+{"id":5,"v":{"name":"Eli","team":"green"}}]},
+{"edges":[
+{"id":11,"s":1,"t":2},
+{"id":12,"s":1,"t":3},
+{"id":13,"s":2,"t":3},
+{"id":14,"s":3,"t":4},
+{"id":15,"s":4,"t":5},
+{"id":16,"s":5,"t":1}]},
+{"status":[{"error":"","success":true}]}]

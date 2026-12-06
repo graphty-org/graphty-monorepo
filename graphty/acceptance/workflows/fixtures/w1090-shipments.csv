@@ -1,0 +1,41 @@
+shipper,consignee,product,date,grade
+Ridge Mining,Nova Smelting,ore,2024-01-10,A
+Nova Smelting,Acme Trading Co,ore,2024-02-11,B
+Acme Trading Co,Harbor Metals,ore,2024-03-12,C
+ACME TRADING CO LTD,Delta Refining,parts,2024-04-13,A
+Harbor Metals,Orion Parts,parts,2024-05-14,B
+Delta Refining,Summit Assembly,parts,2024-06-15,C
+Orion Parts,Vega Components,parts,2024-07-16,A
+Summit Assembly,Polar Motors,parts,2024-08-17,B
+Vega Components,Brand North,parts,2024-09-18,C
+Polar Motors,Brand South,parts,2024-01-10,A
+Crest Alloys,Kite Logistics,parts,2024-02-11,B
+Kite Logistics,Lark Foods,parts,2024-03-12,C
+Crest Alloys,Harbor Metals,parts,2024-04-13,A
+Lark Foods,Brand South,parts,2024-05-14,B
+Ridge Mining,Crest Alloys,parts,2024-06-15,C
+Ridge Mining,Nova Smelting,ore,2024-10-01,A
+Nova Smelting,Acme Trading Co,ore,2024-11-02,B
+Acme Trading Co,Harbor Metals,ore,2024-12-03,C
+ACME TRADING CO LTD,Delta Refining,parts,2024-10-04,A
+Harbor Metals,Orion Parts,parts,2024-11-05,B
+Delta Refining,Summit Assembly,parts,2024-12-06,C
+Orion Parts,Vega Components,parts,2024-10-07,A
+Summit Assembly,Polar Motors,parts,2024-11-08,B
+Vega Components,Brand North,parts,2024-12-09,C
+Polar Motors,Brand South,parts,2024-10-01,A
+Ridge Mining,Nova Smelting,ore,2023-01-20,A
+Nova Smelting,Acme Trading Co,ore,2023-02-21,B
+Acme Trading Co,Harbor Metals,ore,2023-03-22,C
+ACME TRADING CO LTD,Delta Refining,parts,2023-04-23,A
+Harbor Metals,Orion Parts,parts,2023-05-24,B
+Delta Refining,Summit Assembly,parts,2023-06-25,C
+Orion Parts,Vega Components,parts,2023-07-26,A
+Summit Assembly,Polar Motors,parts,2023-08-27,B
+Vega Components,Brand North,parts,2023-09-28,C
+Polar Motors,Brand South,parts,2023-01-20,A
+Lark Foods,Brand North,parts,2025-01-05,B
+Kite Logistics,Brand South,parts,2025-02-05,C
+Delta Refining,Orion Parts,parts,2025-03-05,A
+Orion Parts,Polar Motors,parts,2025-04-05,B
+Ridge Mining,Harbor Metals,ore,2025-05-05,C

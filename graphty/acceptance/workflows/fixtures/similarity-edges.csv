@@ -1,0 +1,16 @@
+source,target,similarity
+A,B,0.9
+A,C,0.7
+A,D,0.1
+A,E,0.2
+A,F,0.3
+B,C,0.6
+B,D,0.4
+B,E,0.45
+B,F,0.15
+C,D,0.25
+C,E,0.35
+C,F,0.05
+D,E,0.8
+D,F,0.3
+E,F,0.2

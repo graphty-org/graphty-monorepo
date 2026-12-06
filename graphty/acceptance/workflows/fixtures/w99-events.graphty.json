@@ -1,0 +1,361 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    { "id": "Ann", "_source.loads": ["s2"] },
+                    { "id": "Bo", "_source.loads": ["s2"] },
+                    { "id": "Cy", "_source.loads": ["s2"] },
+                    { "id": "Dee", "_source.loads": ["s2"] }
+                ],
+                "links": [
+                    {
+                        "time": "2026-06-01T09:00",
+                        "category": "observed",
+                        "source": "Ann",
+                        "target": "Bo",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-06-01T12:00",
+                        "category": "observed",
+                        "source": "Ann",
+                        "target": "Cy",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-06-02T08:00",
+                        "category": "hypothesized",
+                        "source": "Bo",
+                        "target": "Cy",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-06-02T20:00",
+                        "category": "observed",
+                        "source": "Cy",
+                        "target": "Dee",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-06-04T10:00",
+                        "category": "hypothesized",
+                        "source": "Dee",
+                        "target": "Ann",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-06-05T10:00",
+                        "category": "observed",
+                        "source": "Bo",
+                        "target": "Dee",
+                        "_source.loads": ["s2"]
+                    }
+                ]
+            },
+            "source": {
+                "type": "csv",
+                "name": "w99-events.csv",
+                "size": 233,
+                "fileName": "w99-events.csv",
+                "config": {}
+            },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "w99-events.csv",
+                    "size": 233,
+                    "fileName": "w99-events.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": { "rowsAre": "edges", "source": "entity", "target": "other", "time": "time" },
+                        "directed": true
+                    },
+                    "mapping": {
+                        "tables": {
+                            "rows": {
+                                "rowsAre": "edges",
+                                "source": { "column": "entity" },
+                                "target": { "column": "other" },
+                                "weight": null,
+                                "time": "time",
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["w99-events.csv"],
+                    "tableRows": ["edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 4, "edges": 6 },
+                    "loadedAt": "2026-12-04T14:53:20.175Z",
+                    "counts": { "nodes": 4, "edges": 6 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": { "s2": { "nodes": ["Ann", "Bo", "Cy", "Dee"], "edges": [0, 1, 2, 3, 4, 5] } }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "d3e3fb8125ebece45d97f2336babe7eb",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": null,
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": "time",
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": true,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -1.165724277496338, "y": 17.49322009086609, "z": 3.516615867614746 },
+                        "target": { "x": -1.165724277496338, "y": -1.4934895038604736, "z": 3.516615867614746 },
+                        "cameraDistance": 18.986709594726562,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -1.165724277496338, "y": -20.480199098587036, "z": 3.516615867614746 },
+                        "target": { "x": -1.165724277496338, "y": -1.4934895038604736, "z": 3.516615867614746 },
+                        "cameraDistance": 18.986709594726562,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -1.165724277496338, "y": -1.4934895038604736, "z": 22.50332546234131 },
+                        "target": { "x": -1.165724277496338, "y": -1.4934895038604736, "z": 3.516615867614746 },
+                        "cameraDistance": 18.986709594726562,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 17.820985317230225, "y": -1.4934895038604736, "z": 3.516615867614746 },
+                        "target": { "x": -1.165724277496338, "y": -1.4934895038604736, "z": 3.516615867614746 },
+                        "cameraDistance": 18.986709594726562,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 18.986709594726562,
+                        "target": { "x": -1.165724277496338, "y": -1.4934895038604736, "z": 3.516615867614746 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["Ann", "Bo", "Cy", "Dee"],
+            "x": { "dtype": "f64", "data": "AAAAYCmzFcAAAABgGKcRQAAAAEA3CNQ/AAAAoH/6GsA=" },
+            "y": { "dtype": "f64", "data": "AAAAAPrU9L8AAAAAQpT3PwAAACC71xHAAAAA4HOA7D8=" },
+            "z": { "dtype": "f64", "data": "AAAAIOy67z8AAABAzXgWQAAAAABXbf6/AAAAoK7eIUA=" },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "c6f767d4cc8bc20c", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "edge.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "node.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": [
+                "everything_1",
+                "everything_2",
+                "timeline-hidden_1",
+                "timeline-hidden_2",
+                "pinned_1",
+                "selected_1",
+                "selected_2",
+                "hovered_1"
+            ],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 3, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 6, "pin": "top" },
+                { "layer": 7, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "w99-events.csv",
+                    "loadedAt": "2026-12-04T14:53:20.175Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {
+                        "name": "w99-events.csv",
+                        "size": 233,
+                        "sha256": "7152e63fe183a670c3f1f8b1c5c74b778ee30c9d15c00b9f7ccd4191e0d55001",
+                        "mediaType": "text/csv"
+                    },
+                    "mapping": { "rowsAre": "edges", "source": "entity", "target": "other", "time": "time" },
+                    "tables": ["w99-events.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 4, "edges": 6 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

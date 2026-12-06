@@ -1,0 +1,19 @@
+id,name,type,ob,dl,targets,disease_gene,short
+H1,Huangqi,herb,,,,,
+H2,Danshen,herb,,,,,
+C1,quercetin,compound,46.4,0.28,4,,Q
+C2,kaempferol,compound,41.9,0.24,2,,K
+C3,tanshinone IIA,compound,49.9,0.4,2,,T
+C4,formononetin,compound,69.7,0.21,2,,F
+C5,sitosterol,compound,36.9,0.75,2,,S
+C6,lowob,compound,12,0.1,1,,L
+C7,orphan,compound,40,0.3,0,,O
+AKT1,AKT1,target,,,,yes,
+TNF,TNF,target,,,,yes,
+IL6,IL6,target,,,,yes,
+PTGS2,PTGS2,target,,,,no,
+ESR1,ESR1,target,,,,no,
+VEGFA,VEGFA,target,,,,yes,
+CASP3,CASP3,target,,,,no,
+P1,PI3K-Akt,pathway,,,,,
+P2,TNF signaling,pathway,,,,,

@@ -376,6 +376,8 @@ describe("a version 1 session member's view, migrated", () => {
 describe("version 1 layers and value labels, migrated", () => {
     it("names a layer with no id as a version 1 open does, and keeps run and data value labels", async () => {
         const file = await v1File();
+        // The saved ids belong to the layers the file was saved with (its default look's row).
+        delete member(file, "graphty-style").ids;
         member(file, "graphty-style").layers = [
             { target: "node", selector: { match: "everything" }, set: { "node.size": 2 } },
             { id: "", name: 5, target: "node", selector: { match: "everything" }, set: { "node.size": 3 } },

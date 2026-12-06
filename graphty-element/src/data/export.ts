@@ -82,6 +82,7 @@ import { resolveEdgeWeight } from "../session/project/ingest";
 import { partitionGroupRanks } from "../session/results/pageColumns";
 import { resultFieldOf } from "../session/results/RunResult";
 import type { CodedFact, CodedFactParam } from "../session/shared";
+import { floorLayerIds } from "../session/styles/defaultLook";
 import type { ExportStyleLossCode } from "../session/styles/fileStyles/codes";
 import { layersToStyles } from "../session/styles/fileStyles/fromLayers";
 import type { EdgeRecord, GraphSession, GroupTableOptions, NodeRecord } from "../session/types";
@@ -1386,12 +1387,15 @@ export function exportSession(
 }
 
 /**
- * How many layers of the session's own the stack holds: every layer but the element's.
+ * How many layers the stack holds above its floor (the bottom row that selects everything, the
+ * base look every element starts from, which a file read without styles is drawn with too).
  * @param session - The session.
  * @returns The count.
  */
 function ownLayers(session: GraphSession): number {
-    return session.styles.list().filter((layer) => layer.source.by !== "element").length;
+    const layers = session.styles.list();
+    const floor = floorLayerIds(layers);
+    return layers.filter((layer) => !floor.has(layer.id)).length;
 }
 
 /** The session's styles as an export writes them. */

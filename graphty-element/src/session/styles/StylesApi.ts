@@ -269,6 +269,7 @@ import {
     runPainting,
 } from "./runLayers";
 import { createScaleRegistry, type ScaleRegistry } from "./scales";
+import { selectorStates } from "./selector";
 import { checkDocument, DOCUMENT_VERSION, documentRowKeys, stamped } from "./styleDocument";
 import { badCommand, noRuns, plainParams, readerLocked, refusedSpec, unknownLayer, unknownRow } from "./styleErrors";
 import {
@@ -1981,7 +1982,8 @@ export interface StylesSources {
     /**
      * {@link inputRevision} less its moves for a run's execution starting, which changes no value a
      * count reads: its result moves the input revision again when it lands. Lets `counts` keep a
-     * layer's answer while a run computes (issue #11593). Absent, {@link inputRevision}.
+     * layer's answer while a run computes (issue #11593), and less a result landing that no layer,
+     * filter or filter draft reads (issue #11696). Absent, {@link inputRevision}.
      */
     readonly inputRevisionBesidesExecutions?: () => number;
     /** {@link inputRevisionBesidesPointer} less the executions; see `inputRevisionBesidesExecutions`. */
@@ -2630,7 +2632,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                                       binding.paint(undefined) === undefined,
                                       binding.adjustment(undefined),
                                   ]
-                                : [binding],
+                                : bindingShape(binding),
                         ),
                     ];
                 }),
@@ -2645,10 +2647,23 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const drawnShape = (): string =>
         keptShape("drawnShape", () =>
             JSON.stringify(
-                basePainting(current()).map(({ layer }) => {
+                basePainting(current()).flatMap(({ layer }) => {
                     const visible = (values: Readonly<Record<string, unknown>> | undefined): unknown =>
                         values?.[`${layer.target}.visible`];
-                    return { ...layer, set: visible(layer.set), encode: visible(layer.encode) };
+                    const set = visible(layer.set);
+                    const encode = visible(layer.encode);
+                    // A layer that neither writes `visible` nor selects a state that decides what is
+                    // drawn leaves the drawing as it is: adding one keeps every count (issue #11696).
+                    const states = selectorStates(layer.selector);
+                    if (
+                        set === undefined &&
+                        encode === undefined &&
+                        !states.includes("outsideWindow") &&
+                        !states.includes("filteredOut")
+                    ) {
+                        return [];
+                    }
+                    return [{ ...layer, set, encode }];
                 }),
             ),
         );
@@ -2697,6 +2712,25 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const keptCounts = countCache(countInput, sources.stateRevision);
     /** {@link keptCounts} across selection, hover and pin changes, for a layer they cannot move ({@link pointerFree}). */
     const keptCountsPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
+    /**
+     * Agreements, kept while nothing they read besides the stack moves; each is kept under the
+     * layers it reads too ({@link agreementStackKey}).
+     */
+    const keptAgreement = createReadingCache(
+        (): readonly unknown[] | null =>
+            readingToken() === null || sources.stateRevision === undefined
+                ? null
+                : [
+                      branchesShown,
+                      viewPending,
+                      countInput(),
+                      sources.stateRevision(),
+                      sources.setsRevision?.() ?? 0,
+                      dispatcher.state.config.get("editableBase"),
+                      sources.liftDrawn?.() ?? false,
+                  ],
+        reading,
+    );
     /** Each kept count stamped with a later revision, so a kept answer still says when counts may have moved. */
     const restamped = new WeakMap<StyleCounts, StyleCounts>();
     /**
@@ -5322,6 +5356,64 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
 
     /**
+     * What a prepared binding paints, as data a key can compare: a fixed one by the value it
+     * paints and how it adjusts it, a bound one whole.
+     * @param binding - The binding.
+     * @returns Its shape.
+     */
+    const bindingShape = (binding: PreparedBinding): readonly unknown[] =>
+        binding.path === null
+            ? [binding.channel, binding.paint(undefined) ?? null, binding.adjustment(undefined) ?? null]
+            : [binding];
+    /** A number for each object an agreement key names by identity. */
+    const identities = new WeakMap<object, number>();
+    let nextIdentity = 0;
+    const identityOf = (held: object): number => {
+        let at = identities.get(held);
+        if (at === undefined) {
+            at = nextIdentity++;
+            identities.set(held, at);
+        }
+        return at;
+    };
+    /**
+     * The layers an agreement reads, spelled as text: each compiled layer of the stack it walks,
+     * by identity, with what the bindings it paints read ({@link bindingShape}: a pass that adds a
+     * layer prepares the others' bindings again), and the layers of the row it is read over.
+     * @param below - The row it reads beneath, if any.
+     * @param over - The row it reads over, if any.
+     * @returns The key, or null while a layer waits for its repaint (it reads its last paint) or
+     *     a row is unknown, when the agreement is kept under the whole stack instead.
+     */
+    const agreementStackKey = (below: StyleRowId | undefined, over: StyleRowId | undefined): string | null => {
+        if (branchesShown !== null || viewPending !== 0) {
+            return null;
+        }
+        let read: readonly CompiledLayer[];
+        let parts: readonly Layer[];
+        try {
+            read = below === undefined ? basePainting(current()) : stackBelow(below);
+            parts = over === undefined ? [] : layersOfRows([over]);
+        } catch {
+            return null;
+        }
+        const entries = [...read, ...parts.flatMap((layer) => byId().get(layer.id) ?? [])];
+        const waiting = (entry: CompiledLayer): boolean => {
+            const own = byId().get(entry.layer.id);
+            return own !== undefined && !repainted.has(own);
+        };
+        if (entries.some((entry) => waiting(entry))) {
+            return null;
+        }
+        return JSON.stringify(
+            entries.map((entry) => [
+                identityOf(entry),
+                ...encodingOf(entry.layer.id).flatMap((binding) => bindingShape(binding)),
+            ]),
+        );
+    };
+
+    /**
      * Whether a layer's counts stay the same when the selection, the hover or the pins move.
      *
      * Its own selector must not follow the reader, and no layer whose selector can may paint
@@ -6129,17 +6221,26 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 return agreementOf(scope, channel, options);
             }
             const { below, over } = options;
-            return kept(
-                JSON.stringify([
-                    "agreement",
-                    scope,
-                    channel ?? null,
-                    below ?? null,
-                    over ?? null,
-                    sources.workingGraph?.() === true,
-                ]),
-                () => agreementOf(scope, channel, options),
-            );
+            const question = JSON.stringify([
+                "agreement",
+                scope,
+                channel ?? null,
+                below ?? null,
+                over ?? null,
+                sources.workingGraph?.() === true,
+            ]);
+            // Kept under the layers it reads rather than the whole stack: a layer added above the
+            // row read beneath, or a run's result no layer reads, keeps it (issue #11696).
+            const stack = agreementStackKey(below, over);
+            if (stack === null) {
+                return kept(question, () => agreementOf(scope, channel, options));
+            }
+            const held = keptAgreement(question, () => ({ stack: "", answer: null as StyleAgreement | null }));
+            if (held.answer === null || held.stack !== stack) {
+                held.answer = reading(() => agreementOf(scope, channel, options));
+                held.stack = stack;
+            }
+            return held.answer;
         },
 
         preview(

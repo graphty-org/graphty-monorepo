@@ -212,6 +212,80 @@ describe("replacing a load with a newer copy", () => {
         session.dispose();
     });
 
+    for (const features of [[], ["source-steps"]] as const) {
+        it(`keeps none of a column the copy dropped or renamed on a kept node or edge, and undo brings it back${features.length > 0 ? " (source steps)" : ""}`, async () => {
+            const session = createGraphSession({ workingGraph: false, features: [...features] });
+            await session.data.import({
+                type: "csv",
+                config: { data: "id,team,level\na,x,1\nb,y,2\nc,x,3\n" },
+                name: "people.csv",
+            });
+            await session.data.import(
+                { type: "csv", config: { data: "source,target,weight\na,b,1\nb,c,5\n" }, name: "team.csv" },
+                { mode: "merge" },
+            );
+            const keyOf = (name: string): string => {
+                const found = session.data.sources().find((each) => each.name === name);
+                assert.isDefined(found, name);
+                return found.key;
+            };
+            const layer = await session.styles.add({
+                name: "Width",
+                target: "edge",
+                selector: { match: "everything" },
+                encode: { "edge.width": { by: "data.weight", range: [1, 8] } },
+            });
+            const widths = (): unknown[] =>
+                session.data
+                    .edges()
+                    .map(
+                        (each) =>
+                            (session.styles.explain({ edge: each.id }).merged as Record<string, unknown>)["edge.width"],
+                    );
+            assert.notStrictEqual(widths()[0], widths()[1], "the width varies with weight before the replace");
+            const levels = session.data.nodes().map((each) => each.level);
+
+            // The newer edge copy renames weight to strength; the newer node copy drops level.
+            const edges = await session.data.replaceSource(keyOf("team.csv"), {
+                type: "csv",
+                config: { data: "source,target,strength\na,b,1\nb,c,5\nc,a,2\n" },
+            });
+            await session.data.replaceSource(keyOf("people.csv"), {
+                type: "csv",
+                config: { data: "id,team\na,x\nb,y\nc,x\n" },
+            });
+
+            assert.deepStrictEqual(edges.unbound, [
+                { code: "style-layer", params: { layer: layer.id, kind: "edge", column: "weight" } },
+            ]);
+            for (const edge of session.data.edges()) {
+                assert.notProperty(edge, "weight", `edge ${String(edge.source)}-${String(edge.target)}`);
+                assert.property(edge, "strength");
+            }
+            for (const node of session.data.nodes()) {
+                assert.notProperty(node, "level", `node ${String(node.id)}`);
+            }
+            const [first, ...rest] = widths();
+            assert.isTrue(
+                rest.every((each) => each === first),
+                "the width no longer varies",
+            );
+
+            await session.undo();
+            await session.undo();
+            assert.sameMembers(
+                session.data.edges().map((each) => each.weight),
+                [1, 5],
+            );
+            assert.isTrue(session.data.edges().every((each) => !("strength" in each)));
+            assert.sameMembers(
+                session.data.nodes().map((each) => each.level),
+                levels,
+            );
+            session.dispose();
+        });
+    }
+
     it("reads the copy with the column roles the load was read with, the caller's choices still winning", async () => {
         const session = createGraphSession({ workingGraph: false });
         const ties = (extra: string[]): string =>

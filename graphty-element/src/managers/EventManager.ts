@@ -620,7 +620,8 @@ export class EventManager implements Manager {
             case "edge-update-after":
             case "edge-update-before":
             case "edge-add-before":
-            case "edge-hover": {
+            case "edge-hover":
+            case "edge-click": {
                 const observer = this.edgeObservable.add((event) => {
                     if (event.type === type) {
                         callback(event);

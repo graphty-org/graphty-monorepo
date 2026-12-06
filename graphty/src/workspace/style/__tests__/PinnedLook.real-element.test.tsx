@@ -1,7 +1,8 @@
 /**
  * The Pinned look a new project gets, on the REAL graphty-element: a node the reader drags is
  * pinned and wears the thin gray ring of the Pinned starting row, a node left alone wears none, and
- * selecting the pinned node shows the Selected highlight, whose row sits above Pinned's.
+ * selecting the pinned node shows the Selected highlight, whose row sits above Pinned's. The
+ * pointer moves off the drawing before each look is read, since the Hovered row sits above both.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -29,6 +30,17 @@ const RING = "#868e96";
  */
 function halo(session: GraphSession, node: string | number): string | undefined {
     return session.styles.explain({ node }).merged["node.haloColor"]?.hex.toLowerCase();
+}
+
+/**
+ * Moves the pointer off the drawing onto the Style panel, so no node is hovered.
+ * @param session - the element's session.
+ */
+async function pointerOff(session: GraphSession): Promise<void> {
+    await userEvent.hover(page.getByRole("tree", { name: "Style layers", exact: true }));
+    await waitFor(() => {
+        assert.isNull(session.selection.hovered, "the pointer left the drawing");
+    });
 }
 
 beforeAll(async () => {
@@ -60,6 +72,7 @@ describe("the Pinned look of a new project", () => {
             await dragAcross(element, 60, { x: at?.x ?? 0, y: at?.y ?? 0 });
             assert.isTrue(session.positions.pinned.has(dragged), "the drag pinned the node");
         });
+        await pointerOff(session);
         await waitFor(() => {
             assert.strictEqual(halo(session, dragged), RING, "the pinned node wears the ring");
         });
@@ -69,7 +82,10 @@ describe("the Pinned look of a new project", () => {
         await element.waitForStableFrame();
         const now = element.nodeScreenPosition(String(dragged));
         assert.isTrue(now?.visible, "the dragged node is on screen");
-        await userEvent.click(element, { position: { x: now?.x ?? 0, y: now?.y ?? 0 } });
+        await userEvent.click(page.getByCss("graphty-element").first(), {
+            position: { x: now?.x ?? 0, y: now?.y ?? 0 },
+        });
+        await pointerOff(session);
         await waitFor(() => {
             assert.deepEqual([...session.selection.nodes], [dragged], "the click selected the pinned node");
             assert.notStrictEqual(halo(session, dragged), RING, "Selected sits above Pinned and wins");

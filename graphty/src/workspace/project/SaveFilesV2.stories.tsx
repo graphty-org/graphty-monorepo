@@ -1,14 +1,11 @@
 // Storybook does not run src/main.tsx, so the story defines the real <graphty-element> itself.
 import "@graphty/graphty-element";
 
-import { setDefaultFeatures } from "@graphty/graphty-element/extend";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import type { Meta, StoryObj } from "@storybook/react";
 import { userEvent, within } from "storybook/test";
 
-import { loadSiteConfig, resetSiteConfig } from "../../siteConfig";
 import { freshStore, storeOf } from "../../stories/freshStore";
-import { siteFeatures } from "../../test/siteFeatures";
 import type { WorkspaceStore } from "../state/store";
 import { Workspace } from "../Workspace";
 import { SAVE_AS_DIALOG } from "./actions";
@@ -72,7 +69,7 @@ async function saveAs(context: Parameters<NonNullable<Story["play"]>>[0]): Promi
     store.set({ dialog: SAVE_AS_DIALOG });
     const body = within(context.canvasElement.ownerDocument.body);
     const dialog = await body.findByRole("dialog", { name: "Save Ring as" });
-    await within(dialog).findByRole("checkbox", { name: /^Data/ });
+    await within(dialog).findByLabelText("Sections", { exact: true });
     return dialog;
 }
 
@@ -99,16 +96,6 @@ const meta: Meta<typeof Workspace> = {
     title: "Workspace/Project/Save files v2",
     component: Workspace,
     parameters: { layout: "fullscreen" },
-    // The save-files-v2 experiment on, as a site whose site.json names it; put back afterwards.
-    beforeEach: async () => {
-        setDefaultFeatures(["save-files-v2"]);
-        await siteFeatures(["save-files-v2"]);
-        return async () => {
-            setDefaultFeatures([]);
-            resetSiteConfig();
-            await loadSiteConfig();
-        };
-    },
 };
 
 export default meta;
@@ -122,12 +109,11 @@ export const SaveEverything: Story = {
     },
 };
 
-/** Save as..., the gear open: each source with copy or reference, and why one cannot be referenced. */
+/** Save as..., a lone source: copy or reference, and why it cannot be referenced, under its label. */
 export const SaveEachSource: Story = {
     ...freshStore({ project: { name: "Ring", id: 1 } }),
     play: async (context) => {
         const dialog = await saveAs(context);
-        await userEvent.click(within(dialog).getByRole("button", { name: "Each source" }));
         await within(dialog).findByText(/No file path to refer to/);
     },
 };
@@ -137,9 +123,12 @@ export const SaveStyleOnly: Story = {
     ...freshStore({ project: { name: "Ring", id: 1 } }),
     play: async (context) => {
         const dialog = await saveAs(context);
-        await userEvent.click(within(dialog).getByLabelText("Preset"));
+        // A click on its small label opens the list: the field's pills cover its inline input.
+        await userEvent.click(within(dialog).getByText("Sections", { exact: true }));
         const body = within(context.canvasElement.ownerDocument.body);
         await userEvent.click(await body.findByRole("option", { name: "Style only" }));
+        // The list closes on a click on the title, so the File line is free to click.
+        await userEvent.click(within(dialog).getByRole("heading", { level: 2 }));
         // The segment's label is what a reader clicks; its radio is drawn under it.
         await userEvent.click(within(dialog).getByText("Section file"));
         await within(dialog).findByText("Ring.graphty-style.json");

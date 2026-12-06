@@ -52,6 +52,8 @@ import {
     niceAtLeast,
     niceNear,
     numericBound,
+    readDateSpan,
+    readTimeSpan,
     readTimeValue,
     stepLength,
     tallyCandidate,
@@ -83,10 +85,11 @@ import {
     SLICED_ROWS,
     type SpanColumn,
 } from "./timeIndex";
-import { isTimeZone, UTC_ZONE, wallClock } from "./zone";
+import { calendarAt, isTimeZone, type TimeCalendar, UTC_ZONE, wallClock } from "./zone";
 
 export type { TimeUnit } from "./parse";
 export type { TimeMeasure, TimeSeries, TimeSeriesOptions, TimeSeriesRow } from "./series";
+export type { TimeCalendar, TimeCalendarStart } from "./zone";
 
 // ---------------------------------------------------------------------------------------------
 // What a consumer reads and passes
@@ -146,7 +149,8 @@ export interface TimeFieldOptions {
     /**
      * Convert a text column every one of whose values reads as a date to a date column, in the
      * same undoable step, so the column's type and the timeline agree. Off by default: the column
-     * keeps its type.
+     * keeps its type. Under the source-steps experiment, which cannot convert a column yet, the
+     * column keeps its type and the field is still set.
      */
     readonly asDates?: boolean;
 }
@@ -478,6 +482,46 @@ export interface TimeApi {
      */
     parse(text: string, options?: { readonly timeZone?: string }): number | null;
     /**
+     * Read text as the span it names, to the finest field it writes: `"2026"` is that year,
+     * `"Jan 2026"` that month, `"2026-01-05"` that day, `"2026-01-05 08:59"` that minute and
+     * `"08:59:30"` that second; a number is one of its unit (one year under `"year"`, one under
+     * `"ordinal"`). It reads the start as {@link TimeApi.parse} does, so a form taking a first and a
+     * last value sends `{ from: parseSpan(first).from, to: parseSpan(last).to }` to
+     * {@link TimeApi.window}.
+     * @param text - Such as `"2025-03-09"`, `"Mar 2025"` or `"2025-03-09T08:59"`.
+     * @param options - The zone to read in instead of `parseZone`; a day, a month or a year ends at
+     *     midnight there.
+     * @param options.timeZone - An IANA zone name.
+     * @param options.asDate - Read the text only as a date, in epoch milliseconds whatever the
+     *     field's unit: a number names a year only when written as ISO writes one (`"2005"`), and
+     *     any other number names nothing (`"2"`, `"20"` and `"200"` are a year still being typed).
+     *     For a box that takes a date or a year. Absent, numbers read in the field's unit.
+     * @returns The span, or null when the text names no instant.
+     * @throws `E_BAD_COMMAND` with `reason: "time-zone"` for a bad zone name.
+     */
+    parseSpan(
+        text: string,
+        options?: { readonly timeZone?: string; readonly asDate?: boolean },
+    ): {
+        /** Where the span starts, inclusive: what {@link TimeApi.parse} reads. */
+        readonly from: number;
+        /** Just past the span's last instant. */
+        readonly to: number;
+    } | null;
+    /**
+     * An instant as a calendar reads it in a zone: its year, month, day and clock, and the coarsest
+     * unit it begins. The inverse of {@link TimeApi.parseSpan}: a span's `from` begins the unit the
+     * text named, and `calendarOf(to - 1)` is the span's last day. Numbers and a code only; the
+     * caller writes the words.
+     * @param at - Epoch milliseconds.
+     * @param options - The zone to read in instead of the one {@link TimeApi.parseSpan} reads in
+     *     (the field's `parseZone`; UTC with no field or for a field of years).
+     * @param options.timeZone - An IANA zone name.
+     * @returns The calendar.
+     * @throws `E_BAD_COMMAND` with `reason: "time-zone"` for a bad zone name.
+     */
+    calendarOf(at: number, options?: { readonly timeZone?: string }): TimeCalendar;
+    /**
      * Resolves once the designated field is indexed, so the facts below answer synchronously. It
      * waits for a load running, for a {@link TimeApi.setField} running, and for the last build when
      * the field or the data changes while one runs: it never rejects for that. With nothing to
@@ -639,7 +683,8 @@ export interface TimeSources {
     /**
      * Moves on every change to the graph other than rows added at the end: a record edit, a
      * removal, an undo, rows renumbered. While it stands still, rows already indexed still hold
-     * what they held and new ones follow them, so the index merges them in. Absent, it rebuilds.
+     * what they held and new ones follow them, so the index merges them in, and a write that adds
+     * no row keeps the index. Absent, it rebuilds on every token.
      */
     readonly rewrites?: () => string;
     /** Settles when the load running now and those behind it have; null when none runs. */
@@ -1245,13 +1290,18 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
     const rewritesNow = (): string => sources.rewrites?.() ?? "";
 
     /**
-     * The data as a key: what moved when an index built over it no longer fits.
+     * The data as a key: what moved when an index built over it no longer fits. With the write mark,
+     * the mark and the counts say it all, so a write that changes no row (a graph value such as a
+     * load's report, a direction) leaves the key, and the index, as they were (issue #9951); the
+     * token, which moves on every write, keys it only without the mark.
      * @returns The key.
      */
     const dataKey = (): string => {
         const graph = sources.snapshot();
+        const rewrites = rewritesNow();
+        const mark = rewrites === "" ? `t${String(sources.token())}` : `r${rewrites}`;
 
-        return `${sources.token()}|${graph.nodeCount}|${graph.edgeCount}|${rewritesNow()}`;
+        return `${mark}|${graph.nodeCount}|${graph.edgeCount}`;
     };
 
     /**
@@ -2828,6 +2878,31 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
             }
 
             return readTimeValue(trimmed, unitNow() ?? "ms", zone);
+        },
+
+        parseSpan(
+            text: string,
+            options: { readonly timeZone?: string; readonly asDate?: boolean } = {},
+        ): { readonly from: number; readonly to: number } | null {
+            const zone = options.timeZone ?? parseZoneNow();
+            if (zone !== undefined && !isTimeZone(zone)) {
+                throw badZone("timeZone", zone);
+            }
+
+            if (text.trim() === "") {
+                return null;
+            }
+
+            return options.asDate === true ? readDateSpan(text, zone) : readTimeSpan(text, unitNow() ?? "ms", zone);
+        },
+
+        calendarOf(at: number, options: { readonly timeZone?: string } = {}): TimeCalendar {
+            const zone = options.timeZone ?? parseZoneNow();
+            if (!isTimeZone(zone)) {
+                throw badZone("timeZone", zone);
+            }
+
+            return calendarAt(at, zone);
         },
 
         get ready() {

@@ -11,14 +11,18 @@ import { UNTIMED_AGE } from "../session/time/ageFade";
 import { CustomLineRenderer, type JoinedPatternKind } from "./CustomLineRenderer";
 import { DirtyRuns, sendThinInstanceMatrices } from "./DirtyRuns";
 import {
+    CURVE_RUN_SLOT_NAMES,
     EDGE_STATIC_ATTRIBUTES,
     EDGE_STATIC_FLOATS,
     JOIN_FLOATS_PER_PIECE,
+    JOIN_SLOT_ATTRIBUTES,
     WIDENED_FLOATS_PER_PIECE,
 } from "./edgeJoinShader";
+import type { Xyz } from "./edgeRoute";
 import { batchUploadFrames, type EdgeAgeState, type RangedUploads } from "./FrameRoster";
 import { ParkedSlots } from "./ParkedSlots";
 import { discreteMeshCount } from "./PatternedLineMesh";
+import { CURVE_RUN_COPIES, curveShape, type CurveSpan } from "./pulledCurve";
 
 /** Floats in one 4x4 world matrix, which is what a thin-instance slot holds. */
 const FLOATS_PER_MATRIX = 16;
@@ -26,11 +30,20 @@ const FLOATS_PER_MATRIX = 16;
 /** Floats in one slot of a plain batch: the piece and its neighbors (see `edgeJoinShader`). */
 const FLOATS_PER_SLOT = JOIN_FLOATS_PER_PIECE;
 
+/**
+ * The run spacing that marks a slot drawing a whole curve ({@link EdgeLineBatch.placeCurve}); a solid line's is 0 and
+ * a pattern's above 0.
+ */
+const CURVE_MARK = -1;
+
 /** Slots a new batch starts with, before the first doubling. */
 const INITIAL_SLOTS = 32;
 
 /** Floats in one slot's color: red, green, blue and the opacity. */
 const FLOATS_PER_COLOR = 4;
+
+/** Rows of the default color written to the GPU at a time while no slot holds another. */
+const DEFAULT_COLOR_BLOCK = 4096;
 
 /**
  * What a batch's mesh is set to while any of its slots is translucent, which puts the batch in the
@@ -135,6 +148,8 @@ export interface EdgeLineMeta {
         /** Dashes and gaps of several lengths (`line.dashArray`, world units), repeating every `elementLength + gap`. */
         dashes?: readonly number[] | undefined;
     };
+    /** A plain 3D line whose slot may draw a whole lone curve (`EDGE_CURVE_RUN`, {@link EdgeLineBatch.placeCurve}). */
+    curveRun?: boolean;
     /**
      * A joined line drawn with a shader or a taper (`edgeJoinShader`'s `EDGE_WIDENED`): each slot
      * also carries the whole edge's length, and the static values in a buffer of their own.
@@ -188,7 +203,7 @@ export function segmentMatrixToRef(srcPoint: Vector3, dstPoint: Vector3, out: Ma
  * Every edge line drawn with one appearance, as instances of a single mesh: one draw call however
  * many edges are in it.
  *
- * A SLOT IS ONE STRAIGHT PIECE AND ITS NEIGHBOURS. A straight edge takes one slot, a curve or a
+ * A SLOT IS ONE STRAIGHT PIECE AND ITS NEIGHBORS. A straight edge takes one slot, a curve or a
  * bent edge one per piece ({@link EdgeLineBatch.placeRun}). Each slot holds the piece's two ends,
  * the corner before it and the corner after it, how far along the edge it starts and the dash
  * spacing -- fourteen floats, read by `edgeJoinShader`, which joins the pieces at their corners
@@ -205,6 +220,19 @@ export function segmentMatrixToRef(srcPoint: Vector3, dstPoint: Vector3, out: Ma
 export class EdgeLineBatch {
     /** The one mesh that draws every edge in this batch. */
     readonly mesh: Mesh;
+
+    /** Whether a slot here may draw a whole lone curve ({@link EdgeLineBatch.placeCurve}). */
+    readonly drawsCurves: boolean;
+
+    /** The copies of the join template the mesh draws each slot with (`CustomLineRenderer.setCurveTemplate`). */
+    private copies = 1;
+
+    /**
+     * Slots drawing a curve's part ({@link EdgeLineBatch.isCurve}): each upload gives the mesh
+     * {@link CURVE_RUN_COPIES} copies of the join template while there is one, and one copy at 0
+     * ({@link EdgeLineBatch.fitCurveTemplate}, #10423).
+     */
+    private curves = 0;
 
     /** Every slot, live or free, packed end to end, {@link EdgeLineBatch.stride} floats each. */
     private slots: Float32Array;
@@ -224,9 +252,11 @@ export class EdgeLineBatch {
 
     /**
      * Per slot, 1 while the visibility mask hides it (the shader's `edgeHidden`): hiding or showing
-     * a joined line's slot writes this one float and leaves the slot as placed (issue #6025).
+     * a joined line's slot writes this one float and leaves the slot as placed (issue #6025). Null
+     * until the mask first hides a slot: until then every flag is 0, which the GPU buffer starts
+     * holding, and a batch nothing hides keeps no array of zeros.
      */
-    private hidden: Float32Array;
+    private hidden: Float32Array | null = null;
 
     /** The GPU buffer {@link EdgeLineBatch.hidden} is read from; null for a matrix batch. */
     private hiddenBuffer: Buffer | null = null;
@@ -236,10 +266,13 @@ export class EdgeLineBatch {
 
     /**
      * Per slot, its color and opacity (the shader's `edgeColor`), for a batch whose shader reads
-     * them per slot; null when the material holds them. Edges that differ only in color share
-     * such a batch, and recoloring one writes these four floats (issue #6026).
+     * them per slot. Edges that differ only in color share such a batch, and recoloring one writes
+     * these four floats (issue #6026). Null when the material holds them, and in a per-slot batch
+     * until a slot is first drawn in a color other than {@link EdgeLineBatch.defaultColor}: until
+     * then every slot holds the default, which the GPU buffer is filled with, so a batch of edges
+     * in one color keeps no array of copies of it.
      */
-    private colors: Float32Array | null;
+    private colors: Float32Array | null = null;
 
     /** What a slot is drawn in until its edge writes its own; see {@link EdgeLineMeta.color}. */
     private readonly defaultColor: readonly number[] | null;
@@ -322,6 +355,9 @@ export class EdgeLineBatch {
      */
     private live = 0;
 
+    /** Edges that will take a slot when first placed ({@link EdgeLineBatch.hold}): they keep the batch while it has none. */
+    private holds = 0;
+
     /** Told by this batch that it has emptied, so whoever holds it can forget it. */
     private readonly retire: () => void;
 
@@ -355,13 +391,12 @@ export class EdgeLineBatch {
         this.uploads = batchUploadFrames.rangedUploads(scene);
         const meta = (mesh.metadata ?? {}) as EdgeLineMeta;
         this.pattern = meta.pattern;
+        this.drawsCurves = meta.curveRun === true;
         const widened = meta.joinedLine === true && meta.widened === true;
         this.stride = widened ? WIDENED_FLOATS_PER_PIECE : FLOATS_PER_SLOT;
         this.parking = meta.joinedLine === true ? null : new ParkedSlots(this.stride);
-        this.hidden = new Float32Array(INITIAL_SLOTS);
         this.opaque = meta.opaque === true;
         this.defaultColor = meta.joinedLine === true && !widened ? (meta.color ?? null) : null;
-        this.colors = this.defaultColor === null ? null : this.colorRows(INITIAL_SLOTS);
         this.baseVisibility = mesh.visibility;
         this.statics = widened ? new Float32Array(INITIAL_SLOTS * EDGE_STATIC_FLOATS) : null;
         this.slots = new Float32Array(INITIAL_SLOTS * this.stride);
@@ -474,12 +509,13 @@ export class EdgeLineBatch {
      * Take a slot to draw one edge in.
      * @param owner - The edge it draws, whose row says how old it is when lines fade by age; a slot
      *     with none draws as the newest.
+     * @param lowest - Take the lowest free slot rather than the last freed ({@link EdgeLineBatch.takeHeld}).
      * @returns The slot's index, which the caller keeps until it releases it.
      */
-    acquire(owner?: SlotOwner): number {
+    acquire(owner?: SlotOwner, lowest = false): number {
         this.live++;
 
-        let index = this.free.pop();
+        let index = lowest ? this.takeLowestFree() : this.free.pop();
         if (index === undefined) {
             if (this.highWater === this.slots.length / this.stride) {
                 this.grow();
@@ -491,10 +527,10 @@ export class EdgeLineBatch {
         }
 
         this.forget(index);
-        if (this.colors !== null && this.defaultColor !== null) {
+        if (this.defaultColor !== null) {
             // Live again with the color it last held (a new slot holds the default), then given
             // the default, which writes nothing when it already holds it.
-            if (this.colors[index * FLOATS_PER_COLOR + 3] < 1) {
+            if (this.opacityOf(index) < 1) {
                 this.countTranslucent(1);
             }
             const [r, g, b, a] = this.defaultColor;
@@ -530,6 +566,7 @@ export class EdgeLineBatch {
             !this.gone &&
             !from.gone &&
             from.stride === this.stride &&
+            (this.drawsCurves || !from.isCurve(index)) &&
             (from.matrices === null) === (this.matrices === null) &&
             (from.statics === null) === (this.statics === null);
         if (!copied) {
@@ -539,7 +576,9 @@ export class EdgeLineBatch {
         // A slot the visibility mask parked stays parked, holding the placement it will be shown at.
         const { stride } = this;
         const parked = from.isParked(index);
+        const was = this.isCurve(slot);
         this.slots.set(from.placementOf(index), slot * stride);
+        this.recount(slot, was);
         if (this.statics !== null && from.statics !== null) {
             this.writeStatic(slot, from.statics.subarray(index * EDGE_STATIC_FLOATS, (index + 1) * EDGE_STATIC_FLOATS));
         }
@@ -574,17 +613,33 @@ export class EdgeLineBatch {
      * @param a - The opacity, 0 to 1.
      */
     setColor(index: number, r: number, g: number, b: number, a: number): void {
-        const c = this.colors;
-        if (c === null || this.gone) {
+        const d = this.defaultColor;
+        if (d === null || this.gone) {
             return;
         }
 
-        const at = index * FLOATS_PER_COLOR;
         // Compared as the floats the array holds, so a value that rounds the same writes nothing.
         scratchColor[0] = r;
         scratchColor[1] = g;
         scratchColor[2] = b;
         scratchColor[3] = a;
+        let c = this.colors;
+        if (c === null) {
+            // Every slot holds the default until one is drawn in another color.
+            if (
+                scratchColor[0] === Math.fround(d[0]) &&
+                scratchColor[1] === Math.fround(d[1]) &&
+                scratchColor[2] === Math.fround(d[2]) &&
+                scratchColor[3] === Math.fround(d[3])
+            ) {
+                return;
+            }
+
+            c = this.colorRows(this.slots.length / this.stride);
+            this.colors = c;
+        }
+
+        const at = index * FLOATS_PER_COLOR;
         if (
             c[at] !== scratchColor[0] ||
             c[at + 1] !== scratchColor[1] ||
@@ -622,11 +677,30 @@ export class EdgeLineBatch {
     colorOf(index: number): [number, number, number, number] | null {
         const c = this.colors;
         if (c === null) {
-            return null;
+            const d = this.defaultColor;
+            return d === null ? null : [Math.fround(d[0]), Math.fround(d[1]), Math.fround(d[2]), Math.fround(d[3])];
         }
 
         const at = index * FLOATS_PER_COLOR;
         return [c[at], c[at + 1], c[at + 2], c[at + 3]];
+    }
+
+    /**
+     * Take the lowest free slot off the free list.
+     *
+     * ponytail: a scan of the free list per slot taken; keep it sorted if a profile shows the scan.
+     * @returns The slot, or undefined when none is free.
+     */
+    private takeLowestFree(): number | undefined {
+        const { free } = this;
+        let at = -1;
+        for (let i = 0; i < free.length; i++) {
+            if (at < 0 || free[i] < free[at]) {
+                at = i;
+            }
+        }
+
+        return at < 0 ? undefined : free.splice(at, 1)[0];
     }
 
     /**
@@ -649,7 +723,7 @@ export class EdgeLineBatch {
 
         // A free slot draws nothing and counts for no pass. It keeps its color, as the GPU does,
         // until `acquire` takes it again.
-        if (this.colors !== null && this.colors[index * FLOATS_PER_COLOR + 3] < 1) {
+        if (this.defaultColor !== null && this.opacityOf(index) < 1) {
             this.countTranslucent(-1);
         }
 
@@ -657,9 +731,41 @@ export class EdgeLineBatch {
         this.live--;
         this.slotReleased(index);
 
-        // The last edge takes the batch with it, so an appearance nothing is drawn with any more
-        // leaves no mesh and no material behind. This is what `ArrowCapBatch.release` does too.
-        if (this.live === 0) {
+        this.disposeIfUnused();
+    }
+
+    /**
+     * Keep the batch for an edge that takes its slot when it is first placed (`Edge.takeLineSlot`), though no slot draws
+     * here yet: until {@link EdgeLineBatch.takeHeld} or {@link EdgeLineBatch.dropHold}.
+     */
+    hold(): void {
+        this.holds++;
+    }
+
+    /**
+     * Take the slot a {@link EdgeLineBatch.hold} was kept for: the lowest free one, so curves restyled together, each
+     * giving its slot up before any is placed, take slots in the order they are placed, as a pulled curve batch hands
+     * its slots out.
+     * @param owner - The edge it draws ({@link EdgeLineBatch.acquire}).
+     * @returns The slot.
+     */
+    takeHeld(owner?: SlotOwner): number {
+        this.holds--;
+        return this.acquire(owner, true);
+    }
+
+    /** Give a {@link EdgeLineBatch.hold} up with no slot taken. */
+    dropHold(): void {
+        this.holds--;
+        this.disposeIfUnused();
+    }
+
+    /**
+     * The last edge takes the batch with it, so an appearance nothing is drawn with any more leaves no mesh and no
+     * material behind. This is what `ArrowCapBatch.release` does too.
+     */
+    private disposeIfUnused(): void {
+        if (this.live === 0 && this.holds === 0) {
             this.retire();
             this.dispose();
         }
@@ -714,6 +820,83 @@ export class EdgeLineBatch {
     }
 
     /**
+     * Draw one slot as part of a lone curve (`EDGE_CURVE_RUN`, issue #10046): the vertex shader works out each piece of
+     * the curve's cut path from its two centers and its span, as a pulled curve's does (`meshes/pulledCurve.ts`), so a
+     * curve costs a slot for each {@link CURVE_RUN_COPIES} of its pieces, not one a piece; part `part` draws pieces
+     * `part * CURVE_RUN_COPIES` on (#10423). Only in a batch that {@link EdgeLineBatch.drawsCurves}, for a solid line
+     * that does not taper: its run is never read.
+     * @param index - The slot.
+     * @param src - The source center the curve is cut between.
+     * @param dst - The target center.
+     * @param span - Where its cut path starts and stops (`curveSpan`).
+     * @param part - Which {@link CURVE_RUN_COPIES} pieces of it the slot draws.
+     */
+    placeCurve(index: number, src: Xyz, dst: Xyz, span: CurveSpan, part = 0): void {
+        if (this.gone) {
+            return;
+        }
+
+        this.forget(index);
+        const was = this.isCurve(index);
+        const [shape0, shape1, shape2] = curveShape(span);
+        const at = index * this.stride;
+        const s = this.slots;
+        s.fill(0, at, at + this.stride);
+        s[at] = src.x;
+        s[at + 1] = src.y;
+        s[at + 2] = src.z;
+        s[at + 3] = dst.x;
+        s[at + 4] = dst.y;
+        s[at + 5] = dst.z;
+        s[at + 6] = span.samples;
+        s[at + 7] = span.first;
+        s[at + 8] = span.pieces;
+        s[at + 9] = span.startAt;
+        s[at + 10] = span.endAt;
+        s[at + 11] = shape0;
+        s[at + 12] = shape1;
+        s[at + 13] = CURVE_MARK;
+        s[at + 14] = shape2;
+        s[at + 15] = part;
+        this.recount(index, was);
+        this.slotRuns.mark(index, this.uploads.on, this.highWater);
+    }
+
+    /**
+     * Keep {@link EdgeLineBatch.curves} after a write to one slot.
+     * @param index - The slot written.
+     * @param was - Whether it drew a curve's part before the write.
+     */
+    private recount(index: number, was: boolean): void {
+        const now = this.isCurve(index);
+        if (now !== was) {
+            this.curves += now ? 1 : -1;
+        }
+    }
+
+    /**
+     * Whether a slot draws a curve, or one part of a curve ({@link EdgeLineBatch.placeCurve}).
+     * @param index - The slot.
+     * @returns True for a curve slot.
+     */
+    isCurve(index: number): boolean {
+        return this.drawsCurves && this.slots[index * this.stride + 13] === CURVE_MARK;
+    }
+
+    /**
+     * Give the mesh {@link CURVE_RUN_COPIES} copies of the join template while a slot draws a curve's part, and one
+     * when none does ({@link EdgeLineBatch.curves}). Checked at each upload, not at each write: a curve placed again
+     * is released and placed in one frame.
+     */
+    private fitCurveTemplate(): void {
+        const copies = this.curves > 0 ? CURVE_RUN_COPIES : 1;
+        if (copies !== this.copies) {
+            this.copies = copies;
+            CustomLineRenderer.setCurveTemplate(this.mesh, copies);
+        }
+    }
+
+    /**
      * Draw or stop drawing one slot.
      *
      * Only the hiding half does anything. A zero slot collapses the piece to a point, and the
@@ -742,7 +925,8 @@ export class EdgeLineBatch {
         if (this.parking !== null) {
             this.parking.park(this.slots, index);
             this.collapse(index);
-        } else if (this.hidden[index] !== 1) {
+        } else if (this.hidden?.[index] !== 1) {
+            this.hidden ??= new Float32Array(this.slots.length / this.stride);
             this.hidden[index] = 1;
             this.hiddenRuns.mark(index, this.uploads.on, this.highWater);
         }
@@ -760,7 +944,7 @@ export class EdgeLineBatch {
         }
 
         if (this.parking === null) {
-            if (this.hidden[index] !== 1) {
+            if (this.hidden?.[index] !== 1) {
                 return false;
             }
 
@@ -785,7 +969,7 @@ export class EdgeLineBatch {
      * @returns True while it is parked.
      */
     isParked(index: number): boolean {
-        return this.parking === null ? this.hidden[index] === 1 : this.parking.isParked(index);
+        return this.parking === null ? this.hidden?.[index] === 1 : this.parking.isParked(index);
     }
 
     /**
@@ -809,7 +993,7 @@ export class EdgeLineBatch {
      * @returns True for a parked slot of a joined line.
      */
     private hiddenInPlace(index: number): boolean {
-        return this.parking === null && this.hidden[index] === 1;
+        return this.parking === null && this.hidden?.[index] === 1;
     }
 
     /**
@@ -819,7 +1003,7 @@ export class EdgeLineBatch {
     private forget(index: number): void {
         if (this.parking !== null) {
             this.parking.forget(index);
-        } else if (this.hidden[index] !== 0) {
+        } else if (this.hidden !== null && this.hidden[index] !== 0) {
             this.hidden[index] = 0;
             this.hiddenRuns.mark(index, this.uploads.on, this.highWater);
         }
@@ -835,10 +1019,11 @@ export class EdgeLineBatch {
             return 0;
         }
 
+        const [a, b] = this.endOffsets(index);
         const at = index * this.stride;
-        const x = this.slots[at + 6] - this.slots[at + 3];
-        const y = this.slots[at + 7] - this.slots[at + 4];
-        const z = this.slots[at + 8] - this.slots[at + 5];
+        const x = this.slots[at + b] - this.slots[at + a];
+        const y = this.slots[at + b + 1] - this.slots[at + a + 1];
+        const z = this.slots[at + b + 2] - this.slots[at + a + 2];
 
         return Math.sqrt(x * x + y * y + z * z); // eslint-disable-line unicorn/prefer-modern-math-apis -- per edge, per frame; Math.hypot measured ~17x slower here
     }
@@ -870,8 +1055,36 @@ export class EdgeLineBatch {
         }
 
         const at = index * this.stride;
+        const [a, b] = this.endOffsets(index);
 
-        return [Vector3.FromArray(this.slots, at + 3), Vector3.FromArray(this.slots, at + 6)];
+        return [Vector3.FromArray(this.slots, at + a), Vector3.FromArray(this.slots, at + b)];
+    }
+
+    /**
+     * One end of the line in a slot, appended to `out` as x, y, z, as {@link EdgeLineBatch.endsOf} reads it, with no
+     * vector made: a fit reads every curve's points this way (issue #11330).
+     * @param index - The slot.
+     * @param end - 0 for its start, 1 for its end.
+     * @param out - Where the numbers go.
+     */
+    endInto(index: number, end: 0 | 1, out: number[]): void {
+        if (this.hiddenInPlace(index)) {
+            out.push(0, 0, 0);
+            return;
+        }
+
+        const at = index * this.stride + (this.isCurve(index) ? 0 : 3) + 3 * end;
+        out.push(this.slots[at], this.slots[at + 1], this.slots[at + 2]);
+    }
+
+    /**
+     * Where a slot's two ends are among its floats: its piece's start and end, or a curve slot's two centers, which
+     * its edge reads its drawn points from instead (`Edge.drawnCurve`).
+     * @param index - The slot.
+     * @returns The two offsets.
+     */
+    private endOffsets(index: number): [number, number] {
+        return this.isCurve(index) ? [0, 3] : [3, 6];
     }
 
     /**
@@ -887,7 +1100,7 @@ export class EdgeLineBatch {
             return out.setAll(0);
         }
 
-        return out.fromArray(this.slots, index * this.stride + (end === 0 ? 3 : 6));
+        return out.fromArray(this.slots, index * this.stride + this.endOffsets(index)[end]);
     }
 
     /**
@@ -899,19 +1112,14 @@ export class EdgeLineBatch {
         // Babylon rebuilds a thin-instance buffer empty after a lost GL context (it keeps no copy
         // of data uploaded in part), so the first frame after one uploads every slot again.
         if (batchUploadFrames.isRestoring(this.mesh.getScene())) {
-            this.slotRuns.whole();
-            this.ageRuns.whole();
-            this.hiddenRuns.whole();
-            this.colorRuns.whole();
-            if (this.statics !== null) {
-                this.staticRuns.whole();
-            }
+            this.restore();
         }
 
         if (this.gone) {
             return;
         }
 
+        this.fitCurveTemplate();
         this.followAges();
         const { uploads } = this;
         if (this.ageRuns.dirty && this.ages !== null) {
@@ -927,7 +1135,9 @@ export class EdgeLineBatch {
         const shown = this.hiddenRuns.dirty;
         if (shown) {
             const runs = this.hiddenRuns.take(uploads.on);
-            this.send(runs, this.hidden, this.hiddenBuffer, 1);
+            if (this.hidden !== null) {
+                this.send(runs, this.hidden, this.hiddenBuffer, 1);
+            }
         }
 
         if (this.colorRuns.dirty && this.colors !== null) {
@@ -946,6 +1156,22 @@ export class EdgeLineBatch {
         }
 
         this.afterFlush(placed || shown);
+    }
+
+    /** Upload every row again after a lost GL context, which rebuilt the buffers empty. */
+    private restore(): void {
+        this.slotRuns.whole();
+        this.ageRuns.whole();
+        this.hiddenRuns.whole();
+        this.colorRuns.whole();
+        if (this.statics !== null) {
+            this.staticRuns.whole();
+        }
+
+        // The color buffer holds no default now, and no array holds one to upload.
+        if (!this.gone && this.colors === null) {
+            this.fillDefaultColors();
+        }
     }
 
     /**
@@ -1079,26 +1305,86 @@ export class EdgeLineBatch {
         this.ageRuns.whole();
     }
 
-    /** Hand the hidden flags to the mesh as their own attribute, sized to the slots' capacity. */
+    /**
+     * Hand the hidden flags to the mesh as their own attribute, sized to the slots' capacity: a
+     * buffer of zeros by its size in bytes while nothing is hidden.
+     */
     private bindHidden(): void {
         this.hiddenBuffer?.dispose();
-        const buffer = new Buffer(this.mesh.getEngine(), this.hidden, true, 1, false, true);
+        const buffer = this.attributeBuffer(this.hidden, 1);
         this.mesh.setVerticesBuffer(buffer.createVertexBuffer("edgeHidden", 0, 1, 1, true));
         this.hiddenBuffer = buffer;
     }
 
-    /** Hand the colors to the mesh as their own attribute, sized to the slots' capacity. */
+    /**
+     * Hand the colors to the mesh as their own attribute, sized to the slots' capacity: while every
+     * slot holds the default, a buffer made by its size and filled with the default.
+     */
     private bindColors(): void {
-        if (this.colors === null) {
+        if (this.defaultColor === null) {
             return;
         }
 
         this.colorBuffer?.dispose();
-        const buffer = new Buffer(this.mesh.getEngine(), this.colors, true, FLOATS_PER_COLOR, false, true);
+        const buffer = this.attributeBuffer(this.colors, FLOATS_PER_COLOR);
         this.mesh.setVerticesBuffer(
             buffer.createVertexBuffer("edgeColor", 0, FLOATS_PER_COLOR, FLOATS_PER_COLOR, true),
         );
         this.colorBuffer = buffer;
+        if (this.colors === null) {
+            this.fillDefaultColors();
+        }
+    }
+
+    /**
+     * A per-slot attribute's buffer, sized to the slots' capacity: made from its rows, or, with none,
+     * made by its size in bytes, which a GPU buffer starts holding as zeros.
+     * @param rows - The rows, or null for none kept.
+     * @param width - Floats in a row.
+     * @returns The buffer.
+     */
+    private attributeBuffer(rows: Float32Array | null, width: number): Buffer {
+        const engine = this.mesh.getEngine();
+        const data =
+            rows ??
+            engine.createDynamicVertexBuffer(
+                (this.slots.length / this.stride) * width * Float32Array.BYTES_PER_ELEMENT,
+            );
+        return new Buffer(engine, data, true, width, false, true);
+    }
+
+    /**
+     * Write the default color into every row of the color buffer, a block of rows at a time, so the
+     * rows go up without an array of the whole capacity kept or made.
+     */
+    private fillDefaultColors(): void {
+        const gpu = this.colorBuffer?.getBuffer();
+        if (gpu === null || gpu === undefined) {
+            return;
+        }
+
+        const capacity = this.slots.length / this.stride;
+        const block = this.colorRows(Math.min(capacity, DEFAULT_COLOR_BLOCK));
+        const engine = this.mesh.getEngine();
+        const rowBytes = FLOATS_PER_COLOR * Float32Array.BYTES_PER_ELEMENT;
+        for (let at = 0; at < capacity; at += DEFAULT_COLOR_BLOCK) {
+            const rows = Math.min(DEFAULT_COLOR_BLOCK, capacity - at);
+            engine.updateDynamicVertexBuffer(gpu, block, at * rowBytes, rows * rowBytes);
+        }
+    }
+
+    /**
+     * The opacity one slot of a per-slot color batch holds.
+     * @param index - The slot.
+     * @returns The opacity, as the float the GPU reads.
+     */
+    private opacityOf(index: number): number {
+        const c = this.colors;
+        if (c !== null) {
+            return c[index * FLOATS_PER_COLOR + 3];
+        }
+
+        return Math.fround(this.defaultColor?.[3] ?? 1);
     }
 
     /**
@@ -1191,23 +1477,7 @@ export class EdgeLineBatch {
      * @returns The spacing.
      */
     private spacingFor(length: number): number {
-        if (!this.pattern) {
-            return 0;
-        }
-
-        const { elementLength, count, gap } = this.pattern;
-        // a gap of the line's own repeats from the line's start, as a dash pattern does, the last element cut
-        // where the line ends
-        if (gap !== undefined && count === undefined) {
-            return Math.max(elementLength + gap, 1e-6);
-        }
-        const n = discreteMeshCount(length, elementLength, count);
-        // one element: the next would start past the line's end
-        if (n < 2) {
-            return 2 * (length + elementLength);
-        }
-
-        return Math.max((length - elementLength) / (n - 1), 1e-6);
+        return patternSpacing(this.pattern, length);
     }
 
     /**
@@ -1230,24 +1500,17 @@ export class EdgeLineBatch {
         next: Vector3,
         along: { readonly distance: number; readonly spacing: number; readonly total: number },
     ): void {
-        const { distance, spacing, total } = along;
         this.forget(index);
+        const was = this.isCurve(index);
         const at = index * this.stride;
         const s = this.slots;
         prev.toArray(s, at);
         a.toArray(s, at + 3);
         b.toArray(s, at + 6);
         next.toArray(s, at + 9);
-        s[at + 12] = distance;
-        s[at + 13] = spacing;
         prev.toArray(s, at + 14);
         next.toArray(s, at + 17);
-        if (this.statics !== null) {
-            s[at + 20] = total;
-        }
-
-        this.writeMatrix(index);
-        this.slotRuns.mark(index, this.uploads.on, this.highWater);
+        this.endPiece(index, along, was);
     }
 
     /**
@@ -1272,12 +1535,12 @@ export class EdgeLineBatch {
         pieces: number,
         along: { readonly distance: number; readonly spacing: number; readonly total: number },
     ): void {
-        const { distance, spacing, total } = along;
         const prev = piece === 0 ? piece : piece - 1;
         const prev2 = piece < 2 ? prev : piece - 2;
         const next = piece === pieces - 1 ? piece + 1 : piece + 2;
         const next2 = piece >= pieces - 2 ? next : piece + 3;
         this.forget(index);
+        const was = this.isCurve(index);
         const at = index * this.stride;
         const s = this.slots;
         for (let k = 0; k < 3; k++) {
@@ -1289,12 +1552,33 @@ export class EdgeLineBatch {
             s[at + 17 + k] = flat[next2 * 3 + k];
         }
 
-        s[at + 12] = distance;
-        s[at + 13] = spacing;
+        this.endPiece(index, along, was);
+    }
+
+    /**
+     * Finish writing one piece of a run ({@link EdgeLineBatch.writeFlat} and its sibling): where it is along the edge,
+     * the curve count, its matrix and its upload mark.
+     * @param index - The slot.
+     * @param along - Where the piece is along the edge.
+     * @param along.distance - How far along the edge the piece starts.
+     * @param along.spacing - The pattern's spacing.
+     * @param along.total - The whole edge's length along its pieces.
+     * @param was - Whether the slot drew a curve's part before the write.
+     */
+    private endPiece(
+        index: number,
+        along: { readonly distance: number; readonly spacing: number; readonly total: number },
+        was: boolean,
+    ): void {
+        const at = index * this.stride;
+        const s = this.slots;
+        s[at + 12] = along.distance;
+        s[at + 13] = along.spacing;
         if (this.statics !== null) {
-            s[at + 20] = total;
+            s[at + 20] = along.total;
         }
 
+        this.recount(index, was);
         this.writeMatrix(index);
         this.slotRuns.mark(index, this.uploads.on, this.highWater);
     }
@@ -1333,7 +1617,9 @@ export class EdgeLineBatch {
      * @param index - The slot.
      */
     private collapse(index: number): void {
+        const was = this.isCurve(index);
         this.slots.fill(0, index * this.stride, (index + 1) * this.stride);
+        this.recount(index, was);
         this.matrices?.fill(0, index * FLOATS_PER_MATRIX, (index + 1) * FLOATS_PER_MATRIX);
         this.slotRuns.mark(index, this.uploads.on, this.highWater);
     }
@@ -1358,13 +1644,11 @@ export class EdgeLineBatch {
             this.buffer?.dispose();
             const { stride } = this;
             const buffer = new Buffer(this.mesh.getEngine(), this.slots, true, stride, false, true);
-            this.mesh.setVerticesBuffer(buffer.createVertexBuffer("pPrev", 0, 3, stride, true));
-            this.mesh.setVerticesBuffer(buffer.createVertexBuffer("pA", 3, 3, stride, true));
-            this.mesh.setVerticesBuffer(buffer.createVertexBuffer("pB", 6, 3, stride, true));
-            this.mesh.setVerticesBuffer(buffer.createVertexBuffer("pNext", 9, 3, stride, true));
-            this.mesh.setVerticesBuffer(buffer.createVertexBuffer("run", 12, 2, stride, true));
-            this.mesh.setVerticesBuffer(buffer.createVertexBuffer("pPrev2", 14, 3, stride, true));
-            this.mesh.setVerticesBuffer(buffer.createVertexBuffer("pNext2", 17, 3, stride, true));
+            // a curve run's program reads the same floats under names of its own (`EDGE_CURVE_RUN`)
+            JOIN_SLOT_ATTRIBUTES.forEach(([name, offset, size], i) => {
+                const kind = this.drawsCurves ? CURVE_RUN_SLOT_NAMES[i] : name;
+                this.mesh.setVerticesBuffer(buffer.createVertexBuffer(kind, offset, size, stride, true));
+            });
             this.buffer = buffer;
             if (this.statics !== null) {
                 this.mesh.setVerticesBuffer(buffer.createVertexBuffer("runTotal", 20, 1, stride, true));
@@ -1397,9 +1681,11 @@ export class EdgeLineBatch {
             this.statics = statics;
         }
 
-        const hidden = new Float32Array(this.hidden.length * 2);
-        hidden.set(this.hidden);
-        this.hidden = hidden;
+        if (this.hidden !== null) {
+            const hidden = new Float32Array(this.hidden.length * 2);
+            hidden.set(this.hidden);
+            this.hidden = hidden;
+        }
 
         if (this.colors !== null) {
             const colors = this.colorRows((this.colors.length / FLOATS_PER_COLOR) * 2);
@@ -1435,4 +1721,32 @@ function pieceLength(flat: readonly number[], i: number): number {
     const z = flat[i * 3 + 5] - flat[i * 3 + 2];
 
     return Math.sqrt(x * x + y * y + z * z); // eslint-disable-line unicorn/prefer-modern-math-apis -- per piece, per frame; Math.hypot is measurably slower
+}
+
+/**
+ * The dash or dot spacing for an edge of one length: the center-to-center distance that puts the first element at the
+ * start and the last at the end, as `PatternedLineMesh` places its elements on a straight line. 0 for a solid line. A
+ * pulled line's shader runs the same rule (`edgeJoinShader`'s `pulledSpacing`).
+ * @param pattern - The line's pattern; undefined for a solid line.
+ * @param length - The edge's length along its pieces.
+ * @returns The spacing.
+ */
+export function patternSpacing(pattern: EdgeLineMeta["pattern"], length: number): number {
+    if (!pattern) {
+        return 0;
+    }
+
+    const { elementLength, count, gap } = pattern;
+    // a gap of the line's own repeats from the line's start, as a dash pattern does, the last element cut
+    // where the line ends
+    if (gap !== undefined && count === undefined) {
+        return Math.max(elementLength + gap, 1e-6);
+    }
+    const n = discreteMeshCount(length, elementLength, count);
+    // one element: the next would start past the line's end
+    if (n < 2) {
+        return 2 * (length + elementLength);
+    }
+
+    return Math.max((length - elementLength) / (n - 1), 1e-6);
 }

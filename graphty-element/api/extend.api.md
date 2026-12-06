@@ -221,7 +221,6 @@ abstract class Algorithm_2<TOptions extends Record<string, unknown> = Record<str
     static readonly loadedWeightByDefault: boolean;
     // @internal
     mixedDirection(): boolean | null;
-    // (undocumented)
     static namespace: string;
     get namespace(): string;
     protected nodeIndex(snapshot: GraphSnapshot, option: string, id: NodeId_2): number;
@@ -236,12 +235,10 @@ abstract class Algorithm_2<TOptions extends Record<string, unknown> = Record<str
     reachedAccelerator: GraphAccelerator | null;
     static register<T extends AlgorithmClass>(cls: T, options?: RegisterOptions): T;
     protected resolveOptions(options?: Partial<TOptions>): TOptions;
-    // (undocumented)
     abstract run(g: AlgorithmHost): Promise<void>;
     protected get schemaOptions(): TOptions;
     protected _schemaOptions: TOptions;
     static scopeInput?: ScopeInputDeclaration;
-    // (undocumented)
     static type: string;
     get type(): string;
     // @internal
@@ -364,13 +361,10 @@ export interface AlgorithmStatics {
     // @deprecated (undocumented)
     hasOptions(): boolean;
     hasZodOptions(): boolean;
-    // (undocumented)
     namespace: string;
-    // (undocumented)
     optionsSchema: OptionsSchema;
     scopeInput?: ScopeInputDeclaration;
     suggestedName?: (options: Readonly<Record<string, unknown>>) => SuggestedName | undefined;
-    // (undocumented)
     type: string;
     version?: string;
     zodOptionsSchema?: OptionsSchema_2;
@@ -445,6 +439,7 @@ export interface BaseDataSourceConfig {
     graphIndex?: number;
     graphName?: string;
     layout?: "recommended" | "placed" | "keep";
+    pins?: "data" | "keep";
     styles?: "file" | "none";
     url?: string;
 }
@@ -689,6 +684,7 @@ export abstract class DataSource {
 // @public
 export interface DataSourceChunk {
     edges: AdHocData[];
+    moreToRead?: boolean;
     nodes: AdHocData[];
 }
 
@@ -784,6 +780,8 @@ export type DrawingMode = "2d" | "3d";
 // @public
 export class Edge {
     constructor(graph: Graph | GraphContext, srcNodeId: NodeIdType, dstNodeId: NodeIdType, edgeId: number, paint: EdgePaint, data: AdHocData, opts?: EdgeOpts);
+    // @internal
+    appendDrawnCurve(out: number[]): number;
     applySessionPaint(paint: EdgePaint): void;
     arrowCap: ArrowCap | null;
     get arrowHeadStackCaps(): readonly ArrowCap[];
@@ -821,6 +819,9 @@ export class Edge {
     }[];
     // @internal
     get drawnGradient(): readonly string[];
+    get drawnHeadPosition(): Vector3 | null;
+    // @internal
+    get drawnInBatch(): boolean;
     get drawnLine(): {
         name: string;
         length: number;
@@ -846,6 +847,8 @@ export class Edge {
     // @internal
     get followsRows(): boolean;
     getInterceptPoints(): InterceptPoint;
+    // @internal
+    hiddenEnd(end: "source" | "target"): ColumnRow | undefined;
     readonly id: string;
     get index(): number;
     invalidatePositionCache(): void;
@@ -866,9 +869,13 @@ export class Edge {
     // (undocumented)
     ray: Ray;
     // @internal
+    redrawPulledOffEnds(): boolean;
+    // @internal
     refreshFonts(families: ReadonlySet<string>): boolean;
     // @internal
     refreshShaderPaint(): void;
+    // @internal
+    rowEnd(end: "source" | "target"): ColumnRow | undefined;
     setRenderVisible(visible: boolean): boolean;
     setSelected(selected: boolean): boolean;
     // @internal
@@ -900,10 +907,9 @@ export { EdgeMask }
 // @public
 export function edgeMetricFields(value: MetricValueName): readonly FieldDescriptor[];
 
-// @public (undocumented)
+// @public
 export interface EdgePosition {
     bends?: readonly number[];
-    // (undocumented)
     dst: Position;
     headLabelAt?: readonly [along: number, across: number];
     labelAt?: readonly [along: number, across: number];
@@ -916,7 +922,6 @@ export interface EdgePosition {
         readonly source: readonly [along: number, across: number];
         readonly target: readonly [along: number, across: number];
     };
-    // (undocumented)
     src: Position;
     tailLabelAt?: readonly [along: number, across: number];
     xlabelAt?: readonly [along: number, across: number];
@@ -992,6 +997,7 @@ export type ExportGraphOptions = Readonly<Record<string, unknown>> & CommonExpor
     readonly columns?: readonly string[];
     readonly groupTable?: ExportGroupTable;
     readonly onProgress?: (fact: PendingWorkProgress) => void;
+    readonly reuse?: boolean;
 };
 
 // @public
@@ -1692,11 +1698,12 @@ export type GraphtyErrorCode =
 */
 | "E_NO_WEBGL"
 /**
-* A shader could not be built for WebGPU, usually because a name or a built-in in it is legal
-* GLSL that WGSL or the compilers in between do not take. A refused shader never draws and can
-* lose every frame it is part of, so `rendererStatus.drawing` turns false. `details.stage` names the step that gave up (`"compiler"`,
-* `"translator"` or `"device"`) and `details.messages` carry what it said, which the translator
-* leaves empty. Reported as `graph-error`.
+* A shader could not be built, under WebGPU usually because a name or a built-in in it is legal
+* GLSL that WGSL or the compilers in between do not take; under WebGL because the driver's
+* compiler refused it. A refused shader never draws and can lose every frame it is part of, so
+* `rendererStatus.drawing` turns false. `details.stage` names the step that gave up
+* (`"compiler"`, `"translator"` or `"device"`) and `details.messages` carry what it said,
+* which the translator leaves empty. Reported as `graph-error`.
 */
 | "E_SHADER_REFUSED"
 /**
@@ -1707,6 +1714,13 @@ export type GraphtyErrorCode =
 * stays in 3D and the next attempt starts clean. Recoverable: asking again can succeed.
 */
 | "E_XR_SESSION_FAILED"
+/**
+* Something run for one frame of an immersive session threw: Babylon.js's own XR input, or
+* code observing the frame. The session keeps drawing; the step that threw is skipped for that
+* frame. `details.mode` is `"vr"` or `"ar"` and `cause` carries what was thrown. Reported once
+* per session for each distinct message, as `graph-error` (context `"xr"`), never thrown.
+*/
+| "E_XR_FRAME_FAILED"
 /**
 * A feature the caller asked for needs an optional peer package that is not installed.
 * `details.package` names the package to install and `details.feature` the feature that
@@ -1975,6 +1989,13 @@ export type GraphtyErrorCode =
 * experiment.
 */
 | "E_JOIN_SPACE_SAME"
+/**
+* A link join (`shape: "link"`) linked no pair of nodes, so it would add nothing. `details` are
+* `{ shape, pairsLinked, valuesOverCap, pairsBelowMin, maxShared, minShared }`: values held by
+* more than `maxShared` nodes were left unused, and pairs sharing fewer than `minShared` values
+* were not linked. The caller raises `maxShared`, lowers `minShared` or links other columns.
+*/
+| "E_JOIN_NO_LINKS"
 /**
 * A merge or Make an edge reads node rows the source does not hold. `details.source` is the
 * source. Experimental: the source-steps experiment.
@@ -2246,9 +2267,7 @@ export abstract class LayoutEngine {
     protected get followerGroups(): ReadonlyMap<number, readonly number[]>;
     static get(type: string, opts?: object): LayoutEngine | null;
     static getClass(type: string): (LayoutEngineClass & LayoutEngineStatics) | null;
-    // (undocumented)
     abstract getEdgePosition(e: Edge): EdgePosition;
-    // (undocumented)
     abstract getNodePosition(n: Node_2): Position;
     getNodeXlabelOffset(_n: Node_2): readonly [right: number, down: number] | undefined;
     static getOptionsForDimension(dimension: 2 | 3): object | null;
@@ -2263,22 +2282,18 @@ export abstract class LayoutEngine {
     static honorsWeights: boolean;
     // @deprecated
     static readonly honoursWeights?: boolean;
-    // (undocumented)
     abstract init(): Promise<void>;
     protected isFollower(index: number): boolean;
     protected isHeld(index: number): boolean;
     isNodeXlabelLeftOut(_n: Node_2): boolean;
-    // (undocumented)
     abstract get isSettled(): boolean;
     // @internal
     protected keepInPublishedBox(n: Node_2 | ElementPositions | undefined, rows: ReadonlySet<number>): void;
     // @internal
     protected lastPublishedBox(): Readonly<Float64Array> | null;
     loadArrangement(): void;
-    // (undocumented)
     static maxDimensions: number;
     get nodePositions(): ReadonlyElementPositions;
-    // (undocumented)
     abstract get nodes(): Iterable<Node_2>;
     get nodeScreenReference(): number | null;
     // @deprecated
@@ -2316,6 +2331,8 @@ export abstract class LayoutEngine {
     protected removeNode(_n: Node_2): void;
     // @internal
     rowRecord: ((row: number) => unknown) | null;
+    // @internal
+    protected get rowTaker(): RowBodies | null;
     static scoped: boolean;
     protected setFollowers(rows: ReadonlySet<number> | null, members?: ReadonlyMap<number, readonly number[]>): void;
     setHoldMask(mask: NodeMask | null, rows: number): void;
@@ -2324,11 +2341,11 @@ export abstract class LayoutEngine {
     protected get shownView(): WorkingView | null;
     // @internal
     get spacesBySize(): boolean;
-    // (undocumented)
+    // @internal
+    get startsFromArrangement(): boolean;
     abstract step(): void;
     // @internal
     storeRowOf: ((id: NodeIdType) => number) | null;
-    // (undocumented)
     static type: string;
     get type(): string;
     protected abstract unpin(n: Node_2): void;
@@ -2348,9 +2365,7 @@ export abstract class LayoutEngine {
 // @public
 export interface LayoutEngineStatics {
     descriptor?: AuthoredLayoutDescriptor;
-    // (undocumented)
     getZodOptionsSchema(): OptionsSchema_2;
-    // (undocumented)
     hasZodOptions(): boolean;
     honorsWeights?: boolean;
     // @deprecated
@@ -2358,7 +2373,6 @@ export interface LayoutEngineStatics {
     maxDimensions: number;
     scoped?: boolean;
     type: string;
-    // (undocumented)
     zodOptionsSchema?: OptionsSchema_2;
 }
 
@@ -2501,6 +2515,8 @@ class Node_2 implements ModelUser {
         min: Vector3;
         max: Vector3;
     };
+    // @internal
+    framingReach(): number;
     getPosition(): {
         x: number;
         y: number;
@@ -2511,6 +2527,10 @@ class Node_2 implements ModelUser {
     get groupDrawnForAnotherCamera(): boolean;
     // @internal
     get groupSizing(): NodeStyleConfig["group"];
+    // @internal
+    static haloSource(cache: MeshCache, shape: Mesh, look: GraphSelectionStyleConfig, selection: GraphSelectionStyleConfig, is2D: boolean): Mesh;
+    // @internal
+    get hiddenByStyle(): boolean;
     hideTooltip(): void;
     readonly id: NodeIdType;
     // @internal
@@ -2526,6 +2546,8 @@ class Node_2 implements ModelUser {
     isPinned(): boolean;
     isSelected(): boolean;
     label?: RichTextLabel;
+    // @internal
+    get labelPlaced(): boolean;
     // @internal
     get layoutRadius(): number;
     // @internal
@@ -2546,6 +2568,8 @@ class Node_2 implements ModelUser {
         y: number;
         z: number;
     }>;
+    // @internal
+    paintChangesOnlyHalo(paint: NodePaint): boolean;
     // @internal
     get paintedColor(): Rgba | null;
     // @internal
@@ -2570,7 +2594,14 @@ class Node_2 implements ModelUser {
     resampleLabel(): void;
     get roundRadius(): number | null;
     // @internal
+    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean): {
+        source: Mesh;
+        matrix: ArrayLike<number>;
+    } | null;
+    // @internal
     get screenBorder(): boolean;
+    // @internal
+    get selectionShowsOnlyHalo(): boolean;
     // @internal
     setMeshPosition(x: number, y: number, z: number): void;
     setRenderState(state: NodeRenderState): boolean;
@@ -2606,6 +2637,8 @@ class Node_2 implements ModelUser {
     updateStyle(): void;
     // @internal
     get walksEachFrame(): boolean;
+    // @internal
+    get wholeDepthScale(): number;
     // @internal
     get wholeScale(): number;
     // @internal
@@ -2878,13 +2911,10 @@ export interface PlainLogRecord {
 // @public
 export type Point = readonly [number, number] | readonly [number, number, number];
 
-// @public (undocumented)
+// @public
 export interface Position {
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
-    // (undocumented)
     z?: number;
 }
 
@@ -3182,19 +3212,19 @@ export type ShorthandValue<S> = S extends number ? number : S extends boolean ? 
     }[];
 } ? V : string;
 
-// @public (undocumented)
+// @public
 export const SimpleLayoutConfig: z.ZodObject<{
     scalingFactor: z.ZodDefault<z.ZodNumber>;
 }, z.core.$loose>;
 
-// @public (undocumented)
+// @public
 export type SimpleLayoutConfigType = z.infer<typeof SimpleLayoutConfig>;
 
 // @public @deprecated
 export abstract class SimpleLayoutEngine extends StaticLayoutEngine {
 }
 
-// @public (undocumented)
+// @public
 export type SimpleLayoutOpts = Partial<SimpleLayoutConfigType>;
 
 // @public

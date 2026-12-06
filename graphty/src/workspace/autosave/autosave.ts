@@ -13,6 +13,7 @@ import type { CommandContext } from "../commands/registry";
 import { baseName } from "../data-page/words";
 import { focusMainHeading } from "../frame/focus";
 import { keptName, keptPlace, newProjectId, startOpening, stashedPlace, type WorkspaceStore } from "../state/store";
+import { lostReferences } from "./restoreCheck";
 import { reopenedSentence, reopenedTabSentence } from "./words";
 
 /** The key graphty-element keeps the workspace's work under. */
@@ -81,6 +82,7 @@ function reopen(
         dialog: null,
         ...startOpening({
             name,
+            restores: true,
             load: async (session, element) => {
                 const report = await element.autosaver.restore(entry.id, { discard: true });
                 // Read before the store changes again, which stashes the place shown now.
@@ -89,11 +91,34 @@ function reopen(
                 const opened = report.name ?? (shown === undefined ? dataName(session) : null) ?? name;
                 store.set((now) => ({ project: now.project && { ...now.project, name: opened } }));
                 after(opened, place);
-                closeUnclaimedWorkspace(store, session);
+                store.set((now) => lostReferences(now, session));
+                await reopenJoin(store, session);
             },
             ...(focus === undefined ? {} : { focus }),
         }),
     }));
+}
+
+/**
+ * Reopens the join screen on the table graphty-element's autosave kept for it: a second file read
+ * onto the graph and neither joined nor dropped before the reload (issue #9846).
+ * @param store - the workspace store.
+ * @param session - the restored session.
+ */
+async function reopenJoin(store: WorkspaceStore, session: GraphSession): Promise<void> {
+    const held = session.data.prepared();
+    if (held?.onto !== "graph" || store.get().joining !== null) {
+        return;
+    }
+    const matches = await session.data.matchesSource(held.source);
+    store.set({
+        joining: {
+            name: held.source.name ?? "",
+            draft: held.draft,
+            source: held.source,
+            ...(matches === null ? {} : { matches }),
+        },
+    });
 }
 
 /**
@@ -118,7 +143,7 @@ export function restoreRecovered(store: WorkspaceStore, entry: AutosaveEntry): v
  */
 export function reopenOwn(store: WorkspaceStore, entry: AutosaveEntry): void {
     // Read before the project opens: opening it writes the Graph place over what was kept.
-    const { inspected: row, ...where } = keptPlace();
+    const { inspected: row, joinWorkspace: joining, ...where } = keptPlace();
     reopen(
         store,
         entry,
@@ -135,16 +160,19 @@ export function reopenOwn(store: WorkspaceStore, entry: AutosaveEntry): void {
                     place: now.place,
                     inspected: now.inspected,
                     selectionWorkspace: now.selectionWorkspace,
+                    joinWorkspace: now.joinWorkspace,
                 };
                 store.set({ ...stashed, ...(moved ? stays : {}), announcement: reopenedTabSentence(name) });
                 return;
             }
-            // The row is put back once the data is in, so it exists; a reader who went somewhere
-            // meanwhile (a rail click while the work reopened) stays there.
+            // The row and the join workspace are put back once the data is in, so the row and the
+            // workspace's draft exist; a reader who went somewhere meanwhile (a rail click while
+            // the work reopened) stays there.
             const { page, place, inspected } = store.get();
             const stayed = page === where.page && place === where.place && inspected === null;
             store.set({
                 ...(stayed && row !== undefined ? { inspected: row } : {}),
+                ...(stayed && joining !== undefined ? { joinWorkspace: joining } : {}),
                 announcement: reopenedTabSentence(name),
             });
         },
@@ -155,29 +183,6 @@ export function reopenOwn(store: WorkspaceStore, entry: AutosaveEntry): void {
     // Graph place first and a place the reader left open (the Assistant) is open from the start,
     // never flipped on under a click that meant to open it.
     store.set(where);
-}
-
-/**
- * Closes a kept selection workspace whose editor cannot come back once the work is in: a new
- * filter card reloaded before its first edit has no draft in graphty-element, and a filter or
- * layer can be gone. Left open, it would keep the panels inert with no editor to close it.
- * @param store - the workspace store.
- * @param session - the restored session.
- */
-function closeUnclaimedWorkspace(store: WorkspaceStore, session: GraphSession): void {
-    const owner = store.get().selectionWorkspace?.owner;
-    if (owner === undefined) {
-        return;
-    }
-    // The key is `<kind>:<id>:<side>` (SelectionEditor's workspaceKey).
-    const id = owner.slice(owner.indexOf(":") + 1, owner.lastIndexOf(":"));
-    const { visibility } = session;
-    const back = owner.startsWith("filter:")
-        ? visibility.conditions.some((each) => each.id === id) || visibility.draftOf(id) !== null
-        : session.styles.get(id) !== undefined;
-    if (!back) {
-        store.set({ selectionWorkspace: null });
-    }
 }
 
 /**

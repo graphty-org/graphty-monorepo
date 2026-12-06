@@ -87,11 +87,11 @@ function escape(name: string): string {
  */
 async function openStyle(name: string): Promise<HTMLElement> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: new RegExp(`^${escape(name)}, `) }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${escape(name)}, `) }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     return screen.findByTestId("style-tab");
 }
@@ -225,7 +225,9 @@ describe("the Style tab's sections", () => {
         await showKind(kind);
         const where = `${kind} ${title}`;
         await userEvent.click(
-            within(section(kind, id)).getByRole("button", { name: `Add to ${kind} ${title.toLowerCase()}` }),
+            page
+                .elementLocator(section(kind, id))
+                .getByRole("button", { name: `Add to ${kind} ${title.toLowerCase()}`, exact: true }),
         );
         // A "+" with one thing to add adds it at once; with more, it opens a menu.
         const items = await waitFor(() => {
@@ -250,7 +252,7 @@ describe("the Style tab's sections", () => {
             assert.isTrue(row.contains(document.activeElement), `${where}: focus in the new row`);
             assert.match(said(store), picked ? / added$/ : / added: pick a value$/, where);
         });
-        await userEvent.click(within(row).getByRole("button", { name: /^Remove / }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Remove / }));
         await waitFor(() => {
             assert.isTrue(isEmpty(section(kind, id)), `${where}: removed`);
             assert.equal(
@@ -268,7 +270,9 @@ describe("the Style tab's sections", () => {
         await openStyle("Key people");
         const color = section("node", "fill").querySelector<HTMLElement>('.ws-row[data-line="node.color"]');
         assert.isNotNull(color);
-        await userEvent.click(within(color).getByRole("button", { name: "Remove node color" }));
+        await userEvent.click(
+            page.elementLocator(color).getByRole("button", { name: "Remove node color", exact: true }),
+        );
         await waitFor(() => {
             assert.isTrue(isEmpty(section("node", "fill")), "Fill is its dimmed title and '+'");
         });
@@ -281,8 +285,12 @@ describe("the Style tab's sections", () => {
     it("hands focus to the restored row, or the section's '+', on every Undo, and announces each", async () => {
         const { session, store } = await openScene();
         await openStyle("Key people");
-        await userEvent.click(within(section("node", "shape")).getByRole("button", { name: "Add to node shape" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Size" }));
+        await userEvent.click(
+            page
+                .elementLocator(section("node", "shape"))
+                .getByRole("button", { name: "Add to node shape", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
         const row = await waitFor(() => {
             const found = section("node", "shape").querySelector<HTMLElement>('.ws-row[data-line="node.size"]');
             assert.isNotNull(found);
@@ -304,7 +312,7 @@ describe("the Style tab's sections", () => {
         if (set === null) {
             throw new Error("no size line");
         }
-        await userEvent.click(within(set).getByRole("button", { name: "Remove node size" }));
+        await userEvent.click(page.elementLocator(set).getByRole("button", { name: "Remove node size", exact: true }));
         await waitFor(() => {
             assert.equal(document.activeElement?.getAttribute("aria-label"), "Add to node shape");
         });
@@ -319,16 +327,19 @@ describe("the Style tab's sections", () => {
             );
             return found;
         });
-        assert.match(store.get().announcement, /^Undid /, "the Undo is announced");
-        assert.isAbove(store.get().announced, spoken);
+        // Said after the frame that draws the step (useCommandKeys).
+        await waitFor(() => {
+            assert.match(store.get().announcement, /^Undid /, "the Undo is announced");
+            assert.isAbove(store.get().announced, spoken);
+        });
         within(back).getByRole("button", { name: "Remove node size" }).focus();
         const again = store.get().announced;
         await userEvent.keyboard("{Control>}z{/Control}");
         await waitFor(() => {
             assert.isTrue(isEmpty(section("node", "shape")), "Undo takes the add back");
             assert.equal(document.activeElement?.getAttribute("aria-label"), "Add to node shape", "focus on its '+'");
+            assert.isAbove(store.get().announced, again, "this Undo is announced too");
         });
-        assert.isAbove(store.get().announced, again, "this Undo is announced too");
     });
 
     it("says arrowheads are not available on an undirected graph, with '+' disabled and a set one removable", async () => {
@@ -358,7 +369,9 @@ describe("the Style tab's sections", () => {
             throw new Error("no arrowhead line");
         }
         await userEvent.hover(line);
-        await userEvent.click(within(line).getByRole("button", { name: "Remove edge target end" }));
+        await userEvent.click(
+            page.elementLocator(line).getByRole("button", { name: "Remove edge target end", exact: true }),
+        );
         await waitFor(() => {
             assert.isUndefined(written(session, "Everything", "edge.arrowHead"));
         });
@@ -377,9 +390,9 @@ describe("the Style tab's sections", () => {
         }
         await session.styles.update(everything.id, { set: { ...everything.set, "edge.style": "dash" } });
         // The count is a setting of Line's settings page: its "+" adds it, waiting for a value.
-        await userEvent.click(within(section("edge", "line")).getByRole("button", { name: "Edge line settings" }));
+        await userEvent.click(page.elementLocator(section("edge", "line")).getByRole("button", { name: "Edge line settings", exact: true }));
         const settings = await screen.findByRole("dialog", { name: "Edge line" });
-        await userEvent.click(await within(settings).findByRole("button", { name: "Add edge pattern count" }));
+        await userEvent.click(page.elementLocator(settings).getByRole("button", { name: "Add edge pattern count", exact: true }));
         await waitFor(() => {
             const box = settings.querySelector<HTMLInputElement>('[data-line="edge.patternCount"] input');
             assert.strictEqual(box?.value, "10");
@@ -391,7 +404,7 @@ describe("the Style tab's sections", () => {
         const { session } = await openScene();
         await openStyle("Key people");
         const effects = (): HTMLElement => section("node", "effects");
-        await userEvent.click(within(effects()).getByRole("button", { name: "Add to node effects" }));
+        await userEvent.click(page.elementLocator(effects()).getByRole("button", { name: "Add to node effects", exact: true }));
         const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
         assert.includeMembers(items, ["Glow", "Halo"], "one entry per effect");
         for (const setting of ["Glow strength", "Halo size", "Halo opacity"]) {
@@ -410,7 +423,7 @@ describe("the Style tab's sections", () => {
         await waitFor(() => {
             assert.isNotNull(effects().querySelector('[data-item="halo"]'));
         });
-        await userEvent.click(within(effects()).getByRole("button", { name: "Remove halo" }));
+        await userEvent.click(page.elementLocator(effects()).getByRole("button", { name: "Remove halo", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, "Key people", "node.haloColor"));
             assert.isUndefined(written(session, "Key people", "node.haloScale"), "the size goes with its halo");
@@ -435,9 +448,9 @@ describe("the Style tab's sections", () => {
         await session.styles.settled();
         await openStyle("Key people");
         // The width is a setting of Border's settings page: its "+" adds it, waiting for a value.
-        await userEvent.click(within(section("node", "border")).getByRole("button", { name: "Node border settings" }));
+        await userEvent.click(page.elementLocator(section("node", "border")).getByRole("button", { name: "Node border settings", exact: true }));
         const settings = await screen.findByRole("dialog", { name: "Node border" });
-        await userEvent.click(await within(settings).findByRole("button", { name: "Add node outline width" }));
+        await userEvent.click(page.elementLocator(settings).getByRole("button", { name: "Add node outline width", exact: true }));
         const width = await waitFor(() => {
             const row = settings.querySelector<HTMLElement>('.ws-row[data-line="node.outlineWidth"]');
             assert.equal(row?.querySelector(".ws-field-name")?.textContent, "Width");
@@ -462,9 +475,13 @@ describe("the Style tab's sections", () => {
         const { session } = await openScene();
         await openStyle("Everything");
         await showKind("edge");
-        await userEvent.click(within(section("edge", "text")).getByRole("button", { name: "Add to edge text" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Label at target end" }));
-        await userEvent.click(within(await findValuePicker()).getByRole("option", { name: "Fixed text" }));
+        await userEvent.click(
+            page.elementLocator(section("edge", "text")).getByRole("button", { name: "Add to edge text", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: "Label at target end", exact: true }));
+        await userEvent.click(
+            page.elementLocator(await findValuePicker()).getByRole("option", { name: "Fixed text", exact: true }),
+        );
         await within(section("edge", "text")).findByRole("textbox", { name: /text$/ });
         await userEvent.keyboard("End{Enter}");
         // Les Miserables draws no arrowheads, so the element draws the end text on no edge; the
@@ -532,8 +549,12 @@ describe("the Style tab's sections", () => {
         assert.isDefined(degree);
         // Shape over Everything's one shape: the same shape, so nothing changes on the canvas.
         await openStyle("Key people");
-        await userEvent.click(within(section("node", "shape")).getByRole("button", { name: "Add to node shape" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Shape" }));
+        await userEvent.click(
+            page
+                .elementLocator(section("node", "shape"))
+                .getByRole("button", { name: "Add to node shape", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         const beneath = String(written(session, "Everything", "node.shape"));
         await waitFor(() => {
             const line = section("node", "shape").querySelector<HTMLElement>('[data-line="node.shape"]');
@@ -551,9 +572,9 @@ describe("the Style tab's sections", () => {
         });
         await session.styles.settled();
         await openStyle("Over degree");
-        await userEvent.click(within(section("node", "fill")).getByRole("button", { name: "Add to node fill" }));
+        await userEvent.click(page.elementLocator(section("node", "fill")).getByRole("button", { name: "Add to node fill", exact: true }));
         // Fill lists its paints in a menu: Solid is the color.
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Solid" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
         await waitFor(() => {
             assert.isNotNull(section("node", "fill").querySelector('[data-line="node.color"]'));
         });
@@ -577,14 +598,18 @@ describe("the Style tab's sections", () => {
 
         const tree = screen.getByRole("tree", { name: "Style layers" });
         const everything = within(tree).getByRole("treeitem", { name: /^Everything, / });
-        await userEvent.click(within(everything).getByRole("button", { name: "Hide Everything" }));
+        await userEvent.click(
+            page.elementLocator(everything).getByRole("button", { name: "Hide Everything", exact: true }),
+        );
         await within(everything).findByRole("button", { name: "Show Everything" });
         await session.styles.settled();
         await waitFor(() => {
             assert.deepEqual(drawn(session), ["Javert", "Valjean"], "only Key people's two nodes stay drawn");
         });
 
-        await userEvent.click(within(everything).getByRole("button", { name: "Show Everything" }));
+        await userEvent.click(
+            page.elementLocator(everything).getByRole("button", { name: "Show Everything", exact: true }),
+        );
         await session.styles.settled();
         await waitFor(() => {
             assert.lengthOf(drawn(session), all, "shown again");
@@ -614,9 +639,9 @@ describe("the Style tab's sections", () => {
         await session.styles.settled();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
         const user = userEvent.setup();
-        await user.click(within(tree).getByRole("treeitem", { name: /^Key people, / }));
+        await user.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Key people, / }));
         await user.keyboard("{Control>}");
-        await user.click(within(tree).getByRole("treeitem", { name: /^Big, / }));
+        await user.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Big, / }));
         await user.keyboard("{/Control}");
         await waitFor(() => {
             const color = section("node", "fill").querySelector<HTMLElement>('.ws-row[data-line="node.color"]');
@@ -637,20 +662,24 @@ describe("the Style tab's sections", () => {
         });
     });
 
-    it("shows every eye at rest, names a hidden row's eye 'Show', and deletes Everything like any row", async () => {
+    it("hides a shown row's eye at rest, names a hidden row's eye 'Show', and deletes Everything like any row", async () => {
         const { session } = await openScene();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.unhover(tree);
+        await userEvent.unhover(page.getByRole("tree", { name: "Style layers", exact: true }));
         const eyes = within(tree).getAllByRole("button", { name: /^(Hide|Show) / });
         assert.isAbove(eyes.length, 3);
-        for (const eye of eyes) {
-            assert.equal(getComputedStyle(eye).opacity, "1", `${eye.getAttribute("aria-label") ?? ""} shows at rest`);
-        }
+        // As Figma's eye (owner, 2026-11-27): drawn on a hovered or focused row, or while the layer is hidden.
+        await waitFor(() => {
+            for (const eye of eyes) {
+                const name = eye.getAttribute("aria-label") ?? "";
+                assert.equal(getComputedStyle(eye).opacity, name.startsWith("Show") ? "1" : "0", `${name} at rest`);
+            }
+        });
         const key = within(tree).getByRole("treeitem", { name: /^Key people, / });
-        await userEvent.click(within(key).getByRole("button", { name: "Hide Key people" }));
+        await userEvent.click(page.elementLocator(key).getByRole("button", { name: "Hide Key people", exact: true }));
         await within(key).findByRole("button", { name: "Show Key people" });
 
-        await userEvent.click(within(tree).getByRole("treeitem", { name: /^Everything, / }));
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Everything, / }));
         await userEvent.keyboard("{Delete}");
         await session.styles.settled();
         assert.isUndefined(

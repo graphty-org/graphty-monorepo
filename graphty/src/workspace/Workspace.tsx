@@ -26,6 +26,7 @@ import { ProjectDialogs } from "./project/ProjectDialogs";
 import { notReadWords } from "./project/words";
 import { REGISTRATIONS } from "./registrations";
 import { cardPalette } from "./selection/cardPalette";
+import { addDefaultStyle } from "./settings/defaultStyle";
 import { readAuthor, readPreference, TIMELINE_STYLE } from "./settings/preferences";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { DraftOpenDialog } from "./source-steps/DraftOpenDialog";
@@ -56,6 +57,16 @@ const logger = GraphtyLogger.getLogger(["graphty", "workspace"]);
 
 /** The look a new project gives a pinned node: a thin gray ring. */
 const PINNED_LOOK = { color: "#868e96", scale: 1.3, opacity: 1 } as const;
+
+/**
+ * The look a new project gives a selected node: a solid yellow ring (owner, 2026-10-13: "the
+ * highlight for the selected node is gray instead of yellow"). Only the node halo's color is the
+ * app's; the edge band and the sizes stay graphty-element's defaults.
+ */
+const SELECTED_HALO_COLOR = "#FFD700";
+
+/** The look a new project gives the hovered node: a faint blue ring. */
+const HOVERED_LOOK = { color: "#0077BB", scale: 1.3, opacity: 0.5 } as const;
 
 /** Props for Workspace. */
 interface WorkspaceProps {
@@ -170,7 +181,9 @@ export function Workspace({
                       startingRows: true,
                       editableBase: true,
                       runPlacement: "top" as const,
+                      selectionStyle: { ...session.config.selectionStyle, color: SELECTED_HALO_COLOR },
                       pinnedStyle: PINNED_LOOK,
+                      hoveredStyle: HOVERED_LOOK,
                       timelineHiddenLook: readPreference(TIMELINE_STYLE),
                   }),
             ...(author === "" || session.config.author === author ? {} : { author }),
@@ -180,9 +193,14 @@ export function Workspace({
             session.transaction("Starting settings", (tx) => tx.config.set(patch), {
                 callerKey: APP_CALLER_KEY,
             });
-        const defaults = starting.then(() =>
-            project?.id === startProjectId || Object.keys(patch).length === 0 ? undefined : writeDefaults(),
-        );
+        // The reader's default style (Settings > General) goes into every new project before its data,
+        // except kept work coming back and a file still to be read, which adds it once it is data (openFirst).
+        const styled = project?.id !== startProjectId && opening?.restores !== true && !openingFile(store);
+        const defaults = starting
+            .then(() =>
+                project?.id === startProjectId || Object.keys(patch).length === 0 ? undefined : writeDefaults(),
+            )
+            .then(() => (styled ? addDefaultStyle(session) : undefined));
         if (opening === null) {
             // Nothing waits on the app's starting choices here; a refusal is logged, not shown.
             void defaults.catch((error: unknown) => {
@@ -200,8 +218,8 @@ export function Workspace({
         const focusLater = focusOpenedGraphLater(opening.focus);
         defaults
             .then(() => opening.load(session, host))
-            // Each load starts the project's history itself (open.ts passes the element's
-            // `history: "start"`; a project file or kept work does so on opening).
+            // Each load sets the project's history itself (open.ts: a sample's is one undo step, a
+            // file's passes the element's `history: "start"`; a project file or kept work starts it on opening).
             .then(() => {
                 bootSignal({ line: "project opened" });
                 // A project opens with the row that paints every element selected (owner,

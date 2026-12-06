@@ -4,11 +4,11 @@
     "minimumHeadroomBytes": 1024,
     "entries": {
         ".": 1280780,
-        "./session": 728863,
+        "./session": 813200,
         "./schema": 17573,
         "./catalog": 164343,
         "./commands": 1669,
-        "./extend": 125075,
+        "./extend": 137626,
         "./format": 1267,
         "./logging": 11439,
         "./react": 1044,

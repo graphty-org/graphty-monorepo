@@ -44,6 +44,10 @@ export type RefreshEdit =
           readonly label?: string | null;
           readonly input?: string;
           readonly tables?: readonly string[];
+          /** The column the new rows were numbered under; null for none, absent leaves it. */
+          readonly numbered?: string | null;
+          /** How to read a table the source had no rows of until now; a table it maps keeps its own. */
+          readonly mapping?: StepsSource["mapping"];
       }
     /** Settle a reader edit whose source moved under it. */
     | { readonly kind: "settle-edit"; readonly id: string; readonly choice: "follow" | "keep" | "drop" }
@@ -120,7 +124,8 @@ function missingRuleColumns(value: SourceSteps, copies: Copies, id: string): Ref
 }
 
 /**
- * Swap a source's copy, keeping its id, mapping and steps; a step reading a column the new rows
+ * Swap a source's copy, keeping its id, mapping and steps (a table it had no rows of takes the
+ * edit's mapping); a step reading a column the new rows
  * lack is held by the build until the column is back or resolved (7.12).
  * @param prior - The value.
  * @param edit - The swap.
@@ -131,12 +136,16 @@ function replaceCopy(prior: SourceSteps, edit: Extract<RefreshEdit, { kind: "rep
     if (src === undefined) {
         return prior;
     }
+    const { numbered = src.numbered } = edit;
+    const { numbered: _was, ...rest } = src;
     const swapped: StepsSource = {
-        ...src,
+        ...rest,
+        mapping: { ...edit.mapping, ...src.mapping },
         origin: edit.rows === undefined ? { copy: edit.copy } : { copy: edit.copy, rows: edit.rows },
         ...(edit.label === undefined ? {} : { label: edit.label }),
         ...(edit.input === undefined ? {} : { input: edit.input }),
         ...(edit.tables === undefined ? {} : { tables: edit.tables }),
+        ...(numbered === null || numbered === undefined ? {} : { numbered }),
     };
     // A step reading a column the new rows lack is held by the build, never turned off (7.12, 7.13).
     return { ...prior, sources: { ...prior.sources, [edit.id]: swapped } };

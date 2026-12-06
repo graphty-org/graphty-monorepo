@@ -17,6 +17,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import type { EdgeStyleConfig } from "../config";
+import { drawnText } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { animatesEveryFrame } from "../managers/everyFrameAnimations";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
@@ -32,6 +33,7 @@ import {
 import { type EdgeLineBatch, stackByDrawOrder } from "./EdgeLineBatch";
 import { parseBends } from "./edgeRoute";
 import { FilledArrowRenderer, HALF_OPEN_MEETS, TEE_DEPTH } from "./FilledArrowRenderer";
+import { FLAT_CAP_LIFT } from "./flatHalo";
 import { FrameRoster } from "./FrameRoster";
 import { MaterialHelper } from "./MaterialHelper";
 import type { MeshCache } from "./MeshCache";
@@ -70,9 +72,11 @@ interface EdgeMeshOptions {
     styleId: string;
     width: number;
     color: string;
+    /** The share of a solid line's width left undrawn down its middle (`JoinedLineOptions.hollow`); default 0. */
+    hollow?: number;
 }
 
-interface ArrowHeadOptions {
+export interface ArrowHeadOptions {
     type?: string;
     width: number;
     color: string;
@@ -219,6 +223,71 @@ function openLook(
     return { stroke, fill, key: `${widthKey}${strokeKey}${fillKey}` };
 }
 
+/** The cap types the billboard shader draws in 3D, besides `FilledArrowRenderer.POLYGON_ARROWS`. */
+const BILLBOARD_ARROWS = new Set([
+    "normal",
+    "inverted",
+    "diamond",
+    "box",
+    "dot",
+    "vee",
+    "tee",
+    "half-open",
+    "crow",
+    "open-normal",
+    "open-diamond",
+    "open-dot",
+]);
+
+/** The half of a cap kept on one side of its line, or undefined for the whole cap. */
+type CapSide = "left" | "right" | undefined;
+
+/**
+ * A cap's width across its line and the side it is cut to, and the batch key they make: a batch holds one geometry,
+ * so a cap drawn at another width or on one side is a batch of its own.
+ * @param options - The cap's options.
+ * @param length - Its length in scene units.
+ * @returns Its breadth, side and key.
+ */
+function capWidth(options: ArrowHeadOptions, length: number): { breadth: number; side: CapSide; widthKey: string } {
+    // a stem is as wide as its line: `outline`'s scene units over its length
+    const breadth =
+        options.type === "stem" ? Math.round((options.width / 40 / length) * 1000) / 1000 : (options.breadth ?? 1);
+    const { side } = options;
+    const breadthKey = breadth === 1 ? "" : `|w${String(breadth)}`;
+    const sideKey = side === undefined ? "" : `|${side}`;
+    return { breadth, side, widthKey: `${breadthKey}${sideKey}` };
+}
+
+/**
+ * {@link openLook}, with the maker of an open cap's outline mesh (null for a filled cap).
+ * @param type - The cap's type.
+ * @param options - Its options.
+ * @param length - Its length in scene units.
+ * @param scene - The scene.
+ * @returns Its inside color, its batch key and its outline's maker.
+ */
+function openShape(
+    type: string,
+    options: ArrowHeadOptions,
+    length: number,
+    scene: Scene,
+): { fill: string | undefined; key: string; open: () => Mesh | null } {
+    const { breadth, widthKey } = capWidth(options, length);
+    const { stroke, fill, key } = openLook(type, options, length, widthKey);
+    const open = (): Mesh | null =>
+        stroke === undefined && fill === undefined
+            ? null
+            : FilledArrowRenderer.createOpenOutline(
+                  type,
+                  scene,
+                  stroke ?? FilledArrowRenderer.FILLED_FRAME,
+                  breadth,
+                  fill !== undefined,
+              );
+    return { fill, key, open };
+}
+
 /**
  * How far back from its tip the line under a half barb stops, as a share of the cap: where Cytoscape 3.10.5 stops the
  * line under its HALF_TOP and HALF_BOTTOM (`HalfTopArrow.getTOffset()` 0.5 of the arrow's size from the node, its
@@ -229,7 +298,7 @@ function openLook(
  */
 const CYTOSCAPE_HALF_TOP_STOP = (0.5 - 0.3) / 1.135;
 
-interface ArrowGeometry {
+export interface ArrowGeometry {
     /** Whether arrow uses center positioning (sphere-like) or tip positioning (triangular) */
     positioningMode: "center" | "tip";
     /** Whether arrow mesh needs rotation to align with edge direction */
@@ -391,6 +460,32 @@ export class EdgeMesh {
     }
 
     /**
+     * The width a joined line program is handed for an edge's line, and whether it is in world units -- the one rule
+     * for every joined line drawn for an edge: its 3D static line, its pulled piece, a row line, and a shader surface
+     * or effect drawn along it. In 2D, or with a joined pattern ({@link EdgeMesh.pulledPattern}), the width is
+     * `width / 40` world units; otherwise it is the 3D line's screen width, `width * 20`. An animated greased line is
+     * no joined line: it takes `width / 40` in its own units (`createAnimatedLine`). A shader surface replaces the
+     * line, pattern and all, so it passes `patterned: false` and keeps the solid line's width whatever `line.type` is.
+     * @param style - The resolved style.
+     * @param scene - The scene.
+     * @param width - The line's width, as `EdgeMeshOptions` has it.
+     * @param options - Options.
+     * @param options.patterned - False when the program draws no pattern of the line's own (a shader surface).
+     * @returns The width handed to the program, and whether it is in world units.
+     */
+    static drawnLineWidth(
+        style: EdgeStyleConfig,
+        scene: Scene,
+        width: number,
+        { patterned = true }: { patterned?: boolean } = {},
+    ): { width: number; worldWidth: boolean } {
+        // a pattern no joined line draws (null) is drawn as pattern elements, never by a joined line
+        const pattern = patterned ? this.pulledPattern(style, width) : null;
+        const worldWidth = this.drawsFlat(scene) || (pattern !== null && pattern !== undefined);
+        return { width: worldWidth ? width / 40 : width * 20, worldWidth };
+    }
+
+    /**
      * The thin-instance batch that draws one edge appearance, or null for a patterned line.
      *
      * EVERY LINE BUT A PATTERNED ONE IS A SLOT HERE (issues #419 and #444), so a style draws what
@@ -473,7 +568,7 @@ export class EdgeMesh {
         const dashes = `${String(style.line?.dashLength ?? "")}|${String(style.line?.dashGap ?? "")}|${String(this.dashArrayOf(style))}`;
         const order = style.line?.drawOrder === undefined ? "" : `|o${String(style.line.drawOrder)}`;
         const key = shared
-            ? `edge-line|${lineType}|${String(options.width)}|${String(style.line?.minScreenWidth ?? "")}|${this.pulledPass(style)}|${String(style.line?.patternCount ?? "")}|${dashes}${order}`
+            ? `edge-line|${lineType}|${String(options.width)}|${String(style.line?.minScreenWidth ?? "")}|${this.pulledPass(style)}|${String(style.line?.patternCount ?? "")}|${dashes}${order}${this.drawsCurveRuns(style) ? "" : "|r"}`
             : styleKey;
         // A batch shared by shape holds edges of many opacities, so its first edge's opacity is not
         // its mesh's visibility: at 0 Babylon would draw none of them. Its translucent slots put it
@@ -521,15 +616,7 @@ export class EdgeMesh {
                             minScreenWidth: style.line?.minScreenWidth,
                             fade,
                             opaque,
-                            pattern:
-                                dashArray === null
-                                    ? this.joinedPattern(lineType as JoinedPatternKind, width, style)
-                                    : {
-                                          kind: "dash",
-                                          elementLength: width * dashArray[0],
-                                          gap: width * (dashArray.reduce((a, b) => a + b, 0) - dashArray[0]),
-                                          dashes: dashArray.map((d) => d * width),
-                                      },
+                            pattern: this.pulledPattern(style, options.width) ?? undefined,
                         },
                         scene,
                     ),
@@ -554,7 +641,7 @@ export class EdgeMesh {
                         scene,
                         widened,
                         style.line?.minScreenWidth,
-                        { fade, opaque },
+                        { fade, opaque, hollow: options.hollow },
                     ),
                 ),
                 scene,
@@ -567,6 +654,35 @@ export class EdgeMesh {
         }
 
         return cache.getBatch(key, staticLine, scene);
+    }
+
+    /**
+     * The pattern a joined line draws in its shader: the object path's (`lineBatch`), and a pulled straight line's on
+     * renderPath "batched": a dash, dot, box, diamond or star line, or a dash array. Undefined for a solid line.
+     * @param style - The resolved style.
+     * @param width - The line's width, as `EdgeMeshOptions` has it.
+     * @returns The pattern, or null for a line type no joined line draws (one drawn as pattern elements).
+     */
+    static pulledPattern(style: EdgeStyleConfig, width: number): JoinedLineOptions["pattern"] | null {
+        const lineType = style.line?.type ?? "solid";
+        const dashArray = this.dashArrayOf(style);
+        const world = width / 40;
+        if (dashArray !== null) {
+            return {
+                kind: "dash",
+                elementLength: world * dashArray[0],
+                gap: world * (dashArray.reduce((a, b) => a + b, 0) - dashArray[0]),
+                dashes: dashArray.map((d) => d * world),
+            };
+        }
+
+        if (lineType === "solid") {
+            return undefined;
+        }
+
+        return Object.hasOwn(JOINED_PATTERN_KINDS, lineType)
+            ? this.joinedPattern(lineType as JoinedPatternKind, world, style)
+            : null;
     }
 
     /**
@@ -622,6 +738,20 @@ export class EdgeMesh {
     }
 
     /**
+     * Whether a plain 3D line's batch lets a slot draw a whole curve (`curveRun`, `EdgeLineBatch.placeCurve`, #10046).
+     * Once one slot of a batch draws a curve, the batch draws every slot from the curve template, `CURVE_RUN_COPIES`
+     * (8) copies of the join template (#10423), so a slot laid as a run of a slot a piece costs 8 times its piece.
+     * Not for a style whose curves are
+     * routed (`routed`): a center arc (`line.arcRadius`) or a line through bends is laid a slot a piece, and a batch of
+     * them that took the template for its few lone curves drew some fifty times the vertices it needs.
+     * @param style - The resolved style.
+     * @returns True when the batch's slots may draw whole curves.
+     */
+    static drawsCurveRuns(style: EdgeStyleConfig): boolean {
+        return style.line?.arcRadius === undefined && parseBends(style.line?.bends) === null;
+    }
+
+    /**
      * Whether a pulled line is drawn from the curve batch: a curve (`line.bezier`), or a line its own style raises
      * off the map or a globe (`line.route` "arc" or "great-circle"), straight or not, a straight line through bends (`line.bends`), or a self-loop.
      * @param style - The resolved style.
@@ -657,6 +787,12 @@ export class EdgeMesh {
      * @param edge.lean - Whether a straight line draws the lean program (`EDGE_PULLED_LEAN`): the
      *     graph's `antialias` is false under renderPath "batched" (cosmos-gap.md G12); `"smooth"`, the
      *     lean program with shader-smoothed edges (`antialias` "shader"). A curve never does.
+     * @param edge.straightInCurve - Whether a straight line may be drawn from the curve batch of its width and pass
+     *     ({@link PulledLineBatch.drawStraight}): a line with no head, between two ends it is not seen through. Once
+     *     that batch exists such a line is drawn from it, and when it is made the straight batch's such lines move
+     *     into it ({@link PulledLineBatch.moveStraightInto}), so straight lines and curves of one width draw in the
+     *     order their pieces were taken, as the object path's one line batch draws them, not one batch over the other
+     *     (#9201).
      * @returns The batch.
      */
     static pulledBatch(
@@ -665,9 +801,17 @@ export class EdgeMesh {
         style: EdgeStyleConfig,
         scene: Scene,
         rows: () => PulledRowTextures,
-        edge: { loop?: boolean; route?: NonNullable<EdgeStyleConfig["line"]>["route"]; lean?: LeanLines } = {},
+        edge: {
+            loop?: boolean;
+            route?: NonNullable<EdgeStyleConfig["line"]>["route"];
+            lean?: LeanLines;
+            straightInCurve?: boolean;
+        } = {},
     ): PulledLineBatch {
-        const { loop = false, route = style.line?.route, lean = false } = edge;
+        const { loop = false, route = style.line?.route, lean = false, straightInCurve = false } = edge;
+        // a patterned line is a straight line (`Edge.pullsLine`, `EdgeRowLines.drawsStyle`), never lean: the lean
+        // program draws no pattern
+        const pattern = this.pulledPattern(style, options.width) ?? undefined;
         // The pass is the mesh's, so every edge in one batch must want the same one: an unblended
         // line (blending false) neither blends in place nor goes in the transparent pass.
         const pass = this.pulledPass(style);
@@ -680,7 +824,7 @@ export class EdgeMesh {
         const flat = this.drawsFlat(scene);
         // An unblended line (blending false) is painted at full alpha, which would throw the smoothed
         // edge away and leave the widened rectangle solid: it takes the plain lean program instead.
-        let leanLine: LeanLines = curve ? false : lean;
+        let leanLine: LeanLines = curve || pattern !== undefined ? false : lean;
         if (leanLine === "smooth" && pass === "unblended") {
             leanLine = true;
         }
@@ -694,23 +838,74 @@ export class EdgeMesh {
             suffix = `|${kind}`;
         }
 
-        const key = `edge-pulled|${String(style.line?.minScreenWidth ?? 0)}|${pass}${suffix}${flat ? "|2d" : ""}`;
+        const patterned = pattern === undefined ? "" : `|pattern|${JSON.stringify(pattern)}`;
+        // a 2D batch a width, as an `Edge`'s line batch is (`EdgeMesh.lineBatch`), so it can draw where that batch
+        // draws (`pulledLineSortsWith`)
+        const width = flat ? `|w${String(options.width)}` : "";
+        const key = `edge-pulled|${String(style.line?.minScreenWidth ?? 0)}${width}|${pass}${suffix}${flat ? "|2d" : ""}${patterned}`;
+        const curves = straightInCurve && kind === true ? this.curveBatchFor(cache, key, pass, pattern) : undefined;
+        if (curves !== undefined) {
+            return curves;
+        }
+
         return cache.getPulledBatch(key, () => {
             const mesh = flat
-                ? this.createFlatPulledLine(options, style, scene, leanLine)
-                : this.createStaticLine(options, style, scene, false, kind);
+                ? this.createFlatPulledLine(options, style, scene, leanLine, pattern, curve)
+                : this.createStaticLine(options, style, scene, false, kind, pattern);
             // The rows are in graph-root's space, as a line batch's slots are.
             mesh.parent = scene.getTransformNodeByName("graph-root");
-            return new PulledLineBatch(
+            const batch = new PulledLineBatch(
                 mesh,
                 scene,
                 () => rows().positionTexture,
                 curve,
                 leanLine === false ? undefined : LEAN_TEMPLATE,
-                kind === true,
+                kind === true && pattern === undefined,
                 rows,
             );
+            this.takeStraightLines(cache, key, curve, pattern, batch);
+            return batch;
         });
+    }
+
+    /**
+     * The curve batch a plain straight line of a key is drawn from, when one exists ({@link EdgeMesh.pulledBatch}'s
+     * `straightInCurve`). A patterned line keeps its own batch.
+     * @param cache - The cache that keeps the batches.
+     * @param key - The straight line's batch key.
+     * @param pass - Its pass.
+     * @param pattern - Its pattern, if any.
+     * @returns The curve batch, or undefined.
+     */
+    private static curveBatchFor(
+        cache: MeshCache,
+        key: string,
+        pass: string,
+        pattern: JoinedLineOptions["pattern"] | undefined,
+    ): PulledLineBatch | undefined {
+        return pattern === undefined ? cache.pulledBatchMap.get(key.replace(`|${pass}`, `|${pass}|curve`)) : undefined;
+    }
+
+    /**
+     * Move the straight lines of a curve batch's key that it can draw into it as it is made, before the curve that
+     * made it takes a piece, so they stay under that curve and every later straight line of the key joins them
+     * ({@link PulledLineBatch.moveStraightInto}).
+     * @param cache - The cache that keeps the batches.
+     * @param key - The new batch's key.
+     * @param curve - Whether it is a curve batch.
+     * @param pattern - Its pattern, if any.
+     * @param batch - The new batch.
+     */
+    private static takeStraightLines(
+        cache: MeshCache,
+        key: string,
+        curve: boolean,
+        pattern: JoinedLineOptions["pattern"] | undefined,
+        batch: PulledLineBatch,
+    ): void {
+        if (curve && pattern === undefined) {
+            cache.pulledBatchMap.get(key.replace("|curve", ""))?.moveStraightInto(batch);
+        }
     }
 
     /**
@@ -720,6 +915,8 @@ export class EdgeMesh {
      * @param style - The resolved style.
      * @param scene - The scene.
      * @param lean - Whether it draws the lean program (`EDGE_PULLED_LEAN`), as a straight 3D batch does.
+     * @param pattern - A dashed or dotted line's pattern, as the 2D joined line draws it (`lineBatch`).
+     * @param curve - Whether it is a curve batch (`EDGE_PULLED_CURVE`), as a 3D one is (#10083).
      * @returns The mesh.
      */
     private static createFlatPulledLine(
@@ -727,6 +924,8 @@ export class EdgeMesh {
         style: EdgeStyleConfig,
         scene: Scene,
         lean: LeanLines,
+        pattern: JoinedLineOptions["pattern"] | undefined,
+        curve: boolean,
     ): Mesh {
         return CustomLineRenderer.createJoinedLineMesh(
             {
@@ -737,7 +936,9 @@ export class EdgeMesh {
                 minScreenWidth: style.line?.minScreenWidth,
                 opaque: this.drawsOpaque(style),
                 pulled: true,
+                pulledCurve: curve,
                 pulledLean: lean,
+                pattern,
             },
             scene,
         );
@@ -816,14 +1017,7 @@ export class EdgeMesh {
 
         const opacity = options.opacity ?? 1;
         const length = this.calculateArrowLength() * size;
-        // a stem is as wide as its line: `outline`'s scene units over its length
-        const breadth =
-            options.type === "stem" ? Math.round((options.width / 40 / length) * 1000) / 1000 : (options.breadth ?? 1);
-        const { side } = options;
-        // A batch holds one geometry, so a cap drawn at another width or on one side is a batch of its own.
-        const breadthKey = breadth === 1 ? "" : `|w${String(breadth)}`;
-        const sideKey = side === undefined ? "" : `|${side}`;
-        const widthKey = `${breadthKey}${sideKey}`;
+        const { breadth, side, widthKey } = capWidth(options, length);
 
         // AN IMAGE CAP IS ITS PICTURE on a flat quad, drawn by a StandardMaterial that holds the
         // texture, so it is a batch per picture and is laid in the XY plane turned along its line in
@@ -838,7 +1032,7 @@ export class EdgeMesh {
                 scene,
                 `2d|image|${src}|${String(opacity)}${widthKey}`,
                 () => widened(this.createImageCap(src, opacity, scene), breadth),
-                { scale: length, billboard: false },
+                { scale: length, billboard: false, lift: FLAT_CAP_LIFT },
             );
         }
 
@@ -847,22 +1041,7 @@ export class EdgeMesh {
 
         // Arrow type routing:
         // All arrows use FilledArrowRenderer (unified implementation)
-        const FILLED_ARROWS = [
-            "normal",
-            "inverted",
-            "diamond",
-            "box",
-            "dot",
-            "vee",
-            "tee",
-            "half-open",
-            "crow",
-            "open-normal",
-            "open-diamond",
-            "open-dot",
-            "sphere-dot",
-            ...Object.keys(FilledArrowRenderer.POLYGON_ARROWS),
-        ];
+        const FILLED_ARROWS = [...BILLBOARD_ARROWS, "sphere-dot", ...Object.keys(FilledArrowRenderer.POLYGON_ARROWS)];
 
         // A CAP IS A SLOT, NOT A MESH. The note that used to stand here said thin instances had
         // been measured at a 1,147 ms bottleneck, 35 times slower than moving a mesh, and that
@@ -878,17 +1057,7 @@ export class EdgeMesh {
             throw new Error(`Unsupported arrow type: ${options.type}`);
         }
 
-        const { stroke, fill, key: openKey } = openLook(arrowType, options, length, widthKey);
-        const open = (): Mesh | null =>
-            stroke === undefined && fill === undefined
-                ? null
-                : FilledArrowRenderer.createOpenOutline(
-                      arrowType,
-                      scene,
-                      stroke ?? FilledArrowRenderer.FILLED_FRAME,
-                      breadth,
-                      fill !== undefined,
-                  );
+        const { fill, key: openKey, open } = openShape(arrowType, options, length, scene);
 
         if (is2D) {
             // StandardMaterial (no shader, XY rotation). Color and opacity live on the material,
@@ -916,7 +1085,7 @@ export class EdgeMesh {
                     source.visibility = opacity;
                     return source;
                 },
-                { scale: length, billboard: false },
+                { scale: length, billboard: false, lift: FLAT_CAP_LIFT },
             );
         }
 
@@ -927,7 +1096,7 @@ export class EdgeMesh {
         // 3D mode: shader-based billboard arrows; size and color are per instance.
         return FilledArrowRenderer.createArrowCap(
             `${arrowType}${openKey}`,
-            () => sided(open() ?? widened(this.createArrowShape(arrowType, scene), breadth), side),
+            () => this.billboardMesh(arrowType, breadth, side, open, scene),
             {
                 size: length, // World-space length (e.g., 0.5 units)
                 color: options.color,
@@ -937,6 +1106,79 @@ export class EdgeMesh {
             scene,
             reuse,
         );
+    }
+
+    /**
+     * Whether an end draws no cap and no words: a type of "none" or a size of 0 (as {@link EdgeMesh.createArrowHead}
+     * draws nothing for either), and words switched off or absent (`drawnText`).
+     * @param cap - The end's style.
+     * @returns True for none.
+     */
+    static drawsNoCap(cap: EdgeStyleConfig["arrowHead"]): boolean {
+        return (
+            cap === undefined ||
+            (((cap.type ?? "none") === "none" || (cap.size ?? 1) <= 0) && drawnText(cap.text) === undefined)
+        );
+    }
+
+    /**
+     * The batch key of a 3D billboarded cap's shape, as {@link EdgeMesh.createArrowHead} keys it, for a batch that
+     * places its caps on the card (`ArrowCapBatch.setPulled`). Only a cap the billboard shader draws with one material: a
+     * filled or open cap of a known type, with no inside color (`fillColor`), no picture and not a sphere dot.
+     * @param options - The cap's options, as {@link EdgeMesh.createArrowHead} takes them.
+     * @returns Its shape's key, or null for any other cap.
+     */
+    static billboardShapeKey(options: ArrowHeadOptions): string | null {
+        const size = options.size ?? 1;
+        const type = options.type ?? "none";
+        if (
+            size <= 0 ||
+            options.fill !== undefined ||
+            !(BILLBOARD_ARROWS.has(type) || type in FilledArrowRenderer.POLYGON_ARROWS)
+        ) {
+            return null;
+        }
+
+        const length = this.calculateArrowLength() * size;
+        return `${type}${openLook(type, options, length, capWidth(options, length).widthKey).key}`;
+    }
+
+    /**
+     * A 3D billboarded cap's shape ({@link EdgeMesh.billboardShapeKey}): its batch key and its mesh.
+     * @param options - The cap's options, as {@link EdgeMesh.createArrowHead} takes them.
+     * @param scene - The scene.
+     * @returns Its shape's key and a maker of its mesh, or null for any other cap.
+     */
+    static billboardShape(options: ArrowHeadOptions, scene: Scene): { key: string; create: () => Mesh } | null {
+        const key = this.billboardShapeKey(options);
+        const type = options.type ?? "none";
+        if (key === null) {
+            return null;
+        }
+
+        const length = this.calculateArrowLength() * (options.size ?? 1);
+        const { breadth, side } = capWidth(options, length);
+        const { open } = openShape(type, options, length, scene);
+        return { key, create: () => this.billboardMesh(type, breadth, side, open, scene) };
+    }
+
+    /**
+     * A billboarded cap's mesh: its open outline, or its filled shape at its breadth, cut to its side.
+     * @param type - The cap's type.
+     * @param breadth - Its width multiple.
+     * @param side - The side it is cut to, if any.
+     * @param open - Its open outline's maker, null for a filled cap.
+     * @param scene - The scene.
+     * @returns The mesh.
+     */
+    private static billboardMesh(
+        type: string,
+        breadth: number,
+        side: CapSide,
+        open: () => Mesh | null,
+        scene: Scene,
+    ): Mesh {
+        return sided(open() ?? widened(this.createArrowShape(type, scene), breadth), side);
     }
 
     /**
@@ -953,7 +1195,7 @@ export class EdgeMesh {
         // calculateArrowPosition() uses actualSize = length * scaleFactor
         // So the sphere's diameter must be length * scaleFactor
         const sphereDotScaleFactor = EdgeMesh.getArrowGeometry("sphere-dot").scaleFactor ?? 1;
-        const sphereDiameter = length * sphereDotScaleFactor; // e.g., 0.5 * 0.25 = 0.125
+        const sphereDiameter = length * sphereDotScaleFactor; // as wide as a dot cap: the whole arrow length
 
         return FilledArrowRenderer.capOf(
             scene,
@@ -1071,21 +1313,27 @@ export class EdgeMesh {
         scene: Scene,
         widened = false,
         pulled: boolean | "curve" | "lean" | "smooth" = false,
+        pattern?: JoinedLineOptions["pattern"],
     ): Mesh {
         // A joined line: a straight edge is one piece with square ends, as it always was; a
         // curve's or a bent edge's pieces meet at their corners (design/edges/sharp-corners.md).
         return CustomLineRenderer.createJoinedLineMesh(
             {
-                width: options.width * 20, // Scale factor to match GreasedLine sizing
+                // a pattern's width is in world units, as `lineBatch` gives the object path's patterned line
+                ...this.drawnLineWidth(style, scene, options.width),
+                pattern,
                 color: options.color,
                 opacity: this.opacityOf(style),
                 widened,
                 minScreenWidth: style.line?.minScreenWidth,
+                hollow: options.hollow,
                 fade: widened ? this.fadeOf(style) : undefined,
                 opaque: this.drawsOpaque(style),
                 pulled: pulled !== false,
                 pulledCurve: pulled === "curve",
                 pulledLean: pulled === "smooth" ? "smooth" : pulled === "lean",
+                // a plain 3D line's slot may draw a whole lone curve (`EdgeLineBatch.placeCurve`, #10046)
+                curveRun: pulled === false && !widened && pattern === undefined && this.drawsCurveRuns(style),
             },
             scene,
         );
@@ -1350,21 +1598,14 @@ export class EdgeMesh {
         cap?: { lineWidth?: number; size?: number; breadth?: number },
     ): ArrowGeometry {
         switch (arrowType) {
-            // Center-based arrows (all use same positioning, no scaling)
+            // Center-based arrows (all use same positioning, no scaling): a sphere dot is as wide as a dot
             case "dot":
             case "open-dot":
-                return {
-                    positioningMode: "center", // Symmetric, positioned by center
-                    needsRotation: false,
-                    positionOffset: 0,
-                };
-
             case "sphere-dot":
                 return {
                     positioningMode: "center", // Symmetric, positioned by center
                     needsRotation: false,
                     positionOffset: 0,
-                    scaleFactor: 0.25, // Small dot-sized sphere (1/4 size)
                 };
 
             // A crossed delta's line runs on through its bar to the back of its delta
@@ -1385,8 +1626,9 @@ export class EdgeMesh {
 
             // A vee's line runs on under it to its notch, half the cap back from its tip: Graphviz strokes a shaft
             // from the notch to the back (arrows.c arrow_type_crow0), Cytoscape.js and vis-network draw the line on
-            // under the vee
+            // under the vee; a hollow vee's line meets its outline at the notch
             case "vee":
+            case "hollow-vee":
                 return {
                     positioningMode: "tip",
                     needsRotation: false,
@@ -1588,13 +1830,25 @@ export class EdgeMesh {
             Math.max(10, Math.ceil(estimatedLength * EDGE_CONSTANTS.BEZIER_POINT_DENSITY)),
         );
 
+        // The cubic Bezier's points, written as plain numbers: a vector per term per point was seven objects a point,
+        // about 450 a curved edge, on every placement (issue #11330). The sums run in the same order, so the points
+        // are the same to the bit.
+        const [p1, p2] = controls;
         const points: number[] = [];
-
-        // Generate cubic Bezier curve points
         for (let i = 0; i <= numPoints; i++) {
             const t = i / numPoints;
-            const point = this.cubicBezier(t, srcPoint, controls[0], controls[1], dstPoint);
-            points.push(point.x, point.y, point.z);
+            const u = 1 - t;
+            const tt = t * t;
+            const uu = u * u;
+            const uuu = uu * u;
+            const ttt = tt * t;
+            const b = 3 * uu * t;
+            const c = 3 * u * tt;
+            points.push(
+                srcPoint.x * uuu + p1.x * b + p2.x * c + dstPoint.x * ttt,
+                srcPoint.y * uuu + p1.y * b + p2.y * c + dstPoint.y * ttt,
+                srcPoint.z * uuu + p1.z * b + p2.z * c + dstPoint.z * ttt,
+            );
         }
 
         return points;
@@ -1632,29 +1886,6 @@ export class EdgeMesh {
         const control2 = Vector3.Lerp(midPoint, dst, 0.5).add(perpendicular.scale(offset));
 
         return [control1, control2];
-    }
-
-    /**
-     * Cubic Bezier formula: B(t) = (1-t)³P₀ + 3(1-t)²tP₁ + 3(1-t)t²P₂ + t³P₃
-     * @param t - Interpolation parameter (0-1)
-     * @param p0 - Start point
-     * @param p1 - First control point
-     * @param p2 - Second control point
-     * @param p3 - End point
-     * @returns Interpolated point on the bezier curve
-     */
-    private static cubicBezier(t: number, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3): Vector3 {
-        const u = 1 - t;
-        const tt = t * t;
-        const uu = u * u;
-        const uuu = uu * u;
-        const ttt = tt * t;
-
-        return p0
-            .scale(uuu)
-            .add(p1.scale(3 * uu * t))
-            .add(p2.scale(3 * u * tt))
-            .add(p3.scale(ttt));
     }
 
     /**

@@ -342,6 +342,15 @@ export interface AccelerationStatus {
      * @since 3.31.0
      */
     readonly params?: Readonly<Record<string, CodedFactParam>>;
+    /**
+     * Present, and `true`, while the element is attaching a fresh accelerator after a device loss
+     * or a run that got no answer; absent otherwise. A status is published when it ends, whichever
+     * way: `state` then reads `"idle"` or `"active"` when an accelerator came back, or stays
+     * `"error"` when the recovery budget (`maxRecoveryAttempts`) is spent or recovery is off, and
+     * nothing will try again until the policy changes or a backend is registered.
+     * @since 3.61.0
+     */
+    readonly recovering?: true;
 }
 
 /**
@@ -612,13 +621,25 @@ export const ACCELERATION_MIN_NODES_BY_CAPABILITY: Readonly<Partial<Record<Floor
         // Loses at every size the element holds (0.74x at best, at 20,000); 1.4x to 1.6x at
         // 50,000 nodes on ten edges a node, 1.2x to 1.9x above. Was 28,000.
         eigenvectorCentrality: 100_000,
-        // At the render ceiling: 0.25x to 0.74x at 50,000 nodes, 1.0x to 1.6x at 100,000. Was 141,000.
-        breadthFirstSearch: 100_000,
-        // At the render ceiling: 0.74x to 1.47x at 50,000 nodes, 1.8x to 2.7x at 100,000. Was 107,000.
-        sssp: 100_000,
-        // At the render ceiling: 0.29x to 0.55x at 50,000 nodes with 100,000 edges, 1.6x to 3.9x at
-        // 100,000. Was 132,000.
-        connectedComponents: 100_000,
+        // Measured in the element (issue #11598): runs.start on two edges a node, the CPU port in the
+        // element's Worker, the adapter's compute timed. 0.46x drawing every frame and 0.35x on a
+        // resting loop at 100,000 nodes (the CPU port takes 5.5 ms), 0.83x drawing and 1.34x resting
+        // at 300,000, 5.5x drawing at 1,000,000. Was 100,000, set against the CPU port outside an element.
+        breadthFirstSearch: 1_000_000,
+        // Measured in the element, not on an idle device (issue #11593). On an idle device it wins
+        // from 100,000 nodes (1.6x to 2.0x at 100,000 nodes with 200,000 edges, 3x at 200,000),
+        // but a frontier search reads back between its rounds, and in an element that draws every
+        // frame each read waits behind the frames the renderer queued: a shortest path on 100,000
+        // nodes and 200,000 edges took about 130 ms on the device against about 12 ms on the CPU
+        // port, and the whole input 465 ms against 313. The device's wait stays about the same as
+        // the graph grows while the CPU port's cost grows with it (40 ms at 200,000 nodes), so the
+        // floor sits where the CPU port is expected to pass that wait; the crossover above the
+        // render ceiling was not measured in an element. Was 100,000.
+        sssp: 1_000_000,
+        // Measured in the element, as breadthFirstSearch (issue #11598): 0.46x drawing every frame and
+        // 0.57x on a resting loop at 100,000 nodes (the CPU port takes 5 ms), 1.20x drawing and 1.46x
+        // resting at 300,000, 3.5x drawing at 1,000,000. Was 100,000.
+        connectedComponents: 300_000,
         // No node floor: the triangle count is floored on its edges instead, in
         // ACCELERATION_MIN_EDGES_TIMES_DENSITY_BY_CAPABILITY.
         // Wins 1.1x to 2.8x at 5,000 to 20,000 nodes and loses at 50,000 nodes with 100,000 edges

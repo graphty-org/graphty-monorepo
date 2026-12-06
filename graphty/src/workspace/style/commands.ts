@@ -1,6 +1,9 @@
+import { pickFiles } from "@graphty/compact-mantine";
 import type { ColumnRef, GraphSession } from "@graphty/graphty-element/session";
 
 import { type CommandContext, defineRegistration } from "../commands/registry";
+import { fileName, saveBlob } from "../export/choices";
+import { openProjectFile } from "../project/actions";
 import { DEFAULT_NAME_KEY, selectionName, writeKind } from "./cards";
 import { addLabelLine, labelRow, selectionRow, topmostRow } from "./row";
 import { CUSTOM_MODEL, logUnexpected, madeWords } from "./words";
@@ -108,6 +111,38 @@ async function layerFromSelection(session: GraphSession, workspace: CommandConte
 export const registration = defineRegistration({
     owner: "style",
     commands: [
+        {
+            id: "style.save-file",
+            label: "Save styles",
+            group: "Graph tree",
+            keywords: ["export", "download", "style", "layers", "file"],
+            description: "Save the style layers as a .style.json file",
+            disabled: (ctx) => (ctx.session === null ? "Open a graph first" : null),
+            run: ({ session, workspace }) => {
+                if (session === null) {
+                    return;
+                }
+                const text = JSON.stringify(session.styles.toFile(), null, 2);
+                saveBlob(
+                    new Blob([text], { type: "application/json" }),
+                    fileName(workspace.get().project?.name ?? "untitled", "styles", "style.json"),
+                );
+            },
+        },
+        {
+            id: "style.load-file",
+            label: "Load styles...",
+            group: "Graph tree",
+            keywords: ["import", "open", "style", "layers", "file"],
+            description: "Add the layers of a .style.json file to this graph's styles",
+            disabled: (ctx) => (ctx.session === null ? "Open a graph first" : null),
+            run: async (ctx) => {
+                const files = await pickFiles({ accept: ".json" });
+                if (files.length > 0) {
+                    await openProjectFile(ctx, files[0]);
+                }
+            },
+        },
         {
             id: "model.custom",
             label: CUSTOM_MODEL.button,

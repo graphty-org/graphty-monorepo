@@ -733,6 +733,7 @@ describe("AccelerationController: the built-in floor of a traversal", () => {
                 forceAtlas2: (): string => "gpu",
                 breadthFirstSearch: (): string => "gpu",
                 sssp: (): string => "gpu",
+                connectedComponents: (): string => "gpu",
             },
         });
     // The table is partial by design -- a capability with no measured floor has no entry -- so a
@@ -786,13 +787,51 @@ describe("AccelerationController: the built-in floor of a traversal", () => {
         // none of the three may drop to the size where it was measured to be one and a half to ten
         // times slower.
         const measuredToLose = 50_000;
-        for (const capability of ["pageRank", "breadthFirstSearch", "sssp", "connectedComponents"] as const) {
-            assert.isAtMost(floorOf(capability), DEFAULT_LIMITS.renderCeiling, `${capability} reaches the device`);
-        }
-
+        assert.isAtMost(floorOf("pageRank"), DEFAULT_LIMITS.renderCeiling, "pageRank reaches the device");
         assert.isAbove(floorOf("breadthFirstSearch"), measuredToLose);
-        assert.isAbove(floorOf("sssp"), measuredToLose);
         assert.isAbove(floorOf("connectedComponents"), measuredToLose);
+        // Breadth-first search and connected components, measured in the element, lose at the
+        // ceiling too (issue #11598).
+        assert.isAbove(floorOf("breadthFirstSearch"), DEFAULT_LIMITS.renderCeiling);
+        assert.isAbove(floorOf("connectedComponents"), DEFAULT_LIMITS.renderCeiling);
+        // SSSP, measured in a drawing element, loses at the ceiling (issue #11593): only a raised
+        // ceiling, acceleration.minNodes or "required" sends it to the device.
+        assert.isAbove(floorOf("sssp"), DEFAULT_LIMITS.renderCeiling);
+    });
+
+    it("keeps a search and a component count on the CPU path where the device lost in the element", async () => {
+        const controller = new AccelerationController({ registry: registryWith(walker()) });
+        await controller.start();
+        const plan = (capability: "breadthFirstSearch" | "connectedComponents", nodeCount: number): boolean =>
+            controller.plan({ capability, nodeCount, edgeCount: 2 * nodeCount }).accelerated;
+
+        // Issue #11598, two edges a node: breadth-first search lost at 100,000 and 300,000 nodes
+        // and won at 1,000,000; connected components lost at 100,000 and won from 300,000.
+        assert.isFalse(plan("breadthFirstSearch", 100_000));
+        assert.isFalse(plan("breadthFirstSearch", 300_000));
+        assert.isTrue(plan("breadthFirstSearch", 1_000_000));
+        assert.isFalse(plan("connectedComponents", 100_000));
+        assert.isTrue(plan("connectedComponents", 300_000));
+        controller.setMinNodes(0);
+        assert.isTrue(plan("breadthFirstSearch", 100_000));
+        assert.isTrue(plan("connectedComponents", 100_000));
+        controller.dispose();
+    });
+
+    it("keeps a shortest path on 100,000 nodes on the CPU path, where the device lost in a drawing element", async () => {
+        const controller = new AccelerationController({ registry: registryWith(walker()) });
+        await controller.start();
+
+        // The graphty app's generated 100k graph: 100,000 nodes, 200,000 edges (issue #11593).
+        const work = { capability: "sssp", nodeCount: 100_000, edgeCount: 200_000 } as const;
+        const decision = controller.plan(work);
+        assert.isFalse(decision.accelerated);
+        assert.include(decision.accelerated ? "" : decision.reason, "sssp");
+        // The same work on the floor goes to the device, and a consumer's own threshold still does.
+        assert.isTrue(controller.plan({ ...work, nodeCount: floorOf("sssp") }).accelerated);
+        controller.setMinNodes(0);
+        assert.isTrue(controller.plan(work).accelerated);
+        controller.dispose();
     });
 
     it("leaves the layout on the accelerator at every size: the zero was measured for it", async () => {
@@ -1062,17 +1101,53 @@ describe("AccelerationController: device loss", () => {
 
         lost.resolve({ reason: "the GPU process crashed" });
 
-        // Two transitions, not one: the loss is reported first and recovery happens after it,
-        // so waiting for "idle" alone would pass on the idle the controller is already in.
-        await vi.waitUntil(() => seen.length === 2);
+        // The loss is reported first, then the reattach under way, then the recovered state, so
+        // waiting for "idle" alone would pass on the idle the controller is already in.
+        await vi.waitUntil(() => seen.length === 3);
         assert.deepStrictEqual(
-            seen.map((status) => status.state),
-            ["error", "idle"],
+            seen.map((status) => [status.state, status.recovering]),
+            [
+                ["error", undefined],
+                ["error", true],
+                ["idle", undefined],
+            ],
         );
         assert.strictEqual(seen[0]?.code, "E_DEVICE_LOST");
         assert.include(seen[0]?.reason, "the GPU process crashed");
         assert.strictEqual(controller.accelerator?.name, "second");
         assert.isUndefined(controller.status.code);
+        controller.dispose();
+    });
+
+    it("tries a failed reattach again when a device becomes available (issue #9987)", async () => {
+        const lost = deferred<{ reason: string }>();
+        const first = fakeAccelerator({ name: "first", lost: lost.promise });
+        const second = fakeAccelerator({ name: "second" });
+        const registry = new AcceleratorRegistry();
+        let built = 0;
+        registry.register({
+            name: "fake",
+            factory: () => {
+                built += 1;
+                return built === 2
+                    ? Promise.reject(new Error("the GPU is not back yet"))
+                    : Promise.resolve(built === 1 ? first : second);
+            },
+        });
+        const controller = new AccelerationController({ registry });
+        await controller.start();
+
+        lost.resolve({ reason: "destroyed" });
+        await vi.waitUntil(() => built === 2 && controller.status.recovering !== true);
+        assert.strictEqual(controller.status.state, "error");
+        assert.isNull(controller.accelerator);
+
+        controller.deviceAvailable();
+        assert.isTrue(controller.status.recovering);
+        await vi.waitUntil(() => controller.status.recovering !== true);
+        assert.strictEqual(built, 3, "the second try built the accelerator");
+        assert.strictEqual(controller.status.state, "idle");
+        assert.strictEqual(controller.status.backend, second.backend);
         controller.dispose();
     });
 
@@ -1423,6 +1498,34 @@ describe("AccelerationController: the policy, the threshold and the listeners in
         controller.setPolicy("auto");
 
         assert.strictEqual(factory.mock.calls.length, 1);
+        controller.dispose();
+    });
+
+    it("probes nothing for a policy set before start, and probes on start (issue #9986)", async () => {
+        const registry = new AcceleratorRegistry();
+        const factory = vi.fn(() => Promise.resolve(fakeAccelerator()));
+        registry.register({ name: "fake", factory });
+        const device = {};
+        const controller = new AccelerationController({ registry, sharedDevice: () => Promise.resolve(device) });
+
+        controller.setPolicy("required");
+        // The controller runs no timers, only promise chains: one macrotask yield drains them
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.strictEqual(factory.mock.calls.length, 0);
+
+        await controller.start();
+        assert.strictEqual(factory.mock.calls.length, 1);
+        assert.isTrue(controller.sharesRendererDevice);
+        controller.dispose();
+    });
+
+    it("says whether the attached accelerator was built on the renderer's device", async () => {
+        const controller = new AccelerationController({ registry: registryWith(fakeAccelerator()) });
+        assert.isUndefined(controller.sharesRendererDevice);
+
+        await controller.start();
+
+        assert.isFalse(controller.sharesRendererDevice);
         controller.dispose();
     });
 

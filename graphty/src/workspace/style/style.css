@@ -141,8 +141,8 @@
     color: var(--cm-icon-secondary, var(--mantine-color-dimmed));
 }
 
-/* A chip in the selection step pane. */
-.ws-chip {
+/* A changed setting in the selection step pane: a control (open its settings, reset it with x). */
+.sel-setting-chip {
     padding: 0 6px;
     font-size: 11px;
     line-height: 18px;
@@ -295,6 +295,20 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 4px;
+}
+
+/* A project model's tile with its pencil and x over the picture's corner. */
+.ws-gallery-slot {
+    position: relative;
+    min-width: 0;
+}
+
+.ws-gallery-actions {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: flex;
+    gap: 2px;
 }
 
 .ws-gallery-tile {

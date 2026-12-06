@@ -1,7 +1,7 @@
 /**
  * A step of the time window drawn by its changed rows, on real nodes and edges: after seeded steps
  * everything is drawn as the masks say, and what a step does not change is not touched.
- * test/mesh-testing/view-masks-changed-rows.test.ts counts the same pass on a larger graph.
+ * test/browser/view-masks-changed-rows.test.ts counts the drawn masks' row pass on a larger graph.
  */
 import "../../src/graphty-element";
 

@@ -1,6 +1,6 @@
 /**
  * @file The `recipe` section codec, version 2: the replayable analysis steps (spec 4.3).
- * Experimental (`save-files-v2`).
+ *
  *
  * A recipe opened from a file is kept and written back as read (spec 8.1 rule 5); it is applied to
  * the data only when the caller asks (spec 8.2 rule 4), by replaying the commands in order through
@@ -52,7 +52,7 @@ import {
     splitRunId,
     STYLE_PARTS,
 } from "./recipeCommands";
-import { markRecipeRun, restoredPositions } from "./results";
+import { markRecipeRun, putBack, restoredPositions } from "./results";
 import { fileIdsOf, fileSetId } from "./viewParts";
 
 /** The header members of an opened recipe that the session has no home for, kept for its re-save. */
@@ -820,7 +820,7 @@ class Replay {
             // 8.4): put back after the layout is chosen, as version 1 restores its arrangement.
             const placed = this.context.rerun ? undefined : restoredPositions(this.context.session);
             if (placed !== undefined) {
-                await tx.positions.set(placed);
+                await putBack(tx, placed);
             }
         } catch (error) {
             this.report("E_BAD_DOCUMENT", `${at}`, { reason: isGraphtyError(error) ? error.code : "E_INTERNAL" });

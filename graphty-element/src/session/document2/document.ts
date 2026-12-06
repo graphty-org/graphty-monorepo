@@ -1,21 +1,24 @@
 /**
  * @file Saving and opening version 2 documents (spec 8): which sections, in which form, held
  * sections written back, and every section applied through its codec as one step.
- * Experimental (`save-files-v2`); `project.save` and `project.open` reach it only with it on.
+ * `project.save` with `format: 2` and `project.open` of a version 2 file reach it.
  *
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
 import type { RunId } from "../../catalog/types";
 import { GraphtyError } from "../../errors/GraphtyError";
+import { startingCamerasOf } from "../commands/view";
+import { dispatcherOf } from "../dispatchers";
 import type { TransactionOptions } from "../project/Dispatcher";
-import type { CannedOutcomes } from "../projectFile";
+import type { CannedOutcomes, ProjectSaveOptions } from "../projectFile";
 import { ELEMENT_VERSION } from "../runs";
 import type { GraphSession, ProjectSlice, TransactionScope } from "../types";
 import { newDocumentId } from "./basics";
 import { refetchOptionsOf } from "./codecs/dataFetch";
 import { dataBindingOf, elementRefsOf, rebasedRecord } from "./codecs/dataRefs";
 import type { ProjectFileHandle } from "./codecs/fileHandles";
+import { DATA_SETTINGS, DERIVED_COLUMNS, VERSION_1_SOURCES, WRITTEN_ONCE, writtenOnceOf } from "./codecs/settings";
 import {
     assembleSection,
     assembleWrapper,
@@ -71,6 +74,8 @@ export interface SaveChoices {
     readonly handles?: Readonly<Record<string, ProjectFileHandle>>;
     /** The URL of the file being saved: every path read is rebased to it. */
     readonly location?: string;
+    /** How each model or picture is kept, by its id or URL, as `project.save` takes it. */
+    readonly assets?: ProjectSaveOptions["assets"];
 }
 
 /** What a version 2 open loads. */
@@ -85,6 +90,8 @@ export interface OpenChoices {
     readonly applyRecipe?: boolean;
     /** Whether a data section replaces the open data or is added; default `"replace"`. */
     readonly dataMode?: "replace" | "add";
+    /** Whether a style section opened onto the open project replaces its style rows or is added; default `"add"`. */
+    readonly styleMode?: "replace" | "add";
     /** Load a bound section written on other data (spec 6.4, "No match"); default false. */
     readonly bindOtherData?: boolean;
     /** The open data's column for each column a style section names, by table. */
@@ -132,7 +139,7 @@ export function writeContextOf(
     session: GraphSession,
     state: DocumentState,
     sections: ReadonlySet<DocumentSection>,
-    choices: Pick<SaveChoices, "embed" | "paths" | "handles" | "location" | "rewriteRecipe">,
+    choices: Pick<SaveChoices, "embed" | "paths" | "handles" | "location" | "rewriteRecipe" | "assets">,
     isDerived: (id: RunId) => boolean,
     problems: DocumentProblem[],
     refs: () => ElementRefs = lazyRefs(session),
@@ -147,6 +154,7 @@ export function writeContextOf(
         paths: choices.paths ?? {},
         ...(choices.handles === undefined ? {} : { handles: choices.handles }),
         ...(choices.location === undefined ? {} : { location: choices.location }),
+        ...(choices.assets === undefined ? {} : { assets: choices.assets }),
         rewriteRecipe: choices.rewriteRecipe === true,
         isDerived,
         bindsTo: (): Promise<BindsTo> => Promise.resolve({ data: dataIdOf(state) }),
@@ -180,7 +188,17 @@ function asWritten(section: ReadSection): SectionWrite {
         }
     }
 
-    return { header, body: section.body };
+    // What only an open reads (a migrated version 1 file's `writtenOnce`, `dataSettings`,
+    // `version1Sources` and `derivedColumns`) is
+    // never written back: the session's own state stands for it from then on.
+    const {
+        [WRITTEN_ONCE]: _once,
+        [DATA_SETTINGS]: _settings,
+        [VERSION_1_SOURCES]: _sources,
+        [DERIVED_COLUMNS]: _derived,
+        ...body
+    } = section.body;
+    return { header, body };
 }
 
 /**
@@ -503,8 +521,6 @@ export interface OpenHooks {
  * How an open treats one bound section (spec 6.4): `loads`, it binds to the data the open leaves
  * open; `held`, it was written on the file's held data section and is held with it; `other-data`,
  * it was written on other data, reported `W_DATA_MISMATCH` and loaded only with `bindOtherData`.
- * @experimental save-files-v2
- * @beta
  */
 export type SectionBinding = "loads" | "held" | "other-data";
 
@@ -616,6 +632,32 @@ function bindChosen(
 }
 
 /**
+ * After an open's sections are in: a style tree that never had the Timeline Hidden row keeps its
+ * record false, as its migrated version 1 file said, and a project whose starting cameras are not
+ * written yet gets them after its own views, as a new project does.
+ * @param session - The session.
+ * @param tx - The open's transaction.
+ * @param once - The settings section's `writtenOnce` flags.
+ * @param heldBack - Whether the open wrote the Timeline Hidden record true only to hold the row back.
+ */
+async function writeOnceRows(
+    session: GraphSession,
+    tx: TransactionScope,
+    once: ReturnType<typeof writtenOnceOf>,
+    heldBack: boolean,
+): Promise<void> {
+    if (once.timelineHiddenAdded === false) {
+        // Unset when the open wrote it true only to hold the row back: it reads false.
+        await tx.config.set({ timelineHiddenAdded: heldBack ? undefined : false });
+    }
+
+    const starting = startingCamerasOf(dispatcherOf(session));
+    if (starting !== null && !tx.config.startingCamerasWritten) {
+        await tx.execute({ op: "view.starting", views: starting });
+    }
+}
+
+/**
  * Apply a parsed version 2 document to the session: every chosen section through its codec, in
  * apply order, as one transaction. A data section in replace mode, loaded or held, opens a project
  * and starts the history; a held one clears the old data and holds the sections bound to it.
@@ -675,7 +717,11 @@ async function applyDocument(
     const options: TransactionOptions = {
         fact: { code: replaced ? "project.open" : "document.open", params: replaced ? { name: hooks.name } : {} },
         ...(replaced ? { starts: true } : {}),
+        // The file's commands, not the reader's, as a version 1 open's are.
+        trigger: "project",
     };
+    const once = writtenOnceOf(chosen.get("settings")?.body);
+    let carriesStyle = false;
     await session.transaction(
         replaced ? "Open project" : "Open document",
         async (tx) => {
@@ -688,11 +734,23 @@ async function applyDocument(
                 // the data brings a time field, so the Timeline Hidden row is written at most once.
                 const carries = (name: DocumentSection): boolean =>
                     chosen.has(name) || parsed.held.has(name) || heldBound.has(name);
+                carriesStyle = carries("style");
+                // A migrated version 1 file says what its own file said (settings `writtenOnce`).
                 await tx.config.set({
                     name: hooks.name,
-                    timelineHiddenAdded: carries("style"),
-                    startingCamerasWritten: carries("view"),
+                    // A migrated file's false waits for its sections (writeOnceRows): written now,
+                    // the time field of the project it replaces would bring the row.
+                    timelineHiddenAdded: carries("style") || once.timelineHiddenAdded !== undefined,
+                    startingCamerasWritten: once.startingCamerasWritten ?? carries("view"),
                 });
+            }
+
+            if (!replaced && choices.styleMode === "replace" && chosen.has("style")) {
+                // The style section takes the place of every row of the open project's style tree;
+                // the element's own layers stay, as a project open leaves them.
+                for (const row of tx.styles.tree()) {
+                    await tx.styles.deleteRow(row.id);
+                }
             }
 
             for (const name of APPLY_ORDER) {
@@ -723,6 +781,10 @@ async function applyDocument(
                 };
                 await codec.read(section, context);
                 rememberUnknownMembers(state, name, section, codec);
+            }
+
+            if (replaced) {
+                await writeOnceRows(session, tx, once, !carriesStyle || once.noStyle === true);
             }
         },
         options,

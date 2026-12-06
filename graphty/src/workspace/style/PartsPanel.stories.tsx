@@ -6,6 +6,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { freshStore, storeOf } from "../../stories/freshStore";
+import { paintSettled } from "../../stories/paintSettled";
 import type { WorkspaceStore } from "../state/store";
 import { Workspace } from "../Workspace";
 import { CYTOSCAPE_CX2, GRAPHVIZ_DOT, YED_GRAPHML } from "./__fixtures__/file-styles";
@@ -122,6 +123,10 @@ function fileStory(
             await showStyle(canvasElement, store, { kind: "layer-row", id: layer.row ?? layer.id }, kind);
             await element.waitForStableFrame();
             await play(canvasElement, element);
+            // The status bar's WebGPU chip and the pop-over arrive a frame early or late, and a
+            // partial repaint draws rounded corners a level off (#8703): draw the page afresh.
+            await body().findByTestId("webgpu-chip");
+            await paintSettled(canvasElement.ownerDocument);
         },
     };
 }

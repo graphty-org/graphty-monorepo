@@ -67,6 +67,42 @@ index af0e4c3a456ca9e650f0796ed378ae3eb8535ca7..27266d37ab8e5c301998ff8ba13c86f2
      if (!matcher) {
          throw new Error('Invalid glob pattern: ' + combinedGlob);
      }
+diff --git a/dist/src/tasks-runner/cache.js b/dist/src/tasks-runner/cache.js
+index 4a34ba245ca18dc4f4897fb45130e0d9dce94861..a0238c24bd84d0962ea00e6f75068266413e1920 100644
+--- a/dist/src/tasks-runner/cache.js
++++ b/dist/src/tasks-runner/cache.js
+@@ -54,6 +54,13 @@ function getCache(options) {
+         })
+         : new Cache(options);
+ }
++// graphty patch (issue #10647): the cache index (a sqlite db in .nx/workspace-data) and the cached files
++// (.nx/cache/<hash>) live apart, so removing the files outside nx (rm -rf .nx/cache, nx reset --only-cache, a disk
++// cleanup) leaves rows that nx 22 still counts as hits, and the restore then copies nothing: a "cached" build with no
++// dist. Every stored task has a folder, empty when it has no outputs, so a row whose folder is gone is a miss.
++function localHit(res) {
++    return res && (0, node_fs_1.existsSync)(res.outputsPath) ? res : null;
++}
+ class DbCache {
+     constructor(options) {
+         this.options = options;
+@@ -69,7 +76,7 @@ class DbCache {
+         }
+     }
+     async get(task) {
+-        const res = this.cache.get(task.hash);
++        const res = localHit(this.cache.get(task.hash));
+         if (res) {
+             return {
+                 ...res,
+@@ -115,7 +122,7 @@ class DbCache {
+         const batchResults = this.cache.getBatch(hashes);
+         const remoteMisses = [];
+         for (const [i, task] of tasks.entries()) {
+-            const res = batchResults[i];
++            const res = localHit(batchResults[i]);
+             if (res) {
+                 results.set(task.hash, {
+                     ...res,
 diff --git a/dist/src/tasks-runner/process-metrics-service.js b/dist/src/tasks-runner/process-metrics-service.js
 index 71c92ebcef00f4c833ffa7ed8911388aed06f81b..6705c620363fd62ffa7c614fa7e2ab9aa9811585 100644
 --- a/dist/src/tasks-runner/process-metrics-service.js

@@ -76,7 +76,7 @@ function boxes(session: GraphSession, rows: readonly StyleRow[]): number {
  */
 async function pickBox(): Promise<void> {
     const tab = await screen.findByTestId("style-tab");
-    const field = await within(tab).findByRole("button", { name: /^Node shape(,|$)/ });
+    const field = page.elementLocator(tab).getByRole("button", { name: /^Node shape(,|$)/ });
     await userEvent.click(field);
     const options = await screen.findAllByRole("option");
     const box = options.find((o) => /^box(\d+ nodes?)?$/i.test((o.textContent ?? "").trim()));
@@ -94,8 +94,8 @@ async function pickBox(): Promise<void> {
  */
 async function boxUndoBox(session: GraphSession, rows: readonly StyleRow[]): Promise<void> {
     const tab = await screen.findByTestId("style-tab");
-    await userEvent.click(within(tab).getByRole("button", { name: "Add to node shape" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Shape" }));
+    await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
     await pickBox();
     await waitFor(() => {
         assert.equal(boxes(session, rows), rows.length, "Box is written to every layer");

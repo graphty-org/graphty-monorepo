@@ -26,7 +26,6 @@ import {
     type AlgorithmDescriptor,
     type AlgorithmKey,
     type LayerId,
-    type NodeId,
     type OptionDescriptor,
     type PaletteId,
     type RunId,
@@ -55,7 +54,7 @@ import {
 import type { Draft } from "../project/draft";
 import type { RunEntry } from "../project/state";
 import { compareResults, type ResultComparison } from "../results/compare";
-import { elementIdsOf } from "../results/RunResult";
+import { elementIdsOf, resultFieldOf } from "../results/RunResult";
 import { RESULT_ROOT, type RunResult } from "../results/types";
 import type { HeldCaptures } from "../sets/captures";
 import type { CodedFact } from "../shared";
@@ -70,9 +69,10 @@ import {
 import type { StyleSuggestion } from "../styles/derive";
 import type { Layer } from "../styles/Layer";
 import { findRow, rowsOf } from "../styles/tree";
-import { type GroupMatch, matchGroups, realignPatch } from "../styles/values";
+import { type GroupMatch, realignPatch } from "../styles/values";
 import type { HistoryCode } from "../types";
 import { isLabelledValue, valueLabelKey, valueLabelOf } from "../valueLabels";
+import { groupMatchOf } from "./groupNumbers";
 import {
     isAbortLike,
     ManagedRun,
@@ -1069,10 +1069,26 @@ class Runs implements SessionRunsApi {
         return this.startRun(via, algorithm, params, options, undefined);
     }
 
+    /**
+     * Start one algorithm as `start()` does, except that a listed run of other settings is never
+     * re-run in place: see {@link SessionRunsApi.startOwn}.
+     * @param algorithm - Which algorithm to run.
+     * @param params - Its parameters.
+     * @param options - The scope, the seed and the rest; `as` is not read.
+     * @returns The run.
+     */
     startOwn(algorithm: AlgorithmKey, params?: Readonly<Record<string, unknown>>, options: StartOptions = {}): Run {
         return this.startRun(this.dispatch, algorithm, params, options, undefined, true);
     }
 
+    /**
+     * The finished run `startOwn()` would hand back without computing, or undefined: see
+     * {@link SessionRunsApi.answeredOwn}.
+     * @param algorithm - Which algorithm.
+     * @param params - Its parameters.
+     * @param options - As `startOwn()` takes them.
+     * @returns The run, or undefined.
+     */
     answeredOwn(
         algorithm: AlgorithmKey,
         params?: Readonly<Record<string, unknown>>,
@@ -1450,6 +1466,13 @@ class Runs implements SessionRunsApi {
         this.names.set(id, suggestRunName(this.descriptorFor(run.algorithm), run.params));
     }
 
+    /**
+     * How many elements a run over a scope would hold if it started now: see
+     * {@link SessionRunsApi.scopeCountOf}.
+     * @param spec - The scope; absent, the default run scope.
+     * @returns The counts, or null when the scope does not resolve (a GraphtyError from the
+     *   resolver); any other error is thrown.
+     */
     scopeCountOf(spec?: Scope): { readonly nodes: number; readonly edges: number } | null {
         try {
             const resolved = this.options.resolveScope(spec ?? this.defaultScope);
@@ -1463,6 +1486,12 @@ class Runs implements SessionRunsApi {
         }
     }
 
+    /**
+     * What a run keeps of earlier executions' items that live references hold: see
+     * {@link SessionRunsApi.heldOf}.
+     * @param id - The run id.
+     * @returns The captures; empty for a run this session does not hold.
+     */
     heldOf(id: RunId): HeldCaptures {
         return this.runs.get(id)?.held ?? NO_HELD;
     }
@@ -2308,17 +2337,7 @@ class Runs implements SessionRunsApi {
                 if (known !== undefined) {
                     return known;
                 }
-                const field = path.slice(root.length);
-                const read =
-                    (result: RunResult) =>
-                    (id: NodeId): unknown =>
-                        (half === "edge" ? result.edge(String(id)) : result.node(id))?.[field];
-                const match = matchGroups<NodeId>(
-                    new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
-                    read(before),
-                    read(after),
-                    byOverlap,
-                );
+                const match = groupMatchOf(before, after, half, path.slice(root.length), byOverlap);
                 matches.set(key, match);
                 return match;
             };
@@ -2360,16 +2379,7 @@ class Runs implements SessionRunsApi {
         for (const path of fields) {
             const field = path.slice(root.length);
             const half = after.fields.find((candidate) => candidate.name === field)?.kind === "edge" ? "edge" : "node";
-            const read =
-                (result: RunResult) =>
-                (id: NodeId): unknown =>
-                    (half === "edge" ? result.edge(String(id)) : result.node(id))?.[field];
-            const match = matchGroups<NodeId>(
-                new Set([...elementIdsOf(before, half), ...elementIdsOf(after, half)]),
-                read(before),
-                read(after),
-                byOverlap,
-            );
+            const match = groupMatchOf(before, after, half, field, byOverlap);
             for (const { key, label, value } of named.filter((entry) => entry.path === path)) {
                 draft.valueLabels.delete(key);
                 const to = match.to.get(String(value));
@@ -2461,7 +2471,7 @@ class Runs implements SessionRunsApi {
 
         this.groupStyles.set(result.runId, style);
         const field = binding.by.slice(`${RESULT_ROOT}.${result.runId}.`.length);
-        const column = elementIdsOf(result, "node").map((id) => result.node(id)?.[field]);
+        const column = elementIdsOf(result, "node").map((id) => resultFieldOf(result, "node", id, field));
         // Every group has a layer of its own, so none is folded into an "other" gray: the groups
         // past the palette's colors take colors of their own.
         const preview = groupsPreview(

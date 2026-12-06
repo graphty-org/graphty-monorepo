@@ -130,6 +130,7 @@ export const SPEC: Record<string, Spec> = {
         red: f("sla.any_no_issue"),
     },
     "ci.bench_regressions": { id: "ci.bench_regressions", link: "/ci/benchmarks" },
+    "ci.input_latency": { id: "ci.input_latency", unit: "ms", link: "/ci/benchmarks" },
     // Rolling screenshot capture (design/visual-testing/early-capture.md, plan step 6).
     "slices.set_age": { id: "ci.screenshot_set_age", unit: "h", k: toH, link: "/ci", now: true },
     "slices.base_budget": { id: "ci.slice_base_budget", unit: "pct", k: PCT, link: "/ci", now: true },
@@ -417,7 +418,7 @@ export class Reads {
      */
     issues(): Promise<IssueItem[]> {
         return this.once("issues", async () =>
-            (await this.store.query(ISSUES_PK))
+            (await this.store.query(ISSUES_PK, { eventual: true }))
                 .filter((i) => isLive(i, this.now))
                 .map((i) => i as unknown as IssueItem),
         );

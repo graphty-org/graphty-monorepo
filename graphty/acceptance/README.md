@@ -69,9 +69,9 @@ route fails loudly if not: a software renderer is never used. The flags come fro
 studio's tool (`design/ui/studio/tool/real.mjs`, "Browsers"), with the extracted `libEGL.so.1` in
 the main checkout's `tmp/egl/`. The run holds the machine's one GPU slot for its whole length
 (`tools/test-slots.mjs --gpu`), and each browser takes one of the machine's four shared browser slots
-(`design/ui/studio/tool/with-browser.sh`). The run takes its first browser slot before the GPU
-slot, and its first browser uses it, so it never holds the GPU slot while it waits for a browser. A run
-started while those are busy waits for them, and its report says how long.
+(`design/ui/studio/tool/with-browser.sh`). The run takes the GPU slot first and its first browser
+slot inside it, and its first browser uses that slot, so it never holds a browser slot while it waits for
+the GPU. A run started while those are busy waits for them, and its report says how long.
 
 A route takes 2 to 6 seconds once its browser is up. The routes are spread over the browsers as
 each frees up.
@@ -152,6 +152,30 @@ the drawing and what is saved. The matrix's rows run as a reader who prefers red
 is drawn once its layout settles, which is most of a row's CPU on a software GPU); the named scenarios
 keep every transition. It prints a table of results, exits 1 when a scenario failed, and keeps a
 failed scenario's screenshot under `--out` (default `tmp/selection-workspace-uat`).
+
+## Every route ends with a reload
+
+Once a route's checks pass, the runner reloads the page the way Safari brings back a background tab it
+ended: it waits for graphty-element's autosave to keep the work, empties session storage and
+`window.name`, reloads, and waits for the same screen. The screen is `screen-fingerprint.mjs`: open
+dialogs, lists and named regions, pressed buttons, selected tabs, tree items and options, the current
+item, expanded sections, and the values of the fields inside what is open. A menu or a picker's list held
+open over the page is left out: a reload closes it as a click elsewhere does. Anything gone or changed fails
+the route. The real-element tests' `reload()` (`src/test/reload.tsx`) reads the same fingerprint.
+
+A route with a loss that cannot be fixed yet names it, with the open issue that tracks it:
+
+```js
+reloadLoses: [{ what: "expanded: Fill", issue: 1234 }],
+```
+
+The run refuses to start when such an issue is closed, so an excuse cannot outlive its bug.
+
+The `reload-sweep` route (`reload-sweep.mjs`) needs no list at all: it opens a sample, adds a layer named
+"test", then clicks every enabled control it finds by role (button, tab, tree item, menu item, option,
+switch), and every control that click brought up, reloading after each. It fails once, listing every
+control whose reload changed the screen. It never clicks a control whose name says it opens, closes,
+deletes, saves, exports or undoes something.
 
 ## Adding a route
 

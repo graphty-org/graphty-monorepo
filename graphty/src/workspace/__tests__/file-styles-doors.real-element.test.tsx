@@ -12,6 +12,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { render, screen, waitFor, within } from "../../test/test-utils";
+import { openGroup } from "../data-page/__tests__/pageGroups";
 import { openDataPage } from "../data-page/request";
 import { createWorkspaceStore } from "../state/store";
 import { Workspace } from "../Workspace";
@@ -57,11 +58,11 @@ async function openProject(set: Record<string, unknown> = {}): Promise<GraphSess
  */
 async function openStyle(): Promise<HTMLElement> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Key, / }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Key, / }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     return screen.findByTestId("style-tab");
 }
@@ -72,7 +73,7 @@ async function openStyle(): Promise<HTMLElement> {
  * @returns the option names.
  */
 async function shapeChoices(tab: HTMLElement): Promise<string[]> {
-    await userEvent.click(await within(tab).findByRole("button", { name: /^Node shape(,|$)/ }));
+    await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Node shape(,|$)/ }));
     const list = await screen.findByRole("listbox");
     const names = within(list)
         .getAllByRole("option")
@@ -87,7 +88,7 @@ async function shapeChoices(tab: HTMLElement): Promise<string[]> {
  * @returns the menu's item names.
  */
 async function shapeAdds(tab: HTMLElement): Promise<string[]> {
-    await userEvent.click(within(tab).getByRole("button", { name: "Add to node shape" }));
+    await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
     const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
     await userEvent.keyboard("{Escape}");
     return items;
@@ -109,7 +110,7 @@ async function settingsSwitch(): Promise<boolean> {
 
 /**
  * Whether the Data page, opened from the empty app as New from data... does, offers the
- * import-styles checkbox for a styled GEXF.
+ * import-styles checkbox in Load options for a styled GEXF.
  * @returns true when it does.
  */
 async function dataPageCheckbox(): Promise<boolean> {
@@ -126,7 +127,9 @@ async function dataPageCheckbox(): Promise<boolean> {
         region.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
     }
     await screen.findByTestId("model-strip", {});
-    return screen.queryByRole("checkbox", { name: "Import styles from the file" }) !== null;
+    // The checkbox is a load option, under the table pane's "...".
+    const options = await openGroup("Load options");
+    return within(options).queryByRole("checkbox", { name: "Import styles from the file" }) !== null;
 }
 
 /**
@@ -137,9 +140,14 @@ async function includeStyles(): Promise<boolean> {
     await userEvent.keyboard("{Control>}e{/Control}");
     const dialog = await screen.findByRole("dialog", { name: "Export" });
     // With no table showing Export opens on Image.
-    await userEvent.click(within(within(dialog).getByRole("grid", { name: "What to export" })).getByText("Data"));
-    await userEvent.click(await within(dialog).findByRole("combobox", { name: "Format" }));
-    await userEvent.click(await screen.findByRole("option", { name: "GraphML" }));
+    await userEvent.click(
+        page
+            .elementLocator(dialog)
+            .getByRole("grid", { name: "What to export", exact: true })
+            .getByText("Data", { exact: true }),
+    );
+    await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Format", exact: true }));
+    await userEvent.click(page.getByRole("option", { name: "GraphML", exact: true }));
     await waitFor(() => {
         assert.notInclude(within(dialog).getByLabelText("Preview of the exported data").textContent, "Writing");
     });
@@ -154,7 +162,7 @@ describe("the doors to styles from files", () => {
 
     it("offers the Settings switch on the start screen, before any project", async () => {
         render(<Workspace store={createWorkspaceStore()} />);
-        await userEvent.click(screen.getByRole("button", { name: /settings/i }));
+        await userEvent.click(page.getByRole("button", { name: /settings/i }));
         await screen.findByText("Number format");
         assert.isNotNull(screen.queryByRole("switch", { name: /^Import styles from files/ }));
     });

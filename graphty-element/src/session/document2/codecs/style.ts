@@ -1,6 +1,6 @@
 /**
  * @file The `style` section codec, version 2: style layers, palettes, shaders, the style tree, value labels and the assets the layers draw (spec 4.2).
- * Experimental (`save-files-v2`).
+ *
  *
  * A section that opens and is saved again unchanged is written back exactly as read: the codec
  * remembers, per session, each layer as the file held it beside the form the session gave it, and
@@ -8,6 +8,7 @@
  * a layer this release could not apply, a carried palette and the header the file had.
  */
 
+import type { LabelLookDescriptor } from "../../../catalog/label-looks";
 import type {
     EdgeId,
     LayerId,
@@ -20,10 +21,12 @@ import type {
 import { isGraphtyError } from "../../../errors/GraphtyError";
 import { assetsMember, restoreAssets, withAcceptedAssetIds } from "../../assets/projectMember";
 import { dispatcherOf } from "../../dispatchers";
+import type { ProjectSaveOptions } from "../../projectFile";
 import { channelDescriptor, isEnumCount } from "../../styles/channels";
 import { quotePath, renamePaths, renameRunInPath } from "../../styles/predicate";
+import type { TemplateReport } from "../../styles/StylesApi";
 import type { GraphSession } from "../../types";
-import { valueLabelOf } from "../../valueLabels";
+import { valueFromText, valueLabelOf } from "../../valueLabels";
 import { projectMemory } from "../memory";
 import type {
     ColumnRenames,
@@ -50,6 +53,7 @@ import {
     splitRunId,
     unansweredPath,
 } from "./recipeCommands";
+import { VERSION_1_SOURCES } from "./settings";
 import { fileIdsOf, fileSetId } from "./viewParts";
 
 /** One opened layer: as the file held it, and the session's form of it right after the open. */
@@ -388,7 +392,14 @@ function writeTree(rows: readonly StyleDocumentRow[], idAt: (place: number) => s
             return layer === undefined ? [] : [{ layer, ...flags }];
         }
 
-        return [{ folder: row.folder, children: writeTree(row.children, idAt), ...flags }];
+        return [
+            {
+                folder: row.folder,
+                ...(row.id === undefined ? {} : { id: row.id }),
+                children: writeTree(row.children, idAt),
+                ...flags,
+            },
+        ];
     });
 }
 
@@ -511,13 +522,29 @@ function palettesFor(
 }
 
 /**
+ * The `labelLooks` member: every label look a layer names, as the session's style document carries
+ * it, resolved before the reader's catalog as `palettes` are.
+ * @param document - The session's style document.
+ * @returns The member, or nothing when no layer names a look.
+ */
+function labelLooksOf(document: StyleDocument): JsonObject {
+    return document.labelLooks === undefined ? {} : { labelLooks: document.labelLooks };
+}
+
+/**
  * The section's header and body from the session as it is now.
  * @param session - The session.
  * @param problems - Where to report the layers left out.
  * @param toView - Whether the same save writes the view section, which carries those layers.
+ * @param assets - How the save keeps each model or picture, as `project.save` takes it.
  * @returns What the codec writes.
  */
-function compose(session: GraphSession, problems: DocumentProblem[], toView = false): SectionWrite {
+function compose(
+    session: GraphSession,
+    problems: DocumentProblem[],
+    toView = false,
+    assets: ProjectSaveOptions["assets"] = {},
+): SectionWrite {
     const memory = memoryOf(session);
     const document = withAcceptedAssetIds(session, session.styles.toDocument());
     const ids = session.styles
@@ -589,14 +616,16 @@ function compose(session: GraphSession, problems: DocumentProblem[], toView = fa
         const { path, value } = valueLabelOf(key);
         return { path: renameRunInPath(path, runName), value, label };
     });
-    const assets = assetsMember(session).member?.assets as JsonObject[] | undefined;
+    const kept = assetsMember(session, assets).member?.assets as JsonObject[] | undefined;
     const body: JsonObject = {
         ...(palettes.length === 0 ? {} : { palettes }),
         ...(document.shaders === undefined ? {} : { shaders: document.shaders.map(({ id, text }) => ({ id, text })) }),
+        ...labelLooksOf(document),
         layers,
         ...(tree === undefined ? {} : { tree }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
-        ...(assets === undefined ? {} : { assets }),
+        ...(kept === undefined ? {} : { assets: kept }),
+        ...savedPalettesMember(session),
     };
 
     if (memory.body?.baseline === JSON.stringify(body)) {
@@ -624,6 +653,11 @@ interface Reading {
     /** The section's palettes with a member this release does not know: a binding to one fails. */
     readonly failedPalettes: ReadonlySet<string>;
     readonly catalog: readonly PaletteDescriptor[];
+    /**
+     * Whether a binding keeps naming its carried palette, the section's palettes carried into the
+     * session as a version 1 open carries them: a migrated version 1 file's section.
+     */
+    readonly carryPalettes: boolean;
     /** From a run's `as` to the one open run with that `as`, or undefined when none or several. */
     readonly rename: (run: string) => string | undefined;
     /** From a bare set id to the one open set it names, or undefined when none or several. */
@@ -713,7 +747,7 @@ function readBinding(binding: JsonObject, reading: Reading, at: string): JsonObj
     }
 
     const carried = typeof id === "string" ? reading.palettes.get(id) : undefined;
-    if (carried === undefined || typeof id !== "string") {
+    if (carried === undefined || typeof id !== "string" || reading.carryPalettes) {
         return out;
     }
 
@@ -969,7 +1003,14 @@ function readTree(rows: unknown, placeOf: ReadonlyMap<string, number>): StyleDoc
         }
 
         return typeof row.folder === "string"
-            ? [{ folder: row.folder, children: readTree(row.children, placeOf), ...flags }]
+            ? [
+                  {
+                      folder: row.folder,
+                      ...(typeof row.id === "string" ? { id: row.id } : {}),
+                      children: readTree(row.children, placeOf),
+                      ...flags,
+                  },
+              ]
             : [];
     });
 }
@@ -977,7 +1018,7 @@ function readTree(rows: unknown, placeOf: ReadonlyMap<string, number>): StyleDoc
 /**
  * From each run's `as` to the one open run with that `as` (spec 8.2 rule 7): the session's runs,
  * and the runs this open restores (the view's run records and the results' runs) or starts (a
- * recipe applied alongside, as `<namespace>__<as>`). Only runs that carry an `as` take part.
+ * recipe applied alongside, as `<namespace>__<as>`). A hand-started run's name is its id.
  * @param context - The open.
  * @returns The binding: the run id, or undefined when none or several runs have the `as`.
  */
@@ -988,10 +1029,9 @@ function runIdsOf(context: ReadContext): (run: string) => string | undefined {
             return;
         }
 
-        const name = typeof as === "string" ? as : splitRunId(id)?.as;
-        if (name !== undefined) {
-            byAs.set(name, (byAs.get(name) ?? new Set()).add(id));
-        }
+        // A hand-started run is named by its id (spec 5 rule 5).
+        const name = typeof as === "string" ? as : (splitRunId(id)?.as ?? id);
+        byAs.set(name, (byAs.get(name) ?? new Set()).add(id));
     };
     for (const run of context.session.runs.list()) {
         add(run.id);
@@ -1042,22 +1082,101 @@ function setIdsOf(session: GraphSession): (id: string) => string | undefined {
     };
 }
 
+/** A saved layer comes back as it was left, on or off, even one that reads nothing (#10843). */
+const KEEP_ENABLED = { keepEnabled: true } as const;
+
+/**
+ * The palettes a person saved in the project (`styles.savePalette`), as the section writes them.
+ * @param session - The session.
+ * @returns `{ savedPalettes }`, or nothing when none is saved.
+ */
+function savedPalettesMember(session: GraphSession): JsonObject {
+    const saved = session.styles
+        .savedPalettes()
+        .map(({ id, name, kind, colors }) => ({ id, name, kind, colors: [...colors] }));
+    return saved.length === 0 ? {} : { savedPalettes: saved };
+}
+
+/**
+ * The section's saved palettes, as a style document carries them.
+ * @param body - The section's body.
+ * @returns `{ savedPalettes }`, or nothing when the section has none.
+ */
+function savedPalettesOf(body: Readonly<JsonObject>): Pick<StyleDocument, "savedPalettes"> {
+    const { savedPalettes } = body;
+    return Array.isArray(savedPalettes)
+        ? { savedPalettes: savedPalettes.filter(isObject) as unknown as StyleDocument["savedPalettes"] }
+        : {};
+}
+
+/**
+ * Apply what a document carries beside its layers -- its shaders and saved palettes -- when its
+ * layers are applied one by one. Each layer carries the saved palettes again, so a layer that names
+ * one is renamed to the id it took here.
+ * @param context - The open.
+ * @param document - The document.
+ */
+async function applyCarried(context: ReadContext, document: StyleDocument): Promise<void> {
+    const { shaders, savedPalettes } = document;
+    if (shaders === undefined && savedPalettes === undefined) {
+        return;
+    }
+
+    await context.tx.styles.applyTemplate({
+        version: 1,
+        layers: [],
+        ...(shaders === undefined ? {} : { shaders }),
+        ...(savedPalettes === undefined ? {} : { savedPalettes }),
+    });
+}
+
+/**
+ * Report each shader use an applied document dropped (`shader.unknown`: a use naming a shader the
+ * file does not carry, or whose text does not read), as a version 1 open reports it; for a
+ * migrated version 1 file, also each layer whose binding reads nothing (`E_UNKNOWN_ATTRIBUTE`),
+ * as its version 1 open reported it.
+ * @param context - The open.
+ * @param report - What applying the document reported.
+ * @param version1 - Whether the section is a migrated version 1 file's.
+ */
+function reportApplied(context: ReadContext, report: TemplateReport, version1: boolean): void {
+    for (const fact of report.shaders ?? []) {
+        if (fact.code === "shader.unknown") {
+            const { layer, channel, shader } = fact.params;
+            context.problems.push({ code: "shader.unknown", params: { slice: "styles", id: layer, channel, shader } });
+        }
+    }
+
+    if (!version1) {
+        return;
+    }
+
+    for (const unbound of report.unbound) {
+        context.problems.push({
+            code: "E_UNKNOWN_ATTRIBUTE",
+            params: { slice: "styles", id: unbound.layerId, needs: [...unbound.needs] },
+        });
+    }
+}
+
 /**
  * Add the prepared layers in one call; when the session refuses that, one call per layer, so a
  * refused layer is kept alone (the tree is then not restored).
  * @param context - The open.
  * @param document - The layers, palettes, shaders and tree.
  * @param indexes - Each layer's place in the file.
+ * @param version1 - Whether the section is a migrated version 1 file's.
  * @returns The places of the layers the session refused, with its code.
  */
 async function apply(
     context: ReadContext,
     document: StyleDocument,
     indexes: readonly number[],
+    version1: boolean,
 ): Promise<Map<number, string>> {
     const refused = new Map<number, string>();
     try {
-        await context.tx.styles.applyTemplate(document);
+        reportApplied(context, await context.tx.styles.applyTemplate(document, KEEP_ENABLED), version1);
         return refused;
     } catch (error) {
         if (!isGraphtyError(error)) {
@@ -1065,17 +1184,21 @@ async function apply(
         }
     }
 
-    if (document.shaders !== undefined) {
-        await context.tx.styles.applyTemplate({ version: 1, layers: [], shaders: document.shaders });
-    }
+    await applyCarried(context, document);
 
     for (const [at, spec] of document.layers.entries()) {
         try {
-            await context.tx.styles.applyTemplate({
-                version: 1,
-                layers: [spec],
-                ...(document.palettes === undefined ? {} : { palettes: document.palettes }),
-            });
+            const report = await context.tx.styles.applyTemplate(
+                {
+                    version: 1,
+                    layers: [spec],
+                    ids: [document.ids?.[at]],
+                    ...(document.palettes === undefined ? {} : { palettes: document.palettes }),
+                    ...(document.savedPalettes === undefined ? {} : { savedPalettes: document.savedPalettes }),
+                },
+                KEEP_ENABLED,
+            );
+            reportApplied(context, report, version1);
         } catch (error) {
             if (!isGraphtyError(error)) {
                 throw error;
@@ -1120,12 +1243,14 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
 
     const sectionPalettes = new Map<string, JsonObject>();
     const failedPalettes = new Set<string>();
+    const fromVersion1 = isObject(context.other("data")?.body[VERSION_1_SOURCES]);
     const reading: Reading = {
         pointer,
         problems,
         palettes: sectionPalettes,
         failedPalettes,
         catalog: session.catalog.palettes(),
+        carryPalettes: fromVersion1,
         rename: runIdsOf(context),
         set: setIdsOf(session),
         typed: (names) => typedIds(session, names),
@@ -1161,13 +1286,22 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         (shader): shader is { id: string; text: string } =>
             isObject(shader) && typeof shader.id === "string" && typeof shader.text === "string",
     );
+    const writtenIds = indexes.map((index) => (raws[index] as JsonObject).id);
+    const labelLooks = (Array.isArray(body.labelLooks) ? body.labelLooks : []).filter(
+        (look): look is LabelLookDescriptor => isObject(look) && typeof look.id === "string",
+    );
+    const palettes = fromVersion1 ? ([...sectionPalettes.values()] as unknown as PaletteDescriptor[]) : [];
     const document: StyleDocument = {
         version: 1,
         layers: specs,
+        ids: writtenIds.map((id) => (typeof id === "string" ? id : undefined)),
+        ...(palettes.length === 0 ? {} : { palettes }),
+        ...(labelLooks.length === 0 ? {} : { labelLooks }),
         ...(shaders.length === 0 ? {} : { shaders }),
         ...(body.tree === undefined ? {} : { tree: readTree(body.tree, placeOf) }),
+        ...savedPalettesOf(body),
     };
-    for (const [index, code] of await apply(context, document, indexes)) {
+    for (const [index, code] of await apply(context, document, indexes, fromVersion1)) {
         keptAt.set(index, code);
     }
 
@@ -1185,6 +1319,10 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         const original = raws[applied[place]];
         if (isObject(original)) {
             memory.layers.set(id, { original, baseline: "" });
+            // The id was taken here already: whoever held the layer by its saved id must look again.
+            if (typeof original.id === "string" && original.id !== id) {
+                problems.push({ code: "W_LAYER_ID_CHANGED", params: { section: "style", from: original.id, to: id } });
+            }
         }
     });
 
@@ -1204,12 +1342,18 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         ),
     );
 
+    // A migrated version 1 file kept each value as text, which its version 1 open reads back as the
+    // column's type. ponytail: a results column has no type yet here (results read after style), so
+    // its value stays text; read value labels after the results if that ever matters.
+    const attributes = fromVersion1 ? context.tx.data.attributes() : [];
     for (const entry of Array.isArray(body.valueLabels) ? body.valueLabels : []) {
         if (isObject(entry) && typeof entry.path === "string" && typeof entry.label === "string") {
-            const { value } = entry;
             const path = renameRunInPath(entry.path, (run) => reading.rename(run) ?? run);
+            const { value } = entry;
             if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-                await context.tx.data.setValueLabel(path, value, entry.label);
+                const type = attributes.find((each) => each.path === path)?.type;
+                await context.tx.data.setValueLabel(path, valueFromText(value, type), entry.label);
+                context.restored.add("valueLabels");
             }
         }
     }
@@ -1258,9 +1402,11 @@ export const styleCodec: SectionCodec = {
     version: 2,
     reads: [2],
     bound: false,
-    members: ["palettes", "shaders", "layers", "tree", "valueLabels", "assets"],
+    members: ["palettes", "labelLooks", "shaders", "layers", "tree", "valueLabels", "assets", "savedPalettes"],
     write(context: WriteContext) {
-        return Promise.resolve(compose(context.session, context.problems, context.sections.has("view")));
+        return Promise.resolve(
+            compose(context.session, context.problems, context.sections.has("view"), context.assets),
+        );
     },
     read,
 };

@@ -39,11 +39,11 @@ async function openEdgeStyle(): Promise<GraphSession> {
     await session.styles.addRow({ name: "Both", target: "both", selector: { match: "everything" } });
     await session.styles.settled();
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Both, / }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Both, / }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     await screen.findByTestId("style-tab");
     await showKind("edge");
@@ -67,7 +67,7 @@ function line(): HTMLElement {
  * @returns the menu items' names.
  */
 async function lineMenu(): Promise<string[]> {
-    await userEvent.click(within(line()).getByRole("button", { name: "Add to edge line" }));
+    await userEvent.click(page.elementLocator(line()).getByRole("button", { name: "Add to edge line", exact: true }));
     const items = await screen.findAllByRole("menuitem");
     return items.map((item) => item.textContent);
 }
@@ -106,10 +106,10 @@ describe("the cosmograph experiment's switch in the app", () => {
             assert.strictEqual(element().renderPath, "batched");
         });
         // Fades and blending are Line's settings, on its settings page, never offered by its "+".
-        await userEvent.click(within(line()).getByRole("button", { name: "Edge line settings" }));
+        await userEvent.click(page.elementLocator(line()).getByRole("button", { name: "Edge line settings", exact: true }));
         const settings = await screen.findByRole("dialog", { name: "Edge line" });
         assert.isNotNull(settings.querySelector('[data-unset-line="edge.fadeEnd"]'));
-        await userEvent.click(within(settings).getByRole("button", { name: "Add edge blending" }));
+        await userEvent.click(page.elementLocator(settings).getByRole("button", { name: "Add edge blending", exact: true }));
         const row = await waitFor(() => {
             const found = settings.querySelector<HTMLElement>('.ws-row[data-line="edge.blending"]');
             assert.isNotNull(found);
@@ -118,8 +118,8 @@ describe("the cosmograph experiment's switch in the app", () => {
         if (row === null) {
             throw new Error("no blending row");
         }
-        await userEvent.click(within(row).getByLabelText(/^Edge blending/));
-        await userEvent.click(await screen.findByRole("option", { name: "Off" }));
+        await userEvent.click(page.elementLocator(row).getByLabelText(/^Edge blending/));
+        await userEvent.click(page.getByRole("option", { name: "Off", exact: true }));
         await waitFor(() => {
             const layer = session.styles
                 .list()
@@ -147,15 +147,15 @@ describe("the cosmograph experiment's switch in the app", () => {
         }
 
         // One past the element's default ceiling of 100,000 nodes, which it refuses unraised; laid
-        // out at random, since the rows drawn are what is asked, not a force layout of them.
+        // out at random, since the rows drawn are what is asked, not a force layout of them. No
+        // edges: the default edge ceiling is already a million, so 100,000 edges proved nothing the
+        // limits above do not, and drawing them took most of this file's time on CI (#10823).
         await session.layout.set("random");
         const count = 100_001;
         await session.data.addNodes(Array.from({ length: count }, (_, i) => ({ id: `n${i}` })));
-        await session.data.addEdges(Array.from({ length: count - 1 }, (_, i) => ({ src: "n0", dst: `n${i + 1}` })));
         await waitFor(() => {
             const drawn = element().rowCounts;
             assert.strictEqual(drawn.batchedNodes + drawn.objectNodes, count);
-            assert.strictEqual(drawn.pulledEdges + drawn.objectEdges, count - 1);
         });
     });
 });

@@ -14,7 +14,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
@@ -41,17 +41,17 @@ async function openColorLine(): Promise<{ session: GraphSession; line: HTMLEleme
     await session.styles.settled();
 
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Paint, / }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Paint, / }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     await screen.findByTestId("style-tab");
     await showKind("node");
-    await userEvent.click(await screen.findByRole("button", { name: "Add to node fill" }));
+    await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
     // Fill lists its paints, so its "+" opens a menu: Solid is the color.
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Solid" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
     const line = await waitFor(() => {
         const found = document.querySelector<HTMLElement>('[data-testid="style-tab"] .ws-row[data-line="node.color"]');
         assert.isNotNull(found);
@@ -109,12 +109,18 @@ describe("a style line's color box", () => {
         await waitFor(() => {
             assert.include(painted(session), "#FF0000", "the color typed after Enter replaced the value");
         });
+        // The box redraws after the frame that shows it (`afterFrame`), which resets what is typed
+        // in it: click into it once it has.
+        await panelsCaughtUp(session);
 
         await userEvent.click(hexBox());
         await userEvent.keyboard("green{Enter}");
         await waitFor(() => {
             assert.include(painted(session), "#008000", "a click into the focused box selected its value");
         });
+        // Control+Z reaches the app's undo once the box shows what it wrote (`afterFrame`); before,
+        // the box still holds its own edit, and the key undoes that.
+        await panelsCaughtUp(session);
 
         // These writes are one undo step (the element merges consecutive edits of one value), so
         // Control+Z takes the line back to before them all; what matters
@@ -156,8 +162,8 @@ describe("a style line's color box", () => {
         if (line === null) {
             throw new Error("no Color line");
         }
-        await userEvent.click(within(line).getByTestId("compact-color-input-swatch"));
-        const opacity = await screen.findByTestId("color-picker-opacity");
+        await userEvent.click(page.elementLocator(line).getByTestId("compact-color-input-swatch"));
+        const opacity = page.getByTestId("color-picker-opacity");
         await userEvent.tripleClick(opacity);
         await userEvent.keyboard("50{Enter}");
         await waitFor(() => {

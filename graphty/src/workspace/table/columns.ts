@@ -6,7 +6,7 @@
  * table's sort into the element's.
  */
 
-import type { AttributeDescriptor } from "@graphty/graphty-element/catalog";
+import type { AttributeDescriptor, ReadableValue } from "@graphty/graphty-element/catalog";
 import {
     COLUMN_ROLES,
     type ColumnRef,
@@ -18,6 +18,7 @@ import {
     type RecordSort,
     type ResultSort,
     type SummaryGroup,
+    TYPE_PATH,
     type ValueType,
 } from "@graphty/graphty-element/session";
 
@@ -45,6 +46,8 @@ export interface TableColumnChoice {
     readonly attribute?: string;
     /** Read from the graph's structure (`attribute` holds its path), not from the record. */
     readonly structure?: boolean;
+    /** The type each element is of, which a join or an import gave it: no record holds it. */
+    readonly ofType?: true;
     /** The run's id, for a result column. */
     readonly run?: string;
     /** The element's column, for an attribute column: what Type, Role, Rename and Hide change. */
@@ -145,7 +148,7 @@ export function columnChoices(session: GraphSession, kind: RecordKind, roles = h
             const role = roleOf(attribute, sources, roles) ?? located.get(attribute.name);
             return {
                 id: `a:${attribute.name}`,
-                header: attribute.name,
+                header: attribute.plainName,
                 group: "attribute",
                 numeric: attribute.type === "number" || attribute.type === "integer",
                 attribute: attribute.name,
@@ -197,7 +200,41 @@ export function columnChoices(session: GraphSession, kind: RecordKind, roles = h
         .map((column): TableColumnChoice => ({ ...column, group: "key" }));
     const isKeyed = (column: TableColumnChoice): boolean => keyed.some((key) => key.id === column.id);
     const attributes = loaded.filter((column) => !isKeyed(column) && !keys.some((key) => key.id === column.attribute));
-    return [...keys, ...keyed, ...attributes, ...results];
+    return [...keys, ...keyed, ...attributes, ...typeColumn(session, kind), ...results];
+}
+
+/**
+ * The value of the types joins and imports gave a kind's elements, once some element has one: the Table's
+ * Type column and the inspector's row both go by its name.
+ * @param session - the element's session.
+ * @param kind - nodes or edges.
+ * @returns the value, or undefined.
+ */
+export function typeValue(session: GraphSession, kind: RecordKind): ReadableValue | undefined {
+    return session.data.readableValues().find((value) => value.path === TYPE_PATH && value.on === kind);
+}
+
+/**
+ * The column of the types joins and imports gave a kind's elements, once some element has one.
+ * @param session - the element's session.
+ * @param kind - nodes or edges.
+ * @returns the column, or none.
+ */
+function typeColumn(session: GraphSession, kind: RecordKind): TableColumnChoice[] {
+    const path = TYPE_PATH;
+    const type = typeValue(session, kind);
+    return type === undefined
+        ? []
+        : [
+              {
+                  id: `a:${path}`,
+                  header: type.plainName,
+                  group: "attribute",
+                  numeric: false,
+                  attribute: path,
+                  ofType: true,
+              },
+          ];
 }
 
 /**
@@ -393,6 +430,7 @@ const ISSUE_WORDS: Readonly<Partial<Record<string, readonly [one: string, many: 
     "case-variant": ["case variant", "case variants"],
     "blank-id": ["blank id", "blank ids"],
     "refused-row": ["row refused", "rows refused"],
+    "rows-as-nodes": ["row read as a node", "rows read as nodes"],
     "mixed-type": ["mixed types", "mixed types"],
     "could-be-yes-no": ["value could be yes/no", "values could be yes/no"],
 };
@@ -428,6 +466,7 @@ const FIX_WORDS: Readonly<Record<string, string>> = {
     // Leaving an unknown end out removes the node made for it and every edge that names it.
     "leave-out": "Remove nodes and edges",
     merge: "Merge",
+    "remove-exact": "Remove exact repeats",
     keep: "Keep",
     "keep-first": "Keep first",
     "merge-rows": "Merge rows",
@@ -452,6 +491,7 @@ const FIX_DONE: Readonly<Record<string, string>> = {
     "add-nodes": "added as nodes",
     "leave-out": "left out",
     merge: "merged",
+    "remove-exact": "removed",
     keep: "kept",
     "keep-first": "kept first",
     "merge-rows": "merged",

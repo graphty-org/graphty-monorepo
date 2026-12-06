@@ -827,7 +827,7 @@ const PALETTE_DEFAULTS = exempt(
     "Chooses the palette a layer written later takes when it names none; a project file saves the layer's resolved palette, and a reapply rewrites layers through style.patch.",
 );
 const HIGHLIGHT_DEFAULT = exempt(
-    "Chooses the colour a highlight written later takes when it names none; a project file saves the layer's resolved colour.",
+    "Chooses the color a highlight written later takes when it names none; a project file saves the layer's resolved color.",
 );
 const QUEUE = exempt("Schedules work; the doors that queue work have their own rows.");
 const EVENTS = exempt("Publishes and subscribes to events; it changes no state.");
@@ -1042,6 +1042,8 @@ const SESSION: Readonly<Record<string, Door>> = {
     recommendLayout: READ,
     plan: READ,
     on: LISTEN,
+    // Waits for a frame; changes nothing a project file saves.
+    afterFrame: READ,
     dispose: LIFECYCLE,
 };
 
@@ -1279,6 +1281,8 @@ const TIME_API: Readonly<Record<string, Door>> = {
     candidates: READ,
     notices: READ,
     parse: READ,
+    parseSpan: READ,
+    calendarOf: READ,
     inside: READ,
     atStart: READ,
     atEnd: READ,
@@ -1373,6 +1377,7 @@ const STYLES_API: Readonly<Record<string, Door>> = {
     showDraft: exempt("a preview view: it suspends the stack's picture while a source draft is drawn, never the stack"),
     showingBranches: READ,
     shownBranches: READ,
+    shownDraft: READ,
     list: READ,
     get: READ,
     validate: READ,
@@ -1521,6 +1526,21 @@ const STYLES_API: Readonly<Record<string, Door>> = {
     deleteRow: calls(["no-such-row"], [{ op: "style.patch", action: "deleteRow", id: "no-such-row" }]),
     duplicateRow: calls(["no-such-row"], [{ op: "style.patch", action: "duplicateRow", id: "no-such-row" }]),
     toFile: READ,
+    savedPalettes: READ,
+    savePalette: calls(
+        [{ name: "door palette", colors: ["#000000", "#ffffff"] }],
+        [
+            {
+                op: "style.patch",
+                action: "savePalette",
+                palette: { name: "door palette", colors: ["#000000", "#ffffff"] },
+            },
+        ],
+    ),
+    removeSavedPalette: calls(
+        ["no-such-palette"],
+        [{ op: "style.patch", action: "removeSavedPalette", id: "no-such-palette" }],
+    ),
     setDefaultPalettes: PALETTE_DEFAULTS,
     setHighlightColor: HIGHLIGHT_DEFAULT,
 };
@@ -1733,6 +1753,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             getNodes: READ,
             getNodeIds: READ,
             getEdges: READ,
+            getEdgeIds: READ,
             getNodeCount: READ,
             getEdgeCount: READ,
             selectNode: SELECTION,
@@ -1835,7 +1856,9 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             rendererStatus: READ,
             restartRenderer: RENDER,
             renderPath: MACHINE,
+            batchedAboveNodes: MACHINE,
             antialias: MACHINE,
+            atRestAboveEdges: MACHINE,
             preserveDrawingBuffer: MACHINE,
             limits: MACHINE,
             rowCounts: READ,
@@ -1997,10 +2020,15 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             getNodeBatches: READ,
             getEdgeRowLines: READ,
             drawnNodeSpots: READ,
+            drawnHalos: READ,
             getNodeIdTarget: READ,
             getEdgeIdTarget: READ,
             renderPath: READ,
+            batchedAboveNodes: READ,
+            setBatchedAboveNodes: MACHINE,
             antialias: READ,
+            atRestAboveEdges: READ,
+            setAtRestAboveEdges: MACHINE,
             setAntialias: MACHINE,
             preserveDrawingBuffer: READ,
             setRenderPath: MACHINE,
@@ -2105,6 +2133,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             getNodes: READ,
             getNodeIds: READ,
             getEdges: READ,
+            getEdgeIds: READ,
             render: RENDER,
             enableAiControl: ASSISTANT,
             disableAiControl: ASSISTANT,
@@ -2162,6 +2191,10 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             pinOnDrag: INPUT,
             size: RENDER,
             shapeType: RENDER,
+            // Whether a style hides the node: read by the pulled edges at its ends.
+            hiddenByStyle: READ,
+            // Whether a style layer states where the node's label goes: read by the label declutter.
+            labelPlaced: READ,
             update: RENDER,
             setMeshPosition: RENDER,
             updateStyle: RENDER,
@@ -2201,6 +2234,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             borderReachAlong: READ,
             screenBorder: READ,
             framingBounds: READ,
+            framingReach: READ,
             drawnHalfExtents: READ,
             surfaceIsBox: READ,
             surfaceIsClosedForm: READ,
@@ -2222,6 +2256,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnSourceMesh: RENDER,
             drawnInstanceColor: READ,
             wholeScale: READ,
+            wholeDepthScale: READ,
             batchableIn: READ,
             batchLook: READ,
             drawnBoundingBox: READ,
@@ -2233,6 +2268,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnBoundingInfo: READ,
             paintedSourceMesh: READ,
             drawnByRowScan: READ,
+            selectionShowsOnlyHalo: READ,
+            paintChangesOnlyHalo: READ,
             drawnInBatch: READ,
             togglesOwnMeshes: READ,
             walksEachFrame: READ,
@@ -2284,6 +2321,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             parallelCount: RENDER,
             drawnLine: READ,
             drawnCurve: READ,
+            appendDrawnCurve: READ,
             drawnEffects: READ,
             refreshShaderPaint: RENDER,
             shaderDataChanged: RENDER,
@@ -2291,6 +2329,10 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnCenter: READ,
             drawnCentre: READ,
             drawnCaps: READ,
+            drawnHeadPosition: READ,
+            drawnInBatch: READ,
+            // Draws a pulled edge again when a style hid or showed one of its ends.
+            redrawPulledOffEnds: RENDER,
             arrowHeadStackCaps: READ,
             arrowTailStackCaps: READ,
             drawnGradient: READ,
@@ -2316,6 +2358,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             followRenumberedRows: RENDER,
             togglesOwnMeshes: READ,
             columnEnd: READ,
+            rowEnd: READ,
+            hiddenEnd: READ,
             endRow: READ,
             batchEndRow: READ,
             endDrawnAsGroup: READ,
@@ -2419,6 +2463,9 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             takeLateEdgeRows: RENDER,
             notePainted: RENDER,
             notePaintDrawn: RENDER,
+            notePaintQueued: RENDER,
+            // Publishes how far a repaint drawn over frames has got: an event, no state.
+            publishProgress: RENDER,
             drawHeld: READ,
             addNode: calls([{ id: "door-c" }], [addNodes({ id: "door-c" })]),
             addNodes: calls([[{ id: "door-d" }]], [addNodes({ id: "door-d" })]),
@@ -2500,6 +2547,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             building: READ,
             preStepsInFlight: READ,
             loadArrangement: DERIVED,
+            // Asked by the redraw after a load: whether the engine took only the rows a forward write changed.
+            tookRowsOnly: TRANSPORT,
             dimension: READ,
             step: TRANSPORT,
             stepBatch: TRANSPORT,
@@ -2520,6 +2569,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             updatePositions: TRANSPORT,
             // The frame's own publish of a stale static layout, reporting a refusal as updatePositions does.
             publishOrReport: TRANSPORT,
+            // Waits for an asynchronous layout's answer and publishes it then, as the next frame would.
+            answered: TRANSPORT,
             onRest: RENDER,
             onMotion: RENDER,
             checkMotion: RENDER,
@@ -2600,6 +2651,12 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
     {
         name: "RowTable",
         file: "src/render/RowTable.ts",
+        half: "renderer",
+        whole: RENDER,
+    },
+    {
+        name: "NodeMoveLog",
+        file: "src/render/NodeMoveLog.ts",
         half: "renderer",
         whole: RENDER,
     },
@@ -2793,6 +2850,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             onPointerDown: GESTURE,
             onPointerMove: GESTURE,
             onPointerUp: GESTURE,
+            cancelPress: GESTURE,
             onHover: INPUT,
             getNode: READ,
             select: SELECTION,
@@ -2901,8 +2959,10 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             edits: READ,
             ref: READ,
             nodeRef: READ,
+            typeOf: READ,
             stage: SOURCE_STEPS_WRITE,
             declareType: SOURCE_STEPS_WRITE,
+            typeByValue: SOURCE_STEPS_WRITE,
             removeEdit: SOURCE_STEPS_WRITE,
             settleEdit: SOURCE_STEPS_WRITE,
             resolveStep: SOURCE_STEPS_WRITE,
@@ -3128,6 +3188,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             },
             // Reads and holds a source; the draft it returns loads through data.import.
             prepare: READ,
+            prepared: READ,
             joins: READ,
             editJoinReport: READ,
             matchesSource: READ,
@@ -3449,6 +3510,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             valueLabels: READ,
             statistics: READ,
             fingerprint: READ,
+            distances: READ,
             addNodes: calls([[{ id: "door-a" }]], [addNodes({ id: "door-a" })]),
             addEdges: calls([[{ src: "door-a", dst: "door-b" }]], [addEdges({ src: "door-a", dst: "door-b" })]),
             importColumns: calls(
@@ -3690,18 +3752,24 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             merge: DRAFT_ACT,
             connect: DRAFT_ACT,
             extract: DRAFT_ACT,
+            link: DRAFT_ACT,
             moveColumns: DRAFT_ACT,
             renameColumn: DRAFT_ACT,
             declareType: DRAFT_ACT,
             pick: DRAFT_ACT,
             use: DRAFT_ACT,
             editStep: DRAFT_ACT,
+            renameJoin: DRAFT_ACT,
             removeStep: DRAFT_ACT,
             moveStep: DRAFT_ACT,
+            replaceStep: DRAFT_ACT,
             removeSource: DRAFT_ACT,
             removeEdit: DRAFT_ACT,
             setMapping: DRAFT_ACT,
             undo: DRAFT_ACT,
+            redo: DRAFT_ACT,
+            canUndo: READ,
+            canRedo: READ,
             steps: READ,
             types: READ,
             edits: READ,
@@ -3714,6 +3782,13 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             clearPicks: DRAFT_ACT,
             exclude: DRAFT_ACT,
             include: DRAFT_ACT,
+            batch: DRAFT_ACT,
+            suggestMatches: READ,
+            sideFields: READ,
+            joinRows: READ,
+            joinOutcomes: READ,
+            spaces: READ,
+            columns: READ,
             commit: SOURCE_STEPS_WRITE,
             dispose: exempt("closes the draft, writing nothing"),
             displayed: READ,
@@ -3735,6 +3810,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             source: READ,
             summary: READ,
             profile: READ,
+            rows: READ,
         },
     },
     {
@@ -3756,6 +3832,9 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             rows: READ,
             elements: READ,
             cells: READ,
+            marks: READ,
+            ids: READ,
+            made: READ,
         },
     },
     {
@@ -3895,7 +3974,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
                     kind: "call",
                     args: ["set_door-kept"],
                     // A set a rule names keeps its record once removed, so it can be restored.
-                    around: async (target) => {
+                    around: (target) => {
                         const sets = target as {
                             create(definition: unknown, options: { name: string }): string;
                             remove(id: string): void;
@@ -4257,6 +4336,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             backgroundColor: READ,
             selectionStyle: READ,
             pinnedStyle: READ,
+            hoveredStyle: READ,
             startingRows: READ,
             editableBase: READ,
             timelineHiddenLook: READ,
@@ -4446,6 +4526,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             ...STYLES_API,
             compiled: READ,
             modelUrlFromCode: READ,
+            refreshDraftView: READ,
         },
     },
     {
@@ -4494,6 +4575,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             wakeForLift: TRANSPORT,
             // Whether the engine keeps nodes apart by their drawn size (`nodeGap`).
             spacesBySize: READ,
+            // Whether a 2D/3D switch starts the engine from the arrangement it replaces.
+            startsFromArrangement: READ,
             // Reads a `clusterBy` path over the snapshot; the layout manager fills it in when it starts the engine.
             clusterColumn: READ,
             // A row's stored record and a node id's store row, for `clusterBy` over rows with no `Node`; the layout
@@ -4686,6 +4769,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             frameDrawn: RENDER,
             fencedFrames: READ,
             gpuFinishedFrame: READ,
+            smoothFrameOwed: READ,
             setPixelRatio: RENDER,
             resize: RENDER,
             drawHeld: RENDER,
@@ -4699,6 +4783,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             shaderPasses: READ,
             shaderPicturePending: READ,
             applyLighting: RENDER,
+            relightBatches: RENDER,
             getRenderStats: READ,
             ticks: READ,
             canvasInView: READ,
@@ -4814,7 +4899,7 @@ export const GESTURE_DOORS: Readonly<Record<string, string>> = {
         "source-steps " +
         "experiment is on; the door rows here run with it off. Checked by test/session/source-steps/*.test.ts.",
     "data.expand":
-        "Double-clicking a node when the layout behaviour supplies fetchNodes and fetchEdges (src/NodeBehavior.ts); " +
+        "Double-clicking a node when the layout behavior supplies fetchNodes and fetchEdges (src/NodeBehavior.ts); " +
         "checked by test/browser/expansion-through-behaviour.test.ts.",
     "data.source-expand":
         "Clicking or double-clicking a node when behavior.expand.trigger is set and no fetchNodes and fetchEdges " +

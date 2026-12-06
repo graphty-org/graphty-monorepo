@@ -27,6 +27,9 @@ import {
     nodeConditions,
     type RuleTree,
     type Scope,
+    type SourceKey,
+    type TimeCalendar,
+    type TimeCalendarStart,
     type ValueHistogram,
 } from "@graphty/graphty-element/session";
 
@@ -66,6 +69,8 @@ export interface CardField extends ConditionField {
     readonly spread?: ValueHistogram;
     /** The values and counts of a selection step's own computation, when no path names them. */
     readonly listed?: Extract<ValueHistogram, { kind: "categorical" }>;
+    /** It is a waiting source's, whose rows no graph holds yet, and how many of them a card counts over. */
+    readonly waiting?: { readonly of: number };
     /** A selection step's Links: the edge condition a structure value (degree) is counted over. */
     readonly links?: RuleTree;
     /** Plain words for what it is, as the picker's tooltip (selection spec 3.5). */
@@ -114,10 +119,13 @@ const sourceField = (side: Side): CardField => ({
  * (Results), and Data source with two or more loads.
  * @param session - the element's session.
  * @param side - nodes or edges.
+ * @param source - a source that waits: the fields its rows will carry, in place of the graph's.
  * @returns the fields, in the element's order.
  */
-export function cardFields(session: GraphSession, side: Side): CardField[] {
-    return conditionFields(session, side).map((field) => fieldOf(session, field));
+export function cardFields(session: GraphSession, side: Side, source?: SourceKey): CardField[] {
+    return conditionFields(session, side, source === undefined ? {} : { source }).map((field) =>
+        fieldOf(session, field),
+    );
 }
 
 /**
@@ -179,74 +187,90 @@ function timeSpan(session: GraphSession, path: string): string | undefined {
     if (extent === null || name === undefined || (field?.nodes?.start !== name && field?.edges?.start !== name)) {
         return undefined;
     }
-    const [from, to] = [extent.from, extent.to].map((at) => new Date(at).getUTCFullYear());
+    const [from, to] = [extent.from, extent.to].map((at) => session.time.calendarOf(at).year);
     return from === to ? String(from) : `${String(from)} to ${String(to)}`;
 }
 
-/** A day, in epoch milliseconds. */
-const DAY = 86_400_000;
-
-/** Text that names a whole year: "2005". */
-const YEAR_TEXT = /^\s*(\d{4})\s*$/u;
-
 /**
- * The span typed text names: a year from its first instant to the next year's, a date to the next
- * day's, an instant to itself. The session's time parser reads the text, so the card takes what a
- * time field takes ("2005", "2005-03-01", "Mar 1, 2005").
+ * The span typed text names, as graphty-element reads a date box: a year to the next year, a day
+ * to the next day, a time to its next minute (or second), in the time field's zone ("2005",
+ * "2005-03-01", "Mar 1, 2005").
  * @param session - the element's session.
  * @param text - the box's text.
  * @returns the span's first instant and the first one after it, or null when the text names none.
  */
 export function spanOf(session: GraphSession, text: string): { start: number; end: number } | null {
-    const year = YEAR_TEXT.exec(text);
-    if (year !== null) {
-        return { start: Date.UTC(Number(year[1]), 0, 1), end: Date.UTC(Number(year[1]) + 1, 0, 1) };
-    }
-    // A bare number is a year only at four digits: "2", "20" and "200" are a year still being typed.
-    const start = /^\s*[-+]?\d+(?:\.\d*)?\s*$/u.test(text) ? null : session.time.parse(text);
-    if (start === null) {
-        return null;
-    }
-    return { start, end: start % DAY === 0 ? start + DAY : start };
+    const span = session.time.parseSpan(text, { asDate: true });
+    return span === null ? null : { start: span.from, end: span.to };
 }
 
-/** The table's way of writing a day, in UTC as the element's calendar is. */
+/** The table's way of writing a day, given the day's calendar fields as a UTC date. */
 const DAY_WORDS = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", dateStyle: "medium" });
 
 /**
- * A day as the table writes it.
- * @param at - epoch milliseconds.
- * @returns "May 12, 1998".
+ * A clock field in two digits.
+ * @param value - the field.
+ * @returns "08".
  */
-export const dayWords = (at: number): string => DAY_WORDS.format(at);
+const two = (value: number): string => String(value).padStart(2, "0");
 
 /**
- * An instant as a date card writes it: a year when it starts one, a day when it starts one, else
- * the date and time.
- * @param at - epoch milliseconds.
- * @returns "2005", "Jul 1, 2003", or an ISO date and time.
+ * The words for the calendar unit an instant falls in, in the time field's zone: a year, a day
+ * (for a month too), a minute or a second written as the box reads them back, else the instant.
+ * @param calendar - the instant as graphty-element's calendar reads it in the field's zone.
+ * @param unit - the unit to write.
+ * @param at - the instant, epoch milliseconds.
+ * @returns "2005", "Jul 1, 2003", "2003-07-01 08:59", or an ISO instant.
  */
-export function startWords(at: number): string {
-    const date = new Date(at);
-    if (at % DAY !== 0) {
-        return date.toISOString();
+function unitWords(calendar: TimeCalendar, unit: TimeCalendarStart | null, at: number): string {
+    const { year, month, day, hour, minute, second } = calendar;
+    if (unit === "year") {
+        return String(year);
     }
-    return date.getUTCMonth() === 0 && date.getUTCDate() === 1 ? String(date.getUTCFullYear()) : DAY_WORDS.format(at);
+    if (unit === null || year < 0 || year > 9999) {
+        return new Date(at).toISOString();
+    }
+    if (unit === "month" || unit === "day") {
+        const date = new Date(0);
+        date.setUTCFullYear(year, month - 1, day);
+        return DAY_WORDS.format(date);
+    }
+    const clock = `${String(year).padStart(4, "0")}-${two(month)}-${two(day)} ${two(hour)}:${two(minute)}`;
+    return unit === "minute" ? clock : `${clock}:${two(second)}`;
 }
 
 /**
- * The span that ends just before an instant, as a date card writes it: the year or the day before.
- * @param at - the first instant after the span.
- * @returns "2004", "Jun 30, 2003", or the instant itself.
+ * A day as the table writes it, in the time field's zone.
+ * @param session - the element's session.
+ * @param at - epoch milliseconds.
+ * @returns "May 12, 1998".
  */
-export function endWords(at: number): string {
-    const date = new Date(at);
-    if (at % DAY !== 0) {
-        return date.toISOString();
-    }
-    return date.getUTCMonth() === 0 && date.getUTCDate() === 1
-        ? String(date.getUTCFullYear() - 1)
-        : DAY_WORDS.format(at - DAY);
+export const dayWords = (session: GraphSession, at: number): string =>
+    unitWords(session.time.calendarOf(at), "day", at);
+
+/**
+ * An instant as a date card writes it, in the time field's zone: a year when it starts one, a day
+ * when it starts one, else the minute, second or instant it starts.
+ * @param session - the element's session.
+ * @param at - epoch milliseconds.
+ * @returns "2005", "Jul 1, 2003", "2003-07-01 08:59", or an ISO instant.
+ */
+export function startWords(session: GraphSession, at: number): string {
+    const calendar = session.time.calendarOf(at);
+    return unitWords(calendar, calendar.startOf, at);
+}
+
+/**
+ * The span that ends just before an instant, as a date card writes it in the time field's zone:
+ * the year, the day, the minute or the second before, read at the span's last instant so a day
+ * the clocks change on is still one day.
+ * @param session - the element's session.
+ * @param at - the first instant after the span.
+ * @returns "2004", "Jun 30, 2003", "2003-07-01 08:59", or an ISO instant.
+ */
+export function endWords(session: GraphSession, at: number): string {
+    const last = at - 1;
+    return unitWords(session.time.calendarOf(last), session.time.calendarOf(at).startOf, last);
 }
 
 /**
@@ -489,7 +513,7 @@ export function cardWords(session: GraphSession, card: Card): string {
         case "number":
             return numberWords(session, card, name);
         case "date":
-            return dateWords(card, name);
+            return dateWords(session, card, name);
         case "category":
             return categoryWords(session, card, name, path);
         case "yes-no":
@@ -576,18 +600,19 @@ function numberWords(session: GraphSession, card: CardOf<"number">, name: string
 /**
  * A date card in words: "installed before 2005", "installed after Jul 1, 2003", "installed 1998 to
  * 2004".
+ * @param session - the element's session.
  * @param card - the card, matching neither present nor absent.
  * @param name - its field's name.
  * @returns the words.
  */
-function dateWords(card: CardOf<"date">, name: string): string {
+function dateWords(session: GraphSession, card: CardOf<"date">, name: string): string {
     if (card.min !== undefined && card.max !== undefined) {
-        return `${name} ${startWords(card.min)} to ${endWords(card.max + 1)}`;
+        return `${name} ${startWords(session, card.min)} to ${endWords(session, card.max + 1)}`;
     }
     if (card.min !== undefined) {
-        return `${name} after ${endWords(card.min)}`;
+        return `${name} after ${endWords(session, card.min)}`;
     }
-    return card.max === undefined ? `${name}: type a date` : `${name} before ${startWords(card.max + 1)}`;
+    return card.max === undefined ? `${name}: type a date` : `${name} before ${startWords(session, card.max + 1)}`;
 }
 
 /**

@@ -9,11 +9,15 @@
  * test asserts the growth still exceeds the bound (every correctness check still has to pass), so
  * the fix turns it red and it becomes a normal test.
  *
+ * A node's old mesh is hidden at once and freed at the start of the next frame, together with every
+ * other one let go before it (issue #2938): each check draws that frame and requires it freed.
+ *
  * The render loop is stopped, so no frame runs while a call is counted, and strict state is off,
  * as it is for a consumer (see `data-path-scaling.test.ts`).
  */
 import "../../src/graphty-element";
 
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { afterAll, assert, beforeAll, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
@@ -23,11 +27,12 @@ import { assertScalesLinearly, visitsDuring } from "../helpers/cost";
 import { mountElement, unmountElements } from "../helpers/mount-element";
 
 /**
- * The two graph sizes: big enough that a cost per call that grows with the graph is 4x. Disposing a
- * node's instance walks two lists of the scene, about 2 visits a node, beside a fixed cost of about
- * 430 for a new mesh: at 100 and 400 nodes that left the 4x step at 1.95x (issue #9164).
+ * The two graph sizes, 16x apart: a call that walks every scene mesh grows past the constant bound even on the batched
+ * path, where an arrowed edge adds no mesh, so a fixed cost per call does not hide a walk that grows with the graph.
+ * Disposing a node's instance walks two lists of the scene beside a fixed cost of about 430 for a new mesh, so the
+ * smaller size is large enough for that walk to show (issue #9164).
  */
-const SIZES = [250, 1000] as const;
+const SIZES = [250, 4000] as const;
 
 /**
  * Mount a graphty-element with `size` nodes on a path, its render loop stopped and a static
@@ -77,15 +82,22 @@ interface Case {
 }
 
 /**
- * Disposing a node's instance takes it out of `scene.meshes` and out of graph-root's children, both
- * by Babylon's `indexOf`: what #2894 could not remove without changing how nodes are drawn.
+ * Draw the next frame and require a mesh a node let go to be freed by it, out of every scene list.
+ * @param element - The element.
+ * @param mesh - The mesh.
  */
-const INSTANCE_LEAVES_SCENE_LISTS = 2938;
+function assertFreedByNextFrame(element: Graphty, mesh: AbstractMesh): void {
+    assert.isFalse(mesh.isEnabled(), "the old mesh is hidden at once");
+    assert.isFalse(mesh.isPickable, "and cannot be picked");
+    element.graph.scene.render();
+    assert.isTrue(mesh.isDisposed(), "the next frame freed the old mesh");
+    assert.notInclude(element.graph.scene.meshes, mesh, "and took it out of the scene");
+    assert.notInclude(element.graph.scene.getTransformNodeByName("graph-root")?.getChildren() ?? [], mesh);
+}
 
 const CASES: readonly Case[] = [
     {
         method: "Node.applySessionPaint",
-        superlinear: INSTANCE_LEAVES_SCENE_LISTS,
         prepare: (element) => {
             const node = middle(element.graph.getDataManager().nodes.values());
             const paint = element.graph.getStylePainter().nodePaint(node.index);
@@ -102,16 +114,16 @@ const CASES: readonly Case[] = [
                 },
                 check: () => {
                     assert.notStrictEqual(node.mesh, before, "the node was drawn from a new mesh");
-                    assert.isTrue(before.isDisposed(), "the old mesh was freed");
-                    assert.notInclude(element.graph.scene.meshes, before, "the old mesh left the scene");
                     assert.isNotNull(node.dragHandler, "the new mesh can be dragged");
+                    assertFreedByNextFrame(element, before);
+                    assert.isFalse(node.mesh.isDisposed(), "the new mesh stays");
+                    assert.include(element.graph.scene.meshes, node.mesh);
                 },
             };
         },
     },
     {
         method: "Node.dispose",
-        superlinear: INSTANCE_LEAVES_SCENE_LISTS,
         prepare: (element) => {
             const node = middle(element.graph.getDataManager().nodes.values());
             const { mesh } = node;
@@ -121,8 +133,7 @@ const CASES: readonly Case[] = [
                 },
                 check: () => {
                     assert.isTrue(node.isDisposed());
-                    assert.isTrue(mesh.isDisposed(), "the node's mesh was freed");
-                    assert.notInclude(element.graph.scene.meshes, mesh, "the node's mesh left the scene");
+                    assertFreedByNextFrame(element, mesh);
                 },
             };
         },

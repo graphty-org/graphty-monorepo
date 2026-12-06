@@ -7,7 +7,14 @@
  * matters. The app holds only a card not yet written.
  */
 
-import { ControlSection, EntityChip, focusWithRing, InlineRename, SegmentedControl } from "@graphty/compact-mantine";
+import {
+    ControlSection,
+    EntityChip,
+    focusWithRing,
+    InlineRename,
+    SegmentedControl,
+    TargetTooltip,
+} from "@graphty/compact-mantine";
 import type {
     FilterCondition,
     FilterConditionCount,
@@ -36,7 +43,7 @@ import { FilterSelection } from "../selection/FilterSelection";
 import { addStep, editBranch, newSelection } from "../selection/model";
 import { type SelectionMenuItem, SelectionMenuItems } from "../selection/SelectionMenu";
 import { useSteps } from "../selection/useSteps";
-import { filterSelection, ruleOfField, sideOf } from "../selection/values";
+import { filterSelection, ruleOfField, sideOf, waitingSource } from "../selection/values";
 import { cardsWords, rowTest, rowWords, shownWords, stepWords, VERB_WORDS } from "../selection/words";
 import { useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import type { WorkspaceStore } from "../state/store";
@@ -118,6 +125,17 @@ function newFilterSelection(session: GraphSession, side: Side, field?: CardField
 }
 
 /**
+ * How many nodes and edges a waiting source's rows are read as.
+ * @param session - the element's session.
+ * @param source - the source.
+ * @returns the counts.
+ */
+function waitingRows(session: GraphSession, source: SourceKey): { nodes: number; edges: number } {
+    const { totalNodes, totalEdges } = session.visibility.summaryOf(source);
+    return { nodes: totalNodes, edges: totalEdges };
+}
+
+/**
  * Whether a condition hides anything when it is on: keep and exclude do, select does not.
  * @param condition - the condition.
  * @returns true when it hides.
@@ -133,23 +151,19 @@ const hides = (condition: FilterCondition): boolean => condition.effect !== "sel
  * an attribute's Filter to..., and holds the time window's row.
  * @param props - Component props
  * @param props.source - the load whose filters it lists: those made for it, and, when it is the
- * only load (`primary`), those of no load too
- * @param props.unscoped - with no `source`, list only the filters of no load (beside each load's
- * own section); otherwise every filter
+ * picked load (`primary`), those of no load too; with no `source` (no load yet), every filter
  * @param props.primary - whether it is the section the Filters command and Filter to... open (default true)
  * @param props.headingLevel - its heading's level, under a load's own section
  * @returns the section.
  */
 export function FiltersSection({
     source,
-    unscoped = false,
     primary = true,
     headingLevel,
 }: Readonly<{
     source?: SourceKey;
-    unscoped?: boolean;
     primary?: boolean;
-    headingLevel?: 2 | 3;
+    headingLevel?: 2 | 3 | 4;
 }> = {}): React.JSX.Element {
     const { session, store } = useWorkspace();
     const version = useSessionEvents(session, VISIBILITY_EVENTS);
@@ -170,16 +184,12 @@ export function FiltersSection({
             setOpenId(keptCard);
         }
     }, [keptCard]);
-    const keys = new Set(session?.data.sources().map((each) => each.key) ?? []);
+    const keys = new Set(session?.data.sources({ staged: true }).map((each) => each.key) ?? []);
     // A filter of a load that is gone is listed with the filters of no load, so it can be removed.
     const ownless = (condition: FilterCondition): boolean =>
         condition.source === undefined || !keys.has(condition.source);
-    const listed = (condition: FilterCondition): boolean => {
-        if (source !== undefined) {
-            return condition.source === source || (primary && ownless(condition));
-        }
-        return !unscoped || ownless(condition);
-    };
+    const listed = (condition: FilterCondition): boolean =>
+        source === undefined || condition.source === source || (primary && ownless(condition));
     const conditions = (session?.visibility.conditions ?? []).filter(listed);
     // Once written, a draft is one of the element's conditions, drawn by the same card, and is let
     // go: removed later, it must not come back as a draft.
@@ -307,6 +317,12 @@ export function FiltersSection({
         }
     }, [asked, session, store, primary]);
 
+    // A source with only edges is filtered by them.
+    const own =
+        session === null || source === undefined
+            ? undefined
+            : (session.data.sources().find((each) => each.key === source)?.counts ?? waitingRows(session, source));
+    const firstSide: Side = own?.nodes === 0 && own.edges > 0 ? "edge" : "node";
     const plus =
         session === null ? null : (
             <span data-filters-plus="">
@@ -316,7 +332,7 @@ export function FiltersSection({
                         data-add
                         aria-label="Add filter"
                         onClick={() => {
-                            open("node");
+                            open(firstSide);
                         }}
                     >
                         <GLYPHS.add size={14} aria-hidden />
@@ -434,12 +450,55 @@ function CountChips({
             {halves.map(([kind, half]) =>
                 half === null ? null : (
                     <EntityChip key={kind} kind={kind}>
-                        {`${formatNumber(staying(effect, half))} of ${formatNumber(half.total)}${effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : ""}`}
+                        {halfWords(effect, half)}
                     </EntityChip>
                 ),
             )}
         </>
     );
+}
+
+/**
+ * One half's count as its chip says it ("8 of 16, 0 shown"), or spoken with the kind of thing
+ * counted after the count ("8 of 16 edges, 0 shown").
+ * @param effect - the card's effect.
+ * @param half - the element's count of one half.
+ * @param half.matched - how many match.
+ * @param half.total - how many there are.
+ * @param half.shown - how many of the matches are shown.
+ * @param things - the kind of thing counted, for the spoken form.
+ * @returns the words.
+ */
+function halfWords(
+    effect: FilterCondition["effect"],
+    half: { matched: number; total: number; shown: number },
+    things?: string,
+): string {
+    const shown = effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : "";
+    const kind = things === undefined ? "" : ` ${things}`;
+    return `${formatNumber(staying(effect, half))} of ${formatNumber(half.total)}${kind}${shown}`;
+}
+
+/**
+ * What a card's count chips say, for its accessible name: each half's count, or that its column
+ * is gone.
+ * @param count - the element's count of the card.
+ * @param effect - the card's effect.
+ * @returns the words, or undefined when there is no count.
+ */
+function countSpoken(count: FilterConditionCount | undefined, effect: FilterCondition["effect"]): string | undefined {
+    if (count === undefined) {
+        return undefined;
+    }
+    if (count.unresolved.length > 0) {
+        return "Hidden or removed column";
+    }
+    const halves = [
+        [count.nodes, "nodes"],
+        [count.edges, "edges"],
+    ] as const;
+    const words = halves.flatMap(([half, things]) => (half === null ? [] : [halfWords(effect, half, things)]));
+    return words.length === 0 ? undefined : words.join("; ");
 }
 
 /**
@@ -636,13 +695,16 @@ function FilterCard({
         );
     const things = side === "node" ? "nodes" : "edges";
     const matched = reading.total.count;
+    // What a waiting source's rows will be is in no graph to select.
+    const waitingReason =
+        selection === null || waitingSource(session, selection) === undefined ? null : "Not in the graph";
     const menu: SelectionMenuItem[] = [
         {
             id: "select",
             label: `Select ${formatNumber(matched)}`,
             icon: "selection",
             group: "edit",
-            reason: matched === 0 ? `No ${things} match` : null,
+            reason: matched === 0 ? `No ${things} match` : waitingReason,
             onRun: () => {
                 void session.selection.apply({ scope: reading.result }).then(() => {
                     store.set({ announcement: `Selected ${formatNumber(matched)} ${things}` });
@@ -675,11 +737,14 @@ function FilterCard({
         { id: "delete", label: "Delete", icon: "delete", group: "remove", key: "Delete", onRun: remove },
     ];
     // A card that removes its matches shows none of them; only the others say how many are shown.
-    const shownSuffix = condition?.effect === "exclude" ? "" : shownWords(reading.total);
+    // A waiting source's rows are none of them drawn: no count of what is shown.
+    const shownSuffix = condition?.effect === "exclude" || waitingReason !== null ? "" : shownWords(reading.total);
     const ofAll = `${formatNumber(matched)} of ${formatNumber(reading.total.of)}`;
     const total = selection === null ? undefined : `${ofAll}${shownSuffix}`;
     // Spoken, the kind of thing counted follows the count, before what is shown: "12 of 77 nodes, 0 shown".
-    const spoken = selection === null ? undefined : `${ofAll} ${things}${shownSuffix}`;
+    // A card with no selection says its count chips instead.
+    const spoken =
+        selection === null ? countSpoken(count, condition?.effect ?? "keep") : `${ofAll} ${things}${shownSuffix}`;
     // While a card's workspace is open the other cards keep their rows but drop their counts.
     const editing = useWorkspaceState((state) => state.selectionWorkspace?.host === "filter");
 
@@ -831,23 +896,21 @@ function FilterCard({
                             // The card's commands, Rename first (Figma's layer row menu).
                             <Menu position="bottom-end" withinPortal>
                                 <Menu.Target>
-                                    <ActionIcon variant="subtle" size="sm" className="dp-filter-more" aria-label="More">
-                                        <GLYPHS.more size={14} aria-hidden />
-                                    </ActionIcon>
+                                    <TargetTooltip label={`More for ${title}`}>
+                                        <ActionIcon
+                                            variant="subtle"
+                                            size="sm"
+                                            className="dp-filter-more"
+                                            aria-label={`More for ${title}`}
+                                        >
+                                            <GLYPHS.more size={14} aria-hidden />
+                                        </ActionIcon>
+                                    </TargetTooltip>
                                 </Menu.Target>
                                 <Menu.Dropdown>
                                     <SelectionMenuItems
+                                        // The row itself opens the card (a click, or Enter on it).
                                         items={[
-                                            {
-                                                id: "edit",
-                                                label: "Edit",
-                                                icon: "filter",
-                                                group: "edit",
-                                                key: "Enter",
-                                                onRun: () => {
-                                                    onOpen(true);
-                                                },
-                                            },
                                             {
                                                 id: "rename",
                                                 label: "Rename",
@@ -919,9 +982,13 @@ function cardName(
     field: string | undefined,
 ): string {
     const first = selection?.branches.flatMap((branch) => branch.steps)[0];
+    const waiting = selection === null ? undefined : waitingSource(session, selection);
     // A step no value names ("Rule": a tier 4 neighborhood, say) leaves the name to the rule's words.
-    if (first !== undefined && (condition === undefined || stepWords(session, first, side).value !== "Rule")) {
-        const words = rowWords(session, first, side);
+    if (
+        first !== undefined &&
+        (condition === undefined || stepWords(session, first, side, undefined, waiting).value !== "Rule")
+    ) {
+        const words = rowWords(session, first, side, undefined, waiting);
         const test = rowTest(words);
         // A card says what stays: a first step that removes keeps its verb ("Except role volunteer").
         const verb = first.op === "except" ? [VERB_WORDS.except.word] : [];

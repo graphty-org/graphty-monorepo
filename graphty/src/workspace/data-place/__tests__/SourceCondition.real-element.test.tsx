@@ -8,7 +8,7 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import type { GraphSession } from "@graphty/graphty-element/session";
+import type { GraphSession, LoadedSource } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -18,6 +18,7 @@ import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { GRAPH_FILE_GML, PLAIN_JSON } from "../fixtures";
+import { sourceName } from "../words";
 
 // Every experiment stays off here.
 withFeatures([]);
@@ -59,21 +60,32 @@ async function openWithGraph(): Promise<GraphSession> {
 
 /**
  * Opens a new filter card from the Filters "+" and its Value list in the selection workspace. With
- * two loads each load's section has its own "+": the first is the one for the filters of every load.
+ * two loads each load's entry has its own "+", and a card made there judges only that load.
+ * @param load - the load whose entry's "+" makes it, opening that entry first; by default the last
+ * "+" shown
  */
-async function newCard(): Promise<void> {
-    const [plus] = screen.getAllByRole("button", { name: "Add filter" });
-    await userEvent.click(plus);
-    await userEvent.click(await screen.findByRole("button", { name: "Value" }));
+async function newCard(load?: LoadedSource): Promise<void> {
+    let scope: Pick<typeof page, "getByRole"> = page;
+    if (load !== undefined) {
+        const entry = page.elementLocator(await screen.findByRole("group", { name: sourceName(load) }));
+        const toggle = entry.getByRole("button", { name: /^Expand / });
+        if (toggle.query() !== null) {
+            await userEvent.click(toggle);
+        }
+        scope = entry;
+    }
+    await userEvent.click(scope.getByRole("button", { name: "Add filter", exact: true }).last());
+    await userEvent.click(page.getByRole("button", { name: "Value", exact: true }));
 }
 
 /**
  * Opens a new filter card on a field.
  * @param name - the field's name, as the list shows it.
+ * @param load - the load whose entry's "+" makes it, as `newCard` takes it.
  */
-async function newCardOn(name: string): Promise<void> {
-    await newCard();
-    await userEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}(,|$)`) }));
+async function newCardOn(name: string, load?: LoadedSource): Promise<void> {
+    await newCard(load);
+    await userEvent.click(page.getByRole("option", { name: new RegExp(`^${name}(,|$)`) }));
 }
 
 /**
@@ -82,7 +94,9 @@ async function newCardOn(name: string): Promise<void> {
 async function done(): Promise<void> {
     const open = document.querySelector<HTMLElement>(".sel-ws");
     assert.isNotNull(open, "the card is open in the selection workspace");
-    await userEvent.click(within(open ?? document.body).getByRole("button", { name: "Done" }));
+    await userEvent.click(
+        page.elementLocator(open ?? document.body).getByRole("button", { name: "Done", exact: true }),
+    );
     // Done closes the workspace once graphty-element has painted the result, a frame or more after
     // the click.
     await waitFor(() => {
@@ -127,7 +141,7 @@ describe("picking nodes by a condition card from the Data place", () => {
     it("keeps the nodes a number card's range holds", async () => {
         const session = await openWithGraph();
         await newCardOn("group");
-        const from = await screen.findByRole("textbox", { name: "group from, number" });
+        const from = page.getByRole("textbox", { name: "group from, number", exact: true });
         await userEvent.clear(from);
         await userEvent.type(from, "3{Enter}");
         await done();
@@ -163,10 +177,17 @@ describe("picking nodes by a condition card from the Data place", () => {
             assert.lengthOf(session.data.sources(), 2);
         });
         const people = session.data.sources()[1];
+        // The new load is picked and its entry opens as Les Miserables' closes, a render after the
+        // element lists it: wait for that before newCard reads whether Les Miserables' entry is open.
+        await within(await screen.findByRole("group", { name: sourceName(people) })).findByRole("button", {
+            name: "Add filter",
+        });
 
-        await newCardOn("Data source");
+        // Made in Les Miserables' own entry, it judges only that load's nodes: ticking people.json
+        // keeps none of them.
+        await newCardOn("Data source", session.data.sources()[0]);
         const loads = await screen.findByRole("group", { name: "Data source values" });
-        await userEvent.click(within(loads).getByRole("checkbox", { name: /^people\.json, 4 nodes$/ }));
+        await userEvent.click(page.elementLocator(loads).getByRole("checkbox", { name: /^people\.json, 4 nodes$/ }));
         await done();
 
         await waitFor(() => {
@@ -233,7 +254,7 @@ describe("picking nodes by a condition card from the Data place", () => {
 
         await newCardOn("Data source");
         const loads = await screen.findByRole("group", { name: "Data source values" });
-        await userEvent.click(within(loads).getByRole("checkbox", { name: /^sites\.json/ }));
+        await userEvent.click(page.elementLocator(loads).getByRole("checkbox", { name: /^sites\.json/ }));
         await done();
 
         await waitFor(() => {

@@ -484,6 +484,16 @@ export class NodeBillboardBatch {
     }
 
     /**
+     * Set one slot's radius.
+     * @param index - The slot.
+     * @param radius - The radius in graph-root units.
+     */
+    resize(index: number, radius: number): void {
+        this.slots[index * BATCH_FLOATS + 3] = radius;
+        this.dirty = true;
+    }
+
+    /**
      * Say that a timed animation plays on a slot until a moment, so the batch holds a frame claim
      * until then.
      * @param index - The slot.

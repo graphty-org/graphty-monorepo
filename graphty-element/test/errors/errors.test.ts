@@ -93,6 +93,7 @@ const CODES_FROM_THE_DESIGN = [
     "E_SPACE_RESERVED",
     "E_AMBIGUOUS_ID",
     "E_JOIN_SPACE_SAME",
+    "E_JOIN_NO_LINKS",
     "E_STEP_NEEDS_NODES",
     "E_EDIT_ROLE_COLUMN",
     "E_CLASH_RULE_TYPE",
@@ -156,6 +157,8 @@ const CODES_FROM_THE_DESIGN = [
     "E_SHADER_REFUSED",
     // an immersive session the browser or headset would not start (issue #7236)
     "E_XR_SESSION_FAILED",
+    // a step of an immersive session's frame threw; the session keeps drawing (issue #9919)
+    "E_XR_FRAME_FAILED",
     "E_MISSING_PACKAGE",
     "E_UNSUPPORTED",
     "E_READONLY",
@@ -231,6 +234,7 @@ function bucketOf(code: GraphtyErrorCode): string {
         case "E_EDGE_ENDPOINTS_UNRESOLVED":
         case "E_ID_MISSING":
         case "E_EMPTY_LOAD":
+        case "E_JOIN_NO_LINKS":
         case "E_SUPERSEDED":
             return "import";
         case "E_TOO_LARGE":
@@ -253,6 +257,7 @@ function bucketOf(code: GraphtyErrorCode): string {
         case "E_NO_WEBGL":
         case "E_SHADER_REFUSED":
         case "E_XR_SESSION_FAILED":
+        case "E_XR_FRAME_FAILED":
         case "E_MISSING_PACKAGE":
             return "hardware";
         case "E_UNSUPPORTED":

@@ -111,6 +111,7 @@ function textOf(d: DrawnLabel): PText {
         family: d.family,
         weight: d.weight,
         style: d.style === "italic" || d.style === "oblique" ? d.style : "normal",
+        ...((d.underlines?.length ?? 0) > 0 ? { underline: true as const } : {}),
         anchor: "middle",
         rotation: d.rotation,
         color: d.color,
@@ -255,6 +256,7 @@ const ARROW_SHAPE: Readonly<Record<string, ArrowShape>> = {
     deltoid: "triangle",
     // a vee's arms alone, read as the notch they leave
     "open-vee": "vee",
+    "hollow-vee": "vee",
 };
 
 /** Where along its edge each of graphty's caps sits. */
@@ -318,7 +320,8 @@ function drawnArrow(
 ): PArrow {
     const end = CAP_END[c.end];
     const open =
-        (c.name.includes("open") && !FILLED_OPEN_NAMES.some((n) => c.name.includes(n))) ||
+        ((c.name.includes("open") || c.name.includes("hollow")) &&
+            !FILLED_OPEN_NAMES.some((n) => c.name.includes(n))) ||
         STROKED_NAMES.some((n) => c.name.includes(n));
     // a cap part-way along is classed against the line's direction, source to target, as the oracle's is: a mid tail
     // points back along it
@@ -403,6 +406,26 @@ const FILLED_OPEN_NAMES: readonly string[] = ["half-open"];
 
 /** Cap names drawn as a stroke, hollow whatever their name says (vis-network's curve, an arc; the half barb). */
 const STROKED_NAMES: readonly string[] = ["curve", "half-barb", "slash"];
+
+/**
+ * A path carried on to where its line itself ends, when the line runs on past the path's end (past its cap's tip).
+ * @param path - the edge's path, source end first
+ * @param lineEnd - where the line itself ends at that end
+ * @param end - which end
+ * @returns the path, its end moved out to the line's where that lies beyond it
+ */
+function toLineEnd(path: readonly Pt[], lineEnd: Pt, end: "source" | "target"): Pt[] {
+    const pts = end === "target" ? [...path] : [...path].reverse();
+    const [last, back] = [pts.at(-1), pts.at(-2)];
+    if (last === undefined || back === undefined) {
+        return [...path];
+    }
+    const past = (lineEnd[0] - last[0]) * (last[0] - back[0]) + (lineEnd[1] - last[1]) * (last[1] - back[1]);
+    if (past > 0) {
+        pts[pts.length - 1] = lineEnd;
+    }
+    return end === "target" ? pts : pts.reverse();
+}
 
 /**
  * A path whose end at an open half circle is moved back to the arc's back, where the line meets the stroke.
@@ -850,6 +873,12 @@ export function drawnPrimitives(
         }
         const d = drawn.nodes.get(n.id);
         const inset = d === undefined ? 0 : 2 * borderInset(d);
+        // up the screen, the inset the scene added to the node's height (a polygon's fill is drawn in further up than
+        // across: `sceneNode`'s `sizeUp`)
+        const insetUp = d === undefined ? 0 : 2 * (d.insetYPx ?? borderInset(d));
+        // the node's size less the border's own inset on each side: a polygon's drawn-in fill is further in than that
+        // (a star's arms thin to points), but its outline, which the oracle's is judged against, is where it was
+        const drawnIn = d?.drawnInPx === undefined ? null : 2 * d.drawnInPx;
         const ownLabel = n.label?.visible === true && d?.label ? textOf(d.label) : null;
         const rule = d?.label?.sizeRule;
         const sized =
@@ -895,7 +924,7 @@ export function drawnPrimitives(
         // a line waving round the node is as thick as it is drawn, in a ring as wide as the border
         const waved = split ? null : (d?.border?.lineWidthPx ?? null);
         // a figure's outline in halves of its fill from its center, as the oracle's side reads its own (`figureOf`)
-        const [hw, hh] = [(n.w - inset - gap) / 2, (n.h - inset - gap) / 2];
+        const [hw, hh] = [(n.w - inset - gap) / 2, (n.h - insetUp - gap) / 2];
         const unit = ([x, y]: readonly [number, number]): Pt => [(x - n.x) / hw, (y - n.y) / hh];
         const figure = hw > 0 && hh > 0 ? d?.figure?.map(([a, b]): [Pt, Pt] => [unit(a), unit(b)]) : undefined;
         // a node drawn as its picture alone, with no fill and no border (yEd's image and SVG nodes), is read by its
@@ -906,8 +935,8 @@ export function drawnPrimitives(
             cx: n.x,
             cy: n.y,
             // the fill, which graphty's border rings from outside (the scene's size takes the inset back)
-            w: n.w - inset - gap,
-            h: n.h - inset - gap,
+            w: n.w - (drawnIn ?? inset) - gap,
+            h: n.h - (drawnIn ?? insetUp) - gap,
             shape: pictureOnly ? "rect" : (SHAPES[n.shape] ?? "other"),
             fill: fill === null ? null : gradientFill(fill, n.fillOpacity, d?.gradient === true ? d.ramp : null, n),
             stroke:
@@ -984,6 +1013,12 @@ export function drawnPrimitives(
             // an open half circle's mouth faces the node (Cytoscape's OPEN_HALF_CIRCLE); a curve straddles the line's end
             const openArc = c.name.includes("open-half-circle") && (c.gap ?? 0) > 0;
             points = openArc ? backToArc(points, c.outline, end) : extendToTip(points, c.outline, end);
+        }
+        // a line drawn on past its cap's tip toward the node carries the route on to its own end, as the oracle's
+        // reader ends a route at its ink (a sine wave's first period is centered on the line's start, so half a period
+        // runs on past a half barb's tip: Cytoscape desktop's SINEWAVE under HALF_TOP, cx-syn-mappings 309 -> 312, #9953)
+        if (d.lineEnds !== undefined) {
+            points = toLineEnd(toLineEnd(points, d.lineEnds[0], "source"), d.lineEnds[1], "target");
         }
         const gradient = edgeGradientOf(d.gradient, d.points);
         // by the pattern graphty drew (the scene folds a dash-dot, a zigzag and a sine wave into "other"), a dashed or

@@ -2,7 +2,7 @@ import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera.js";
 import { Engine } from "@babylonjs/core/Engines/engine.js";
 import { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
 import { freeArea, paddedArea } from "../camera/insets";
@@ -13,12 +13,11 @@ import { framingInsets } from "./OrbitCameraController";
 
 // === Configuration Object ===
 export interface TwoDCameraControlsConfigType {
+    /** A held pan key's push each frame, as a share of the view's half-width, so it pans as fast at any zoom. */
     panAcceleration: number;
     panDamping: number;
     zoomFactorPerFrame: number;
     zoomDamping: number;
-    zoomMin: number;
-    zoomMax: number;
     rotateSpeedPerFrame: number;
     rotateDamping: number;
     rotateMin: number | null;
@@ -26,23 +25,35 @@ export interface TwoDCameraControlsConfigType {
     mousePanScale: number;
     mouseWheelZoomSpeed: number;
     touchPanScale: number;
-    touchPinchMin: number;
-    touchPinchMax: number;
     initialOrthoSize: number;
     rotationEnabled: boolean;
     inertiaEnabled: boolean;
 }
 
-/** The speed below which inertia has damped to rest, in the velocity's own units per frame. */
-const REST_SPEED = 1e-4;
+/** The motion below which inertia has damped to rest, in render pixels a frame: too small to see. */
+const REST_PIXELS = 0.25;
+/** A frame at 60 frames a second, the frame the velocities and dampings are given for. */
+const NOMINAL_FRAME_MS = 1000 / 60;
+/** The longest frame inertia moves for, so a stall does not throw the view far in one frame. */
+const MAX_FRAME_MS = 100;
+
+/**
+ * How many nominal 60 Hz frames a pass stands for.
+ * @param frameMs - The frame's time; 0 (a hand-pumped pass) counts as one frame.
+ * @returns The frames.
+ */
+export function nominalFrames(frameMs: number): number {
+    return frameMs > 0 ? Math.min(frameMs, MAX_FRAME_MS) / NOMINAL_FRAME_MS : 1;
+}
 
 /**
  * A damped speed, or 0 once it is too small to see.
  * @param speed - The speed after damping.
+ * @param rest - The speed below which it is at rest.
  * @returns The speed, or 0 at rest.
  */
-function atRest(speed: number): number {
-    return Math.abs(speed) < REST_SPEED ? 0 : speed;
+function atRest(speed: number, rest: number): number {
+    return Math.abs(speed) < rest ? 0 : speed;
 }
 
 // === Camera Controller Class ===
@@ -128,6 +139,44 @@ export class TwoDCameraController {
         this.config.initialOrthoSize = from.config.initialOrthoSize;
         this.updateOrtho(from.camera.orthoRight ?? from.config.initialOrthoSize);
         this.camera.position.copyFrom(from.camera.position);
+    }
+
+    /**
+     * The way the view faces: down the plane's normal, rolled by the view's turn.
+     * @returns A new quaternion.
+     */
+    public viewTurn(): Quaternion {
+        return Quaternion.FromEulerAngles(0, 0, this.camera.rotation.z);
+    }
+
+    /** Where the camera stands facing its own way, and where {@link holdTurn} last put it. */
+    #held: { readonly base: Vector3; readonly written: Vector3 } | null = null;
+
+    /**
+     * Face the view a given way about the point of the plane z = 0 at its center, or its own way
+     * again. A framing or a pan made since the last call moves that center.
+     * @param turn - The way, or null for the view's own way.
+     * @returns True: a pan or a framing moves the center, and the turn goes on about it.
+     */
+    public holdTurn(turn: Quaternion | null): boolean {
+        const held = this.#held;
+        const base =
+            held !== null && this.camera.position.equals(held.written) ? held.base : this.camera.position.clone();
+        if (turn === null) {
+            this.camera.rotationQuaternion = null;
+            this.camera.position.copyFrom(base);
+            this.#held = null;
+            return true;
+        }
+
+        // An orthographic view draws the same picture from anywhere along its line of sight: it
+        // stands as far back from the center as it stood behind the plane.
+        const forward = Vector3.Forward().applyRotationQuaternion(turn);
+        const back = Math.max(10, -base.z);
+        this.camera.rotationQuaternion = turn.clone();
+        this.camera.position.copyFrom(new Vector3(base.x, base.y, 0).subtractInPlace(forward.scaleInPlace(back)));
+        this.#held = { base, written: this.camera.position.clone() };
+        return true;
     }
 
     /**
@@ -248,31 +297,45 @@ export class TwoDCameraController {
     }
 
     /**
+     * Half the width of the view, in world units.
+     * @returns The half-width.
+     */
+    public get halfWidth(): number {
+        return ((this.camera.orthoRight ?? 1) - (this.camera.orthoLeft ?? -1)) / 2;
+    }
+
+    /**
      * Applies velocity-based inertia to camera movement.
      * Should be called each frame to update camera position based on velocity.
+     * @param frames - How many nominal 60 Hz frames this pass stands for (see `nominalFrames`), so
+     *   the camera moves and coasts for the same time however fast frames are drawn.
      */
-    public applyInertia(): void {
+    public applyInertia(frames = 1): void {
         const v = this.velocity;
         const c = this.config;
 
-        const [x, y] = this.toWorld(v.x, v.y);
+        const [x, y] = this.toWorld(v.x * frames, v.y * frames);
         this.camera.position.x += x;
         this.camera.position.y += y;
 
-        const zoomScale = Math.exp(v.zoom);
+        const zoomScale = Math.exp(v.zoom * frames);
         this.camera.orthoLeft = zoomScale * (this.camera.orthoLeft ?? 1);
         this.camera.orthoRight = zoomScale * (this.camera.orthoRight ?? 1);
         this.camera.orthoTop = zoomScale * (this.camera.orthoTop ?? 1);
         this.camera.orthoBottom = zoomScale * (this.camera.orthoBottom ?? 1);
 
-        this.camera.rotation.z += v.rotate;
+        this.camera.rotation.z += v.rotate * frames;
 
-        // Damped to rest: below these the motion is too small to see, and a velocity that only
-        // ever shrinks would keep the camera moving, and the frames drawing, for thousands of frames.
-        v.x = atRest(v.x * c.panDamping);
-        v.y = atRest(v.y * c.panDamping);
-        v.zoom = atRest(v.zoom * c.zoomDamping);
-        v.rotate = atRest(v.rotate * c.rotateDamping);
+        // Damped to rest once a frame moves the view under REST_PIXELS: a velocity that only ever
+        // shrinks would keep the camera moving, and the frames drawing, long after it looks still.
+        // A zoom or a turn moves the view's edge by its speed times the half-width.
+        const halfPixels = this.engine.getRenderWidth() / 2;
+        const restPan = (REST_PIXELS * this.halfWidth) / halfPixels;
+        const restScale = REST_PIXELS / halfPixels;
+        v.x = atRest(v.x * c.panDamping ** frames, restPan);
+        v.y = atRest(v.y * c.panDamping ** frames, restPan);
+        v.zoom = atRest(v.zoom * c.zoomDamping ** frames, restScale);
+        v.rotate = atRest(v.rotate * c.rotateDamping ** frames, restScale);
     }
 
     /**

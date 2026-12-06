@@ -2,8 +2,8 @@
  * The workspace's cards as the approved prototype draws them, on the REAL graphty-element and Les
  * Miserables, driven by real clicks and keys: a new selection opens as one empty card ("0 of 77")
  * whose value picker waits shut; a card's header holds its All / No nodes start, count, "..." and x;
- * a picked algorithm shows its output select and settings inline, and its checklist; Add, Keep and
- * Except sit on the card's bottom once it has a value; "+ Card" lists one entry per algorithm; a
+ * a picked algorithm shows its output select and settings inline, and its checklist; one Condition
+ * sits on the card's bottom once it has a value; "+ Card" lists one entry per algorithm; a
  * card counts at once with its control untouched (the owner's path: No nodes, then a Betweenness
  * card, and the same for Degree); Escape cancels; a single card's table rows are tinted; and a
  * filter card is renamed in the workspace's title bar, one undo step.
@@ -14,9 +14,10 @@ import "@graphty/graphty-element";
 
 import type { GraphSession, Layer, UnionLeaf } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
+import { cardLocator } from "../../../test/cards";
 import { withFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
@@ -61,7 +62,7 @@ async function openLayer(): Promise<{ session: GraphSession; layer: Layer }> {
     });
     await session.styles.settled();
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Calm, / }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Calm, / }));
     await waitFor(() => {
         assert.isNotNull(document.querySelector(".sel-rest"));
     });
@@ -73,7 +74,7 @@ async function openLayer(): Promise<{ session: GraphSession; layer: Layer }> {
  * @returns the workspace.
  */
 async function openWorkspace(): Promise<HTMLElement> {
-    await userEvent.click(await screen.findByRole("button", { name: /^Style Nodes\.\.\./ }));
+    await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
     return waitFor(() => {
         const found = document.querySelector<HTMLElement>(".sel-ws");
         assert.isNotNull(found, "the workspace is open");
@@ -133,8 +134,8 @@ describe("the workspace's cards, as the approved prototype", () => {
         assert.isNotNull(within(card).queryByRole("button", { name: "Value" }), "one value picker");
         assert.isNotNull(within(card).queryByRole("button", { name: "Delete A" }), "an x on the header");
         assert.isNotNull(within(card).queryByRole("button", { name: "More for A" }), "a ... on the header");
-        assert.isNull(within(card).queryByRole("button", { name: "Keep" }), "no Keep before a value");
-        await userEvent.click(within(modal).getByRole("button", { name: "Done" }));
+        assert.isNull(within(card).queryByRole("button", { name: "Condition" }), "no condition before a value");
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"));
         });
@@ -147,7 +148,7 @@ describe("the workspace's cards, as the approved prototype", () => {
         );
     });
 
-    it("draws an algorithm's output and settings inline, its checklist, then Add, Keep and Except", async () => {
+    it("draws an algorithm's output and settings inline, its checklist, then Condition", async () => {
         await openLayer();
         const modal = await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Louvain");
@@ -162,13 +163,12 @@ describe("the workspace's cards, as the approved prototype", () => {
         if (first === null) {
             throw new Error("no checkbox");
         }
-        await userEvent.click(first);
+        await userEvent.click(cardLocator(card).getByCss("input[type=checkbox]").first());
         await waitFor(() => {
             assert.isAbove(headCount(modal), 0, "a ticked group counts");
         });
-        for (const verb of ["Add", "Keep", "Except"]) {
-            assert.isNotNull(within(card).queryByRole("button", { name: verb }), `${verb} on the card's bottom`);
-        }
+        // One Condition on the card's bottom; the new condition's own grouped buttons say Add, Keep or Except.
+        assert.isNotNull(within(card).queryByRole("button", { name: "Condition" }), "Condition on the card's bottom");
         // A single card's table rows take its color.
         const table = within(modal).getByRole("region", { name: "Matches" });
         await waitFor(() => {
@@ -182,10 +182,13 @@ describe("the workspace's cards, as the approved prototype", () => {
         await openLayer();
         await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Leiden");
-        await userEvent.click(await within(cards()[0]).findByRole("button", { name: /^Settings for Leiden/u }));
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: /^Settings for Leiden/u }));
         const panel = await screen.findByRole("dialog", { name: "Leiden" });
         for (const name of [/^Resolution/u, /^Max iterations/u, /^Tolerance/u]) {
-            assert.isNotNull(within(panel).getByRole("spinbutton", { name }));
+            // A reader can click in to type: a range's box once had no width beside its slider (#10767).
+            const box = within(panel).getByRole("spinbutton", { name });
+            const field = box.closest(".mantine-Input-wrapper") ?? box;
+            assert.isAbove(field.getBoundingClientRect().width, 24, `${String(name)} has room to type`);
         }
         // Leiden is unseeded by default, so its seed is an empty box (a text box until it holds a number).
         assert.strictEqual(within(panel).getByRole<HTMLInputElement>("textbox", { name: /^Seed/u }).value, "");
@@ -202,8 +205,8 @@ describe("the workspace's cards, as the approved prototype", () => {
         await openLayer();
         const modal = await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Louvain");
-        const settings = await within(cards()[0]).findByRole("button", { name: /^Settings for Louvain/u });
-        await userEvent.click(settings);
+        const settings = (): Locator => cardLocator(cards()[0]).getByRole("button", { name: /^Settings for Louvain/u });
+        await userEvent.click(settings());
         const panel = await screen.findByRole("dialog", { name: "Louvain" });
         const box = panel.getBoundingClientRect();
         const room = modal.getBoundingClientRect();
@@ -221,8 +224,10 @@ describe("the workspace's cards, as the approved prototype", () => {
     it("counts a Betweenness card at once from a No nodes start, its brush untouched (the owner's path)", async () => {
         await openLayer();
         const modal = await openWorkspace();
-        const start = within(cards()[0]).getByRole("button", { name: "No nodes" });
-        assert.strictEqual(start.dataset.start, "none");
+        assert.isTrue(
+            within(cards()[0]).getByRole("radio", { name: "No nodes" }).matches(":checked"),
+            "the card starts with No nodes",
+        );
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Betweenness");
         await waitFor(() => {
             assert.strictEqual(headCount(modal), 77, "every node has a betweenness, and the slider shows them all");
@@ -242,7 +247,7 @@ describe("the workspace's cards, as the approved prototype", () => {
         await openLayer();
         await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Degree");
-        await userEvent.click(screen.getByRole("button", { name: "Card" }));
+        await userEvent.click(page.getByRole("button", { name: "Card", exact: true }));
         await screen.findByRole("combobox", { name: "Find attributes, results" });
         await userEvent.keyboard("Louvain");
         const options = await screen.findAllByRole("option");
@@ -259,18 +264,22 @@ describe("the workspace's cards, as the approved prototype", () => {
         const { session, layer } = await openLayer();
         const modal = await openWorkspace();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Degree");
-        await userEvent.click(within(cards()[0]).getByRole("button", { name: "No nodes" }));
+        await userEvent.click(cardLocator(cards()[0]).getByText("All nodes", { exact: true }));
         await waitFor(() => {
-            assert.isNotNull(within(cards()[0]).queryByRole("button", { name: "All nodes" }));
+            assert.isTrue(within(cards()[0]).getByRole("radio", { name: "All nodes" }).matches(":checked"));
             assert.strictEqual(unionOf(session, layer.id)?.branches[0]?.start, "all");
         });
         assert.strictEqual(headCount(modal), 77);
     });
 
-    it("cancels on Escape, its key shown on Cancel", async () => {
+    it("cancels on Escape, its key said on Cancel's hover, never drawn", async () => {
         const { session, layer } = await openLayer();
         const modal = await openWorkspace();
-        assert.match(within(modal).getByRole("button", { name: /Cancel/u }).textContent ?? "", /Esc/u);
+        const cancel = within(modal).getByRole("button", { name: /Cancel/u });
+        assert.notMatch(cancel.textContent ?? "", /Esc/u, "no key drawn on the button");
+        assert.strictEqual(cancel.getAttribute("aria-keyshortcuts"), "Escape");
+        await userEvent.hover(page.elementLocator(modal).getByRole("button", { name: /Cancel/u }));
+        await screen.findByRole("tooltip", { name: /Esc/u });
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Degree");
         await waitFor(() => {
             assert.strictEqual(headCount(modal), 77);
@@ -290,8 +299,8 @@ describe("the workspace's cards, as the approved prototype", () => {
 
     it("renames a filter in the workspace's title bar, and Done writes it with its name as one undo step", async () => {
         const { session } = await openApp();
-        await userEvent.click(await screen.findByRole("button", { name: /^Data/u }));
-        await userEvent.click(await screen.findByRole("button", { name: /Add filter/u }));
+        await userEvent.click(page.getByRole("button", { name: /^Data/u }));
+        await userEvent.click(page.getByRole("button", { name: /Add filter/u }));
         const modal = await waitFor(() => {
             const found = document.querySelector<HTMLElement>(".sel-ws");
             assert.isNotNull(found);
@@ -299,14 +308,14 @@ describe("the workspace's cards, as the approved prototype", () => {
         });
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Degree");
         const before = session.history.steps.length;
-        await userEvent.click(within(modal).getByRole("button", { name: /, rename$/u }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /, rename$/u }));
         await userEvent.keyboard("{Control>}a{/Control}Busy people{Enter}");
         await waitFor(() => {
             assert.match(modal.querySelector(".sel-ws-title")?.textContent ?? "", /Busy people/u);
         });
         // A draft of graphty-element's working graph until Done (design/working-graph/design.md, section 3).
         assert.lengthOf(session.visibility.conditions, 0, "nothing is written while the filter is edited");
-        await userEvent.click(within(modal).getByRole("button", { name: /^Done/u }));
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Done/u }));
         await waitFor(() => {
             assert.strictEqual(session.visibility.conditions[0]?.name, "Busy people");
         });

@@ -11,8 +11,9 @@ import { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
-import { ArrowCap, arrowCapBatch } from "./ArrowCapBatch";
-import { EDGE_TRIM_GLSL, ROW_END_GLSL } from "./edgeTrim";
+import { ArrowCap, type ArrowCapBatch, arrowCapBatch, pulledCapHosts } from "./ArrowCapBatch";
+import { ROW_END_GLSL, rowTexelGlsl } from "./edgeTrim";
+import { FLAT_CAP_LIFT } from "./flatHalo";
 import { MaterialHelper } from "./MaterialHelper";
 import { PerSceneMaterials } from "./PerSceneMaterials";
 
@@ -20,6 +21,17 @@ import { PerSceneMaterials } from "./PerSceneMaterials";
 const ARC_SEGMENTS = 32;
 /** How thick the open box's frame is: the open dot's ring (its radius 0.5 inset 22.5%). */
 const OPEN_FRAME = 0.5 * 0.225;
+
+/** How thick the hollow vee's frame is, in its own lengths (yEd's pen of 1 round a standard head 15 long). */
+const HOLLOW_VEE_FRAME = 1 / 15;
+
+/** The vee's outline (`createVee`): its tip, a back corner, its notch half the cap back from the tip, the other corner. */
+const VEE_OUTLINE: readonly (readonly [number, number])[] = [
+    [0, 0],
+    [-1, -EDGE_CONSTANTS.NORMAL_ARROW_ASPECT / 2],
+    [-0.5, 0],
+    [-1, EDGE_CONSTANTS.NORMAL_ARROW_ASPECT / 2],
+];
 /**
  * How long along its line the half barb's stroke is, as a share of the cap: Cytoscape 3.10.5's HALF_TOP glyph is a strip
  * 0.135 of its 1.135 long (ding SVG export `M -0.3 0.1 L -1.3 1.1 L -1.435 1.1 L -0.535 0.2`).
@@ -303,38 +315,18 @@ attribute float arrowHidden;
 varying vec4 vColor;
 varying float vClip;
 #ifdef CAP_PULLED
-// A pulled cap (PulledCapBatch): no place of its own. Its two rows, head end last (a tail is the
-// head of its edge turned round), and what it stands back by; its place is read from the row
-// table each frame, so a move uploads no cap byte.
-attribute vec2 capRows;
-// The source end's gap, the target end's gap, the cap's own gap, and how far its center sits
-// behind its tip at scale 1.
-attribute vec4 capPlace;
+// A batch on renderPath "batched" (ArrowCapBatch.setPulled) also draws caps pulled from the row table: such a
+// slot's two rows plus one, head end last (0 for a placed cap, which draws as above), how far its center sits behind
+// its tip and its length at node scale 1, the length negative once the CPU placed it at rest (restPlacement.ts) in
+// its matrix and arrowSize, as Edge.placeArrowHead places an object edge's, which it draws while capPlaced is 1. Its
+// place is read from the row table each frame, so a move uploads no cap byte.
+attribute vec4 capPull;
+uniform float capPlaced;
 uniform highp sampler2D rowPosition;
 uniform highp sampler2D rowExtent;
-${EDGE_TRIM_GLSL}
 ${ROW_END_GLSL}
-vec4 capTexel(highp sampler2D table, int i) {
-    return texelFetch(table, ivec2(i & 1023, i >> 10), 0);
-}
-// A row's end as Edge.trimInput gives it for a closed end: rowExtent's scale, round radius, border
-// and flags, then half extents, each at the part w of it drawn.
-EdgeTrimEnd capEnd(int row, float w, float gap, out float scale) {
-    vec4 a = capTexel(rowExtent, row * 3);
-    vec4 b = capTexel(rowExtent, row * 3 + 1);
-    EdgeTrimEnd end;
-    end.radius = mod(a.w, 2.0) >= 1.0 ? a.y * w : -1.0;
-    end.halfSize = b.xyz * w;
-    end.ellipse = 0.0;
-    end.border = a.z;
-    end.gap = gap;
-    end.measured = -1.0;
-    end.leaves = 0.0;
-    end.group = 0.0;
-    scale = a.x * w;
-    return end;
-}
-#endif
+${rowTexelGlsl("rowPosition", "capPosition")}
+${rowTexelGlsl("rowExtent", "capExtent")}#endif
 #else
 // Individual meshes (pattern elements)
 uniform vec3 lineDirection;
@@ -369,39 +361,43 @@ void main() {
     // Extract arrow center position from world matrix
     vec3 worldCenter = vec3(finalWorld[3][0], finalWorld[3][1], finalWorld[3][2]);
 #ifdef CAP_PULLED
-    // Edge.placeArrowHead over the include's ends: the tip stands its gap back from where the line
-    // meets the head's node, the center its offset behind the tip, both along the trimmed line.
-    scale = 0.0;
-    if (capRows.x >= 0.0 && capRows.y >= 0.0) {
-        int fromRow = int(capRows.x + 0.5);
-        int to = int(capRows.y + 0.5);
-        vec4 a = capTexel(rowPosition, fromRow);
-        vec4 b = capTexel(rowPosition, to);
-        if (rowEnds(a, fromRow) && rowEnds(b, to)) {
-            float fromScale;
-            float toScale;
-            EdgeTrimEnd source = capEnd(fromRow, a.w, capPlace.x, fromScale);
-            EdgeTrimEnd target = capEnd(to, b.w, capPlace.y, toScale);
-            EdgeTrimmed ends = edgeTrimEnds(a.xyz, b.xyz, source, target, 0.0);
-            toScale = toScale > 0.0 ? toScale : 1.0;
-            vec3 tip = ends.dst;
-            bool placed = ends.hasSrc && ends.hasDst && ends.dst != ends.src;
-            if (placed) {
-                // A closed end lies on the line between the centers, so that line's direction is
-                // the trimmed line's, with fewer roundings.
-                lineDir = normalize(b.xyz - a.xyz);
-            } else if (any(greaterThan(abs(b.xyz - a.xyz), vec3(0.01)))) {
-                // Edge.placeArrowFromCentres: the line has no ends (the nodes overlap), so the
-                // tip stands at the target's box along the line between the centers.
-                lineDir = normalize(b.xyz - a.xyz);
-                target.radius = -1.0;
-                tip = b.xyz - lineDir * edgeTrimReach(-lineDir, target);
-                placed = true;
+    // Edge.placeArrowHead over the include's ends: the tip stands where the line meets the head's node, the center
+    // its offset behind the tip, both along the line. Two round ends that overlap give the line no ends, and
+    // Edge.placeArrowFromCentres hides such a head, since their boxes overlap too (Edge.endsOverlap).
+    if (scale > 0.0 && capPull.x > 0.5 && capPull.y > 0.5 && !(capPlaced > 0.5 && capPull.w < 0.0)) {
+        scale = 0.0;
+        int fromRow = int(capPull.x + 0.5) - 1;
+        int to = int(capPull.y + 0.5) - 1;
+        vec4 a = capPosition(fromRow);
+        vec4 b = capPosition(to);
+        // both ends are round rows (EdgeRowLines, Edge.headPullable): trimEnds for two round ends, step for step
+        vec4 fa = capExtent(fromRow * 3);
+        vec4 ta = capExtent(to * 3);
+        float r1 = fa.y * a.w;
+        float r2 = ta.y * b.w;
+        vec3 d = b.xyz - a.xyz;
+        float span = length(d);
+        // a hidden row with a place keeps its caps, at its center (ROW_EXTENT_HIDDEN_PLACED); one with none draws none
+        if (rowEnds(a, fromRow) && rowEnds(b, to) && span > r1 + r2) {
+            vec3 dir = d / span;
+            vec3 s = a.xyz + dir * r1;
+            vec3 tip = b.xyz - dir * r2;
+            // pastBorders
+            vec3 l = tip - s;
+            float reached = length(l);
+            if (!((fa.z == 0.0 && ta.z == 0.0) || reached <= fa.z + ta.z)) {
+                tip -= (l / reached) * ta.z;
             }
-            if (placed) {
-                vec3 centre = tip - lineDir * (capPlace.z + capPlace.w * toScale);
-                worldCenter = (finalWorld * vec4(centre, 1.0)).xyz;
-                scale = arrowSize * toScale;
+            float toScale = ta.x * b.w;
+            toScale = toScale > 0.0 ? toScale : 1.0;
+            {
+                // A closed end lies on the line between the centers, so that line's direction is the trimmed
+                // line's, with fewer roundings.
+                lineDir = dir;
+                vec3 centre = tip - lineDir * (capPull.z * toScale);
+                // the batch mesh's own transform, not the slot's matrix, which holds the last rest's place
+                worldCenter = (world * vec4(centre, 1.0)).xyz;
+                scale = abs(capPull.w) * toScale;
             }
         }
     }
@@ -409,8 +405,18 @@ void main() {
 
     // Build camera-facing coordinate system
     // This system is aligned with the line but rotates to face the camera
+#ifdef CAP_FLAT
+    // A 2D graph's cap lies flat in its plane, turned only about Z to the line's angle in XY, as ArrowCap.place2D
+    // turns the 2D cap's own mesh: a quarter turn about X, then about Z. Facing the camera's point instead would tilt
+    // it under the orthographic camera, off its center.
+    vec3 forward = normalize(vec3(lineDir.xy, 0.0));
+    vec3 toCamera = vec3(0.0, 0.0, 1.0);
+    // in front of a selected node's halo, which lies in front of the edges, as a 2D cap batch is lifted
+    worldCenter.z -= ${FLAT_CAP_LIFT.toFixed(4)};
+#else
     vec3 forward = normalize(lineDir);                    // Arrow points along line
     vec3 toCamera = normalize(cameraPosition - worldCenter);
+#endif
     vec3 right = cross(forward, toCamera);                // Perpendicular to line AND camera
     // Camera exactly on the line: the cross is zero and normalize() of it is NaN. Any axis across
     // the line will do there, since the flat cap is edge-on to the camera whichever one it is.
@@ -445,7 +451,7 @@ uniform float clipEndX;        // X-axis clipping: -1.0 = disabled, >= 0.0 = cli
 #endif
 uniform float opacity;
 #ifdef CAP_FILL
-// An open cap's inside (ArrowStyle.fillColor): the batch's one fill colour, at its slot's opacity.
+// An open cap's inside (ArrowStyle.fillColor): the batch's one fill color, at its slot's opacity.
 uniform vec3 fillColor;
 #endif
 
@@ -1159,6 +1165,8 @@ void main() {
      * - "kite": widest a fifth of its length from its back, its back a point on the line (yEd Live's kite).
      * - "deltoid": wider than it is long, its sides bowed in and its back notched (yEd Live's deltoid).
      * - "open-vee": two half barbs meeting at the tip, nothing between them (yEd's plain, concave and convex).
+     * - "hollow-vee": the vee's outline, its notch and all, its inside empty (yEd's standard head on a framed edge with
+     *   no fill color).
      * - "slash": one stroke an eighth of the cap thick, corner to corner of a square as long as the cap (yEd's
      *   skewed_dash, 8 x 8).
      * - "stem": a piece of the line, as long as the cap. EdgeMesh sets how wide from the line's width.
@@ -1289,6 +1297,9 @@ void main() {
         // CROSS_OPEN_DELTA: the same outlined, its 0.25 stroke a twelfth of its length; the bar it strokes is solid
         "open-cross-delta": () => [...frame(CROSS_DELTA.delta, 1 / 12), rect(-1, -5 / 6, 0.25)],
         // the inverted triangle (base across the tip, point back along the line) as a frame as thick as open-box's
+        // the vee's outline as a frame as thick as yEd's 1 px pen on its 15 px head: open-inverted's frame would not fit
+        // inside the vee's narrow arms, and its insets would cross and cover the whole vee
+        "hollow-vee": () => frame(VEE_OUTLINE, HOLLOW_VEE_FRAME),
         "open-inverted": () =>
             frame(
                 [
@@ -1326,6 +1337,7 @@ void main() {
      * - "open-dot": the dot's ring, centered on the origin (odot).
      * - "open-inverted": the inverted triangle's outline, its base across the tip (oinv).
      * - "open-box": the box's outline (obox, Cytoscape's OPEN_SQUARE).
+     * - "hollow-vee": the vee's outline, its notch and all.
      *
      * Unset, an open cap keeps its own thin frame (`createOpenNormal` and the rest); set, {@link createOpenOutline}
      * frames the outline at that thickness, as Graphviz and Cytoscape.js stroke an open arrow with the edge's own pen.
@@ -1349,6 +1361,7 @@ void main() {
             [-1, 0],
         ],
         "open-box": rect(-1, 0, 0.5),
+        "hollow-vee": VEE_OUTLINE,
     };
 
     /**
@@ -1576,15 +1589,16 @@ void main() {
      * @param options - The cap's scale, and whether its batch carries per-instance appearance
      * @param options.scale - The uniform scale the cap's normalized geometry is drawn at
      * @param options.billboard - Whether the batch reads direction, size and color per instance
+     * @param options.lift - How far toward the camera the batch is drawn: a 2D arrowhead's `FLAT_CAP_LIFT`
      * @returns The cap: one slot of the batch
      */
     static capOf(
         scene: Scene,
         key: string,
         build: () => Mesh,
-        options: { scale: number; billboard: boolean },
+        options: { scale: number; billboard: boolean; lift?: number },
     ): ArrowCap {
-        return new ArrowCap(arrowCapBatch(scene, key, build, options.billboard), options.scale);
+        return new ArrowCap(arrowCapBatch(scene, key, build, options.billboard, null, options.lift), options.scale);
     }
 
     /**
@@ -1608,18 +1622,44 @@ void main() {
         // The opacity is the slot's too, so caps of one shape share a batch whatever their color
         // (issue #6026), and a cap already in it is recolored where it stands. Opaque and
         // translucent caps keep apart, since one batch is drawn in one pass (issue #6326).
-        const pass = (options.opacity ?? 1) < 1 ? "translucent" : "opaque";
-        const batch = arrowCapBatch(
-            scene,
-            `3d|${shape}|${pass}`,
-            () => this.applyInstancedShader(createShape(), 1, scene, options.fill),
-            true,
-        );
+        const batch = this.capBatchOf(shape, createShape, options.opacity ?? 1, scene, options.fill);
         const cap = reuse?.drawsIn(batch, options.size) === true ? reuse : new ArrowCap(batch, options.size);
 
         cap.setAppearance(options.size, options.color, options.opacity ?? 1);
 
         return cap;
+    }
+
+    /**
+     * The batch every billboarded cap of one shape and pass is drawn in. On renderPath "batched" (`pulledCapHosts`) it
+     * also draws caps pulled from the row table (`ArrowCapBatch.setPulled`), so an edge's placed cap and a row line's
+     * pulled one share one mesh and draw in the order they were taken, as the object path draws them.
+     * @param shape - The shape's key.
+     * @param createShape - Builds the shape's mesh.
+     * @param opacity - The cap's opacity, which picks the pass.
+     * @param scene - The scene.
+     * @param fill - An open cap's inside color; a cap with one is never pulled.
+     * @param flat - Whether its caps lie flat in a 2D graph's plane (`CAP_FLAT`): only a 2D graph's pulled heads
+     *     (`pulledHeadBatch`), as an object edge's 2D cap is a flat mesh of its own (`EdgeMesh.createArrowHead`).
+     * @returns The batch.
+     */
+    static capBatchOf(
+        shape: string,
+        createShape: () => Mesh,
+        opacity: number,
+        scene: Scene,
+        fill?: string,
+        flat = false,
+    ): ArrowCapBatch {
+        const host = fill === undefined ? (pulledCapHosts.get(scene) ?? null) : null;
+        const pass = opacity < 1 ? "translucent" : "opaque";
+        return arrowCapBatch(
+            scene,
+            `3d|${shape}|${pass}${host === null ? "" : "|pulled"}${flat ? "|flat" : ""}`,
+            () => this.applyInstancedShader(createShape(), 1, scene, fill, host !== null, flat),
+            true,
+            host,
+        );
     }
 
     /**
@@ -1630,9 +1670,18 @@ void main() {
      * @param scene - Babylon.js scene
      * @param fill - An open cap's inside color (`ArrowStyle.fillColor`), for a mesh its inside's triangles first
      *     ({@link createOpenOutline}); unset, one material for the whole cap
+     * @param pulled - Whether the batch also draws caps pulled from the row table (`CAP_PULLED`, renderPath "batched")
+     * @param flat - Whether its caps lie flat in a 2D graph's plane (`CAP_FLAT`)
      * @returns The same mesh
      */
-    static applyInstancedShader(mesh: Mesh, opacity: number, scene: Scene, fill?: string): Mesh {
+    static applyInstancedShader(
+        mesh: Mesh,
+        opacity: number,
+        scene: Scene,
+        fill?: string,
+        pulled = false,
+        flat = false,
+    ): Mesh {
         this.registerShaders();
 
         const make = (inside: boolean): ShaderMaterial => {
@@ -1641,13 +1690,34 @@ void main() {
                 scene,
                 { vertex: "filledArrow", fragment: "filledArrow" },
                 {
-                    attributes: ["position", "arrowDirection", "arrowSize", "arrowColor", "arrowClip", "arrowHidden"],
+                    attributes: [
+                        "position",
+                        "arrowDirection",
+                        "arrowSize",
+                        "arrowColor",
+                        "arrowClip",
+                        "arrowHidden",
+                        ...(pulled ? ["capPull"] : []),
+                    ],
                     // `world` is the batch mesh's own transform, which Babylon's instancing include
                     // multiplies a thin instance's slot matrix by. Without it in this list the
                     // include declares the uniform and nothing ever writes it, so the whole batch
                     // would sit at the origin and ignore `graph-root`.
-                    uniforms: ["world", "viewProjection", "cameraPosition", "opacity", "fillColor"],
-                    defines: inside ? ["#define CAP_FILL"] : [],
+                    uniforms: [
+                        "world",
+                        "viewProjection",
+                        "cameraPosition",
+                        "opacity",
+                        "fillColor",
+                        ...(pulled ? ["capPlaced"] : []),
+                    ],
+                    // a batch on renderPath "batched" also draws caps pulled from the row table (`CAP_PULLED`)
+                    samplers: pulled ? ["rowPosition", "rowExtent"] : [],
+                    defines: [
+                        ...(inside ? ["#define CAP_FILL"] : []),
+                        ...(pulled ? ["#define CAP_PULLED"] : []),
+                        ...(flat ? ["#define CAP_FLAT"] : []),
+                    ],
                 },
             );
             material.setFloat("opacity", opacity);
@@ -1672,36 +1742,6 @@ void main() {
         // Below 1 this is what puts the batch in the alpha-blended queue, as it did each cap.
         mesh.visibility = opacity;
 
-        return mesh;
-    }
-
-    /**
-     * Give a pulled cap batch's mesh (`PulledCapBatch`) the billboard shader with `CAP_PULLED`:
-     * each cap's place and direction come from its two rows, not from its slot.
-     * @param mesh - The batch's mesh
-     * @param opacity - The opacity every cap in the batch is drawn at
-     * @param scene - Babylon.js scene
-     * @returns The same mesh
-     */
-    static applyPulledShader(mesh: Mesh, opacity: number, scene: Scene): Mesh {
-        this.registerShaders();
-        const material = new ShaderMaterial(
-            "pulledArrowMaterial",
-            scene,
-            { vertex: "filledArrow", fragment: "filledArrow" },
-            {
-                attributes: ["position", "arrowSize", "arrowColor", "capRows", "capPlace"],
-                uniforms: ["world", "viewProjection", "cameraPosition", "opacity"],
-                samplers: ["rowPosition", "rowExtent"],
-                defines: ["#define CAP_PULLED"],
-            },
-        );
-        material.setFloat("opacity", opacity);
-        this.cameraTracked.add(material);
-        material.blockDirtyMechanism = true;
-        material.backFaceCulling = false;
-        mesh.material = material;
-        mesh.visibility = opacity;
         return mesh;
     }
 

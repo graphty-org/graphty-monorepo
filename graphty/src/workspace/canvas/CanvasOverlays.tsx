@@ -1,7 +1,7 @@
 import "./canvas.css";
 
 import type { BasemapStatusEvent, LayoutWarningEvent } from "@graphty/graphty-element";
-import type { GraphSession, LegendBlock, ProgressChange, RunStatus } from "@graphty/graphty-element/session";
+import type { GraphSession, LegendBlock, ProgressChange, RunId, RunStatus } from "@graphty/graphty-element/session";
 import { Button, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -12,7 +12,6 @@ import { runFailureWords, selectedNameWords } from "../inspector/words";
 import { layoutWarningWords } from "../layout/refusalWords";
 import { RenderCount } from "../renderCount";
 import { runName } from "../runWords";
-import { BeforeAfterChip } from "../source-steps/BeforeAfterChip";
 import { useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { LegendCard } from "./LegendCard";
 import { legendSections } from "./legendSections";
@@ -55,6 +54,7 @@ const NOTHING: CanvasReading = { blocks: [], nodeCount: 0, edgeCount: 0, totalNo
  */
 function useCanvasReading(session: GraphSession | null, paused: boolean): CanvasReading {
     const { store } = useWorkspace();
+    // on reload: fresh: read: what the graph holds, read again from graphty-element
     const [reading, setReading] = useState<CanvasReading>(NOTHING);
     // Whether the graph was read with nodes and a key in it: the pause below skips only the
     // re-reads after such a reading. A workspace a reload brought back open (issue #9655) opens
@@ -85,6 +85,15 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             const totalNodes = session.data.statistics({ scope: "all" }).nodeCount;
             const blocks = keyBlocks(dataBlocks(session));
             readOpen.current ||= nodeCount > 0 && blocks.length > 0;
+            // An effect is listed in a key that shows, and never opens it: a style write of an
+            // effect is no reason for the key to appear. Nor is a file's own drawing, the layers its
+            // styles made, which the load's report names from the moment they are drawn: the reader
+            // opens its key with Legend.
+            const fileLayers = new Set(session.data.lastImport()?.styles?.layers ?? []);
+            const keyHasEntries = blocks.some((block) => !isEffectBlock(block) && !fileLayers.has(block.layerId));
+            if (store.get().keyHasEntries !== keyHasEntries) {
+                store.set({ keyHasEntries });
+            }
             // The card names and groups each block from the session (a layer's or a run's name, a
             // run's folder), so its sections are part of what it draws: a rename changes no block.
             const key = JSON.stringify([
@@ -100,16 +109,10 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             }
             last = key;
             setReading({ blocks, nodeCount, edgeCount, totalNodes, load });
-            // An effect is listed in a key that shows, and never opens it: a style write of an
-            // effect is no reason for the key to appear.
-            const keyHasEntries = blocks.some((block) => !isEffectBlock(block));
-            if (store.get().keyHasEntries !== keyHasEntries) {
-                store.set({ keyHasEntries });
-            }
         };
         read();
         const offs = [
-            ...REDRAW_EVENTS.map((event) => session.on(event, read)),
+            ...REDRAW_EVENTS.map((event) => session.on(event, read, { afterFrame: true, progress: "frame" })),
             session.on("selection:changed", () => {
                 const { nodes, edges } = session.selection;
                 // While a selection editor is open its own count is what is said, never this one.
@@ -122,6 +125,15 @@ function useCanvasReading(session: GraphSession | null, paused: boolean): Canvas
             session.on("progress:changed", (change) => {
                 if (change.task === "load") {
                     load = change.phase === "end" ? null : change;
+                    if (change.phase !== "end" && last !== null) {
+                        // Mid-load only the progress moves; the key is read again when the load ends,
+                        // rather than reading every attribute column once per chunk.
+                        const progress = load;
+                        setReading((was) => ({ ...was, load: progress }));
+                        // What is shown is no longer the last full read, so the read at the end sets it again.
+                        last = "";
+                        return;
+                    }
                     read();
                     // A load from the Data page is announced by the page, once it has named the
                     // graph and the place is showing again.
@@ -349,9 +361,131 @@ export function LoadingCard({
 }
 
 /**
+ * How long work the element reports runs before its card shows, in ms: work that ends sooner shows
+ * nothing, so a quick input never flashes a card. Anything over 1.5 s shows a bar (owner,
+ * 2026-12-02).
+ */
+const WORK_CARD_DELAY_MS = 500;
+
+/** The tasks whose progress has a card of its own elsewhere: the load card, the Data page, the model dialog. */
+const OWN_CARD: ReadonlySet<string> = new Set(["load", "prepare", "asset"]);
+
+/** One piece of the element's work in flight, as its progress reports it. */
+interface Work {
+    /** The run, when the work is one. */
+    readonly run?: RunId;
+    /** How far it has got, from 0 to 1, or null when the element cannot say. */
+    readonly fraction: number | null;
+}
+
+/**
+ * The work the element reports in flight once it has run past {@link WORK_CARD_DELAY_MS}: a
+ * repaint drawn over several frames (`task: "paint"`, such as labels turned on at 10,000 nodes) or
+ * a run, from its `run:changed` start to its end, with its `progress:changed` fraction. A load is
+ * the loading card's. Null while nothing has run that long.
+ * @param session - the element's session, or null.
+ * @returns the newest such work, or null.
+ */
+function useLongWork(session: GraphSession | null): Work | null {
+    // on reload: fresh: in flight: the work in flight is reported again by graphty-element
+    const [shown, setShown] = useState<Work | null>(null);
+    useEffect(() => {
+        setShown(null);
+        if (session === null) {
+            return undefined;
+        }
+        const going = new Map<string, Work>();
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let showing = false;
+        const update = (): void => {
+            if (going.size === 0) {
+                if (timer !== null) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+                showing = false;
+                setShown(null);
+                return;
+            }
+            if (showing) {
+                setShown([...going.values()].at(-1) ?? null);
+            } else {
+                timer ??= setTimeout(() => {
+                    timer = null;
+                    showing = true;
+                    setShown([...going.values()].at(-1) ?? null);
+                }, WORK_CARD_DELAY_MS);
+            }
+        };
+        const offs = [
+            session.on("progress:changed", (change) => {
+                if (OWN_CARD.has(change.task)) {
+                    return;
+                }
+                const key = `${change.task}:${change.run ?? ""}`;
+                if (change.phase === "end") {
+                    going.delete(key);
+                } else {
+                    going.set(key, {
+                        ...(change.run === undefined ? {} : { run: change.run }),
+                        fraction: change.fraction,
+                    });
+                }
+                update();
+            }),
+            session.on("run:changed", ({ run, phase }) => {
+                const key = `run:${run.id}`;
+                if (phase === "start") {
+                    going.set(key, { run: run.id, fraction: null });
+                } else if (phase === "end" || phase === "removed") {
+                    going.delete(key);
+                } else {
+                    return;
+                }
+                update();
+            }),
+        ];
+        return () => {
+            if (timer !== null) {
+                clearTimeout(timer);
+            }
+            offs.forEach((off) => {
+                off();
+            });
+        };
+    }, [session]);
+    return shown;
+}
+
+/**
+ * The state card the canvas shows while the element reports work that has run past a short
+ * delay: a run by its name, or the drawing of a change of look.
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @returns The card in its slot, or null while no such work runs
+ */
+function LongWorkCard({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element | null {
+    const work = useLongWork(session);
+    if (work === null) {
+        return null;
+    }
+    const run = work.run === undefined ? undefined : session.runs.get(work.run);
+    return (
+        <div className="ws-state-card-slot">
+            <StateCard
+                icon={<GLYPHS.loading size={20} />}
+                title={run === undefined ? "Drawing" : `Running ${runName(session, run)}`}
+                progress={work.fraction}
+            />
+        </div>
+    );
+}
+
+/**
  * What the canvas draws over the element (tier1-design.md section 2.4): the legend card at its
  * top left, and one state card at its center -- loading while the element reports a load, empty
- * while it holds no node, with Add data... and Open a sample. The canvas has no other buttons.
+ * while it holds no node, with Add data... and Open a sample, and otherwise a bar while the element
+ * reports a run or a repaint that has gone on past a short delay. The canvas has no other buttons.
  *
  * Not drawn yet, because graphty-element cannot report them: the loading card's Cancel (#296);
  * the file name on the loading card and the too-large card (#902: a load event names no source,
@@ -366,6 +500,7 @@ export function CanvasOverlays(): React.JSX.Element | null {
     // The selection workspace draws its preview key at its own preview's corner (spec 3.0).
     const workspaceOpen = useWorkspaceState((state) => state.selectionWorkspace !== null);
     const legendAsked = useWorkspaceState((state) => state.legendAsked);
+    const keyHasEntries = useWorkspaceState((state) => state.keyHasEntries);
     // The empty card's doors: the Sources "+" doors a first source most often comes through.
     const doors = [useCommand("data.add-file"), useCommand("data.samples")].filter((door) => door !== null);
     // When filters hide every node the way back is the filters, never loading other data.
@@ -377,8 +512,8 @@ export function CanvasOverlays(): React.JSX.Element | null {
     if (session === null) {
         return null;
     }
-    // Effects alone do not show the key: the reader asks for it (Legend), or another row keys.
-    const keyed = blocks.some((block) => !isEffectBlock(block));
+    // Effects and a file's own drawing alone do not show the key: the reader asks for it (Legend), or another row keys.
+    const keyed = keyHasEntries;
 
     let card: React.ReactNode = null;
     if (load !== null) {
@@ -429,8 +564,7 @@ export function CanvasOverlays(): React.JSX.Element | null {
                 {legendShown && !workspaceOpen && (keyed || legendAsked) ? (
                     <LegendCard blocks={blocks} session={session} />
                 ) : null}
-                {card === null ? null : <div className="ws-state-card-slot">{card}</div>}
-                <BeforeAfterChip />
+                {card === null ? <LongWorkCard session={session} /> : <div className="ws-state-card-slot">{card}</div>}
             </>
         </RenderCount>
     );

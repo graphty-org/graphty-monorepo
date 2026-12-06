@@ -61,7 +61,7 @@ async function openWithGraph(
  */
 async function focusFind(): Promise<HTMLElement> {
     const find = await screen.findByRole("combobox", { name: "Find" });
-    await userEvent.click(find);
+    await userEvent.click(page.getByRole("combobox", { name: "Find", exact: true }));
     return find;
 }
 
@@ -129,7 +129,7 @@ describe("the find box", () => {
 
         await userEvent.keyboard("Av");
         await screen.findByRole("listbox", { name: "Find results" });
-        await userEvent.click(screen.getByRole("complementary", { name: "Inspector" }));
+        await userEvent.click(page.getByRole("complementary", { name: "Inspector", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("listbox", { name: "Find results" }));
         });
@@ -161,14 +161,17 @@ describe("the find box", () => {
             assert.sameMembers([...session.selection.nodes], ["a", "c"]);
         });
         const before = readerLayers(session).length;
-        const inspector = within(screen.getByRole("complementary", { name: "Inspector" }));
-        await userEvent.click(await inspector.findByRole("button", { name: /actions$/ }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: /New layer from selection/ }));
+        await userEvent.click(
+            page
+                .getByRole("complementary", { name: "Inspector", exact: true })
+                .getByRole("button", { name: /actions$/ }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: /New layer from selection/ }));
         const tab = await screen.findByTestId("style-tab", {});
-        await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node fill", exact: true }));
         // Fill lists its paints, so its "+" opens a menu: Solid is the color.
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Solid" }));
-        const field = await screen.findByRole("textbox", { name: /^Node color(,|$)/ });
+        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
+        const field = page.getByRole("textbox", { name: /^Node color(,|$)/ });
         await userEvent.clear(field);
         await userEvent.type(field, "00AA55{Enter}");
         await waitFor(() => {
@@ -205,7 +208,7 @@ describe("the find box", () => {
 
         await focusFind();
         await userEvent.keyboard("Approved");
-        await userEvent.click(await screen.findByRole("option", { name: "Select where stage is Approved (4)" }));
+        await userEvent.click(page.getByRole("option", { name: "Select where stage is Approved (4)", exact: true }));
         await waitFor(() => {
             assert.sameMembers([...session.selection.nodes], ["n0", "n1", "n2", "n10"]);
         });

@@ -15,7 +15,9 @@ import { afterEach, assert, describe, it } from "vitest";
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import type { RenderPath } from "../../src/meshes/NodeBatch";
-import { dragHandlersBuilt } from "../../src/NodeBehavior";
+// dragHandlersBuilt is read through the module, not imported by name: the build from before the renderer work
+// lacks it, and this file's other cases run against that build too (benchmarks/compare/parity-vs-reference.mjs).
+import * as nodeBehavior from "../../src/NodeBehavior";
 import type { SourceExpanded } from "../../src/session/sources/types";
 import { loadRecordedSeed, PEOPLE_SEED } from "../../stories/fixtures/expand/source";
 import { click, hover, type Point } from "../helpers/real-input";
@@ -93,7 +95,7 @@ describe("pointer on rows", () => {
         describe(`on the ${path} path`, () => {
             it("builds a drag handler only for the node the pointer reaches", async () => {
                 const element = await mounted(path);
-                const before = dragHandlersBuilt();
+                const before = nodeBehavior.dragHandlersBuilt();
                 await element.session.data.addNodes(
                     Array.from({ length: 20 }, (_, id) => ({
                         id,
@@ -102,12 +104,21 @@ describe("pointer on rows", () => {
                 );
                 await settled(element);
                 drawnOn(element, path, 20);
-                assert.equal(dragHandlersBuilt() - before, 0, "no node has a handler before the pointer comes");
+                assert.equal(
+                    nodeBehavior.dragHandlersBuilt() - before,
+                    0,
+                    "no node has a handler before the pointer comes",
+                );
 
                 await hover(element, at(element, 7));
                 await element.waitForStableFrame();
 
-                assert.equal(dragHandlersBuilt() - before, 1, "the hovered node has one");
+                // A batched row is hovered as a row, with no `Node` and so no handler (issue #11213).
+                assert.equal(
+                    nodeBehavior.dragHandlersBuilt() - before,
+                    path === "batched" ? 0 : 1,
+                    path === "batched" ? "the hovered row has none" : "the hovered node has one",
+                );
                 assert.equal(element.session.selection.hovered, 7);
             });
 
@@ -147,8 +158,8 @@ describe("pointer on rows", () => {
                 assert.deepEqual([snapshot.nodeCount, snapshot.edgeCount], [5, 4]);
             });
 
-            // Issue #9915: the node ID target draws a node smaller than a pixel larger than it is, so batched hover
-            // named it half a pixel off its shape, where a click and elementAt find nothing.
+            // Issue #9915: hover, a click and elementAt agree about a node smaller than a pixel. Issue #10553: each
+            // finds it within NODE_PICK_MIN_RADIUS_PX of its center, and none finds it past that.
             it("hovers a node smaller than a pixel only where a click finds it", async () => {
                 const element = await mounted(path);
                 await element.session.data.addNodes([
@@ -172,7 +183,13 @@ describe("pointer on rows", () => {
                 await element.waitForStableFrame();
                 assert.equal(element.session.selection.hovered, "tiny", "its center hovers it");
 
-                const beside = { x: tiny.x + 0.6, y: tiny.y };
+                await hover(element, { x: tiny.x + 1, y: tiny.y });
+                await element.waitForStableFrame();
+                assert.equal(element.session.selection.hovered, "tiny", "a point a pixel off hovers it");
+                assert.deepEqual(element.elementAt({ x: tiny.x + 1, y: tiny.y }), { kind: "node", id: "tiny" });
+
+                // NODE_PICK_MIN_RADIUS_PX is 1.5 (src/render/PickService.ts); not imported, as the reference build lacks it.
+                const beside = { x: tiny.x + 3, y: tiny.y };
                 await hover(element, beside);
                 await element.waitForStableFrame();
                 assert.isNull(element.elementAt(beside), "elementAt finds nothing beside it");

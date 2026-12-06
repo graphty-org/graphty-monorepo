@@ -55,19 +55,6 @@ export function parseBends(text: string | undefined): number[] | null {
 }
 
 /**
- * Where an edge's label hangs on a route: the middle of its middle segment, or the joint between its two middle ones
- * -- the same rule for a solid line and a patterned one, and the point an importer measures a label's offset from.
- * @param flat - The route, flat x, y, z, at least one point.
- * @returns The point, x, y, z.
- */
-export function routeMiddle(flat: readonly number[]): [number, number, number] {
-    const m = flat.length / 3 - 1;
-    const a = 3 * Math.floor(m / 2);
-    const b = 3 * Math.ceil(m / 2);
-    return [0, 1, 2].map((k) => (flat[a + k] + flat[b + k]) / 2) as [number, number, number];
-}
-
-/**
  * Where the bends are, between two node centers: `along` of the way from the source center to the
  * target's, `across` of the same length to the left of that line in the x-y plane.
  * @param src - The source node's center.
@@ -270,14 +257,20 @@ const MIDPOINT_STEPS = 12;
 
 /**
  * A polyline drawn as one smooth curve that uses its interior points as control points rather than passing
- * through them (`line.bendCurve` "midpoints"): one cubic piece from each end, or from the middle of a segment
+ * through them (`line.bendCurve` "midpoints", and "midpoints-headroom" with `heads`): one cubic piece from each end, or from the middle of a segment
  * between two bends, to the next, each of its two controls pulled from its own end toward the bend between them by
  * {@link MIDPOINT_PULL}. It leaves each end along its first and last segments. Cytoscape desktop draws a curved
  * edge through its handles this way (`GraphGraphics.computeCubicPolyEdgePath`).
+ *
+ * An end with an arrowhead keeps its control at least a head's length behind it, as desktop's does: along each axis
+ * the control is the pulled one or the one a head's length from the line's end back along the head's axis, whichever
+ * lies further from the head's tip. A handle just behind the head then draws the line doubling back on itself under
+ * the head (cx2-wp1449-tlr 137094->136942).
  * @param flat - The polyline, flat x, y, z, ends included.
+ * @param heads - The arrowhead at either end of the line: its tip and its length; none for an end without one.
  * @returns The curve, the same ends.
  */
-export function curveThroughMidpoints(flat: readonly number[]): number[] {
+export function curveThroughMidpoints(flat: readonly number[], heads: MidpointHeads = {}): number[] {
     const n = flat.length / 3;
     if (n < 3) {
         return [...flat];
@@ -292,6 +285,15 @@ export function curveThroughMidpoints(flat: readonly number[]): number[] {
 
         return (at(j, k) + at(j + 1, k)) / 2;
     };
+    const startControl = headControl(heads.start, flat, 0, 1);
+    const endControl = headControl(heads.end, flat, n - 1, n - 2);
+    // each piece's two controls, pulled from its ends toward the bend between them, or kept behind a head
+    const first = (j: number, k: number): number =>
+        j === 0 && startControl !== null ? startControl[k] : knot(j, k) + (at(j + 1, k) - knot(j, k)) * MIDPOINT_PULL;
+    const second = (j: number, k: number): number =>
+        j === n - 3 && endControl !== null
+            ? endControl[k]
+            : knot(j + 1, k) + (at(j + 1, k) - knot(j + 1, k)) * MIDPOINT_PULL;
     const out = [flat[0], flat[1], flat[2]];
     for (let j = 0; j < n - 2; j++) {
         for (let s = 1; s <= MIDPOINT_STEPS; s++) {
@@ -300,12 +302,58 @@ export function curveThroughMidpoints(flat: readonly number[]): number[] {
             for (let k = 0; k < 3; k++) {
                 const from = knot(j, k);
                 const to = knot(j + 1, k);
-                const bend = at(j + 1, k);
-                const c1 = from + (bend - from) * MIDPOINT_PULL;
-                const c2 = to + (bend - to) * MIDPOINT_PULL;
+                const c1 = first(j, k);
+                const c2 = second(j, k);
                 out.push(u * u * u * from + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * to);
             }
         }
+    }
+
+    return out;
+}
+
+/** The arrowheads at the ends of a curve through midpoints ({@link curveThroughMidpoints}). */
+export interface MidpointHeads {
+    /** The head at the line's start: its tip and its length. */
+    readonly start?: { readonly tip: Xyz; readonly length: number };
+    /** The head at the line's end. */
+    readonly end?: { readonly tip: Xyz; readonly length: number };
+}
+
+/**
+ * The control next to one end of a curve through midpoints that has an arrowhead there, as Cytoscape desktop places
+ * it (`computeCubicPolyEdgePath`): along each axis, the control pulled toward the next point or the one the head's
+ * length from the line's end along the head's axis (from its tip toward the next point), whichever is further from
+ * the tip.
+ * @param head - The head at this end, or undefined.
+ * @param flat - The polyline, flat x, y, z.
+ * @param end - The end's point index.
+ * @param next - The index of the point next to it.
+ * @returns The control, or null for an end without a head.
+ */
+function headControl(
+    head: MidpointHeads["start"],
+    flat: readonly number[],
+    end: number,
+    next: number,
+): [number, number, number] | null {
+    if (head === undefined || head.length <= 0 || Number.isNaN(head.length)) {
+        return null;
+    }
+
+    const tip = [head.tip.x, head.tip.y, head.tip.z];
+    const at = (i: number, k: number): number => flat[3 * i + k];
+    const axis = [0, 1, 2].map((k) => at(next, k) - tip[k]);
+    const reach = Math.hypot(axis[0], axis[1], axis[2]);
+    if (reach === 0) {
+        return null;
+    }
+
+    const out: [number, number, number] = [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+        const pulled = at(end, k) + (at(next, k) - at(end, k)) * MIDPOINT_PULL;
+        const behind = at(end, k) + (axis[k] / reach) * head.length;
+        out[k] = Math.abs(behind - tip[k]) > Math.abs(pulled - tip[k]) ? behind : pulled;
     }
 
     return out;
@@ -763,7 +811,7 @@ export function loopTeardrop(center: Xyz, rank: number, count: number, reachAt: 
  *     other than the centers, is outside both.
  */
 export function routeOutside(
-    flat: readonly number[],
+    flat: ArrayLike<number>,
     outsideSrc: (x: number, y: number, z: number) => boolean,
     outsideDst: (x: number, y: number, z: number) => boolean,
     curve = false,
@@ -807,41 +855,42 @@ export function routeOutside(
 export function crossingOf(inside: Xyz, outside: Xyz, isOutside: (x: number, y: number, z: number) => boolean): Xyz {
     let lo = 0;
     let hi = 1;
-    const at = (t: number): Xyz => ({
-        x: inside.x + (outside.x - inside.x) * t,
-        y: inside.y + (outside.y - inside.y) * t,
-        z: inside.z + (outside.z - inside.z) * t,
-    });
+    // no point object per step: every curved edge with an arrowhead halves three segments a placement (issue #11330)
+    const { x, y, z } = inside;
+    const dx = outside.x - x;
+    const dy = outside.y - y;
+    const dz = outside.z - z;
     for (let i = 0; i < 20; i++) {
         const mid = (lo + hi) / 2;
-        const p = at(mid);
-        if (isOutside(p.x, p.y, p.z)) {
+        if (isOutside(x + dx * mid, y + dy * mid, z + dz * mid)) {
             hi = mid;
         } else {
             lo = mid;
         }
     }
-    return at(hi);
+    return { x: x + dx * hi, y: y + dy * hi, z: z + dz * hi };
 }
 
 /**
  * Where a path is cut so an end cap of a given length fits before its end: the last point along it that far, in a
  * straight line, from the end, as a program cuts a curved edge back for its arrowhead and draws the head along that
- * chord (Gephi, Cytoscape.js).
- * @param path - The path, start to end.
+ * chord (Gephi, Cytoscape.js). The path is flat x, y, z, so a caller holding its points flat makes no point objects.
+ * @param flat - The path, start to end, flat x, y, z.
  * @param length - How far from the end the cut is.
  * @returns The cut point and the index of the last path point kept before it, or null when the whole path lies
  *     nearer the end than that.
  */
-export function cutFromEnd(path: readonly Xyz[], length: number): { at: Xyz; keep: number } | null {
-    const end = path.at(-1);
-    if (end === undefined) {
+export function cutFromEnd(flat: ArrayLike<number>, length: number): { at: Xyz; keep: number } | null {
+    const n = flat.length / 3;
+    if (n < 1) {
         return null;
     }
-    const far = (x: number, y: number, z: number): boolean => Math.hypot(x - end.x, y - end.y, z - end.z) >= length;
-    for (let i = path.length - 2; i >= 0; i--) {
-        if (far(path[i].x, path[i].y, path[i].z)) {
-            return { at: crossingOf(path[i + 1], path[i], far), keep: i };
+    const [ex, ey, ez] = [flat[3 * n - 3], flat[3 * n - 2], flat[3 * n - 1]];
+    const far = (x: number, y: number, z: number): boolean => Math.hypot(x - ex, y - ey, z - ez) >= length;
+    for (let i = n - 2; i >= 0; i--) {
+        if (far(flat[3 * i], flat[3 * i + 1], flat[3 * i + 2])) {
+            const p = (k: number): Xyz => ({ x: flat[3 * k], y: flat[3 * k + 1], z: flat[3 * k + 2] });
+            return { at: crossingOf(p(i + 1), p(i), far), keep: i };
         }
     }
     return null;

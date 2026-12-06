@@ -39,9 +39,50 @@ export interface EdgeRow {
     readonly target: NodeIdType;
 }
 
+/**
+ * How far a node reaches, for `nodeGap`: its radius (`Node.layoutRadius`), and its drawn half extents when it is not
+ * round (null for a sphere).
+ */
+export interface RowExtent {
+    readonly radius: number;
+    readonly half: Readonly<{ x: number; y: number; z: number }> | null;
+}
+
+/** Where a row drawn with no `Node` finds its row, and the element's array its body publishes into. */
+export interface D3RowSource {
+    getSnapshot(): GraphSnapshot;
+    readonly positions: ElementPositions;
+    /** How far a node's row reaches as the row table measured it; null for no row, or before it is measured. */
+    extentOf?(id: NodeIdType): RowExtent | null;
+}
+
+/**
+ * How an engine takes rows stored with no `Node` or `Edge` (renderPath "batched") as bodies of its
+ * own: see `LayoutEngine.rowTaker`.
+ * @internal
+ */
+export interface RowBodies {
+    /** Give each of these rows a body, reading its place and size from `source`. */
+    addRows(ids: readonly NodeIdType[], source: D3RowSource): void;
+    /** Drop the bodies of these rows. */
+    removeRows(ids: Iterable<NodeIdType>): void;
+    /** Link the bodies of these edge rows. */
+    addEdgeRows(rows: readonly EdgeRow[]): void;
+    /** Drop the links of these edge rows, by edge id. */
+    removeEdgeRows(keys: Iterable<string>): void;
+    /** Carry an edge row's link over to the `Edge` built for it; false when the row has none. */
+    adoptEdgeRow(key: string, e: Edge): boolean;
+}
+
+/**
+ * A point in the graph's scene, in scene units: where a layout puts a node, or one end of an edge.
+ */
 export interface Position {
+    /** Distance along the horizontal axis. */
     x: number;
+    /** Distance along the vertical axis. */
     y: number;
+    /** Distance along the depth axis; absent (read as 0) for a point in a 2D layout. */
     z?: number;
 }
 
@@ -59,8 +100,14 @@ interface Coords {
     z: number;
 }
 
+/**
+ * Where a layout puts an edge: its two ends, and optionally the route, labels and line ends the
+ * layout laid out for it. A layout engine returns one from {@link LayoutEngine.getEdgePosition}.
+ */
 export interface EdgePosition {
+    /** Where the edge's source end is: normally the source node's position. */
     src: Position;
+    /** Where the edge's target end is: normally the target node's position. */
     dst: Position;
     /**
      * The route the layout laid the edge along, when it laid one (Graphviz's splines): `along, across`
@@ -118,7 +165,9 @@ export interface EdgePosition {
      * @since 3.36.0
      */
     lineEnds?: {
+        /** Where the line starts, at the source end. */
         readonly source: readonly [along: number, across: number];
+        /** Where the line ends, at the target end: where an arrowhead's tip goes. */
         readonly target: readonly [along: number, across: number];
     };
 }
@@ -268,8 +317,17 @@ export interface LayoutEngineStatics {
      * can answer a plugin's own id.
      */
     descriptor?: AuthoredLayoutDescriptor;
+    /** The options this layout accepts, with their defaults and limits; absent when it takes none. */
     zodOptionsSchema?: OptionsSchema;
+    /**
+     * The options this layout accepts.
+     * @returns The options schema, or an empty object when the layout takes no options.
+     */
     getZodOptionsSchema(): OptionsSchema;
+    /**
+     * Whether this layout accepts any options.
+     * @returns True when its options schema names at least one option.
+     */
     hasZodOptions(): boolean;
 }
 
@@ -359,6 +417,8 @@ export const layoutEngineInternals = {} as {
      * the whole graph's view when the whole graph was chosen by name. See `LayoutEngine.workingGraph`.
      */
     setWorkingSource(engine: LayoutEngine, source: () => WorkingView | null): void;
+    /** See `LayoutEngine.rowTaker`; null for no engine. */
+    rowTaker(engine: LayoutEngine | null | undefined): RowBodies | null;
     /** Whether the engine lays out this node: always, unless its working graph hides it. */
     takesNode(engine: LayoutEngine, n: Node): boolean;
     /** Whether the engine lays out this edge: always, unless its working graph hides it or an end. */
@@ -373,8 +433,13 @@ export const layoutEngineInternals = {} as {
      * engine never held -- straight between its ends' {@link positionOf}. That covers the frames
      * between a filter or window change, which shows the edge at once, and the re-layout that
      * hands it to the engine. Undefined when an end has no position.
+     *
+     * `drawn` is where the edge's two nodes are drawn this frame, when the caller has read it. An engine whose
+     * answer for an edge is its ends' rows, each just as it answers for the node ({@link edgeEndsAreNodeRows}),
+     * answers it back rather than reading both rows again: two reads at random rows per edge per frame were a
+     * tenth of a running layout's frame at 50,000 nodes on the "objects" path (issue #10557).
      */
-    edgePositionOf(engine: LayoutEngine, e: Edge): EdgePosition | undefined;
+    edgePositionOf(engine: LayoutEngine, e: Edge, drawn?: EdgePosition): EdgePosition | undefined;
     /**
      * Tell the engine whether the element has stopped stepping it (settled, paused or stopped). A
      * resting engine lets go of its publish scratch and allocates it again on its next publish.
@@ -382,6 +447,12 @@ export const layoutEngineInternals = {} as {
     rest(engine: LayoutEngine, resting: boolean): void;
     /** How many doubles the engine's publish scratch holds. */
     scratchHeld(engine: LayoutEngine): number;
+    /**
+     * Take one step unseen: whatever the engine publishes from inside its own `step()` leaves every
+     * placed row where it is, so the element alone decides when a reduced-motion run is drawn (issue
+     * #11628). A row with no coordinate yet is still placed.
+     */
+    stepUnseen(engine: LayoutEngine): void;
 };
 
 /**
@@ -405,6 +476,125 @@ export const layoutEngineInternals = {} as {
  * is inexpressible and a frame allocates once per node. With the coordinates in one shared array,
  * a view reads them by index and allocates nothing, and a GPU layout can write into the same rows.
  */
+/**
+ * Whether an engine lays each edge's route itself (Graphviz's splines, and `fixed` when it routes edges through
+ * Graphviz): such a route is read from the `Edge` it keys, and a line drawn from the row table would run straight.
+ * Read by shape, so a caller need not import the engines.
+ * @param engine - The engine, or none.
+ * @returns True for an engine that lays edge routes.
+ */
+export function laysEdgeRoutes(engine: LayoutEngine | undefined): boolean {
+    if (engine === undefined) {
+        return false;
+    }
+
+    if ((engine as unknown as { config?: { edgeRoutes?: unknown } }).config?.edgeRoutes === "graphviz") {
+        return true;
+    }
+
+    // Read for every pulled edge in a frame's walk, so answered once per engine class.
+    const { constructor: cls } = engine;
+    let lays = routeLayingClasses.get(cls);
+    if (lays === undefined) {
+        lays = classLaysEdgeRoutes(engine);
+        routeLayingClasses.set(cls, lays);
+    }
+
+    return lays;
+}
+
+/** {@link laysEdgeRoutes}'s answer per engine class. */
+const routeLayingClasses = new WeakMap<object, boolean>();
+
+/**
+ * Whether an engine's class lays edge routes: a Graphviz engine, or one with its own `getEdgePosition` (a third
+ * party's), which may put an edge's ends anywhere, so its edges are asked of it rather than pulled between their
+ * nodes' rows.
+ * @param engine - The engine.
+ * @returns True when it does.
+ */
+function classLaysEdgeRoutes(engine: LayoutEngine): boolean {
+    const { type } = engine.constructor as { type?: unknown };
+    if (typeof type === "string" && type.startsWith("graphviz-")) {
+        return true;
+    }
+
+    const owner = edgePositionOwner(engine);
+    return owner !== null && !edgesFollowingNodes.has(owner);
+}
+
+/** The engine classes whose own `getEdgePosition` reports an edge's ends where its two nodes are drawn. */
+const edgesFollowingNodes = new WeakSet();
+
+/**
+ * The prototype that defines the `getEdgePosition` (or another method) an engine uses.
+ * @param engine - The engine.
+ * @param method - The method; `getEdgePosition` when not given.
+ * @returns The nearest prototype on its chain with its own `method`.
+ */
+function edgePositionOwner(engine: LayoutEngine, method = "getEdgePosition"): object | null {
+    let proto = Object.getPrototypeOf(engine) as object | null;
+    while (proto !== null && !Object.hasOwn(proto, method)) {
+        proto = Object.getPrototypeOf(proto) as object | null;
+    }
+
+    return proto;
+}
+
+/**
+ * Marks engine classes whose own `getEdgePosition` reports an edge's ends at its nodes, so an engine using it has
+ * its plain lines pulled from the row table on the batched path (see {@link laysEdgeRoutes}).
+ * @internal
+ * @param classes - The element's own engine classes.
+ */
+export function edgeEndsFollowNodes(...classes: { prototype: object }[]): void {
+    for (const cls of classes) {
+        edgesFollowingNodes.add(cls.prototype);
+    }
+}
+
+/**
+ * The engine classes whose own `getEdgePosition` answers each end's row exactly as their `getNodePosition` answers
+ * the node, which is where a taken node is drawn (`Node.followLayout`).
+ */
+const endsAtNodeRows = new WeakSet();
+
+/** {@link endsAreNodeRows}'s answer per engine. */
+const endsAtNodeRowsOf = new WeakMap<LayoutEngine, boolean>();
+
+/**
+ * Whether an engine's answer for an edge is where its two nodes are drawn ({@link edgeEndsAreNodeRows}).
+ * @param engine - The engine.
+ * @returns True when the `getEdgePosition` it uses is one of those classes' own, and so is its `getNodePosition`.
+ */
+function endsAreNodeRows(engine: LayoutEngine): boolean {
+    let known = endsAtNodeRowsOf.get(engine);
+    if (known === undefined) {
+        // A subclass with a `getNodePosition` of its own draws its nodes elsewhere than its edge answer's rows.
+        const owner = edgePositionOwner(engine);
+        known = owner !== null && endsAtNodeRows.has(owner) && edgePositionOwner(engine, "getNodePosition") === owner;
+        endsAtNodeRowsOf.set(engine, known);
+    }
+
+    return known;
+}
+
+/**
+ * Marks engine classes whose own `getEdgePosition` reads each end's row as their `getNodePosition` reads the node
+ * (the origin for a row nothing placed), so an edge between two nodes drawn from their rows is laid where they are
+ * drawn, with no second read of the rows. A subclass with a `getEdgePosition` of its own is not marked by its parent.
+ * Such edges never call `getEdgePosition`, so any per-frame refresh it would run (`StaticLayoutEngine.refresh`,
+ * `SnapshotLayoutEngine.refreshForFrame`) must also run from `getNodePosition`, which every node's update calls before
+ * the edge pass.
+ * @internal
+ * @param classes - The element's own engine classes.
+ */
+export function edgeEndsAreNodeRows(...classes: { prototype: object }[]): void {
+    for (const cls of classes) {
+        endsAtNodeRows.add(cls.prototype);
+    }
+}
+
 /**
  * The edges an engine holds against the edges drawn: each drawn edge held exactly once, and
  * nothing held that is not drawn.
@@ -455,6 +645,14 @@ export abstract class LayoutEngine {
             }
         };
         layoutEngineInternals.scratchHeld = (engine) => engine.scratchRows.length + engine.scratchCoords.length;
+        layoutEngineInternals.stepUnseen = (engine) => {
+            engine.#unseen = true;
+            try {
+                engine.step();
+            } finally {
+                engine.#unseen = false;
+            }
+        };
         // An edge the working graph hides is drawn and, by design, never held.
         layoutEngineInternals.edgeProblems = (engine, drawn) =>
             engine.edgeProblems(
@@ -486,6 +684,7 @@ export abstract class LayoutEngine {
         layoutEngineInternals.setWorkingSource = (engine, source) => {
             engine.workingSource = source;
         };
+        layoutEngineInternals.rowTaker = (engine) => engine?.rowTaker ?? null;
         layoutEngineInternals.takesNode = (engine, n) => engine.takesNode(n);
         layoutEngineInternals.takesEdge = (engine, e) => engine.takesEdge(e);
         layoutEngineInternals.positionOf = (engine, n) => {
@@ -496,9 +695,9 @@ export abstract class LayoutEngine {
             const out = { x: 0, y: 0, z: 0 };
             return engine.readNodePosition(n, out) ? out : undefined;
         };
-        layoutEngineInternals.edgePositionOf = (engine, e) => {
+        layoutEngineInternals.edgePositionOf = (engine, e, drawn) => {
             if (engine.takesEdge(e)) {
-                return engine.getEdgePosition(e);
+                return drawn !== undefined && endsAreNodeRows(engine) ? drawn : engine.getEdgePosition(e);
             }
 
             const src = layoutEngineInternals.positionOf(engine, e.srcNode);
@@ -519,7 +718,9 @@ export abstract class LayoutEngine {
         };
     }
 
+    /** The name a consumer passes to `setLayout` to choose this layout. Every engine class declares one. */
     static type: string;
+    /** The most dimensions this layout can arrange a graph in: 2, or 3 for one that also lays out depth. */
     static maxDimensions: number;
 
     /**
@@ -607,6 +808,9 @@ export abstract class LayoutEngine {
     /** Whether the element has stopped stepping this engine; see `layoutEngineInternals.rest`. */
     private resting = false;
 
+    /** Set while the element steps the engine unseen; see `layoutEngineInternals.stepUnseen`. */
+    #unseen = false;
+
     /**
      * The box the last {@link LayoutEngine.publishColumn} left the rows it was handed in: min x, y, z
      * then max x, y, z, in scene units. A row it kept (pinned or held) counts where it is kept.
@@ -634,12 +838,22 @@ export abstract class LayoutEngine {
     private followerMembers: ReadonlyMap<number, readonly number[]> = new Map();
 
     // basic functionality
+    /**
+     * Prepare the engine before its first step: an engine that loads code or data does it here.
+     * The element awaits it once, after giving the engine the graph's nodes and edges.
+     * @returns A promise that settles when the engine is ready.
+     */
     abstract init(): Promise<void>;
     // The element's to call: the engine follows the graph slice, and a consumer who added or removed
     // an element here would leave the engine out of step with the graph, with no step to undo.
     // The element calls these through `layoutEngineInternals`; an engine author implements them.
     protected abstract addNode(n: Node): void;
     protected abstract addEdge(e: Edge): void;
+    /**
+     * Where the layout puts a node now.
+     * @param n - The node.
+     * @returns Its position, in scene units.
+     */
     abstract getNodePosition(n: Node): Position;
     /**
      * Place one node, as a drag or a restore does. Protected: the element reaches it through
@@ -647,6 +861,11 @@ export abstract class LayoutEngine {
      * so a caller cannot place a node without a step.
      */
     protected abstract setNodePosition(n: Node, p: Position): void;
+    /**
+     * Where the layout puts an edge now: its two ends, and any route or label places the layout lays out.
+     * @param e - The edge.
+     * @returns Its ends, in scene units, and whatever else the layout placed for it.
+     */
     abstract getEdgePosition(e: Edge): EdgePosition;
     /**
      * Where the layout put a node's external label (`xlabel`), when it places one (Graphviz's `xlp`): the label's
@@ -669,18 +888,28 @@ export abstract class LayoutEngine {
         return false;
     }
     // for animated layouts
+    /**
+     * Advance the layout by one step. An animated layout (a force simulation) moves its nodes a
+     * little each call; a layout computed in one pass does nothing here. The element calls it every
+     * frame until {@link LayoutEngine.isSettled} is true.
+     */
     abstract step(): void;
     /** Hold a node where it is; protected for the reason {@link LayoutEngine.setNodePosition} is. */
     protected abstract pin(n: Node): void;
     /** Release a held node; protected for the reason {@link LayoutEngine.setNodePosition} is. */
     protected abstract unpin(n: Node): void;
     // properties
+    /** Every node the engine lays out. */
     abstract get nodes(): Iterable<Node>;
     /**
      * Every edge the engine holds. An engine that takes an edge up later than it is told must
      * return an array: the frame loop notices that edge by the array's length.
      */
     abstract get edges(): Iterable<Edge>;
+    /**
+     * Whether the layout has finished moving nodes: true once further steps would change nothing,
+     * which is when the element stops stepping it.
+     */
     abstract get isSettled(): boolean;
 
     /**
@@ -721,6 +950,27 @@ export abstract class LayoutEngine {
      * @internal
      */
     get spacesBySize(): boolean {
+        return false;
+    }
+
+    /**
+     * How this engine takes rows stored with no `Node` or `Edge` as bodies of its own, or null when
+     * it lays out only what it is handed as `Node`s and `Edge`s, or reads every row from the snapshot.
+     * The element reaches it through `layoutEngineInternals.rowTaker`.
+     * @returns The hand-over, or null.
+     * @internal
+     */
+    protected get rowTaker(): RowBodies | null {
+        return null;
+    }
+
+    /**
+     * Whether a 2D/3D switch starts this engine from the element's arrangement (see
+     * {@link LayoutEngine.loadArrangement}) instead of placing its bodies from the seed.
+     * @returns True when it does.
+     * @internal
+     */
+    get startsFromArrangement(): boolean {
         return false;
     }
 
@@ -1057,6 +1307,10 @@ export abstract class LayoutEngine {
             return placed ? "kept" : "hidden";
         }
 
+        if (placed && this.#unseen) {
+            return "kept";
+        }
+
         return null;
     }
 
@@ -1279,7 +1533,8 @@ export abstract class LayoutEngine {
         // drawn somewhere; from then on it stays where that put it.
         if (
             intent === "layout" &&
-            (positions.isPinned(index) || ((this.isHeld(index) || this.hidesRow(index)) && positions.isPlaced(index)))
+            (positions.isPinned(index) ||
+                ((this.isHeld(index) || this.hidesRow(index) || this.#unseen) && positions.isPlaced(index)))
         ) {
             return false;
         }
@@ -1554,7 +1809,7 @@ export abstract class LayoutEngine {
                     code: "E_BAD_COMMAND",
                     message:
                         `the layout "${type}" declares no \`static descriptor\`, so nothing could offer it: a ` +
-                        "picker reads the catalogue, and an engine the catalogue does not carry is reachable " +
+                        "picker reads the catalog, and an engine the catalog does not carry is reachable " +
                         "only by a consumer who already knows its name",
                     source: "registry",
                     details: { kind: "layout", name: type, field: "descriptor" },
@@ -1578,7 +1833,7 @@ export abstract class LayoutEngine {
                 code: "E_BAD_COMMAND",
                 message:
                     `the layout "${type}" describes itself as "${descriptor.id}". A layout has ONE key: the name ` +
-                    "`setLayout` takes and the name the catalogue publishes are the same string, so nothing has " +
+                    "`setLayout` takes and the name the catalog publishes are the same string, so nothing has " +
                     "to be named twice and a saved document means one thing",
                 source: "registry",
                 details: { kind: "layout", name: type, field: "descriptor.id", id: descriptor.id },
@@ -1690,10 +1945,17 @@ export abstract class LayoutEngine {
     }
 }
 
+/**
+ * The options every layout computed in one pass accepts. Other keys pass through untouched, for the
+ * layout itself to read.
+ */
 export const SimpleLayoutConfig = z.looseObject({
+    /** How many scene units one layout unit spans: larger spreads the drawing out. Defaults to 100. */
     scalingFactor: z.number().default(100),
 });
+/** The options of a layout computed in one pass, with every default filled in. */
 export type SimpleLayoutConfigType = z.infer<typeof SimpleLayoutConfig>;
+/** The options a layout computed in one pass is constructed with; every one may be left out. */
 export type SimpleLayoutOpts = Partial<SimpleLayoutConfigType>;
 
 /**
@@ -2239,6 +2501,11 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         simpleLayoutInternals.empty = (engine) => engine._nodes.length === 0 && engine.#rowSource() === null;
         simpleLayoutInternals.byRow = (engine) => engine.#rowSource() !== null;
         simpleLayoutInternals.adoptEdge = (engine, e) => {
+            // An edge the working graph hides is drawn but never held, as `layoutEngineInternals.addEdge` keeps it.
+            if (!layoutEngineInternals.takesEdge(engine, e)) {
+                return;
+            }
+
             if (engine.#goneEdges.has(e)) {
                 compact(engine.#edges, engine.#goneEdges);
             }
@@ -2262,6 +2529,7 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         };
     }
 
+    /** The name a consumer passes to `setLayout` to choose this layout. Every engine class declares one. */
     static type: string;
     readonly #nodes: Node[] = [];
     readonly #edges: Edge[] = [];
@@ -2269,11 +2537,19 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
     readonly #goneNodes = new Set<Node>();
     /** Edges removed since the list was last read. */
     readonly #goneEdges = new Set<Edge>();
+    /**
+     * Whether the graph changed since the layout was last computed, so the next read of a position
+     * computes it again. Set it to true to force a recompute.
+     */
     stale = true;
     /** What an engine that does not read the protected `graph` computed, keyed by node id, in layout units. */
     positions: Record<string | number, number[]> = {};
     /** What an engine that reads the protected `graph` computed: row `i` is row `i` of that graph. */
     protected result: LayoutResult | null = null;
+    /**
+     * How many scene units one layout unit spans: the engine multiplies what `doLayout` computes by
+     * this. Set from the `scalingFactor` option; 100 unless given.
+     */
     scalingFactor = 100;
 
     /** The graph of the run in progress or the last one, once `graph` has been read. */
@@ -2597,14 +2873,15 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
 
     /**
      * One end of an edge as {@link LayoutEngine.publishedOr} reads it, but by its row for an end drawn
-     * with no `Node` (`Edge.columnEnd`), whose row the element's array holds.
+     * with no `Node` (`Edge.rowEnd`, also for one its style hides), whose row the element's array
+     * holds.
      * @param e - The edge.
      * @param end - Which end.
      * @returns The coordinates; the origin for a row nothing has placed.
      */
     private endPublished(e: Edge, end: "source" | "target"): Coords {
         const out = { x: 0, y: 0, z: 0 };
-        const row = e.columnEnd(end);
+        const row = e.rowEnd(end);
         if (row === undefined) {
             return this.publishedOr(end === "source" ? e.srcNode : e.dstNode);
         }
@@ -2718,6 +2995,39 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
     override loadArrangement(): void {
         this.keepArrangement();
         super.loadArrangement();
+        this.#adoptRows();
+        this.holdArray();
+    }
+
+    /**
+     * The array's `changes` when this engine last held every row as the array has it: after it published its whole
+     * answer, or took the array's. A row the array logs no change of since holds what the engine holds, so a write
+     * of a few rows is taken by those rows alone (see `LayoutManager.loadArrangement`). -1 before either.
+     * @returns The count.
+     * @internal
+     */
+    get heldAt(): number {
+        return this.#heldAt;
+    }
+
+    #heldAt = -1;
+
+    /**
+     * Note that this engine now holds every row as the array has it, after the element handed it the rows changed
+     * since {@link StaticLayoutEngine.heldAt}.
+     * @internal
+     */
+    holdArray(): void {
+        this.#heldAt = layoutEngineInternals.positions(this).changes;
+    }
+
+    /**
+     * Take what the element wrote into its array for rows stored with no `Node` (renderPath "batched"), as
+     * {@link StaticLayoutEngine.setNodePosition} takes a node's place: into the answer only, so a stale layout
+     * still recomputes; see {@link StaticLayoutEngine.loadArrangement}.
+     * @internal
+     */
+    takeRows(): void {
         this.#adoptRows();
     }
 
@@ -3026,6 +3336,7 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         // One still waiting for an asynchronous answer is published every frame, so it keeps it.
         try {
             this.#publishComputed();
+            this.holdArray();
         } finally {
             if (this.isSettled) {
                 this.releasePublishScratch();
@@ -3217,6 +3528,9 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
  * which the element's own one-pass layouts are built on, with pins, cancellation and progress.
  */
 export abstract class SimpleLayoutEngine extends StaticLayoutEngine {}
+
+edgeEndsFollowNodes(StaticLayoutEngine);
+edgeEndsAreNodeRows(StaticLayoutEngine);
 
 /**
  * A dimension option as the index-based layouts take it.

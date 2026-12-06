@@ -60,16 +60,24 @@ function stateOf(session: GraphSession): unknown {
  * Load a file into a fresh session, one way or the other, with a weight setting already made.
  * @param name - The file's name.
  * @param text - Its text.
- * @param via - `import` for `data.import`, `open` for `project.open` and its draft.
+ * @param via - `import` for `data.import`, `open` for `project.open` and its draft, `open-load` for
+ *     `project.open` asked to load a graph file at once.
  * @returns What the load left, as JSON.
  */
-async function loaded(name: string, text: string, via: "import" | "open"): Promise<string> {
+async function loaded(name: string, text: string, via: "import" | "open" | "open-load"): Promise<string> {
     const { session } = makeSession();
     // No label path configured: both verbs label the nodes with a graph file's `label` field.
     await session.config.set({ data: { knownFields: { edgeWeightPath: "value" } } });
     const file = new File([text], name);
     if (via === "import") {
         await session.data.import({ config: { file }, name }, { styles: "file" });
+    } else if (via === "open-load") {
+        const report = await session.project.open(file, { load: { styles: "file" } });
+        assert.strictEqual(report.opened, "graph");
+        // A graph file is loaded at once; a table is still read into a draft for its roles.
+        assert.strictEqual(report.loaded === true, report.draft === undefined);
+        assert.strictEqual(report.loaded === true, !name.endsWith(".csv") && !name.endsWith(".json"));
+        await report.draft?.load({ styles: "file" });
     } else {
         const report = await session.project.open(file);
         assert.strictEqual(report.opened, "graph");
@@ -113,6 +121,12 @@ describe("project.open's draft loads a data file as data.import does", () => {
     for (const [name, text] of CSV_FILES) {
         it(name, async () => {
             assert.strictEqual(await loaded(name, text, "open"), await loaded(name, text, "import"));
+        });
+    }
+
+    for (const [name, text] of [...FILES, ...CSV_FILES]) {
+        it(`${name}, loaded at once by the load option`, async () => {
+            assert.strictEqual(await loaded(name, text, "open-load"), await loaded(name, text, "import"));
         });
     }
 });

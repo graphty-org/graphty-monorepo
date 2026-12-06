@@ -91,7 +91,18 @@ const RESULTS_KINDS: Record<string, string> = {
 /** Results in one benchmark post, and the longest benchmark name or source. */
 const MAX_BENCH_ROWS = 1000;
 const MAX_BENCH_NAME = 200;
-const LOCAL_ROUTES = new Set(["invocations", "push-runs", "waits", "grouping"]);
+const LOCAL_ROUTES = new Set(["invocations", "push-runs", "waits", "grouping", "benchmarks"]);
+/**
+ * What a local token writes to the results service (#3607), under /v1/local/results/: as the Worker takes it, only
+ * `local.` test records and their failures. The JWT authorizer guards CI's own paths, so a local token cannot use them.
+ */
+const LOCAL_RESULTS = "/v1/local/results/";
+const LOCAL_RESULTS_ROUTES = new Set(["invocations", "failures"]);
+/**
+ * The one benchmark source this machine may post (tools/interaction-latency.mjs, POST /v1/local/benchmarks): its
+ * input latency suite runs here, on the GPU, never in CI. Any other source is CI's and stays master's workflows'.
+ */
+export const LOCAL_BENCH_SOURCE = "interaction-latency";
 
 type Kind = "pr" | "full" | "bisect" | "base" | "stress" | "local" | "deploy" | "site";
 type Claims = Record<string, string | number | boolean | string[] | undefined>;
@@ -158,6 +169,9 @@ export async function handler(
 }
 
 async function ingest(event: APIGatewayProxyEventV2WithJWTAuthorizer, now: number): Promise<unknown> {
+    if (event.rawPath.startsWith(LOCAL_RESULTS)) {
+        return localResults(event, now);
+    }
     const { raw, size, local, route, name } = requestOf(event);
     if (local && !(await localTokenOk(event.headers?.authorization, now))) {
         refuse(401, "unauthorized");
@@ -193,6 +207,27 @@ async function ingest(event: APIGatewayProxyEventV2WithJWTAuthorizer, now: numbe
         log({ route: event.rawPath, dashboard: error.code });
         return answer;
     }
+}
+
+/**
+ * A local token's results-service write (POST /v1/local/results/{invocations,failures}), answered and refused in the
+ * Worker's shapes: kind `local`, ids under `local.` only, the results service's copy alone (as the Worker stored it).
+ * @param event - the HTTP API request
+ * @param now - the current time, in ms
+ * @returns the Worker's answer
+ */
+async function localResults(event: APIGatewayProxyEventV2WithJWTAuthorizer, now: number): Promise<unknown> {
+    const route = event.rawPath.slice(LOCAL_RESULTS.length);
+    if (!(await localTokenOk(event.headers?.authorization, now))) {
+        throw new ResultsRefused(401, "unknown local token");
+    }
+    if (!LOCAL_RESULTS_ROUTES.has(route)) {
+        throw new ResultsRefused(403, "a local token writes only invocations and failures");
+    }
+    // the CI route's own 1 MB body cap
+    const { raw } = requestOf({ ...event, rawPath: `/v1/${route}` });
+    const db = (store ??= dynamoStore(process.env.TABLE_NAME ?? "graphty-health"));
+    return recordResults(route, bodyOf(raw, event.isBase64Encoded), { kind: "local", claims: {} }, db, now);
 }
 
 function stored(
@@ -457,6 +492,9 @@ async function localItems(
 }
 
 async function itemsOf(route: string, body: Record<string, unknown>, who: Who, db: Store, now: number): Promise<Built> {
+    if (who.kind === "local" && route === "benchmarks") {
+        return { items: [], extra: await benchItems(body, who, db, now), source: "benchmarks" };
+    }
     if (who.kind === "local") {
         // The grouping ledger writes once a day, so it is its own source with its own age limit.
         const source = route === "grouping" ? "grouping-ledger" : "local";
@@ -755,10 +793,33 @@ const withInput = (p: BenchPoint, input: unknown): BenchPoint =>
     typeof input === "string" && input ? { ...p, input: input.slice(0, MAX_BENCH_NAME) } : p;
 
 /**
- * A benchmark job's results (`{ source, sha?, machine?, unit?, rows: [{ name, value, input? }] }`,
+ * The run a benchmark post's results belong to, or a refusal: master's workflows (their token's run), or this machine
+ * (the local token) posting LOCAL_BENCH_SOURCE with the run it names (the recorded run's start, epoch ms).
+ * @param b - the posted body
+ * @param who - the writer
+ * @returns the run id
+ */
+function benchRun(b: Record<string, unknown>, who: Who): number {
+    need(b, { source: "string" });
+    if (who.kind === "full") {
+        return Number(who.claims.run_id);
+    }
+    if (who.kind !== "local") {
+        refuse(403, "benchmarks_from_master_only");
+    }
+    if (b.source !== LOCAL_BENCH_SOURCE) {
+        refuse(403, "local_benchmark_source", { source: LOCAL_BENCH_SOURCE });
+    }
+    need(b, { run: "number" });
+    return b.run as number;
+}
+
+/**
+ * A benchmark job's results (`{ source, sha?, machine?, unit?, run?, rows: [{ name, value, input? }] }`,
  * tools/results/post-benchmarks.mjs),
  * each added to its benchmark's item (model/benchmarks.ts) as this run's point. Only from master's workflows: a pull
- * request's numbers would move master's trend.
+ * request's numbers would move master's trend. This machine (the local token) may post only LOCAL_BENCH_SOURCE, with
+ * its own `run`.
  * @param b - the posted body
  * @param who - the writer
  * @param db - the metrics store
@@ -766,10 +827,7 @@ const withInput = (p: BenchPoint, input: unknown): BenchPoint =>
  * @returns each benchmark's item with this run's point
  */
 async function benchItems(b: Record<string, unknown>, who: Who, db: Store, now: number): Promise<Extra[]> {
-    if (who.kind !== "full") {
-        refuse(403, "benchmarks_from_master_only");
-    }
-    need(b, { source: "string" });
+    const run = benchRun(b, who);
     const source = (b.source as string).slice(0, MAX_BENCH_NAME);
     const unit = typeof b.unit === "string" ? b.unit.slice(0, 10) : "ms";
     const rows = list(b.rows, "rows");
@@ -777,7 +835,6 @@ async function benchItems(b: Record<string, unknown>, who: Who, db: Store, now: 
         refuse(413, "too_many_rows", { limit: MAX_BENCH_ROWS });
     }
     const old = new Map(((await db.query(BENCH_PK)) as BenchItem[]).map((i) => [i.sk, i]));
-    const run = Number(who.claims.run_id);
     const sha = typeof b.sha === "string" ? b.sha.slice(0, 40) : undefined;
     const machine = typeof b.machine === "string" ? b.machine.slice(0, MAX_BENCH_NAME) : undefined;
     const out = new Map<string, Extra>();

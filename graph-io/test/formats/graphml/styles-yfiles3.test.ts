@@ -822,6 +822,20 @@ describe("yEd Live GraphML: a group's panel and tab band", () => {
         expect(p3.node("visible", "tab-height-30")).toBeNull();
     });
 
+    it("hides an edge inside a collapsed group and keeps one with an end outside, which yEd Live draws to the group", async () => {
+        const text = readFileSync(join(SHEETS, "specimen-groups-p3.graphml"), "utf8").replace(
+            /<\/graph>\s*<\/graphml>\s*$/,
+            '<edge id="inside" source="group-collapsed-m0" target="group-collapsed-m0"/>' +
+                '<edge id="outside" source="group-collapsed-m0" target="tab-height-30"/></graph></graphml>',
+        );
+        const { snapshot, styles } = await registry.importGraph(text, { format: "graphml", styles: true });
+        assert(styles);
+        const ids = Array.from({ length: snapshot.edgeCount }, (_, e) => snapshot.edges.byRole("id")?.value(e));
+        const visible = resolveStyles(styles, "edge", "visible", snapshot);
+        expect(visible[ids.indexOf("inside")]).toBe(false);
+        expect(visible[ids.indexOf("outside")]).toBeNull();
+    });
+
     it("draws the group's icon and its background at the tab, as yEd Live does", async () => {
         const svg = (n: (p: StyleProperty, id: string) => unknown, id: string): string =>
             decodeURIComponent(String(n("image", id)).split(",")[1]);
@@ -934,6 +948,13 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         const fills = (await sheet("specimen-node-fills-borders.graphml")).node;
         expect(fills("borderStyle", "dash-dash")).toBe("solid");
         expect(fills("borderStyle", "dash-custom")).toBe("dashed");
+    });
+
+    it("draws a line under the words of a label whose Font's textDecoration is UNDERLINE", async () => {
+        const { node } = await sheet("specimen-labels.graphml");
+        expect(node("labelUnderline", "text-decoration-underline")).toBe(true);
+        expect(node("labelUnderline", "text-decoration-none")).toBe(null);
+        expect(node("labelUnderline", "text-decoration-overline")).toBe(null);
     });
 
     it("reads a MarkupLabelStyle's text as its words, and its bold, italic, heading and color as the font", async () => {

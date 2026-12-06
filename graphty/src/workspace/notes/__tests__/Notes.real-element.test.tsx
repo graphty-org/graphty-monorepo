@@ -12,6 +12,7 @@ import { assert, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { openBy, openSampleFromStart } from "../../../test/open";
+import { assertNoPills } from "../../../test/pills";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { clearRecent } from "../../project/recent";
 import { createWorkspaceStore } from "../../state/store";
@@ -62,7 +63,7 @@ describe("Notes, on the real element", () => {
         // Save as, back to start, reopen from Recent projects.
         await userEvent.keyboard("{Control>}s{/Control}");
         const dialog = await screen.findByRole("dialog", { name: /^Save .* as$/ });
-        await userEvent.clear(within(dialog).getByRole("textbox", { name: "Name" }));
+        await userEvent.clear(page.elementLocator(dialog).getByRole("textbox", { name: "Name", exact: true }));
         await userEvent.keyboard("With a note");
         // Enter submits only once Save is enabled: with save files version 2 on, it waits for
         // graphty-element's verdict on the save, and an Enter before that is no submission.
@@ -74,18 +75,40 @@ describe("Notes, on the real element", () => {
             assert.isNull(screen.queryByRole("dialog"));
             assert.isFalse(session.project.dirty);
         });
-        await userEvent.click(screen.getByRole("button", { name: "Main menu" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Back to start" }));
-        const entry = await screen.findByRole("gridcell", { name: /^With a note/ });
+        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Back to start", exact: true }));
+        const entry = page.getByRole("gridcell", { name: /^With a note/ });
         const reopened = await openBy(store, () => userEvent.click(entry));
         assert.equal(reopened.project.name, "With a note");
         assert.deepEqual(
             reopened.notes.list().map((saved) => ({ text: saved.text, targets: saved.targets })),
             [{ text: "Ask about the bank", targets: [{ node: first.id }] }],
         );
-        await userEvent.click(screen.getByRole("button", { name: "Notes" }));
+        await userEvent.click(page.getByRole("button", { name: "Notes", exact: true }));
         const again = await screen.findByRole("list", { name: "Notes" });
         assert.isNotNull(within(again).getByRole("listitem", { name: "Ask about the bank" }));
+    });
+
+    it("writes a note's tags as words, not pills (owner, 2026-11-17)", async () => {
+        const store = createWorkspaceStore();
+        const { session } = await openSampleFromStart("Florentine families", store);
+        const [first] = session.data.nodes();
+        await session.selection.apply({ nodes: [first.id] });
+        (document.activeElement as HTMLElement | null)?.blur();
+
+        await userEvent.keyboard("n");
+        await screen.findByRole("textbox", { name: "Note" });
+        await userEvent.keyboard("Ask about the bank");
+        await userEvent.click(page.getByRole("textbox", { name: "Tags", exact: true }));
+        await userEvent.keyboard("money{Enter}");
+        await userEvent.click(page.getByRole("textbox", { name: "Note", exact: true }));
+        await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+        const list = await screen.findByRole("list", { name: "Notes" });
+        const note = within(list).getByRole("listitem", { name: "Ask about the bank" });
+        assert.equal(note.querySelector("[aria-label='Tags']")?.textContent, "#money");
+        assert.deepEqual(session.notes.list()[0]?.tags, ["money"]);
+        assertNoPills(list, "the Notes list");
     });
 
     it("moves focus to the next note after a delete, and to Add note when none is left", async () => {
@@ -147,7 +170,7 @@ describe("Notes, on the real element", () => {
         const store = createWorkspaceStore();
         const { session } = await openSampleFromStart("Florentine families", store);
         await session.runs.start("pagerank", {});
-        await userEvent.click(await screen.findByRole("treeitem", { name: /^Influence, / }));
+        await userEvent.click(page.getByRole("treeitem", { name: /^Influence, / }));
         await waitFor(() => {
             assert.isNotNull(store.get().inspected);
         });
@@ -163,7 +186,7 @@ describe("Notes, on the real element", () => {
         await waitFor(() => {
             assert.isNull(element.elementAt({ x: spot.x + box.left - host.left, y: spot.y + box.top - host.top }));
         });
-        await userEvent.click(canvas, { position: spot });
+        await userEvent.click(page.elementLocator(element).getByCss("canvas").first(), { position: spot });
         await waitFor(() => {
             assert.isNull(store.get().inspected);
         });

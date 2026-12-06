@@ -16,9 +16,10 @@ interface Opened {
 }
 
 /**
- * Expand's rows for a node a server load brought (spec section 3.9): depth, direction, edge types
- * and limit, beside the node. The node's Expand... (the canvas menu, the inspector's "..." and
- * Quick actions, command `node.expand`) opens them for the selected node; Collapse is a command too.
+ * Expand's rows for a node a server load brought (spec section 3.9): depth, direction, edge types,
+ * limit and whether the layout runs again, beside the node. The node's Expand... (the canvas menu,
+ * the inspector's "..." and Quick actions, command `node.expand`) opens them for the selected node;
+ * Collapse is a command too.
  * @returns the rows, drawn only while open.
  */
 export function NodeMenu(): React.JSX.Element | null {
@@ -86,6 +87,7 @@ export function NodeMenu(): React.JSX.Element | null {
                                             depth: expandWith.depth,
                                             direction: expandWith.direction,
                                             limit: expandWith.limit,
+                                            layout: expandWith.layout,
                                             ...(types.length === 0 ? {} : { relationshipTypes: types }),
                                         })
                                         .catch((error: unknown) => {

@@ -1,13 +1,14 @@
-import { FieldRow, PanelField, SegmentedControl } from "@graphty/compact-mantine";
+import { FieldRow, PanelField, PanelLabelsProvider, Popout, SegmentedControl } from "@graphty/compact-mantine";
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { LayoutDescriptor, OptionDescriptor } from "@graphty/graphty-element/catalog";
 import type { BasemapConfig } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Button, Checkbox, Group, Stack, Text } from "@mantine/core";
-import React, { useEffect, useRef, useState } from "react";
+import { Button, Group, Input, Stack, Text, Tooltip } from "@mantine/core";
+import React, { useEffect, useId, useRef, useState } from "react";
 
 import { costLine, optionWords } from "../analyze/words";
-import { OptionRow, OptionsForm } from "../options/OptionsForm";
+import { cutOptions, groupName, MAX_ROWS, useMoreOptions } from "../options/MoreOptions";
+import { OptionsForm } from "../options/OptionsForm";
 import { layoutChanged } from "../privacy/useUsageEvents";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { MapSourceFields } from "./MapSourceFields";
@@ -22,8 +23,6 @@ import {
     unavailable,
 } from "./methods";
 import { columnFitWords, layoutErrorWords, locationFieldWords } from "./refusalWords";
-import { TransitionRow } from "./TransitionRow";
-import { SHOWN_ONLY_WORDS } from "./words";
 
 /**
  * The map's options its form does not draw: Data > Fields designates its location columns, Shape
@@ -67,23 +66,15 @@ function drawnLine(element: GraphtyElement | null): string | undefined {
     return location.kind === "columns" ? `${location.latitude}, ${location.longitude}` : location.column;
 }
 
-/** A form's unapplied values, with the values it opened on. */
-type Draft = { basis: Record<string, unknown>; values: Record<string, unknown> };
-
-/**
- * What the reader edited in each layout's form and has not applied, by session and layout row, with
- * the values the form opened on: a form closed without Apply opens again on the edits, as long as
- * it would still open on the same values (the drawn layout, the selection, unchanged).
- */
-const drafts = new WeakMap<GraphSession, Map<string, Draft>>();
-
 /** Props for LayoutForm. */
 interface LayoutFormProps {
     session: GraphSession;
     /** The layout being edited. */
     descriptor: LayoutDescriptor;
-    /** Drawn first (the popover's Back and name). */
-    header?: React.ReactNode;
+    /** What the form's pop-over opens beside: the Layout list. */
+    anchor: React.RefObject<HTMLElement | null>;
+    /** Called as the form's pop-over closes (its close button, Esc). */
+    onClose: () => void;
     /** Focus starts on the button (the popover), so Enter applies at once. */
     focusButton?: boolean;
     /** Called once a layout has been applied (the popover closes). */
@@ -190,19 +181,24 @@ function shapePicked(
  * @param props - Component props
  * @param props.shape - The shape asked for
  * @param props.onPick - Called with the shape picked
+ * @param props.flat - Whether the layout only draws flat (Shape dimmed at 2D)
  * @returns The field
  */
 function ShapeField({
     shape,
     onPick,
+    flat = false,
 }: Readonly<{
     shape: "2d" | "3d";
     onPick: (picked: "2d" | "3d") => void;
+    flat?: boolean;
 }>): React.JSX.Element {
     const control = (
         <SegmentedControl
-            aria-label="Shape"
+            label="Shape"
             fullWidth
+            size="xs"
+            disabled={flat}
             value={shape}
             data={[
                 { value: "3d", label: "3D" },
@@ -213,7 +209,16 @@ function ShapeField({
             }}
         />
     );
-    return <OptionRow label="Shape">{control}</OptionRow>;
+    // A layout that only draws flat shows Shape dimmed at 2D, and says so on hover.
+    return flat ? (
+        <Tooltip label="Draws flat">
+            <div aria-description="Draws flat">
+                <FieldRow>{control}</FieldRow>
+            </div>
+        </Tooltip>
+    ) : (
+        <FieldRow>{control}</FieldRow>
+    );
 }
 
 /**
@@ -235,26 +240,26 @@ function SeedField({
 }>): React.JSX.Element {
     const seed = typeof values.seed === "number" ? values.seed : undefined;
     return (
-        <OptionRow
-            label="Seed"
-            after={
-                <Button size="compact-xs" variant="default" onClick={onReshuffle}>
-                    Reshuffle
-                </Button>
-            }
-        >
-            <PanelField
-                label="Seed"
-                kind="number"
-                width="fill"
-                value={seed ?? LAYOUT_SEED}
-                step={1}
-                decimalScale={0}
-                onChange={(next) => {
-                    edit({ ...values, seed: Number(next) });
-                }}
-            />
-        </OptionRow>
+        <Group gap={8} wrap="nowrap" align="flex-end">
+            <div style={{ flex: 1, minWidth: 0 }}>
+                <FieldRow>
+                    <PanelField
+                        label="Seed"
+                        kind="number"
+                        width="fill"
+                        value={seed ?? LAYOUT_SEED}
+                        step={1}
+                        decimalScale={0}
+                        onChange={(next) => {
+                            edit({ ...values, seed: Number(next) });
+                        }}
+                    />
+                </FieldRow>
+            </div>
+            <Button size="compact-xs" variant="default" onClick={onReshuffle} mb={4}>
+                Reshuffle
+            </Button>
+        </Group>
     );
 }
 
@@ -326,14 +331,22 @@ function MapLocation({
     mapNote,
     onLocation,
 }: Readonly<{ reads: string; mapNote: string; onLocation: () => void }>): React.JSX.Element {
+    const name = useId();
     return (
         <Stack gap={2}>
-            <FieldRow>
-                <Text size="xs">Location</Text>
-                <Button size="compact-xs" variant="default" aria-label="Location" onClick={onLocation}>
+            <Input.Wrapper size="xs" label="Location" labelElement="div" labelProps={{ id: name }}>
+                <Button
+                    size="compact-xs"
+                    variant="default"
+                    fullWidth
+                    justify="flex-start"
+                    aria-labelledby={name}
+                    aria-description={reads === "" ? "none" : reads}
+                    onClick={onLocation}
+                >
                     {reads === "" ? "none" : reads}
                 </Button>
-            </FieldRow>
+            </Input.Wrapper>
             {mapNote === "" ? null : (
                 <Text size="xs" c="dimmed">
                     {mapNote}
@@ -344,37 +357,42 @@ function MapLocation({
 }
 
 /**
- * The layout form's "Shown nodes only" row: a layout over only the nodes the filter shows, laid
- * out again when the filter changes. A view preference, written on the element by the host.
- * @returns The row
+ * The options the form draws through the shared options form: Shape is the dim control, Seed is
+ * drawn with Reshuffle, and the map has fields of its own (its location columns, its map).
+ * @param descriptor - the layout.
+ * @param isMap - whether it is the map.
+ * @returns the options, in catalog order.
  */
-function ShownOnlyRow(): React.JSX.Element {
-    const { store } = useWorkspace();
-    const checked = useWorkspaceState((state) => state.layoutShownOnly);
-    const box = {
-        checked,
-        onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-            store.set({ layoutShownOnly: event.currentTarget.checked });
-        },
-    };
-    return (
-        <OptionRow label={SHOWN_ONLY_WORDS.shownOnly}>
-            <Checkbox size="xs" aria-label={SHOWN_ONLY_WORDS.shownOnly} {...box} />
-        </OptionRow>
+function drawnOptions(descriptor: LayoutDescriptor, isMap: boolean): OptionDescriptor[] {
+    return descriptor.options.filter(
+        (o) => o.name !== "dim" && o.name !== "seed" && o.name !== "map" && !(isMap && MAP_UNDRAWN_OPTIONS.has(o.name)),
     );
 }
 
 /**
- * The form for one layout (the Layout popover's second level, and inline in the graph's
- * inspector): Shape, its key options, the Advanced fold with Seed and Reshuffle, the cost line
- * and Apply. Nothing runs while the reader edits; Apply (or Enter on it) lays the graph out, as one
+ * The form's lines that are not options: Shape, Seed, the map's Location and Map (with room for the
+ * Address and Credit of a map of the reader's own), and Apply. The options fill the rest of six.
+ * @param shape - whether Shape is drawn.
+ * @param isMap - whether the layout is the map.
+ * @param seed - whether it takes a seed.
+ * @returns how many lines.
+ */
+function ownLines(shape: boolean, isMap: boolean, seed: boolean): number {
+    return (shape ? 1 : 0) + (isMap ? 4 : 0) + (seed ? 1 : 0) + 1;
+}
+
+/**
+ * The form for one layout, in its own pop-over beside the Layout list: Shape, its key options,
+ * Seed and Reshuffle, the cost line and Apply, at most six lines, with the rest of its options
+ * behind the pop-over's "..." (beside it again). Nothing runs while the reader edits; Apply (or Enter on it) lays the graph out, as one
  * undoable step of the element's, and a disabled "Applied" says the graph is drawn so already.
  * Enter in a field applies too but keeps the form open, so several values can be tried in turn.
  * A refusal shows above the button and the form stays.
  * @param props - Component props
  * @param props.session - The element's session
  * @param props.descriptor - The layout
- * @param props.header - Drawn first
+ * @param props.anchor - What the form's pop-over opens beside
+ * @param props.onClose - Called as the form's pop-over closes
  * @param props.focusButton - Whether focus starts on the button
  * @param props.onApplied - Called once a layout has been applied
  * @param props.onKeyDown - The host's key handling
@@ -384,7 +402,8 @@ function ShownOnlyRow(): React.JSX.Element {
 export function LayoutForm({
     session,
     descriptor,
-    header,
+    anchor,
+    onClose,
     focusButton = false,
     onApplied,
     onKeyDown,
@@ -394,22 +413,33 @@ export function LayoutForm({
     const current = session.layout;
     // The descriptor carries the engine its row applies: an engine row's, else the default.
     const isCurrent = isDrawn(session, descriptor);
+    // on reload: fresh: read: the values the form opens on, read again from graphty-element's layout
     const [start] = useState(() => ({
         values: startingValues(session, descriptor),
         engine: engineOf(descriptor),
     }));
+    // What the reader edited and has not applied is kept in the store (layoutDrafts), so a form
+    // closed without Apply, or a reload, opens again on the edits while it would still open on the
+    // same values (the drawn layout, the selection, unchanged).
     const draftKey = `${descriptor.id}/${start.engine ?? ""}`;
-    const [values, setValues] = useState<Record<string, unknown>>(() => {
-        const draft = drafts.get(session)?.get(draftKey);
-        return draft !== undefined && sameValues(draft.basis, start.values) ? draft.values : start.values;
-    });
-    useEffect(() => {
-        const own = drafts.get(session) ?? new Map<string, Draft>();
-        drafts.set(session, own);
-        own.set(draftKey, { basis: start.values, values });
-    }, [session, draftKey, start.values, values]);
+    const draft = useWorkspaceState(
+        (state) => state.layoutDrafts[draftKey] as (typeof state.layoutDrafts)[string] | undefined,
+    );
+    const values: Record<string, unknown> =
+        draft !== undefined && sameValues(draft.basis, start.values) ? draft.values : start.values;
+    const setValues = (next: Record<string, unknown>): void => {
+        store.set((state) => {
+            const { [draftKey]: _was, ...rest } = state.layoutDrafts;
+            return {
+                layoutDrafts: sameValues(next, start.values)
+                    ? rest
+                    : { ...rest, [draftKey]: { basis: start.values, values: next } },
+            };
+        });
+    };
     // Undefined: the catalog's default engine for the layout. Each engine has a row of its own.
     const { engine } = start;
+    // on reload: fresh: notice: a refusal shown above Apply, which Apply shows again
     const [error, setError] = useState<string | null>(null);
     const formRef = useRef<HTMLFormElement>(null);
     // Focus starts on the button so Enter applies; on the first control when it is disabled
@@ -430,6 +460,7 @@ export function LayoutForm({
     const shape = isMap ? mapShapeOf(values) : shapeOf(values, drawnShape);
     const startShape = isMap ? mapShapeOf(start.values) : shapeOf(start.values, arranged);
     const showShape = shapeChoice && current.dimension === "3d" && descriptor.maxDimensions === 3;
+    const drawsFlat = shapeChoice && current.dimension === "3d" && descriptor.maxDimensions === 2;
     const { mapDrawn, reads, read } = mapLines({ session, element, values, isMap, isCurrent });
     const differs = layoutDiffers({ isCurrent, engine, descriptor, current, values, read, reads });
     const reason = unavailable(session, descriptor, values);
@@ -500,71 +531,102 @@ export function LayoutForm({
         />
     ) : undefined;
 
+    const drawn = drawnOptions(descriptor, isMap);
+    const { shown, groups } = cutOptions(
+        drawn,
+        undefined,
+        MAX_ROWS - ownLines(showShape || drawsFlat, isMap, takesSeed),
+    );
+    const optionsForm = (options: typeof drawn, after?: React.ReactNode): React.JSX.Element => (
+        <OptionsForm
+            session={session}
+            options={options}
+            values={values}
+            flat
+            words={words}
+            canUseSelectedNode
+            onChange={(name, value) => {
+                edit({ ...values, [name]: value });
+            }}
+            after={after}
+            choiceNote={(_option, refusal) => columnFitWords(refusal) ?? ""}
+        />
+    );
+    // Apply, or Enter in a field: a field's Enter applies and leaves the form open.
+    const submit = (fromField: boolean): void => {
+        if (differs && reason === null) {
+            apply(values, !fromField);
+        }
+    };
+    const { action, panels } = useMoreOptions(
+        groups.map((group, at) => ({ name: groupName(groups.length, at), content: optionsForm(group) })),
+        () => {
+            submit(true);
+        },
+    );
+
     return (
-        <form // eslint-disable-line jsx-a11y/no-noninteractive-element-interactions -- catches Esc bubbling from the form's own controls for the host
-            aria-label={layoutName(descriptor)}
-            ref={formRef}
-            onKeyDown={onKeyDown}
-            onSubmit={(event) => {
-                event.preventDefault();
-                // A field submits the form on Enter and keeps focus: apply, and leave the form open.
-                const focused = document.activeElement;
-                const fromField = focused instanceof HTMLInputElement && formRef.current?.contains(focused) === true;
-                if (differs && reason === null) {
-                    apply(values, !fromField);
+        <Popout
+            opened
+            onOpenChange={(open) => {
+                if (!open) {
+                    onClose();
                 }
             }}
         >
-            <Stack gap={4} className="ws-options-rows">
-                {header}
-                {showShape ? <ShapeField shape={shape} onPick={pickShape} /> : null}
-                {current.dimension === "3d" && descriptor.maxDimensions === 2 ? (
-                    <Text size="xs" c="dimmed">
-                        Draws flat
-                    </Text>
-                ) : null}
-                {isMap ? (
-                    <MapLocation
-                        reads={reads}
-                        mapNote={mapNote}
-                        onLocation={() => {
-                            store.set({ page: "panels", place: "data" });
+            <Popout.Panel
+                width={300}
+                placement="right"
+                alignment="end"
+                anchorX={anchor}
+                anchorY={anchor}
+                header={{ variant: "title", title: layoutName(descriptor) }}
+                closeLabel={`Close ${layoutName(descriptor)}`}
+                actions={action === undefined ? undefined : [action]}
+            >
+                <Popout.Content>
+                    <form // eslint-disable-line jsx-a11y/no-noninteractive-element-interactions -- catches Esc bubbling from the form's own controls for the host
+                        aria-label={layoutName(descriptor)}
+                        ref={formRef}
+                        onKeyDown={onKeyDown}
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            const focused = document.activeElement;
+                            submit(focused instanceof HTMLInputElement && formRef.current?.contains(focused) === true);
                         }}
-                    />
-                ) : null}
-                <OptionsForm
-                    session={session}
-                    // Shape is the dim control; Seed is drawn with Reshuffle below.
-                    options={descriptor.options
-                        // The map has fields of its own: its location columns above, its map below.
-                        .filter(
-                            (o) =>
-                                o.name !== "dim" &&
-                                o.name !== "seed" &&
-                                o.name !== "map" &&
-                                !(isMap && MAP_UNDRAWN_OPTIONS.has(o.name)),
-                        )}
-                    values={values}
-                    words={words}
-                    canUseSelectedNode
-                    onChange={(name, value) => {
-                        edit({ ...values, [name]: value });
-                    }}
-                    after={seed}
-                    choiceNote={(_option, refusal) => columnFitWords(refusal) ?? ""}
-                />
-                <ShownOnlyRow />
-                <TransitionRow session={session} />
-                {isMap ? (
-                    <MapSourceFields value={values.map as BasemapConfig | null | undefined} onChange={pickMap} />
-                ) : null}
-                {error === null ? null : (
-                    <Text size="xs" c="var(--cm-text-danger)" role="alert">
-                        {error}
-                    </Text>
-                )}
-                <ApplyRow reason={reason} seconds={estimate.seconds} differs={differs} />
-            </Stack>
-        </form>
+                    >
+                        <PanelLabelsProvider showLabels>
+                            <Stack gap={4}>
+                                {showShape ? <ShapeField shape={shape} onPick={pickShape} /> : null}
+                                {drawsFlat ? <ShapeField shape="2d" onPick={pickShape} flat /> : null}
+                                {isMap ? (
+                                    <MapLocation
+                                        reads={reads}
+                                        mapNote={mapNote}
+                                        onLocation={() => {
+                                            store.set({ page: "panels", place: "data" });
+                                        }}
+                                    />
+                                ) : null}
+                                {optionsForm(shown, seed)}
+                                {isMap ? (
+                                    <MapSourceFields
+                                        value={values.map as BasemapConfig | null | undefined}
+                                        onChange={pickMap}
+                                    />
+                                ) : null}
+                                {error === null ? null : (
+                                    <Text size="xs" c="var(--cm-text-danger)" role="alert">
+                                        {error}
+                                    </Text>
+                                )}
+                                <ApplyRow reason={reason} seconds={estimate.seconds} differs={differs} />
+                            </Stack>
+                        </PanelLabelsProvider>
+                    </form>
+                    {panels}
+                </Popout.Content>
+            </Popout.Panel>
+        </Popout>
     );
 }

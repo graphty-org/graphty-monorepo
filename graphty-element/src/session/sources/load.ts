@@ -8,9 +8,11 @@
  * ledger records only who the credential was (design section 14.2).
  */
 
+import type { DuplicatePolicy } from "@graphty/graph-format";
 import {
     type Credential,
     credentials,
+    type ImportReport,
     type LoadFromSourceOptions,
     registry,
     SOURCE_FORMAT_PREFIX,
@@ -22,6 +24,7 @@ import {
 } from "@graphty/graph-io";
 
 import type { EdgeId, NodeId, SourceKey } from "../../catalog/types";
+import { fixedIdsOf } from "../../data/declaredPins";
 import { ErrorAggregator } from "../../data/ErrorAggregator";
 import { aggregateErrors, columnsMapping, sourceGraph, toRecords } from "../../data/graph-io-import";
 import { GraphtyError } from "../../errors/GraphtyError";
@@ -41,7 +44,6 @@ import type { SourceHost } from "./host";
 import { isSourceFactKey, SOURCE_ATTR, sourceLoadsOf } from "./ids";
 import { descriptorOf } from "./pending";
 import { refreshReport } from "./refreshReport";
-import type { Row } from "./steps/types";
 import type {
     SourceCheck,
     SourceInput,
@@ -160,6 +162,79 @@ interface Read {
     readonly info: SourceReportInfo | undefined;
     /** graph-io's issues, as codes and params. */
     readonly issues: readonly CodedFact[];
+    /** The nodes the source marks fixed (graph-io's `fixed` role), which a `pins: "data"` load pins. */
+    readonly fixed: readonly NodeId[];
+}
+
+/** graph-io's report of a CSV table whose rows no column keys: they were numbered. */
+const NO_UNIQUE_ID = "W_CSV_NO_UNIQUE_ID";
+
+/** graph-io's report of a CSV table whose header names nothing, its rows read as nodes. */
+const ROWS_AS_NODES = "W_CSV_ROWS_AS_NODES";
+
+/** graph-io's code for a node row whose id an earlier row gave. */
+const DUPLICATE_NODE = "W_DUPLICATE_NODE";
+
+/**
+ * The node rows a read left out for repeating an earlier row's id, which graph-io gives with the
+ * issue (a key it guessed from the values), as rows the load then leaves out itself: so the first
+ * row stands and the reader is told, as when the same file is opened. ponytail: the cells are the
+ * file's text, and a read past graph-io's 1,000 warnings of one code gives only the first 1,000.
+ * @param report - graph-io's report
+ * @param idColumn - the column the rows were keyed by
+ * @returns the rows, each under its id
+ */
+function leftOutRows(report: Pick<ImportReport, "issues">, idColumn: string | undefined): Record<string, unknown>[] {
+    return report.issues.flatMap((issue) => {
+        const record = issue.params?.record;
+        if (
+            issue.code !== DUPLICATE_NODE ||
+            typeof record !== "object" ||
+            record === null ||
+            typeof issue.element !== "string"
+        ) {
+            return [];
+        }
+        return [
+            {
+                ...(record as Record<string, unknown>),
+                id: issue.element,
+                ...(idColumn === undefined ? {} : { [idColumn]: issue.element }),
+            },
+        ];
+    });
+}
+
+/**
+ * The file's own column its nodes were keyed by, which graph-io reads into the node's id: the records
+ * carry it again, under its own name.
+ * @param params - The params the read was made with, its CSV id column worked out.
+ * @param nodes - The node records.
+ * @returns The column, or undefined when the read names none, names it `id`, or a record holds it already.
+ */
+function ownIdColumn(
+    params: Readonly<Record<string, unknown>>,
+    nodes: readonly Record<string, unknown>[],
+): string | undefined {
+    const column = params.idColumn;
+    return typeof column === "string" &&
+        column !== "" &&
+        column !== "id" &&
+        !/^\d+$/.test(column) &&
+        nodes.every((row) => !(column in row))
+        ? column
+        : undefined;
+}
+
+/**
+ * A node record with its id under the file's own column too.
+ * @param row - The record.
+ * @param column - The column.
+ * @returns The record.
+ */
+function withOwnId(row: Readonly<Record<string, unknown>>, column: string): Record<string, unknown> {
+    const { id } = row;
+    return { id, [column]: id, ...row };
 }
 
 /**
@@ -181,9 +256,14 @@ async function readRows(
     const { nodes, edges } = toRecords(sourceGraph(loaded), columnsMapping(snapshot));
     const errors = new ErrorAggregator(ERROR_LIMIT);
     aggregateErrors(report, errors);
+    const columns = report.issues.find((issue) => issue.code === ROWS_AS_NODES)?.params?.columns;
+    const idColumn = ownIdColumn({ ...config, ...report.source?.params }, nodes);
     return {
         held: {
-            nodes,
+            nodes: [
+                ...(idColumn === undefined ? nodes : nodes.map((row) => withOwnId(row, idColumn))),
+                ...leftOutRows(report, idColumn),
+            ],
             edges,
             // ponytail: the direction a source declares is not passed on yet; add it once a source
             // states one in its report.
@@ -191,11 +271,15 @@ async function readRows(
             errors: errors.getErrors(),
             errorLimit: ERROR_LIMIT,
             idPath: "id",
+            ...(idColumn === undefined ? {} : { idColumn }),
+            ...(report.issues.some((issue) => issue.code === NO_UNIQUE_ID) ? { numbered: true as const } : {}),
+            ...(Array.isArray(columns) ? { unnamed: columns as readonly string[] } : {}),
             source: "source",
             target: "target",
         },
         info: report.source,
         issues: report.issues.map((issue) => ({ code: issue.code, params: factParams(issue.params) })),
+        fixed: fixedIdsOf(snapshot),
     };
 }
 
@@ -249,7 +333,7 @@ function importCommand(
     key: string,
     input: SourceInput,
     read: Read,
-    options: SourceLoadOptions & { readonly sourceKey?: SourceKey },
+    options: SourceLoadOptions & { readonly sourceKey?: SourceKey; readonly repeated?: DuplicatePolicy },
 ): DataImportSourceCommand {
     // Every row names the load that brought it, so expand, collapse and refresh can find its source.
     // A merge joins a held node's `_source.loads` to this key (ingest's withHeldLoads). ponytail: an
@@ -267,9 +351,10 @@ function importCommand(
         nodes: read.held.nodes.map(stampNode),
         edges: read.held.edges.map(stamp),
         // A merge re-reads edges the graph may already hold (a next page, a rerun of a saved load):
-        // one per pair, as an expansion does. ponytail: also folds a real parallel edge the source
-        // returns again; match on the source's edge id instead if parallel edges matter.
-        ...(merge ? { repeated: "first" as const } : {}),
+        // one per pair, as an expansion does, unless the caller names the rule (a refresh folds by
+        // its load's). ponytail: also folds a real parallel edge the source returns again; match on
+        // the source's edge id instead if parallel edges matter.
+        ...(merge ? { repeated: options.repeated ?? "first" } : {}),
     };
     const command: DataImportSourceCommand = {
         op: "data.import-source",
@@ -281,6 +366,9 @@ function importCommand(
         mode: options.mode ?? "replace",
         held,
         ...(options.layout === undefined ? {} : { layout: options.layout }),
+        // Pinned in the load's own step, as a file's or a dataset's are; left off when none is marked.
+        ...(options.pins === undefined ? {} : { pins: options.pins }),
+        ...(read.fixed.length === 0 ? {} : { fixed: read.fixed }),
         ...(options.existing === undefined ? {} : { existing: options.existing }),
         ...(options.unmatched === undefined ? {} : { unmatched: options.unmatched }),
         ...(options.duplicateIds === undefined ? {} : { duplicateIds: options.duplicateIds }),
@@ -771,7 +859,10 @@ export async function previewSource(
     input: SourceInput,
     options: SourcePreviewOptions,
 ): Promise<SourcePreview> {
-    const { maxNodes = PREVIEW_NODES, ...rest } = options;
+    const { maxNodes: asked = PREVIEW_NODES, ...rest } = options;
+    // The caller's own cap holds here as it would on a load: the preview reads no more than either.
+    const callerCap = rest.limits?.maxNodes;
+    const maxNodes = callerCap === undefined ? asked : Math.min(asked, callerCap);
     const access = await accessFor(host, input.source, rest, input.config);
     const readUpTo = (cap: number): Promise<Read> =>
         readRows(input.source, input.config, access, {
@@ -803,8 +894,20 @@ export async function previewSource(
         serverFacts: Object.freeze(
             Object.entries(facts).map(([name, value]) => Object.freeze({ code: `source.${name}`, params: { value } })),
         ),
-        issues: Object.freeze(read.issues),
+        // A cap the preview set for itself is `more`, not the caller's cap: only the caller's warns.
+        issues: Object.freeze(
+            maxNodes === callerCap ? read.issues : read.issues.filter((issue) => !isNodeCapWarning(issue)),
+        ),
     });
+}
+
+/**
+ * Whether an issue is graph-io's warning that the node cap was reached.
+ * @param issue - the issue
+ * @returns true for `W_SOURCE_LIMIT` on `maxNodes`
+ */
+function isNodeCapWarning(issue: CodedFact): boolean {
+    return issue.code === "W_SOURCE_LIMIT" && issue.params.limit === "maxNodes";
 }
 
 /**
@@ -900,12 +1003,8 @@ export async function refreshSource(
 
     if (host.refreshSteps !== undefined) {
         // Stamped as a load's rows are, so the copy matches the one the load kept.
-        const { held } = importCommand(host, loadKey, { source: record.source, config }, read, { mode: "merge" });
-        const tables = {
-            ...(held.nodes.length > 0 ? { nodes: held.nodes as readonly Row[] } : {}),
-            ...(held.edges.length > 0 ? { edges: held.edges as readonly Row[] } : {}),
-        };
-        const stepsReport = await host.refreshSteps(loadKey, tables);
+        const command = importCommand(host, loadKey, { source: record.source, config }, read, { mode: "merge" });
+        const stepsReport = await host.refreshSteps(loadKey, command);
         if (stepsReport !== undefined) {
             settleRefresh(host, record, read, access);
             return stepsReport;
@@ -913,6 +1012,7 @@ export async function refreshSource(
     }
 
     const directed = host.directed();
+    const repeated = repeatRuleOf(host, record);
     const own = (row: Readonly<Record<string, unknown>> | undefined): boolean => sourceLoadsOf(row).includes(loadKey);
     const elsewhere = (row: Readonly<Record<string, unknown>> | undefined): boolean =>
         sourceLoadsOf(row).some((k) => k !== loadKey);
@@ -937,6 +1037,7 @@ export async function refreshSource(
         directed,
         held: read.held,
         paths: { nodeId: "id", source: "source", target: "target" },
+        repeated,
     });
     const report = refreshReport({
         added: { nodes: plan.nodes.added, edges: plan.edges.added },
@@ -946,11 +1047,22 @@ export async function refreshSource(
     const changed = report.fact.code === "I_SOURCE_REFRESHED";
 
     if (changed) {
-        await host.dispatch(refreshBatch(host, record, config, read, plan, report));
+        await host.dispatch(refreshBatch(host, record, config, read, plan, report, repeated));
     }
 
     settleRefresh(host, record, read, access);
     return report;
+}
+
+/**
+ * The rule a load folded a repeated edge pair by: a merge keeps the first (see `importCommand`),
+ * a replacing load the graph's `data.knownFields.repeatedEdges`.
+ * @param host - the session pieces
+ * @param record - the load
+ * @returns the rule
+ */
+function repeatRuleOf(host: SourceHost, record: SourceLoadRecord): DuplicatePolicy {
+    return record.options?.mode === "merge" ? "first" : host.repeatedEdges();
 }
 
 /**
@@ -999,6 +1111,7 @@ async function readPages(
             },
             info: next.info,
             issues: [...read.issues, ...next.issues],
+            fixed: [...read.fixed, ...next.fixed],
         };
     }
 
@@ -1014,6 +1127,7 @@ async function readPages(
  * @param read - what the source holds now
  * @param plan - what differs
  * @param report - the counts
+ * @param repeated - the rule the load folds a repeated pair by
  * @returns the batch
  */
 function refreshBatch(
@@ -1023,6 +1137,7 @@ function refreshBatch(
     read: Read,
     plan: ReturnType<typeof planReplace>,
     report: SourceRefreshReport,
+    repeated: DuplicatePolicy,
 ): SessionCommand {
     const directed = host.directed();
     const graphPairs = new Set(host.edges().map((edge) => pairKey(edge.source, edge.target, directed)));
@@ -1049,7 +1164,7 @@ function refreshBatch(
                 record.key,
                 { source: record.source, config },
                 { ...read, held: { ...read.held, nodes: newNodes, edges: newEdges } },
-                { mode: "merge", ...sameEntry(host, record.key) },
+                { mode: "merge", repeated, ...sameEntry(host, record.key) },
             ),
         );
     }
@@ -1152,11 +1267,8 @@ async function readPending(host: SourceHost, id: string, options: SourceLoadOpti
     // reads (a file saved without the experiment) is merged as before.
     let swapped = false;
     if (host.refreshSteps !== undefined) {
-        const { held } = importCommand(host, record.key, { source: record.source, config }, read, { mode: "merge" });
-        const report = await host.refreshSteps(record.key, {
-            ...(held.nodes.length > 0 ? { nodes: held.nodes as readonly Row[] } : {}),
-            ...(held.edges.length > 0 ? { edges: held.edges as readonly Row[] } : {}),
-        });
+        const command = importCommand(host, record.key, { source: record.source, config }, read, { mode: "merge" });
+        const report = await host.refreshSteps(record.key, command);
         swapped = report !== undefined;
     }
     if (!swapped) {

@@ -335,6 +335,7 @@ interface HeroGraphProps {
  * @returns The graph and its buttons
  */
 export function HeroGraph(props: Readonly<HeroGraphProps>): React.JSX.Element {
+    // on reload: fresh: request: a Retry after a failure to load, whose graph is drawn afresh at start anyway
     const [attempt, setAttempt] = useState(0);
     const retry = useCallback(() => {
         setAttempt((before) => before + 1);
@@ -398,15 +399,22 @@ function HeroGraphBody({
     const cardRef = useRef<HTMLDialogElement>(null);
     // A failure to load the element is the placeholder's Retry, which draws the body afresh.
     const { defined, failed: elementFailed } = useElementDefined("start");
+    // on reload: fresh: read: the start page's own element, started again
     const [session, setSession] = useState<GraphSession | null>(null);
+    // on reload: fresh: derived: the start page's demo graph is drawn afresh from its sample, as on its first look
     const [shown, setShown] = useState<Shown>({ communities: true, key: false, path: false, flat: false });
+    // on reload: fresh: notice: what the demo buttons' runs said
     const [said, setSaid] = useState<Said>({});
     const turns = useContext(HeroTurns);
     // Read once: the pause button changes the turning, never how the graph arrived.
+    // on reload: fresh: read: the browser's reduced motion setting, read at start
     const [startsStill] = useState(() => !turns || prefersStill());
+    // on reload: fresh: derived: from whether it starts still
     const [turning, setTurning] = useState(!startsStill);
+    // on reload: fresh: pointer: a node's card, opened by a click for a look
     const [card, setCard] = useState<CardFacts | null>(null);
     // The placeholder over the graph's box: up until the element has drawn the nodes.
+    // on reload: fresh: in flight: the graph loading
     const [loadState, setLoadState] = useState<"loading" | "drawn" | "failed">("loading");
     // What Key players and Shortest path each left on the graph, so each button takes away
     // only its own. Each names its nodes in its own layer: a node both name gets one label.

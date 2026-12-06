@@ -135,6 +135,11 @@
             "accepts": "boolean"
         },
         {
+            "channel": "node.labelUnderline",
+            "target": "node",
+            "accepts": "boolean"
+        },
+        {
             "channel": "node.labelWrapWidth",
             "target": "node",
             "accepts": "number",
@@ -148,6 +153,11 @@
         },
         {
             "channel": "node.labelWrapSkipEndSpace",
+            "target": "node",
+            "accepts": "boolean"
+        },
+        {
+            "channel": "node.labelWrapUnkerned",
             "target": "node",
             "accepts": "boolean"
         },
@@ -565,6 +575,11 @@
             "min": 0,
             "max": 100,
             "step": 0.1
+        },
+        {
+            "channel": "node.onTop",
+            "target": "node",
+            "accepts": "boolean"
         },
         {
             "channel": "node.borderColor",
@@ -1122,6 +1137,12 @@
             "values": ["bar", "stacked-bar", "line", "box", "cells"]
         },
         {
+            "channel": "node.chartPlace",
+            "target": "node",
+            "accepts": "enum",
+            "values": ["over", "replace"]
+        },
+        {
             "channel": "node.chartValues",
             "target": "node",
             "accepts": "text"
@@ -1479,7 +1500,7 @@
             "channel": "node.modelTint",
             "target": "node",
             "accepts": "enum",
-            "values": ["false", "true", "untextured", "replace"]
+            "values": ["false", "true", "untextured", "replace", "auto"]
         },
         {
             "channel": "node.modelAnimation",
@@ -1794,7 +1815,7 @@
             "channel": "edge.bendCurve",
             "target": "edge",
             "accepts": "enum",
-            "values": ["corners", "midpoints", "bezier", "arc"]
+            "values": ["corners", "midpoints", "midpoints-headroom", "bezier", "arc"]
         },
         {
             "channel": "edge.arcRadius",
@@ -1934,7 +1955,8 @@
                 "deltoid",
                 "open-vee",
                 "slash",
-                "stem"
+                "stem",
+                "hollow-vee"
             ]
         },
         {
@@ -2118,7 +2140,8 @@
                 "deltoid",
                 "open-vee",
                 "slash",
-                "stem"
+                "stem",
+                "hollow-vee"
             ]
         },
         {
@@ -2302,7 +2325,8 @@
                 "deltoid",
                 "open-vee",
                 "slash",
-                "stem"
+                "stem",
+                "hollow-vee"
             ]
         },
         {
@@ -2402,7 +2426,8 @@
                 "deltoid",
                 "open-vee",
                 "slash",
-                "stem"
+                "stem",
+                "hollow-vee"
             ]
         },
         {
@@ -2477,6 +2502,16 @@
         },
         {
             "channel": "edge.labelStyle",
+            "target": "edge",
+            "accepts": "labelStyle"
+        },
+        {
+            "channel": "edge.tooltip",
+            "target": "edge",
+            "accepts": "text"
+        },
+        {
+            "channel": "edge.tooltipStyle",
             "target": "edge",
             "accepts": "labelStyle"
         },
@@ -2558,6 +2593,24 @@
             "accepts": "color"
         },
         {
+            "channel": "edge.tooltipSize",
+            "target": "edge",
+            "accepts": "number",
+            "min": 1,
+            "step": 1,
+            "perWorldUnit": 48
+        },
+        {
+            "channel": "edge.tooltipColor",
+            "target": "edge",
+            "accepts": "color"
+        },
+        {
+            "channel": "edge.tooltipBackground",
+            "target": "edge",
+            "accepts": "color"
+        },
+        {
             "channel": "edge.arrowHeadTextBackground",
             "target": "edge",
             "accepts": "color"
@@ -2591,6 +2644,11 @@
             "accepts": "boolean"
         },
         {
+            "channel": "edge.labelUnderline",
+            "target": "edge",
+            "accepts": "boolean"
+        },
+        {
             "channel": "edge.labelWrapWidth",
             "target": "edge",
             "accepts": "number",
@@ -2604,6 +2662,11 @@
         },
         {
             "channel": "edge.labelWrapSkipEndSpace",
+            "target": "edge",
+            "accepts": "boolean"
+        },
+        {
+            "channel": "edge.labelWrapUnkerned",
             "target": "edge",
             "accepts": "boolean"
         },

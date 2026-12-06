@@ -336,7 +336,7 @@ listed disabled with the reason in the tooltip; cubic and unbounded metrics are
 never listed.
 
 **Why.** The list was a record of what you had already done, not a menu of what
-you could do, so "colour by influence" -- a Style intent -- cost a round trip
+you could do, so "color by influence" -- a Style intent -- cost a round trip
 through Analyze the user did not want. The background degree pass made it
 actively misleading: "Most connected" was in the select while every other
 centrality was absent, so the rule the user inferred from the one visible case
@@ -1076,7 +1076,7 @@ an absent row unambiguously means zero.
 **Decision.** A group or section header shows a count only when the count says
 something the reader cannot see: the section is collapsed, or it is expanded
 but truncated. "Attributes 34" with "Show all" keeps its count; "Computed
-metrics 2" above two visible rows does not. Catalogue counts go entirely: "4
+metrics 2" above two visible rows does not. Catalog counts go entirely: "4
 cards", "5 actions", "18 engines, 5 families", "4 results", "2 views", "2
 saved", "Actions 20". A header count never carries a unit word the section name
 already supplies.

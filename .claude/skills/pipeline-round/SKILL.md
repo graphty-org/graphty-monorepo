@@ -21,7 +21,13 @@ the start of every round), the markers, the subagent rules, escalation and the f
 (`master`, `release_lanes`, `pull_requests`, `flaky_hotspots`, `runners`) narrow a step. The dashboard is a guide, up
 to 5 minutes old: before acting on it (revert, rerun, comment, close, merge), confirm the fact on GitHub, in the pull
 request status broker or in the local file it came from, never from the dashboard alone. A result with `stale: true`
-in its `freshness`, or an error, means fall back to this round's own checks. Also read the public status endpoint
+in its `freshness`, or an error, means fall back to this round's own checks -- and is itself an alarm when it is the
+dashboard as a whole: the status endpoint below not answering, or its `generated` over 15 minutes old (three missed
+5-minute collector runs, the page's stale limit), means the collector has stopped and nothing on the dashboard is
+watched (#11242: the AWS project paused six days unnoticed). File one `priority:high` issue "Health dashboard
+stopped" (or comment on the open one), with what the endpoint answered and the last `generated`, and end the round
+that files it with `ACTION NEEDED: health dashboard stopped since <time PT> -- check AWS Settings > Billing for a
+paused project` (once per outage, never every round). Also read the public status endpoint
 `curl -s https://bsn9dvawxd.execute-api.us-east-2.amazonaws.com/v1/status` each round: a member's issue column
 comes from strict title matching (#4468), so an issue it does not name is not linked to that member.
 
@@ -97,8 +103,9 @@ incident with a named cause (#5052).
 
 ### Every dashboard member owned
 
-Run `node tools/health-owner-sweep.mjs`: every health dashboard member that is not ok, and every row of the
-chronic, flaky-quarantine and owner tables, with its issue or pull request, whether that owner is live, and how long
+Run `node tools/health-owner-sweep.mjs`: every health dashboard member that is not ok, every row of the
+chronic, flaky-quarantine and owner tables, and every open red alarm issue (`alarm` lines: `Full run red`,
+`Failing on master`, `Red master`, `lane red on master`), with its issue or pull request, whether that owner is live, and how long
 the member has been not ok. Live means real work: a commit in 24 hours on a branch naming the issue, an open pull
 request that is green or has a commit in 24 hours, or a `taken` marker whose session is alive. A comment is not work:
 an owner with only status comments prints `IDLE ... (owned, idle <N> h)`. Exit 1 names each one with no live owner,
@@ -159,6 +166,17 @@ shared file:
 per run, concurrency `bisect-<sha>`), which confirms the failing tests 5 times on the red commit and bisects master's
 first-parent merges since the last green full run.
 
+- **Every round, a live fix (#11251):** an `alarm` line of the sweep that is not `owned` (IDLE or NO OWNER) is a
+  red with no fix job; a released claim is not an owner. The same round, never a later one:
+    - name the newest red run's failing tests (the results store, or `gh run view <id> --log-failed`);
+    - find the issue or open pull request for each (the red issue, a `Failing on master` issue, a pull request
+      naming the test);
+    - start one fix subagent (step 1's fix prompt) per failing test nobody works, or issue-round's fix-red job for
+      a red pull request that fixes it, and mark its issue `in-progress` with a `taken` marker;
+    - a test already fixed by a pull request that only the owner can merge: comment that on the red issue and end
+      the round with `ACTION NEEDED` naming the pull request;
+    - a red whose failures no longer reproduce on master (fixed by a merged pull request): comment the merge and
+      run that show it on the red issue, and close it once a full run passes them.
 - **Dispatch a bisect** only when the results store shows a red verdict with no bisect record, or cannot be reached:
   `gh workflow run bisect.yml --ref master` with `good`, `bad` and the run id.
 - **GPU on the local card:** when `bisect.yml` records `gpu: local` (the T4 failure reproduces on no hosted runner),
@@ -402,8 +420,8 @@ Each: signal, meaning, action. Add to this list (see the next section).
   spender (a per-pull-request REST loop, a tight poll) and file or fix it.
 - **Worktrees git refuses to remove** because of untracked build output: leave them; a fix belongs in
   `tools/worktree-cleanup.mjs`, not a forced removal.
-- **The loop stopped running.** CronCreate jobs expire 7 days after they are created (the 2026-11-04 loop ran its last
-  round 2026-11-11 and nobody noticed for a day). Start it again and follow "Renewing the loop" in `shared.md`.
+- **The loop stopped running.** CronCreate jobs expire after their `maxAgeMs`, 30 days as of 2026-11 (the 2026-11-04
+  loop ran its last round 2026-11-11 and nobody noticed for a day). Start it again and follow "Renewing the loop" in `shared.md`.
 - **A full run canceled with every lane green.** An advisory `continue-on-error` job that hits its timeout (ci.yml's
   Performance Benchmarks, #7507) leaves a full run's GitHub conclusion `cancelled` (or `failure`) although every lane
   passed and the Verdict job recorded `green-clean` or `green-images` (runs 43389691481 and 43421576817 on
@@ -426,8 +444,8 @@ own.
 ## Running it
 
 One session runs each skill at a time; other sessions may still work by hand and are coordinated only through the
-`in-progress` label and markers. A /loop expires after seven days; each round renews it (`shared.md`, "Renewing the
-loop"). To pause, stop the loop.
+`in-progress` label and markers. A /loop expires after its job's `maxAgeMs` (30 days as of 2026-11); each round renews
+it (`shared.md`, "Renewing the loop"). To pause, stop the loop.
 
 - **Normal:** both skills. Two clients, `/loop 30m /pipeline-round` in one and `/loop 30m /issue-round` in the other;
   or one client, `/loop 30m run /pipeline-round, then /issue-round` (issue-round always after pipeline-round).

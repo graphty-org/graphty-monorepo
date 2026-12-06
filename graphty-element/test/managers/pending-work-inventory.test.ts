@@ -46,17 +46,20 @@ interface Covered {
 
 const INVENTORY: Record<string, Covered> = {
     "src/Graph.ts": {
-        count: 12,
+        count: 13,
         kind: "load",
         reason:
             "format detection runs inside a load that holds a place in the load line (a URL's download goes " +
             "through source-bytes' fetchBytes); " +
-            "the rest (screenshot capability, video capture and estimation, AI, the XR camera and menu) draw nothing " +
+            "the rest (screenshot capability, video capture and estimation, AI, the XR camera and menu, the model " +
+            "preview's module, which draws in its own host) draw nothing " +
             "of the graph's picture, or run during an immersive session, when the picture is never final",
     },
     "src/graphty-element.ts": {
-        count: 2,
-        reason: "the element's first render waits two animation frames; it waits, it draws nothing itself",
+        count: 3,
+        reason:
+            "the element's first render waits two animation frames; it waits, it draws nothing itself; " +
+            "exportFigure's module, loaded after a stable frame, reads the picture and draws nothing",
     },
     "src/session/data.ts": {
         count: 14,
@@ -67,12 +70,16 @@ const INVENTORY: Record<string, Covered> = {
             "test, list, preview, read and check read a source and draw nothing",
     },
     "src/data/DataSource.ts": { count: 2, kind: "load", reason: "a data source's download, inside a load" },
+    "src/session/files/kindOf.ts": {
+        count: 1,
+        reason: "kindOf loads the version 2 check to tell a file's kind; it returns a fact and draws nothing",
+    },
     "src/session/projectFile.ts": {
-        count: 5,
+        count: 6,
         kind: "load",
         reason:
-            "a version 2 open's modules, loaded after the open took its place in the load line; " +
-            "save, describe and inspect read the session or a file and draw nothing",
+            "a version 2 open's modules, and a migrated version 1 open's, loaded after the open took its " +
+            "place in the load line; save, describe and inspect read the session or a file and draw nothing",
     },
     "src/session/GraphSession.ts": {
         count: 1,
@@ -136,11 +143,12 @@ const INVENTORY: Record<string, Covered> = {
         reason: "a line pattern texture; a mesh whose texture is loading is not ready, which holds the frame",
     },
     "src/meshes/NodeDecorationMesh.ts": {
-        count: 3,
+        count: 2,
         kind: "shader",
         reason:
             "a decoration's texture; a mesh whose texture is loading is not ready, which holds the frame; a picture " +
-            "the engine could not decode, redrawn through an image, is held as a picture token until its texture starts",
+            "the engine could not decode, redrawn through an image once it is decoded, is held as a picture token until its " +
+            "texture starts",
     },
     "src/managers/BasemapManager.ts": {
         count: 3,
@@ -250,6 +258,13 @@ const INVENTORY: Record<string, Covered> = {
         count: 1,
         kind: "shader",
         reason: "the edge shader renderer module, loaded inside the token a resolving edge shader holds",
+    },
+    "src/managers/loadFrames.ts": {
+        count: 1,
+        kind: "load",
+        reason:
+            "the pause between a load's chunks waits for the next frame; it runs inside the load, which holds " +
+            "its place in the load line, and draws nothing itself",
     },
     "src/managers/RenderManager.ts": {
         count: 3,

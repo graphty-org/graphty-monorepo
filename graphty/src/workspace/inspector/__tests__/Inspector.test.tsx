@@ -11,7 +11,7 @@ import {
     type RunOutcome,
 } from "@graphty/graphty-element/session";
 import { afterEach, assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
 import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createRegistry } from "../../commands/registry";
@@ -19,6 +19,7 @@ import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { makeWorkspaceValue, WorkspaceContext } from "../../state/WorkspaceContext";
 import { Inspector } from "../Inspector";
+import { formatNumber } from "../words";
 
 /** Two rings of six joined by one bridge; each node labeled, each edge weighted by `shared`. */
 const NODES = Array.from({ length: 12 }, (_, i) => ({ id: `n${String(i)}`, label: `Node ${String(i)}` }));
@@ -77,7 +78,7 @@ function controlNames(): string[] {
  * @param hops - the hop count.
  */
 async function typeHops(hops: number): Promise<void> {
-    const field = await screen.findByRole("spinbutton", { name: "Hops" });
+    const field = page.getByRole("spinbutton", { name: "Hops", exact: true });
     await userEvent.clear(field);
     await userEvent.type(field, `${String(hops)}{Enter}`);
 }
@@ -103,6 +104,8 @@ describe("the inspector", () => {
             await on.visibility.setSteps([
                 { id: "s1", on: true, rule: { kind: "range", attribute: "data.shared", min: 5, nodes: "ends" } },
             ]);
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         const { visibleNodes, visibleEdges } = on.status.counts;
         assert.isBelow(visibleNodes, 12);
@@ -117,6 +120,16 @@ describe("the inspector", () => {
         const overviewSection = screen.getByRole("group", { name: "Overview" });
         assert.isNotNull(within(overviewSection).getByRole("group", { name: "Nodes showing" }));
         assert.isNull(within(overviewSection).queryByRole("group", { name: "Nodes" }));
+        // The Overview measures what is showing (#11398): the element's visible density and components.
+        const shown = on.data.statistics({ scope: "visible" });
+        assert.include(
+            within(overviewSection).getByRole("group", { name: "Density" }).textContent,
+            formatNumber(shown.density),
+        );
+        assert.include(
+            within(overviewSection).getByRole("group", { name: "Components" }).textContent,
+            String(shown.components.count),
+        );
         const fullGraph = screen.getByRole("group", { name: "Full graph" });
         assert.equal(fullGraph.getAttribute("data-testid"), "control-section");
         assert.isNotNull(within(fullGraph).getByRole("heading", { name: /Full graph/ }));
@@ -125,6 +138,8 @@ describe("the inspector", () => {
         // Off again: back to the plain Overview.
         await act(async () => {
             await on.visibility.setSteps([]);
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         await waitFor(() => {
             assert.isNull(screen.queryByRole("group", { name: "Nodes showing" }));
@@ -139,6 +154,8 @@ describe("the inspector", () => {
             await on.visibility.setSteps([
                 { id: "s1", on: true, rule: { kind: "range", attribute: "data.shared", min: 5, nodes: "ends" } },
             ]);
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         const { visibleNodes } = on.status.counts;
         assert.isBelow(visibleNodes, 12);
@@ -154,6 +171,8 @@ describe("the inspector", () => {
             await on.visibility.setSteps([
                 { id: "s1", on: true, rule: { kind: "range", attribute: "data.shared", min: 5, nodes: "ends" } },
             ]);
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         const fullGraph = await screen.findByRole("group", { name: "Full graph" });
         // The degree section reads the working graph, so it says so, and is not under Full graph.
@@ -165,19 +184,23 @@ describe("the inspector", () => {
     it("keeps the graph's tab, and always opens a single node on Values", async () => {
         const { session: on } = await renderInspector();
 
-        await userEvent.click(screen.getByRole("tab", { name: "Style" }));
+        await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
         assert.isNotNull(screen.getByRole("group", { name: "Canvas" }));
 
         await act(async () => {
             await on.selection.apply({ nodes: ["n1"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         await waitFor(() => {
             assert.equal(screen.getByRole("tab", { name: "Values" }).getAttribute("aria-selected"), "true");
         });
         // Style picked on one node does not carry to the next.
-        await userEvent.click(screen.getByRole("tab", { name: "Style" }));
+        await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
         await act(async () => {
             await on.selection.apply({ nodes: ["n2"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         await waitFor(() => {
             assert.equal(screen.getByRole("tab", { name: "Values" }).getAttribute("aria-selected"), "true");
@@ -196,11 +219,13 @@ describe("the inspector", () => {
         const { session: on } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n0"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
 
         const degree = await screen.findByRole("button", { name: /Degree/ });
         assert.include(degree.textContent, "3");
-        await userEvent.click(degree);
+        await userEvent.click(page.getByRole("button", { name: /Degree/ }));
 
         const list = await screen.findByRole("group", { name: "n0 and 3 connections" });
         const names = within(list)
@@ -229,6 +254,8 @@ describe("the inspector", () => {
         const { session: on } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n0"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         // The header line's marks: the glyph and the color swatch before the name.
         const marks = (): string => {
@@ -239,8 +266,10 @@ describe("the inspector", () => {
                 .join("");
         };
         await screen.findByRole("button", { name: /Degree/ });
+        // The header redraws after the frame that shows the selection: read it once it heads the node.
+        await screen.findByRole("heading", { level: 2, name: "n0" });
         const node = marks();
-        await userEvent.click(screen.getByRole("button", { name: /Degree/ }));
+        await userEvent.click(page.getByRole("button", { name: /Degree/ }));
         await screen.findByRole("group", { name: "n0 and 3 connections" });
         assert.equal(marks(), node);
     });
@@ -249,8 +278,10 @@ describe("the inspector", () => {
         const { session: on } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n0"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
-        await userEvent.click(await screen.findByRole("button", { name: /Degree/ }));
+        await userEvent.click(page.getByRole("button", { name: /Degree/ }));
         await screen.findByRole("group", { name: "n0 and 3 connections" });
         // The heading is the section title, as the node's Summary is, and names the list once:
         // one group, no region around it under the same words.
@@ -268,7 +299,7 @@ describe("the inspector", () => {
             .filter((name) => name !== "Filter to neighbors" && name !== "Back to n0");
         assert.deepEqual(names, ["n1", "n2", "n4", "n5", "n6", "n7", "n11"]);
 
-        await userEvent.click(screen.getByRole("button", { name: "Back to n0" }));
+        await userEvent.click(page.getByRole("button", { name: "Back to n0", exact: true }));
         await waitFor(() => {
             assert.deepEqual([...on.selection.nodes], ["n0"]);
         });
@@ -282,8 +313,10 @@ describe("the inspector", () => {
         const { session: on, store } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n0"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
-        await userEvent.click(await screen.findByRole("button", { name: /Degree/ }));
+        await userEvent.click(page.getByRole("button", { name: /Degree/ }));
         await screen.findByRole("group", { name: "n0 and 3 connections" });
 
         // Four hops from n0 reach every node of both rings but n0 itself: 11 around it.
@@ -308,12 +341,14 @@ describe("the inspector", () => {
         const { session: on } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n0"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
-        await userEvent.click(await screen.findByRole("button", { name: /Degree/ }));
+        await userEvent.click(page.getByRole("button", { name: /Degree/ }));
         const command = await screen.findByRole("button", { name: "Filter to neighbors" });
         assert.equal(command.getAttribute("data-variant"), "default");
         assert.isNull(command.getAttribute("aria-pressed"));
-        await userEvent.hover(command);
+        await userEvent.hover(page.getByRole("button", { name: "Filter to neighbors", exact: true }));
         // The tooltip mounts after the theme's 1000 ms open delay, so a deadline of its own would race
         // the delay on a busy machine: the wait has none, and the test's own timeout is the backstop.
         const tip = await screen.findByText(
@@ -327,7 +362,7 @@ describe("the inspector", () => {
         });
 
         // Pressed, it adds the card and still reads as a command, not as pressed.
-        await userEvent.click(command);
+        await userEvent.click(page.getByRole("button", { name: "Filter to neighbors", exact: true }));
         await waitFor(() => {
             assert.lengthOf(on.visibility.conditions, 1);
         });
@@ -341,11 +376,13 @@ describe("the inspector", () => {
             on.visibility.conditions.map((c) => [c.on, c.rule.kind === "neighborhood" ? c.rule.depth : 0]);
         await act(async () => {
             await on.selection.apply({ nodes: ["n0"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
-        await userEvent.click(await screen.findByRole("button", { name: /Degree/ }));
+        await userEvent.click(page.getByRole("button", { name: /Degree/ }));
         await typeHops(2);
         await screen.findByRole("group", { name: "n0 and 7 connections" });
-        await userEvent.click(screen.getByRole("button", { name: "Filter to neighbors" }));
+        await userEvent.click(page.getByRole("button", { name: "Filter to neighbors", exact: true }));
         await waitFor(() => {
             assert.deepEqual(reaches(), [[true, 2]]);
         });
@@ -353,10 +390,12 @@ describe("the inspector", () => {
         // Turned off from its checkbox, then pressed at one hop: the same card, on, one hop out.
         await act(async () => {
             await on.visibility.updateCondition(on.visibility.conditions[0].id, { on: false });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         await typeHops(1);
         await screen.findByRole("group", { name: "n0 and 3 connections" });
-        await userEvent.click(screen.getByRole("button", { name: "Filter to neighbors" }));
+        await userEvent.click(page.getByRole("button", { name: "Filter to neighbors", exact: true }));
         await waitFor(() => {
             assert.deepEqual(reaches(), [[true, 1]]);
         });
@@ -370,12 +409,12 @@ describe("the inspector", () => {
         const origin = await screen.findByRole("group", { name: "Origin" });
         assert.include(origin.textContent, "From the file");
         const kind = screen.getByRole("group", { name: "Value type" });
-        const word = within(kind).getByText("Number");
+        const word = (): Locator => page.elementLocator(kind).getByText("Number", { exact: true });
         // A tooltip opens only when the pointer moves onto its trigger, and the pointer is where
         // an earlier test left it -- in a full run that can be this very spot, so a hover there
         // is no move. Move it off first, as a reader's pointer comes from elsewhere.
-        await userEvent.unhover(word);
-        await userEvent.hover(word);
+        await userEvent.unhover(word());
+        await userEvent.hover(word());
         // By its text, then its tooltip: in a full run the role query alone missed a tooltip that
         // was already in the page with this text (testing-library judged it inaccessible). It mounts
         // after the theme's 1000 ms open delay, so the wait has no deadline of its own to race it.
@@ -387,12 +426,16 @@ describe("the inspector", () => {
         const { session: on, store } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n0"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
-        await userEvent.click(await screen.findByRole("button", { name: /Degree/ }));
+        await userEvent.click(page.getByRole("button", { name: /Degree/ }));
         await screen.findByRole("group", { name: "n0 and 3 connections" });
 
         await act(async () => {
             await on.selection.apply({ nodes: [...on.selection.nodes, "n3"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         await waitFor(() => {
             assert.isNull(store.get().inspected);
@@ -404,6 +447,8 @@ describe("the inspector", () => {
         const { session: on } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n0", "n1", "n2"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
 
         const among = await screen.findByRole("group", { name: "Edges joining these nodes" });
@@ -420,6 +465,8 @@ describe("the inspector", () => {
             .map((edge) => edge.id);
         await act(async () => {
             await on.selection.apply({ edges });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
 
         assert.include((await screen.findByRole("group", { name: "Edges" })).textContent, "3");
@@ -432,6 +479,8 @@ describe("the inspector", () => {
         const { session: on } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n0", "n6"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
 
         const joining = await screen.findByRole("group", { name: "Edges joining these nodes" });
@@ -449,9 +498,12 @@ describe("the inspector", () => {
                 { source: "looped", target: "looped" },
                 { source: "n1", target: "n2" },
             ]);
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         const statistics = on.data.statistics();
 
+        await userEvent.click(page.getByRole("button", { name: "More statistics" }));
         await waitFor(() => {
             assert.isNotNull(
                 screen.getByText(`${String(statistics.components.isolatedCount)} nodes joined to no other node`),
@@ -488,11 +540,46 @@ describe("the inspector", () => {
         const running = await screen.findByText("Running");
         assert.equal(running.getAttribute("role"), "status");
         assert.equal(running.textContent, "Running");
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
         await waitFor(() => {
             assert.equal(on.runs.get(first.id)?.status, "canceled");
         });
         second.cancel();
+    });
+
+    it("shows a running run's progress beside Running, rising as the run reports it", async () => {
+        const working: { context?: RunExecutionContext } = {};
+        const execute = (context: RunExecutionContext): Promise<RunOutcome> =>
+            new Promise((_resolve, reject) => {
+                working.context = context;
+                context.report({ phase: "iterating", completed: 1, total: 4 });
+                context.signal.addEventListener("abort", () => {
+                    reject(new Error("canceled"));
+                });
+            });
+        const { session: on, store } = await renderInspector(execute);
+        const run = on.runs.start("pagerank");
+        run.then(undefined, () => undefined);
+
+        act(() => {
+            store.set({ inspected: { kind: "measure-row", id: run.id } });
+        });
+        await screen.findByText("Running");
+        const bar = await screen.findByRole("progressbar", { name: "Progress" });
+        await waitFor(() => {
+            assert.equal(bar.getAttribute("aria-valuenow"), "25");
+        });
+
+        act(() => {
+            working.context?.report({ completed: 3 });
+        });
+        await waitFor(() => {
+            assert.equal(screen.getByRole("progressbar", { name: "Progress" }).getAttribute("aria-valuenow"), "75");
+        });
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("progressbar", { name: "Progress" }));
+        });
     });
 
     it("says why a run failed in the app's words, never the element's code", async () => {
@@ -527,13 +614,15 @@ describe("the inspector", () => {
         const { session: on, store } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n0", "n1", "n2"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         act(() => {
             store.set({ inspected: { kind: "selection-row" } });
         });
 
         // The row opens on Style (the highlight); Values holds the Summary.
-        await userEvent.click(await screen.findByRole("tab", { name: "Values" }));
+        await userEvent.click(page.getByRole("tab", { name: "Values", exact: true }));
         const nodes = await screen.findByRole("group", { name: "Nodes" });
         assert.include(nodes.textContent, "3");
         assert.isNotNull(screen.getByRole("group", { name: "Edges joining these nodes" }));
@@ -550,10 +639,12 @@ describe("the inspector", () => {
         on.notes.add({ text: "About the whole graph", targets: [{ graph: true }] });
         await act(async () => {
             await on.selection.apply({ edges: [bridge?.id ?? ""] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
 
         // The edge has a note: a Notes tab beside Style and Values, listing that note alone.
-        await userEvent.click(await screen.findByRole("tab", { name: "Notes" }));
+        await userEvent.click(page.getByRole("tab", { name: "Notes", exact: true }));
         const list = await screen.findByRole("list", { name: "Notes" });
         assert.deepEqual(
             within(list)
@@ -566,6 +657,8 @@ describe("the inspector", () => {
         // Another edge with no notes: no Notes tab, so it opens on Values, not on the Notes it remembers.
         await act(async () => {
             await on.selection.apply({ edges: [other?.id ?? ""] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         await waitFor(() => {
             assert.equal(screen.getByRole("tab", { name: "Values" }).getAttribute("aria-selected"), "true");
@@ -575,11 +668,13 @@ describe("the inspector", () => {
         // Back on the bridge, it opens on Notes again; deleting its one note takes the tab away.
         await act(async () => {
             await on.selection.apply({ edges: [bridge?.id ?? ""] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         await waitFor(() => {
             assert.equal(screen.getByRole("tab", { name: "Notes" }).getAttribute("aria-selected"), "true");
         });
-        await userEvent.click(screen.getByRole("button", { name: "Delete note: The only way across" }));
+        await userEvent.click(page.getByRole("button", { name: "Delete note: The only way across", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("tab", { name: "Notes" }));
         });
@@ -594,17 +689,19 @@ describe("the inspector", () => {
         await act(async () => {
             await on.config.set({ data: { directed: false } });
             await on.selection.apply({ edges: [bridge?.id ?? ""] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         assert.isNotNull(await screen.findByText("n0 -- n6"));
 
         // The three-dot button names itself on hover, as every icon button does.
-        await userEvent.hover(screen.getByRole("button", { name: "Edge actions" }));
+        await userEvent.hover(page.getByRole("button", { name: "Edge actions", exact: true }));
         // The tooltip mounts after the theme's 1000 ms open delay, so the wait has no deadline of its
         // own to race it.
         const tip = await screen.findByText("Edge actions", {});
         assert.isNotNull(tip.closest('[role="tooltip"]'));
-        await userEvent.click(screen.getByRole("button", { name: "Edge actions" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: /Select endpoints/ }));
+        await userEvent.click(page.getByRole("button", { name: "Edge actions", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: /Select endpoints/ }));
         await waitFor(() => {
             assert.sameMembers([...on.selection.nodes], ["n0", "n6"]);
         });
@@ -614,6 +711,8 @@ describe("the inspector", () => {
         await act(async () => {
             await on.config.set({ data: { directed: true } });
             await on.selection.apply({ edges: [bridge?.id ?? ""] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         assert.isNotNull(await screen.findByText("n0 -> n6"));
     });
@@ -634,6 +733,8 @@ describe("the inspector", () => {
         const edge = made.data.edges().find((each) => each.source === "Station");
         await act(async () => {
             await made.selection.apply({ edges: [edge?.id ?? ""] });
+            // The Inspector redraws after the frame that shows the change.
+            await made.afterFrame();
         });
         await screen.findByRole("group", { name: "minutes" });
         assert.include(screen.getByRole("button", { name: /^From/ }).textContent, "Station");
@@ -651,6 +752,7 @@ describe("the inspector", () => {
         ]) {
             await act(async () => {
                 await select();
+                await on.afterFrame();
             });
             const names = controlNames();
             assert.deepEqual(names, [...new Set(names)]);
@@ -661,6 +763,8 @@ describe("the inspector", () => {
         const { session: on, store } = await renderInspector();
         await act(async () => {
             await on.selection.apply({ nodes: ["n2"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
         });
         for (const gone of [
             { kind: "run-row", id: "no-such-run" },
@@ -692,6 +796,128 @@ describe("the inspector", () => {
         });
         assert.equal(screen.getByRole("heading", { level: 2 }).textContent, "Graph");
         assert.deepEqual(store.get().inspected, source, "a Replace lists the load again under the same row");
+    });
+
+    it("speaks the graph's size in its heading, and its From link opens the Data place", async () => {
+        const { session: on, store } = await renderInspector();
+        const heading = screen.getByRole("heading", { level: 2 });
+        assert.equal(heading.textContent, "Graph");
+        assert.equal(heading.getAttribute("aria-label"), "Graph, Two rings: 12 nodes, 13 edges");
+        // Written by hand, the graph has no source: no From line.
+        assert.isNull(screen.queryByRole("button", { name: /^From / }));
+
+        await act(async () => {
+            await on.data.import({ config: { file: new File(["from,to\nx,y\n"], "extra.csv") } });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
+        });
+        await userEvent.click(page.getByRole("button", { name: "From extra.csv", exact: true }));
+        assert.deepInclude(store.get(), { page: "panels", place: "data" });
+    });
+
+    it("heads a Sources row with its file and its kind, and its Values with the load", async () => {
+        const { session: on, store } = await renderInspector();
+        await act(async () => {
+            await on.data.import({ config: { file: new File(["from,to\nx,y\n"], "extra.csv") } });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
+        });
+        const load = on.data.sources().find((each) => each.name === "extra.csv");
+        assert.isDefined(load);
+        act(() => {
+            store.set({ inspected: { kind: "source", id: `source:${load?.key ?? ""}` } });
+        });
+        await waitFor(() => {
+            assert.equal(document.querySelector("[data-inspected]")?.getAttribute("data-inspected"), "source");
+        });
+        assert.equal(screen.getByRole("heading", { level: 2 }).textContent, "extra.csv");
+        assert.isNull(screen.queryByRole("tab", { name: "Values" }), "one body, no tabs");
+        // Its verbs are its Sources row's.
+        await userEvent.click(page.getByRole("button", { name: "Source actions", exact: true }));
+        assert.isNotEmpty(await screen.findAllByRole("menuitem"));
+    });
+
+    it("counts a node's notes in its header, and the count opens the Notes place", async () => {
+        const { session: on, store } = await renderInspector();
+        on.notes.add({ text: "Where it starts", targets: [{ node: "n3" }] });
+        on.notes.add({ text: "Still the start", targets: [{ node: "n3" }] });
+        await act(async () => {
+            await on.selection.apply({ nodes: ["n3"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
+        });
+        await userEvent.click(page.getByRole("button", { name: "2 notes", exact: true }));
+        assert.deepInclude(store.get(), { page: "panels", place: "notes" });
+    });
+
+    it("speaks the graph's size alone when no project is named", async () => {
+        const { store } = await renderInspector();
+        act(() => {
+            store.set({ project: null });
+        });
+        await waitFor(() => {
+            assert.equal(
+                screen.getByRole("heading", { level: 2 }).getAttribute("aria-label"),
+                "Graph, 12 nodes, 13 edges",
+            );
+        });
+    });
+
+    it("says in a node's header that a filter hides it", async () => {
+        const { session: on } = await renderInspector();
+        await act(async () => {
+            await on.selection.apply({ nodes: ["n1"] });
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
+        });
+        await screen.findByRole("heading", { level: 2, name: "n1" });
+        assert.isNull(screen.queryByText("Node, hidden by a filter"));
+        await act(async () => {
+            await on.visibility.setSteps([
+                { id: "s1", on: true, rule: { kind: "range", attribute: "data.shared", min: 5, nodes: "ends" } },
+            ]);
+            // The Inspector redraws after the frame that shows the change.
+            await on.afterFrame();
+        });
+        assert.isFalse(on.visibility.isVisible("n1"));
+        assert.deepEqual([...on.selection.nodes], ["n1"]);
+        await screen.findByText("Node, hidden by a filter");
+    });
+
+    it("moves a layer into a folder from its header's actions, and selects what it paints", async () => {
+        const { session: on, store } = await renderInspector();
+        const layer = await on.styles.add({
+            name: "First node",
+            target: "node",
+            selector: { match: "expression", where: "data.label == 'Node 0'" },
+            set: { "node.color": "#cc79a7" },
+        });
+        const folder = await on.styles.addFolder("Annotations");
+        await on.styles.settled();
+        const id = on.styles.get(layer.id)?.row ?? layer.id;
+        act(() => {
+            store.set({ inspected: { kind: "layer-row", id } });
+        });
+        // Spoken as its tree row says it: name, kind and how many it paints.
+        await screen.findByRole("heading", { level: 2, name: "First node, node layer, 1 node" });
+
+        await userEvent.click(page.getByRole("button", { name: "Layer actions", exact: true }));
+        await userEvent.hover(page.getByRole("menuitem", { name: "Move to folder", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Annotations", exact: true }));
+        await waitFor(() => {
+            const inFolder = on.styles.tree().find((row) => row.id === folder.id);
+            assert.deepEqual(
+                inFolder?.children.map((child) => child.id),
+                [id],
+            );
+        });
+
+        // Select what it paints is the row menu's, the one path to it in the header.
+        await userEvent.click(page.getByRole("button", { name: "Layer actions", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Select what it paints", exact: true }));
+        await waitFor(() => {
+            assert.deepEqual([...on.selection.nodes], ["n0"]);
+        });
     });
 
     it("draws a filter step as a gone row: its card is edited in the Filters section", async () => {

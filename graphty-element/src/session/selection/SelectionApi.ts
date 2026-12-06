@@ -36,6 +36,7 @@ import { type GraphSnapshot, INVALID_INDEX, maskTest, type U8, type U32 } from "
 
 import type { EdgeId, NodeId, Path, Query, ScopeId, ScopeInput, Selector } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
+import { edgeAttributeOf } from "../edgeAttribute";
 import { deepFreeze } from "../project/draft";
 import { arrayColumn, computeColumnStatistics } from "../results/statistics";
 import type { ResultsApi } from "../results/types";
@@ -212,7 +213,12 @@ export interface SelectionAttributeStatistics {
      * first. Absent for a numeric attribute, and for one with more distinct values than a legend
      * could hold.
      */
-    readonly distribution?: readonly { readonly value: string; readonly count: number }[];
+    readonly distribution?: readonly {
+        /** One value of the attribute, as text. */
+        readonly value: string;
+        /** How many selected nodes hold it. */
+        readonly count: number;
+    }[];
     /** The same average across every node in the graph, so the selection can be compared to it. */
     readonly graphMean?: number;
     /** Whether the selection sits above, below or exactly on the graph's average. */
@@ -255,7 +261,12 @@ export interface SelectionStatistics {
      * The lowest and highest degree among the selected nodes: how many edges touch each, the
      * value a rule reads as `graphty.degree`. Absent while no node is selected.
      */
-    readonly degree?: { readonly min: number; readonly max: number };
+    readonly degree?: {
+        /** The lowest degree of a selected node. */
+        readonly min: number;
+        /** The highest degree of a selected node. */
+        readonly max: number;
+    };
 }
 
 /**
@@ -370,7 +381,12 @@ export interface SelectionApi {
      * @throws The same `GraphtyError` as `apply` for a target it refuses, such as `E_BAD_SELECTOR`
      *   for a rule it cannot read.
      */
-    count(target: SelectionTarget): Promise<{ readonly nodes: number; readonly edges: number }>;
+    count(target: SelectionTarget): Promise<{
+        /** How many nodes the target names. */
+        readonly nodes: number;
+        /** How many edges the target names. */
+        readonly edges: number;
+    }>;
     /**
      * Which nodes and edges `apply(target)` would select, without changing the selection: the ids
      * behind {@link SelectionApi.count}, read the same way, so a consumer can list or narrow to a
@@ -385,7 +401,12 @@ export interface SelectionApi {
      * @throws The same `GraphtyError` as `apply` for a target it refuses.
      * @since 3.36.0
      */
-    members(target: SelectionTarget): Promise<{ readonly nodes: readonly NodeId[]; readonly edges: readonly EdgeId[] }>;
+    members(target: SelectionTarget): Promise<{
+        /** The ids of the nodes the target names. */
+        readonly nodes: readonly NodeId[];
+        /** The ids of the edges the target names. */
+        readonly edges: readonly EdgeId[];
+    }>;
     /**
      * Which paths a rule reads that nothing in this session answers, before it is applied: a rule
      * over a misspelt column matches nothing, which reads like a correct answer of zero. Each
@@ -427,7 +448,12 @@ export interface SelectionApi {
      * @returns The node ids and edge ids, or null.
      * @since 3.40.0
      */
-    previous(): { readonly nodes: readonly NodeId[]; readonly edges: readonly EdgeId[] } | null;
+    previous(): {
+        /** The ids of the nodes the last emptying took away that are still in the graph. */
+        readonly nodes: readonly NodeId[];
+        /** The ids of the edges the last emptying took away that are still in the graph. */
+        readonly edges: readonly EdgeId[];
+    } | null;
     /**
      * Select {@link SelectionApi.previous} again, in place of whatever is selected now: the "bring
      * it back" after a clear. Like every selection change it adds no undo step. With nothing to
@@ -478,12 +504,18 @@ export interface SelectionApi {
     /**
      * The elements a {@link SelectionApi.peek} is showing now, or null.
      */
-    readonly peeked: { readonly nodes: number; readonly edges: number } | null;
+    readonly peeked: {
+        /** How many nodes the peek shows. */
+        readonly nodes: number;
+        /** How many edges the peek shows. */
+        readonly edges: number;
+    } | null;
     /**
-     * Point at some elements for a moment: a neutral halo on them, drawn by a style layer the element
-     * holds above every other, while the rest of the picture stays as it is. It adds no undo step,
-     * changes neither the selection nor the camera, and is never saved. `null` clears it; so does a
-     * change to the graph, and the session's end.
+     * Point at some elements for a moment: they are in the state `"peeked"` until it clears, and an
+     * ordinary layer selecting `{ match: "state", state: "peeked" }` draws them (the default rows'
+     * Peeked row, a slate halo and band, with the `startingRows` setting on). It adds no undo
+     * step, changes neither the selection nor the camera, and is never saved. `null` clears it; so
+     * does a change to the graph, and the session's end.
      *
      * ```ts
      * await session.selection.peek({ where: "data.group == `3`" });
@@ -493,7 +525,12 @@ export interface SelectionApi {
      * @returns How many nodes and edges it names.
      * @throws The same error as `apply` for a target it refuses.
      */
-    peek(target: SelectionTarget | null): Promise<{ readonly nodes: number; readonly edges: number }>;
+    peek(target: SelectionTarget | null): Promise<{
+        /** How many nodes the peek shows; 0 after a clear. */
+        readonly nodes: number;
+        /** How many edges the peek shows; 0 after a clear. */
+        readonly edges: number;
+    }>;
     /**
      * Keep this selection under a name, as a kept set created from the selection, so it can be
      * named as `{ set: id }` later.
@@ -1586,9 +1623,11 @@ class Selection implements SelectionOwner {
                 ? {}
                 : {
                       edgeValue: (edge: number, path: Path): unknown =>
-                          records.edgeAttributes(edge)?.[
-                              path.startsWith(ATTRIBUTE_PREFIX) ? path.slice(ATTRIBUTE_PREFIX.length) : path
-                          ],
+                          edgeAttributeOf(
+                              records,
+                              edge,
+                              path.startsWith(ATTRIBUTE_PREFIX) ? path.slice(ATTRIBUTE_PREFIX.length) : path,
+                          ),
                   }),
         };
     }

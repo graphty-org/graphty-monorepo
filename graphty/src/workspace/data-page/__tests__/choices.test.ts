@@ -137,6 +137,8 @@ describe("the Data page's choices", () => {
         };
         const choices = carriedChoices(draft, carried);
         assert.equal(choices.unmatched, "add");
+        // A load that named no unmatched choice made the node, so it reopens on Add.
+        assert.equal(carriedChoices(draft, { mapping: carried.mapping }).unmatched, "add");
         assert.equal(roleOf(draft, table, "from_station", choices), "source");
         assert.equal(roleOf(draft, table, "to_station", choices), "target");
         assert.notEqual(roleOf(draft, table, "trips", choices), "weight");

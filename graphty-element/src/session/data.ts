@@ -87,6 +87,7 @@ import {
     type LocationListing,
     readPlaceSource,
     resolveLocation,
+    unplacedRows,
 } from "../layout/locationMap/source";
 import { eachAdjacentArc } from "./adjacency";
 import { describeAttributes, describeShownFigures } from "./attributes";
@@ -160,6 +161,7 @@ import {
     ISSUES_VALUE,
     type IssueState,
     NO_ISSUE_STATE,
+    type PlaceRows,
 } from "./issues";
 import {
     frozen,
@@ -1142,9 +1144,9 @@ interface VisibleMasks {
 const STRUCTURAL_EDGE_ROLES: ReadonlySet<ColumnRole> = new Set(["source", "target", "edgeId"]);
 
 /**
- * The node location column of place names and the rows the gazetteer could not place, once the
- * location map has loaded the layers it needs; null before then, or when the location is not
- * place names.
+ * The node location columns and their rows with no place on the map: coordinates that are blank,
+ * unreadable or out of range, and, once the location map has loaded the layers it needs, place
+ * names the gazetteer could not place. Null when no node carries a location.
  * @param columns - The attributes.
  * @param nodes - The node records.
  * @param known - `data.knownFields`.
@@ -1154,12 +1156,8 @@ function placeRows(
     columns: readonly AttributeDescriptor[],
     nodes: readonly NodeRecord[],
     known: Parameters<typeof chosenLocation>[1],
-): { column: string; unmatched: readonly number[]; ambiguous: readonly number[] } | null {
+): PlaceRows | null {
     const places = cachedGazetteer();
-    if (Object.keys(places).length === 0) {
-        return null;
-    }
-
     const values = columns.flatMap((c) =>
         c.kind === "node" ? [{ name: c.name, values: nodes.map((row) => row[c.name]) }] : [],
     );
@@ -1169,14 +1167,20 @@ function placeRows(
         (name) => values.find((c) => c.name === name)?.values ?? null,
         places,
     );
-    if (isLocationRefusal(answer) || answer.source.kind !== "place") {
+    if (isLocationRefusal(answer)) {
         return null;
     }
 
-    const reading = readPlaceSource(answer.source, places);
+    const { source } = answer;
+    if (source.kind !== "place") {
+        const named = source.kind === "location" ? [source.column] : [source.latitude, source.longitude];
+        return { columns: named, unmatched: [], ambiguous: [], unplaced: unplacedRows(source) };
+    }
+
+    const reading = readPlaceSource(source, places);
     return reading === null
         ? null
-        : { column: answer.source.column, unmatched: reading.unmatched, ambiguous: reading.ambiguous };
+        : { columns: [source.column], unmatched: reading.unmatched, ambiguous: reading.ambiguous, unplaced: [] };
 }
 
 /** The `data.knownFields` key each role of each kind is written to. */

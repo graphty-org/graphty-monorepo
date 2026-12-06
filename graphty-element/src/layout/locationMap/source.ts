@@ -8,7 +8,13 @@
  * planning can import it.
  */
 
-import { angleFromColumn, detectLocationFormat } from "babylonjs-map/location";
+import {
+    angleFromColumn,
+    detectLocationFormat,
+    isLocationError,
+    latLonFromColumns,
+    parseColumnValue,
+} from "babylonjs-map/location";
 
 import {
     type Gazetteer,
@@ -540,6 +546,29 @@ export function readPlaceSource(source: PlaceSource, gazetteer: Gazetteer): Plac
     }
 
     return readPlaces(source.values, source.role, within, gazetteer);
+}
+
+/**
+ * The rows of a coordinate source that give no point: blank, unreadable or out of range, read as
+ * the location map reads them with `format: "auto"`.
+ * @param source - The latitude and longitude pair, or the location column.
+ * @returns The rows, in order.
+ */
+export function unplacedRows(source: CoordinateSource): number[] {
+    const format = source.kind === "location" ? (detectLocationFormat(source.values).format ?? "decimal") : null;
+    const count = source.kind === "location" ? source.values.length : source.lat.length;
+    const rows: number[] = [];
+    for (let row = 0; row < count; row++) {
+        const point =
+            source.kind === "location"
+                ? parseColumnValue(source.values[row], format ?? "decimal")
+                : latLonFromColumns(source.lat[row], source.lon[row]);
+        if (isLocationError(point)) {
+            rows.push(row);
+        }
+    }
+
+    return rows;
 }
 
 /**

@@ -261,7 +261,8 @@ describe("the sources member: writing", () => {
         const session = await csvThenNetwork();
         await session.data.expand(["valjean"]);
         const { doc } = await save(session);
-        assert.deepEqual(nodeRecords(doc).get("javert")?.["_source.loads"], ["s2/x1"]);
+        // s2 supplied it too: an expansion's rows are its load's (issue #11686).
+        assert.deepEqual(nodeRecords(doc).get("javert")?.["_source.loads"], ["s2", "s2/x1"]);
         const part = entries(doc)[1].source as { expansions: Record<string, unknown>[] };
         assert.deepEqual(
             part.expansions.map((expansion) => [expansion.id, expansion.ids]),

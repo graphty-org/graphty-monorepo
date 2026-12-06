@@ -17,6 +17,17 @@
 import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph } from "../../src/Graph";
+import { dataManagerInternals } from "../../src/managers/DataManager";
+import type { Node } from "../../src/Node";
+
+/**
+ * The nodes built so far, building none: under "batched" reading `getNodes()` would build every row a `Node`.
+ * @param graph - The graph.
+ * @returns They.
+ */
+function built(graph: Graph): Node[] {
+    return [...dataManagerInternals.builtNodes(graph.getDataManager())];
+}
 
 const COUNT = 10_000;
 const SIDE = Math.ceil(Math.sqrt(COUNT));
@@ -39,8 +50,10 @@ afterEach(() => {
     }
 });
 
-// The "objects" path: under "batched" a row's label is built when the batch's row builds end, out of the clock's sight.
-describe("turning labels on for nodes drawn as objects", () => {
+// Both render paths: under "batched" a row's label was built when the batch's row builds ended, out of the clock's
+// sight, so one frame built every label (0.5 s at 1,000 nodes in the graphty app), and a row has no `Node` to rank
+// by view until its label builds one.
+describe.each(["objects", "batched"] as const)("turning labels on for nodes drawn %s", (path) => {
     it("builds the labels over several frames after a cheap color pass", async () => {
         const container = document.createElement("div");
         container.style.width = "480px";
@@ -52,7 +65,7 @@ describe("turning labels on for nodes drawn as objects", () => {
             container.remove();
         });
         await graph.init();
-        graph.setRenderPath("objects");
+        graph.setRenderPath(path);
         await graph.addNodes(NODES);
         await graph.setLayout("fixed", { dim: 3 });
         await graph.waitForStableFrame();
@@ -67,7 +80,7 @@ describe("turning labels on for nodes drawn as objects", () => {
         });
         await graph.waitForPainted();
 
-        const labeled = (): number => graph.getNodes().filter((node) => node.label !== undefined).length;
+        const labeled = (): number => built(graph).filter((node) => node.label !== undefined).length;
         const perFrame: number[] = [];
         let before = labeled();
         const observer = graph.scene.onAfterRenderObservable.add(() => {
@@ -107,7 +120,7 @@ describe("turning labels on for nodes drawn as objects", () => {
             container.remove();
         });
         await graph.init();
-        graph.setRenderPath("objects");
+        graph.setRenderPath(path);
         await graph.addNodes(NODES);
         await graph.setLayout("fixed", { dim: 3 });
         await graph.waitForStableFrame();
@@ -116,8 +129,8 @@ describe("turning labels on for nodes drawn as objects", () => {
         await graph.zoomToNodes([target]);
         await graph.waitForStableFrame();
 
-        const labeled = (): number => graph.getNodes().filter((node) => node.label !== undefined).length;
-        const targetLabeled = (): boolean => graph.getNodes().find((node) => node.id === target)?.label !== undefined;
+        const labeled = (): number => built(graph).filter((node) => node.label !== undefined).length;
+        const targetLabeled = (): boolean => built(graph).find((node) => node.id === target)?.label !== undefined;
         const perFrame: number[] = [];
         let framesBeforeTarget = -1;
         const observer = graph.scene.onAfterRenderObservable.add(() => {

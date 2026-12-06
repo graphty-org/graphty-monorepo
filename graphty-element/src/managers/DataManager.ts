@@ -528,6 +528,11 @@ export const dataManagerInternals = {} as {
      * when the work returns.
      */
     buildRowsTogether<T>(manager: DataManager, work: () => T): T;
+    /**
+     * Inside {@link buildRowsTogether}: paint the rows built so far now, rather than when the work returns, so a
+     * caller that watches the clock sees what their paint cost. What their paint lets go is still disposed together.
+     */
+    paintBuiltSoFar(manager: DataManager): void;
     /** Build the `Node` of every row stored with no `Node` yet, then the `Edge` of every edge stored with none. */
     buildAll(manager: DataManager): void;
     /**
@@ -988,6 +993,11 @@ export class DataManager implements Manager {
         };
         dataManagerInternals.buildRow = (manager, id) => manager.buildRow(id);
         dataManagerInternals.buildRowsTogether = (manager, work) => manager.buildRowsTogether(work);
+        dataManagerInternals.paintBuiltSoFar = (manager) => {
+            if (manager.builtTogether !== null) {
+                paintBuilt(manager.builtTogether.splice(0));
+            }
+        };
         dataManagerInternals.nodeList = (manager) => manager.nodeMap.lazyValues();
         dataManagerInternals.edgeList = (manager) => manager.edgeMap.lazyValues();
         dataManagerInternals.buildAll = (manager) => {
@@ -3081,7 +3091,10 @@ export class DataManager implements Manager {
             this.builtUnpainted(`n:${JSON.stringify(nodeId)}`, "node", index);
         } else {
             this.graphContext.getStylePainter?.()?.queue("node", index);
-            this.paintUndrawn = true;
+            // A `Node` built with its row's paint is painted before any frame (`paintBuiltRow`), so no frame need wait
+            // for it. Held until the painter's queue empties, a label build spread over frames under "batched" (each
+            // labeled row builds its `Node`) drew no frame until its last row: 0.5-1 s at 1,000-5,000 nodes.
+            this.paintUndrawn ||= late.paint === null;
         }
 
         // A row stored earlier is built from the paint it is about to take, so that paint keeps the

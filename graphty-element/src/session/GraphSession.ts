@@ -5058,16 +5058,43 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // second at 100k nodes). It is made while idle after the data moves, a slice at a time with the
     // thread handed back between slices, so neither the run that reads it -- a click on Analyze's
     // Run -- nor an input that lands while it is made waits on the whole pass (#10801).
+    // A running layout is not idle: every slice taken while it runs is taken from a frame. A load starts the layout,
+    // so the pass of a 10,000-node graph (about 200 ms of slices and sorts) landed in the layout's first second and
+    // slowed its landings by a seventh (#11749). The pass waits while the layout runs, and goes on once it rests or
+    // is paused; a layout that never rests leaves the digest to be made when a run reads it, as before #10801.
     let digestAsked = false;
     let digesting: object | null = null;
     const live = (): boolean =>
         !teardown.signal.aborted && !(store.store as { readonly isDisposed?: boolean }).isDisposed;
+    const layoutStill = (): Promise<void> =>
+        session.layout.motion !== "running"
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                  const done = (): void => {
+                      off();
+                      teardown.signal.removeEventListener("abort", done);
+                      resolve();
+                  };
+                  const off = session.on("layout:motion-changed", ({ motion }) => {
+                      if (motion !== "running") {
+                          done();
+                      }
+                  });
+                  teardown.signal.addEventListener("abort", done);
+              });
     const digestInSlices = async (graph: ProjectState["graph"]): Promise<void> => {
-        const work = dataDigestInSlices(graph, snapshot);
         // Stopped when the data moves again (a newer pass is asked for) or the session ends.
+        const current = (): boolean => live() && dispatcher.state.graph === graph;
+        await layoutStill();
+        if (!current()) {
+            return;
+        }
+
+        const work = dataDigestInSlices(graph, snapshot);
         for (let step = work.next(); step.done !== true; step = work.next()) {
             await nextTask();
-            if (!live() || dispatcher.state.graph !== graph) {
+            await layoutStill();
+            if (!current()) {
                 return;
             }
         }

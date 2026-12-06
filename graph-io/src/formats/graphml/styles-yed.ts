@@ -20,6 +20,7 @@ import {
     flattenQuadSpline,
     naturalSplineControls,
     nodeOffsetsToPoints,
+    routeMiddle,
 } from "../../styles/canon/bends.js";
 import { canonColor, colorOpacity, hexChannels } from "../../styles/canon/color.js";
 import { canonEnum, isBoldWeight } from "../../styles/canon/enums.js";
@@ -2972,22 +2973,6 @@ const YED_PORT_SLACK = 1e-6;
 const YED_STRAIGHTNESS = 0.1;
 
 /**
- * Where graphty-element hangs an edge's label on a route drawn through these points (its centers and bends): the
- * middle of its middle segment, or the joint between its two middle ones; `labelOffsetX` / `labelOffsetY` move it
- * from there.
- * @param points - the route, from the source's center to the target's
- * @returns the point
- */
-export function routeMiddle(points: readonly BendPoint[]): BendPoint {
-    const m = points.length - 1;
-    if (m % 2 === 0) {
-        return points[m / 2];
-    }
-    const [a, b] = [points[(m - 1) / 2], points[(m + 1) / 2]];
-    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-}
-
-/**
  * Where a yEd edge label model's position sits: along the line, and -1 left of it, 0 on it, 1 right of it, or `above`
  * it on the page (left of a vertical line).
  */
@@ -3110,6 +3095,9 @@ function edgeLabelCenter(label: YedEdgeLabel, line: readonly BendPoint[]): BendP
         return null;
     }
     const [along, where] = spot;
+    if (label.spot === "centered/center") {
+        return centeredOnSegment(line, label.width);
+    }
     const length = lineLength(line);
     const end = YED_EDGE_LABEL_END + label.width / 2;
     const reach = { source: end, middle: length / 2, target: Math.max(0, length - end) };
@@ -3120,6 +3108,30 @@ function edgeLabelCenter(label: YedEdgeLabel, line: readonly BendPoint[]): BendP
     const side = where === "above" ? upwardSide : where;
     const clear = label.distance + (label.lines * YED_LABEL_LINE * label.fontSize + YED_LABEL_BOX_PADDING) / 2;
     return [at[0] - side * dir[1] * clear, at[1] + side * dir[0] * clear];
+}
+
+/**
+ * The middle of a `centered` label: half way along its line, kept on the segment that point falls on (the earlier one
+ * at a bend) with its half width and `YED_SMART_EDGE_LABEL_END` clear of that segment's ends, so a label whose middle is
+ * a bend slides back along the segment before it (gml-specimen-edge-labels-p2 `configuration-autoflipping`, a
+ * two-segment line yEd labels about a third of the way along).
+ * @param line - the line drawn between the nodes' sides
+ * @param width - the label's width
+ * @returns the point
+ */
+function centeredOnSegment(line: readonly BendPoint[], width: number): BendPoint {
+    let left = lineLength(line) / 2;
+    for (let i = 1; i < line.length; i++) {
+        const [a, b] = [line[i - 1], line[i]];
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (length > 0 && (left <= length || i === line.length - 1)) {
+            const end = Math.min(length / 2, YED_SMART_EDGE_LABEL_END + width / 2);
+            const t = Math.min(length - end, Math.max(end, left)) / length;
+            return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        }
+        left -= length;
+    }
+    return line[0];
 }
 
 /**
@@ -3191,7 +3203,7 @@ export function putEdgeLabelAt(
     if (center?.every(Number.isFinite) !== true) {
         return;
     }
-    const hang = routeMiddle(route);
+    const hang = routeMiddle(route.flat());
     put("labelPosition", "center");
     put("labelOffsetX", num6(center[0] - hang[0]) || null);
     put("labelOffsetY", num6(center[1] - hang[1]) || null);

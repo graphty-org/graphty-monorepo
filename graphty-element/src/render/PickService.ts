@@ -37,6 +37,7 @@ import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
 import { type EdgeCandidates, edgeDrawChanges, type EdgeIdTarget } from "./EdgeIdTarget";
 import { ID_NONE, ID_OBJECT, type IdDrawn, type IdPick, MIN_RADIUS_PX, type NodeIdTarget } from "./NodeIdTarget";
+import { sceneWrites } from "./sceneWrites";
 
 /**
  * Picks that walk every mesh or every row, counted so a test can show a pointer move makes none:
@@ -69,6 +70,42 @@ export const nodeMeshMoves = { count: 0 };
  * ponytail: one count for every graph, as {@link nodeMeshMoves} is; a count per scene if that shows up.
  */
 export const edgePlacements = { count: 0 };
+
+/** How many notes {@link notePickRow} keeps; more since a table was made and it is made again. */
+const PICK_ROW_NOTES = 256;
+
+/**
+ * The nodes whose row in a frozen graph's table of nodes may have changed, the last {@link PICK_ROW_NOTES} of them:
+ * `count` counts every note, and note `n` sits at `nodes[n % PICK_ROW_NOTES]`.
+ * ponytail: one log for every graph, as {@link nodeMeshMoves} is; a log per scene if busy graphs push each other out.
+ */
+const pickRowNotes = { count: 0, nodes: new Array<FrozenNode | undefined>(PICK_ROW_NOTES) };
+
+/**
+ * Note that a node's row in its graph's table of nodes may have changed: it moved, was scaled or stretched, was handed
+ * another mesh, anchor or source, or was made pickable or not. The table then rewrites that row alone instead of every node's
+ * (issue #11358). A change this does not note -- a mesh shown, hidden, reparented or disposed -- moves
+ * {@link sceneWrites}, and the table is made again.
+ * @param node - The node.
+ */
+export function notePickRow(node: FrozenNode): void {
+    pickRowNotes.nodes[pickRowNotes.count % PICK_ROW_NOTES] = node;
+    pickRowNotes.count++;
+}
+
+/**
+ * Drop a disposed scene's nodes from the {@link pickRowNotes}: the log is module-wide, and a note left there held the
+ * node, and through it its graph, its scene and its data, after the element was removed.
+ * @param scene - The disposed scene.
+ */
+function forgetPickRows(scene: Scene): void {
+    const { nodes } = pickRowNotes;
+    for (let at = 0; at < nodes.length; at++) {
+        if (nodes[at]?.drawnAnchor.getScene() === scene) {
+            nodes[at] = undefined;
+        }
+    }
+}
 
 /**
  * The edges drawn with no `Edge` on the `"batched"` path (`EdgeRowLines`), as an edge pick reads them: each shown
@@ -322,15 +359,24 @@ export function filterPointerPicks(scene: Scene): void {
             let test = base;
             return (mesh, thinInstanceIndex = -1) => {
                 if (thinInstanceIndex < 0 && mesh === scene.meshes[0]) {
-                    const pressed = pointerAnswer(scene, key);
-                    if (pressed === undefined) {
+                    const answer = pointerAnswer(scene, key);
+                    if (answer === undefined) {
                         pickWork.pointerPicks++;
                         const pointer = scene.unTranslatedPointer;
                         scene.createPickingRayToRef(pointer.x, pointer.y, null, ray, scene.cameraToUseForPointers);
                         test = withFrozenRows(scene, pointer.x, pointer.y, alongRay(scene, ray, base), base);
                     } else {
                         pickWork.pointerAnswers++;
-                        test = (candidate, index) => candidate === pressed && base(candidate, index);
+                        const { mesh: pressed, info } = answer;
+                        test = (candidate, index) => {
+                            const admitted = candidate === pressed && base(candidate, index);
+                            // A mesh with thin instances is tested once per instance, which one hit cannot answer.
+                            if (admitted && info !== null && !candidate.hasThinInstances) {
+                                answerNextIntersect(candidate, info);
+                            }
+
+                            return admitted;
+                        };
                     }
                 }
 
@@ -350,13 +396,40 @@ export function filterPointerPicks(scene: Scene): void {
 }
 
 /** The last pick over `scene.meshes` ({@link pickMeshes}), for {@link pickPressedNodeId}. */
-let lastMeshPick: { readonly scene: Scene; readonly mesh: AbstractMesh | null; readonly onTop: boolean } | null = null;
+let lastMeshPick: {
+    readonly scene: Scene;
+    readonly mesh: AbstractMesh | null;
+    readonly onTop: boolean;
+    readonly info: PickingInfo;
+} | null = null;
+
+/**
+ * Answer the next `intersects` call on a mesh with a hit already made, then put its own `intersects` back: Babylon's
+ * pick of a pointer event tests the one mesh the element's pick at the same point hit, and that pick already holds
+ * Babylon's hit on it, so the mesh's box and triangles are not tested a second time (issue #11629).
+ * @param mesh - The mesh Babylon's pick has just admitted.
+ * @param info - The element's hit on it at the same point.
+ */
+function answerNextIntersect(mesh: AbstractMesh, info: PickingInfo): void {
+    const own = Object.getOwnPropertyDescriptor(mesh, "intersects");
+    mesh.intersects = () => {
+        if (own === undefined) {
+            Reflect.deleteProperty(mesh, "intersects");
+        } else {
+            Object.defineProperty(mesh, "intersects", own);
+        }
+
+        return info;
+    };
+}
 
 /** An element pick at the pointer that stands for Babylon's own pick there: the point, and the mesh it found. */
 interface PointerAnswer {
     readonly x: number;
     readonly y: number;
     readonly mesh: AbstractMesh | null;
+    /** Babylon's hit on `mesh` when the element's pick made one, so Babylon's own pick does not test `mesh` again. */
+    readonly info: PickingInfo | null;
 }
 
 /** The press each scene's next pointer-down pick answers with; see {@link pickPressedNodeId}. */
@@ -394,7 +467,13 @@ function pickAnswering(scene: Scene, answers: WeakMap<Scene, PointerAnswer>): No
     // answer Babylon's nearest-hit pick gives too. The batched path's rows have no mesh to answer with.
     const frozen = !rowScans.has(scene) && frozenRowScanOf(scene) !== undefined;
     if (pick !== null && pick.scene === scene && !pick.onTop && !rowScans.has(scene) && !transitionUnderWay(scene)) {
-        answers.set(scene, { x, y, mesh: frozen ? (picked as AbstractMesh | null) : pick.mesh });
+        const mesh = frozen ? (picked as AbstractMesh | null) : pick.mesh;
+        answers.set(scene, {
+            x,
+            y,
+            mesh,
+            info: mesh !== null && mesh === pick.mesh && pick.info.hit ? pick.info : null,
+        });
     } else {
         answers.delete(scene);
     }
@@ -417,16 +496,16 @@ function meshPickMade(): typeof lastMeshPick {
  * answers its move, which takes it, so no later move reads an answer made before the nodes moved (issue #11212).
  * @param scene - The scene.
  * @param key - Which of Babylon's picks asks.
- * @returns The mesh, null for none, or undefined.
+ * @returns The answer (its mesh null for none), or undefined.
  */
-function pointerAnswer(scene: Scene, key: (typeof POINTER_PICK_PREDICATES)[number]): AbstractMesh | null | undefined {
+function pointerAnswer(scene: Scene, key: (typeof POINTER_PICK_PREDICATES)[number]): PointerAnswer | undefined {
     const answers = key === "pointerMovePredicate" ? moveAnswers : pressAnswers;
     const answer = answers.get(scene);
     if (key !== "pointerDownPredicate") {
         answers.delete(scene);
     }
 
-    return answer?.x === scene.pointerX && answer.y === scene.pointerY ? answer.mesh : undefined;
+    return answer?.x === scene.pointerX && answer.y === scene.pointerY ? answer : undefined;
 }
 
 /**
@@ -562,13 +641,14 @@ const pointRays = { world: Ray.Zero(), local: Ray.Zero(), inverse: Matrix.Identi
  * distance in if 3D scenes with labels behind nodes need it.
  * @param scene - The scene.
  * @param ray - The point's world ray.
+ * @param planes - The meshes to test: the scene's label planes, or its picture-only nodes' pictures.
  * @returns The plane, or null.
  */
-function labelUnderPoint(scene: Scene, ray: Ray): AbstractMesh | null {
+function labelUnderPoint(scene: Scene, ray: Ray, planes: Iterable<AbstractMesh> | undefined): AbstractMesh | null {
     let best: AbstractMesh | null = null;
     let bestOnTop = false;
     let bestAlong = Infinity;
-    for (const mesh of labelPlanesOf(scene) ?? []) {
+    for (const mesh of planes ?? []) {
         const onTop = mesh.renderingGroupId >= ON_TOP_RENDERING_GROUP;
         if ((bestOnTop && !onTop) || !drawnPickable(mesh)) {
             continue;
@@ -593,9 +673,31 @@ function labelUnderPoint(scene: Scene, ray: Ray): AbstractMesh | null {
     return best;
 }
 
+/** Each scene's pictures of nodes drawn only as a picture (shape "none"), which {@link rowUnderPoint} tests as a label. */
+const pictureMeshes = new WeakMap<Scene, Set<AbstractMesh>>();
+
+/**
+ * Let {@link rowUnderPoint} find a picture-only node by its picture, as `pickNodeId` does (issue #11502): the mesh
+ * carries `metadata.nodeId` and is tested until it is disposed. A node restyled with a body builds new pictures, which
+ * are not kept, and disposes these.
+ * @param mesh - The node's picture (image, glyph or pie).
+ */
+export function keepPicturePick(mesh: AbstractMesh): void {
+    const scene = mesh.getScene();
+    let meshes = pictureMeshes.get(scene);
+    if (meshes === undefined) {
+        meshes = new Set();
+        pictureMeshes.set(scene, meshes);
+    }
+
+    meshes.add(mesh);
+    mesh.onDisposeObservable.addOnce(() => pictureMeshes.get(scene)?.delete(mesh));
+}
+
 /**
  * What a click at a canvas point lands on, found from the rows' bounds and the label planes alone: no Babylon pick over
- * `scene.meshes`, no frame and no GPU. A label that takes the pointer answers first ({@link labelUnderPoint}); then, on
+ * `scene.meshes`, no frame and no GPU. A label that takes the pointer answers first ({@link labelUnderPoint}), then the
+ * picture of a node drawn only as one ({@link keepPicturePick}); then, on
  * the `"batched"` path, the row table, and then the few rows drawn as objects of their own, which the batches leave
  * out of it; on the `"objects"` path, a table of the built nodes near the point (or the frozen scene's, while nothing
  * moves).
@@ -612,7 +714,9 @@ export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint
     }
 
     scene.createPickingRayToRef(x, y, null, pointRays.world, null, false);
-    const label = labelUnderPoint(scene, pointRays.world);
+    const label =
+        labelUnderPoint(scene, pointRays.world, labelPlanesOf(scene)) ??
+        labelUnderPoint(scene, pointRays.world, pictureMeshes.get(scene));
     if (label !== null) {
         return { id: (label.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId };
     }
@@ -623,13 +727,18 @@ export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint
         return { id: held?.rows.idAt(batched.row) };
     }
 
-    if (held === undefined) {
-        return {};
+    let id: NodeIdType | undefined;
+    if (held !== undefined) {
+        const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
+        const hit = scan.shapeRayHit(x, y)?.row;
+        id = hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id;
     }
 
-    const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
-    const hit = scan.shapeRayHit(x, y)?.row;
-    return { id: hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id };
+    // A node drawn smaller than the pointer can land on is found within NODE_PICK_MIN_RADIUS_PX, as a click finds it
+    // (pickAsDrawn): a camera move under a still pointer re-picks here, and must not drop that hover.
+    return {
+        id: id ?? (smallNodeAnchorNear(scene, x, y)?.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId,
+    };
 }
 
 /** How much a row's bounding radius is padded, so a rounding difference drops no true candidate. */
@@ -798,7 +907,7 @@ function pickMeshes(
     const answer = onTop.hit
         ? { info: onTop, onTop: true }
         : { info: drawnLaterOver(hits, nearestAsDrawn(hits)), onTop: false };
-    lastMeshPick = { scene, mesh: answer.info.pickedMesh, onTop: answer.onTop };
+    lastMeshPick = { scene, mesh: answer.info.pickedMesh, onTop: answer.onTop, info: answer.info };
     return answer;
 }
 
@@ -1606,10 +1715,12 @@ export interface FrozenRows {
     nodeAt(row: number): FrozenNode | undefined;
     /** The id of the node on a row, building its `Node` as the node ID target's hover of the row does. */
     idAt(row: number): NodeIdType | undefined;
+    /** The nodes whose mesh a consumer read, which can move with no note of ours ({@link notePickRow}). */
+    held(): Iterable<FrozenNode>;
 }
 
 /** A built node as the table of a frozen graph's nodes reads it. */
-type FrozenNode = ScannedRow & { readonly drawnBoundingRadius: number; readonly id: NodeIdType };
+export type FrozenNode = ScannedRow & { readonly drawnBoundingRadius: number; readonly id: NodeIdType };
 
 /** The table of a frozen graph's nodes: each row's place in graph-root's space and its radius, 0 when not drawn. */
 class FrozenRowTable implements ScannedTable {
@@ -1630,16 +1741,63 @@ class FrozenRowTable implements ScannedTable {
         this.rows = rows;
         this.rowBounds = new Float32Array(rows * 4);
         for (const node of listed) {
-            const at = node.index * 4;
-            const { x, y, z } = node.drawnAnchor.position;
-            const mesh = node.drawnPickMesh;
-            this.rowBounds[at] = x;
-            this.rowBounds[at + 1] = y;
-            this.rowBounds[at + 2] = z;
-            // As the row table's bound: the drawn radius, or 0 for a node Babylon's pick would not find.
-            this.rowBounds[at + 3] = mesh !== null && drawnPickable(mesh) ? node.drawnBoundingRadius : 0;
+            this.write(node);
             this.byRow[node.index] = node;
         }
+    }
+
+    /**
+     * Write a node's row: its place and, as the row table's bound, its drawn radius, or 0 for a node Babylon's pick
+     * would not find.
+     * @param node - The node.
+     */
+    private write(node: FrozenNode): void {
+        const at = node.index * 4;
+        const { x, y, z } = node.drawnAnchor.position;
+        const mesh = node.drawnPickMesh;
+        this.rowBounds[at] = x;
+        this.rowBounds[at + 1] = y;
+        this.rowBounds[at + 2] = z;
+        this.rowBounds[at + 3] = mesh !== null && drawnPickable(mesh) ? node.drawnBoundingRadius : 0;
+    }
+
+    /**
+     * Rewrite only the rows of the nodes noted since the table was last brought up to date, and of the nodes whose
+     * mesh a consumer holds: a drag moves one node, and a table made again read every node (issue #11358).
+     * @param scene - The scene of the table's graph.
+     * @param since - The {@link pickRowNotes} count it was last brought up to date at.
+     * @param writes - The {@link sceneWrites} count then.
+     * @param held - The nodes whose mesh a consumer read.
+     * @returns False when only a table made again holds: a mesh was shown, hidden, reparented or disposed, more was
+     *     noted than the log keeps, or a node of this graph sits on a row the table does not hold it on.
+     */
+    refresh(scene: Scene, since: number, writes: number, held: Iterable<FrozenNode>): boolean {
+        if (writes !== sceneWrites.count || pickRowNotes.count - since > PICK_ROW_NOTES) {
+            return false;
+        }
+
+        for (let note = since; note < pickRowNotes.count; note++) {
+            const node = pickRowNotes.nodes[note % PICK_ROW_NOTES];
+            if (node === undefined) {
+                continue;
+            }
+
+            if (this.byRow[node.index] === node) {
+                this.write(node);
+            } else if (node.drawnAnchor.getScene() === scene) {
+                return false;
+            }
+        }
+
+        for (const node of held) {
+            if (this.byRow[node.index] !== node) {
+                return false;
+            }
+
+            this.write(node);
+        }
+
+        return true;
     }
 
     centerOf(row: number): Vector3 {
@@ -1648,8 +1806,22 @@ class FrozenRowTable implements ScannedTable {
     }
 }
 
-/** Each objects-path scene's nodes, and the scan of them made for the frozen list now drawn. */
-const frozenRows = new WeakMap<Scene, { readonly rows: FrozenRows; scan: RowScan | null; epoch: number | null }>();
+/**
+ * Each objects-path scene's nodes, and the scan of them made for the frozen list now drawn, with the table it reads
+ * and the root and the {@link pickRowNotes} and {@link sceneWrites} counts that table was brought up to date at.
+ */
+const frozenRows = new WeakMap<
+    Scene,
+    {
+        readonly rows: FrozenRows;
+        scan: RowScan | null;
+        epoch: number | null;
+        table: FrozenRowTable | null;
+        root: TransformNode | null;
+        notes: number;
+        writes: number;
+    }
+>();
 
 /**
  * Let the picks of a scene with no row table answer its nodes from a table of them while its list of what is drawn
@@ -1662,12 +1834,16 @@ export function useFrozenRows(scene: Scene, rows: FrozenRows | null): void {
     if (rows === null) {
         frozenRows.delete(scene);
     } else {
-        frozenRows.set(scene, { rows, scan: null, epoch: null });
+        frozenRows.set(scene, { rows, scan: null, epoch: null, table: null, root: null, notes: 0, writes: 0 });
+        scene.onDisposeObservable.addOnce(() => {
+            forgetPickRows(scene);
+        });
     }
 }
 
 /**
- * The scan of a frozen scene's nodes, made once per freeze.
+ * The scan of a frozen scene's nodes, made once per freeze. Its table is kept from the last freeze with only the rows
+ * of the nodes noted since rewritten ({@link FrozenRowTable.refresh}), and made again only when that cannot hold it.
  * @param scene - The scene.
  * @returns The scan, or undefined while the scene is not frozen or keeps no such table.
  */
@@ -1679,8 +1855,18 @@ function frozenRowScanOf(scene: Scene): RowScan | undefined {
     }
 
     if (held.scan === null || held.epoch !== epoch) {
-        const table = new FrozenRowTable(held.rows.nodes());
-        held.scan = new RowScan(scene, table, (row) => table.byRow[row], held.rows.root());
+        const root = held.rows.root();
+        let { table } = held;
+        if (table === null || held.root !== root || !table.refresh(scene, held.notes, held.writes, held.rows.held())) {
+            table = new FrozenRowTable(held.rows.nodes());
+        }
+
+        const rows = table;
+        held.table = table;
+        held.root = root;
+        held.notes = pickRowNotes.count;
+        held.writes = sceneWrites.count;
+        held.scan = new RowScan(scene, rows, (row) => rows.byRow[row], root);
         held.epoch = epoch;
     }
 

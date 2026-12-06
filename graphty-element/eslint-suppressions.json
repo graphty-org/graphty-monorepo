@@ -56,9 +56,6 @@
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
-    },
-    "unicorn/prefer-modern-math-apis": {
-      "count": 3
     }
   },
   "src/ai/AiController.ts": {

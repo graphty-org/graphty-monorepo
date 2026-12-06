@@ -245,6 +245,38 @@ describe("data.previewSource", () => {
             assert.deepEqual(whole.issues, []);
         });
     });
+
+    it("reads no more than the caller's limits.maxNodes, and warns the cap as the load does", async () => {
+        const input = { source: "neo4j", config: { database: "movies", query: MOVIES_QUERY } };
+        const limits = { maxNodes: 20, onLimit: "stop" as const };
+        const access = { endpoint: DEMO, credential: credentials.basic("movies", "movies") };
+        await withSession(async (session) => {
+            // the one recording answers only the statement capped at the caller's 20 rows, as a load sends it
+            const fetch = replayFetch([cappedMovies(20)]);
+            const preview = await session.data.previewSource(input, { ...access, maxNodes: 25, limits, fetch });
+            assert.strictEqual(fetch.calls.length, 1, "the statement carried LIMIT 20, not the preview's 25");
+            assert.strictEqual(preview.nodes.length, 20);
+            assert.isTrue(preview.more);
+            assert.deepInclude(preview.issues, { code: "W_SOURCE_LIMIT", params: { limit: "maxNodes", value: 40 } });
+
+            const loadFetch = replayFetch([cappedMovies(20)]);
+            await session.data.import(input, { ...access, limits, fetch: loadFetch });
+            assert.strictEqual(loadFetch.calls.length, 1, "a load sends the same capped statement");
+        });
+    });
+
+    it("reports its own, smaller cap as more, not as the caller's cap", async () => {
+        people = ["a", "b", "c", "d", "e"].map((id) => ({ id, name: id, knows: [] }));
+        await withSession(async (session) => {
+            const own = await session.data.previewSource(
+                { source: "people-live", config: {} },
+                { maxNodes: 1, limits: { maxNodes: 4, onLimit: "stop" } },
+            );
+            assert.strictEqual(own.nodes.length, 1);
+            assert.isTrue(own.more);
+            assert.isFalse(own.issues.some((issue) => issue.code === "W_SOURCE_LIMIT"));
+        });
+    });
 });
 
 describe("sourceDescriptors() features", () => {

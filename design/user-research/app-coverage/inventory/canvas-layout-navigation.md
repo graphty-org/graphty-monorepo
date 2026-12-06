@@ -728,7 +728,7 @@ graphty/src/workspace/layout/**tests**/descriptions.test.ts and sections.test.ts
 
 - cosmograph (flag:cosmograph): the canvas draws on graphty-element's batched render path with limits raised to a
   million nodes and edges (ElementHost.tsx:33-42, :173-177); picking an edge then reads the GPU id target
-  (graphty-element/src/Graph.ts:6735-6748). Tests: graphty/src/workspace/**tests**/CosmographFlag.real-element
+  (graphty-element/src/Graph.ts:6735-6748). Tests: graphty/src/workspace/**tests**/BatchedDrawing.real-element
   .test.tsx; graphty/acceptance/canvas-uat.mjs --features cosmograph.
 - file-styles, source-steps, source-references: no change to the canvas, camera, layout, selection or inspector
   behavior listed here beyond what the data and style inventories cover.

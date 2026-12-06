@@ -212,25 +212,21 @@ describe("the Assistant door", () => {
         });
     });
 
-    it("fills the area right of the rail below 640 px, with the canvas and inspector hidden and inert", async () => {
+    it("sits beside the canvas and the inspector below 640 px: only Hide panels hides a panel", async () => {
         await page.viewport(600, 700);
         await open();
         await userEvent.keyboard(MOD_I);
         await composer();
-        const main = document.querySelector(".ws-main");
-        const inspector = document.querySelector(".ws-right");
-        await waitFor(() => {
-            assert.strictEqual(document.querySelector(".ws-left")?.getBoundingClientRect().width, 600 - 57);
-        });
-        for (const hidden of [main, inspector]) {
-            assert.isTrue(hidden?.hasAttribute("hidden"));
-            assert.isTrue(hidden?.hasAttribute("inert"));
+        const main = document.querySelector<HTMLElement>(".ws-main");
+        const inspector = document.querySelector<HTMLElement>(".ws-right");
+        for (const shown of [main, inspector]) {
+            assert.isFalse(shown?.hidden ?? true);
+            assert.isFalse(shown?.inert ?? true);
+            assert.isAbove(shown?.getBoundingClientRect().width ?? 0, 0);
         }
 
         await userEvent.keyboard(MOD_I);
         await panelGone();
-        assert.isFalse(main?.hasAttribute("hidden"));
-        assert.isFalse(main?.hasAttribute("inert"));
     });
 
     it("comes back after a reload with no other panel first, leaving focus alone", async () => {

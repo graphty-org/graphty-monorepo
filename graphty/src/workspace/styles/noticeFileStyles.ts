@@ -2,7 +2,6 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 
 import { count } from "../inspector/words";
 import type { WorkspaceStore } from "../state/store";
-import { panelsInView } from "../time/timeActions";
 import { fileStyleNotesWords } from "./fileStyleWords";
 
 /**
@@ -21,7 +20,7 @@ export function noticeFileStyles(workspace: WorkspaceStore, session: GraphSessio
                 action: {
                     label: "Show",
                     run: () => {
-                        workspace.set({ page: "panels", place: "data", ...panelsInView() });
+                        workspace.set({ page: "panels", place: "data" });
                     },
                 },
             },

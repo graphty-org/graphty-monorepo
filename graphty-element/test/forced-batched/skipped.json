@@ -1,5 +1,9 @@
 [
     {
+        "file": "test/browser/an-edge-built-during-a-repaint.test.ts",
+        "reason": "Sets renderPath batched itself and builds Edge objects for stored edge rows mid style pass on purpose"
+    },
+    {
         "file": "test/browser/arrow-caption-same-place.test.ts",
         "reason": "Measures each Edge object's end caption plane against its Node object's mesh"
     },
@@ -86,7 +90,7 @@
     { "file": "test/browser/node-batch.test.ts", "reason": "Starts each check on the objects path by hand" },
     {
         "file": "test/browser/halo-border-size-space.test.ts",
-        "reason": "Its node has a border, which no batch draws (a node batch has no border), so it is an object on either path"
+        "reason": "Its node is a solid with a border, which no batch draws (a batch draws only a flat shape's border), so it is an object on either path"
     },
     {
         "file": "test/browser/render-budget.test.ts",
@@ -139,7 +143,7 @@
     },
     {
         "file": "test/browser/node-border-keeps-shape-3d-zoom.test.ts",
-        "reason": "Its nodes have a border, which no batch draws (a node batch has no border), so they are objects on either path"
+        "reason": "Its nodes are solids with a border, which no batch draws (a batch draws only a flat shape's border), so they are objects on either path"
     },
     {
         "file": "test/browser/halo-inside-border.test.ts",
@@ -205,5 +209,9 @@
     {
         "file": "test/browser/curves-placed-without-point-objects.test.ts",
         "reason": "Counts the point objects each Edge object's curve placement makes and hashes each Edge object's drawn curve, so it names renderPath objects by hand (issue #11330)"
+    },
+    {
+        "file": "test/browser/edge-ends-one-rule.test.ts",
+        "reason": "Sets renderPath itself and compares each Edge object's ends on the objects path with the same edge's ends on the batched path"
     }
 ]

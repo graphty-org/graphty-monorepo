@@ -16,6 +16,7 @@ import { useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceC
 import { LegendCard } from "./LegendCard";
 import { legendSections } from "./legendSections";
 import { dataBlocks, isEffectBlock, keyBlocks } from "./legendWords";
+import { NavigationControls } from "./NavigationControls";
 import { runNotice } from "./runNotice";
 import { StateCard } from "./StateCard";
 
@@ -565,6 +566,8 @@ export function CanvasOverlays(): React.JSX.Element | null {
                     <LegendCard blocks={blocks} session={session} />
                 ) : null}
                 {card === null ? <LongWorkCard session={session} /> : <div className="ws-state-card-slot">{card}</div>}
+                {/* The selection workspace lies over the canvas, and its own preview is not moved here. */}
+                {workspaceOpen ? null : <NavigationControls />}
             </>
         </RenderCount>
     );

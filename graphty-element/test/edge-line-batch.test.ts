@@ -301,6 +301,41 @@ describe("EdgeLineBatch", () => {
             assert.closeTo(slotOf(drawn, slots[1])[13], 1.6, 1e-6);
         });
 
+        /**
+         * A straight piece meets no neighbor, so the join template's eight join triangles have no area. Drawn anyway, they
+         * were most of what SwiftShader spent on a frame of the gephi-worldcup sample's 9,228 straight edges (issue
+         * #10725): the batch draws the rectangle's two triangles while no piece meets one, and the whole template once
+         * one does, by the count of indices its one sub-mesh draws, with no index uploaded.
+         */
+        test("draws two triangles a piece while no piece meets a neighbor, and the whole join template once one does", () => {
+            const drawn = joined();
+            const sub = drawn.mesh.subMeshes[0];
+            const indexBuffers = vi.spyOn(scene.getEngine(), "createIndexBuffer");
+            const slots = Array.from({ length: 3 }, () => drawn.acquire());
+            for (const [i, slot] of slots.entries()) {
+                drawn.place(slot, new Vector3(i, 0, 0), new Vector3(i, 4, 0));
+            }
+            scene.render();
+            assert.strictEqual(sub.indexCount, 6, "straight edges: the rectangle's two triangles");
+
+            drawn.placeRun([slots[0], slots[1]], [0, 0, 0, 3, 0, 0, 3, 4, 0]);
+            scene.render();
+            assert.strictEqual(sub.indexCount, 30, "a bent edge's pieces meet: the whole template, its joins drawn");
+
+            drawn.placeRun([slots[0], slots[1]], [0, 0, 0, 3, 0, 0]);
+            scene.render();
+            assert.strictEqual(sub.indexCount, 6, "straight again");
+
+            drawn.placeRun([slots[0], slots[1]], [0, 0, 0, 3, 0, 0, 3, 4, 0]);
+            drawn.release(slots[0]);
+            drawn.release(slots[1]);
+            scene.render();
+            assert.strictEqual(sub.indexCount, 6, "a released piece meets nothing");
+
+            assert.strictEqual(drawn.mesh.subMeshes[0], sub, "the same sub-mesh, which a frozen draw list keeps");
+            assert.strictEqual(indexBuffers.mock.calls.length, 0, "and no index buffer made");
+        });
+
         test("upload once for a frame however many pieces moved", () => {
             const drawn = joined();
             const update = vi.spyOn(Buffer.prototype, "updateDirectly");

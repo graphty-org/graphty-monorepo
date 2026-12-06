@@ -47,7 +47,7 @@ import {
     withoutHalo,
 } from "./managers/StylePainter";
 import { convexRayHit } from "./meshes/convexHit";
-import { surfaceReach, type Xyz } from "./meshes/edgeRoute";
+import type { Xyz } from "./meshes/edgeRoute";
 import { applyFlatHalo, flatHaloLift, haloAxisScale, haloLookOf, isGrownHalo, sourceHaloLift } from "./meshes/flatHalo";
 import { disposeAtNextFrame, disposeLater } from "./meshes/handOverTogether";
 import { drawInRowOrder } from "./meshes/instanceRowOrder";
@@ -67,6 +67,7 @@ import {
 import { NodeEffects } from "./meshes/NodeEffects";
 import {
     batchLookOf,
+    borderReachAlong,
     boundingRadiusOf,
     halfExtentsOf,
     repaintEffect,
@@ -92,7 +93,6 @@ import {
     isPatternedBorder,
     PATTERN_UNIT_FLOOR_PX,
     type Point2,
-    rayReach,
     shapeTexts,
 } from "./meshes/shapeOutlines";
 import type { TemplateAnimation } from "./models/animateTemplate";
@@ -1405,12 +1405,7 @@ export class Node implements ModelUser {
 
     /**
      * How far past where a line leaving this node in a direction crosses its drawn fill the line stops: to the outer
-     * edge of its border. {@link Node.borderReach} for most nodes; but a polygon under a border drawn in from its
-     * outline (inside, or centered) has its fill drawn in by the inset on each side of its box, so at a slanted side
-     * the fill lies less than the inset inside the outline along the line, and the line stops on the outline plus
-     * what of the border reaches past it, never more than {@link Node.borderReach}. A 27-wide triangle with an inside
-     * border of 6 left at its middle 3 beyond the outline before; Cytoscape desktop ends it on the outline (issue
-     * #7566).
+     * edge of its border, measured as a row drawn with no `Node` measures it (`borderReachAlong` in nodeMeasures.ts).
      * @param dir - The unit direction the line leaves in, in the units the node's position is laid out in.
      * @returns The distance.
      * @internal
@@ -1422,34 +1417,16 @@ export class Node implements ModelUser {
             return reach;
         }
         const { value: outline, drawn } = this.builtReachOutline();
-
-        // the fill as drawn is the outline drawn in by the inset on every side, not the box shrunk by it: the line
-        // runs from where it leaves that fill to where it crosses the shape's own outline. An ellipse's too: drawn in,
-        // it is not the ellipse in the shrunk box but further in toward the ends of a flat one, and a line run the
-        // border's width from where it left the fill stopped short of where it stops on the ellipse in the shrunk box
-        // (cx-radiation-bibliography 359 -> 110, issue #10648)
-        const own = this.#anchor.scaling;
-        const [x, y] = [dir.x / Math.abs(own.x), dir.y / Math.abs(own.y)];
-        const fromFill = drawn === null ? 0 : rayReach(drawn.fill, x, y);
-        if (drawn !== null && fromFill > 0) {
-            const box = this.outlineHalfExtents;
-            // never further than the border's width past the shape drawn in to its box shrunk by the inset, as below
-            const flat = outline ?? this.shapeType === "ellipse";
-            const shrunk = surfaceReach(dir, { x: box.x - inset, y: box.y - inset, z: box.z }, null, flat);
-            const past = rayReach(drawn.outline, x, y) - fromFill + reach - inset;
-            return Math.max(0, Math.min(shrunk + reach - fromFill, past));
-        }
-        if (outline === null) {
-            return reach;
-        }
-
-        const toOutline =
-            surfaceReach(dir, this.outlineHalfExtents, null, outline) -
-            surfaceReach(dir, this.drawnHalfExtents, null, outline);
-        // never further out than the border's width along the line: across a side the line meets at a shallow
-        // angle the outline lies far along it, and Cytoscape desktop's line stops inside it there
-        // (cx-radiation-bibliography, a hexagon and two round rectangles met nearly edge on)
-        return Math.min(reach, Math.max(0, toOutline + reach - inset));
+        return borderReachAlong(dir, {
+            reach,
+            inset,
+            outline,
+            drawn,
+            scaling: this.#anchor.scaling,
+            shapeType: this.shapeType,
+            outlineHalf: () => this.outlineHalfExtents,
+            drawnHalf: () => this.drawnHalfExtents,
+        });
     }
 
     /**

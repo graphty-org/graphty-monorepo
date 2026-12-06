@@ -45,7 +45,7 @@ import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { hsv, near } from "./look-color.mjs";
+import { hsv, interleave, near } from "./look-color.mjs";
 import { zoomUntilFound } from "./zoom-until.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -591,12 +591,7 @@ const PROBE = () => {
                 }
             }
             for (const l of lists) l.sort((x, y) => y.c - x.c);
-            // concat, never push(...rest): 100k edges seen from the side leave over 100k points beside edges, too many
-            // arguments for one call (RangeError: Maximum call stack size exceeded).
-            const cands = lists[0]
-                .flatMap((p, i) => [p, lists[1][i]])
-                .filter(Boolean)
-                .concat(lists[1].slice(lists[0].length));
+            const cands = interleave(lists[0], lists[1]);
             return { cands, rect: r };
         },
     };
@@ -696,7 +691,7 @@ async function launch(viewport, dpr = 1) {
         deviceScaleFactor: dpr,
         acceptDownloads: true,
     });
-    await ctx.addInitScript({ content: `${hsv}\n${near}\n(${PROBE})();` });
+    await ctx.addInitScript({ content: `${hsv}\n${near}\n${interleave}\n(${PROBE})();` });
     const page = ctx.pages()[0] ?? (await ctx.newPage());
     page.setDefaultTimeout(600000);
     const errors = [];

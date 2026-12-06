@@ -93,6 +93,7 @@ describe("the published style surface", () => {
             "readImageAnnotations",
             "resolveRule",
             "resolveStyles",
+            "routeMiddle",
             "settleStyles",
             "statesStyles",
             "styleFingerprint",

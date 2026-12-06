@@ -22,9 +22,7 @@ import type { ImportReport, LoadReport } from "../data/report";
 import { RowEdges, RowIdRecords } from "../data/RowMap";
 import { adoptEdgeRecord, Edge, edgeBuildSerial, placeEdgeRow, setEdgeBuildSerial } from "../Edge";
 import { GraphtyError } from "../errors/GraphtyError";
-import { D3GraphEngine } from "../layout/D3GraphLayoutEngine";
 import { type EdgeRow, type LayoutEngine, layoutEngineInternals } from "../layout/LayoutEngine";
-import { NGraphEngine } from "../layout/NGraphLayoutEngine";
 import { isEdgeLineBatchMesh } from "../meshes/EdgeLineBatch";
 import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
 import { disposeSwappedTogether, whileListsSetAside } from "../meshes/handOverTogether";
@@ -69,6 +67,7 @@ import {
 import { fromColumns } from "../session/project/recordMap";
 import type { GraphSlice } from "../session/project/state";
 import { readonlyMapView } from "../session/sealed";
+import type { ProgressChange } from "../session/shared";
 import type { ImportOutcome } from "../session/styles/fileStyles/apply";
 import type { DirectionProvenance, HistoryCause, ReadonlyElementPositions } from "../session/types";
 import type { Styles } from "../Styles";
@@ -301,8 +300,10 @@ function collectDoomed(nodes: Iterable<Node>, edges: Iterable<Edge>, doomed: Set
         // A line drawn as a slot in a shared batch (instanced, or one plain mesh on a software
         // renderer) points `edge.mesh` at the batch, which still draws every other edge in it: the batch disposes itself with its last slot. Arrowheads
         // are always such slots (ArrowCap), so they own no mesh here.
-        if (!(edge.mesh instanceof AbstractMesh && (edge.mesh.hasThinInstances || isEdgeLineBatchMesh(edge.mesh)))) {
-            add(edge.mesh);
+        // An edge that has drawn nothing yet has no line to collect, and reading `mesh` would build one.
+        const mesh = edge.builtMesh;
+        if (!(mesh instanceof AbstractMesh && (mesh.hasThinInstances || isEdgeLineBatchMesh(mesh)))) {
+            add(mesh);
         }
     }
 }
@@ -1537,6 +1538,16 @@ export class DataManager implements Manager {
     }
 
     /**
+     * Publish a change of progress as the session's `progress:changed`, once a session is bound;
+     * nothing before.
+     * @param change - The change.
+     * @internal
+     */
+    publishProgress(change: ProgressChange): void {
+        this.dispatcher?.services.progress?.(change);
+    }
+
+    /**
      * Write through the session from here on: the data doors dispatch `data.apply` and
      * `data.import`, and the session carries both out through this manager's ingest, over this
      * manager's store.
@@ -2416,7 +2427,9 @@ export class DataManager implements Manager {
                     this.heldLoadEvents = emit;
                 }
             },
-            progress: (change) => this.dispatcher?.services.progress?.(change),
+            progress: (change) => {
+                this.publishProgress(change);
+            },
             betweenChunks: (chunks) => {
                 const engine = this.graphContext?.getScene().getEngine();
                 const lane = this.dispatcher?.lane;
@@ -3090,12 +3103,18 @@ export class DataManager implements Manager {
             {
                 pinOnDrag: this.graphContext.getConfig().pinOnDrag,
                 ...(arrivedAt === undefined ? {} : { arrivedAt }),
+                // painted below, before any frame, and synced to its batch then: no instance for the batch to drop
+                ...(rowPaint !== null && this.graphContext.getNodeBatches?.()?.drawsBuilt(rowPaint) === true
+                    ? { drawnByBatch: true }
+                    : {}),
             },
         );
         if (look !== null) {
             n.takeDrawnPaint(look.paint);
         }
         this.builtNodes++;
+        // A Node built where its row already is moves no row, and only a walk of every Node finds it (#9739).
+        this.graphContext.getRowTable?.()?.moveLog.nodeMoved();
         placeNodeRow(n, index);
         this.nodeCache.set(nodeId, n);
         this.nodeMap.set(nodeId, n);
@@ -3296,10 +3315,10 @@ export class DataManager implements Manager {
         }
 
         this.graphContext?.getNodeBatches?.()?.unpaintRow(index);
-        // A d3 or ngraph engine holds a body for the row; one left behind keeps pushing the rest.
+        // An engine that takes rows as bodies holds one for the row; one left behind keeps pushing the rest.
         const engine = this.layoutEngine;
-        if (row !== undefined && (engine instanceof D3GraphEngine || engine instanceof NGraphEngine)) {
-            engine.removeRows([row.id]);
+        if (row !== undefined) {
+            layoutEngineInternals.rowTaker(engine)?.removeRows([row.id]);
         }
     }
 
@@ -3924,7 +3943,9 @@ export class DataManager implements Manager {
                 ? (this.graph.slice.edges.get(edgeIdOf(stored.edgeId)) ?? IN_SLICE)
                 : stored.record;
         const painter = this.graphContext?.getStylePainter?.();
-        const paint = painter?.edgePaint(row) ?? null;
+        // Not while a pass is painting (`StylePainter.settledEdgePaint`): the row is queued, so the frame after the
+        // pass draws it; until then the `Edge` keeps the defaults it is built with.
+        const paint = painter?.settledEdgePaint(row) ?? null;
         // A row a pass is still to paint takes that paint then, once: painted now as well, it was painted twice.
         const owed = painter?.isEdgePending(row) === true;
         // Painted in this pass (`queue` false): built from that paint, not from the placeholder the paint would
@@ -3935,6 +3956,12 @@ export class DataManager implements Manager {
         // A row a style hides draws no line to pull, but its `Edge` must not read as drawn until the next frame.
         if (queue && !owed && paint !== null && (lined || paint.style.visible === false)) {
             edge.applySessionPaint(paint);
+        } else if (queue && !lined && paint === null && painter?.isPainting === true) {
+            // Mid-pass, a row with no row line was not on screen (a row a style hides draws none), and the pass's paint
+            // cannot say yet whether it is hidden: its `Edge` stays hidden until the frame after the pass paints it.
+            // Shown with the defaults, a row a style hides drew as a plain line until then.
+            const placeholder = bootstrapEdgePaint();
+            edge.applySessionPaint({ ...placeholder, style: { ...placeholder.style, visible: false } });
         }
 
         this.graphContext?.getUpdateManager?.().adoptBuiltEdge(edge);

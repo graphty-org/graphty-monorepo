@@ -40,7 +40,7 @@ export const emptyAgg = (): Agg => ({ n: 0, sum: 0 });
 /**
  * The q-quantile of an aggregate's values: from the events themselves when it kept every one (Agg.vals; nearest
  * rank, as the histogram ranks), else from its histogram, whose bins are about 44 % wide (a shard's median read as
- * a bin's middle, 932 s, put it over a 900 s budget it was under).
+ * a bin's middle, 932 s, put it over a 900 s budget it was under), and never above the largest value counted.
  * @param a - the aggregate
  * @param q - the quantile, 0 to 1
  * @returns the quantile value, or undefined when the aggregate holds no values
@@ -50,7 +50,9 @@ export function aggQuantile(a: Agg, q: number): number | undefined {
         const v = a.vals.toSorted((x, y) => x - y);
         return v[Math.max(1, Math.ceil(q * v.length)) - 1];
     }
-    return a.hist && quantile(a.hist, q);
+    const h = a.hist && quantile(a.hist, q);
+    // Placed inside its bin, a quantile can pass the largest value counted into it (#11558): never report more.
+    return h === undefined || a.max === undefined ? h : Math.min(h, a.max);
 }
 
 function addTo(agg: Agg, c: Contribution, at: number): void {
@@ -275,7 +277,7 @@ export async function readStored(
     to: number,
     nowMs: number,
 ): Promise<Map<number, Buckets>> {
-    const range = { from: skTime(from), to: skTime(to) };
+    const range = { from: skTime(from), to: skTime(to), eventual: true };
     const metrics = new Set<string>();
     for (const i of await store.query(idxKey(step, 0).pk, range)) {
         if (isLive(i, nowMs)) {
@@ -374,7 +376,7 @@ async function writePeriod(store: Store, step: Step, start: number, buckets: Buc
         return 0;
     }
     const ttl = ttlAt(start + KEEP_MS[step]);
-    const idx = await store.get(idxKey(step, start));
+    const idx = await store.get(idxKey(step, start), { eventual: true });
     const prev = (idx?.metrics as string[] | undefined) ?? [];
     const prevSums = (idx?.sums as Record<string, string> | undefined) ?? {};
     const ops: BatchOp[] = [];
@@ -571,6 +573,7 @@ export async function loadSeries(
     for (const r of (await store.query(rollKey(metric, step, 0).pk, {
         from: skTime(from),
         to: skTime(to),
+        eventual: true,
     })) as RollupItem[]) {
         if (isLive(r, nowMs)) {
             out.set(r.start, storedBucket(r));

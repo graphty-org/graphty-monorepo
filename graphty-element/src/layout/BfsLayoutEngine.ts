@@ -3,8 +3,9 @@ import { bfs } from "@graphty/layout";
 import { z } from "zod";
 
 import { defineOptions, type OptionsSchema } from "../config";
+import { drawLayers } from "./columnOptions";
 import { SimpleLayoutConfig } from "./LayoutEngine";
-import { sceneUnits, SnapshotLayoutEngine, type SnapshotLayoutInput } from "./SnapshotLayoutEngine";
+import { SnapshotLayoutEngine, type SnapshotLayoutInput } from "./SnapshotLayoutEngine";
 
 /**
  * Zod-based options schema for BFS Layout
@@ -29,7 +30,8 @@ const bfsLayoutOptionsSchema = defineOptions({
         schema: z.enum(["vertical", "horizontal"]).default("vertical"),
         meta: {
             label: "Alignment",
-            description: "Direction of BFS tree expansion",
+            description:
+                "vertical: each layer is a column, the start node's on the left; horizontal: a row, the start node's on top",
         },
     },
     scale: {
@@ -102,14 +104,8 @@ export class BfsLayout extends SnapshotLayoutEngine {
      * @returns the coordinates, in scene units
      */
     protected compute(input: SnapshotLayoutInput): F32 {
-        return sceneUnits(
-            bfs(input.graph, {
-                start: this.requireRow(this.config.start, "start"),
-                align: this.config.align,
-                scale: this.config.scale,
-                center: this.config.center ?? undefined,
-            }),
-            this.config.scalingFactor,
+        return drawLayers(this.config, (common) =>
+            bfs(input.graph, { start: this.requireRow(this.config.start, "start"), ...common }),
         );
     }
 }

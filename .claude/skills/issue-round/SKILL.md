@@ -515,7 +515,10 @@ shared file verbatim:
 > comment `pipeline-round: released -- ux-owner: <what would change>`. Then find the root cause and fix it there;
 > look for sibling bugs with the same cause in the same package. Follow CLAUDE.md and the package's CLAUDE.md. Run the affected packages' lint, build and tests,
 > and regenerate the records and run the contract tests the rules below name.
-> Commit with one `Fixes #N` line per issue the change finishes (`Refs #N` for one that must stay open). Then comment
+> Commit with one `Fixes #N` line per issue the change finishes. When it finishes only one part of an issue that must
+> stay open, first file that part as its own issue (`gh issue create`: a title naming the part, `Refs #<parent>` in its
+> body, the parent's type, priority and effort labels) and commit `Fixes #<part>` beside `Refs #<parent>`, opening
+> with `tools/pr-open.sh --refs`; the parent stays open as the tracker. Then comment
 > `pipeline-round: ready <branch> <full sha>` on every issue still in the group; while master's build is red, or
 > a red full run's failing lane includes your branch, stop there (see the rules below); otherwise open the pull request with
 > `tools/pr-open.sh --proof tmp/<name>/proof.md`, comment `pipeline-round: opened <branch> <url>`. On an issue that

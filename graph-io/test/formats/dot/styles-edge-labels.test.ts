@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createRegistry } from "../../../src/registry.js";
+import { bendsToPoints, routeMiddle } from "../../../src/styles/canon/bends.js";
 import { resolveStyles, type StyleProperty } from "../../../src/styles/index.js";
 import { unsettledStyles } from "../../../src/styles/settle.js";
 
@@ -146,5 +147,25 @@ describe("DOT styles: an edge label that is an HTML-like table", () => {
             baseline: 0.95,
             rows: [{ cells: [{ lines: [{ runs: [expect.objectContaining({ text: "t" })] }] }] }],
         });
+    });
+});
+
+describe("DOT styles: a bent edge's stored label place (issue #10880)", () => {
+    it("lands the label at its lp, measured from where graphty-element hangs it on the written bends", async () => {
+        // two splines (a concentrated edge's pieces), bent well off the line between the centers
+        const doc = `digraph { a [pos="0,0"]; b [pos="200,0"];
+            a -> b [label="lbl", lp="120,95", pos="e,200,10 0,10 10,80 40,90 80,90;80,90 120,90 180,80 190,10"] }`;
+        const [bends] = await edges(doc, "bends");
+        const [dx] = await edges(doc, "labelOffsetX");
+        const [dy] = await edges(doc, "labelOffsetY");
+        expect(typeof bends).toBe("string");
+        expect(typeof dx).toBe("number");
+        expect(typeof dy).toBe("number");
+        const points = bendsToPoints([0, 0], [200, 0], bends as string, false) ?? [];
+        expect(points.length).toBeGreaterThan(1);
+        // the element's route: the source's center, the bends, the target's center
+        const [hx, hy] = routeMiddle([0, 0, ...points.flat(), 200, 0]);
+        expect(hx + (dx as number)).toBeCloseTo(120, 3);
+        expect(hy - (dy as number)).toBeCloseTo(95, 3);
     });
 });

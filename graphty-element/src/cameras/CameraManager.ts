@@ -7,7 +7,7 @@ import type { ViewInsets } from "../camera/types";
 import type { CanvasKeyAction } from "../catalog/canvasKeys";
 import type { FitBounds, FitInsets } from "../config/GraphBehavior";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
-import type { CameraKeysRoot } from "./cameraKeysRoot";
+import type { CameraKeys, CameraKeysRoot } from "./cameraKeysRoot";
 import type { CameraGestureKind, GestureEndHooks } from "./gestureEnd";
 import type { FramingSpot } from "./OrbitCameraController";
 import type { XRPivotCameraController } from "./XRPivotCameraController";
@@ -95,8 +95,8 @@ interface InputHandler extends GestureEndHooks {
     update(frameMs?: number): void;
     /** Whether the wheel zooms toward the point under the pointer; absent, the input has no wheel. */
     zoomToPointer?: boolean;
-    /** Where the camera keys are also heard; absent, the input has no keys. */
-    keysRoot?: CameraKeysRoot | null;
+    /** The camera keys, which may also be heard on a root around the canvas; absent, the input has no keys. */
+    readonly keys?: CameraKeys;
     /** Whether the reader is moving the camera, or the input is switched off for a node drag. */
     readonly busy?: boolean;
     /** Whether the camera keys are still moving the camera: held, owing a tap's frames, or coasting. */
@@ -358,8 +358,8 @@ export class CameraManager {
      */
     public setKeysRoot(root: CameraKeysRoot | null): void {
         for (const input of this.inputs.values()) {
-            if ("keysRoot" in input) {
-                input.keysRoot = root;
+            if (input.keys !== undefined) {
+                input.keys.root = root;
             }
         }
     }

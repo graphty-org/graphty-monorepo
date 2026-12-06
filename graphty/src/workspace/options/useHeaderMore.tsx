@@ -7,6 +7,26 @@
 import type { PopoutHeaderMore } from "@graphty/compact-mantine";
 import React, { createContext, useCallback, useState } from "react";
 
+/** A group pop-over's width: the settings pop-over's own. */
+export const GROUP_WIDTH = 264;
+
+/**
+ * A "..." group pop-over's open change: closing it forgets it only while it is the open one.
+ * @param setOpen - sets the open group's name.
+ * @param name - the group's name.
+ * @returns the handler.
+ */
+export function closesGroup(
+    setOpen: React.Dispatch<React.SetStateAction<string | null>>,
+    name: string,
+): (next: boolean) => void {
+    return (next) => {
+        if (!next) {
+            setOpen((now) => (now === name ? null : now));
+        }
+    };
+}
+
 /** Puts a "..." in the header of the pop-over it is drawn in, or takes it away. */
 export const HeaderMoreContext = createContext<((more: PopoutHeaderMore | undefined) => void) | null>(null);
 

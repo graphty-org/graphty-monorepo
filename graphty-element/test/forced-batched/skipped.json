@@ -54,6 +54,10 @@
     },
     { "file": "test/browser/drawn-invariants.test.ts", "reason": "Sets each case's render path by hand" },
     {
+        "file": "test/browser/node-pie-over-stripes.test.ts",
+        "reason": "Reads the decoration mesh of a node with a pie and stripes, which only the objects path draws"
+    },
+    {
         "file": "test/browser/decorations-upright.test.ts",
         "reason": "Reads the decoration meshes of a charted and a pictured solid, which only the objects path draws"
     },

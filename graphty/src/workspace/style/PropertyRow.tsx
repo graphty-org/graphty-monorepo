@@ -2010,7 +2010,7 @@ function VaryButton({
  * @param props.children - the pop-out's contents
  * @returns The link
  */
-export function LinkPopout({
+function LinkPopout({
     label,
     open,
     onOpenChange,

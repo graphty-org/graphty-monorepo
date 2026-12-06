@@ -1483,14 +1483,9 @@ export class NodeBatches {
      * @param drawn - Whether the row is drawn by its batch.
      */
     private syncRing(row: ColumnRow, drawn: boolean): void {
-        const had = this.ringRows.get(row.index);
         const source = drawn && row.paint.style.outerBorder !== undefined ? this.ringSourceOf(row) : null;
-        const batch =
-            source === null ? undefined : this.host.cache.batchFor(source, this.host.places, this.host.root());
+        const { had, batch } = this.partBatch(this.ringRows, row.index, source);
         if (had !== undefined && had !== batch) {
-            had.free(row.index);
-            this.ringFlushes.add(had);
-            this.ringRows.delete(row.index);
             this.ringChanges++;
         }
 
@@ -1511,6 +1506,30 @@ export class NodeBatches {
     }
 
     /**
+     * The batch that draws one part of a row (its ring, its border) from a source, after taking the row out of the
+     * batch that drew that part before when it is another one, or none now.
+     * @param rows - The rows whose part a batch draws, and that batch.
+     * @param row - The row.
+     * @param source - The part's source, or null when the row draws no such part now.
+     * @returns The batch that drew the part, and the one that draws it now.
+     */
+    private partBatch(
+        rows: RowMap<NodeBatch>,
+        row: number,
+        source: Mesh | null,
+    ): { had: NodeBatch | undefined; batch: NodeBatch | undefined } {
+        const had = rows.get(row);
+        const batch =
+            source === null ? undefined : this.host.cache.batchFor(source, this.host.places, this.host.root());
+        if (had !== undefined && had !== batch) {
+            had.free(row);
+            this.ringFlushes.add(had);
+            rows.delete(row);
+        }
+        return { had, batch };
+    }
+
+    /**
      * Draw a row's border from a border batch while the row's own batch draws it, or take it down, as
      * {@link NodeBatches.syncRing} draws its ring: from the source a `Node`'s border would be an instance of, at the
      * row's place (issue #10928).
@@ -1518,15 +1537,8 @@ export class NodeBatches {
      * @param drawn - Whether the row is drawn by its batch.
      */
     private syncBorder(row: ColumnRow, drawn: boolean): void {
-        const had = this.borderRows.get(row.index);
         const source = drawn && row.paint.style.border !== undefined ? (this.host.borderOf?.(row) ?? null) : null;
-        const batch =
-            source === null ? undefined : this.host.cache.batchFor(source, this.host.places, this.host.root());
-        if (had !== undefined && had !== batch) {
-            had.free(row.index);
-            this.ringFlushes.add(had);
-            this.borderRows.delete(row.index);
-        }
+        const { batch } = this.partBatch(this.borderRows, row.index, source);
 
         if (batch !== undefined) {
             batch.put(row.index, null);

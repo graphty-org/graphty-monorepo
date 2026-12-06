@@ -56,7 +56,15 @@ export function colorItems({
  * @returns the background, or "" for an empty list.
  */
 export function swatchesOf(ctx: RowContext, list: ListSpec): string {
-    const colors = drawnItems(ctx, list.colors).items;
+    return swatchStrip(drawnItems(ctx, list.colors).items);
+}
+
+/**
+ * Colors as equal swatches side by side, as the CSS background a row's value button draws.
+ * @param colors - the colors.
+ * @returns the background, or "" with none.
+ */
+export function swatchStrip(colors: readonly string[]): string {
     const stops = colors.flatMap((color, at) => [
         `${color} ${String((at / colors.length) * 100)}%`,
         `${color} ${String(((at + 1) / colors.length) * 100)}%`,

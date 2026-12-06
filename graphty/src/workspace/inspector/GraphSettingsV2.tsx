@@ -16,7 +16,6 @@ import {
     type FramingExtent,
     type GraphBackgroundConfig,
     LABEL_TEXT_VALUES,
-    LIGHTING_VALUES,
 } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { Checkbox } from "@mantine/core";
@@ -34,7 +33,7 @@ import { AngleLine, LineFrame, LinePair, SegmentsLine } from "../style/v2/Rubric
 import { RowSettings } from "../style/v2/ThingLine";
 import { colorPalettes, failureWords, scrubLetter } from "../style/words";
 import { BackgroundImage } from "./BackgroundImage";
-import { LIGHTING_WORDS, useNotInEffect } from "./graphSettingReads";
+import { LIGHTING_OPTIONS, pickLighting, useLabelSettings, useNotInEffect } from "./graphSettingReads";
 import { SHOWN_SETTINGS_V2 } from "./settingsInEffect";
 
 /** The graph's background family, from graphty-element. */
@@ -287,10 +286,7 @@ export function GraphSettingsV2(): React.JSX.Element | null {
     const { session, store } = useWorkspace();
     useProjectVersion(session);
     const allLabelsShown = useWorkspaceState((state) => state.allLabelsShown);
-    const labelsAvoid = useWorkspaceState((state) => state.labelsAvoid);
-    const keepUpright = useWorkspaceState((state) => state.keepUpright);
-    const labelText = useWorkspaceState((state) => state.labelText);
-    const labelSampleCell = useWorkspaceState((state) => state.labelSampleCell);
+    const { labelsAvoid, keepUpright, labelText, labelSampleCell } = useLabelSettings();
     const lighting = useWorkspaceState((state) => state.lighting);
     const sizeBound = useSizeBound(session);
     const sameSizeChosen = useWorkspaceState((state) => state.sameSizeAtAnyDepth);
@@ -366,12 +362,9 @@ export function GraphSettingsV2(): React.JSX.Element | null {
                                     kind="select"
                                     width="fill"
                                     value={lighting}
-                                    data={LIGHTING_VALUES.map((value) => ({ value, label: LIGHTING_WORDS[value] }))}
+                                    data={LIGHTING_OPTIONS}
                                     onChange={(picked) => {
-                                        const next = LIGHTING_VALUES.find((value) => value === picked);
-                                        if (next !== undefined) {
-                                            store.set({ lighting: next });
-                                        }
+                                        pickLighting(store, picked);
                                     }}
                                 />,
                                 false,

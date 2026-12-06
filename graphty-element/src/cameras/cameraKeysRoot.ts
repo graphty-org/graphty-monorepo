@@ -68,7 +68,7 @@ function takesKeys(node: EventTarget): boolean {
  * @param release - Lets go of every key held, when focus moves or leaves the window.
  * @returns A function that stops listening.
  */
-export function listenForCameraKeys(
+function listenForCameraKeys(
     root: CameraKeysRoot,
     canvas: HTMLCanvasElement,
     down: (event: KeyboardEvent) => void,
@@ -100,4 +100,95 @@ export function listenForCameraKeys(
         root.removeEventListener("keyup", onUp);
         root.removeEventListener("focusout", release);
     };
+}
+
+/**
+ * A camera controller's keys: heard on its canvas while it is enabled, and on a root around the canvas as well when
+ * one is set (`cameraKeysRoot`). A key held is let go when the canvas loses focus or the page is hidden.
+ */
+export class CameraKeys {
+    #root: CameraKeysRoot | null = null;
+    #listening = false;
+    /**
+     * Stops listening on {@link CameraKeys.root}.
+     * @returns Nothing.
+     */
+    #detachRoot = (): void => undefined;
+
+    /**
+     * The keys of a controller's canvas.
+     * @param canvas - The controller's canvas.
+     * @param down - The controller's key press handler.
+     * @param up - The controller's key release handler.
+     * @param release - Lets go of every key held.
+     * @param wake - Asks the render loop for a frame, for a press heard off the canvas, which did not wake it.
+     */
+    constructor(
+        private readonly canvas: HTMLCanvasElement,
+        private readonly down: (event: KeyboardEvent) => void,
+        private readonly up: (event: KeyboardEvent) => void,
+        private readonly release: () => void,
+        private readonly wake: () => void,
+    ) {}
+
+    /**
+     * Where the camera keys are also heard besides the focused canvas, or null for the canvas only.
+     * @returns The root.
+     */
+    get root(): CameraKeysRoot | null {
+        return this.#root;
+    }
+
+    /**
+     * Hear the camera keys on a root as well, or on the focused canvas only.
+     * @param root - The root, or null.
+     */
+    set root(root: CameraKeysRoot | null) {
+        this.#root = root;
+        if (this.#listening) {
+            this.#listenOnRoot();
+        }
+    }
+
+    /** Start listening, on the canvas and the root. */
+    attach(): void {
+        const { canvas } = this;
+        this.#listening = true;
+        canvas.addEventListener("keydown", this.down);
+        canvas.addEventListener("keyup", this.up);
+        this.#listenOnRoot();
+        canvas.addEventListener("blur", this.release);
+        document.addEventListener("visibilitychange", this.release);
+    }
+
+    /** Stop listening, on the canvas and the root. */
+    detach(): void {
+        const { canvas } = this;
+        this.#listening = false;
+        canvas.removeEventListener("keydown", this.down);
+        canvas.removeEventListener("keyup", this.up);
+        this.#detachRoot();
+        this.#detachRoot = () => undefined;
+        canvas.removeEventListener("blur", this.release);
+        document.removeEventListener("visibilitychange", this.release);
+    }
+
+    /** Listen on {@link CameraKeys.root} afresh, or stop listening when there is none. */
+    #listenOnRoot(): void {
+        this.#detachRoot();
+        const root = this.#root;
+        this.#detachRoot =
+            root === null
+                ? () => undefined
+                : listenForCameraKeys(
+                      root,
+                      this.canvas,
+                      (event) => {
+                          this.down(event);
+                          this.wake();
+                      },
+                      this.up,
+                      this.release,
+                  );
+    }
 }

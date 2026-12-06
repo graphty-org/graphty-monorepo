@@ -1,5 +1,5 @@
 import { colorWord, CompactColorInput, ControlSection, FieldRow, TargetTooltip } from "@graphty/compact-mantine";
-import { DEFAULT_BACKGROUND_COLOR, type GraphBackgroundConfig, LIGHTING_VALUES } from "@graphty/graphty-element/schema";
+import { DEFAULT_BACKGROUND_COLOR, type GraphBackgroundConfig } from "@graphty/graphty-element/schema";
 import { type GraphSession, type GraphSettingKey, type TransactionScope } from "@graphty/graphty-element/session";
 import { ActionIcon, Box, Menu, Select, Stack, Switch, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -13,7 +13,7 @@ import type { WorkspaceStore } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BACKGROUND_SECTION_WORDS, BACKGROUND_WORDS } from "../style/words";
 import { BackgroundImage } from "./BackgroundImage";
-import { LIGHTING_WORDS, useNotInEffect } from "./graphSettingReads";
+import { LIGHTING_OPTIONS, pickLighting, useNotInEffect } from "./graphSettingReads";
 import { SHOWN_SETTINGS } from "./settingsInEffect";
 
 /**
@@ -100,12 +100,9 @@ export function GraphSettings(): React.JSX.Element | null {
                                         size="xs"
                                         allowDeselect={false}
                                         value={lighting}
-                                        data={LIGHTING_VALUES.map((value) => ({ value, label: LIGHTING_WORDS[value] }))}
+                                        data={LIGHTING_OPTIONS}
                                         onChange={(picked) => {
-                                            const next = LIGHTING_VALUES.find((value) => value === picked);
-                                            if (next !== undefined) {
-                                                store.set({ lighting: next });
-                                            }
+                                            pickLighting(store, picked);
                                         }}
                                     />
                                 </div>

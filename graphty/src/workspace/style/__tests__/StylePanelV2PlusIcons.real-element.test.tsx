@@ -71,7 +71,8 @@ describe("Style panel v2's + menus draw an icon per item", () => {
         // Node: Shape, Fill, Text and Effects open menus; edge: Line, Route, Text and Effects.
         assert.isAtLeast(nodes.menus, 4, "the node tab's menus were opened");
         assert.isAtLeast(edges.menus, 4, "the edge tab's menus were opened");
-        assert.isAtLeast(nodes.items + edges.items, 30, "every item was read");
+        // 29 since Ring became a kind of Border (owner, 2026-12-05): Effects "+" no longer lists it
+        assert.isAtLeast(nodes.items + edges.items, 29, "every item was read");
         assert.deepEqual([...nodes.bare, ...edges.bare], [], "items with no icon");
     });
 });

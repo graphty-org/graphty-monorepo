@@ -9,6 +9,7 @@ import { siteConfig } from "../../siteConfig";
 import { useElementDefined } from "../../useElementDefined";
 import { WORKSPACE_AUTOSAVE_KEY, WORKSPACE_AUTOSAVE_OPTIONS } from "../autosave/autosave";
 import { cosmographOn } from "../features";
+import { useLabelSettings } from "../inspector/graphSettingReads";
 import { LAYOUT_SEED, MAP_LAYOUT } from "../layout/methods";
 import { ACCELERATION, readPreference } from "../settings/preferences";
 import { bindShaderSettings } from "../settings/shaderPreferences";
@@ -109,10 +110,7 @@ export function ElementHost({
     const sizeBound = useSizeBound(hosted);
     // Graph settings: the reader's choices, view preferences that record no step. Same size at
     // any depth follows the size binding until the reader sets it.
-    const labelsAvoid = useWorkspaceState((state) => state.labelsAvoid);
-    const keepUpright = useWorkspaceState((state) => state.keepUpright);
-    const labelText = useWorkspaceState((state) => state.labelText);
-    const labelSampleCell = useWorkspaceState((state) => state.labelSampleCell);
+    const { labelsAvoid, keepUpright, labelText, labelSampleCell } = useLabelSettings();
     const sameSize = useWorkspaceState((state) => state.sameSizeAtAnyDepth) ?? sizeBound;
     // Settings' "Map layout automatically enables depth-independent size": while the map is drawn,
     // every node keeps one size on screen, so zooming to a region pulls apart the nodes a world

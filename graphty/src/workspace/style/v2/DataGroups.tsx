@@ -608,6 +608,16 @@ function lookGroups(ctx: RowContext, thing: string, main: Channel, drop: readonl
     });
 }
 
+/** A data pop-over's Other group: the one slice, stripe or value the parts past `keep` are drawn as. */
+const OTHER_GROUP: DataGroup = {
+    name: "Other",
+    heading: "Data",
+    lines: (args) => <OtherLines args={args} />,
+    set: (args) => holds(args.spec, ["other"]),
+    unset: without(["other"]),
+    when: (args) => typeof args.spec.keep === "number",
+};
+
 /**
  * The groups of a data pop-over, by channel.
  * @param ctx - the row.
@@ -629,14 +639,7 @@ function groupsOf(ctx: RowContext, channel: DataChannel): DataGroup[] {
                           unset: without([...COLOR_KEYS, "empty", "emptyColor"]),
                       },
                   ]),
-            {
-                name: "Other",
-                heading: "Data",
-                lines: (args) => <OtherLines args={args} />,
-                set: (args) => holds(args.spec, ["other"]),
-                unset: without(["other"]),
-                when: (args) => typeof args.spec.keep === "number",
-            },
+            OTHER_GROUP,
             ...(stripes
                 ? lookGroups(ctx, "stripes", "node.stripeColors", ["node.stripeDirection"])
                 : lookGroups(ctx, "pie", "node.pieColors", [])),
@@ -657,14 +660,7 @@ function groupsOf(ctx: RowContext, channel: DataChannel): DataGroup[] {
                     args.put({ scale: share === undefined ? undefined : { share } });
                 },
             },
-            {
-                name: "Other",
-                heading: "Data",
-                lines: (args) => <OtherLines args={args} />,
-                set: (args) => holds(args.spec, ["other"]),
-                unset: without(["other"]),
-                when: (args) => typeof args.spec.keep === "number",
-            },
+            OTHER_GROUP,
             // A chart's palette is the first line of its Values list: Colors would hold that one line alone.
             // The scale writes a chart's range from data, so Axis would hold Horizontal alone: it joins Scale.
             ...lookGroups(ctx, "chart", "node.chartKind", ["node.chartMin", "node.chartHorizontal"]),

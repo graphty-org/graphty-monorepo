@@ -423,6 +423,20 @@ const uprightRoll = new Matrix();
 const uprightWorld = new Matrix();
 
 /**
+ * A mesh's world matrix, its numbers, and its scene's camera's view matrix numbers.
+ * @param mesh - The mesh, its world matrix just computed.
+ * @returns The three, or null when the scene has no camera.
+ */
+function worldAndView(mesh: AbstractMesh): { w: Matrix; m: Matrix["m"]; v: Matrix["m"] } | null {
+    const camera = mesh.getScene().activeCamera;
+    if (!camera) {
+        return null;
+    }
+    const w = mesh.getWorldMatrix();
+    return { w, m: w.m, v: camera.getViewMatrix().m };
+}
+
+/**
  * Roll a camera-facing decoration about the line it faces the camera along, so its up is the
  * camera's up (`layoutBehavior.node.upright`). Babylon's position billboard turns the card by yaw
  * and pitch alone, keeping its up on the world's Y axis; the element's trackball camera rolls
@@ -431,14 +445,12 @@ const uprightWorld = new Matrix();
  * @param mesh - The decoration, its world matrix just computed.
  */
 function rollToCameraUp(mesh: AbstractMesh): void {
-    const camera = mesh.getScene().activeCamera;
-    if (!camera) {
+    const seen = worldAndView(mesh);
+    if (seen === null) {
         return;
     }
-    const w = mesh.getWorldMatrix();
-    const { m } = w;
+    const { w, m, v } = seen;
     // The camera's up in the world is the second column of its view matrix's rotation.
-    const v = camera.getViewMatrix().m;
     const ux = v[1];
     const uy = v[5];
     const uz = v[9];
@@ -470,13 +482,11 @@ const screenFacing = new WeakSet<AbstractMesh>();
  * @param mesh - The node's mesh, its world matrix just computed.
  */
 function faceTheScreen(mesh: AbstractMesh): void {
-    const camera = mesh.getScene().activeCamera;
-    if (!camera) {
+    const seen = worldAndView(mesh);
+    if (seen === null) {
         return;
     }
-    const w = mesh.getWorldMatrix();
-    const { m } = w;
-    const v = camera.getViewMatrix().m;
+    const { w, m, v } = seen;
     const sx = Math.hypot(m[0], m[1], m[2]);
     const sy = Math.hypot(m[4], m[5], m[6]);
     const sz = Math.hypot(m[8], m[9], m[10]);

@@ -29,6 +29,7 @@ import { shownChannel } from "../offered";
 import type { RowContext } from "../PropertyRow";
 import { dataUndrawnWords, graphValueWords } from "../words";
 import { CalculateLines } from "./CalculatePopover";
+import { swatchStrip } from "./colorItems";
 import {
     draftAfter,
     entryId,
@@ -258,14 +259,11 @@ function namesOf(ctx: RowContext, entries: readonly DataEntry[]): string {
  * @returns the CSS background, or "" with none.
  */
 function partSwatches(facts: DataFacts | undefined): string {
-    const colors = (facts?.categories ?? [])
-        .filter((each) => each.role !== "missing" && each.unseen !== true)
-        .map((each) => each.color);
-    const stops = colors.flatMap((color, at) => [
-        `${color} ${String((at / colors.length) * 100)}%`,
-        `${color} ${String(((at + 1) / colors.length) * 100)}%`,
-    ]);
-    return colors.length === 0 ? "" : `linear-gradient(to right, ${stops.join(", ")})`;
+    return swatchStrip(
+        (facts?.categories ?? [])
+            .filter((each) => each.role !== "missing" && each.unseen !== true)
+            .map((each) => each.color),
+    );
 }
 
 /** Which pop-over an Entry pop-over has open beside it. */

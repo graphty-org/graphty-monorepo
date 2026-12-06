@@ -10,13 +10,10 @@ import { Menu } from "@mantine/core";
 import React, { useContext, useLayoutEffect, useState } from "react";
 
 import { GLYPHS } from "../../glyphs";
-import { HeaderMoreContext } from "../../options/useHeaderMore";
+import { closesGroup, GROUP_WIDTH, HeaderMoreContext } from "../../options/useHeaderMore";
 
 /** The "..." button's name and tooltip, the same in every pop-over. */
 const MORE_NAME = "More settings";
-
-/** A group pop-over's width: the settings pop-over's own. */
-const GROUP_WIDTH = 264;
 
 /** A group in the "..." menu: its name, and the heading it is listed under (a label's Placement, Letters, ...). */
 export interface MenuGroup {
@@ -104,15 +101,7 @@ export function GroupMenu<G extends MenuGroup>({
     return (
         <>
             {groups.map((group, at) => (
-                <Popout
-                    key={group.name}
-                    opened={open === group.name}
-                    onOpenChange={(next) => {
-                        if (!next) {
-                            setOpen((now) => (now === group.name ? null : now));
-                        }
-                    }}
-                >
+                <Popout key={group.name} opened={open === group.name} onOpenChange={closesGroup(setOpen, group.name)}>
                     <Popout.Panel
                         width={GROUP_WIDTH}
                         placement="beside"

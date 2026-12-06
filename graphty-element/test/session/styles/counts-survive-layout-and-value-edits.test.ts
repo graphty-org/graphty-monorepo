@@ -195,6 +195,46 @@ describe("styles.counts keeps what a change cannot move", () => {
         fresh.dispose();
     });
 
+    it("walks only the layers that paint labels when a label is added to one (issue #11639)", async () => {
+        // The graphty app reads every layer's counts as the click that turns a label on redraws its
+        // panels: on 10,000 nodes that recount of every other layer was most of the click.
+        const label = async (session: GraphSession): Promise<void> => {
+            await session.styles.update(idOf(session, "Kind one"), {
+                set: KIND_ONE.set,
+                encode: { "node.label": { by: "data.kind" } },
+            });
+            await session.styles.settled();
+        };
+        // Every layer but those that write a label, whose counts the new label covers.
+        const others = (session: GraphSession): Record<string, Omit<StyleCounts, "revision">> =>
+            Object.fromEntries(
+                session.styles
+                    .list()
+                    .filter(
+                        (layer) =>
+                            layer.set?.["node.label"] === undefined && layer.encode?.["node.label"] === undefined,
+                    )
+                    .map((layer) => {
+                        const { revision: _revision, ...counts } = session.styles.counts(layer.id);
+                        return [layer.name, counts];
+                    }),
+            );
+        const session = await chain();
+        others(session);
+        const before = countCounters.walks + drawnCounters.walks;
+        await label(session);
+        const kept = others(session);
+        assert.strictEqual(countCounters.walks + drawnCounters.walks - before, 0, "no layer without a label walked");
+        const labeled = session.styles.counts(idOf(session, "Kind one")).painted["node.label"];
+        assert.strictEqual(labeled, NODES / 4, "the labeled layer is counted again");
+
+        const fresh = await chain();
+        await label(fresh);
+        assert.deepEqual(kept, others(fresh), "what a session that counted after the label answers");
+        session.dispose();
+        fresh.dispose();
+    });
+
     it("walks nothing while a run computes: its start moves no value a count reads (issue #11593)", async () => {
         const session = await chain();
         readAll(session);

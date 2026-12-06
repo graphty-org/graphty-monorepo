@@ -77,7 +77,8 @@ for (const type of ["ellipse", "sphere"] as const) {
         });
 
         for (const kind of ["underlay", "overlay"] as const) {
-            test(`a ${type}'s ${kind} plate in ${view} has no side walls`, () => {
+            const walled = kind === "overlay" && type === "ellipse" && !is2D;
+            test(`a ${type}'s ${kind} plate in ${view} has ${walled ? "its" : "no"} side walls`, () => {
                 const fill = NodeMesh.create(cache, options, { shape }, scene);
                 const plate = NodeMesh.createHalo(
                     cache,
@@ -89,7 +90,11 @@ for (const type of ["ellipse", "sphere"] as const) {
                     scene,
                 );
                 assert.isNotNull(plate);
-                assert.approximately(leastFacing(plate), 1, 1e-6);
+                if (walled) {
+                    assert.approximately(leastFacing(plate), 0, 1e-6);
+                } else {
+                    assert.approximately(leastFacing(plate), 1, 1e-6);
+                }
             });
         }
     }

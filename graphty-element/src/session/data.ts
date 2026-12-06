@@ -1674,8 +1674,8 @@ export class SessionData implements SessionDataApi {
         }
 
         const kept = snapshot.ids.idOf(keptRow);
-        const { merged, moved, endpoints } = this.mergeMoves(new Map([...rows].map((row) => [row, kept])));
-        return mergeNodesCommand(kept, options.values, merged, moved, endpoints);
+        const moves = this.mergeMoves(new Map([...rows].map((row) => [row, kept])));
+        return mergeNodesCommand(kept, options.values, moves.merged, moves.moved, moves.endpoints, moves.ids);
     }
 
     /**
@@ -1707,8 +1707,8 @@ export class SessionData implements SessionDataApi {
             return [];
         }
 
-        const { merged, moved, endpoints } = this.mergeMoves(rows);
-        const { steps } = mergeNodesCommand(merged[0], undefined, merged, moved, endpoints);
+        const { merged, moved, endpoints, ids } = this.mergeMoves(rows);
+        const { steps } = mergeNodesCommand(merged[0], undefined, merged, moved, endpoints, ids);
         if (made.size === 0) {
             return steps;
         }
@@ -1722,20 +1722,27 @@ export class SessionData implements SessionDataApi {
     /**
      * What merging nodes moves: each merged node's edges, re-ended on the node it merges into.
      * @param into - each merged row, to the id of the node it merges into
-     * @returns the merged ids, the moved edges' records and the keys they name their ends by
+     * @returns the merged ids, the moved edges' records, the keys they name their ends by, and
+     * each moved edge's id, which it keeps: what is keyed by an edge id (the loads that supplied
+     * it, which a filter condition's `source` reads, and a run's edge values) still finds it
+     * (issue #11680)
      */
     private mergeMoves(into: ReadonlyMap<number, NodeId>): {
         merged: NodeId[];
         moved: Record<string, unknown>[];
         endpoints: { source: string; target: string };
+        ids: EdgeId[];
     } {
         const snapshot = this.current();
+        const space = edgeSpaceOf(snapshot);
         const endOf = (row: number): NodeId => into.get(row) ?? snapshot.ids.idOf(row);
+        const ids: EdgeId[] = [];
         const touching: { attributes: Readonly<Record<string, unknown>>; source: NodeId; target: NodeId }[] = [];
         for (let edge = 0; edge < snapshot.edgeCount; edge++) {
             const from = snapshot.edgeSource(edge);
             const to = snapshot.edgeTarget(edge);
             if (into.has(from) || into.has(to)) {
+                ids.push(space.idOf(edge));
                 touching.push({
                     attributes: this.records?.edgeAttributes(edge) ?? {},
                     source: endOf(from),
@@ -1758,7 +1765,7 @@ export class SessionData implements SessionDataApi {
             [endpoints.source]: each.source,
             [endpoints.target]: each.target,
         }));
-        return { merged: [...into.keys()].map((row) => snapshot.ids.idOf(row)), moved, endpoints };
+        return { merged: [...into.keys()].map((row) => snapshot.ids.idOf(row)), moved, endpoints, ids };
     }
 
     /**

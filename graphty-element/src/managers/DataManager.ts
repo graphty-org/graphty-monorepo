@@ -1932,17 +1932,21 @@ export class DataManager implements Manager {
      * the waiting queue, or hand it (drawn or waiting) its new record.
      * @param id - The edge.
      * @param slice - The slice to draw.
-     * @param waiting - The waiting edges, by counter.
+     * @param waiting - The waiting edges, by counter; loses the edge when its ends moved.
      * @param removedEdges - Receives the edge when it is torn down or dropped from the queue.
      * @returns 1 when the edge was built, else 0.
      */
     private reconcileEdge(
         id: EdgeId,
         slice: GraphSlice,
-        waiting: ReadonlyMap<number, PendingEdge>,
+        waiting: Map<number, PendingEdge>,
         removedEdges: EdgeId[],
     ): number {
         const record = slice.edges.get(id);
+        if (record !== undefined) {
+            this.dropIfEndsMoved(id, waiting);
+        }
+
         if (this.reconcileUnbuiltEdge(id, record, removedEdges)) {
             return 0;
         }
@@ -1988,6 +1992,52 @@ export class DataManager implements Manager {
             edgeId: counter,
         });
         return 1;
+    }
+
+    /**
+     * Tear down an edge's render object, built, stored or waiting, when its row in the store no
+     * longer joins the nodes it was drawn between, so it is built again between the ones it joins
+     * now. An edge keeps its id when a merge moves it onto the kept node, and undoing the merge
+     * moves it back (issue #11680); removing the merged node on redo queues it to wait for that
+     * node. It stays in the graph, so nothing reports it removed.
+     * @param id - The edge.
+     * @param waiting - The waiting edges, by counter; loses the edge when it waits between old ends.
+     */
+    private dropIfEndsMoved(id: EdgeId, waiting: Map<number, PendingEdge>): void {
+        const counter = edgeCounterOf(id);
+        const row = this.store.edgeIndexOf(counter);
+        if (row === INVALID_INDEX) {
+            return;
+        }
+
+        const [source, target] = this.store.reads.edgeEndpoints(row);
+        const sourceId = this.store.reads.idOf(source);
+        const targetId = this.store.reads.idOf(target);
+        const pending = waiting.get(counter);
+        if (pending !== undefined && (pending.sourceId !== sourceId || pending.targetId !== targetId)) {
+            this.forgetPending(pending);
+            this.pendingEdges.splice(this.pendingEdges.indexOf(pending), 1);
+            waiting.delete(counter);
+        }
+
+        const built = this.edgeMap.builtView().get(id);
+        if (built !== undefined) {
+            if (built.srcId !== sourceId || built.dstId !== targetId) {
+                this.teardownEdge(built, built.index);
+            }
+
+            return;
+        }
+
+        const from = this.unbuiltEdgeIds.get(id);
+        const stored = from === undefined ? undefined : this.unbuiltEdges.get(from);
+        if (
+            from !== undefined &&
+            stored !== undefined &&
+            (stored.sourceId !== sourceId || stored.targetId !== targetId)
+        ) {
+            this.forgetUnbuiltEdge(from);
+        }
     }
 
     /**

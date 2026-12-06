@@ -7,17 +7,6 @@
 import type { GraphSession } from "@graphty/graphty-element/session";
 
 /**
- * Whether the Cosmograph-inspired rendering is on (issue #3247). On, the app draws its graph with
- * graphty-element's batched render path and the Style tab's Line section offers the long-edge fade
- * and blending; off, nothing of it is drawn or set.
- * @param session - the element's session, or null before it comes up.
- * @returns true when the element switched the experiment on.
- */
-export function cosmographOn(session: GraphSession | null | undefined): boolean {
-    return (session?.features.enabled ?? []).includes("cosmograph");
-}
-
-/**
  * Whether sources and steps are on (issue #9152): a second source arrives staged in its own section
  * of the Sources list instead of opening the join screen, and is added from there. Off, a second
  * source opens the join screen as before.

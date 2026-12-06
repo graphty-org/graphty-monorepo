@@ -107,7 +107,8 @@ export interface FileStyleOptions {
     /**
      * How a load that replaces the graph frames it: `"element"` (the default) leaves the project setting `framing`
      * as it is; `"file"` frames the node centers the padding the read file states in from the canvas's shorter side,
-     * when it states one, and returns to the element's own framing when not.
+     * and never past the largest zoom its program fits at (yEd's 100 percent), when it states them, and returns to
+     * the element's own framing when not.
      */
     readonly framing?: "element" | "file";
     /**
@@ -927,6 +928,7 @@ function channelPlans(
             ["labelShiftY", [label("labelShiftY")]],
             ["labelShiftOf", [label("labelShiftOf")]],
             ["labelGapOf", [label("labelGapOf")]],
+            ["labelTurnFirst", [label("labelTurnFirst")]],
             ["labelFit", [id("node.labelFit")]],
             ["labelPaddingX", [length("node.labelPaddingX")]],
             ["labelPaddingY", [length("node.labelPaddingY")]],

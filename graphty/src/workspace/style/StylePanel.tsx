@@ -7,7 +7,6 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { Box, Checkbox, Stack, Tabs, Tooltip, VisuallyHidden } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
-import { cosmographOn } from "../features";
 import { findTreeRow, isLocked, rowLayers as treeRowLayers } from "../graph-place/rows";
 import { errorWords } from "../project/words";
 import { RenderCount } from "../renderCount";
@@ -456,7 +455,6 @@ export function RowStyle({
                   channelsFor(side).map(({ channel }) => [beneath(channel), hiddenBy?.(channel)]),
                   colors,
                   dataVersion,
-                  cosmographOn(session),
               ])
             : null;
     const drawn = new Map(

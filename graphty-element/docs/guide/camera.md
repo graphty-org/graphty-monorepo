@@ -95,9 +95,18 @@ await element.session.config.set({
 });
 ```
 
+`maxZoom` is the largest zoom a fit may use, in CSS pixels per unit node positions are drawn in: a
+drawing small enough to need more is framed at that zoom, centered, instead of being enlarged to
+fill the canvas. Unset (the default), a fit zooms as far as it needs to.
+
+```typescript
+await element.session.config.set({ framing: { extent: "drawn", maxZoom: 1 } }); // never past 1 px per unit
+```
+
 A file load can set it to how the file's own program frames it, with the file style option
 `framing: "file"`: a sigma.js (graphology) file is then framed as sigma.js draws it, and a Pajek
-file shows the whole 0..1 square Pajek fits to its Draw window.
+file shows the whole 0..1 square Pajek fits to its Draw window, and a yEd file (GML or GraphML) is
+never zoomed past 100 percent, as yEd's Fit Content frames it.
 
 ```typescript
 await element.session.data.import(source, { styles: "file", styleOptions: { framing: "file" } });

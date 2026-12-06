@@ -38,7 +38,6 @@ import { askIfDraftOpen } from "../source-steps/preview";
 import { newProjectId, type Opener, startOpening, useStoreValue, type WorkspaceStore } from "../state/store";
 import { labelRow, writeLine } from "../style/row";
 import { noticeFileStyles } from "../styles/noticeFileStyles";
-import { panelsInView } from "../time/timeActions";
 
 /**
  * How a sample opens a new project: as one undo step, as an imported file is, so Undo takes the
@@ -433,7 +432,7 @@ async function drawFirst(
         workspace.set({ ends: { load: load.key, source: null, target: null } });
     }
     if (!ready) {
-        workspace.set({ dockOpen: true, dockMaximized: true, place: "data", ...panelsInView() });
+        workspace.set({ dockOpen: true, dockMaximized: true, place: "data" });
     } else if (
         // A graph file's repeated edges are its own parallel edges (Cytoscape draws them side by side), not a problem
         // to show at once (issue #9297); the Data panel still lists them.

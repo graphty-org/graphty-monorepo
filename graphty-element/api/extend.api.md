@@ -783,7 +783,8 @@ export class Edge {
     // @internal
     appendDrawnCurve(out: number[]): number;
     applySessionPaint(paint: EdgePaint): void;
-    arrowCap: ArrowCap | null;
+    get arrowCap(): ArrowCap | null;
+    set arrowCap(cap: ArrowCap | null);
     get arrowHeadStackCaps(): readonly ArrowCap[];
     // (undocumented)
     arrowHeadText: RichTextLabel | null;
@@ -799,6 +800,8 @@ export class Edge {
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
+    // @internal
+    get builtMesh(): AbstractMesh | PatternedLineMesh | undefined;
     // @internal
     columnEnd(end: "source" | "target"): ColumnRow | undefined;
     get data(): AdHocData;
@@ -859,7 +862,8 @@ export class Edge {
     isSelected(): boolean;
     // (undocumented)
     label: RichTextLabel | null;
-    mesh: AbstractMesh | PatternedLineMesh;
+    get mesh(): AbstractMesh | PatternedLineMesh;
+    set mesh(mesh: AbstractMesh | PatternedLineMesh);
     // (undocumented)
     opts: EdgeOpts;
     get parallelCount(): number;
@@ -2511,6 +2515,8 @@ class Node_2 implements ModelUser {
     // @internal
     drawShrunk(scale: number, whole: number): void;
     // @internal
+    edgeEndsMeasured: boolean;
+    // @internal
     framingBounds(): {
         min: Vector3;
         max: Vector3;
@@ -2594,7 +2600,7 @@ class Node_2 implements ModelUser {
     resampleLabel(): void;
     get roundRadius(): number | null;
     // @internal
-    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean): {
+    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean, borderReach?: number): {
         source: Mesh;
         matrix: ArrayLike<number>;
     } | null;

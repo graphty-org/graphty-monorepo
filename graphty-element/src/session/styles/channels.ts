@@ -423,6 +423,7 @@ export interface ChannelValues {
     "node.labelShiftY": number;
     "node.labelShiftOf": LabelShiftOfValue;
     "node.labelGapOf": LabelShiftOfValue;
+    "node.labelTurnFirst": boolean;
     "node.labelBox": LabelBoxValue;
     "node.tooltip": string;
     "node.tooltipStyle": LabelStyle;
@@ -774,6 +775,7 @@ export interface ChannelValues {
     "edge.labelShiftY": number;
     "edge.labelShiftOf": LabelShiftOfValue;
     "edge.labelGapOf": LabelShiftOfValue;
+    "edge.labelTurnFirst": boolean;
     "edge.labelBox": LabelBoxValue;
     "node.xlabel": string;
     "node.xlabelStyle": LabelStyle;
@@ -1629,7 +1631,7 @@ function arrowMidChannels<End extends "MiddleHead" | "MiddleTail">(
 
 /** The label channels that write one field of a label style. */
 type LabelFieldChannel<Target extends "node" | "edge"> =
-    `${Target}.label${"Color" | "Size" | "LetterSize" | "Font" | "Weight" | "Italic" | "Underline" | "WrapWidth" | "WrapTrailingSpace" | "WrapSkipEndSpace" | "WrapUnkerned" | "WrapEllipsis" | "WrapAnywhere" | "WrapSpaceCount" | "MaxLines" | "MaxLinesEllipsis" | "RunAlign" | "MinScreenSize" | "OnTop" | "Rotation" | "Background" | "Outline" | "OutlineWidth" | "Border" | "BorderWidth" | "Opacity" | "BackgroundOpacity" | "OutlineOpacity" | "BorderOpacity" | "Padding" | "CornerRadius" | "LineHeight" | "LineBox" | "BorderAlign" | "BorderStyle" | "BackgroundShape" | "Image" | "ImageWidth" | "ImageHeight" | "ImageOffsetX" | "ImageOffsetY" | "OffsetX" | "OffsetY" | "ShiftX" | "ShiftY" | "ShiftOf" | "GapOf" | "Box"}`;
+    `${Target}.label${"Color" | "Size" | "LetterSize" | "Font" | "Weight" | "Italic" | "Underline" | "WrapWidth" | "WrapTrailingSpace" | "WrapSkipEndSpace" | "WrapUnkerned" | "WrapEllipsis" | "WrapAnywhere" | "WrapSpaceCount" | "MaxLines" | "MaxLinesEllipsis" | "RunAlign" | "MinScreenSize" | "OnTop" | "Rotation" | "Background" | "Outline" | "OutlineWidth" | "Border" | "BorderWidth" | "Opacity" | "BackgroundOpacity" | "OutlineOpacity" | "BorderOpacity" | "Padding" | "CornerRadius" | "LineHeight" | "LineBox" | "BorderAlign" | "BorderStyle" | "BackgroundShape" | "Image" | "ImageWidth" | "ImageHeight" | "ImageOffsetX" | "ImageOffsetY" | "OffsetX" | "OffsetY" | "ShiftX" | "ShiftY" | "ShiftOf" | "GapOf" | "TurnFirst" | "Box"}`;
 
 /** The field of a label style each label field channel writes, by the channel's suffix. */
 const LABEL_FIELD_OF_SUFFIX = {
@@ -1680,6 +1682,7 @@ const LABEL_FIELD_OF_SUFFIX = {
     ShiftY: "shiftY",
     ShiftOf: "shiftOf",
     GapOf: "gapOf",
+    TurnFirst: "turnFirst",
     Box: "box",
 } as const satisfies Record<string, keyof LabelStyle>;
 
@@ -2040,6 +2043,13 @@ function labelFieldChannels<Target extends "node" | "edge">(
                 'the margins round its words, or "words", its words\' own font box, as Cytoscape.js puts a label ' +
                 'outside its node. Unset, "box".',
         }),
+        row("TurnFirst", "Turn First", {
+            accepts: "boolean",
+            caveat:
+                "A turned label outside its node (Rotation and a location beside it) is turned first and placed " +
+                "against the node by the box it is drawn in, as yEd places one. Unset or false, it is placed " +
+                "unturned and then turned about the point its shift pins, as Cytoscape and Pajek turn one.",
+        }),
         row("Box", "Box", {
             accepts: "enum",
             values: LABEL_BOX_VALUES,
@@ -2186,7 +2196,7 @@ export function labelFieldOf(channel: Channel): { readonly into: Channel; readon
     }
 
     const match =
-        /^(node|edge)\.label(Color|Size|LetterSize|Font|Weight|Italic|Underline|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|WrapUnkerned|WrapEllipsis|WrapAnywhere|WrapSpaceCount|MaxLines|MaxLinesEllipsis|RunAlign|MinScreenSize|OnTop|Rotation|Background|Outline|OutlineWidth|Border|BorderWidth|Opacity|BackgroundOpacity|OutlineOpacity|BorderOpacity|Padding|CornerRadius|LineHeight|LineBox|BorderAlign|BorderStyle|BackgroundShape|Image|ImageWidth|ImageHeight|ImageOffsetX|ImageOffsetY|OffsetX|OffsetY|ShiftX|ShiftY|ShiftOf|GapOf|Box)$/.exec(
+        /^(node|edge)\.label(Color|Size|LetterSize|Font|Weight|Italic|Underline|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|WrapUnkerned|WrapEllipsis|WrapAnywhere|WrapSpaceCount|MaxLines|MaxLinesEllipsis|RunAlign|MinScreenSize|OnTop|Rotation|Background|Outline|OutlineWidth|Border|BorderWidth|Opacity|BackgroundOpacity|OutlineOpacity|BorderOpacity|Padding|CornerRadius|LineHeight|LineBox|BorderAlign|BorderStyle|BackgroundShape|Image|ImageWidth|ImageHeight|ImageOffsetX|ImageOffsetY|OffsetX|OffsetY|ShiftX|ShiftY|ShiftOf|GapOf|TurnFirst|Box)$/.exec(
             channel,
         );
 

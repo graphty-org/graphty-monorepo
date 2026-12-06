@@ -4,6 +4,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
 import type { ViewInsets } from "../camera/types";
+import type { CanvasKeyAction } from "../catalog/canvasKeys";
 import type { FitBounds, FitInsets } from "../config/GraphBehavior";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import type { CameraGestureKind, GestureEndHooks } from "./gestureEnd";
@@ -71,6 +72,8 @@ export interface CameraController {
     fitBounds?: FitBounds;
     /** CSS pixels a fit keeps clear at each end of the free area's shorter side; see `ProjectConfig.framing`. */
     fitPadding?: number;
+    /** The largest zoom a fit may use, in CSS pixels per world unit; see `ProjectConfig.framing`. */
+    fitMaxZoom?: number;
     /** Turn the view on its own by an angle, for `camera.autoRotate`; a camera that never turns has none. */
     autoTurn?(radians: number): void;
     /** Stand where a camera of the same kind on another scene stands. */
@@ -93,8 +96,12 @@ interface InputHandler extends GestureEndHooks {
     zoomToPointer?: boolean;
     /** Whether the reader is moving the camera, or the input is switched off for a node drag. */
     readonly busy?: boolean;
+    /** Whether the camera keys are still moving the camera: held, owing a tap's frames, or coasting. */
+    readonly moving?: boolean;
     /** Told at each press of the reader's, the moment it happens, however soon it is let go. */
     onPress?: (() => void) | null;
+    /** One step of a camera action, as one tap of its canvas key gives; absent, the input has no keys. */
+    tap?(action: CanvasKeyAction): void;
 }
 
 export type CameraKey = "orbit" | "2d" | "xr";
@@ -348,6 +355,16 @@ export class CameraManager {
     }
 
     /**
+     * Hand every camera the largest zoom a fit may use.
+     * @param zoom - CSS pixels per world unit, or undefined for no limit.
+     */
+    public setFitMaxZoom(zoom: number | undefined): void {
+        for (const controller of this.controllers.values()) {
+            controller.fitMaxZoom = zoom;
+        }
+    }
+
+    /**
      * Tell every camera what a 3D fit fits into view.
      * @param bounds - The nodes' box, or the ball around them.
      */
@@ -355,6 +372,14 @@ export class CameraManager {
         for (const controller of this.controllers.values()) {
             controller.fitBounds = bounds;
         }
+    }
+
+    /**
+     * Whether the active camera's keys are still moving it, so the frames they owe are still to be drawn.
+     * @returns True while they are.
+     */
+    public get inputMoving(): boolean {
+        return this.activeInputHandler?.moving === true;
     }
 
     /**
@@ -394,6 +419,15 @@ export class CameraManager {
     /** Forget the reader's last move, so `autoTurn` turns again at once (`camera.autoRotate` was changed). */
     public resumeAutoTurn(): void {
         this.#idleMs = null;
+    }
+
+    /**
+     * One step of a camera action on the active camera, as one tap of its canvas key gives. An
+     * action the active camera has no key for (a turn in 2D, a pan in 3D) does nothing.
+     * @param action - The action.
+     */
+    public tap(action: CanvasKeyAction): void {
+        this.activeInputHandler?.tap?.(action);
     }
 
     /**

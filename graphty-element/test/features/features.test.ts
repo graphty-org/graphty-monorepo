@@ -14,7 +14,7 @@ import { createGraphSession } from "../../src/session";
 
 vi.mock("../../src/features/registry", () => ({
     FEATURES: Object.freeze([
-        { id: "cosmograph", plainName: "Cosmograph", issue: 1, since: "2026-10-24" },
+        { id: "source-references", plainName: "Source references", issue: 1, since: "2026-10-24" },
         { id: "location-map", plainName: "Location map", issue: 2, since: "2026-10-24" },
     ]),
     GRADUATED_FEATURES: Object.freeze(["data-management"]),
@@ -32,25 +32,25 @@ describe("resolveFeatures", () => {
     });
 
     it("switches on declared ids in table order, trimmed and lowercased", () => {
-        const resolved = resolveFeatures([" Location-Map ", "cosmograph", "cosmograph"]);
-        assert.deepEqual(resolved.enabled, ["cosmograph", "location-map"]);
+        const resolved = resolveFeatures([" Location-Map ", "source-references", "source-references"]);
+        assert.deepEqual(resolved.enabled, ["source-references", "location-map"]);
         assert.deepEqual(resolved.unknown, []);
         assert.isTrue(Object.isFrozen(resolved) && Object.isFrozen(resolved.enabled));
     });
 
     it("lists unknown ids without throwing and accepts graduated ones silently", () => {
-        const resolved = resolveFeatures(["cosmograph", "warp-drive", "data-management", ""]);
-        assert.deepEqual(resolved.enabled, ["cosmograph"]);
+        const resolved = resolveFeatures(["source-references", "warp-drive", "data-management", ""]);
+        assert.deepEqual(resolved.enabled, ["source-references"]);
         assert.deepEqual(resolved.unknown, ["warp-drive"]);
     });
 
     it("skips entries that are not strings instead of throwing", () => {
-        const fromUntypedCaller = ["cosmograph", 7, null] as unknown as string[];
-        assert.deepEqual({ ...resolveFeatures(fromUntypedCaller) }, { enabled: ["cosmograph"], unknown: [] });
+        const fromUntypedCaller = ["source-references", 7, null] as unknown as string[];
+        assert.deepEqual({ ...resolveFeatures(fromUntypedCaller) }, { enabled: ["source-references"], unknown: [] });
     });
 
     it("turns on every declared experiment for all", () => {
-        assert.deepEqual(resolveFeatures(["all"]).enabled, ["cosmograph", "location-map"]);
+        assert.deepEqual(resolveFeatures(["all"]).enabled, ["source-references", "location-map"]);
     });
 
     it("takes the page default only when nothing is requested", () => {
@@ -62,12 +62,12 @@ describe("resolveFeatures", () => {
 
 describe("featuresFromUrl", () => {
     it("reads comma-separated ids, unknown ones included", () => {
-        const ids = featuresFromUrl("https://graphty.app/?features=Cosmograph,%20nope,,cosmograph");
-        assert.deepEqual(ids, ["cosmograph", "nope"]);
+        const ids = featuresFromUrl("https://graphty.app/?features=Source-References,%20nope,,source-references");
+        assert.deepEqual(ids, ["source-references", "nope"]);
     });
 
     it("reads another parameter and returns nothing for a URL that does not parse", () => {
-        assert.deepEqual(featuresFromUrl(new URL("https://x.test/?exp=cosmograph"), "exp"), ["cosmograph"]);
+        assert.deepEqual(featuresFromUrl(new URL("https://x.test/?exp=source-references"), "exp"), ["source-references"]);
         assert.deepEqual(featuresFromUrl("not a url"), []);
     });
 });
@@ -78,9 +78,9 @@ describe("createGraphSession({ features })", () => {
     });
 
     it("settles the session's features once, at creation's first read", () => {
-        const session = createGraphSession({ features: ["cosmograph", "unheard-of"] });
+        const session = createGraphSession({ features: ["source-references", "unheard-of"] });
         try {
-            assert.deepEqual(session.features.enabled, ["cosmograph"]);
+            assert.deepEqual(session.features.enabled, ["source-references"]);
             assert.deepEqual(session.features.unknown, ["unheard-of"]);
             assert.strictEqual(session.features, session.features);
         } finally {
@@ -89,13 +89,13 @@ describe("createGraphSession({ features })", () => {
     });
 
     it("keeps what it settled at creation when the page default or the caller's array changes", () => {
-        const asked = ["cosmograph"];
+        const asked = ["source-references"];
         const named = createGraphSession({ features: asked });
         const unnamed = createGraphSession();
         try {
             asked.push("location-map");
             setDefaultFeatures(["all"]);
-            assert.deepEqual(named.features.enabled, ["cosmograph"]);
+            assert.deepEqual(named.features.enabled, ["source-references"]);
             assert.deepEqual(unnamed.features.enabled, []);
         } finally {
             named.dispose();
@@ -107,7 +107,7 @@ describe("createGraphSession({ features })", () => {
         setDefaultFeatures(["all"]);
         const session = createGraphSession();
         try {
-            assert.deepEqual(session.features.enabled, ["cosmograph", "location-map"]);
+            assert.deepEqual(session.features.enabled, ["source-references", "location-map"]);
         } finally {
             session.dispose();
         }

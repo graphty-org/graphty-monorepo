@@ -159,6 +159,7 @@ import {
     channelDescriptor,
     labelStyleFieldChannels,
     mergeShaderUses,
+    parseShaderParamAddress,
     placeOfUse,
     readRenamedChannels,
     toColorValue,
@@ -195,6 +196,7 @@ import {
 } from "./EncodingSpec";
 import {
     type AgreementElements,
+    countedChannels,
     createSelectorMatches,
     type ExplainSources,
     explainStyle,
@@ -2582,22 +2584,71 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
               ];
     }, reading);
     /**
-     * What a layer's counts read of the stack. A fixed value is read only for whether it paints
-     * and how the element adjusts it, except on the channels a count reads by value; a bound one
-     * is its prepared binding. So a color or size edit, which moves the reading token, leaves the
-     * shape where it was (issue #10296).
-     * @returns The shape, one part per layer and per binding.
+     * What one layer's counts read of the stack: the layers of its kind that write a channel its
+     * counts read ({@link countedChannels}), each with only those channels, and the layer itself
+     * whole. A fixed value is read only for whether it paints and how the element adjusts it,
+     * except on the channels a count reads by value; a bound one is its prepared binding. So a
+     * color or size edit leaves the shape where it was (issue #10296), and a label added to one
+     * layer leaves every other layer's counts kept (issue #11639).
+     * @param id - The layer.
+     * @returns The shape, spelled as text.
      */
-    const countShape = (): readonly unknown[] =>
-        keptShape("countShape", () =>
-            basePainting(current()).flatMap(({ layer }) => [
-                JSON.stringify({ ...layer, set: shapeOfSet(layer.set) }),
-                ...encodingOf(layer.id).flatMap((binding): readonly unknown[] =>
-                    binding.path === null && !COUNTED_BY_VALUE(binding.channel)
-                        ? [binding.channel, binding.paint(undefined) === undefined, binding.adjustment(undefined)]
-                        : [binding],
-                ),
-            ]),
+    const countShapeOf = (id: LayerId): string =>
+        keptShape(JSON.stringify(["countShape", id]), () => {
+            const stack = basePainting(current());
+            const own = stack.find(({ layer }) => layer.id === id)?.layer;
+            if (own === undefined) {
+                return "";
+            }
+            const reads = countedChannels(own);
+            const read = (channel: string): boolean =>
+                reads.has((parseShaderParamAddress(channel)?.channel ?? channel) as Channel);
+            // A layer left with none of them reads as one that never had any.
+            const only = <T>(values: Readonly<Record<string, T>> | undefined): Record<string, T> | undefined => {
+                const kept = Object.entries(values ?? {}).filter(([channel]) => read(channel));
+                return kept.length === 0 ? undefined : Object.fromEntries(kept);
+            };
+            return JSON.stringify(
+                stack.flatMap(({ layer }) => {
+                    if (layer.target !== own.target) {
+                        return [];
+                    }
+                    const mine = layer.id === id;
+                    const bindings = encodingOf(layer.id).filter((binding) => mine || reads.has(binding.channel));
+                    if (!mine && bindings.length === 0) {
+                        return [];
+                    }
+                    const shown = mine ? layer : { ...layer, set: only(layer.set), encode: only(layer.encode) };
+                    return [
+                        JSON.stringify({ ...shown, set: shapeOfSet(shown.set) }),
+                        ...bindings.flatMap((binding): readonly unknown[] =>
+                            binding.path === null && !COUNTED_BY_VALUE(binding.channel)
+                                ? [
+                                      binding.channel,
+                                      binding.paint(undefined) === undefined,
+                                      binding.adjustment(undefined),
+                                  ]
+                                : [binding],
+                        ),
+                    ];
+                }),
+            );
+        });
+    /**
+     * What decides which elements are drawn, which every count reads (`visible`, the drawn
+     * elements a count is taken over): each layer of the stack as it paints, with only its
+     * `visible` values. A label or a color written on a layer leaves it where it was.
+     * @returns The shape, spelled as text.
+     */
+    const drawnShape = (): string =>
+        keptShape("drawnShape", () =>
+            JSON.stringify(
+                basePainting(current()).map(({ layer }) => {
+                    const visible = (values: Readonly<Record<string, unknown>> | undefined): unknown =>
+                        values?.[`${layer.target}.visible`];
+                    return { ...layer, set: visible(layer.set), encode: visible(layer.encode) };
+                }),
+            ),
         );
     /**
      * Whether any layer paints `edge.lift`, the one channel whose count reads the layout.
@@ -2611,8 +2662,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         );
     /**
      * Counts kept while nothing they read moves: the reading token less the stack's identity, the
-     * style and binding revisions and the layout, with the stack's {@link countShape} instead. A
-     * layout switch or an edit of a value no count reads keeps every layer's counts.
+     * style and binding revisions and the layout, with {@link drawnShape} instead; each count is
+     * kept under its layer's {@link countShapeOf} too. A layout switch or an edit of a value no
+     * count reads keeps every layer's counts.
      * @param input - The input revision to read.
      * @param state - The state revision to read.
      * @returns The cache.
@@ -2632,7 +2684,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                           state(),
                           sources.setsRevision?.() ?? 0,
                           dispatcher.state.config.get("editableBase"),
-                          ...countShape(),
+                          drawnShape(),
                       ],
             reading,
         );
@@ -6232,7 +6284,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             // layer paints a lift at all.
             const lift =
                 byId().get(id)?.layer.target === "edge" && liftPainted() ? (sources.liftDrawn?.() ?? false) : null;
-            const key = JSON.stringify(["counts", id, scope, lift]);
+            const key = JSON.stringify(["counts", id, scope, lift, countShapeOf(id)]);
             const counts = (pointerFree(id) ? keptCountsPointerFree : keptCounts)(key, () => countsOf(id, scope));
             return stampedWith(counts, countsRevision());
         },

@@ -1252,6 +1252,10 @@ function readLabelLook(label: unknown, node: boolean, put: PutValue, at: SiteOf,
     }
     readRotation(label, put, at);
     if (node) {
+        // yEd turns a label first and places the box it is drawn in (graphml-synthetic-nodes label-corners-ne)
+        if (Number(treeAttr(label, "rotationAngle") ?? 0) % 360 !== 0) {
+            put("labelTurnFirst", true);
+        }
         const position = sizedLabelPosition(label, nodeLabelPosition(label, geometry, at));
         put("labelPosition", position);
         readInsideInset(label, geometry, position, put);
@@ -1381,10 +1385,12 @@ function hasStoredBox(label: unknown): boolean {
  * @param put - receives the values
  */
 function readLabelBoxSize(label: unknown, position: string | null, put: PutValue): void {
-    if (!hasStoredBox(label)) {
+    const policy = treeAttr(label, "autoSizePolicy");
+    // a header band sized to its node's width says so by its policy, stored width or not (graphml-synthetic-nodes "Nested group")
+    if (!hasStoredBox(label) && !yedLabelFillsNodeWidth(policy)) {
         return;
     }
-    put("labelBox", yedLabelBox(treeAttr(label, "autoSizePolicy"), position));
+    put("labelBox", yedLabelBox(policy, position));
     put("labelTextAlign", treeAttr(label, "alignment") ?? null);
 }
 
@@ -3095,6 +3101,9 @@ function edgeLabelCenter(label: YedEdgeLabel, line: readonly BendPoint[]): BendP
         return null;
     }
     const [along, where] = spot;
+    if (label.spot === "centered/center") {
+        return centeredOnSegment(line, label.width);
+    }
     const length = lineLength(line);
     const end = YED_EDGE_LABEL_END + label.width / 2;
     const reach = { source: end, middle: length / 2, target: Math.max(0, length - end) };
@@ -3105,6 +3114,30 @@ function edgeLabelCenter(label: YedEdgeLabel, line: readonly BendPoint[]): BendP
     const side = where === "above" ? upwardSide : where;
     const clear = label.distance + (label.lines * YED_LABEL_LINE * label.fontSize + YED_LABEL_BOX_PADDING) / 2;
     return [at[0] - side * dir[1] * clear, at[1] + side * dir[0] * clear];
+}
+
+/**
+ * The middle of a `centered` label: half way along its line, kept on the segment that point falls on (the earlier one
+ * at a bend) with its half width and `YED_SMART_EDGE_LABEL_END` clear of that segment's ends, so a label whose middle is
+ * a bend slides back along the segment before it (gml-specimen-edge-labels-p2 `configuration-autoflipping`, a
+ * two-segment line yEd labels about a third of the way along).
+ * @param line - the line drawn between the nodes' sides
+ * @param width - the label's width
+ * @returns the point
+ */
+function centeredOnSegment(line: readonly BendPoint[], width: number): BendPoint {
+    let left = lineLength(line) / 2;
+    for (let i = 1; i < line.length; i++) {
+        const [a, b] = [line[i - 1], line[i]];
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (length > 0 && (left <= length || i === line.length - 1)) {
+            const end = Math.min(length / 2, YED_SMART_EDGE_LABEL_END + width / 2);
+            const t = Math.min(length - end, Math.max(end, left)) / length;
+            return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        }
+        left -= length;
+    }
+    return line[0];
 }
 
 /**

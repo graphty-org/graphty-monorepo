@@ -12,6 +12,7 @@ import { algorithmByKey } from "../../src/catalog/algorithms";
 import type { ReadableValue, RuleTree } from "../../src/catalog/types";
 import { exportSession } from "../../src/data/export";
 import { createGraphSession, type GraphSession } from "../../src/session";
+import { describeRunCounters } from "../../src/session/readable";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
 import { lesMiserables } from "../helpers/les-miserables";
@@ -108,6 +109,24 @@ function entry(values: readonly ReadableValue[], suffix: string): ReadableValue 
 }
 
 describe("session.data.readableValues()", () => {
+    // Issue #10557: describing a run's columns reads every element's record, about 50-90 ms at 50,000 nodes, and the
+    // graphty app's Style panel asked for the list several times a render. A finished run is described once.
+    it("describes each finished run's columns once, however often the list is read", async () => {
+        const session = await lesMisAfterRuns();
+        const first = session.data.readableValues();
+        const { described } = describeRunCounters;
+        for (let read = 0; read < 5; read++) {
+            assert.deepEqual(session.data.readableValues(), first, "the same list each time");
+        }
+        assert.strictEqual(describeRunCounters.described - described, 0, "run descriptions after the first read");
+
+        // a new node changes what the runs' columns cover: they are described again
+        await session.data.addNodes([{ id: "newcomer", name: "newcomer" }]);
+        const after = session.data.readableValues();
+        assert.strictEqual(describeRunCounters.described - described, 2, "both runs described again for the new node");
+        assert.isBelow(entry(after, ".value").completeness ?? 1, 1, "the newcomer has no Connections value");
+    });
+
     it("lists the data columns and the run results with their path, kind and facts", async () => {
         const session = await lesMisAfterRuns();
         const values = session.data.readableValues();

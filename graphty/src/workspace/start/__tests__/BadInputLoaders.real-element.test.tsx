@@ -230,12 +230,7 @@ async function openMap(): Promise<Opened> {
         return popover;
     };
     let popover = await form();
-    await userEvent.click(
-        page
-            .elementLocator(popover)
-            .getByRole("radiogroup", { name: "Shape", exact: true })
-            .getByText("2D", { exact: true }),
-    );
+    await userEvent.click(page.elementLocator(popover).getByRole("checkbox", { name: "Flat map", exact: true }));
     await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
     await waitFor(() => {
         assert.strictEqual(session.layout.id, "location-map");

@@ -149,6 +149,7 @@ export const STYLE_PROPERTIES: {
         ["labelGridCellSize", "number"],
         ["labelOnTop", "boolean"],
         ["labelRotation", "number"],
+        ["labelTurnFirst", "boolean"],
         ["labelBackground", "color"],
         ["labelOutlineColor", "color"],
         ["labelOutlineWidth", "number"],

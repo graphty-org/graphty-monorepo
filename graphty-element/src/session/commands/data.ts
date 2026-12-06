@@ -571,6 +571,21 @@ export interface DataService {
      */
     apply(mutation: DataMutation, draft: Draft, after?: UndoableContext["after"]): void;
     /**
+     * Apply one mutation that is large enough to be written as a load is, in slices with a frame
+     * between them and load progress after each; see `Ingest.applyPaced`.
+     * @param mutation - The mutation.
+     * @param draft - The command's draft.
+     * @param signal - Fires when the command is canceled.
+     * @param after - As for {@link DataService.apply}.
+     * @returns Settles once it is written; null when it is not written this way, and `apply` writes it.
+     */
+    applyPaced?(
+        mutation: DataMutation,
+        draft: Draft,
+        signal: AbortSignal,
+        after?: UndoableContext["after"],
+    ): Promise<void> | null;
+    /**
      * Carry out one import, writing through the graph primitives in `draft`.
      * @param command - The import.
      * @param draft - The command's draft.
@@ -806,6 +821,8 @@ export interface MovedEndpoints {
  * @param merged - The nodes merged away.
  * @param moved - Their edges' records, with each end already on the kept node.
  * @param endpoints - The keys `moved` names its ends by.
+ * @param ids - Each moved edge's own id, by position in `moved`: an edge keeps its id, so the loads
+ * that supplied it and a run's edge values still find it (issue #11680).
  * @returns The command.
  */
 export function mergeNodesCommand(
@@ -814,6 +831,7 @@ export function mergeNodesCommand(
     merged: readonly NodeId[],
     moved: readonly RecordInput[],
     endpoints: MovedEndpoints,
+    ids: readonly EdgeId[],
 ): BatchCommand {
     const steps: DataApplyCommand[] = [];
     if (values !== undefined && Object.keys(values).length > 0) {
@@ -827,7 +845,13 @@ export function mergeNodesCommand(
     if (moved.length > 0) {
         steps.push({
             op: "data.apply",
-            mutation: { kind: "add-edges", records: moved, source: endpoints.source, target: endpoints.target },
+            mutation: {
+                kind: "add-edges",
+                records: moved,
+                source: endpoints.source,
+                target: endpoints.target,
+                ids,
+            },
         });
     }
 
@@ -962,8 +986,18 @@ const dataApply: UndoableDefinition<DataApplyCommand> = {
         return Object.freeze({ ...command, mutation: Object.freeze({ ...mutation, records }) });
     },
     execute: (command, ctx) => {
-        serviceOf(ctx.services.data).apply(command.mutation, ctx.draft, ctx.after);
-        refreshDerivedAfter(ctx);
+        const service = serviceOf(ctx.services.data);
+        // A large edge add is written in slices with a frame between them, so its progress shows (issue #11646).
+        const paced = service.applyPaced?.(command.mutation, ctx.draft, ctx.signal, ctx.after) ?? null;
+        if (paced === null) {
+            service.apply(command.mutation, ctx.draft, ctx.after);
+            refreshDerivedAfter(ctx);
+            return undefined;
+        }
+
+        return paced.then(() => {
+            refreshDerivedAfter(ctx);
+        });
     },
 };
 

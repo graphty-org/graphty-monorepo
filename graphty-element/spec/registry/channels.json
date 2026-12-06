@@ -385,6 +385,11 @@
             "values": ["box", "words"]
         },
         {
+            "channel": "node.labelTurnFirst",
+            "target": "node",
+            "accepts": "boolean"
+        },
+        {
             "channel": "node.labelBox",
             "target": "node",
             "accepts": "enum",
@@ -2887,6 +2892,11 @@
             "target": "edge",
             "accepts": "enum",
             "values": ["box", "words"]
+        },
+        {
+            "channel": "edge.labelTurnFirst",
+            "target": "edge",
+            "accepts": "boolean"
         },
         {
             "channel": "edge.labelBox",

@@ -536,7 +536,17 @@ function mergeCommand(
         ...edge,
         ...sourceFactKeys({ ...sourceFactsOf(edge), loads: [key] }),
     }));
-    return { op: "data.source-expand", key, seeds, nodes, updates, edges, layout };
+    const sourceKey = host.sourceKeyOf(host.ledger.loadOf([key])?.key ?? "");
+    return {
+        op: "data.source-expand",
+        key,
+        seeds,
+        nodes,
+        updates,
+        edges,
+        layout,
+        ...(sourceKey === undefined ? {} : { sourceKey }),
+    };
 }
 
 /**

@@ -25,6 +25,7 @@ import { bindStyle, filterCard, fixturePath, loadTables } from "../prepare-data.
 import {
     declareLocation,
     flipBeforeAfter,
+    hideRunLayers,
     mapLayout,
     openCompareDraft,
     removalImpact,
@@ -63,7 +64,7 @@ const drawnSide = (g) =>
     });
 
 /** What the prepare read of the drawing before the flooded draft opened. */
-const read = { ranked: null };
+const read = { ranked: null, noIndex: null };
 
 export default {
     id: "W220",
@@ -90,29 +91,33 @@ export default {
         await p.session((s) => s.config.set({ data: { knownFields: { edgeWeightMeaning: "distance" } } }));
         const betweenness = await runFor(p, "betweenness", "Betweenness");
         const edgeBetweenness = await runFor(p, "edge-betweenness", "Edge betweenness");
-        await p.session(async (s) => {
+        const shortest = await p.session(async (s) => {
             const path = s.runs.start(
                 "shortest-path",
                 { source: "A1", target: "E8" },
                 { style: { name: "Shortest path" } },
             );
             await path;
+            return path.id;
         });
-        await runFor(p, "max-flow", "Most flow", { source: "A1", sink: "E8" });
+        const flow = await runFor(p, "max-flow", "Most flow", { source: "A1", sink: "E8" });
         // the link column is each street's own id (its edgeId role); graphty-element names edges by
         // its own session ids, so the flooded street is found by its link
-        const flood = await p.session(
+        const floodEdge = await p.session(
             (s) => s.data.edges({ scope: "graph" }).find((e) => e.link === "L-flood")?.id ?? null,
         );
-        assert.notEqual(flood, null, "the streets load keeps each street's link");
-        await removalImpact(p, { edges: [flood] });
+        assert.notEqual(floodEdge, null, "the streets load keeps each street's link");
+        const removal = await removalImpact(p, { edges: [floodEdge] });
         const closeness = await runFor(p, "closeness", "Closeness");
         await score(p, "Accessibility index", [closeness, betweenness]);
         await declareLocation(p);
         await mapLayout(p);
         await bindStyle(p, "edge.width", { run: edgeBetweenness, field: "value" });
+        // the shortest path's, the most flow's and the removal's marks draw their edges three times
+        // the default width over the Edge betweenness binding, so the reader switches them off
+        await hideRunLayers(p, [shortest, flow, removal]);
         // read before the flooded draft opens: while its After side is drawn, the graph read is the
-        // draft's, which no longer holds L-flood
+        // draft's, which no longer holds L-flood, and it is drawn in the draft's card colors
         read.ranked = await p.session((s, run) => {
             const path = s.results.path(run);
             const rows = s.data.edges().map((e) => ({
@@ -126,6 +131,13 @@ export default {
                 missing: rows.filter((r) => typeof r.value !== "number").length,
             };
         }, edgeBetweenness);
+        read.noIndex = await p.session((s) => {
+            const nodes = s.data.nodes();
+            return {
+                count: nodes.length,
+                missing: nodes.filter((n) => typeof n["Accessibility index"] !== "number").map((n) => n.id),
+            };
+        });
         await openCompareDraft(p, {
             file: "streets-flooded.csv",
             text: readFileSync(fixturePath("streets-flooded.csv"), "utf8"),
@@ -173,15 +185,9 @@ export default {
             });
             assert.equal(cost, 982);
         },
-        "every intersection carries the Accessibility index": async (g) => {
-            const missing = await g.session((s) =>
-                s.data
-                    .nodes()
-                    .filter((n) => typeof n["Accessibility index"] !== "number")
-                    .map((n) => n.id),
-            );
-            assert.deepEqual(missing, []);
-        },
+        // read in the prepare: the After side draws the flooded draft, not the scored network
+        "every intersection carries the Accessibility index": () =>
+            assert.deepEqual(read.noIndex, { count: 40, missing: [] }),
     },
 
     pending: [

@@ -91,18 +91,28 @@ export default {
             assert.deepEqual([...new Set(shown)], ["s1"]);
         },
         "the graph is 300 cells and 2,400 links at the UMAP positions": async (g) => {
-            const { n, e, off } = await g.session((s) => ({
+            const { n, e, at } = await g.session((s) => ({
                 n: s.data.nodes({ scope: "graph" }).length,
                 e: s.data.edges({ scope: "graph" }).length,
-                off: s.data
+                at: s.data
                     .nodes({ scope: "graph" })
-                    .filter(
-                        (x) =>
-                            Math.abs(s.positions.get(x.id).x - x.umap_x) > 1e-6 ||
-                            Math.abs(s.positions.get(x.id).y - x.umap_y) > 1e-6,
-                    ).length,
+                    .map((x) => [x.id, x.umap_x, x.umap_y, s.positions.get(x.id).x, s.positions.get(x.id).y]),
             }));
-            assert.deepEqual({ n, e, off }, { n: 300, e: 2400, off: 0 });
+            assert.deepEqual({ n, e }, { n: 300, e: 2400 });
+            // the fixed layout spreads data positions closer than its spacing (3 scene units) apart by
+            // one factor for the whole graph, keeping their proportions (graphty-element
+            // FixedLayoutEngine.ts); kNN neighbors in UMAP are that close, so each position is the
+            // column times that factor
+            const widest = at.reduce((a, b) => (Math.abs(b[1]) > Math.abs(a[1]) ? b : a));
+            const factor = widest[3] / widest[1];
+            assert.ok(factor >= 1, `spread factor ${factor}`);
+            const off = at
+                .filter(
+                    ([, ux, uy, x, y]) =>
+                        Math.abs(x - factor * ux) > 1e-4 * factor || Math.abs(y - factor * uy) > 1e-4 * factor,
+                )
+                .map(([id, ux, uy, x, y]) => `${id}: ${x},${y} vs ${ux},${uy} x ${factor}`);
+            assert.deepEqual(off, []);
         },
         "two Leiden runs record 0.5 and 1.5; the 0.5 run's 4 groups are the 4 blocks": async (g) => {
             const { res, groups } = await g.session((s, id) => {

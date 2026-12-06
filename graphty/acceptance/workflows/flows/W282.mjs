@@ -274,5 +274,8 @@ export default {
             reason: "capability live-attribute-updates (missing part): no periodic refresh",
         },
     ],
-    knownBugs: [],
+    // #11626: a refresh lays the graph out again, so svc-f, moved off its spot, goes back. Fixed on
+    // master (layoutBehavior.layout.holdDrawnNodes, turned on by the app) after this branch was cut:
+    // the marker reports "passes now" once the branch takes master
+    knownBugs: [{ check: "every service keeps its place through the refresh", bug: 11626 }],
 };

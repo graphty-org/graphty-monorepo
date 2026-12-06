@@ -14,6 +14,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import {
     applyLayout,
     bindStyle,
@@ -37,7 +38,11 @@ export default {
     async prepare(p) {
         await p.openFile("gnps-network.graphml");
         await joinOntoNodes(p, "gnps-library-hits.csv", "scan_id", ["library_name"]);
-        await runAlgorithm(p, "components", "Connected components");
+        const components = await runAlgorithm(p, "components", "Connected components");
+        // the run's group layers sit above the Everything layer and paint each family its own
+        // color (the legend read "Color: Connected components"), so the analyst switches them off
+        // to keep color by chemical class (the families stay in the result)
+        await hideRunLayers(p, [components]);
         await styleLayer(p, {
             name: "Methylation (14.016)",
             target: "edge",

@@ -140,5 +140,10 @@ export default {
             reason: "ask-the-assistant (pending: assistant only): The Assistant needs a cloud provider key and sends data to that provider; acceptance tests run with no key. Testable only with a recorded or local provider.",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "the card keeps 20 edges and a CPD-1 to DIS-4 route survives",
+            bug: 11680,
+        },
+    ],
 };

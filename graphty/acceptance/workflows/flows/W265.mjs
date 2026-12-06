@@ -173,10 +173,6 @@ export default {
     ],
     knownBugs: [
         {
-            check: "graphty-element's statistics of what is showing count the 0.8 pairs",
-            bug: 11554,
-        },
-        {
             check: "the Overview showed the density of what is showing at 0.8",
             bug: 11398,
         },

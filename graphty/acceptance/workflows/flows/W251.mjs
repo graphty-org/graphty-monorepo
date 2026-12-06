@@ -8,6 +8,7 @@
  */
 import assert from "node:assert/strict";
 
+import { hideRunLayers } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, cardCount, joinOntoNodes, look, runAlgorithm } from "../prepare-data.mjs";
 import { filterDone, filterRange, filterStep, newFilter, place, useFilter } from "../steps.mjs";
 
@@ -45,7 +46,10 @@ export default {
         await bindStyle(p, "node.color", "rna_class");
         await bindStyle(p, "node.size", "interactions");
         await bindStyle(p, "edge.width", "reg_sim");
-        await runAlgorithm(p, "degree", "Degree");
+        const degree = await runAlgorithm(p, "degree", "Degree");
+        // Degree's color layer sits above the Everything layer and paints every node by degree
+        // (the legend read "Color: Degree"), so the analyst switches it off to keep color by class
+        await hideRunLayers(p, [degree]);
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
         qualifying = await p.session((s) =>
             s.data

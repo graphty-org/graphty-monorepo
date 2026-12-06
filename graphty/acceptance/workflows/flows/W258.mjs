@@ -84,7 +84,9 @@ export default {
                 .getByRole("complementary", { name: "Inspector" })
                 .getByRole("group", { name: "Nodes in order" })
                 .getByRole("button");
-            await order.filter({ hasText: /^\s*Fibrosis\s+\d+\s*$/ }).waitFor();
+            // by its accessible name: the row's name and number are two grid cells, so its text
+            // content runs them together ("Fibrosis4") while the name reads "Fibrosis 4"
+            await order.and(u.page.getByRole("button", { name: /^Fibrosis \d+$/ })).waitFor();
             // checked here, with text-mined edges in: the rerun in step 10 replaces this run's
             // answer, so the end state no longer holds it
             assert.deepEqual(

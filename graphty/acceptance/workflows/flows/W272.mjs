@@ -121,8 +121,13 @@ export default {
             assert.ok(last >= PREDICTION && last < PREDICTION + DAY, `window end ${to}`);
         },
         "under the window n2->n7 stays shown and n4->n11 is hidden": async (g) => {
+            // a time window never narrows scope "visible" (the filter's edges); it hides by drawing:
+            // the Timeline's layer for what lies outside the window sets edge.visible false
             const shown = await g.session((s) =>
-                s.data.edges({ scope: "visible" }).map((e) => `${e.source}->${e.target}`),
+                s.data
+                    .edges({ scope: "visible" })
+                    .filter((e) => s.styles.explain({ edge: e.id }).merged["edge.visible"] !== false)
+                    .map((e) => `${e.source}->${e.target}`),
             );
             assert.deepEqual(shown, ["n2->n7"]);
         },

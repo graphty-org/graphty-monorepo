@@ -34,8 +34,9 @@ const SIGNIFICANT = csvRows("causal-edges.csv")
     .map((r) => [r.source, r.target]);
 
 /**
- * For checks: every Every route run in the order they ran, each route as its node ids joined by
- * spaces (sorted), with its direction and stale note.
+ * For checks: every Every route run, each route as its node ids joined by spaces (sorted), with
+ * its direction and stale note. The inspector's Rerun starts the run again under the same id
+ * (graphty/src/workspace/inspector/RunValues.tsx), so after step 11 this is the rerun alone.
  * @param g the readers
  * @returns the runs
  */
@@ -48,6 +49,25 @@ const routeRuns = (g) =>
                 routes: (s.results.get(run.id)?.graph?.paths ?? []).map((p) => p.nodes.map(String).join(" ")).sort(),
                 direction: run.params?.direction ?? null,
                 stale: run.stale ?? null,
+            })),
+    );
+
+/**
+ * For checks: every Every route command graphty-element's journal recorded, in the order they
+ * finished: the run it made, its settings, the run it replaced and whether it named a scope (the
+ * stale bar's Rerun passes the stale note's scope; nothing else here does).
+ * @param g the readers
+ * @returns the commands
+ */
+const routeCommands = (g) =>
+    g.session((s) =>
+        s.journal.entries
+            .filter((e) => e.command.op === "algo.run" && e.command.algorithm === "all-paths")
+            .map((e) => ({
+                runId: e.runId ?? null,
+                params: e.command.params ?? {},
+                as: e.command.as ?? null,
+                scoped: e.command.scope !== undefined,
             })),
     );
 const NEGATIVE = ["PTEN>AKT1", "AKT1>GSK3B", "PTEN>MTOR", "MAPK3>GSK3B"];
@@ -143,25 +163,38 @@ export default {
             for (const want of ["shortest-path", "EGFR", "RPS6KB1"])
                 assert.ok(record.includes(want), `${want} in ${record}`);
         },
-        "Every route lists every route of at most 4 edges, the shortest path among them": async (g) => {
-            const { routes, direction } = (await routeRuns(g))[0];
-            assert.deepEqual(routes, simpleRoutes(EDGES, "EGFR", "RPS6KB1", 4, direction === "out"));
-            for (const route of ["EGFR SRC MAPK1 RPS6KB1", "EGFR AKT1 MTOR RPS6KB1", "EGFR SRC AKT1 MTOR RPS6KB1"])
-                assert.ok(routes.includes(route), `${route} is listed`);
+        // The first run's own route list is gone by the end of the walk: Rerun replaces it under the
+        // same id. Its settings are in the journal, and the rerun's list (same settings, shown edges
+        // only) is checked against the fixture below.
+        "Every route ran from EGFR to RPS6KB1 with routes of at most 4 edges": async (g) => {
+            const [first] = await routeCommands(g);
+            assert.ok(first, "an Every route run is in the journal");
+            assert.equal(first.as, null, "the first Every route is a new run");
+            assert.equal(String(first.params.source), "EGFR");
+            assert.equal(String(first.params.target), "RPS6KB1");
+            assert.equal(Number(first.params.maxLength), 4);
         },
         "the filter card keeps 10 of 14 edges, all with p at most 0.05": async (g) => {
             const visible = await g.session((s) => s.data.edges({ scope: "visible" }).map((e) => e.p));
             assert.equal(visible.length, 10);
             assert.ok(visible.every((p) => p <= 0.05));
         },
-        "the first Every route result is marked out of date after the filter": async (g) =>
-            assert.notEqual((await routeRuns(g))[0].stale, null),
-        "Rerun lists only the routes made of shown edges": async (g) => {
+        "the first Every route result went out of date after the filter and was rerun from its stale bar": async (
+            g,
+        ) => {
+            const commands = await routeCommands(g);
+            assert.equal(commands.length, 2, JSON.stringify(commands));
+            assert.equal(commands[1].as, commands[0].runId, "Rerun replaces the first run");
+            assert.ok(commands[1].scoped, "the rerun carries the stale note's scope");
+        },
+        "Rerun lists only the routes made of shown edges, the shortest path among them": async (g) => {
             const runs = await routeRuns(g);
-            assert.equal(runs.length, 2, "the rerun is a second Every route run");
-            const { routes, direction, stale } = runs[1];
+            assert.equal(runs.length, 1, "the rerun replaced the first Every route run");
+            const { routes, direction, stale } = runs[0];
             assert.equal(stale, null);
             assert.deepEqual(routes, simpleRoutes(SIGNIFICANT, "EGFR", "RPS6KB1", 4, direction === "out"));
+            for (const route of ["EGFR AKT1 MTOR RPS6KB1", "EGFR SRC AKT1 MTOR RPS6KB1"])
+                assert.ok(routes.includes(route), `${route} is listed`);
         },
         "exactly the 4 negative edges end in a tee in the Inhibition color": async (g) => {
             // every edge of the graph: the significance filter hides MAPK3>GSK3B and PTEN>MTOR

@@ -18,7 +18,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { bindStyle, fixturePath, joinOntoNodes, loadTables } from "../prepare-data.mjs";
-import { declareLocation, flipBeforeAfter, mapLayout, openCompareDraft, showLegend } from "../prepare-analysis.mjs";
+import {
+    declareLocation,
+    flipBeforeAfter,
+    hideRunLayers,
+    mapLayout,
+    openCompareDraft,
+    showLegend,
+} from "../prepare-analysis.mjs";
 
 /**
  * Open the app with the source-steps experiment on, beside any the run was given: the app reads its
@@ -31,7 +38,7 @@ async function withSourceSteps(p) {
     url.searchParams.set("features", [...on].join(","));
     await p.page.goto(url.href);
 }
-const read = { join: null, w3: null };
+const read = { join: null, w3: null, widths: null };
 
 export default {
     id: "W224",
@@ -60,16 +67,27 @@ export default {
         await mapLayout(p);
         await bindStyle(p, "edge.width", "volume");
         await bindStyle(p, "node.color", "type");
-        await p.session(async (s) => {
+        const flow = await p.session(async (s) => {
             const run = s.runs.start("max-flow", { source: "P1", sink: "C1" }, { style: { name: "Most flow" } });
             await run;
             await s.views.save([{ name: "Gulf region" }]);
+            return run.id;
         });
+        // the most flow's mark draws its lanes three times the default width over the volume
+        // binding, so the reader switches it off to read the flow map
+        await hideRunLayers(p, [flow]);
         // read before the alternative draft opens: while its After side is drawn, the graph read is
         // the draft's
         read.w3 = await p.session((s) => {
             const n = s.data.nodes({ scope: "all" }).find((x) => x.id === "W3");
             return n ? { type: n.type, lat: n.lat, lon: n.lon } : null;
+        });
+        // the widths are read here too: the After side draws the draft in its card colors, not the
+        // styled flow map
+        read.widths = await p.session((s) => {
+            const edges = [...s.data.edges()].sort((a, b) => b.volume - a.volume);
+            const width = (e) => s.styles.explain({ edge: e.id }).merged["edge.width"];
+            return { high: width(edges[0]), low: width(edges.at(-1)), volumes: [edges[0].volume, edges.at(-1).volume] };
         });
         await openCompareDraft(p, {
             file: "design-lanes-alt.csv",
@@ -112,11 +130,7 @@ export default {
             assert.deepEqual(lanes, { side: "after", W2: 13, W6: 0 });
         },
         "the flow map is on the map, the highest-volume lane wider than the lowest": async (g) => {
-            const facts = await g.session((s) => {
-                const edges = [...s.data.edges()].sort((a, b) => b.volume - a.volume);
-                const width = (e) => s.styles.explain({ edge: e.id }).merged["edge.width"];
-                return { layout: s.layout.id, high: width(edges[0]), low: width(edges.at(-1)) };
-            });
+            const facts = { layout: await g.session((s) => s.layout.id), ...read.widths };
             assert.equal(facts.layout, "location-map");
             assert.ok(facts.high > facts.low, JSON.stringify(facts));
         },

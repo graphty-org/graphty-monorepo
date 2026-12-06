@@ -74,6 +74,9 @@ const drawnSide = (g) =>
         };
     });
 
+/** What the prepare read of the June network before the December draft opened. */
+const read = { values: null, june: null, cut: null };
+
 export default {
     id: "W227",
     name: "Interbank Exposure Network and Contagion",
@@ -89,7 +92,17 @@ export default {
         await joinOntoNodes(p, "interbank-banks.csv", "id", ["country", "rwa", "x", "y"]);
         await runFor(p, "degree", "Degree");
         const pagerank = await runFor(p, "pagerank", "PageRank");
+        // the run values, the June statistics and the cut-off banks are read before the December
+        // draft opens: on its After side the graph read is December's, where Bank F is new and
+        // carries no June result
+        read.values = {};
+        for (const key of ["degree", "pagerank"]) read.values[key] = await resultValues(p, key);
         await removalImpact(p, { nodes: ["Bank I"] });
+        read.cut = await cutOff(p);
+        read.june = await p.session((s) => {
+            const all = s.data.statistics({ scope: "all" });
+            return { density: all.density, components: all.components.count };
+        });
         await bindStyle(p, "node.size", { run: pagerank, field: "value" });
         await bindStyle(p, "edge.width", "gross");
         await filterCard(p, {
@@ -140,9 +153,9 @@ export default {
             const pairs = st.drawn.map((e) => `${e.source} > ${e.target}`).sort();
             assert.deepEqual(pairs, DECEMBER);
         },
-        "every bank carries Degree and PageRank": async (g) => {
-            for (const key of ["degree", "pagerank"]) {
-                const values = await resultValues(g, key);
+        "every bank carries Degree and PageRank": () => {
+            for (const [key, values] of Object.entries(read.values)) {
+                assert.equal(Object.keys(values).length, 15, key);
                 assert.deepEqual(
                     Object.entries(values).filter(([, v]) => typeof v !== "number"),
                     [],
@@ -150,15 +163,11 @@ export default {
                 );
             }
         },
-        "the June network is one component of density 0.1": async (g) => {
-            const st = await g.session((s) => {
-                const all = s.data.statistics({ scope: "all" });
-                return { density: all.density, components: all.components.count };
-            });
-            assert.ok(Math.abs(st.density - 0.1) < 1e-9, `density ${st.density}`);
-            assert.equal(st.components, 1);
+        "the June network is one component of density 0.1": () => {
+            assert.ok(Math.abs(read.june.density - 0.1) < 1e-9, `density ${read.june.density}`);
+            assert.equal(read.june.components, 1);
         },
-        "losing Bank I cuts Bank M off": async (g) => assert.deepEqual(await cutOff(g), ["Bank M"]),
+        "losing Bank I cuts Bank M off": () => assert.deepEqual(read.cut, ["Bank M"]),
     },
 
     pending: [

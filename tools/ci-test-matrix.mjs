@@ -73,8 +73,21 @@ const dirName = (project) => project.replace(/^@graphty\//, "");
  * and 1,123 s p90 in full runs, and the experiments-on twins' five parts 1,021 s and 1,303 s. Ten parts would bring the
  * p90 to 898 s only if time shrank in exact proportion, but each part also pays a fixed cost (browser launch, vitest
  * start, package import, coverage write), so twelve: about 750 s by proportion, with margin for that cost (#7849).
+ * By 2026-12-02 the twelve parts' Run tests step took 1,133 s median, 1,427 s p90 and up to 1,576 s against the
+ * 1,560 s deadline (TEST_STEP_LIMIT_MS), and four of 143 jobs were stopped there with no failing test (#11218;
+ * 11 pull request runs, 46909757025 to 46974832364). Runner speed alone spreads a part's time 0.75 to 1.44 times its
+ * median over those runs (1.9 times fastest to slowest), on about 14,200 s for the twelve parts together.
+ * Sixteen parts hold about 890 s each, so a runner 1.44 times slower ends near 1,280 s, with room for growth.
  */
-const ELEMENT_BROWSER_PARTS = 12;
+const ELEMENT_BROWSER_PARTS = 16;
+
+/**
+ * How many parts graphty-element's gpu-loss project splits into (vitest --shard, by file count). As one shard its
+ * Run tests step took 1,247 s median, 1,356 s p90 and up to 1,574 s, past the 1,560 s deadline, in the same 11 pull
+ * request runs (#11218); two hold about 620 s each, and a part with shared-device-drawn (329 to 580 s alone) still
+ * ends well inside the deadline on a runner 1.44 times slower.
+ */
+const ELEMENT_GPU_LOSS_PARTS = 2;
 
 /**
  * How many parts graphty-element's default and mesh tests split into. In one part they ran 908 s median and 1,241 s
@@ -435,14 +448,14 @@ const OFF_SHARDS = [
         ],
     },
     // The WebGPU device destroyed and the GPU process crashed under the element, on the full Chromium build.
-    {
-        shard: "graphty-element-gpu-loss",
+    ...Array.from({ length: ELEMENT_GPU_LOSS_PARTS }, (_, i) => i + 1).map((n) => ({
+        shard: `graphty-element-gpu-loss-${n}`,
         package: "graphty-element",
-        "test-command": `cd graphty-element && pnpm exec vitest run --project=gpu-loss ${ELEMENT_REPORTERS}`,
+        "test-command": `cd graphty-element && pnpm exec vitest run --project=gpu-loss --shard=${n}/${ELEMENT_GPU_LOSS_PARTS} ${ELEMENT_REPORTERS}`,
         "needs-browser": true,
         local: "when-paths-change",
         "local-paths": ["graphty-element/test/gpu-loss/", "graphty-element/src/managers/RecoveringWebGPUEngine.ts"],
-    },
+    })),
     // graphty-element's autosave lifecycle (design/work-protection/plan.md, step 6): the "lifecycle" project
     // launches Chromium, Firefox and WebKit itself through Playwright's library API, and Chrome for Testing
     // over the raw DevTools protocol, and reloads, closes, discards, freezes, crashes and kills pages and
@@ -717,7 +730,7 @@ export const STORY_RUNS = {
  * graph-io-storybook-1 and -2 (13.8 minutes of vitest together; small-browser hit its 30 minute limit with it, #5631),
  * graphty-1 to graphty-6 (about 105 minutes in all, see SHARDS), graphty-large-graph-1 to -6 (one file each, at most about 6 minutes)
  * graphty-storybook (2.1 minutes; small-browser took over 64 minutes with the graphty shards in it)
- * and graphty-element-gpu-loss (11.2 minutes of vitest in full run 42255498419; small-browser took 28 minutes
+ * and graphty-element-gpu-loss-1 and -2 (11.2 minutes of vitest in full run 42255498419; small-browser took 28 minutes
  * with it and reached its deadline before the layout and cytoscape-extensions storybooks ran, #6035)
  * and graphty-element-webgpu (143 to 312 s of vitest on SwiftShader; it joined small-browser unmeasured and
  * the group's step took 24 min 58 s of its 26 minute deadline in full run 43547830976, #7848).
@@ -779,7 +792,7 @@ export const GROUP_MEMBER_SECONDS = {
 const NO_COVERAGE = new Set([
     "webgpu-graph-algorithms-browser",
     "graphty-element-webgpu",
-    "graphty-element-gpu-loss",
+    ...Array.from({ length: ELEMENT_GPU_LOSS_PARTS }, (_, i) => `graphty-element-gpu-loss-${i + 1}`),
     "graphty-storybook",
     ...Array.from({ length: LARGE_GRAPH_PARTS }, (_, i) => `graphty-large-graph-${i + 1}`),
     "graphty-bad-input-webkit",

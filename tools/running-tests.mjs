@@ -8,6 +8,8 @@
 // On when GRAPHTY_RUNNING_TESTS is set: test-quarantine.mjs sets it, for a run with a deadline. Every package's
 // vitest config adds it through ciReporters() (vitest.ci-junit.mjs); a shard command that passes its own
 // --reporter flags names it too (tools/ci-test-matrix.mjs).
+//
+// Lines can land out of order (vitest reports overlapping task updates), so the reader pairs them by id (#11218).
 import { appendFileSync } from "node:fs";
 import process from "node:process";
 

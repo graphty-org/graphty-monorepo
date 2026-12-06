@@ -358,6 +358,13 @@ export interface LabelStyle {
      */
     gapOf?: "box" | "words";
     /**
+     * Whether a turned label outside its node (`rotation` with `location` `top`, `bottom`, `left`, `right` or a
+     * corner) is turned first and placed against the node by the box it is drawn in, as yEd places one: a label at a
+     * node's top right turned 90 degrees stands above the corner. Unset or false, it is placed unturned and then
+     * turned about the point its shift pins, as Cytoscape and Pajek turn one.
+     */
+    turnFirst?: boolean;
+    /**
      * What the label's box is sized to, and what becomes of a box larger than its target. `"words"`: the box is round
      * its words, and an `inside-*` label too large for its target is centered on that axis. `"words-at-side"`: the box
      * is round its words, and an `inside-*` label stays against the side it names however large it is, its far end
@@ -566,6 +573,7 @@ export const LABEL_STYLE_FIELDS: readonly (keyof LabelStyle)[] = Object.keys({
     shiftY: 0,
     shiftOf: 0,
     gapOf: 0,
+    turnFirst: 0,
     box: 0,
     keepInView: 0,
     marginTop: 0,
@@ -675,6 +683,7 @@ export const RICH_TEXT_KEYS = {
     shiftY: "shiftY",
     shiftOf: "shiftOf",
     gapOf: "gapOf",
+    turnFirst: "turnFirst",
     box: "box",
     keepInView: "keepInView",
     marginTop: "marginTop",
@@ -874,6 +883,7 @@ const FIELD_ROWS = {
     shiftY: num("Shift Y"),
     shiftOf: choice("Shift Of", BOX_OR_WORDS),
     gapOf: choice("Gap Of", BOX_OR_WORDS),
+    turnFirst: flag("Turn First"),
     box: choice("Box", ["words", "words-at-side", "target-width"]),
     keepInView: flag("Keep In View"),
     marginTop: num("Margin Top"),

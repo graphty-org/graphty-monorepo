@@ -34,7 +34,8 @@ Where this package has its own component for a job a stock Mantine component als
 this package's. The theme leaves Mantine's `ColorInput` and `ColorPicker` unstyled, so they render
 exactly as Mantine documents them. It styles Mantine's `SegmentedControl`, `Slider`, `RangeSlider`
 and `ScrollArea` too, but this package's components of those names, which take the same props, add
-what Mantine's leave out for keyboard and screen reader users:
+what Mantine's leave out for keyboard and screen reader users. Mantine's `FileInput` is styled as a
+field, but picking a file is `FileSource`'s job:
 
 | Mantine component  | Use instead                                                                  | What it adds                                                                       |
 | ------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -44,6 +45,7 @@ what Mantine's leave out for keyboard and screen reader users:
 | `Slider`           | `Slider`                                                                     | `aria-valuetext` given through `thumbProps`, and a small `step` keeps its decimals |
 | `RangeSlider`      | `RangeSlider`                                                                | the same as `Slider`, and Home and End move the focused thumb                      |
 | `ScrollArea`       | `ScrollArea`                                                                 | `focusableViewport`, a Tab stop for a scroller with nothing focusable inside       |
+| `FileInput`        | `FileSource`                                                                 | a file by button, drop or URL, with progress, errors and a folder option           |
 
 Every component puts its own name, in kebab case, on a root `data-testid` --
 `advanced-button`, `metric-row`, `popout-panel` -- so a test can find any of

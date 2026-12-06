@@ -66,7 +66,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact height (24px)", () => {
                 render(
                     <ThemeWrapper>
-                        <TextInput label="Test" aria-label="Test" size="compact" />
+                        <TextInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -77,7 +77,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <TextInput label="Test" aria-label="Test" size="compact" />
+                        <TextInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -88,7 +88,7 @@ describe("Compact CSS Regression Tests", () => {
             it("is borderless at rest; the focus ring is the field's 1px outline", () => {
                 render(
                     <ThemeWrapper>
-                        <TextInput label="Test" aria-label="Test" size="compact" />
+                        <TextInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -102,7 +102,7 @@ describe("Compact CSS Regression Tests", () => {
             it("draws no fill on the inner input element (the field around it is filled)", () => {
                 render(
                     <ThemeWrapper>
-                        <TextInput label="Test" aria-label="Test" size="compact" />
+                        <TextInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -113,7 +113,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has the dark text colour (#fff)", () => {
                 render(
                     <ThemeWrapper>
-                        <TextInput label="Test" aria-label="Test" size="compact" />
+                        <TextInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -124,7 +124,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct border radius (5px)", () => {
                 render(
                     <ThemeWrapper>
-                        <TextInput label="Test" aria-label="Test" size="compact" />
+                        <TextInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -135,7 +135,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct padding (0px 8px)", () => {
                 render(
                     <ThemeWrapper>
-                        <TextInput label="Test" aria-label="Test" size="compact" />
+                        <TextInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -149,7 +149,7 @@ describe("Compact CSS Regression Tests", () => {
                 it("has correct font size (9px)", () => {
                     render(
                         <ThemeWrapper>
-                            <TextInput label="Test Label" aria-label="Test" size="compact" />
+                            <TextInput label="Test Label" aria-label="Test" />
                         </ThemeWrapper>,
                     );
                     const label = getElement(".mantine-TextInput-label");
@@ -160,7 +160,7 @@ describe("Compact CSS Regression Tests", () => {
                 it("has the secondary panel ink", () => {
                     render(
                         <ThemeWrapper>
-                            <TextInput label="Test Label" aria-label="Test" size="compact" />
+                            <TextInput label="Test Label" aria-label="Test" />
                         </ThemeWrapper>,
                     );
                     const label = getElement(".mantine-TextInput-label");
@@ -174,7 +174,7 @@ describe("Compact CSS Regression Tests", () => {
                 it("has correct margin-bottom (4px)", () => {
                     render(
                         <ThemeWrapper>
-                            <TextInput label="Test Label" aria-label="Test" size="compact" />
+                            <TextInput label="Test Label" aria-label="Test" />
                         </ThemeWrapper>,
                     );
                     const label = getElement(".mantine-TextInput-label");
@@ -185,7 +185,7 @@ describe("Compact CSS Regression Tests", () => {
                 it("has correct line-height (14px)", () => {
                     render(
                         <ThemeWrapper>
-                            <TextInput label="Test Label" aria-label="Test" size="compact" />
+                            <TextInput label="Test Label" aria-label="Test" />
                         </ThemeWrapper>,
                     );
                     const label = getElement(".mantine-TextInput-label");
@@ -199,7 +199,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact height (24px)", () => {
                 render(
                     <ThemeWrapper>
-                        <NumberInput label="Test" aria-label="Test" size="compact" />
+                        <NumberInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -210,7 +210,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <NumberInput label="Test" aria-label="Test" size="compact" />
+                        <NumberInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -221,7 +221,7 @@ describe("Compact CSS Regression Tests", () => {
             it("is borderless at rest; the focus ring is the field's 1px outline", () => {
                 render(
                     <ThemeWrapper>
-                        <NumberInput label="Test" aria-label="Test" size="compact" />
+                        <NumberInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -237,7 +237,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact height (22px inside the 1px outlined border)", () => {
                 render(
                     <ThemeWrapper>
-                        <NativeSelect label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <NativeSelect label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -248,7 +248,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <NativeSelect label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <NativeSelect label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -259,7 +259,7 @@ describe("Compact CSS Regression Tests", () => {
             it("is borderless at rest; the focus ring is the field's 1px outline", () => {
                 render(
                     <ThemeWrapper>
-                        <NativeSelect label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <NativeSelect label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -275,7 +275,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Textarea label="Test" aria-label="Test" size="compact" />
+                        <Textarea label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -286,7 +286,7 @@ describe("Compact CSS Regression Tests", () => {
             it("is borderless at rest; the focus ring is the field's 1px outline", () => {
                 render(
                     <ThemeWrapper>
-                        <Textarea label="Test" aria-label="Test" size="compact" />
+                        <Textarea label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -300,7 +300,7 @@ describe("Compact CSS Regression Tests", () => {
             it("draws no fill on the inner input element (the field around it is filled)", () => {
                 render(
                     <ThemeWrapper>
-                        <Textarea label="Test" aria-label="Test" size="compact" />
+                        <Textarea label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -311,7 +311,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct padding (0px 8px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Textarea label="Test" aria-label="Test" size="compact" />
+                        <Textarea label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -325,7 +325,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact height (22px inside the 1px outlined border)", () => {
                 render(
                     <ThemeWrapper>
-                        <Select label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <Select label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = getElement(".mantine-Select-input");
@@ -336,7 +336,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Select label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <Select label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = getElement(".mantine-Select-input");
@@ -347,7 +347,7 @@ describe("Compact CSS Regression Tests", () => {
             it("is borderless at rest; the focus ring is the field's 1px outline", () => {
                 render(
                     <ThemeWrapper>
-                        <Select label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <Select label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = getElement(".mantine-Select-input");
@@ -361,7 +361,7 @@ describe("Compact CSS Regression Tests", () => {
             it("draws no fill on the inner input element (the field around it is filled)", () => {
                 render(
                     <ThemeWrapper>
-                        <Select label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <Select label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = getElement(".mantine-Select-input");
@@ -374,7 +374,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact height (24px on the field and inside it)", () => {
                 const { container } = render(
                     <ThemeWrapper>
-                        <PasswordInput label="Test" aria-label="Test" size="compact" />
+                        <PasswordInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const field = container.querySelector(".mantine-PasswordInput-input");
@@ -390,7 +390,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <PasswordInput label="Test" aria-label="Test" size="compact" />
+                        <PasswordInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const input = screen.getByLabelText("Test");
@@ -401,7 +401,7 @@ describe("Compact CSS Regression Tests", () => {
             it("draws the border on the field, never on the inner input", () => {
                 const { container } = render(
                     <ThemeWrapper>
-                        <PasswordInput label="Test" aria-label="Test" size="compact" />
+                        <PasswordInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const field = container.querySelector(".mantine-PasswordInput-input");
@@ -416,7 +416,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct innerInput padding (8px left, 24px right for the visibility toggle)", () => {
                 render(
                     <ThemeWrapper>
-                        <PasswordInput label="Test" aria-label="Test" size="compact" />
+                        <PasswordInput label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 // PasswordInput has a complex DOM with innerInput element for actual text
@@ -431,7 +431,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact height (24px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Autocomplete label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <Autocomplete label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = getElement(".mantine-Autocomplete-input");
@@ -442,7 +442,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Autocomplete label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <Autocomplete label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = getElement(".mantine-Autocomplete-input");
@@ -453,7 +453,7 @@ describe("Compact CSS Regression Tests", () => {
             it("is borderless at rest; the focus ring is the field's 1px outline", () => {
                 render(
                     <ThemeWrapper>
-                        <Autocomplete label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <Autocomplete label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = getElement(".mantine-Autocomplete-input");
@@ -467,7 +467,7 @@ describe("Compact CSS Regression Tests", () => {
             it("draws no fill on the inner input element (the field around it is filled)", () => {
                 render(
                     <ThemeWrapper>
-                        <Autocomplete label="Test" aria-label="Test" size="compact" data={["A", "B"]} />
+                        <Autocomplete label="Test" aria-label="Test" data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const input = getElement(".mantine-Autocomplete-input");
@@ -482,7 +482,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact height (24px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Button size="compact">Test</Button>
+                        <Button>Test</Button>
                     </ThemeWrapper>,
                 );
                 const button = screen.getByRole("button", { name: "Test" });
@@ -493,7 +493,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Button size="compact">Test</Button>
+                        <Button>Test</Button>
                     </ThemeWrapper>,
                 );
                 const button = screen.getByRole("button", { name: "Test" });
@@ -504,7 +504,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact padding (0px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Button size="compact">Test</Button>
+                        <Button>Test</Button>
                     </ThemeWrapper>,
                 );
                 const button = screen.getByRole("button", { name: "Test" });
@@ -515,7 +515,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct border radius (5px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Button size="compact">Test</Button>
+                        <Button>Test</Button>
                     </ThemeWrapper>,
                 );
                 const button = screen.getByRole("button", { name: "Test" });
@@ -528,9 +528,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact size (24x24px)", () => {
                 render(
                     <ThemeWrapper>
-                        <ActionIcon size="compact" aria-label="Test">
-                            X
-                        </ActionIcon>
+                        <ActionIcon aria-label="Test">X</ActionIcon>
                     </ThemeWrapper>,
                 );
                 const button = screen.getByRole("button", { name: "Test" });
@@ -542,9 +540,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct min size (24x24px)", () => {
                 render(
                     <ThemeWrapper>
-                        <ActionIcon size="compact" aria-label="Test">
-                            X
-                        </ActionIcon>
+                        <ActionIcon aria-label="Test">X</ActionIcon>
                     </ThemeWrapper>,
                 );
                 const button = screen.getByRole("button", { name: "Test" });
@@ -556,9 +552,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct border radius (5px)", () => {
                 render(
                     <ThemeWrapper>
-                        <ActionIcon size="compact" aria-label="Test">
-                            X
-                        </ActionIcon>
+                        <ActionIcon aria-label="Test">X</ActionIcon>
                     </ThemeWrapper>,
                 );
                 const button = screen.getByRole("button", { name: "Test" });
@@ -573,7 +567,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct label font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <SegmentedControl size="compact" data={["A", "B"]} />
+                        <SegmentedControl data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const label = getElement(".mantine-SegmentedControl-label");
@@ -584,7 +578,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct label padding (0px 8px)", () => {
                 render(
                     <ThemeWrapper>
-                        <SegmentedControl size="compact" data={["A", "B"]} />
+                        <SegmentedControl data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const label = getElement(".mantine-SegmentedControl-label");
@@ -595,7 +589,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct root padding (0px)", () => {
                 render(
                     <ThemeWrapper>
-                        <SegmentedControl size="compact" data={["A", "B"]} />
+                        <SegmentedControl data={["A", "B"]} />
                     </ThemeWrapper>,
                 );
                 const root = getElement(".mantine-SegmentedControl-root");
@@ -608,7 +602,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact size (16x16px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Checkbox label="Test" aria-label="Test" size="compact" defaultChecked />
+                        <Checkbox label="Test" aria-label="Test" defaultChecked />
                     </ThemeWrapper>,
                 );
                 const checkbox = getElement(".mantine-Checkbox-input");
@@ -620,7 +614,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct label font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Checkbox label="Test" aria-label="Test" size="compact" />
+                        <Checkbox label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const label = getElement(".mantine-Checkbox-label");
@@ -631,7 +625,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct label padding-left (the compact spacing scale's sm)", () => {
                 render(
                     <ThemeWrapper>
-                        <Checkbox label="Test" aria-label="Test" size="compact" />
+                        <Checkbox label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const label = getElement(".mantine-Checkbox-label");
@@ -647,7 +641,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct track size (16x32px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Switch label="Test" aria-label="Test" size="compact" defaultChecked />
+                        <Switch label="Test" aria-label="Test" defaultChecked />
                     </ThemeWrapper>,
                 );
                 const track = getElement(".mantine-Switch-track");
@@ -659,7 +653,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct thumb size (12x8px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Switch label="Test" aria-label="Test" size="compact" />
+                        <Switch label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const thumb = getElement(".mantine-Switch-thumb");
@@ -671,7 +665,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct label font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Switch label="Test" aria-label="Test" size="compact" />
+                        <Switch label="Test" aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const label = getElement(".mantine-Switch-label");
@@ -682,7 +676,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct track label font size (5px) for on/off labels", () => {
                 render(
                     <ThemeWrapper>
-                        <Switch label="Test" aria-label="Test" size="compact" onLabel="ON" offLabel="OFF" />
+                        <Switch label="Test" aria-label="Test" onLabel="ON" offLabel="OFF" />
                     </ThemeWrapper>,
                 );
                 const trackLabel = getElement(".mantine-Switch-trackLabel");
@@ -695,7 +689,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact size (16x16px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Radio label="Test" aria-label="Test" size="compact" value="test" />
+                        <Radio label="Test" aria-label="Test" value="test" />
                     </ThemeWrapper>,
                 );
                 const radio = getElement(".mantine-Radio-radio");
@@ -707,7 +701,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct label font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Radio label="Test" aria-label="Test" size="compact" value="test" />
+                        <Radio label="Test" aria-label="Test" value="test" />
                     </ThemeWrapper>,
                 );
                 const label = getElement(".mantine-Radio-label");
@@ -720,7 +714,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct track height (8px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Slider size="compact" aria-label="Test" />
+                        <Slider aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const track = getElement(".mantine-Slider-track");
@@ -731,7 +725,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct thumb size (12x12px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Slider size="compact" aria-label="Test" />
+                        <Slider aria-label="Test" />
                     </ThemeWrapper>,
                 );
                 const thumb = getElement(".mantine-Slider-thumb");
@@ -747,7 +741,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact height (16px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Badge size={"compact"}>Test</Badge>
+                        <Badge>Test</Badge>
                     </ThemeWrapper>,
                 );
                 const badge = getElement(".mantine-Badge-root");
@@ -758,7 +752,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Badge size={"compact"}>Test</Badge>
+                        <Badge>Test</Badge>
                     </ThemeWrapper>,
                 );
                 const badge = getElement(".mantine-Badge-root");
@@ -769,7 +763,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact padding (0px 4px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Badge size={"compact"}>Test</Badge>
+                        <Badge>Test</Badge>
                     </ThemeWrapper>,
                 );
                 const badge = getElement(".mantine-Badge-root");
@@ -782,7 +776,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact height (20px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Pill size={"compact" as never}>Test</Pill>
+                        <Pill>Test</Pill>
                     </ThemeWrapper>,
                 );
                 const pill = getElement(".mantine-Pill-root");
@@ -793,7 +787,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct compact font size (11px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Pill size={"compact" as never}>Test</Pill>
+                        <Pill>Test</Pill>
                     </ThemeWrapper>,
                 );
                 const pill = getElement(".mantine-Pill-root");
@@ -804,7 +798,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct pill border-radius (5px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Pill size={"compact" as never}>Test</Pill>
+                        <Pill>Test</Pill>
                     </ThemeWrapper>,
                 );
                 const pill = getElement(".mantine-Pill-root");
@@ -815,7 +809,7 @@ describe("Compact CSS Regression Tests", () => {
             it("has correct padding (0px 4px)", () => {
                 render(
                     <ThemeWrapper>
-                        <Pill size={"compact" as never}>Test</Pill>
+                        <Pill>Test</Pill>
                     </ThemeWrapper>,
                 );
                 const pill = getElement(".mantine-Pill-root");
@@ -829,7 +823,7 @@ describe("Compact CSS Regression Tests", () => {
         it("Badge has pill-shaped border-radius (5px)", () => {
             render(
                 <ThemeWrapper>
-                    <Badge size={"compact"}>Test</Badge>
+                    <Badge>Test</Badge>
                 </ThemeWrapper>,
             );
             const badge = getElement(".mantine-Badge-root");
@@ -840,7 +834,7 @@ describe("Compact CSS Regression Tests", () => {
         it("Switch track has pill-shaped border-radius (9999px)", () => {
             render(
                 <ThemeWrapper>
-                    <Switch label="Test" aria-label="Test" size="compact" />
+                    <Switch label="Test" aria-label="Test" />
                 </ThemeWrapper>,
             );
             const track = getElement(".mantine-Switch-track");
@@ -851,7 +845,7 @@ describe("Compact CSS Regression Tests", () => {
         it("Switch thumb has pill-shaped border-radius (9999px)", () => {
             render(
                 <ThemeWrapper>
-                    <Switch label="Test" aria-label="Test" size="compact" />
+                    <Switch label="Test" aria-label="Test" />
                 </ThemeWrapper>,
             );
             const thumb = getElement(".mantine-Switch-thumb");
@@ -862,7 +856,7 @@ describe("Compact CSS Regression Tests", () => {
         it("Checkbox has correct border-radius (2px)", () => {
             render(
                 <ThemeWrapper>
-                    <Checkbox label="Test" aria-label="Test" size="compact" />
+                    <Checkbox label="Test" aria-label="Test" />
                 </ThemeWrapper>,
             );
             const checkbox = getElement(".mantine-Checkbox-input");
@@ -873,7 +867,7 @@ describe("Compact CSS Regression Tests", () => {
         it("SegmentedControl root has correct border-radius (5px)", () => {
             render(
                 <ThemeWrapper>
-                    <SegmentedControl size="compact" data={["A", "B"]} />
+                    <SegmentedControl data={["A", "B"]} />
                 </ThemeWrapper>,
             );
             const root = getElement(".mantine-SegmentedControl-root");
@@ -884,7 +878,7 @@ describe("Compact CSS Regression Tests", () => {
         it("SegmentedControl label has correct border-radius (5px)", () => {
             render(
                 <ThemeWrapper>
-                    <SegmentedControl size="compact" data={["A", "B"]} />
+                    <SegmentedControl data={["A", "B"]} />
                 </ThemeWrapper>,
             );
             const label = getElement(".mantine-SegmentedControl-label");
@@ -895,7 +889,7 @@ describe("Compact CSS Regression Tests", () => {
         it("Slider thumb has correct border-radius (the compact radius scale)", () => {
             render(
                 <ThemeWrapper>
-                    <Slider size="compact" aria-label="Test" />
+                    <Slider aria-label="Test" />
                 </ThemeWrapper>,
             );
             const thumb = getElement(".mantine-Slider-thumb");
@@ -986,9 +980,9 @@ describe("Compact CSS Regression Tests", () => {
         it("all compact inputs leave the inner input unfilled", () => {
             render(
                 <ThemeWrapper>
-                    <TextInput label="Text" aria-label="Text" size="compact" />
-                    <NumberInput label="Number" aria-label="Number" size="compact" />
-                    <Textarea label="Textarea" aria-label="Textarea" size="compact" />
+                    <TextInput label="Text" aria-label="Text" />
+                    <NumberInput label="Number" aria-label="Number" />
+                    <Textarea label="Textarea" aria-label="Textarea" />
                 </ThemeWrapper>,
             );
             const textInput = screen.getByLabelText("Text");
@@ -1007,9 +1001,9 @@ describe("Compact CSS Regression Tests", () => {
         it("all compact input labels use the same secondary ink (#ffffffb2)", () => {
             render(
                 <ThemeWrapper>
-                    <TextInput label="Text Label" aria-label="Text" size="compact" />
-                    <NumberInput label="Number Label" aria-label="Number" size="compact" />
-                    <NativeSelect label="Native Label" aria-label="Native" size="compact" data={["A", "B"]} />
+                    <TextInput label="Text Label" aria-label="Text" />
+                    <NumberInput label="Number Label" aria-label="Number" />
+                    <NativeSelect label="Native Label" aria-label="Native" data={["A", "B"]} />
                 </ThemeWrapper>,
             );
             const textLabel = getElement(".mantine-TextInput-label");

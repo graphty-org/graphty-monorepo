@@ -408,8 +408,7 @@ export default tseslint.config(
             "src/workspace/server/PreviewRows.tsx",
             // A held section's mark inside a drop-down's option, where a glyph's tooltip cannot open.
             "src/workspace/project/SaveFilesV2Dialogs.tsx",
-            // The component gallery (?demo) and a design mock show the components themselves.
-            "src/components/demo/**",
+            // A design mock shows the components themselves.
             "src/workspace/project/save-v2-mock/**",
         ],
         rules: { "no-restricted-syntax": ["error", NO_MODULE_MOCK, NO_ERROR_MESSAGE] },

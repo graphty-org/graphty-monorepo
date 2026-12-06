@@ -2,17 +2,20 @@ import type { Observer } from "@babylonjs/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
-import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import type { LabelDeclutterOrder } from "../catalog/label-style";
+import type { NodeIdType } from "../config";
 import type { Edge } from "../Edge";
 import type { RichTextLabel } from "../meshes/RichTextLabel";
 import type { Node } from "../Node";
 import { DRAWN_POSITION_WRITES, drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
+import type { RowTable } from "../render/RowTable";
 import { sceneWrites } from "../render/sceneWrites";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
+import { type DataManager, dataManagerInternals } from "./DataManager";
 import { animatesEveryFrame } from "./everyFrameAnimations";
 import type { GraphContext } from "./GraphContext";
 import { LabelSampler } from "./LabelSampler";
@@ -310,7 +313,9 @@ export class LabelDeclutter {
     /** A sum over every node's position, mesh and visibility: what the last pass saw of them. */
     private nodesSeen = 0;
     /** Reused every pass while avoiding: each drawn node and edge on screen, and their buckets. */
-    private readonly nodeSlots = new Map<Node, number>();
+    private readonly nodeSlots = new Map<NodeIdType, number>();
+    /** Reused every pass: the graph root's world matrix, which a row drawn with no `Node` is placed in. */
+    private readonly rootWorld = new Matrix();
     /**
      * Each drawn node on screen, {@link NODE_STRIDE} numbers a slot: center x and y, how far it
      * reaches across and down, and 1 when it is a circle of that radius, 0 when a rectangle.
@@ -957,7 +962,7 @@ export class LabelDeclutter {
         // An edge text hangs from a point, not a mesh, so its own position is in the world; a text
         // that does have a parent is placed through the parent's world matrix.
         const { parent } = mesh;
-        const anchored = parent instanceof AbstractMesh ? parent : null;
+        const anchored = parent instanceof TransformNode ? parent : null;
         const centre = anchored
             ? Vector3.TransformCoordinatesToRef(mesh.position, anchored.computeWorldMatrix(true), this.centre)
             : this.centre.copyFrom(mesh.position);
@@ -1052,11 +1057,25 @@ export class LabelDeclutter {
      */
     private nodesChanged(): boolean {
         let seen = 0;
-        for (const node of this.context.getDataManager().nodes.values()) {
+        // The built nodes and the rows a batch draws with no `Node`: walking `nodes` builds a `Node`, and a label, for
+        // every row (0.7 s at 1,000 rows and 2 s at 5,000 the first time labels were turned on).
+        for (const node of dataManagerInternals.builtNodes(this.context.getDataManager())) {
             const position = node.drawnPosition;
             seen += position.x * 1.31 + position.y * 2.71 + position.z * 3.17 + node.drawnGeneration * 0.001;
             if (node.isDrawn) {
                 seen += 0.5;
+            }
+        }
+
+        const columns = this.columnRows();
+        if (columns !== null) {
+            const { table, rows } = columns;
+            for (const row of rows) {
+                const position = table.centerOf(row);
+                seen += position.x * 1.31 + position.y * 2.71 + position.z * 3.17 + table.extentOf(row).scale * 0.001;
+                if (!table.isHidden(row)) {
+                    seen += 0.5;
+                }
             }
         }
 
@@ -1326,19 +1345,98 @@ export class LabelDeclutter {
         }
 
         this.nodeSlots.clear();
+        // The built nodes and edges, then the rows drawn with none: walking `nodes` and `edges` builds every one.
+        const manager = this.context.getDataManager();
+        this.projectNodes(manager, size);
+        let index = 0;
+        for (const edge of dataManagerInternals.builtEdges(manager).values()) {
+            if (edgeDrawn(edge) && this.projectSegment(edge.srcId, edge.dstId, index, size)) {
+                index++;
+            }
+        }
+
+        const lines = this.context.getEdgeRowLines?.() ?? null;
+        const unbuilt =
+            lines === null ? [] : dataManagerInternals.unbuiltEdgeRows(manager, (row) => !lines.isHidden(row));
+        for (const { source, target } of unbuilt) {
+            if (this.projectSegment(source, target, index, size)) {
+                index++;
+            }
+        }
+    }
+
+    /**
+     * Project the built nodes, then the rows a batch draws with no `Node`, each into the next slot.
+     * @param manager - The data manager.
+     * @param size - The grid's cell size in pixels.
+     */
+    private projectNodes(manager: DataManager, size: number): void {
         let slot = 0;
-        for (const node of nodes.values()) {
+        for (const node of dataManagerInternals.builtNodes(manager)) {
             if (this.projectNode(node, slot, size)) {
                 slot++;
             }
         }
 
-        let index = 0;
-        for (const edge of edges.values()) {
-            if (this.projectEdge(edge, index, size)) {
-                index++;
+        const columns = this.columnRows();
+        if (columns === null) {
+            return;
+        }
+
+        const root = this.scene.getTransformNodeByName("graph-root");
+        this.rootWorld.copyFrom(root?.computeWorldMatrix(true) ?? Matrix.IdentityReadOnly);
+        const { table, rows } = columns;
+        for (const row of rows) {
+            const id = dataManagerInternals.unbuiltAt(manager, row);
+            if (id !== undefined && !table.isHidden(row) && this.projectRow(table, row, id, slot, size)) {
+                slot++;
             }
         }
+    }
+
+    /**
+     * The rows a batch draws with no `Node`, and the table they are placed in; null off the batched path.
+     * @returns They.
+     */
+    private columnRows(): { table: RowTable; rows: readonly number[] } | null {
+        const table = this.context.getRowTable?.() ?? null;
+        const batches = this.context.getNodeBatches?.() ?? null;
+        return table === null || batches === null ? null : { table, rows: batches.columnRowIndices() };
+    }
+
+    /**
+     * Project one row a batch draws with no `Node` to a screen circle as far as its largest half extent, in `slot`,
+     * and bucket it when it is in view, as {@link projectNode} does a node.
+     * @param table - The row table.
+     * @param row - The row.
+     * @param id - Its node's id.
+     * @param slot - Its slot.
+     * @param size - The grid's cell size in pixels.
+     * @returns False when it is behind the camera.
+     */
+    private projectRow(table: RowTable, row: number, id: NodeIdType, slot: number, size: number): boolean {
+        const centre = Vector3.TransformCoordinatesToRef(table.centerOf(row), this.rootWorld, this.centre);
+        const { view } = this;
+        if (centre.x * view[2] + centre.y * view[6] + centre.z * view[10] + view[14] <= 0) {
+            return false;
+        }
+
+        const { round, half } = table.extentOf(row);
+        const { m } = this.rootWorld;
+        const reach = (round ?? Math.max(half.x, half.y, half.z)) * Math.hypot(m[0], m[1], m[2]);
+        const c = Vector3.TransformCoordinatesToRef(centre, this.worldToPixels, this.centreOnScreen);
+        const corner = this.corner.copyFrom(centre);
+        this.right.scaleAndAddToRef(reach, corner);
+        const k = Vector3.TransformCoordinatesToRef(corner, this.worldToPixels, this.cornerOnScreen);
+        const r = Math.hypot(k.x - c.x, k.y - c.y);
+        const at = NODE_STRIDE * slot;
+        this.nodeAreas[at] = c.x;
+        this.nodeAreas[at + 1] = c.y;
+        this.nodeAreas[at + 2] = r;
+        this.nodeAreas[at + 3] = r;
+        this.nodeAreas[at + 4] = 1;
+        this.slotNode(id, slot, size);
+        return true;
     }
 
     /**
@@ -1354,7 +1452,7 @@ export class LabelDeclutter {
             return false;
         }
 
-        const { view, viewport, nodeAreas } = this;
+        const { view, nodeAreas } = this;
         // Forced, for the reason given in `placeNodes`.
         const centre = node.drawnWorldMatrix(true).getTranslationToRef(this.centre);
         const depth = centre.x * view[2] + centre.y * view[6] + centre.z * view[10] + view[14];
@@ -1381,9 +1479,23 @@ export class LabelDeclutter {
             nodeAreas[at + 4] = 1;
         }
 
+        this.slotNode(node.id, slot, size);
+        return true;
+    }
+
+    /**
+     * Note the node whose screen area is in `slot`, and bucket the area when it is in view.
+     * @param id - The node's id.
+     * @param slot - Its slot, written already.
+     * @param size - The grid's cell size in pixels.
+     */
+    private slotNode(id: NodeIdType, slot: number, size: number): void {
+        const { viewport, nodeAreas } = this;
+        const at = NODE_STRIDE * slot;
+        const c = { x: nodeAreas[at], y: nodeAreas[at + 1] };
         const rx = nodeAreas[at + 2];
         const ry = nodeAreas[at + 3];
-        this.nodeSlots.set(node, slot);
+        this.nodeSlots.set(id, slot);
         // Bucketed as far as a label must keep from it, so the cells a label is tested in hold it.
         const box = {
             left: c.x - rx - LABEL_CLEARANCE,
@@ -1399,8 +1511,6 @@ export class LabelDeclutter {
         ) {
             this.bucket(this.nodeGrid, slot, box, size);
         }
-
-        return true;
     }
 
     /**
@@ -1437,15 +1547,16 @@ export class LabelDeclutter {
     /**
      * Project one drawn edge between two projected nodes to a segment in `index`, and bucket the
      * part of it in view.
-     * @param edge - The edge.
+     * @param source - Its source node's id.
+     * @param target - Its target node's id.
      * @param index - Its index.
      * @param size - The grid's cell size in pixels.
-     * @returns False when it is not drawn or not in view.
+     * @returns False when an end is not projected or the segment is not in view.
      */
-    private projectEdge(edge: Edge, index: number, size: number): boolean {
-        const from = this.nodeSlots.get(edge.srcNode);
-        const to = this.nodeSlots.get(edge.dstNode);
-        if (from === undefined || to === undefined || !edgeDrawn(edge)) {
+    private projectSegment(source: NodeIdType, target: NodeIdType, index: number, size: number): boolean {
+        const from = this.nodeSlots.get(source);
+        const to = this.nodeSlots.get(target);
+        if (from === undefined || to === undefined) {
             return false;
         }
 
@@ -1514,7 +1625,7 @@ export class LabelDeclutter {
      * @returns False when it was hidden.
      */
     private placeOne(entry: Entry, size: number, declutter: boolean): boolean {
-        entry.slot = this.nodeSlots.get(entry.node) ?? -1;
+        entry.slot = this.nodeSlots.get(entry.node.id) ?? -1;
         const { slot } = entry;
         if (slot >= 0) {
             entry.nx = this.nodeAreas[NODE_STRIDE * slot];
@@ -1712,15 +1823,23 @@ export class LabelDeclutter {
 
     /** How many edges each node has, counted again only when an edge is added or removed. */
     private refreshDegrees(): void {
-        const { edges, edgeVersion } = this.context.getDataManager();
+        const manager = this.context.getDataManager();
+        const { edgeVersion } = manager;
         if (edgeVersion === this.edgeVersion) {
             return;
         }
 
         const degrees = new Map<string | number, number>();
-        for (const edge of edges.values()) {
-            degrees.set(edge.srcId, (degrees.get(edge.srcId) ?? 0) + 1);
-            degrees.set(edge.dstId, (degrees.get(edge.dstId) ?? 0) + 1);
+        const count = (source: NodeIdType, target: NodeIdType): void => {
+            degrees.set(source, (degrees.get(source) ?? 0) + 1);
+            degrees.set(target, (degrees.get(target) ?? 0) + 1);
+        };
+        // The built edges and those stored with none: walking `edges` builds an `Edge` for every one.
+        for (const edge of dataManagerInternals.builtEdges(manager).values()) {
+            count(edge.srcId, edge.dstId);
+        }
+        for (const { source, target } of dataManagerInternals.unbuiltEdgeRows(manager)) {
+            count(source, target);
         }
 
         this.degrees = degrees;

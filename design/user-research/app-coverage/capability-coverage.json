@@ -33445,7 +33445,7 @@
             ],
             "existing_tests": [
                 "graphty/src/workspace/frame/__tests__/AntialiasAtRest.real-element.test.tsx",
-                "graphty/src/workspace/__tests__/CosmographFlag.real-element.test.tsx",
+                "graphty/src/workspace/__tests__/BatchedDrawing.real-element.test.tsx",
                 "graphty/src/workspace/selection/__tests__/LargeGraph.drawing.real-element.test.tsx",
                 "graphty/src/workspace/settings/__tests__/Performance.real-element.test.tsx",
                 "graphty/src/workspace/inspector/__tests__/GraphSettings.real-element.test.tsx"
@@ -33699,7 +33699,7 @@
             ],
             "realBrowserTests": [
                 "graphty/src/workspace/frame/__tests__/AntialiasAtRest.real-element.test.tsx",
-                "graphty/src/workspace/__tests__/CosmographFlag.real-element.test.tsx",
+                "graphty/src/workspace/__tests__/BatchedDrawing.real-element.test.tsx",
                 "graphty/src/workspace/selection/__tests__/LargeGraph.drawing.real-element.test.tsx",
                 "graphty/src/workspace/settings/__tests__/Performance.real-element.test.tsx",
                 "graphty/src/workspace/inspector/__tests__/GraphSettings.real-element.test.tsx"
@@ -36070,7 +36070,7 @@
                 "graphty/acceptance/canvas-uat.mjs",
                 "graphty/src/workspace/toolbar/__tests__/tasks.real-element.test.tsx",
                 "graphty/src/workspace/style/__tests__/PartsPanelEdgesAndFind.real-element.test.tsx",
-                "graphty/src/workspace/__tests__/CosmographFlag.real-element.test.tsx"
+                "graphty/src/workspace/__tests__/BatchedDrawing.real-element.test.tsx"
             ],
             "uat_hint": "Load a graph with a self-loop and two parallel edges; assert the drawing shows both parallel edges as separate pickable edges and the loop is pickable; switch Mode to 2D and back and assert node positions are unchanged; set a node shape to triangle and an arrowhead to circle and assert the inspector Why this look names the layer.",
             "gap": "No orthographic 3D camera; everything else in this capability renders from the app.",
@@ -36206,7 +36206,7 @@
             "realBrowserTests": [
                 "graphty/src/workspace/toolbar/__tests__/tasks.real-element.test.tsx",
                 "graphty/src/workspace/style/__tests__/PartsPanelEdgesAndFind.real-element.test.tsx",
-                "graphty/src/workspace/__tests__/CosmographFlag.real-element.test.tsx"
+                "graphty/src/workspace/__tests__/BatchedDrawing.real-element.test.tsx"
             ]
         },
         {
@@ -40737,7 +40737,7 @@
                 "graphty/src/workspace/style/__tests__/PartsPanelEdgesAndFind.real-element.test.tsx",
                 "graphty/src/workspace/style/__tests__/BindingRamp.real-element.test.tsx",
                 "graphty/src/workspace/canvas/__tests__/LegendCard.real-element.test.tsx",
-                "graphty/src/workspace/__tests__/CosmographFlag.real-element.test.tsx"
+                "graphty/src/workspace/__tests__/BatchedDrawing.real-element.test.tsx"
             ],
             "uat_hint": "Load a weighted, typed graph; bind edge Width to weight and Pattern to type; assert heavier edges are drawn wider, types get different patterns, and the Legend shows 'Edge width' and 'Edge line' with the column names and range; hide edges below a weight and assert node positions are unchanged.",
             "gap": "No declared strength/distance meaning shown in the legend, no absolute-value mapping for signed weights, no edge bundling, no merging of parallel edges into one with count and sum, and no curvature that grows with edge length.",
@@ -41395,7 +41395,7 @@
                 "graphty/src/workspace/style/__tests__/PartsPanelEdgesAndFind.real-element.test.tsx",
                 "graphty/src/workspace/style/__tests__/BindingRamp.real-element.test.tsx",
                 "graphty/src/workspace/canvas/__tests__/LegendCard.real-element.test.tsx",
-                "graphty/src/workspace/__tests__/CosmographFlag.real-element.test.tsx"
+                "graphty/src/workspace/__tests__/BatchedDrawing.real-element.test.tsx"
             ]
         },
         {

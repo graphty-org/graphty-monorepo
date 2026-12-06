@@ -37,12 +37,14 @@ import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import type { NodeMoves } from "../render/NodeMoveLog";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
 import type { RowTable } from "../render/RowTable";
+import { SceneSourceMeshes } from "../render/sceneSourceMeshes";
 import { sceneWrites } from "../render/sceneWrites";
 import type { ElementMask } from "../session/scope/index";
 import type { EdgeAgeFade } from "../session/time/ageFade";
 import type { GraphFraming } from "../session/types";
 import { transitionsOf } from "../transitions/LayoutTransitionRunner";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
+import { pushAll } from "../utils/pushAll";
 import { inXR } from "../xr/inXR";
 import { mapCorners } from "./BasemapManager";
 import { type DataManager, dataManagerInternals, releaseRebuiltMeshes } from "./DataManager";
@@ -948,6 +950,8 @@ export class UpdateManager implements Manager {
     /** Watch the scene for meshes built or taken down; see {@link UpdateManager.watchFrames}. */
     private meshAddedWatcher: Nullable<Observer<AbstractMesh>> = null;
     private meshRemovedWatcher: Nullable<Observer<AbstractMesh>> = null;
+    /** The scene's meshes that are not instances, for {@link UpdateManager.everyDrawnMeshIsReady}. */
+    private sourceMeshes: SceneSourceMeshes | null = null;
 
     /**
      * Creates a new update manager
@@ -1112,6 +1116,8 @@ export class UpdateManager implements Manager {
         scene.onNewMeshAddedObservable.remove(this.meshAddedWatcher);
         scene.onMeshRemovedObservable.remove(this.meshRemovedWatcher);
         scene.onBeforeRenderObservable.remove(this.watchingHeld);
+        this.sourceMeshes?.dispose();
+        this.sourceMeshes = null;
     }
 
     /**
@@ -1171,7 +1177,7 @@ export class UpdateManager implements Manager {
                 this.drawnSelectedNodes.clear();
             }
 
-            this.edgesToMask.push(...changed);
+            pushAll(this.edgesToMask, changed);
         }
 
         this.appliedNodeSet = nodeVersion;
@@ -2644,8 +2650,8 @@ export class UpdateManager implements Manager {
      * paints a node in microseconds, and turning labels on builds each node a label in about half a millisecond, so
      * the size a color pass set built 10,000 labels in one 7 s task. So a batch that rebuilds no mesh looks at the
      * clock every {@link NODE_PAINT_BATCH} nodes once it has painted `least`, and leaves the rest waiting at the
-     * deadline. One that rebuilds a mesh paints every node it took: their meshes are already torn down, together.
-     * So does every batch on the `"batched"` path (see below).
+     * deadline, on either render path. One that rebuilds a mesh paints every node it took: their meshes are already
+     * torn down, together.
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
      * @param size - The most nodes the batch takes.
@@ -2673,11 +2679,11 @@ export class UpdateManager implements Manager {
 
         // one teardown for the whole batch, before any of it is painted (see `paintNodes`)
         const rebuilt = releaseRebuiltMeshes(existing);
-        // Not under "batched": a row built there is painted when `buildRowsTogether` ends, after the loop, so the
-        // clock in it sees none of that paint, and stopping early only split a label build into more batches,
-        // each walking the scene's textures once (batched-label-restyle-scene-scans.test.ts).
+        // Under "batched" too: a row built there is painted after each chunk (`paintBuiltSoFar`), not when
+        // `buildRowsTogether` ends, so the clock sees its paint. Painted at the end, turning labels on built every
+        // row's label in one task: 0.5 s at 1,000 nodes and 0.8-1.1 s at 5,000, against 0.1 and 0.15 s on objects.
         const batches = this.graphContext.getNodeBatches?.() ?? null;
-        const stops = rebuilt.length === 0 && batches === null;
+        const stops = rebuilt.length === 0;
         const recoloredBefore = batches?.recolored ?? 0;
         let taken = 0;
         let resized: ReadonlySet<Node> = new Set();
@@ -2691,6 +2697,7 @@ export class UpdateManager implements Manager {
                     taken = end;
                     this.notePaintedRows(chunk);
                     this.paintTakenNodes(painter, rows, chunk, painted);
+                    dataManagerInternals.paintBuiltSoFar(this.dataManager);
                 }
 
                 // A recolor of rows drawn with no `Node` is one color write a row (`NodeBatches.recolor`), and the
@@ -2956,14 +2963,21 @@ export class UpdateManager implements Manager {
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
      * @param least - How many nodes a frame paints whatever the clock says.
+     * @returns True when it put any node first.
      */
-    private paintInViewFirst(painter: StylePainter, rows: Pick<ReadonlyMap<number, Node>, "get">, least: number): void {
+    private paintInViewFirst(
+        painter: StylePainter,
+        rows: Pick<ReadonlyMap<number, Node>, "get">,
+        least: number,
+    ): boolean {
         const waiting = painter.pendingNodeCount;
         const camera = this.graphContext.getScene().activeCamera;
-        // Under "batched" a row has no `Node` to read a view from until it is built.
-        const batched = (this.graphContext.getNodeBatches?.() ?? null) !== null;
-        if (this.inViewFirst || waiting <= least || batched || !camera) {
-            return;
+        // Under "batched" a row with no `Node` is read from the row table, and goes first only while its paint keeps
+        // the look its batch draws it with (`NodeBatches.keepsLook`), as a `Node` must keep its mesh.
+        const batches = this.graphContext.getNodeBatches?.() ?? null;
+        const table = batches === null ? null : (this.graphContext.getRowTable?.() ?? null);
+        if (this.inViewFirst || waiting <= least || !camera || (batches !== null && table === null)) {
+            return false;
         }
         this.inViewFirst = true;
         const planes = Frustum.GetPlanes(camera.getViewMatrix().multiply(camera.getProjectionMatrix()));
@@ -2980,11 +2994,12 @@ export class UpdateManager implements Manager {
         // of every node in view to rank them took 130-270 ms of the first frame when a label read from each node's
         // name made every node a look of its own (issue #11462). The nearest are checked, nearest first, until a
         // batch's worth keep their mesh (or twice that many were checked); the rest keep their row's turn.
-        const near: { row: number; node: Node; distance: number }[] = [];
+        const near: { row: number; node: Node | undefined; distance: number }[] = [];
         for (const row of painter.peekNodes(waiting)) {
             const node = rows.get(row);
-            if (node?.isDrawnInFrustum(planes) === true) {
-                near.push({ row, node, distance: offAxis(node.drawnWorldPosition) });
+            const at = UpdateManager.inViewAt(row, node, table, planes);
+            if (at !== null) {
+                near.push({ row, node, distance: offAxis(at) });
             }
         }
         near.sort((a, b) => a.distance - b.distance);
@@ -2992,11 +3007,39 @@ export class UpdateManager implements Manager {
         for (let at = 0; at < near.length && first.size < least && at < 2 * least; at++) {
             const { row, node, distance } = near[at];
             const paint = this.paintOf(painter, row);
-            if (paint !== null && nodeKeepsMeshFor(node, paint)) {
+            const keeps =
+                paint !== null &&
+                (node === undefined ? batches?.keepsLook(row, paint) === true : nodeKeepsMeshFor(node, paint));
+            if (keeps) {
                 first.set(row, distance);
             }
         }
         painter.promoteNodes((row) => first.get(row) ?? Number.POSITIVE_INFINITY);
+        return first.size > 0;
+    }
+
+    /**
+     * Where a waiting row is drawn, when the camera sees it: its `Node`'s place, or under "batched" its row's.
+     * @param row - The node row.
+     * @param node - Its `Node`, if it has one.
+     * @param table - The row table, under "batched".
+     * @param planes - The camera's frustum.
+     * @returns The place, or null when it is out of view.
+     */
+    private static inViewAt(
+        row: number,
+        node: Node | undefined,
+        table: RowTable | null,
+        planes: Plane[],
+    ): Readonly<Vector3> | null {
+        if (node !== undefined) {
+            return node.isDrawnInFrustum(planes) ? node.drawnWorldPosition : null;
+        }
+        if (table === null || row >= table.rows || table.isHidden(row)) {
+            return null;
+        }
+        const at = table.centerOf(row);
+        return Frustum.IsPointInFrustum(at, planes) ? at : null;
     }
 
     /**
@@ -3086,12 +3129,12 @@ export class UpdateManager implements Manager {
         const least = minimumWorkPerFrame()
             ? MINIMUM_PAINT_BATCH
             : Math.max(NODE_PAINT_BATCH, Math.ceil(nodes / REPAINT_FRAMES));
-        const ranked = this.inViewFirst;
-        this.paintInViewFirst(painter, rows, least);
         // The frame that just put the nodes in view first paints only the nearest few whatever the clock says, so the
         // node a reader looks at is drawn on it: a batch's worth of labels (313 at 10,000 nodes, about 0.4 ms each)
-        // held that frame back by more than 100 ms (issue #11462). The frames after paint their share as before.
-        const floor = !ranked && this.inViewFirst ? Math.min(least, FIRST_VIEW_PAINT) : least;
+        // held that frame back by more than 100 ms (issue #11462). The frames after paint their share as before. A
+        // frame that put none first (a load's rows no batch draws yet, a new size) paints its share too: cut to the
+        // few, it only added a frame to the repaint.
+        const floor = this.paintInViewFirst(painter, rows, least) ? Math.min(least, FIRST_VIEW_PAINT) : least;
         const { resized, rebuilt } = disposeLabelsTogether(() => {
             const start = performance.now();
             const {
@@ -3234,7 +3277,7 @@ export class UpdateManager implements Manager {
             return;
         }
 
-        this.paintedRows.push(...rows);
+        pushAll(this.paintedRows, rows);
     }
 
     /**
@@ -3285,7 +3328,15 @@ export class UpdateManager implements Manager {
      */
     private remeasureEdgesOf(resized: ReadonlySet<Node>, place = true): void {
         const lines = this.graphContext.getEdgeRowLines?.() ?? null;
+        // On "objects", a node no edge was ever placed or cut at has no edge end to measure again; an edge placed later
+        // is measured then (issue #11647). Under node batches an end may be a row, which keeps no such mark.
+        const marked = (this.graphContext.getNodeBatches?.() ?? null) === null;
         for (const node of resized) {
+            if (marked && !node.edgeEndsMeasured) {
+                this.sceneChanged = true;
+                continue;
+            }
+
             this.remeasureEdgesAt(node.id, place);
             // the curves drawn with no `Edge` on it are cut again at its new outline (`EdgeRowLines.endChanged`)
             if (node.index !== INVALID_INDEX) {
@@ -4036,6 +4087,20 @@ export class UpdateManager implements Manager {
         return ready;
     }
 
+    /**
+     * The scene's meshes that are not instances, kept for the scene the graph draws in now.
+     * @param scene - The scene.
+     * @returns Its meshes that are not instances.
+     */
+    private sourceMeshesOf(scene: Scene): SceneSourceMeshes {
+        if (this.sourceMeshes?.scene !== scene) {
+            this.sourceMeshes?.dispose();
+            this.sourceMeshes = new SceneSourceMeshes(scene);
+        }
+
+        return this.sourceMeshes;
+    }
+
     private everyDrawnMeshIsReady(): boolean {
         const scene = this.graphContext.getScene();
         const layers = scene.effectLayers.filter((layer) => layer.shouldRender());
@@ -4044,11 +4109,12 @@ export class UpdateManager implements Manager {
             return false;
         }
 
-        for (const mesh of scene.meshes) {
+        // Instances are left out: each draws with its source's shader, which is asked here (issue #11358).
+        for (const mesh of this.sourceMeshesOf(scene).current()) {
             // A mesh of layer mask 0 is drawn by no camera: a label plane the label atlas or the glyph draw draws, and
             // an edge pick target's lines. At 10,000 labeled nodes asking those planes cost 22 to 31 ms a walk, twice
             // a frame after every selection, hover and repaint (issue #10728).
-            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled() || mesh.layerMask === 0) {
+            if (!mesh.isEnabled() || mesh.layerMask === 0) {
                 continue;
             }
 
@@ -5231,8 +5297,8 @@ export class UpdateManager implements Manager {
      *
      * Undefined, so the walk runs, on a graph small enough that the walk is cheap
      * ({@link WALKED_FRAMING_NODES}), and whenever the box would not be the drawn picture's: a hidden node, a layout
-     * transition easing the nodes, a layout holding nodes outside its publish, or a box with no room in it; under
-     * "batched" a node drawn as an object, and under "objects" a group, a node sized for the view or a node shader
+     * transition easing the nodes, a layout holding nodes outside its publish, or a box with no room in it; and for
+     * the nodes drawn as objects (every node under "objects"), a group, a node sized for the view or a node shader
      * still loading.
      * @returns The box, or undefined.
      */
@@ -5277,22 +5343,26 @@ export class UpdateManager implements Manager {
     }
 
     /**
-     * Under "batched", the widest row's half extent, for {@link UpdateManager.envelopeFraming}.
-     * @returns The half extent, or undefined when a row is hidden or a node is drawn as an object.
+     * Under "batched", the widest row's half extent, for {@link UpdateManager.envelopeFraming}; with nodes drawn as
+     * objects, the farthest any of them reaches too ({@link UpdateManager.widestObject}). A style no batch draws (a
+     * border) puts every node on an object: framed by the walk, a 50,000-node yEd file walked every node's world box
+     * on every frame of its layout, about a third of each frame (issue #11311).
+     * @returns The half extent, or undefined when a row or a node is hidden.
      */
     private widestRow(): number | undefined {
         const batches = this.graphContext.getNodeBatches?.() ?? null;
         const table = this.graphContext.getRowTable?.() ?? null;
-        if (
-            batches === null ||
-            table === null ||
-            table.hiddenRows > 0 ||
-            this.dataManager.nodes.size > batches.batchedNodes
-        ) {
+        if (batches === null || table === null || table.hiddenRows > 0) {
             return undefined;
         }
 
-        return table.widestHalf;
+        const rows = batches.batchedNodes > 0 ? table.widestHalf : 0;
+        if (this.dataManager.nodes.size <= batches.batchedNodes) {
+            return rows;
+        }
+
+        const objects = this.widestObject();
+        return objects === undefined ? undefined : Math.max(rows, objects);
     }
 
     /**
@@ -6259,6 +6329,9 @@ export class UpdateManager implements Manager {
             }
 
             edge.invalidatePositionCache();
+            // cut at its ends' outlines: a later resize of either measures it again (`Node.edgeEndsMeasured`)
+            edge.srcNode.edgeEndsMeasured = true;
+            edge.dstNode.edgeEndsMeasured = true;
             this.trimmedAt.set(edge, ends);
             cut++;
         }

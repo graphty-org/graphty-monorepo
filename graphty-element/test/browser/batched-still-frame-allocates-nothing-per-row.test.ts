@@ -40,7 +40,7 @@ interface ProfileNode {
 
 /** The DevTools protocol calls this test makes. */
 interface Session {
-    send(method: "HeapProfiler.enable"): Promise<unknown>;
+    send(method: "HeapProfiler.enable" | "HeapProfiler.collectGarbage"): Promise<unknown>;
     send(
         method: "HeapProfiler.startSampling",
         params: {
@@ -70,6 +70,11 @@ const LARGE = 6000;
  * @returns The element, drawn and settled.
  */
 async function mounted(count: number): Promise<Graphty> {
+    // The element drawn before this one, at the other size or in the test before, is collected now and not in a
+    // counted window. V8's optimized code for a walk keeps that element's objects weakly, and the collection that
+    // clears them throws the code away: the next picks walk every row unoptimized, boxing numbers as they go, about
+    // 1.9 MB a move at 6,000 rows, until V8 optimizes the walk again (issue #11662).
+    await (cdp() as unknown as Session).send("HeapProfiler.collectGarbage");
     // Below the element (400 x 300 at the page's top-left), so no move, real or synthetic, reaches its canvas.
     const parkedY = window.innerHeight - 10;
     await hover(document.documentElement, { x: 10, y: parkedY });

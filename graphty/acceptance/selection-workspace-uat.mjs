@@ -15,8 +15,8 @@
  *     --workers <n>        scenarios at once, each in its own browser context (default 3)
  *     --out <dir>          where a failed scenario's screenshot goes (default tmp/selection-workspace-uat)
  *     --list               print the matrix and run nothing
- *     --features <a,b>     open the app with these experiments on (?features=...), e.g. cosmograph,
- *                          which draws with graphty-element's batched render path
+ *     --features <a,b>     open the app with these experiments on (?features=...), e.g.
+ *                          file-styles
  *     --report <file>      also write every scenario's result as JSON (compare-reports.mjs diffs two)
  *
  * What a selection should hold is worked out here from the graph and the runs' results, not read from
@@ -115,10 +115,9 @@ class Visit {
                 edges: s.data.edges().map((r) => ({ ...r })),
             };
         });
-        // The cosmograph experiment must really draw with the batched render path, or a run with it on
-        // checks the default path twice.
-        if (on.split(",").includes("cosmograph") && graph.renderPath !== "batched") {
-            throw new Error(`the cosmograph experiment drew with the ${graph.renderPath} render path, not batched`);
+        // The app draws every graph with the batched render path.
+        if (graph.renderPath !== "batched") {
+            throw new Error(`the app drew with the ${graph.renderPath} render path, not batched`);
         }
         this.nodes = graph.nodes;
         this.edges = graph.edges;

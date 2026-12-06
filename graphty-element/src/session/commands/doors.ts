@@ -2277,6 +2277,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnScale: RENDER,
             // How the node's drawn size follows the camera, as its style sets it (`node.sizeSpace`).
             sizeSpace: READ,
+            // Whether an edge at the node was placed or cut at its outline yet: render bookkeeping (issue #11647).
+            edgeEndsMeasured: RENDER,
             drawShrunk: RENDER,
             drawnBoundingRadius: RENDER,
             drawnScene: RENDER,

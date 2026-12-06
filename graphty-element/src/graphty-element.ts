@@ -7652,11 +7652,11 @@ export class Graphty extends LitElement {
      * drawing again until something changes, as `layoutBehavior.rendering.onDemand` does, whether or
      * not that is set. A screenshot taken at any time is the multisampled picture.
      *
-     * `"shader"` builds the canvas without multisampling, as `false` does, and under renderPath
-     * "batched" draws plain straight edges with the cheaper line program, their edges smoothed by
-     * the line shader itself: smooth lines, still or moving, at close to `false`'s cost. Everything
-     * else -- nodes, curved, looped, bent, arc, animated, dashed and capped lines, lines with
-     * `blending` off, and every line on renderPath "objects" -- is smoothed after the frame is drawn,
+     * `"shader"` builds the canvas without multisampling, as `false` does, and draws plain straight
+     * edges with their edges smoothed by the line shader itself: smooth lines, still or moving, at
+     * close to `false`'s cost (under renderPath "batched", with the cheaper line program). Both render
+     * paths draw the same picture. Everything else -- nodes, curved, looped, bent, arc, animated,
+     * dashed and capped lines, and lines with `blending` off -- is smoothed after the frame is drawn,
      * by one full-canvas FXAA pass, whose cost does not grow with the graph.
      * @remarks
      * Set it as an attribute, in any position in the tag, or as a property before using any other

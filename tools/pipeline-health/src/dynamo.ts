@@ -13,6 +13,7 @@ import {
     UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 
+import { versioned } from "./model/partition-cache.js";
 import type { BatchOp, Change, Condition, Item, Key, Store, TransactOp } from "./model/store.js";
 
 const failed = (error: unknown): boolean => (error as { name?: string }).name === "ConditionalCheckFailedException";
@@ -54,7 +55,7 @@ const keyOf = (k: Key): Key => ({ pk: k.pk, sk: k.sk });
 const idOf = (k: Key): string => `${k.pk}\u0000${k.sk}`;
 
 /**
- * The store over one table.
+ * The store over one table. Every write to a partition the collector caches bumps its version (versioned()).
  * @param tableName - the DynamoDB table
  * @param client - a document client (tests pass their own)
  * @returns the store
@@ -65,7 +66,7 @@ export function dynamoStore(
         marshallOptions: { removeUndefinedValues: true },
     }),
 ): Store {
-    return {
+    return versioned({
         async get(key, opts) {
             const r = await client.send(
                 new GetCommand({
@@ -271,5 +272,5 @@ export function dynamoStore(
                 }
             }
         },
-    };
+    });
 }

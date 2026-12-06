@@ -7745,6 +7745,14 @@ export interface GraphFraming {
         /** The largest x and y. */
         readonly max: readonly [number, number];
     };
+    /**
+     * The largest zoom a fit may use, in CSS pixels per unit node positions are drawn in, more than 0: a small drawing
+     * is framed at this zoom, centered, rather than enlarged to fill the canvas. Absent (the default), a fit zooms as
+     * far as it needs to. A yEd file is framed so on import with file style option `framing: "file"`, as yEd's Fit
+     * Content never zooms past 100 percent (1 pixel per unit).
+     * @since 3.65.0
+     */
+    readonly maxZoom?: number;
 }
 
 /** Where a finished run's layer lands: see {@link ProjectConfig.runPlacement}. */

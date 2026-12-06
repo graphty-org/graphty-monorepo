@@ -23056,7 +23056,7 @@
             "edge.arrow": [],
             "frame.mirror": [],
             "frame.rotation": [],
-            "frame.zoom": ["frame"],
+            "frame.zoom": [],
             "background": []
         },
         "gml-jgrapht-grid-territorio@matched": {
@@ -23099,7 +23099,7 @@
             "edge.arrow": [],
             "frame.mirror": [],
             "frame.rotation": [],
-            "frame.zoom": ["frame"],
+            "frame.zoom": [],
             "background": []
         },
         "gml-need4stacks261": {
@@ -26800,7 +26800,7 @@
             "edge.arrowToSpacing": [],
             "frame.mirror": [],
             "frame.rotation": [],
-            "frame.zoom": ["frame"],
+            "frame.zoom": [],
             "background": []
         },
         "gml-visualgraph-tree30@matched": {
@@ -26851,7 +26851,7 @@
             "edge.arrowToSpacing": [],
             "frame.mirror": [],
             "frame.rotation": [],
-            "frame.zoom": ["frame"],
+            "frame.zoom": [],
             "background": []
         },
         "gml-yed-pmodel": {

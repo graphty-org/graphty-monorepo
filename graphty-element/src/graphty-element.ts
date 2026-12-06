@@ -1168,6 +1168,18 @@ export class Graphty extends LitElement {
             );
         });
         this.#graph.eventManager.onEdgeEvent.add((event) => {
+            if (event.type === "edge-click") {
+                const detail: EdgeEventDetail = {
+                    edgeId: event.edgeId,
+                    source: event.source,
+                    target: event.target,
+                    button: event.button,
+                    modifiers: event.modifiers,
+                };
+                this.dispatchEvent(new CustomEvent("graphty-edge-click", { detail, bubbles: true, composed: true }));
+                return;
+            }
+
             if (event.type !== "edge-hover") {
                 return;
             }
@@ -8065,6 +8077,8 @@ declare global {
         "graphty-node-drag-end": CustomEvent<NodeEventDetail>;
         /** Emitted when the pointer moves onto an edge, with the edge's id and its tooltip's words. */
         "graphty-edge-hover": CustomEvent<EdgeEventDetail>;
+        /** Emitted when an edge is clicked, with the edge's id and ends, the button and the modifier keys. */
+        "graphty-edge-click": CustomEvent<EdgeEventDetail>;
         /** Emitted when how many node labels are drawn, or hidden and why, changes. */
         "graphty-label-change": CustomEvent<NodeLabelCounts>;
         /** Emitted once the element has started, with the experiments it switched on and the ids it did not recognize. */

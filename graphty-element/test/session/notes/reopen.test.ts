@@ -1,6 +1,6 @@
 /**
  * @file A note on an edge or a node is found by `notes.list({ target })` after its project is saved
- * and opened again, as `notes.status` binds it (issue #11727).
+ * and opened again in either save format, as `notes.status` binds it (issues #11727, #11747).
  */
 
 import { assert, describe, it } from "vitest";
@@ -66,9 +66,13 @@ describe.each(CASES)("notes.list after a project is opened again (%s)", (_name, 
             assert.deepEqual(texts({ edge: edgeBetween("Trust", "Risk") }), ["trust"]);
             assert.deepEqual(texts({ edge: edgeBetween("Risk", "Cost", 1) }), ["second"]);
 
-            const { text } = await session.project.save(format === 1 ? { format } : {});
+            const { text } = await session.project.save({ format });
             await session.project.open(text, { discard: true });
 
+            assert.equal(
+                session.config.data.knownFields.edgeIdPath,
+                "config" in options ? options.config.data.knownFields.edgeIdPath : undefined,
+            );
             assert.lengthOf(session.notes.list(), 3);
             for (const note of session.notes.list()) {
                 assert.deepEqual(

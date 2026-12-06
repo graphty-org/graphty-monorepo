@@ -37,6 +37,7 @@ import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import type { NodeMoves } from "../render/NodeMoveLog";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
 import type { RowTable } from "../render/RowTable";
+import { SceneSourceMeshes } from "../render/sceneSourceMeshes";
 import { sceneWrites } from "../render/sceneWrites";
 import type { ElementMask } from "../session/scope/index";
 import type { EdgeAgeFade } from "../session/time/ageFade";
@@ -948,6 +949,8 @@ export class UpdateManager implements Manager {
     /** Watch the scene for meshes built or taken down; see {@link UpdateManager.watchFrames}. */
     private meshAddedWatcher: Nullable<Observer<AbstractMesh>> = null;
     private meshRemovedWatcher: Nullable<Observer<AbstractMesh>> = null;
+    /** The scene's meshes that are not instances, for {@link UpdateManager.everyDrawnMeshIsReady}. */
+    private sourceMeshes: SceneSourceMeshes | null = null;
 
     /**
      * Creates a new update manager
@@ -1112,6 +1115,8 @@ export class UpdateManager implements Manager {
         scene.onNewMeshAddedObservable.remove(this.meshAddedWatcher);
         scene.onMeshRemovedObservable.remove(this.meshRemovedWatcher);
         scene.onBeforeRenderObservable.remove(this.watchingHeld);
+        this.sourceMeshes?.dispose();
+        this.sourceMeshes = null;
     }
 
     /**
@@ -4047,6 +4052,20 @@ export class UpdateManager implements Manager {
         return ready;
     }
 
+    /**
+     * The scene's meshes that are not instances, kept for the scene the graph draws in now.
+     * @param scene - The scene.
+     * @returns Its meshes that are not instances.
+     */
+    private sourceMeshesOf(scene: Scene): SceneSourceMeshes {
+        if (this.sourceMeshes?.scene !== scene) {
+            this.sourceMeshes?.dispose();
+            this.sourceMeshes = new SceneSourceMeshes(scene);
+        }
+
+        return this.sourceMeshes;
+    }
+
     private everyDrawnMeshIsReady(): boolean {
         const scene = this.graphContext.getScene();
         const layers = scene.effectLayers.filter((layer) => layer.shouldRender());
@@ -4055,11 +4074,12 @@ export class UpdateManager implements Manager {
             return false;
         }
 
-        for (const mesh of scene.meshes) {
+        // Instances are left out: each draws with its source's shader, which is asked here (issue #11358).
+        for (const mesh of this.sourceMeshesOf(scene).current()) {
             // A mesh of layer mask 0 is drawn by no camera: a label plane the label atlas or the glyph draw draws, and
             // an edge pick target's lines. At 10,000 labeled nodes asking those planes cost 22 to 31 ms a walk, twice
             // a frame after every selection, hover and repaint (issue #10728).
-            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled() || mesh.layerMask === 0) {
+            if (!mesh.isEnabled() || mesh.layerMask === 0) {
                 continue;
             }
 

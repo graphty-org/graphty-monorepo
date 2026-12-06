@@ -2,8 +2,9 @@
  * @file Letting go of a dragged node places what moved, not the graph: the drop writes one node's place, and the
  * nodes the layout takes and the nodes and edges placed on screen, from the release to the next still frame, stay the
  * same on a graph nine times larger. Before, the layout took every node's place again and the redraw placed every
- * node, a walk of the whole graph for one drop at 100,000 nodes (issue #10729). What else the drop visits still grows
- * with the graph (issue #11358).
+ * node, a walk of the whole graph for one drop at 100,000 nodes (issue #10729). Everything else the drop visits stays
+ * the same too: the pick table rewrites the moved node's row instead of every node's, and the shader check asks the
+ * meshes that are not instances instead of every node's instance, where each walked the whole graph (issue #11358).
  *
  * Driven with the real mouse, counted, never timed.
  */
@@ -168,12 +169,11 @@ describe("letting go of a dragged node", () => {
             },
             { sizes: [400, 3600], growth: "constant", counter },
         );
-        // The rest of what a drop visits still grows with the graph: the pick table and the shader check.
+        // Nor does anything else the drop visits: the pick table and the shader check (issue #11358).
         await assertScalesLinearly(async (count) => (await measure(count)).visits, {
             sizes: [400, 3600],
             growth: "constant",
             counter,
-            superlinear: 11358,
         });
     });
 });

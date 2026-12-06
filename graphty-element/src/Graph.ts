@@ -3225,6 +3225,7 @@ export class Graph implements GraphContext {
             },
             nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
             idAt: (row) => this.dataManager.nodeIdAtRow(row),
+            held: () => this.updateManager.nodesWithHeldMeshes(),
         });
     }
 

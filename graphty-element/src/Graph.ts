@@ -403,7 +403,7 @@ import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter"
 import { columnBoxes, type ColumnFraming, columnRowBox } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
-import { edgeDrawPlace } from "./meshes/EdgeLineBatch";
+import { edgeDrawPlace, edgeMeshMadeAt } from "./meshes/EdgeLineBatch";
 import { EdgeRowLines, pulledLineSortsWith } from "./meshes/EdgeRowLines";
 import { payLabelAnimations } from "./meshes/labelAnimationDebt";
 import { closeRectOnScreen, hasCloseLabels, inRect, isCloseLabel } from "./meshes/labelClose";
@@ -7469,7 +7469,10 @@ export class Graph implements GraphContext {
                 return Number(pa !== ma) - Number(pb !== mb);
             }
 
-            return pa.material && pb.material ? pa.material.uniqueId - pb.material.uniqueId : pa.uniqueId - pb.uniqueId;
+            // as made; an edge mesh a hidden edge made, as made when first shown, as the batched path makes it (#11165)
+            return pa.material && pb.material
+                ? edgeMeshMadeAt(pa, pa.material) - edgeMeshMadeAt(pb, pb.material)
+                : pa.uniqueId - pb.uniqueId;
         };
         const opaque = byRank(painter);
         const transparent = transparentOrder(this.scene);

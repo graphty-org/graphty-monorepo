@@ -353,8 +353,11 @@ export interface DataImportCommand {
     readonly join?: JoinRecord;
     /** The load's key, in place of the next one: a next page or refresh adds to its entry, an edited join keeps it. */
     readonly key?: SourceKey;
-    /** The choices the rows were read with, kept with the load in `data.sources()`. */
-    readonly choices?: LoadedChoices;
+    /**
+     * The choices the rows were read with, as given: `data.sources()` lists them with the unmatched
+     * choice resolved, so a load (or a saved one) that named none still says how it was read.
+     */
+    readonly choices?: Partial<LoadedChoices>;
     /** The roles each table was read with, the element's own reading included, kept with the load. */
     readonly mapping?: LoadMappingRead;
     /**
@@ -639,6 +642,13 @@ export interface EdgeIdentityService {
      * @returns One entry per member: its edge's id, or undefined when it binds no single edge.
      */
     idsOf(members: readonly EdgeMember[]): (EdgeId | undefined)[];
+    /**
+     * An edge's own `id` value, as its record arrived: the record a session read gives carries the
+     * element's edge id under `id` instead, so a writer saving the record reads the file's here.
+     * @param id - The session edge id.
+     * @returns The value, or undefined when the record holds none or the graph no such edge.
+     */
+    ownId(id: EdgeId): unknown;
 }
 
 /** The graph value naming where the graph was last loaded from. */

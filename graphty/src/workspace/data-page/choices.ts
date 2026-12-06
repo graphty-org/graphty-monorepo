@@ -409,7 +409,7 @@ function carryTable(draft: LoadDraft, table: DraftTable, read: TableMapping, sta
 export function carriedChoices(draft: LoadDraft, carried: LoadedChoices, fileStyles = false): PageChoices {
     let choices: PageChoices = {
         ...initialChoices(fileStyles),
-        ...(carried.unmatched === undefined ? {} : { unmatched: carried.unmatched }),
+        unmatched: carried.unmatched,
         ...(carried.directed === undefined ? {} : { directed: carried.directed }),
         ...(fileStyles && carried.styles !== undefined ? { styles: carried.styles } : {}),
     };

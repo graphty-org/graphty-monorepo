@@ -11,10 +11,12 @@ import { createGraphSession, type GraphSession } from "../../../session";
 import type { LayerSpec } from "../../../src/catalog/types";
 import { createRunResult } from "../../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../../src/session/runs";
-import { countCounters, type StyleCounts } from "../../../src/session/styles/explain";
+import { agreementCounters, countCounters, type StyleCounts } from "../../../src/session/styles/explain";
 import { drawnCounters } from "../../../src/session/styles/StylesApi";
 
 const NODES = 2000;
+/** How many nodes the run scores: the graph {@link chain} built last. */
+let scoredNodes = NODES;
 
 const KIND_ONE: LayerSpec = {
     name: "Kind one",
@@ -55,8 +57,11 @@ function scored(context: RunExecutionContext): Promise<RunOutcome> {
                     path: `results.${context.runId}.score`,
                 },
             ],
-            measured: { nodes: NODES, edges: 0 },
-            nodes: Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}`, values: { score: i } })),
+            measured: { nodes: scoredNodes, edges: 0 },
+            nodes: Array.from({ length: scoredNodes }, (_unused, i) => ({
+                id: `n${String(i)}`,
+                values: { score: i },
+            })),
             caveats: { exact: true, direction: "as-loaded", precision: "f64", method: "test", facts: [], notes: [] },
             durationMs: 1,
         }),
@@ -65,13 +70,15 @@ function scored(context: RunExecutionContext): Promise<RunOutcome> {
 
 /**
  * A chain of nodes with a node layer, an edge layer and a time-window layer.
+ * @param count - How many nodes.
  * @returns The session.
  */
-async function chain(): Promise<GraphSession> {
+async function chain(count = NODES): Promise<GraphSession> {
+    scoredNodes = count;
     const session = createGraphSession({ runs: { execute: scored } });
     await session.config.set({ startingRows: true });
-    const nodes = Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}`, kind: `k${String(i % 4)}` }));
-    const edges = Array.from({ length: NODES - 1 }, (_unused, i) => ({
+    const nodes = Array.from({ length: count }, (_unused, i) => ({ id: `n${String(i)}`, kind: `k${String(i % 4)}` }));
+    const edges = Array.from({ length: count - 1 }, (_unused, i) => ({
         source: `n${String(i)}`,
         target: `n${String(i + 1)}`,
     }));
@@ -344,5 +351,149 @@ describe("styles.counts keeps what a change cannot move", () => {
         await session.styles.settled();
         assert.notStrictEqual(session.styles.counts(id).revision, before);
         session.dispose();
+    });
+});
+
+/**
+ * What the Style panel reads: every layer's counts, the legend, and the agreement beneath the
+ * edited row.
+ * @param session - The session.
+ * @returns The counts by layer name, without the revision they carry, and the agreement.
+ */
+function readPanel(session: GraphSession): { counts: ReturnType<typeof readAll>; beneath: unknown } {
+    const row = idOf(session, KIND_ONE.name);
+    return {
+        counts: readAll(session),
+        beneath: session.styles.agreement("graph", undefined, { below: row, over: row }),
+    };
+}
+
+/**
+ * The work the counts and the agreements have done so far.
+ * @returns The walks of the stack over one element (or one look), and the selector tests: a
+ *     count's own selector on each element, and the stack's selectors on each element a walk reads.
+ */
+function work(): { walks: number; tests: number } {
+    return {
+        walks: countCounters.walks + drawnCounters.walks + agreementCounters.walks,
+        tests: countCounters.ownTests + agreementCounters.selectorTests,
+    };
+}
+
+/**
+ * The work reading everything costs after a step.
+ * @param session - The session.
+ * @param step - The change.
+ * @returns The counts' work and the agreement's.
+ */
+async function workOf(
+    session: GraphSession,
+    step: () => PromiseLike<unknown>,
+): Promise<{ walks: number; tests: number }> {
+    readPanel(session);
+    readPanel(session);
+    const before = work();
+    await step();
+    await session.styles.settled();
+    readPanel(session);
+    readPanel(session);
+    const after = work();
+    return { walks: after.walks - before.walks, tests: after.tests - before.tests };
+}
+
+describe("a run's layer keeps what it cannot move (issue #11696)", () => {
+    for (const count of [1000, 4000]) {
+        it(`walks nothing for a result no layer reads, at ${String(count)} nodes`, async () => {
+            const session = await chain(count);
+            const done = await workOf(session, () => session.runs.start("pagerank", undefined, { style: false }));
+            assert.deepEqual(done, { walks: 0, tests: 0 });
+            session.dispose();
+        });
+
+        it(`recounts only the layers the added layer can cover, at ${String(count)} nodes`, async () => {
+            const session = await chain(count);
+            const run = session.runs.start("pagerank", undefined, { style: false });
+            await run;
+            readPanel(session);
+            const sized = (): ReturnType<GraphSession["styles"]["add"]> =>
+                session.styles.add({
+                    name: "Sized",
+                    target: "node",
+                    selector: { match: "has", path: `results.${run.id}.score` },
+                    encode: { "node.size": { by: `results.${run.id}.score`, range: [1, 3] } },
+                });
+            // The layers that paint no node size: their counts are kept, and so is the agreement
+            // beneath a row under the new layer.
+            const others = (session_: GraphSession): Record<string, unknown> =>
+                Object.fromEntries(
+                    // every layer of the name: a row of both kinds (the default look) is two layers with one name
+                    Object.entries(readPanel(session_).counts).filter(([name]) =>
+                        session_.styles
+                            .list()
+                            .filter((each) => each.name === name)
+                            .every(
+                                (layer) =>
+                                    layer.set?.["node.size"] === undefined && layer.encode?.["node.size"] === undefined,
+                            ),
+                    ),
+                );
+            const before = others(session);
+            const { beneath } = readPanel(session);
+            const mark = { ...work(), agreement: agreementCounters.walks };
+            await sized();
+            await session.styles.settled();
+            const kept = others(session);
+            assert.strictEqual(readPanel(session).beneath, beneath, "the agreement beneath the row is kept");
+            const done = work();
+            // Recounted: the new layer, and the layers whose counts read the size it paints, each
+            // testing its selector once per node. Every other layer's count, and the agreement
+            // beneath the row, walk nothing; so the walks do not grow with the graph. The few tests
+            // past those are the walks of each look over the stack.
+            const recounted = session.styles
+                .list()
+                .filter(
+                    (layer) =>
+                        layer.target === "node" &&
+                        (layer.set?.["node.size"] ?? layer.encode?.["node.size"]) !== undefined,
+                ).length;
+            assert.strictEqual(
+                agreementCounters.walks - mark.agreement,
+                0,
+                "the agreement beneath the row walks nothing",
+            );
+            assert.isAtMost(done.walks - mark.walks, 3 * recounted, "walks per recounted layer, not per node");
+            assert.isAtMost(
+                done.tests - mark.tests,
+                (recounted + 1) * count + 16,
+                "selector tests of the recounted layers",
+            );
+            assert.deepEqual(kept, before);
+            session.dispose();
+        });
+    }
+
+    it("answers what a session that read only after the layer answers", async () => {
+        const session = await chain(1000);
+        const run = session.runs.start("pagerank", undefined, { style: false });
+        await run;
+        readPanel(session);
+        const spec = {
+            name: "Sized",
+            target: "node" as const,
+            selector: { match: "has" as const, path: `results.${run.id}.score` },
+            encode: { "node.size": { by: `results.${run.id}.score`, range: [1, 3] as [number, number] } },
+        };
+        await session.styles.add(spec);
+        await session.styles.settled();
+        const kept = readPanel(session);
+
+        const fresh = await chain(1000);
+        const again = fresh.runs.start("pagerank", undefined, { style: false });
+        await again;
+        await fresh.styles.add(spec);
+        await fresh.styles.settled();
+        assert.deepEqual(JSON.parse(JSON.stringify(kept)), JSON.parse(JSON.stringify(readPanel(fresh))));
+        session.dispose();
+        fresh.dispose();
     });
 });

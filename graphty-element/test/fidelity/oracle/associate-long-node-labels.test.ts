@@ -100,3 +100,60 @@ describe("a long label set from its node's middle outward", () => {
         assert.isNull(scene.nodes.find((n) => n.id === "41")?.label ?? null);
     });
 });
+
+/**
+ * Two wrapped labels that overlap: Cytoscape Web draws cx2-imatinib-smpdb's reaction 11495 just above 11491, each
+ * label stacked upward from its node, so 11491's third line "Tyrosine-protein kinase" lies nearer 11495's middle than
+ * 11495's own first line with the same words. Taken line by line, nearest first, 11495 took 11491's line, and 11491,
+ * whose four lines read together as its whole label, lost that line and was read as unlabeled.
+ */
+describe("two wrapped labels that overlap", () => {
+    // each line centered on its node's x, its bottom at `bottom`, 16 px type, 8 px a character
+    const line = (index: number, content: string, cx: number, bottom: number): Prim => {
+        const width = 8 * content.length;
+        return text(index, {
+            ...words(content, cx - width / 2, bottom - 16, width),
+            x: cx,
+            y: bottom,
+            box: { x0: cx - width / 2, y0: bottom - 16, x1: cx + width / 2, y1: bottom },
+            sizePx: 16,
+            anchor: "middle",
+        });
+    };
+    const lower = ["BCR-ABL/GRB2/GAB2/SOS1", "complex activates", "Tyrosine-protein kinase", "JAK2"];
+    const upper = ["Tyrosine-protein kinase", "JAK2 activates STAT5A", "homodimer complex"];
+    const [lx, ly, ux, uy] = [276.6, 255.6, 261.7, 211.7];
+    // in the order the program wrote them: the lower node's label first
+    const prims = [
+        square(0, "11491", lx, ly),
+        square(1, "11495", ux, uy),
+        ...lower.map((l, i) => line(2 + i, l, lx, ly - 8 - 16 * (lower.length - 1 - i))),
+        ...upper.map((l, i) => line(6 + i, l, ux, uy - 8 - 16 * (upper.length - 1 - i))),
+    ];
+    const label = (lines: string[], cx: number, bottom: number): PText => ({
+        ...words(lines.join("\n"), cx - 90, bottom - 16 * lines.length, 180),
+        sizePx: 16,
+    });
+    const { scene } = associate(
+        prims,
+        600,
+        400,
+        guide([
+            guideNode("11491", lx, ly, label(lower, lx, ly - 8)),
+            guideNode("11495", ux, uy, label(upper, ux, uy - 8)),
+        ]),
+    );
+    const read = (id: string): string | undefined =>
+        scene.nodes
+            .find((n) => n.id === id)
+            ?.label?.content.replace(/\s+/g, " ")
+            .trim();
+
+    it("gives the lower node all four of its lines", () => {
+        assert.strictEqual(read("11491"), lower.join(" "));
+    });
+
+    it("gives the upper node its own first line, not the lower node's", () => {
+        assert.strictEqual(read("11495"), upper.join(" "));
+    });
+});

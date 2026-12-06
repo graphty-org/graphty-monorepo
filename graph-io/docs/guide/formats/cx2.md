@@ -157,11 +157,13 @@ bypasses (`W_STYLE_LAYER_FLATTENED`). See [Styles](../styles.md).
 
 These come on top of the [options every importer takes](../options.md#every-importer).
 
-| Option               | Type                     | Default    |
-| -------------------- | ------------------------ | ---------- |
-| [`zAs`](#import-zas) | `"column" \| "position"` | `"column"` |
+| Option                       | Type                             | Default       |
+| ---------------------------- | -------------------------------- | ------------- |
+| [`zAs`](#import-zas)         | `"column" \| "position"`         | `"column"`    |
+| [`program`](#import-program) | `"cytoscape" \| "cytoscape-web"` | `"cytoscape"` |
 
 - <a id="import-zas"></a>`zAs`: Where Cytoscape's `z` value (a drawing order, not a depth) goes: "column" keeps it as a node attribute named `z`; "position" makes it the third coordinate of the position.
+- <a id="import-program"></a>`program`: The program the file's style is read as drawn by: `"cytoscape"`, Cytoscape desktop, or `"cytoscape-web"`, Cytoscape Web (web.cytoscape.org, NDEx's viewer). The two draw one CX2 style differently: Cytoscape Web centers a node's border on its outline, ignores `EDGE_CURVED` and the arrow sizes, and reads a mapping over `shared interaction` or `shared name` only when the file holds that column.
 
 ## Export options
 

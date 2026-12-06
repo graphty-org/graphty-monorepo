@@ -176,8 +176,8 @@ describe("adding one edge", () => {
         const run = session.runs.start("degree", {}, { as: "deg" });
         await run;
         await settle(element);
-        for (const layer of session.styles.list().filter((entry) => entry.source.by !== "element")) {
-            await session.styles.remove(layer.id);
+        for (const row of session.styles.tree()) {
+            await session.styles.deleteRow(row.id);
         }
 
         await session.styles.add({

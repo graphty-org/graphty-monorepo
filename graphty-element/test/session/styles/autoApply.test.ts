@@ -11,7 +11,6 @@ import {
     type AutoApplyStyles,
     createAutoApplyPolicy,
     createStylesApi,
-    type ElementLayerSpec,
     type EncodingRun,
     type EncodingSource,
     type EncodingSpec,
@@ -21,6 +20,7 @@ import {
     type StyleSuggestion,
 } from "../../../src/session/styles/index";
 import type { SelectorSource } from "../../../src/session/styles/predicate";
+import type { RowSpec } from "../../../src/session/styles/rows";
 import { DEFAULT_HIGHLIGHT } from "../../../src/session/styles/StylesApi";
 import type { ElementSession, GraphSession, StyleProblem } from "../../../src/session/types";
 import { fixtureSession } from "../history/fixture-session";
@@ -135,6 +135,9 @@ function layerOf(id: LayerId, source: LayerSource, extra: Partial<Layer> = {}): 
         ...extra,
     };
 }
+
+/** A floor: the bottom row, selecting everything, the look every element starts from. */
+const FLOOR = layerOf("floor", { by: "user" }, { set: { "node.color": "#333333" } });
 
 /** The encodings among some suggestions. */
 function encodings(suggestions: readonly StyleSuggestion[]): EncodingSpec[] {
@@ -272,7 +275,7 @@ describe("when a finished run paints", () => {
 describe("when somebody has already said what that channel looks like", () => {
     it("leaves an authored layer alone rather than painting over it", () => {
         const harness = record();
-        harness.layers = [layerOf("mine", { by: "user" })];
+        harness.layers = [FLOOR, layerOf("mine", { by: "user" })];
 
         assert.lengthOf(harness.policy.completed(BETWEENNESS, false).paint, 0);
     });
@@ -283,7 +286,7 @@ describe("when somebody has already said what that channel looks like", () => {
             { by: "plugin", name: "p" },
         ] as LayerSource[]) {
             const harness = record();
-            harness.layers = [layerOf("theirs", source)];
+            harness.layers = [FLOOR, layerOf("theirs", source)];
 
             assert.lengthOf(harness.policy.completed(BETWEENNESS, false).paint, 0, source.by);
         }
@@ -303,11 +306,12 @@ describe("when somebody has already said what that channel looks like", () => {
         assert.lengthOf(harness.policy.completed(BETWEENNESS, false).paint, 1);
     });
 
-    it("is not suppressed by the element's own base layer", () => {
-        // The base layer paints a color on every node. Counting it would suppress every
-        // suggestion there will ever be, which is the same as having no policy at all.
+    it("is not suppressed by the floor, the bottom row that selects everything", () => {
+        // The floor paints a color on every node: it is the base look, whoever wrote it. Counting
+        // it would suppress every suggestion there will ever be, which is the same as having no
+        // policy at all.
         const harness = record();
-        harness.layers = [layerOf("base", { by: "element", reason: "default" }, { kind: "base" })];
+        harness.layers = [FLOOR];
 
         assert.lengthOf(harness.policy.completed(BETWEENNESS, false).paint, 1);
     });
@@ -337,7 +341,7 @@ describe("when somebody has already said what that channel looks like", () => {
 
     it("suppresses a mark when an authored layer drives a colour it would paint", () => {
         const harness = record();
-        harness.layers = [layerOf("mine", { by: "user" })];
+        harness.layers = [FLOOR, layerOf("mine", { by: "user" })];
 
         assert.lengthOf(marks(harness.policy.completed(INFLUENCERS, false).paint), 0);
     });
@@ -411,7 +415,7 @@ describe("when a sweep finishes", () => {
 
     it("still counts a member that was suppressed as having had its moment", () => {
         const harness = record();
-        harness.layers = [layerOf("mine", { by: "user" })];
+        harness.layers = [FLOOR, layerOf("mine", { by: "user" })];
 
         const decision = harness.policy.completed(DEGREE, false);
 
@@ -427,7 +431,7 @@ describe("when a sweep finishes", () => {
 describe("what the policy reports about each suggestion", () => {
     it("names the hand-written layer that suppressed a suggestion", () => {
         const harness = record();
-        harness.layers = [layerOf("mine", { by: "user" })];
+        harness.layers = [FLOOR, layerOf("mine", { by: "user" })];
 
         const { painting } = harness.policy.completed(DEGREE, false);
 
@@ -485,10 +489,9 @@ const ELEMENTS: SelectorSource = {
 };
 
 /** The element's own layer, which paints every node and must suppress nothing. */
-const ELEMENT_BASE: ElementLayerSpec = {
+const ELEMENT_BASE: RowSpec = {
     name: "Default",
-    source: { by: "element", reason: "default" },
-    kind: "base",
+    target: "node",
     selector: { match: "everything" },
     set: { "node.color": "#333333" },
 };
@@ -509,7 +512,7 @@ const RUN_SOURCE: EncodingSource = {
  * @returns The stack, and a function finishing a run over it.
  */
 function realStack(): { styles: SessionStylesApi; finish: (run: AutoApplyRun) => Promise<void> } {
-    const styles = createStylesApi({ elements: ELEMENTS, base: [ELEMENT_BASE], runs: RUN_SOURCE });
+    const styles = createStylesApi({ elements: ELEMENTS, base: ELEMENT_BASE, runs: RUN_SOURCE });
     const policy = createAutoApplyPolicy({ styles: () => styles });
     const finish = async (run: AutoApplyRun): Promise<void> => {
         for (const suggestion of policy.completed(run, false).paint) {
@@ -685,7 +688,7 @@ describe("what the policy leaves in a real stack", () => {
         );
     });
 
-    it("leaves the element's own layers where they are", async () => {
+    it("leaves the floor where it is, an ordinary layer", async () => {
         const { styles, finish } = realStack();
 
         await finish(BETWEENNESS);
@@ -694,7 +697,7 @@ describe("what the policy leaves in a real stack", () => {
         const [bottom] = styles.list();
 
         assert.strictEqual(bottom.name, "Default");
-        assert.strictEqual(bottom.locked, true);
+        assert.strictEqual(bottom.locked, false);
     });
 });
 

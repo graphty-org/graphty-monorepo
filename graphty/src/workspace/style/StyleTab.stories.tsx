@@ -158,9 +158,12 @@ export const ColorPopover: Story = styleStory(async (canvasElement) => {
  * With file-styles on the tab is drawn by part, and Shape's value is a button opening the shape list.
  */
 export const ShapePopover: Story = styleStory(async (canvasElement, element) => {
+    // Everything sets no shape (a new project's look names no built-in), so Shape's "+" adds the line.
+    await userEvent.click(await tab(canvasElement).findByRole("button", { name: "Add to node shape" }));
+    await userEvent.click(await body().findByRole("menuitem", { name: "Shape" }));
     const field = fileStylesOn(element.session)
-        ? tab(canvasElement).getByRole("button", { name: /^Node shape, / })
-        : tab(canvasElement).getByRole("combobox", { name: /^Node shape/ });
+        ? await tab(canvasElement).findByRole("button", { name: /^Node shape, / })
+        : await tab(canvasElement).findByRole("combobox", { name: /^Node shape/ });
     await userEvent.click(field);
 });
 

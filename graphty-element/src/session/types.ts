@@ -9918,11 +9918,10 @@ export interface GraphSession {
      * it, and every layer is addressed by its id rather than by its place -- a position is what
      * goes wrong the moment anything else moves.
      *
-     * The bottom of every stack is the element's own: the layers that give a node and an edge
-     * their appearance before anything else is asked for. They carry `source.by === "element"`
-     * and `locked: true`, and removing, editing or moving one is refused. That is what a
-     * consumer tests rather than the layer's NAME, which two layers may share and a reader may
-     * change.
+     * A new project's stack starts with one ordinary row, Everything, that gives every node and
+     * edge its appearance before anything else is asked for. It is data written once, like any
+     * row a consumer adds: it can be edited, moved, hidden, locked or deleted, and a save keeps
+     * whatever was done to it.
      */
     readonly styles: StylesApi;
     /**

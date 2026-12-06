@@ -3184,6 +3184,7 @@ export const STYLE_PATCH_ACTIONS: readonly ["add", "update", "remove", "move", "
 
 // @public
 export interface StyleDocument {
+    defaultLookInLayers?: true;
     ids?: readonly (LayerId | undefined)[];
     labelLooks?: readonly LabelLookDescriptor[];
     layers: readonly LayerSpec[];

@@ -100,6 +100,9 @@ export function restartDispatch(mode, sha) {
     return ["workflow", "run", "release.yml", "--ref", "master", "-f", `mode=${mode}`, "-f", `sha=${sha}`];
 }
 
+// the room left for a restart check's state in a dispatch's 65,535 characters of inputs, the other inputs and keys aside
+const DISPATCH_MAX_CHARS = 60_000;
+
 /**
  * The restart's first dispatch: bisect.yml's one-point check of the red run's failing CI tests on `sha`, or the
  * restart itself when there is nothing to check.
@@ -117,7 +120,8 @@ export function checkFirst({ issue, sha, mode, title, text, failures }) {
     const lanes = new RegExp(`^${RED_TITLE} (.*) on [0-9a-f]+$`).exec(title ?? "")?.[1].split(", ") ?? [];
     const run = Math.max(0, ...runsOnTitleCommit(title, text));
     // the CI lane's tests only, as the bisect follows (full-run.mjs bisectPlan): the LLM shard pays per run
-    const tests = (failures?.tests ?? []).filter((t) => t.shard && t.shard !== BISECT_LANES.llm.shard);
+    // the first 100, as the bisect follows (full-run.mjs MAX_TARGETS)
+    const tests = (failures?.tests ?? []).filter((t) => t.shard && t.shard !== BISECT_LANES.llm.shard).slice(0, 100);
     if (!lanes.includes(LANES.ci.name) || !run || !tests.length) return restart;
     // a confirm round of bisect-ci.mjs, so its plan and point jobs run it unchanged
     const state = {
@@ -133,6 +137,8 @@ export function checkFirst({ issue, sha, mode, title, text, failures }) {
         next: { points: [sha], runs: 1, confirm: true },
     };
     const inputs = { lane: "ci", good: sha, bad: sha, run_id: String(run), restart_issue: String(issue) };
+    // GitHub refuses a dispatch whose inputs pass 65,535 characters: such a check restarts unchecked instead
+    if (JSON.stringify(state).length > DISPATCH_MAX_CHARS) return restart;
     const args = ["workflow", "run", "bisect.yml", "--ref", "master"];
     for (const [k, v] of Object.entries({ ...inputs, state: JSON.stringify(state) })) args.push("-f", `${k}=${v}`);
     return args;

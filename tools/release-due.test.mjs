@@ -311,6 +311,15 @@ describe("release-due restart check", () => {
             restart,
             "no red run named",
         );
+        const long = Array.from({ length: 300 }, (_, i) => ({ ...test, name: `${"n".repeat(400)} ${i}` }));
+        assert.deepEqual(
+            checkFirst({ issue: 5, sha, mode: "restart", title, text, failures: { tests: long } }),
+            restart,
+            "a check too large to dispatch restarts unchecked",
+        );
+        const many = Array.from({ length: 300 }, (_, i) => ({ ...test, name: `t ${i}` }));
+        const capped = checkFirst({ issue: 5, sha, mode: "restart", title, text, failures: { tests: many } });
+        assert.equal(JSON.parse(input(capped, "state")).targets.length, 100, "the first 100, as the bisect");
     });
 
     const state = JSON.parse(

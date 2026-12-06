@@ -49,7 +49,7 @@ import type {
 } from "../catalog/types";
 import { DataConfig } from "../config/DataConfig";
 import { backgroundColorOf } from "../config/GraphStyle";
-import { createEdgeCounter, EDGE_ID_COLUMN, edgeIdOf, pairsOrdered } from "../data/edgeIdentity";
+import { createEdgeCounter, EDGE_ID_COLUMN, edgeCounterOf, edgeIdOf, pairsOrdered } from "../data/edgeIdentity";
 import { GraphStore, type Renumbering } from "../data/GraphStore";
 import { containersOf, GROUPS_VALUE, groupsOf } from "../data/groups";
 import { readonlyPositions } from "../data/lane";
@@ -61,6 +61,7 @@ import { type EnabledFeatures, pageDefaultFeatures, resolveFeatures } from "../f
 import { graphvizAvailability } from "../layout/graphviz/availability";
 import { GRAPHVIZ_PACKAGE } from "../layout/graphviz/engines";
 import { GraphtyLogger } from "../logging/GraphtyLogger";
+import { pushAll } from "../utils/pushAll";
 import { eachAdjacentArc } from "./adjacency";
 import { type AssetsApiInternal, createAssetsApi } from "./assets/AssetsApi";
 import { dataRevisionOf, type InputCounters, inputCountersOf } from "./attributes";
@@ -3872,6 +3873,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         executionTicks++;
         advanceTick();
     };
+    /**
+     * How many of its moves were a result landing that nothing in the stack, the filters or an open
+     * filter draft reads: a new run's result, before a layer names it (issue #11696).
+     */
+    let unreadResultTicks = 0;
     /** How many of its moves were a visibility mask or a peek moving: what no value of an element reads. */
     let viewTicks = 0;
     const advanceViewTick = (): void => {
@@ -4162,6 +4168,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return Array.from(edgeRowsOf(now, members), (row) =>
                 row < 0 || counters === null ? undefined : edgeIdOf(counters.data[row]),
             );
+        },
+        ownId: (id) => {
+            const counter = edgeCounterOf(id);
+            const row = counter === INVALID_INDEX ? INVALID_INDEX : snapshot().edgeIndexOf(counter);
+            return row === INVALID_INDEX ? undefined : records.edgeAttributes(row)?.id;
         },
     };
     // Which halves carry a value path: what a dependency and an attribute filter leaf read.
@@ -4681,6 +4692,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             const result = runs.get(change.run.id)?.result;
             if (result !== resultsSeen.get(change.run.id)) {
                 resultsSeen.set(change.run.id, result);
+                if (resultUnread(change.run.id)) {
+                    unreadResultTicks++;
+                }
                 advanceTick();
             }
 
@@ -5983,8 +5997,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         stateRevision: () => stateRevision,
         stateRevisionBesidesPointer: () => stateRevisionBesidesPointer,
         inputRevisionBesidesPointer: () => frozenTick() - pointerTicks,
-        inputRevisionBesidesExecutions: () => frozenTick() - executionTicks,
-        inputRevisionBesidesPointerAndExecutions: () => frozenTick() - pointerTicks - executionTicks,
+        inputRevisionBesidesExecutions: () => frozenTick() - executionTicks - unreadResultTicks,
+        inputRevisionBesidesPointerAndExecutions: () =>
+            frozenTick() - pointerTicks - executionTicks - unreadResultTicks,
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
@@ -6319,7 +6334,10 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     ROW_PAINTERS.set(dispatcher, async (layers, dirty, edgeRows) => {
         const graph = snapshot();
         const rows = editedRows(graph, dirty);
-        rows.edge.push(...edgeRows.filter((row) => row < graph.edgeCount));
+        pushAll(
+            rows.edge,
+            edgeRows.filter((row) => row < graph.edgeCount),
+        );
         if (layers.length > 0 && (rows.node.length > 0 || rows.edge.length > 0)) {
             // Under layers that paint each element from itself, the added rows are all that changed:
             // the renderer places them and walks nothing else (issue #9164).
@@ -6466,6 +6484,22 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 reads(condition.rule) ? [{ kind: "filter", id: condition.id }] : [],
             ),
         ];
+    }
+
+    /**
+     * Whether nothing a style count reads can read a run's result: no layer names the run, and no
+     * layer rule, filter or open filter draft reads it through a step. A set that reads it moves
+     * the sets revision when its members do.
+     * @param id - The run.
+     * @returns True when its result landing changes no count.
+     */
+    function resultUnread(id: RunId): boolean {
+        const layers = stack?.list() ?? [];
+        return (
+            !layers.some((layer) => JSON.stringify(layer).includes(id)) &&
+            runReaders(id).length === 0 &&
+            !draftReads(id)
+        );
     }
 
     /**
@@ -7251,9 +7285,12 @@ function planningContext(
 function heldBySetsAndRuns(state: Pick<ProjectState, "sets" | "runs">, nodes: NodeId[], members: EdgeMember[]): void {
     for (const { definition } of state.sets.values()) {
         if (definition.kind === "fixed" || definition.kind === "path") {
-            nodes.push(...definition.nodes);
+            pushAll(nodes, definition.nodes);
             const edges: readonly (EdgeMember | readonly EdgeMember[] | null)[] = definition.edges ?? [];
-            members.push(...edges.flat().filter((edge) => edge !== null));
+            pushAll(
+                members,
+                edges.flat().filter((edge) => edge !== null),
+            );
         }
     }
     const algorithms = SESSION_CATALOG_TABLES.algorithms();

@@ -20,6 +20,7 @@
  * atlas that grows copies its layers on the GPU, so the labels it held are drawn as before.
  */
 
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
@@ -52,7 +53,7 @@ interface Drawn {
      * Over a camera turn and the frames that settle it, when asked for: label world matrices the atlas computed, world
      * matrices computed on any label plane by anything, and instances the atlas wrote.
      */
-    turning: { computed: number; planeMatrices: number; written: number };
+    turning: { computed: number; planeMatrices: number; written: number; parentMatrices: number; staleParents: number };
 }
 
 /** Label words of 1 to 40 letters: many widths, so the array gives a page to each of many slot sizes. */
@@ -66,6 +67,7 @@ const VARIED_WORDS = 40;
  * @param varied - Give the labels words of many lengths and several letter sizes, rather than one word.
  * @param grow - Grow the atlas by a layer once every label is in it, before the frame is read.
  * @param turn - Turn the camera about the graph once every label is drawn, before the frame is read.
+ * @param batched - Draw the nodes on the batched path, where a label hangs from a hidden anchor.
  * @returns What was drawn.
  */
 async function labelGrid(
@@ -75,9 +77,10 @@ async function labelGrid(
     varied = false,
     grow = false,
     turn = false,
+    batched = false,
 ): Promise<Drawn> {
     labelAtlasEnabled.value = atlas;
-    renderPathDefault.value = "objects";
+    renderPathDefault.value = batched ? "batched" : "objects";
     const container = document.createElement("div");
     container.style.width = "640px";
     container.style.height = "480px";
@@ -136,14 +139,36 @@ async function labelGrid(
             const held = LabelAtlas.of(graph.scene) as unknown as { grow(layers: number): void };
             held.grow(2);
         }
-        const turning = { computed: 0, planeMatrices: 0, written: 0 };
+        const turning = { computed: 0, planeMatrices: 0, written: 0, parentMatrices: 0, staleParents: 0 };
         if (turn) {
             await readCanvas(graph);
+            const parents = new Set<TransformNode>();
+            let counting = true;
             for (const plane of labelPlanesOf(graph.scene) ?? []) {
                 const compute = plane.computeWorldMatrix.bind(plane);
                 plane.computeWorldMatrix = (...args) => {
                     turning.planeMatrices++;
                     return compute(...args);
+                };
+                if (plane.parent instanceof TransformNode) {
+                    parents.add(plane.parent);
+                }
+            }
+            // The graph root computed again, forced, to the same numbers, as a pick's target or a framing does: to
+            // Babylon every node under it is then out of date (issue #11667).
+            graph.scene.getTransformNodeByName("graph-root")?.computeWorldMatrix(true);
+            for (const parent of parents) {
+                if (!parent.isSynchronized()) {
+                    turning.staleParents++;
+                }
+                const compute = parent.computeWorldMatrix.bind(parent);
+                parent.computeWorldMatrix = (...args) => {
+                    const before = parent.worldMatrixFromCache.updateFlag;
+                    const world = compute(...args);
+                    if (counting && world.updateFlag !== before) {
+                        turning.parentMatrices++;
+                    }
+                    return world;
                 };
             }
             const before = LabelAtlas.countsOf(graph.scene);
@@ -161,6 +186,7 @@ async function labelGrid(
             await readCanvas(graph);
             const after = LabelAtlas.countsOf(graph.scene);
             turning.computed = after.computed - before.computed;
+            counting = false;
             turning.written = after.written - before.written;
         }
         const frame = await readCanvas(graph);
@@ -271,8 +297,22 @@ describe("the label atlas", () => {
         assert.isAbove(atlas.turning.written, 0, "the turn wrote the labels again");
         assert.strictEqual(atlas.turning.computed, 0, "the atlas computed no label's world matrix");
         assert.strictEqual(atlas.turning.planeMatrices, 0, "nor did anything else, refitting the labels included");
+
         assert.isAbove(own.turning.planeMatrices, 0, "labels drawn on their own planes are computed, as Babylon does");
         assert.strictEqual(atlas.atlas.labels, 200, "every label is in the atlas");
+        assertSameFrame(atlas.frame, own.frame, "the turned labels are drawn as their own planes drew them");
+    });
+
+    it("turns batched labels without computing again the nodes they hang from, after the graph root was", async () => {
+        const atlas = await labelGrid(200, 3, true, false, false, true, true);
+        const own = await labelGrid(200, 3, false, false, false, true, true);
+        assert.strictEqual(atlas.turning.staleParents, 200, "the root's forced compute left every label's node stale");
+        assert.strictEqual(
+            atlas.turning.parentMatrices,
+            0,
+            "no node's matrix was computed again: the root's numbers had not changed",
+        );
+        assert.isAbove(atlas.turning.written, 0, "the turn wrote the labels again");
         assertSameFrame(atlas.frame, own.frame, "the turned labels are drawn as their own planes drew them");
     });
 

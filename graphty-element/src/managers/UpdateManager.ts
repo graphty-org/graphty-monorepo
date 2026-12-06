@@ -44,6 +44,7 @@ import type { EdgeAgeFade } from "../session/time/ageFade";
 import type { GraphFraming } from "../session/types";
 import { transitionsOf } from "../transitions/LayoutTransitionRunner";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
+import { pushAll } from "../utils/pushAll";
 import { inXR } from "../xr/inXR";
 import { mapCorners } from "./BasemapManager";
 import { type DataManager, dataManagerInternals, releaseRebuiltMeshes } from "./DataManager";
@@ -1176,10 +1177,7 @@ export class UpdateManager implements Manager {
                 this.drawnSelectedNodes.clear();
             }
 
-            // one by one: a pause of a paced load names hundreds of thousands, past what a spread may pass
-            for (const edge of changed) {
-                this.edgesToMask.push(edge);
-            }
+            pushAll(this.edgesToMask, changed);
         }
 
         this.appliedNodeSet = nodeVersion;
@@ -2746,7 +2744,7 @@ export class UpdateManager implements Manager {
     ): void {
         for (const index of taken) {
             const own = rows.get(index);
-            const node = own ?? this.unbuiltPainted(painter, index);
+            const node = own ?? this.unbuiltPainted(painter, index, true);
             const paint = node === undefined ? null : this.paintOf(painter, index);
             if (node === undefined || paint === null) {
                 // A row painted with no paint of a Node's is not known to be a halo's alone.
@@ -2791,9 +2789,11 @@ export class UpdateManager implements Manager {
      * batches cannot draw (`NodeBatches.paintRow`).
      * @param painter - Where the paint is read from.
      * @param index - The row.
+     * @param taken - Whether a repaint batch took the row and paints its new `Node` on this frame: then the build
+     *     does not queue the row to be painted again, which went over every row of a label build twice (issue #11649).
      * @returns The row's new `Node` to paint, or undefined when the batches drew it or no row is stored there.
      */
-    private unbuiltPainted(painter: StylePainter, index: number): Node | undefined {
+    private unbuiltPainted(painter: StylePainter, index: number, taken = false): Node | undefined {
         const id = dataManagerInternals.unbuiltAt(this.dataManager, index);
         // one style per look, not per row (`StylePainter.rowPaint`)
         const paint = id === undefined ? null : this.paintOf(painter, index);
@@ -2843,7 +2843,7 @@ export class UpdateManager implements Manager {
             return undefined;
         }
 
-        return dataManagerInternals.buildRow(this.dataManager, id);
+        return dataManagerInternals.buildRow(this.dataManager, id, taken);
     }
 
     /** How many rows of each kind the last `W_OBJECT_CAP` reported. */
@@ -3279,7 +3279,7 @@ export class UpdateManager implements Manager {
             return;
         }
 
-        this.paintedRows.push(...rows);
+        pushAll(this.paintedRows, rows);
     }
 
     /**

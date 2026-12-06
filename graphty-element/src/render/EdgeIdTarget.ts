@@ -11,6 +11,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 
 import type { Edge } from "../Edge";
 import type { EdgeRowLines } from "../meshes/EdgeRowLines";
+import { syncWorldMatrix } from "./syncWorldMatrix";
 
 /**
  * @file The edge ID target: what an edge hover reads instead of measuring every edge on screen
@@ -245,7 +246,9 @@ export class EdgeIdTarget {
                 const root = this.host.root();
                 for (const mesh of [this.mesh, this.rowMesh]) {
                     mesh.parent = root;
-                    mesh.computeWorldMatrix(true);
+                    // Not forced: a forced compute forces the graph root too, which leaves every node under it stale
+                    // (see syncWorldMatrix).
+                    syncWorldMatrix(mesh);
                 }
 
                 this.material.setTexture("rowPosition", this.host.positionTexture());
@@ -277,7 +280,18 @@ export class EdgeIdTarget {
                 this.counts.draws++;
             }
         });
-        scene.customRenderTargets.push(this.target);
+        // Not among the scene's targets until the first read (see engage).
+    }
+
+    /**
+     * Join the scene's render targets, at the first read. Joined at once, the target was drawn in
+     * the first frame and its program compiled by every `scene.isReady()` the render loop asks
+     * after a change, while no pointer had read it (issue #11698).
+     */
+    private engage(): void {
+        if (!this.scene.customRenderTargets.includes(this.target)) {
+            this.scene.customRenderTargets.push(this.target);
+        }
     }
 
     /**
@@ -293,6 +307,8 @@ export class EdgeIdTarget {
         if (this.disposed) {
             return null;
         }
+
+        this.engage();
 
         if (this.builtAt !== edgeDrawChanges.count) {
             this.rebuild();
@@ -411,6 +427,7 @@ export class EdgeIdTarget {
 
     /** Keep whole reads from now on, on WebGPU, and draw a frame to take the first. */
     private arm(): void {
+        this.engage();
         this.unasked = 0;
         if (!this.armed && this.scene.getEngine().isWebGPU) {
             this.armed = true;

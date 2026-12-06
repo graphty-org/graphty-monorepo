@@ -598,6 +598,11 @@ export interface NodeStyleValues {
     readonly labelOnTop: boolean;
     /** How far the label is turned, in degrees clockwise on screen, 0 up to 360. */
     readonly labelRotation: number;
+    /**
+     * Whether a turned label outside its node is turned first and placed against the node by the box it is drawn in,
+     * as yEd places one; unset or false, it is placed unturned and then turned about its pivot (Cytoscape, Pajek).
+     */
+    readonly labelTurnFirst: boolean;
     /** The color of a box drawn behind the label's text (vis-network `font.background`). */
     readonly labelBackground: StyleColor;
     /** The opacity of that box, 0..1. */
@@ -1476,6 +1481,8 @@ export type StyleTool =
     | "cytoscape-fallbacks"
     /** Cytoscape.js 3.x. */
     | "cytoscape-js"
+    /** Cytoscape Web (web.cytoscape.org), which draws a CX2 file with Cytoscape.js. */
+    | "cytoscape-web"
     /** Graphviz. */
     | "graphviz"
     /** yEd and yFiles for Java 2.x. */

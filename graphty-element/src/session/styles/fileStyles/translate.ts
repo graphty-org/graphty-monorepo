@@ -930,6 +930,7 @@ function channelPlans(
             ["labelShiftY", [label("labelShiftY")]],
             ["labelShiftOf", [label("labelShiftOf")]],
             ["labelGapOf", [label("labelGapOf")]],
+            ["labelTurnFirst", [label("labelTurnFirst")]],
             ["labelFit", [id("node.labelFit")]],
             ["labelPaddingX", [length("node.labelPaddingX")]],
             ["labelPaddingY", [length("node.labelPaddingY")]],

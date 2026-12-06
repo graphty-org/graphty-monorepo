@@ -18,8 +18,10 @@
 import type { GraphSnapshot } from "@graphty/graph-format";
 
 import { DEFERRED_HASH_COLUMN, EDGE_ID_COLUMN, IDENTITY_COLUMNS, identityColumnsOf } from "../../data/edgeIdentity";
+import { derivedColumnsOf } from "../commands/derive";
 import { DigestHasher, stableDigest } from "../runs/runId";
 import { SOURCE_COPIES_VALUE, SOURCE_STEPS_VALUE, type SourceSteps } from "../sources/steps/project";
+import { expressionPaths } from "../styles/predicate";
 import { ownRows, palettesOf } from "../styles/tree";
 import type { ProjectState } from "./state";
 
@@ -193,6 +195,53 @@ function buildsOf(graph: ProjectState["graph"]): string {
     return `\nbuild=${steps.build ?? ""}\ncopies=${copies.join(",")}`;
 }
 
+/** Columns a data digest leaves out, per table. */
+interface Skips {
+    readonly nodes: ReadonlySet<string>;
+    readonly edges: ReadonlySet<string>;
+}
+
+/**
+ * The computed columns whose values come from run results, directly or through an earlier
+ * computed column: the element rewrites them when a run finishes, so they are not data a run
+ * read. A computed column over data columns alone stays in the digest: it changes only when its
+ * definition or the data does.
+ * @param graph - The `graph` slice.
+ * @returns Their names, per table.
+ */
+function resultColumnsOf(graph: ProjectState["graph"]): Skips {
+    const out = { node: new Set<string>(), edge: new Set<string>() };
+    for (const column of derivedColumnsOf(graph.values)) {
+        let paths: readonly string[];
+        try {
+            paths = column.score?.map((term) => term.path) ?? expressionPaths(column.expression);
+        } catch {
+            continue;
+        }
+        const own = out[column.kind];
+        if (paths.some((path) => path.startsWith("results.") || own.has(path.slice("data.".length)))) {
+            own.add(column.name);
+        }
+    }
+    return { nodes: out.node, edges: out.edge };
+}
+
+/**
+ * A record without the given keys.
+ * @param record - The record.
+ * @param skip - The keys left out.
+ * @returns The record, or a copy without them.
+ */
+function without(record: object, skip: ReadonlySet<string>): object {
+    if (skip.size === 0) {
+        return record;
+    }
+    return Object.fromEntries(Object.entries(record).filter(([key]) => !skip.has(key)));
+}
+
+/** No columns left out of either table. */
+const NO_SKIPS: Skips = { nodes: new Set(), edges: new Set() };
+
 /** The data digest of each graph slice. */
 const dataDigests = new WeakMap<object, string>();
 
@@ -271,6 +320,7 @@ function listInto(pieces: string[], open: string, entries: readonly string[], cl
  * @param snapshot - The snapshot.
  * @param path - The cycle guard of the digest being written.
  * @param skip - The columns left out.
+ * @param also - Further columns left out of the node and edge tables.
  * @yields Between slices of entries.
  * @returns Done once the pieces are added.
  */
@@ -279,6 +329,7 @@ function* rowsInto(
     snapshot: GraphSnapshot,
     path: WeakSet<object>,
     skip: ReadonlySet<string>,
+    also: Skips = NO_SKIPS,
 ): Slices<void> {
     const { ids, weights, edgeToArc } = snapshot;
     pieces.push(`directed=${String(snapshot.directed)}|nodes=`);
@@ -294,7 +345,8 @@ function* rowsInto(
     const tables = { nodes: snapshot.nodes, edges: snapshot.edges, graph: snapshot.graph };
     for (const [table, columns] of Object.entries(tables)) {
         pieces.push("|");
-        const names = [...columns.names()].filter((name) => !skip.has(name)).sort(); // eslint-disable-line sonarjs/no-alphabetical-sort -- code-unit order, the same in every locale, so the digest is stable
+        const extra: ReadonlySet<string> = table === "graph" ? new Set() : also[table as keyof Skips];
+        const names = [...columns.names()].filter((name) => !skip.has(name) && !extra.has(name)).sort(); // eslint-disable-line sonarjs/no-alphabetical-sort -- code-unit order, the same in every locale, so the digest is stable
         for (const [at, name] of names.entries()) {
             const values = Array.from({ length: columns.rowCount }, (_, row) => columns.value(name, row));
             if (name === IDENTITY_COLUMNS.edgeHash) {
@@ -340,17 +392,23 @@ export function* dataDigestInSlices(graph: ProjectState["graph"], readSnapshot: 
     digestCounters.dataBuilds++;
     const snapshot = readSnapshot();
     const path = new WeakSet();
+    const computed = resultColumnsOf(graph);
     // The text `canonical({ nodes, edges })` writes for the slice, in pieces. Edge records by value:
     // the element assigns an edge id per load, so a reload of the same file names the same edges afresh.
-    const edges = (yield* writeEach(graph.edges.values(), (edge) => canonical(edge, path))).sort(); // eslint-disable-line sonarjs/no-alphabetical-sort -- code-unit order, the same in every locale, so the digest is stable
+    const edges = (yield* writeEach(graph.edges.values(), (edge) =>
+        canonical(without(edge, computed.edges), path),
+    )).sort(); // eslint-disable-line sonarjs/no-alphabetical-sort -- code-unit order, the same in every locale, so the digest is stable
     const pieces: string[] = ['graph={"edges":'];
     listInto(pieces, "[", yield* writeEach(edges, (edge) => JSON.stringify(edge)), "]");
     pieces.push(',"nodes":');
-    const nodes = yield* writeEach(graph.nodes, ([id, node]) => `${canonical(id, path)}:${canonical(node, path)}`);
+    const nodes = yield* writeEach(
+        graph.nodes,
+        ([id, node]) => `${canonical(id, path)}:${canonical(without(node, computed.nodes), path)}`,
+    );
     nodes.sort((a, b) => (a < b ? -1 : Number(a > b)));
     listInto(pieces, "Map{", nodes, "}");
     pieces.push("}\nrows=");
-    yield* rowsInto(pieces, snapshot, path, NOT_DATA);
+    yield* rowsInto(pieces, snapshot, path, NOT_DATA, computed);
     pieces.push(buildsOf(graph));
 
     const hasher = new DigestHasher();

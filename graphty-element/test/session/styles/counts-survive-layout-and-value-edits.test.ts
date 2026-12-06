@@ -426,10 +426,16 @@ describe("a run's layer keeps what it cannot move (issue #11696)", () => {
             // beneath a row under the new layer.
             const others = (session_: GraphSession): Record<string, unknown> =>
                 Object.fromEntries(
-                    Object.entries(readPanel(session_).counts).filter(([name]) => {
-                        const layer = session_.styles.list().find((each) => each.name === name);
-                        return layer?.set?.["node.size"] === undefined && layer?.encode?.["node.size"] === undefined;
-                    }),
+                    // every layer of the name: a row of both kinds (the default look) is two layers with one name
+                    Object.entries(readPanel(session_).counts).filter(([name]) =>
+                        session_.styles
+                            .list()
+                            .filter((each) => each.name === name)
+                            .every(
+                                (layer) =>
+                                    layer.set?.["node.size"] === undefined && layer.encode?.["node.size"] === undefined,
+                            ),
+                    ),
                 );
             const before = others(session);
             const { beneath } = readPanel(session);

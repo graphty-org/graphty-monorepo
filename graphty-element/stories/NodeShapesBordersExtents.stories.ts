@@ -260,8 +260,8 @@ export const WidthAndHeight: Story = {
         await assertGraphLoaded(scene, { nodes: EXTENT_NODES.length, edges: EXTENT_NODES.length - 1 });
 
         const square = scene.nodes.filter((node) => {
-            const mesh = scene.graph.getNode(node.id)?.drawnPickMesh;
-            const extent = mesh?.getBoundingInfo().boundingBox.extendSize;
+            // drawnBoundingInfo, not drawnPickMesh: a row a batch draws (a bordered flat shape) has no mesh of its own
+            const extent = scene.graph.getNode(node.id)?.drawnBoundingInfo.boundingBox.extendSize;
 
             return extent === undefined || Math.abs(extent.x - extent.y) < 1e-6;
         });

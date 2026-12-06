@@ -17,6 +17,11 @@ afterEach(unmountElements);
 // repaint is drawn, so any event is safe to hear after the frame.
 const EVENTS = ["style:batch-changed", "project:derived", "history:changed"] as const;
 
+// History bookkeeping with no repaint of its own: the layout coming to rest seals its arrangement
+// into the history (`size`) after the frame that drew the edit. Every repaint queued before it is on
+// the canvas already, so it may be heard with no new frame (#11753).
+const NO_REPAINT = new Set(["size", "pending", "evict"]);
+
 describe("a listener asking to hear events after the frame", () => {
     test("runs only after a frame has drawn the repaint it announces, once per event", async () => {
         const element = await mountElement();
@@ -37,18 +42,21 @@ describe("a listener asking to hear events after the frame", () => {
         const told: string[] = [];
         const heard: string[] = [];
         for (const event of EVENTS) {
-            // The frame count at each detail told, in order: each is heard only after a later frame.
-            const framesAtEvent: number[] = [];
-            s.on(event, () => {
-                framesAtEvent.push(frames);
+            // The frame count at each detail told, in order: each that carries a repaint is heard
+            // only after a later frame. Null for a detail with no repaint of its own.
+            const framesAtEvent: Array<number | null> = [];
+            s.on(event, (detail) => {
+                const reason = "reason" in detail ? detail.reason : "";
+                framesAtEvent.push(NO_REPAINT.has(reason) ? null : frames);
                 told.push(event);
             });
             s.on(
                 event,
-                () => {
+                (detail) => {
                     heard.push(event);
-                    if (frames <= (framesAtEvent.shift() ?? Infinity)) {
-                        early.push(event);
+                    const at = framesAtEvent.shift();
+                    if (at !== null && frames <= (at ?? Infinity)) {
+                        early.push("reason" in detail ? `${event}:${detail.reason}` : event);
                     }
 
                     if (painter.hasPending) {

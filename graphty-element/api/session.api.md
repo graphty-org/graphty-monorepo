@@ -5004,7 +5004,7 @@ export interface ProgressChange {
         readonly name?: string;
         readonly url?: string;
     };
-    readonly task: "load" | "prepare" | "run" | "asset" | "paint";
+    readonly task: "load" | "prepare" | "run" | "asset" | "dimension" | "layout" | "paint";
     readonly total: number | null;
     readonly unit?: "bytes";
 }

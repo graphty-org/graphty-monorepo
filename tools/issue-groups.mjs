@@ -830,6 +830,8 @@ export function addWait(ledger, spec) {
     if (!on) throw new Refused("--on is required");
     if (!why?.trim()) throw new Refused("--why is required");
     if (due !== undefined && Number.isNaN(Date.parse(due))) throw new Refused(`--due ${due} is not a time`);
+    // a wait due before it starts never holds its issue (#11660: #3608's wait copied a scan due time already past)
+    if (due !== undefined && !end && Date.parse(due) <= now) throw new Refused(`--due ${due} has already passed`);
     const test = x9 ? `X9 ${x9}` : "X6";
     const at = new Date(now).toISOString();
     const live = liveWaits(ledger).find((w) => w.issue === n && w.on === on);
@@ -1070,7 +1072,8 @@ const splitRule = (ledger, g, options) => {
  * The jobs a round may start, from the ledger and the live queue (in the queue's order). A proposed group is a job of
  * its members still in the queue; members of started, ready and frozen groups, held groups, follow-up groups whose
  * base is still open, and issues with a live wait are not offered. A top-10 queue issue in no group is offered alone,
- * marked `unscanned`, and named in `rescan`, unless the last scan listed it as blocked; the rescan is also asked for
+ * marked `unscanned`, and named in `rescan`; an issue the last scan listed as blocked is never offered, in a group or
+ * not, until its due time passes or the work it names ends; the rescan is also asked for
  * when the last scan is over 2 hours old.
  * @param ledger the ledger
  * @param q the queue, from issue-queue.mjs queue()
@@ -1101,11 +1104,19 @@ export function ledgerJobs(ledger, q, now, options = {}) {
     const pos = new Map(q.map((i, k) => [i.number, k]));
     const byNumber = new Map(q.map((i) => [i.number, i]));
     const busy = busyIssues(ledger, now);
+    const live = liveClaims(options.claims);
+    // a block naming live work (an open pull request, a branch, a claim, a group) lasts while that work does, past its
+    // due time (#10254: #3454's collision with open #8465 passed its due and was offered as unscanned)
+    const holding = (ledger.blocked ?? []).filter(
+        (b) => blockActive(ledger, b, live, now) && (namesLiveWork(b) || blockHolds(b, now)),
+    );
+    // a scan-blocked issue is never offered, in a group or not (#11660: routed blocked issues became 30 jobs)
+    const blocked = new Set(holding.map((b) => b.issue));
     const seen = new Set();
     const out = [];
     for (const g of ledger.groups.filter((x) => x.state === "proposed")) {
         const members = g.members
-            .filter((m) => counted(m) && pos.has(m.n) && !busy.has(m.n) && !seen.has(m.n))
+            .filter((m) => counted(m) && pos.has(m.n) && !busy.has(m.n) && !blocked.has(m.n) && !seen.has(m.n))
             .sort((a, b) => pos.get(a.n) - pos.get(b.n));
         if (!members.length) continue;
         for (const m of members) seen.add(m.n);
@@ -1124,13 +1135,6 @@ export function ledgerJobs(ledger, q, now, options = {}) {
             });
         }
     }
-    const live = liveClaims(options.claims);
-    // a block naming live work (an open pull request, a branch, a claim, a group) lasts while that work does, past its
-    // due time (#10254: #3454's collision with open #8465 passed its due and was offered as unscanned)
-    const holding = (ledger.blocked ?? []).filter(
-        (b) => blockActive(ledger, b, live, now) && (namesLiveWork(b) || blockHolds(b, now)),
-    );
-    const blocked = new Set(holding.map((b) => b.issue));
     // an issue with a live wait is not free, scanned or not (#9764: a recorded wait still offered #9768)
     const waiting = new Set(
         liveWaits(ledger)
@@ -1217,7 +1221,8 @@ const liveClaims = (claims = []) => {
 
 // A scan's blocked entry holds its issue only while what blocks it lasts: a pull request still open, a branch with an
 // open pull request or a live claim, a claim still live, a group still live. One naming none of those expires two
-// hours after the scan that wrote it. Pull requests are known only once check --fix stored them.
+// hours after the scan that wrote it, or at its due time when it has one. Pull requests are known only once check
+// --fix stored them.
 const blockActive = (ledger, b, live, now) => {
     const open = ledger.openPrs?.prs;
     const prs = [...(b.prs ?? []), ...(b.pr ? [b.pr] : [])];
@@ -1226,6 +1231,8 @@ const blockActive = (ledger, b, live, now) => {
     if (b.claim) return live.issues.has(b.claim);
     const g = b.group && ledger.groups.find((x) => x.id === b.group);
     if (g) return isLive(g);
+    // a due time ends it, not the scan's age (#11660: a block due in 5 h lapsed 2 h after its scan)
+    if (Date.parse(b.due) > now) return true;
     const age = now - Date.parse(ledger.scannedAt ?? 0);
     return Number.isNaN(age) || age <= BLOCK_TTL_MS;
 };

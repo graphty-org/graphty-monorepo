@@ -7099,8 +7099,17 @@ export interface SourceDraft extends Pick<SessionDataApi, "matchCounts" | "match
      *   when the draft opened landed first; the draft stays open, to be discarded. Or
      *   `E_OVERLAP_UNANSWERED { space, source }` while a key-overlap question is open; the draft
      *   stays open.
+     * @param options - What the commit does besides.
+     * @param options.relayout - True runs the current layout again from the start over the committed
+     *     graph, in the same undo step as the commit, so one Undo takes back both (as
+     *     `session.layout.rerun()` would, without a second step). Ignored in a session that draws
+     *     nothing. Default false: the layout goes on from where the drawn draft placed the nodes.
+     * @example
+     * ```ts
+     * await draft.commit({ relayout: true }); // the joined graph, laid out afresh
+     * ```
      */
-    commit(): Promise<void>;
+    commit(options?: { readonly relayout?: boolean }): Promise<void>;
     /** Close the draft, leaving the graph, the history and the saved file as they were. */
     dispose(): void;
     /** Whether the draft is drawn on the graph: set by {@link SourceDraft.display}, off at first. */
@@ -7736,6 +7745,14 @@ export interface GraphFraming {
         /** The largest x and y. */
         readonly max: readonly [number, number];
     };
+    /**
+     * The largest zoom a fit may use, in CSS pixels per unit node positions are drawn in, more than 0: a small drawing
+     * is framed at this zoom, centered, rather than enlarged to fill the canvas. Absent (the default), a fit zooms as
+     * far as it needs to. A yEd file is framed so on import with file style option `framing: "file"`, as yEd's Fit
+     * Content never zooms past 100 percent (1 pixel per unit).
+     * @since 3.65.0
+     */
+    readonly maxZoom?: number;
 }
 
 /** Where a finished run's layer lands: see {@link ProjectConfig.runPlacement}. */

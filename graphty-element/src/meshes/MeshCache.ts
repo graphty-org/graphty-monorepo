@@ -45,6 +45,11 @@ export class MeshCache {
      * a prune from taking them while their rows are drawn.
      */
     readonly batchedSources = new Set<Mesh>();
+    /**
+     * The border ring built with each batched source, which a prune keeps with it: built with its fill, it draws
+     * between that look's fill and the next look's, as a `Node`'s does (issue #10928).
+     */
+    readonly ringOf = new WeakMap<Mesh, Mesh>();
     hits = 0;
     misses = 0;
 
@@ -198,11 +203,13 @@ export class MeshCache {
      * until the next dataset boundary. A name that is asked for again is simply built again.
      */
     prune(): void {
+        const rings = new Set([...this.batchedSources].map((source) => this.ringOf.get(source)));
         for (const [name, mesh] of this.meshCacheMap) {
             if (
                 mesh.instances.length === 0 &&
                 !this.nodeBatchMap.get(mesh)?.liveSlots &&
-                !this.batchedSources.has(mesh)
+                !this.batchedSources.has(mesh) &&
+                !rings.has(mesh)
             ) {
                 this.disposeSource(mesh);
                 this.meshCacheMap.delete(name);

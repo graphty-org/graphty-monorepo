@@ -40,7 +40,13 @@ import type { MeshCache } from "./MeshCache";
 import { PatternedLineMesh } from "./PatternedLineMesh";
 import { PatternedLineRenderer, type PatternType } from "./PatternedLineRenderer";
 import { ANIMATED_TEMPLATE, createPulledAnimatedLineMesh, followRenderSize } from "./pulledAnimatedLine";
-import { LEAN_TEMPLATE, type LeanLines, PulledLineBatch, type PulledRowTextures } from "./PulledLineBatch";
+import {
+    LEAN_TEMPLATE,
+    type LeanLines,
+    PulledLineBatch,
+    type PulledRowTextures,
+    smoothsLines,
+} from "./PulledLineBatch";
 import type { WaveShape } from "./shapeOutlines";
 import { Simple2DLineRenderer } from "./Simple2DLineRenderer";
 
@@ -583,12 +589,15 @@ export class EdgeMesh {
 
                 return mesh;
             };
-        const staticLine = made(() => this.createStaticLine(options, style, scene, widened));
         const curve = style.line?.bezier === true;
         // Only a widened batch knows the whole edge's length, and a band or a gradient's piece,
         // which is not one, does not fade.
         const fade = widened ? this.fadeOf(style) : undefined;
         const opaque = this.drawsOpaque(style);
+        // the edge's own line smooths its straight lines under `antialias` "shader", as a pulled one does
+        // (`pulledBatch`); an unblended line is painted at full alpha, which would throw the smoothed edge away
+        const smooth = this.smoothsIn(scene, style, shared);
+        const staticLine = made(() => this.createStaticLine(options, style, scene, widened, false, undefined, smooth));
 
         if (this.drawsAsPattern(style)) {
             return null;
@@ -641,7 +650,7 @@ export class EdgeMesh {
                         scene,
                         widened,
                         style.line?.minScreenWidth,
-                        { fade, opaque, hollow: options.hollow },
+                        { fade, opaque, hollow: options.hollow, smooth },
                     ),
                 ),
                 scene,
@@ -828,6 +837,9 @@ export class EdgeMesh {
         if (leanLine === "smooth" && pass === "unblended") {
             leanLine = true;
         }
+        // A curve batch smooths the straight lines it draws as the lean program does, so a straight line is drawn the
+        // same from either batch, and from the object path's line batch (#10593).
+        const smooth = lean === "smooth" && pattern === undefined && this.smoothsIn(scene, style);
         let kind: "curve" | "lean" | "smooth" | true = true;
         let suffix = "";
         if (curve) {
@@ -842,16 +854,20 @@ export class EdgeMesh {
         // a 2D batch a width, as an `Edge`'s line batch is (`EdgeMesh.lineBatch`), so it can draw where that batch
         // draws (`pulledLineSortsWith`)
         const width = flat ? `|w${String(options.width)}` : "";
-        const key = `edge-pulled|${String(style.line?.minScreenWidth ?? 0)}${width}|${pass}${suffix}${flat ? "|2d" : ""}${patterned}`;
-        const curves = straightInCurve && kind === true ? this.curveBatchFor(cache, key, pass, pattern) : undefined;
+        const keyOf = (kindSuffix: string): string =>
+            `edge-pulled|${String(style.line?.minScreenWidth ?? 0)}${width}|${pass}${kindSuffix}${flat ? "|2d" : ""}${patterned}`;
+        const key = keyOf(suffix);
+        // a patterned line keeps its own batch
+        const inCurves = straightInCurve && kind !== "curve" && kind !== "lean" && pattern === undefined;
+        const curves = inCurves ? cache.pulledBatchMap.get(keyOf("|curve")) : undefined;
         if (curves !== undefined) {
             return curves;
         }
 
         return cache.getPulledBatch(key, () => {
             const mesh = flat
-                ? this.createFlatPulledLine(options, style, scene, leanLine, pattern, curve)
-                : this.createStaticLine(options, style, scene, false, kind, pattern);
+                ? this.createFlatPulledLine(options, style, scene, leanLine, pattern, curve, curve && smooth)
+                : this.createStaticLine(options, style, scene, false, kind, pattern, curve && smooth);
             // The rows are in graph-root's space, as a line batch's slots are.
             mesh.parent = scene.getTransformNodeByName("graph-root");
             const batch = new PulledLineBatch(
@@ -863,27 +879,24 @@ export class EdgeMesh {
                 kind === true && pattern === undefined,
                 rows,
             );
-            this.takeStraightLines(cache, key, curve, pattern, batch);
+            if (curve && pattern === undefined) {
+                this.takeStraightLines(cache, [keyOf(""), keyOf("|smooth")], batch);
+            }
             return batch;
         });
     }
 
     /**
-     * The curve batch a plain straight line of a key is drawn from, when one exists ({@link EdgeMesh.pulledBatch}'s
-     * `straightInCurve`). A patterned line keeps its own batch.
-     * @param cache - The cache that keeps the batches.
-     * @param key - The straight line's batch key.
-     * @param pass - Its pass.
-     * @param pattern - Its pattern, if any.
-     * @returns The curve batch, or undefined.
+     * Whether a scene's line of a style smooths its own straight lines (`smoothsLines`, antialias "shader"): not an
+     * unblended line, painted at full alpha, which would throw the smoothed edge away.
+     * @param scene - The scene.
+     * @param style - The resolved style.
+     * @param ownLine - Whether the batch draws edges' own lines (a batch shared by shape), not a selection band, an
+     *     outline or a gradient's piece, which keep hard edges.
+     * @returns True to build its batch with `JoinedLineOptions.smooth`.
      */
-    private static curveBatchFor(
-        cache: MeshCache,
-        key: string,
-        pass: string,
-        pattern: JoinedLineOptions["pattern"] | undefined,
-    ): PulledLineBatch | undefined {
-        return pattern === undefined ? cache.pulledBatchMap.get(key.replace(`|${pass}`, `|${pass}|curve`)) : undefined;
+    private static smoothsIn(scene: Scene, style: EdgeStyleConfig, ownLine = true): boolean {
+        return ownLine && smoothsLines(scene) && !this.drawsOpaque(style);
     }
 
     /**
@@ -891,20 +904,13 @@ export class EdgeMesh {
      * made it takes a piece, so they stay under that curve and every later straight line of the key joins them
      * ({@link PulledLineBatch.moveStraightInto}).
      * @param cache - The cache that keeps the batches.
-     * @param key - The new batch's key.
-     * @param curve - Whether it is a curve batch.
-     * @param pattern - Its pattern, if any.
-     * @param batch - The new batch.
+     * @param keys - The keys of the straight batches of the new batch's key: the join template's and the smoothed
+     *     lean program's.
+     * @param batch - The new curve batch.
      */
-    private static takeStraightLines(
-        cache: MeshCache,
-        key: string,
-        curve: boolean,
-        pattern: JoinedLineOptions["pattern"] | undefined,
-        batch: PulledLineBatch,
-    ): void {
-        if (curve && pattern === undefined) {
-            cache.pulledBatchMap.get(key.replace("|curve", ""))?.moveStraightInto(batch);
+    private static takeStraightLines(cache: MeshCache, keys: readonly string[], batch: PulledLineBatch): void {
+        for (const key of keys) {
+            cache.pulledBatchMap.get(key)?.moveStraightInto(batch);
         }
     }
 
@@ -917,6 +923,7 @@ export class EdgeMesh {
      * @param lean - Whether it draws the lean program (`EDGE_PULLED_LEAN`), as a straight 3D batch does.
      * @param pattern - A dashed or dotted line's pattern, as the 2D joined line draws it (`lineBatch`).
      * @param curve - Whether it is a curve batch (`EDGE_PULLED_CURVE`), as a 3D one is (#10083).
+     * @param smooth - Whether a curve batch smooths the straight lines it draws (`JoinedLineOptions.smooth`).
      * @returns The mesh.
      */
     private static createFlatPulledLine(
@@ -926,6 +933,7 @@ export class EdgeMesh {
         lean: LeanLines,
         pattern: JoinedLineOptions["pattern"] | undefined,
         curve: boolean,
+        smooth: boolean,
     ): Mesh {
         return CustomLineRenderer.createJoinedLineMesh(
             {
@@ -939,6 +947,7 @@ export class EdgeMesh {
                 pulledCurve: curve,
                 pulledLean: lean,
                 pattern,
+                smooth,
             },
             scene,
         );
@@ -1314,6 +1323,7 @@ export class EdgeMesh {
         widened = false,
         pulled: boolean | "curve" | "lean" | "smooth" = false,
         pattern?: JoinedLineOptions["pattern"],
+        smooth = false,
     ): Mesh {
         // A joined line: a straight edge is one piece with square ends, as it always was; a
         // curve's or a bent edge's pieces meet at their corners (design/edges/sharp-corners.md).
@@ -1332,6 +1342,7 @@ export class EdgeMesh {
                 pulled: pulled !== false,
                 pulledCurve: pulled === "curve",
                 pulledLean: pulled === "smooth" ? "smooth" : pulled === "lean",
+                smooth,
                 // a plain 3D line's slot may draw a whole lone curve (`EdgeLineBatch.placeCurve`, #10046)
                 curveRun: pulled === false && !widened && pattern === undefined && this.drawsCurveRuns(style),
             },

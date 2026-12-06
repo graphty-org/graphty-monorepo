@@ -683,6 +683,20 @@ describe("every workflow", () => {
                     assert.ok(need in jobs, `${file}: job ${name} needs ${need}, which is not a job in the file`);
         }
     });
+
+    // An unquoted ` #` starts a YAML comment, even inside `${{ }}`: bisect.yml's run-name
+    // `format('Restart check for #{0} ...')` lost its closing `}}` and GitHub ran it with 0 jobs (#11760).
+    it("closes every ${{ expression it opens", () => {
+        const dir = new URL("../.github/workflows/", import.meta.url);
+        const strings = (v) =>
+            typeof v === "string" ? [v] : v && typeof v === "object" ? Object.entries(v).flat().flatMap(strings) : [];
+        for (const file of readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)))
+            for (const s of strings(parseYaml(readFileSync(new URL(file, dir), "utf8"))))
+                assert.ok(
+                    !s.replace(/\$\{\{[\s\S]*?\}\}/gu, "").includes("${{"),
+                    `${file}: unclosed expression in ${s}`,
+                );
+    });
 });
 
 describe("ci.yml", () => {

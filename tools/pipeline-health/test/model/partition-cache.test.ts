@@ -136,6 +136,17 @@ describe("PartitionCache (#11436)", () => {
         expect(reads.get("roll")).toBe(2);
     });
 
+    it("fills the copy with strongly consistent reads, whatever the caller asked", async () => {
+        const mem = new MemoryStore();
+        const query = vi.spyOn(mem, "query");
+        const cache = new PartitionCache();
+        const store = cache.over(versioned(mem));
+        await cache.sync(store, NOW);
+        await store.query("ROLL#m#5m", { from: "1", eventual: true });
+        await store.query("BENCH", { eventual: true });
+        expect(query.mock.calls.map(([, r]) => r?.eventual)).toEqual([undefined, undefined]);
+    });
+
     it("bumps nothing on a failed condition, and caches nothing before the first sync", async () => {
         const mem = new MemoryStore();
         const w = versioned(mem);

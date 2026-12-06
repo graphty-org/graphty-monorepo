@@ -187,10 +187,9 @@ export class PartitionCache {
         if (!part || part.from > from) {
             const before = this.writes.get(pk) ?? 0;
             // No upper bound: the copy then holds everything from `from` on, and later buckets reach it as writes.
-            const read = await inner.query(pk, {
-                ...(range.from === undefined ? {} : { from }),
-                eventual: range.eventual,
-            });
+            // Strongly consistent whatever the caller asked: an eventual read can miss a write of the last second,
+            // and the copy would keep missing it for as long as the Lambda stays warm.
+            const read = await inner.query(pk, range.from === undefined ? {} : { from });
             if ((this.writes.get(pk) ?? 0) !== before || this.seen.get(f) === undefined) {
                 return read.filter((i) => range.to === undefined || i.sk <= range.to);
             }

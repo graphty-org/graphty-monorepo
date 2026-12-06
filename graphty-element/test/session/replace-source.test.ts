@@ -286,6 +286,21 @@ describe("replacing a load with a newer copy", () => {
         });
     }
 
+    it("keeps a value written after the load on a kept node, a column the load never read", async () => {
+        const session = createGraphSession({ workingGraph: false });
+        await session.data.import({ type: "csv", config: { data: "id,team\na,x\nb,y\n" }, name: "people.csv" });
+        await session.data.updateNodes([{ id: "a", values: { note: "hi" } }]);
+        await session.data.replaceSource("s1", { type: "csv", config: { data: "id,team\na,x\nb,z\n" } });
+        assert.deepStrictEqual(
+            session.data.nodes().map((each) => [each.id, each.team, each.note]),
+            [
+                ["a", "x", "hi"],
+                ["b", "z", undefined],
+            ],
+        );
+        session.dispose();
+    });
+
     it("reads the copy with the column roles the load was read with, the caller's choices still winning", async () => {
         const session = createGraphSession({ workingGraph: false });
         const ties = (extra: string[]): string =>

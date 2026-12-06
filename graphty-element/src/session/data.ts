@@ -6338,7 +6338,12 @@ export class SessionData implements SessionDataApi {
             repeated: known.repeatedEdges,
             ...(captured.unmatched === undefined ? {} : { unmatched: captured.unmatched }),
         });
-        const { unbound, strip } = this.unboundBy(key, nodes, edges, held, plan);
+        // The columns the load's own copy read: only those come off the kept rows, never a value
+        // written later or a join's. A copy read from an address may have changed since, so it
+        // is not read again and nothing comes off.
+        const was = this.sourceInput(key);
+        const own = was === undefined || hasAddress(was) ? undefined : (await this.captureLoad(was, choices))?.held;
+        const { unbound, strip } = this.unboundBy(key, nodes, edges, held, plan, own);
         await send({
             op: "batch",
             label: `Replaced ${entry.name ?? key}`,
@@ -6476,7 +6481,10 @@ export class SessionData implements SessionDataApi {
             paths: { nodeId: "id", source: "source", target: "target" },
             repeated: this.readConfig().knownFields.repeatedEdges,
         });
-        const { unbound, strip } = this.unboundBy(key, nodes, edges, draft.held, plan);
+        // ponytail: the network read before this one is not kept, so a column it read cannot be told
+        // from a value written later and nothing comes off the kept rows; keep each load's columns
+        // if a network replace must drop them.
+        const { unbound, strip } = this.unboundBy(key, nodes, edges, draft.held, plan, undefined);
         const readIds = new Set(draft.held.nodes.map((row) => String(row.id)));
         const pair = (from: unknown, to: unknown): string => pairKey(String(from), String(to), snapshot.directed);
         const readPairs = new Set(draft.held.edges.map((row) => pair(row.source, row.target)));
@@ -6540,6 +6548,8 @@ export class SessionData implements SessionDataApi {
      * @param edges - the load's edges now
      * @param held - the copy's rows
      * @param plan - the replacement's plan, for the rows it removes
+     * @param own - the rows the load's own copy read, whose columns alone come off the kept rows;
+     *   undefined when they cannot be read again, and then nothing comes off
      * @returns the facts, and the steps that take the columns off the kept rows
      */
     private unboundBy(
@@ -6548,6 +6558,7 @@ export class SessionData implements SessionDataApi {
         edges: readonly { readonly id: EdgeId; readonly data: Readonly<Record<string, unknown>> }[],
         held: HeldRows,
         plan: Pick<ReplacePlan, "removeNodes" | "removeEdges">,
+        own: Pick<HeldRows, "nodes" | "edges"> | undefined,
     ): { readonly unbound: readonly CodedFact<ReplaceUnboundCode>[]; readonly strip: readonly SessionCommand[] } {
         const gone = this.goneColumns(key, nodes, edges, held);
         const facts: CodedFact<ReplaceUnboundCode>[] = [];
@@ -6561,7 +6572,10 @@ export class SessionData implements SessionDataApi {
             ["node", nodes, plan.removeNodes],
             ["edge", edges, plan.removeEdges],
         ] as const) {
-            const names = new Set(gone.filter((each) => each.kind === kind).map((each) => each.name));
+            const read = new Set((kind === "node" ? own?.nodes : own?.edges)?.flatMap((row) => Object.keys(row)));
+            const names = new Set(
+                gone.filter((each) => each.kind === kind && read.has(each.name)).map((each) => each.name),
+            );
             const leaving = new Set<NodeId | EdgeId>(removed);
             const kept = rows
                 .filter((row) => !leaving.has(row.id) && Object.keys(row.data).some((name) => names.has(name)))

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import { interleave, near } from "../benchmarks/compare/look-color.mjs";
-import { zoomUntilFound } from "../benchmarks/compare/zoom-until.mjs";
+import { emptyOrZoomOut, zoomUntilFound } from "../benchmarks/compare/zoom-until.mjs";
 
 import {
     band,
@@ -419,6 +419,33 @@ describe("zoomUntilFound", () => {
             { found: [], ticks: 5 },
         );
         assert.equal(zooms, 5);
+    });
+});
+
+describe("emptyOrZoomOut", () => {
+    // A 100,000-node drawing can cover the canvas, and a point found missing at one camera was kept as missing for
+    // every later case (issue #11711): the search runs again, then the camera zooms out until canvas comes clear.
+    it("looks again at the current camera before zooming", async () => {
+        let zooms = 0;
+        const r = await emptyOrZoomOut(
+            async () => ({ x: 5, y: 6 }),
+            async () => zooms++,
+            40,
+        );
+        assert.deepEqual(r, { point: { x: 5, y: 6 }, ticks: 0 });
+        assert.equal(zooms, 0);
+    });
+
+    it("zooms out until a point is clear, and gives up with null after the last tick", async () => {
+        let zooms = 0;
+        const clearAfter = (k) => async () => (zooms >= k ? { x: 1, y: 2 } : null);
+        assert.deepEqual(await emptyOrZoomOut(clearAfter(4), async () => zooms++, 40), {
+            point: { x: 1, y: 2 },
+            ticks: 4,
+        });
+        zooms = 0;
+        assert.deepEqual(await emptyOrZoomOut(clearAfter(99), async () => zooms++, 3), { point: null, ticks: 3 });
+        assert.equal(zooms, 3);
     });
 });
 

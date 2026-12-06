@@ -46,7 +46,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { hsv, interleave, near } from "./look-color.mjs";
-import { zoomUntilFound } from "./zoom-until.mjs";
+import { emptyOrZoomOut, zoomUntilFound } from "./zoom-until.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -788,8 +788,29 @@ function emptyPoint(page, nodesOnly = false) {
 }
 
 /**
+ * Off a moving layout, with no empty point for this camera: looked for again, then the camera wheels out on the canvas
+ * middle, untimed, until the drawing leaves some canvas empty (up to 40 ticks; #11711). The next case finds its
+ * targets again at the new camera.
+ */
+async function emptyOrWheelOut(page, ctx) {
+    const { point, ticks } = await emptyOrZoomOut(
+        () => emptyPoint(page),
+        async () => {
+            await page.mouse.move(ctx.center.x, ctx.center.y);
+            await page.mouse.wheel(0, 480);
+            await frames(page, 3);
+            await camStill(page);
+            ctx.dirty = true;
+        },
+        40,
+    );
+    if (ticks) console.log(`wheeled out ${ticks} times for empty canvas`);
+    return point;
+}
+
+/**
  * A point to press on empty canvas now, with the pointer moved there and no node hovered under it, or null. Off a
- * moving layout that is the case's empty point. While a layout runs, the point is found again (the nodes have moved
+ * moving layout that is the case's empty point (searched for again, and the camera wheeled out, when it has none). While a layout runs, the point is found again (the nodes have moved
  * since the case's targets were found), and zoomed in on 10k or 100k nodes none may be clear of nodes and edges: the
  * camera then wheels out on the canvas middle, untimed, two ticks at a time, until one is clear (up to 80 times: a
  * force layout started from scattered nodes spreads past the framed graph, and 100k nodes took about 52); `ctx.zoomedIn` keeps the camera the next case puts back. A node can still slide under
@@ -797,6 +818,7 @@ function emptyPoint(page, nodesOnly = false) {
  */
 async function clearPoint(page, ctx) {
     if (!ctx.moving) {
+        ctx.empty ??= await emptyOrWheelOut(page, ctx);
         if (ctx.empty) await page.mouse.move(ctx.empty.x, ctx.empty.y);
         return ctx.empty;
     }

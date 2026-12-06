@@ -52,7 +52,7 @@ import { DataConfig } from "../config/DataConfig";
 import { defaultEdgeStyle } from "../config/EdgeStyle";
 import { backgroundColorOf } from "../config/GraphStyle";
 import { defaultNodeStyle } from "../config/NodeStyle";
-import { createEdgeCounter, EDGE_ID_COLUMN, edgeIdOf, pairsOrdered } from "../data/edgeIdentity";
+import { createEdgeCounter, EDGE_ID_COLUMN, edgeCounterOf, edgeIdOf, pairsOrdered } from "../data/edgeIdentity";
 import { GraphStore, type Renumbering } from "../data/GraphStore";
 import { containersOf, GROUPS_VALUE, groupsOf } from "../data/groups";
 import { readonlyPositions } from "../data/lane";
@@ -4244,6 +4244,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return Array.from(edgeRowsOf(now, members), (row) =>
                 row < 0 || counters === null ? undefined : edgeIdOf(counters.data[row]),
             );
+        },
+        ownId: (id) => {
+            const counter = edgeCounterOf(id);
+            const row = counter === INVALID_INDEX ? INVALID_INDEX : snapshot().edgeIndexOf(counter);
+            return row === INVALID_INDEX ? undefined : records.edgeAttributes(row)?.id;
         },
     };
     // Which halves carry a value path: what a dependency and an attribute filter leaf read.

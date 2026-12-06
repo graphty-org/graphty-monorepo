@@ -36,7 +36,7 @@ import {
 } from "./nodeMeasures";
 import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
 import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
-import type { Point2 } from "./shapeOutlines";
+import { isFlatShape, type Point2 } from "./shapeOutlines";
 
 /**
  * @file Draw the rows of one source mesh in one draw call (design/rendering/row-renderer.md 4.2).
@@ -1006,8 +1006,10 @@ export class ColumnRow implements RowMeasure {
     borderReachAlong(dir: Readonly<{ x: number; y: number; z: number }>): number {
         const reach = this.borderReach;
         const { shape, border } = this.paint.style;
+        // a solid keeps its fill under the ring in 3D and draws no fill drawn in from an outline in 2D, so a `Node`
+        // ends its line the whole width out, as here
         const inset =
-            reach > 0 && shape !== undefined
+            reach > 0 && shape?.type !== undefined && isFlatShape(shape.type)
                 ? NodeMesh.borderFit(shape, border, NodeMesh.extentsOf(shape, Math.max(shape.size ?? 0, MIN_SIZE)))
                       .inset
                 : 0;

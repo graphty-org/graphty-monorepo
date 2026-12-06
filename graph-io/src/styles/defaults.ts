@@ -151,6 +151,12 @@ export interface ToolDefaults {
      */
     readonly layoutNodeGap?: ToolDefaultValue<number>;
     /**
+     * Whether the program's own layout of a file that stores no positions lays each connected component out on its
+     * own and sets the components in rows, largest first, rather than letting them drift apart. Absent for a program
+     * whose layout runs over the whole graph at once.
+     */
+    readonly layoutPacksComponents?: ToolDefaultValue<boolean>;
+    /**
      * How the program draws each dashed or dotted line style: the length of a dash as drawn (its caps included) and
      * the clear gap after it, in `units`, for a line of a width. Not an edge default: the pattern follows from two
      * properties, the line style and the width, so no rule carries it. Absent for a program, or a line style, whose
@@ -437,6 +443,12 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                         "(layout-prefuse-impl ForceDirectedLayoutContext.java, defaultSpringLength 50.0), which " +
                         "settles at about 2 springs: nearest-node spacing 94.7 and 109.1 px in Cytoscape 3.10.5's " +
                         "drawings of cx-radiation-bibliography and cx-repro-unplaced-boxes (the fidelity oracles)",
+                ),
+                layoutPacksComponents: v(
+                    true,
+                    "Cytoscape's layouts run per connected component (AbstractPartitionLayoutTask in " +
+                        "layout-api, the base of its force-directed layout), then set the components in rows, " +
+                        "largest first: Cytoscape 3.10.5's drawing of cx-radiation-bibliography (the fidelity oracle)",
                 ),
                 node: {
                     fill: v("#89d0f5", `${CY} 382`),

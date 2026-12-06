@@ -16,6 +16,7 @@ import {
     EDGE_STATIC_FLOATS,
     JOIN_FLOATS_PER_PIECE,
     JOIN_SLOT_ATTRIBUTES,
+    JOIN_TEMPLATE_INDICES,
     WIDENED_FLOATS_PER_PIECE,
 } from "./edgeJoinShader";
 import type { Xyz } from "./edgeRoute";
@@ -35,6 +36,13 @@ const FLOATS_PER_SLOT = JOIN_FLOATS_PER_PIECE;
  * a pattern's above 0.
  */
 const CURVE_MARK = -1;
+
+/**
+ * Indices of the join template's rectangle alone: its first two triangles (`JOIN_TEMPLATE_INDICES`). A piece that
+ * meets no neighbor puts every join vertex on a side vertex, so the template's other eight triangles have no area and
+ * draw no pixel; SwiftShader still spent most of a frame of 9,228 such pieces on them (issue #10725).
+ */
+const RECTANGLE_INDEX_COUNT = 6;
 
 /** Slots a new batch starts with, before the first doubling. */
 const INITIAL_SLOTS = 32;
@@ -234,6 +242,16 @@ export class EdgeLineBatch {
      */
     private curves = 0;
 
+    /**
+     * Per slot, 1 while its piece meets a neighbor ({@link EdgeLineBatch.meetsNeighbor}); null for a batch whose mesh is
+     * not the one-piece join template. While no slot does, the mesh draws the template's rectangle alone
+     * ({@link EdgeLineBatch.fitTemplate}).
+     */
+    private meeting: Uint8Array | null;
+
+    /** Slots whose piece meets a neighbor: the slots marked in {@link EdgeLineBatch.meeting}. */
+    private meetings = 0;
+
     /** Every slot, live or free, packed end to end, {@link EdgeLineBatch.stride} floats each. */
     private slots: Float32Array;
 
@@ -401,6 +419,10 @@ export class EdgeLineBatch {
         this.statics = widened ? new Float32Array(INITIAL_SLOTS * EDGE_STATIC_FLOATS) : null;
         this.slots = new Float32Array(INITIAL_SLOTS * this.stride);
         this.matrices = meta.joinedLine === true ? null : new Float32Array(INITIAL_SLOTS * FLOATS_PER_MATRIX);
+        this.meeting =
+            meta.joinedLine === true && mesh.getTotalIndices() === JOIN_TEMPLATE_INDICES.length
+                ? new Uint8Array(INITIAL_SLOTS)
+                : null;
         this.ageState = batchUploadFrames.edgeAges(scene);
         this.ageable = meta.joinedLine === true && meta.opaque !== true;
         // A batch built while lines fade by age starts with the look: it has drawn nothing yet.
@@ -872,6 +894,67 @@ export class EdgeLineBatch {
         if (now !== was) {
             this.curves += now ? 1 : -1;
         }
+
+        const { meeting } = this;
+        if (meeting !== null) {
+            const meets = this.meetsNeighbor(index) ? 1 : 0;
+            if (meets !== meeting[index]) {
+                meeting[index] = meets;
+                this.meetings += meets === 1 ? 1 : -1;
+            }
+        }
+    }
+
+    /**
+     * Whether a slot's piece meets a neighbor at either end: its corner before is not its start, or its corner after
+     * not its end. Only then do the join template's triangles past its rectangle have area (`edgeJoinShader`); a
+     * straight edge and a zeroed slot meet none, and a whole curve's slot is counted by {@link EdgeLineBatch.curves}.
+     * @param index - The slot.
+     * @returns True when it meets one.
+     */
+    private meetsNeighbor(index: number): boolean {
+        if (this.isCurve(index)) {
+            return false;
+        }
+
+        const s = this.slots;
+        const at = index * this.stride;
+        for (let k = 0; k < 3; k++) {
+            if (s[at + k] !== s[at + 3 + k] || s[at + 9 + k] !== s[at + 6 + k]) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Draw the one-piece join template's rectangle alone while no slot's piece meets a neighbor, and the whole template
+     * once one does: the same pixels either way, since the rest of the template has no area then. Checked at each
+     * upload, after {@link EdgeLineBatch.fitCurveTemplate}.
+     *
+     * THE SUB-MESH'S COUNT, NOT THE INDICES. The rectangle is the template's first six indices, so only how many are
+     * drawn changes, with nothing uploaded. New indices would also make a new sub-mesh, and a frozen list of what is
+     * drawn (`UpdateManager.settleActiveMeshFreeze`) keeps drawing the old one, at its old count, from the new buffer.
+     */
+    private fitTemplate(): void {
+        if (this.meeting === null || this.copies !== 1) {
+            return;
+        }
+
+        const sub = this.mesh.subMeshes.at(0);
+        if (sub === undefined) {
+            return;
+        }
+
+        const count = this.meetings === 0 ? RECTANGLE_INDEX_COUNT : JOIN_TEMPLATE_INDICES.length;
+        if (sub.indexCount !== count) {
+            sub.indexCount = count;
+            // Drawing part of the indices makes the sub-mesh no longer "global", and a sub-mesh that is not answers
+            // its own box, which nothing ever computed: a transparent pass sorting by it read undefined. It answers
+            // the mesh's box, as it did while global.
+            sub.setBoundingInfo(this.mesh.getBoundingInfo());
+        }
     }
 
     /**
@@ -1061,6 +1144,23 @@ export class EdgeLineBatch {
     }
 
     /**
+     * One end of the line in a slot, appended to `out` as x, y, z, as {@link EdgeLineBatch.endsOf} reads it, with no
+     * vector made: a fit reads every curve's points this way (issue #11330).
+     * @param index - The slot.
+     * @param end - 0 for its start, 1 for its end.
+     * @param out - Where the numbers go.
+     */
+    endInto(index: number, end: 0 | 1, out: number[]): void {
+        if (this.hiddenInPlace(index)) {
+            out.push(0, 0, 0);
+            return;
+        }
+
+        const at = index * this.stride + (this.isCurve(index) ? 0 : 3) + 3 * end;
+        out.push(this.slots[at], this.slots[at + 1], this.slots[at + 2]);
+    }
+
+    /**
      * Where a slot's two ends are among its floats: its piece's start and end, or a curve slot's two centers, which
      * its edge reads its drawn points from instead (`Edge.drawnCurve`).
      * @param index - The slot.
@@ -1103,6 +1203,7 @@ export class EdgeLineBatch {
         }
 
         this.fitCurveTemplate();
+        this.fitTemplate();
         this.followAges();
         const { uploads } = this;
         if (this.ageRuns.dirty && this.ages !== null) {
@@ -1662,6 +1763,12 @@ export class EdgeLineBatch {
             const statics = new Float32Array(this.statics.length * 2);
             statics.set(this.statics);
             this.statics = statics;
+        }
+
+        if (this.meeting !== null) {
+            const meeting = new Uint8Array(this.meeting.length * 2);
+            meeting.set(this.meeting);
+            this.meeting = meeting;
         }
 
         if (this.hidden !== null) {

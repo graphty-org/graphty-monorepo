@@ -24,7 +24,6 @@ import {
 
 import { type CommandContext, defineRegistration } from "../commands/registry";
 import { newProjectId, type WorkspaceStore } from "../state/store";
-import { panelsInView } from "../time/timeActions";
 import { codeWords, failureOf, kindName } from "./words";
 
 /** The `dialog` value that opens the server form beside the Sources section. */
@@ -457,7 +456,6 @@ export function openServerForm(
             : {}),
         page: "panels",
         place: "data",
-        ...panelsInView(),
         dialog: SERVER_DIALOG,
         serverKind: kind,
         serverEdit: editing,

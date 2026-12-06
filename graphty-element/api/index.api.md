@@ -979,6 +979,7 @@ export class DataManager implements Manager {
     takeLateEdgeRows(): number[];
     throwIfSuperseded(generation: number, type: string): void;
     undirected(snapshot: GraphSnapshot): DerivedGraph;
+    undirectedIfDerived(snapshot: GraphSnapshot): DerivedGraph | undefined;
     updateStyles(styles: Styles): void;
 }
 

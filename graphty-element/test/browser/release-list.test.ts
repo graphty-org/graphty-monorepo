@@ -14,6 +14,7 @@ import type { GraphSnapshot } from "@graphty/graph-format";
 import { afterEach, assert, describe, it } from "vitest";
 
 import { acceleratorRegistry, type GraphAccelerator } from "../../src/acceleration";
+import { storeCounters } from "../../src/data/GraphStore";
 import { Graph } from "../../src/Graph";
 import { createFakeAccelerator, type FakeAccelerator } from "../../src/testing/fakeAccelerator";
 import { cleanupE2EGraph, createE2EGraph } from "../helpers/e2e-graph-setup";
@@ -60,16 +61,13 @@ describe("the release list", () => {
         const data = graph.getDataManager();
 
         const previous = data.getSnapshot();
+        // Derived before the freeze, as an accelerator's layout derives the copy it uploads.
+        const previousUndirected = data.undirected(previous).snapshot;
+        assert.notStrictEqual(previousUndirected, previous, "a directed graph has a distinct undirected copy");
 
         await graph.addNodes([{ id: "d" }]);
         const next = data.getSnapshot();
         assert.notStrictEqual(next, previous, "adding a node froze a new snapshot");
-
-        // Read AFTER the freeze, deliberately. The derived copy is cached per snapshot, so reading
-        // it first would build the copy the release list is supposed to have built itself, and the
-        // case could not tell a released resident copy from one made for the occasion.
-        const previousUndirected = data.undirected(previous).snapshot;
-        assert.notStrictEqual(previousUndirected, previous, "a directed graph has a distinct undirected copy");
 
         const released: GraphSnapshot[] = fake.calls.release;
         assert.include(released, previous, "the superseded snapshot was released");
@@ -80,6 +78,23 @@ describe("the release list", () => {
             "the snapshot is released before the copy derived from it",
         );
         assert.notInclude(released, next, "the snapshot the graph is now showing is NOT released");
+    });
+
+    it("derives no undirected copy of a superseded snapshot just to release it (issue #11665)", async () => {
+        const { graph, fake } = await graphWithFake(["a", "b", "c"]);
+        const data = graph.getDataManager();
+        const previous = data.getSnapshot();
+        const derived = storeCounters.undirectedDerivations;
+
+        await graph.addNodes([{ id: "d" }]);
+        assert.notStrictEqual(data.getSnapshot(), previous, "adding a node froze a new snapshot");
+
+        assert.include(fake.calls.release, previous, "the superseded snapshot was released");
+        assert.strictEqual(
+            storeCounters.undirectedDerivations,
+            derived,
+            "a copy no accelerator was handed is not symmetrized from the whole edge list on each freeze",
+        );
     });
 
     it("leaves an accelerator that implements no release alone", async () => {

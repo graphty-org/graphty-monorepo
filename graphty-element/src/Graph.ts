@@ -2740,24 +2740,12 @@ export class Graph implements GraphContext {
         //
         // Its undirected copy is looked up here too, while the data manager still holds the store
         // that cached it: disposing that manager replaces that store, and a lookup afterwards
-        // would build a fresh copy no accelerator had ever seen -- so the release would free
-        // nothing and the real buffers would leak. It is looked up only when
-        // there is an accelerator with a `release` to hand it to: deriving it is a full CSR
-        // symmetrization of the whole edge list, and a graph that ran on the CPU must not pay for
-        // one at teardown to feed a release that does nothing.
+        // would find nothing -- so the release would free nothing and the real buffers would leak.
+        // A copy is only ever on a device through that cache, so one never derived is not derived
+        // here: it would be a full CSR symmetrization of the whole edge list to free nothing.
         const resident = this.#resident;
-        let residentUndirected: GraphSnapshot | undefined;
-        try {
-            if (resident !== null && typeof this.acceleration.accelerator?.release === "function") {
-                residentUndirected = this.dataManager.undirected(resident).snapshot;
-            }
-        } catch (error) {
-            // Symmetrizing a whole edge list is the one step here that can throw, and a throw would
-            // skip the manager teardown and the controller dispose below -- a leaked scene and a
-            // device that is never destroyed, to avoid leaking one buffer. The release that follows
-            // still frees the snapshot itself.
-            graphLogger.warn("An undirected copy could not be derived for release", { error });
-        }
+        const residentUndirected =
+            resident === null ? undefined : this.dataManager.undirectedIfDerived(resident)?.snapshot;
 
         return () => {
             // The buffers go after the layout: disposing it is what stops the running simulation,
@@ -2808,8 +2796,11 @@ export class Graph implements GraphContext {
 
         free(snapshot);
 
-        const copy = undirected ?? this.dataManager.undirected(snapshot).snapshot;
-        if (copy !== snapshot) {
+        // Only a copy already derived: every accelerator gets its copy through the store's cache, so one never
+        // derived was never uploaded. Deriving it here symmetrized the whole edge list on every freeze of a paced load,
+        // 0.85 s over a million edges (issue #11665).
+        const copy = undirected ?? this.dataManager.undirectedIfDerived(snapshot)?.snapshot;
+        if (copy !== undefined && copy !== snapshot) {
             free(copy);
         }
     }

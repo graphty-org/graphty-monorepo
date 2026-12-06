@@ -1471,6 +1471,15 @@ export class DataManager implements Manager {
     }
 
     /**
+     * The undirected view of a snapshot when one was already derived, without deriving one.
+     * @param snapshot - a snapshot this manager produced
+     * @returns the derived graph, or undefined
+     */
+    undirectedIfDerived(snapshot: GraphSnapshot): DerivedGraph | undefined {
+        return this.store.undirectedIfDerived(snapshot);
+    }
+
+    /**
      * The element-owned node coordinates: a stride-3 Float32Array indexed by `Node.index`.
      *
      * The element owns these, not the snapshot -- every freeze lends the array to the new snapshot

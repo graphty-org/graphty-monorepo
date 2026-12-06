@@ -2938,6 +2938,15 @@ export class GraphStore {
     }
 
     /**
+     * The undirected view of a snapshot when {@link undirected} already derived it, without deriving one.
+     * @param s - a snapshot this store produced
+     * @returns the cached DerivedGraph, or undefined when none was derived
+     */
+    undirectedIfDerived(s: GraphSnapshot): DerivedGraph | undefined {
+        return this.undirectedCache.get(s);
+    }
+
+    /**
      * Drop the cached snapshot and make the store TERMINAL: `getSnapshot()`, `recordsChanged()`,
      * `nextEdgeId()` and `undirected()` throw afterwards.
      *

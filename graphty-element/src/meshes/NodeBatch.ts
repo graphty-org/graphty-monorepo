@@ -26,10 +26,17 @@ import { batchUploadFrames } from "./FrameRoster";
 import { handOverTogether } from "./handOverTogether";
 import { blendsRows, sourceDrawOrder, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
-import { batchLookOf, boundingRadiusOf, halfExtentsOf, repaintEffect, roundRadiusOf } from "./nodeMeasures";
+import {
+    batchLookOf,
+    borderReachAlong,
+    boundingRadiusOf,
+    halfExtentsOf,
+    repaintEffect,
+    roundRadiusOf,
+} from "./nodeMeasures";
 import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
 import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
-import type { Point2 } from "./shapeOutlines";
+import { isFlatShape, type Point2 } from "./shapeOutlines";
 
 /**
  * @file Draw the rows of one source mesh in one draw call (design/rendering/row-renderer.md 4.2).
@@ -750,6 +757,8 @@ const UNLIT_VIEW: BatchView = { flatOutline: false, sizeSpace: "scene" };
 const REACH_OUTLINES = new WeakMap<Mesh, Point2[] | null>();
 /** How far each source's outline reaches past its fill drawn in by a border ({@link ColumnRow.outlineHalfExtents}). */
 const OUTLINE_GROWTH = new WeakMap<Mesh, { x: number; y: number }>();
+/** Each bordered source's own outline and its drawn-in fill's ({@link ColumnRow.borderFaces}). */
+const BORDER_FACES = new WeakMap<Mesh, { outline: Point2[]; fill: Point2[] }>();
 /** The smallest size a node is measured at, as `Node.fillInset` floors it. */
 const MIN_SIZE = 1e-3;
 
@@ -954,11 +963,8 @@ export class ColumnRow implements RowMeasure {
         let grow = OUTLINE_GROWTH.get(source);
         if (grow === undefined) {
             grow = { x: 0, y: 0 };
-            const { shape, border } = this.paint.style;
-            if (this.borderReach > 0 && shape !== undefined) {
-                const size = shape.size ?? 0;
-                const { outline } = NodeMesh.faceOf({ shape }, size, source);
-                const fill = NodeMesh.faceOf({ shape, border }, size, source).outline;
+            if (this.borderReach > 0 && this.paint.style.shape !== undefined) {
+                const { outline, fill } = this.borderFaces;
                 const span = (points: readonly Point2[], axis: 0 | 1): number =>
                     Math.max(...points.map((pt) => pt[axis])) - Math.min(...points.map((pt) => pt[axis]));
                 grow = { x: (span(outline, 0) - span(fill, 0)) / 2, y: (span(outline, 1) - span(fill, 1)) / 2 };
@@ -968,6 +974,59 @@ export class ColumnRow implements RowMeasure {
         }
 
         return grow.x === 0 && grow.y === 0 ? half : { x: half.x + grow.x, y: half.y + grow.y, z: half.z };
+    }
+
+    /**
+     * Its shape's own outline and its fill's drawn in by its border, once per source mesh.
+     * @returns The two outlines.
+     */
+    private get borderFaces(): { outline: Point2[]; fill: Point2[] } {
+        const source = this.paintedSourceMesh;
+        let faces = BORDER_FACES.get(source);
+        if (faces === undefined) {
+            const { shape, border } = this.paint.style;
+            const size = shape?.size ?? 0;
+            faces = {
+                outline: NodeMesh.faceOf({ shape }, size, source).outline,
+                fill: NodeMesh.faceOf({ shape, border }, size, source).outline,
+            };
+            BORDER_FACES.set(source, faces);
+        }
+
+        return faces;
+    }
+
+    /**
+     * How far past where a line leaving it in a direction crosses its drawn fill the line stops, as
+     * `Node.borderReachAlong` measures a node's: a border drawn in from the outline (inside or centered) reaches less
+     * than its width past the fill along a slanted side (issue #11706).
+     * @param dir - The unit direction the line leaves in.
+     * @returns The distance.
+     */
+    borderReachAlong(dir: Readonly<{ x: number; y: number; z: number }>): number {
+        const reach = this.borderReach;
+        const { shape, border } = this.paint.style;
+        // a solid keeps its fill under the ring in 3D and draws no fill drawn in from an outline in 2D, so a `Node`
+        // ends its line the whole width out, as here
+        const inset =
+            reach > 0 && shape?.type !== undefined && isFlatShape(shape.type)
+                ? NodeMesh.borderFit(shape, border, NodeMesh.extentsOf(shape, Math.max(shape.size ?? 0, MIN_SIZE)))
+                      .inset
+                : 0;
+        if (inset <= 0) {
+            return reach;
+        }
+
+        return borderReachAlong(dir, {
+            reach,
+            inset,
+            outline: this.reachOutline,
+            drawn: this.borderFaces,
+            scaling: Vector3.OneReadOnly,
+            shapeType: this.shapeType,
+            outlineHalf: () => this.outlineHalfExtents,
+            drawnHalf: () => this.drawnHalfExtents,
+        });
     }
 
     /**

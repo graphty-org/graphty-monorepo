@@ -5547,7 +5547,7 @@ export class Edge {
      * What a line leaving a node through its outline reads of it, for `meshes/edgeTrim.ts`.
      * @param node - The node, or the row that draws it.
      * @param dir - The unit direction the line leaves in: a `Node`'s border is then measured along it
-     * ({@link Node.borderReachAlong}), the one rule `trimInput` gives `trimEnds`. A row has no inset border.
+     * ({@link RowMeasure.borderReachAlong}), the one rule `trimInput` gives `trimEnds`.
      * @returns Its measures.
      */
     private static outlineOf(node: RowMeasure, dir?: Xyz): OutlineEnd {
@@ -5556,7 +5556,7 @@ export class Edge {
             half: node.drawnHalfExtents,
             radius: node.roundRadius,
             flat: node.shapeType === "ellipse" || (node.reachOutline ?? false),
-            border: dir !== undefined && border !== 0 && node instanceof Node ? node.borderReachAlong(dir) : border,
+            border: dir !== undefined && border !== 0 ? node.borderReachAlong(dir) : border,
         };
     }
 
@@ -7283,8 +7283,8 @@ export class Edge {
             const gap = this.gapAt(end);
             const row = column(end);
             if (row !== undefined && table !== null) {
-                // as `Node` measures a batched node, from the row table: a row drawn with no `Node` has no border,
-                // no glyph and no model (`ColumnRow.drawable`)
+                // as `Node` measures a batched node, from the row table: a row drawn with no `Node` has no glyph and
+                // no model (`ColumnRow.drawable`)
                 const { round, half } = table.exactExtentOf(row);
                 const leaves = row.shapeType === "none";
                 const closed =
@@ -7295,7 +7295,7 @@ export class Edge {
                     radius: round,
                     half,
                     flat: row.shapeType === "ellipse" || (row.reachOutline ?? false),
-                    border: row.borderReach,
+                    border: row.borderReach === 0 ? 0 : row.borderReachAlong(toward(from, to)),
                     gap,
                     measured: closed ? TRIM_CLOSED : TRIM_NO_HIT,
                     leaves,

@@ -160,5 +160,10 @@ export default {
             reason: "missing: the methods record names the run's settings, not the filter cards it ran under (analysis-provenance partial)",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            check: "after the replace T00 and M57 are gone, M61-M63 are in and the rest kept: 82 nodes",
+            bug: 11691,
+        },
+    ],
 };

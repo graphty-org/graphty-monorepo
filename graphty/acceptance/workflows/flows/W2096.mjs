@@ -92,10 +92,13 @@ export default {
 
     checks: {
         "Over-represented lists the surname Duarte for M27's group": async (g) => {
-            const text = await g.page
+            // count() reads without waiting: innerText on a missing section waits forever, and the
+            // runner retries this check frame by frame instead
+            const section = g.page
                 .getByRole("complementary", { name: "Inspector" })
-                .getByRole("group", { name: "Over-represented", exact: true })
-                .innerText();
+                .getByRole("group", { name: "Over-represented", exact: true });
+            assert.equal(await section.count(), 1, "the inspector shows no Over-represented section");
+            const text = await section.innerText();
             assert.match(text, /surname: Duarte/, text);
         },
         "the tester and the close relatives are hidden; every shown match has 20 to 400 cM and a group": async (g) => {

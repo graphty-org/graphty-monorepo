@@ -30,6 +30,9 @@ export default {
         assert.deepEqual(await p.session((s) => [s.data.nodes().length, s.data.edges().length]), [51, 55]);
         SAVED.isolated = await p.session((s) => s.data.statistics({ scope: "all" }).components.isolatedCount);
         await p.session(async (s) => {
+            // run-an-algorithm: Degree over the whole graph, before the filters; no run layer, so
+            // nothing paints over the bindings below
+            const degree = await s.runs.start("degree", { direction: "total" }, { style: false });
             await s.visibility.addCondition({
                 effect: "keep",
                 name: "Sites and significant kinases",
@@ -43,7 +46,11 @@ export default {
             });
             await s.visibility.addCondition({ effect: "exclude", name: "No edges", rule: { kind: "isolated" } });
             const propose = (column, channel, extra = {}) => {
-                const proposal = s.styles.proposeEncoding({ column: { kind: "node", name: column }, channel });
+                const spec =
+                    column === degree
+                        ? { run: degree.runId, field: "value" }
+                        : { column: { kind: "node", name: column } };
+                const proposal = s.styles.proposeEncoding({ ...spec, channel });
                 if (!proposal.ok) throw new Error(`no ${channel} binding by ${column}: ${JSON.stringify(proposal)}`);
                 return { ...proposal.binding, ...extra };
             };
@@ -57,7 +64,7 @@ export default {
                 selector: of("kinase"),
                 encode: {
                     "node.color": propose("z", "node.color", { midpoint: 0 }),
-                    "node.size": propose("graphty.degree", "node.size"),
+                    "node.size": propose(degree, "node.size"),
                 },
             });
             await s.styles.add({

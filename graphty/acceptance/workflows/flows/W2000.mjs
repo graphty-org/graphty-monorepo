@@ -82,8 +82,11 @@ export default {
             // the condition's range spans genome counts 1 to 20, or the step fails
             const range = [await read("from"), await read("to")];
             if (range[0] !== 1 || range[1] !== 20) throw new Error(`the size condition spans ${range}, not 1 to 20`);
-            await u.key("Escape");
-            await u.page.getByRole("dialog", { name: /^Filters/ }).waitFor({ state: "hidden" });
+            // focus sits in the condition's "from" box after the pick, where Escape only leaves the box
+            // for its card (SelectionEditor, spec 3.4); Cancel closes the editor without adding the card
+            const editor = u.page.getByRole("dialog", { name: /^Filters/ });
+            await u.click(editor.getByRole("button", { name: "Cancel", exact: true }));
+            await editor.waitFor({ state: "hidden" });
         });
     },
 

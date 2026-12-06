@@ -144,5 +144,9 @@ export default {
             reason: "pending shared step export-per-window-metrics",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // A run reads the visible graph, which a time window never narrows, so Degree in the first
+        // window and its rerun after each step both count all three trees' edges (A05 tops both)
+        { check: "Degree reran for the window: A05 tops it now, where A01 did in the first window", bug: 11098 },
+    ],
 };

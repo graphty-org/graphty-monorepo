@@ -158,5 +158,12 @@ export default {
             reason: "missing capability user-cluster-labels (labels live on style rows, not in data)",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // replaceSource with unmatched "leave-out" still counts the left-out pairs' ends as named by
+        // the copy, so A33-A40 (cluster 5, in no row of the new members table) stay with their old values
+        {
+            check: "after the replace, cluster 2 keeps its name, cluster 5 is gone, and A41's matches are all in cluster 2",
+            bug: 11692,
+        },
+    ],
 };

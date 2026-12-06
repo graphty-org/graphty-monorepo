@@ -152,9 +152,10 @@ export default {
             );
             for (const [id, was] of Object.entries(before.positions))
                 assert.ok(Math.abs(now[id][0] - was[0]) < 1e-6 && Math.abs(now[id][1] - was[1]) < 1e-6, `${id} moved`);
+            // positions are stored as 32-bit floats, so the file's value is compared as one
             for (const r of PRODUCTS)
                 assert.ok(
-                    Math.abs(now[r.id][0] - r.x) < 1e-6 && Math.abs(now[r.id][1] - r.y) < 1e-6,
+                    now[r.id][0] === Math.fround(Number(r.x)) && now[r.id][1] === Math.fround(Number(r.y)),
                     `${r.id} is at ${now[r.id]}, not ${r.x}, ${r.y}`,
                 );
         },

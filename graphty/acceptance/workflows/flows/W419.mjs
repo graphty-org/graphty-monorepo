@@ -13,7 +13,7 @@
  */
 import assert from "node:assert/strict";
 
-import { runFor, score } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor, score } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, look } from "../prepare-data.mjs";
 import { filterToNeighbors, find, neighborhood, setHops } from "../steps.mjs";
 
@@ -40,6 +40,9 @@ export default {
         const degree = await runFor(p, "degree", "Degree");
         const betweenness = await runFor(p, "betweenness", "Betweenness");
         await score(p, "Suspicion", [degree, betweenness]);
+        // the two runs' own color layers sit above the type binding and paint each node by its
+        // score: the reader switches them off to read the types
+        await hideRunLayers(p, [degree, betweenness]);
     },
 
     async walk(u) {

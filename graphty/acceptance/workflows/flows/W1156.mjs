@@ -64,8 +64,11 @@ export default {
                 throw new Error(
                     `the depth condition spans ${range}, not the segments' ${Math.min(...depths)} to ${Math.max(...depths)}`,
                 );
-            await u.key("Escape");
-            await u.page.getByRole("dialog", { name: /^Filters/ }).waitFor({ state: "hidden" });
+            // focus sits in the condition's "from" box after the pick, where Escape only leaves the box
+            // for its card (SelectionEditor, spec 3.4); Cancel closes the editor without adding the card
+            const editor = u.page.getByRole("dialog", { name: /^Filters/ });
+            await u.click(editor.getByRole("button", { name: "Cancel", exact: true }));
+            await editor.waitFor({ state: "hidden" });
         });
     },
 

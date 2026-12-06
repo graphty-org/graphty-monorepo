@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 
 import { applyLayout, bindStyle, look, rises } from "../prepare-data.mjs";
-import { find, follow, setHops } from "../steps.mjs";
+import { find, follow, neighborhood, setHops } from "../steps.mjs";
 
 export default {
     id: "W421",
@@ -31,9 +31,9 @@ export default {
     async walk(u) {
         await u.step("3. Find what depends on core.Service", async () => {
             await find(u, "core.Service");
-            await u.key("Escape");
-            await u.key("g");
-            await u.page.getByRole("group", { name: /and \d+ connections?/ }).waitFor();
+            // Neighborhood (G) where the Find pick leaves the keyboard: an Escape first, outside a
+            // field, would clear the selection G acts on, and the view would never open
+            await neighborhood(u, "core.Service");
             await follow(u, "In");
             await setHops(u, 2);
         });
@@ -41,9 +41,10 @@ export default {
 
     checks: {
         "the selection is core.Service and everything that reaches it within two hops": async (g) => {
-            const facts = await g.session((s) => ({
+            // selection.members is async and answers { nodes, edges }
+            const facts = await g.session(async (s) => ({
                 selected: [...s.selection.nodes].map(String).sort(),
-                members: [...s.selection.members({ neighborsOf: ["core.Service"], depth: 2, direction: "in" })]
+                members: (await s.selection.members({ neighborsOf: ["core.Service"], depth: 2, direction: "in" })).nodes
                     .map(String)
                     .sort(),
             }));

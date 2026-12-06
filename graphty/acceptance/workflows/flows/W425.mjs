@@ -54,7 +54,10 @@ export default {
                 on: false,
             });
         });
-        before = await p.session((s) => Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])));
+        // every variable, Diet too, which the 0.8 card hides: s.data.nodes() alone sees only shown nodes
+        before = await p.session((s) =>
+            Object.fromEntries(s.data.nodes({ scope: "graph" }).map((n) => [n.id, s.positions.get(n.id)])),
+        );
     },
 
     async walk(u) {
@@ -106,7 +109,7 @@ export default {
             ),
         "every variable keeps its place through the switch": async (g) => {
             const now = await g.session((s) =>
-                Object.fromEntries(s.data.nodes().map((n) => [n.id, s.positions.get(n.id)])),
+                Object.fromEntries(s.data.nodes({ scope: "graph" }).map((n) => [n.id, s.positions.get(n.id)])),
             );
             for (const [id, at] of Object.entries(before))
                 for (const axis of ["x", "y", "z"])

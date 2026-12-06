@@ -231,5 +231,9 @@ export default {
             reason: "missing (dense-region-detection): No MCODE",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        // the Hub score is rewritten from the runs' results each time one finishes, which changes the
+        // data digest every run recorded, so each run reads stale (data-changed) after its rerun
+        { check: "after the replacement and reruns no run is stale", bug: 11689 },
+    ],
 };

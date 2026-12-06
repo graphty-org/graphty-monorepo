@@ -84,7 +84,13 @@ export default {
                 JSON.stringify(cards),
             );
         },
-        "the Legend card names every relation": (g) => legendNames(g, RELATIONS),
+        // the legend lists only what is drawn: with the card keeping one relation, the color and the
+        // line rows name that relation and none of the three it hides
+        "the Legend card names the shown relation by color and line": async (g) => {
+            await legendNames(g, ["Edge color: relation", "Edge line: relation", "is evidence for"]);
+            const text = await g.page.getByRole("region", { name: "Legend" }).innerText();
+            for (const hidden of RELATIONS.slice(1)) assert.ok(!text.includes(hidden), `${hidden}: ${text}`);
+        },
         "links are colored and patterned per relation": async (g) => {
             // every link, the ones the relation card hides too: without { scope: "graph" } only the 2
             // shown ones are read

@@ -93,8 +93,23 @@ export default {
                 "W2",
                 "X1",
             ]),
+        // The Shortest path layer sits above the sessions binding and draws its route's edges (X1 -> W2,
+        // W2 -> S2) wider, so the binding is read on the shown edges whose width it decides: the
+        // other three, X1 -> W1, W1 -> W2 and W1 -> S1
         "edges are never thinner for more sessions": async (g) => {
-            const edges = await g.session((s) => s.data.edges());
+            const edges = await g.session((s) => {
+                const route = new Set(
+                    s.styles
+                        .list()
+                        .filter((l) => l.source?.by === "run")
+                        .map((l) => l.id),
+                );
+                return s.data.edges().filter((e) => {
+                    const width = s.styles.explain({ edge: e.id }).channels.find((c) => c.channel === "edge.width");
+                    return width && !route.has(width.layerId);
+                });
+            });
+            assert.deepEqual(edges.map((e) => `${e.source}->${e.target}`).sort(), ["W1->S1", "W1->W2", "X1->W1"]);
             rises(edges, await look(g, "edge", "edge.width"), (e) => e.sessions, "edge width by sessions");
         },
         "node shape is one per host type, three in all": async (g) => {

@@ -120,16 +120,27 @@ export default {
         },
         "four shapes and four colors, one of each per type": async (g) => {
             const nodes = await g.session((s) => s.data.nodes());
+            // the Shortest path run's layer paints its route (H1, C1, IL6, P1) over the color by
+            // type, as the figure means it to, so colors are read off the route; shapes everywhere
+            const route = new Set((await latestPath(g)).nodes);
+            assert.equal(route.size, 4, JSON.stringify([...route]));
             for (const channel of ["node.shape", "node.color"]) {
                 const drawn = await look(g, "node", channel);
                 const by = {};
                 for (const n of nodes) {
+                    if (channel === "node.color" && route.has(String(n.id))) continue;
                     by[n.type] ??= new Set();
                     by[n.type].add(drawn[n.id]);
                 }
                 for (const set of Object.values(by)) assert.equal(set.size, 1, `${channel}: ${JSON.stringify(drawn)}`);
                 assert.equal(new Set(Object.values(by).map((set) => [...set][0])).size, 4, channel);
             }
+            const colors = await look(g, "node", "node.color");
+            assert.equal(
+                new Set([...route].map((id) => colors[id])).size,
+                1,
+                `the route in one color: ${JSON.stringify(colors)}`,
+            );
         },
         "size follows degree, C1 the largest compound": async (g) => {
             const degree = await g.session((s) => {

@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { addSource, bindStyle, fixturePath, look } from "../prepare-data.mjs";
-import { runFor } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor } from "../prepare-analysis.mjs";
 
 const CROSS = ["S1C01", "S1C02", "S1C03", "S1C04", "S2C01", "S2C02", "S2C03"];
 
@@ -48,8 +48,11 @@ export default {
                 rule: { kind: "range", attribute: "data.distance", max: 1 },
             }),
         );
-        await runFor(p, "components", "Connected components");
-        await runFor(p, "louvain", "Louvain");
+        const components = await runFor(p, "components", "Connected components");
+        const louvain = await runFor(p, "louvain", "Louvain");
+        // the reader hides the two runs' group layers in the Style tree, so the sample colors show
+        // (each run's color layers sit above the binding and would paint over it)
+        await hideRunLayers(p, [components, louvain]);
         await bindStyle(p, "node.color", "sample");
         await p.session(async (s) => {
             const cdr3 = s.data.node("S2C01").cdr3;

@@ -235,8 +235,7 @@ export default {
         },
         "every target's Score is its Degree plus its Betweenness": async (g) => {
             const rows = await g.session((s, t) => {
-                const run = (key) =>
-                    s.runs.list().find((r) => r.algorithm === key && r.params?.direction === undefined);
+                const run = (key) => s.runs.list().find((r) => r.algorithm === key && r.params?.direction !== "in");
                 const d = s.results.get(run("degree").id);
                 const b = s.results.get(run("betweenness").id);
                 return t.map((id) => [id, s.data.node(id).Score, d.node(id).value + b.node(id).value]);
@@ -246,7 +245,7 @@ export default {
         "the removal-impact run removed the 3 targets of highest degree, and succeeded": async (g) => {
             const out = await g.session((s, t) => {
                 const run = s.runs.list().find((r) => r.algorithm === "removal-impact");
-                const degree = s.runs.list().find((r) => r.algorithm === "degree" && r.params?.direction === undefined);
+                const degree = s.runs.list().find((r) => r.algorithm === "degree" && r.params?.direction !== "in");
                 const d = s.results.get(degree.id);
                 return {
                     status: run.status,

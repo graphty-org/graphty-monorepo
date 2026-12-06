@@ -121,12 +121,16 @@ export default {
             assert.equal(styles[find("Z", "X", "r1").id], "dash");
             assert.notEqual(styles[find("X", "Y", "r1").id], "dash");
         },
-        "the Legend card shows the link and variable colors and the Uncertain layer": async (g) => {
+        "the Legend card shows the link and variable colors, and not the Uncertain layer": async (g) => {
+            // the key names only what is drawn: regime 2's two shown links (p 0.002 and 0.001) are
+            // both below 0.005, so the Uncertain layer dashes nothing shown and keys nothing
             await legendShows(g, [
                 ["edge.color", "value"],
                 ["node.color", "autodep"],
             ]);
-            await legendNames(g, ["Uncertain"]);
+            await legendNames(g, ["autodep"]);
+            const text = await g.page.getByRole("region", { name: "Legend" }).innerText();
+            assert.ok(!text.includes("Uncertain"), text);
         },
     },
 

@@ -944,6 +944,8 @@ export class DataManager implements Manager {
     notePainted(dirty: ReadonlySet<string> | null): void;
     // @internal
     notePaintQueued(): void;
+    // @internal
+    peekUndirected(snapshot: GraphSnapshot): DerivedGraph | undefined;
     get positions(): ReadonlyElementPositions;
     // @internal
     publishProgress(change: ProgressChange): void;
@@ -3159,7 +3161,7 @@ export type ExportScope = RuleTree | "all" | "shown" | "selection" | {
 export type ExportStyleLossCode = (typeof EXPORT_STYLE_LOSS_CODES)[number];
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references";
+export type FeatureId = "data-management" | "location-map" | "file-styles" | "source-steps" | "source-references";
 
 // @public
 export interface FigureOptions {
@@ -6441,6 +6443,8 @@ class Node_2 implements ModelUser {
     get drawnWorldScaling(): Vector3;
     // @internal
     drawShrunk(scale: number, whole: number): void;
+    // @internal
+    edgeEndsMeasured: boolean;
     // @internal
     framingBounds(): {
         min: Vector3;

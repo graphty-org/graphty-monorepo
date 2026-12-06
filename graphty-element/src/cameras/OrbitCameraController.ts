@@ -140,6 +140,8 @@ export class OrbitCameraController {
     public fitBounds: FitBounds = "box";
     /** CSS pixels a fit keeps clear at each end of the free area's shorter side, in place of its margin. */
     public fitPadding: number | undefined = undefined;
+    /** The largest zoom a fit may use, in CSS pixels per world unit at the pivot; undefined for no limit. */
+    public fitMaxZoom: number | undefined = undefined;
 
     private readonly pivotController: PivotController;
 
@@ -827,7 +829,9 @@ export class OrbitCameraController {
 
         // Only the floor applies: a fit that the configured ceiling cut short would put the
         // camera inside the graph. The ceiling stays a zoom-out limit, not a framing limit.
-        this.cameraDistance = this.clampDistance(required * (1 + PADDING_PERCENT / 100));
+        // No nearer than the largest zoom: at distance d the canvas's CSS height spans 2 * tanY * d units at the pivot
+        const farthest = this.fitMaxZoom === undefined ? 0 : this.#canvas.clientHeight / (2 * tanY * this.fitMaxZoom);
+        this.cameraDistance = this.clampDistance(Math.max(required * (1 + PADDING_PERCENT / 100), farthest));
 
         if (!turning) {
             // The camera stands `offset` sideways of the center and the pivot is drawn at the fit
@@ -993,26 +997,21 @@ function pointsOnOutline(
     }
 
     const { axes, forward, distance } = view;
-    // each point's middle as blocksIn writes it
     const count = Math.floor(points.length / 3);
     const center = min.add(max).scale(0.5);
     const [loX, loY, loZ, hiX, hiY, hiZ] = [min.x, min.y, min.z, max.x, max.y, max.z];
     const [cx, cy, cz] = [center.x, center.y, center.z];
-    const mids = new Float64Array(3 * count);
-    for (let at = 0; at < 3 * count; at += 3) {
-        mids[at] = (Math.max(points[at], loX) + Math.min(points[at], hiX)) / 2 - cx;
-        mids[at + 1] = (Math.max(points[at + 1], loY) + Math.min(points[at + 1], hiY)) / 2 - cy;
-        mids[at + 2] = (Math.max(points[at + 2], loZ) + Math.min(points[at + 2], hiZ)) / 2 - cz;
-    }
 
     // The polygon is found from the spots and every few points: curves bowed out of the nodes' plane reach outside
     // the polygon of the nodes alone. Found from real corners, it lies inside the outline of everything framed.
+    // Each point's middle is worked out where it is read, as blocksIn writes it, with no array of them all: that
+    // array was 31 MB on a 10,000-node graph of curves (issue #11330).
     const seeds = new Float64Array(spots.length + Math.ceil(count / SEED_STRIDE) * BLOCK);
     seeds.set(spots);
-    for (let i = 0, o = spots.length; i < count; i += SEED_STRIDE, o += BLOCK) {
-        seeds[o] = mids[3 * i];
-        seeds[o + 1] = mids[3 * i + 1];
-        seeds[o + 2] = mids[3 * i + 2];
+    for (let at = 0, o = spots.length; at < 3 * count; at += 3 * SEED_STRIDE, o += BLOCK) {
+        seeds[o] = (Math.max(points[at], loX) + Math.min(points[at], hiX)) / 2 - cx;
+        seeds[o + 1] = (Math.max(points[at + 1], loY) + Math.min(points[at + 1], hiY)) / 2 - cy;
+        seeds[o + 2] = (Math.max(points[at + 2], loZ) + Math.min(points[at + 2], hiZ)) / 2 - cz;
     }
 
     const depths = blockDepths(seeds, forward, distance);
@@ -1025,17 +1024,22 @@ function pointsOnOutline(
     const [fx, fy, fz] = [forward.x, forward.y, forward.z];
     const [rx, ry, rz] = [axes[0].x, axes[0].y, axes[0].z];
     const [ux, uy, uz] = [axes[1].x, axes[1].y, axes[1].z];
+    const acrossBands = insideBands(across);
+    const upwardBands = insideBands(upward);
     const kept: number[] = [];
     for (let at = 0; at < 3 * count; at += 3) {
-        const bx = mids[at];
-        const by = mids[at + 1];
-        const bz = mids[at + 2];
+        const bx = (Math.max(points[at], loX) + Math.min(points[at], hiX)) / 2 - cx;
+        const by = (Math.max(points[at + 1], loY) + Math.min(points[at + 1], hiY)) / 2 - cy;
+        const bz = (Math.max(points[at + 2], loZ) + Math.min(points[at + 2], hiZ)) / 2 - cz;
         const md = bx * fx + by * fy + bz * fz + distance;
-        if (
-            !strictlyInside(across, bx * rx + by * ry + bz * rz, md) ||
-            !strictlyInside(upward, bx * ux + by * uy + bz * uz, md)
-        ) {
-            kept.push(at);
+        const ax = bx * rx + by * ry + bz * rz;
+        const ux2 = bx * ux + by * uy + bz * uz;
+        const fast = inBand(acrossBands, ax, md) && inBand(upwardBands, ux2, md);
+        if (!fast) {
+            centeringWork.searched++;
+            if (!strictlyInside(across, ax, md) || !strictlyInside(upward, ux2, md)) {
+                kept.push(at);
+            }
         }
     }
 
@@ -1071,6 +1075,98 @@ function seedPolygon(
     const fine = outermostCorners(seeds, outside, axis, forward, distance, seen, PRUNE_ROUNDS[1]);
     const ring = outside.length > 0 && fine.length >= 3 ? fine : coarse;
     return ring.length < 3 ? null : polygonEdges(ring, seen);
+}
+
+/** How many slices of its width {@link insideBands} cuts a polygon into. */
+const BANDS = 256;
+
+/**
+ * A convex polygon ({@link polygonEdges}) cut into slices across the axis, each with the range of depths that lies
+ * inside every edge by more than its rounding from one side of the slice to the other: a point in a slice's range is
+ * {@link strictlyInside} for a comparison or two, with no search. Points near the outline are not in any range and
+ * get the full test. A 10,000-node graph of curves tested its 1,300,000 points with the search, about 80 ms of a
+ * layout switch (issue #11330).
+ */
+interface Bands {
+    readonly x0: number;
+    readonly scale: number;
+    readonly lo: Float64Array;
+    readonly hi: Float64Array;
+}
+
+/**
+ * The slices of a polygon ({@link Bands}).
+ * @param edges - The polygon's edges, from {@link polygonEdges}.
+ * @returns The slices.
+ */
+function insideBands(edges: Float64Array): Bands {
+    let [x0, x1, d0, d1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let e = 0; e < edges.length; e += 7) {
+        x0 = Math.min(x0, edges[e]);
+        x1 = Math.max(x1, edges[e]);
+        d0 = Math.min(d0, edges[e + 1]);
+        d1 = Math.max(d1, edges[e + 1]);
+    }
+
+    const lo = new Float64Array(BANDS).fill(Infinity);
+    const hi = new Float64Array(BANDS).fill(-Infinity);
+    const width = (x1 - x0) / BANDS;
+    const span = x1 - x0 + d1 - d0;
+    for (let b = 0; b < BANDS && width > 0; b++) {
+        const [low, high] = bandRange(edges, x0 + b * width, x0 + (b + 1) * width, span);
+        if (low < high) {
+            lo[b] = low;
+            hi[b] = high;
+        }
+    }
+
+    return { x0, scale: width > 0 ? 1 / width : 0, lo, hi };
+}
+
+/**
+ * The depths inside every edge of a polygon by more than its rounding, all the way across a slice from `xa` to `xb`:
+ * each edge bounds the depth on one side by a line in the place along the axis, worst at one of the two sides.
+ * @param edges - The polygon's edges, from {@link polygonEdges}.
+ * @param xa - The slice's near side along the axis.
+ * @param xb - Its far side.
+ * @param span - How far the polygon spans along the axis and in depth, which the slack is scaled by.
+ * @returns The lowest and highest depth; empty when the first is not below the second.
+ */
+function bandRange(edges: Float64Array, xa: number, xb: number, span: number): [number, number] {
+    let [low, high] = [-Infinity, Infinity];
+    for (let e = 0; e < edges.length && low < high; e += 7) {
+        // inside: ex * (d - od) - ed * (x - ox) > allowed
+        const [ox, od, ex, ed, , , allowed] = edges.subarray(e, e + 7);
+        // far more than the rounding of one product of the test, so a point in range passes it however it rounds
+        const slack = 1e-12 * span * (Math.abs(ex) + Math.abs(ed));
+        if (ex === 0) {
+            const outside = -ed * (xa - ox) <= allowed + slack || -ed * (xb - ox) <= allowed + slack;
+            high = outside ? -Infinity : high;
+            continue;
+        }
+
+        const margin = slack / Math.abs(ex);
+        const at = (x: number): number => od + (allowed + slack + ed * (x - ox)) / ex;
+        if (ex > 0) {
+            low = Math.max(low, at(xa) + margin, at(xb) + margin);
+        } else {
+            high = Math.min(high, at(xa) - margin, at(xb) - margin);
+        }
+    }
+
+    return [low, high];
+}
+
+/**
+ * Whether a point lies in its slice's range of {@link Bands}, so strictly inside the polygon.
+ * @param bands - The slices.
+ * @param x - The point's place along the axis.
+ * @param d - Its depth.
+ * @returns True when it does; false says nothing.
+ */
+function inBand(bands: Bands, x: number, d: number): boolean {
+    const b = Math.floor((x - bands.x0) * bands.scale);
+    return b >= 0 && b < BANDS && d > bands.lo[b] && d < bands.hi[b];
 }
 
 /**
@@ -1583,9 +1679,10 @@ function furthestCorner(
 
 /**
  * How many corners a fit's centering has weighed over all its halvings, how many it handed to the outline, and how
- * many blocks (nodes, on a graph) it walked over in all, once a walk, so a test can count the work.
+ * many blocks (nodes, on a graph) it walked over in all, once a walk, and how many curve points were near enough the
+ * outline to need the full polygon search ({@link insideBands}), so a test can count the work.
  */
-export const centeringWork = { corners: 0, outlined: 0, walked: 0 };
+export const centeringWork = { corners: 0, outlined: 0, walked: 0, searched: 0 };
 
 /**
  * How far sideways along `axis` a camera `distance` behind the center stands to draw the spots

@@ -8,9 +8,12 @@
  * a frame took about 500 ms. The scene's list of candidates now leaves hidden meshes out (a hidden source of
  * instances stays in, since its instances are drawn through it).
  *
- * Counted: hidden anchors in the candidate lists Babylon walked over the frames from a camera move until the frame is
+ * Counted: hidden meshes in the candidate lists Babylon walked over the frames from a camera move until the frame is
  * stable (0; one per labeled row per unfrozen frame before). Unchanged: the frame drawn, against the same graph with
- * the anchors walked as before.
+ * the hidden meshes walked as before.
+ *
+ * A row's anchor is now a scene node, not a mesh (issue #10978), so a labeled row adds no hidden mesh at all; the
+ * scene keeps a few hidden meshes of its own, which the walk still leaves out.
  */
 
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
@@ -113,9 +116,10 @@ describe("a camera move on a labeled batched graph", () => {
         const narrowed = await moveCamera(false);
         const walked = await moveCamera(true);
 
-        assert.isAtLeast(narrowed.anchors, NODES, "every labeled row hangs its label from a hidden anchor");
+        assert.isBelow(narrowed.anchors, NODES, "a labeled row hangs its label from no hidden mesh");
+        assert.isAbove(narrowed.anchors, 0, "the scene has hidden meshes to leave out");
         assert.isAbove(narrowed.lists, 0, "frames chose their meshes after the move");
-        assert.isAtLeast(walked.anchorsWalked, NODES, "handed every enabled mesh, Babylon walks the anchors");
+        assert.isAbove(walked.anchorsWalked, 0, "handed every enabled mesh, Babylon walks the hidden ones");
         assert.strictEqual(narrowed.anchorsWalked, 0, "no hidden mesh is walked to choose a frame's meshes");
         assertSameFrame(narrowed.frame, walked.frame, "the move draws the same frame");
     });

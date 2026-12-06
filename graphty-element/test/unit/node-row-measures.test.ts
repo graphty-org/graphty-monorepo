@@ -112,6 +112,37 @@ describe("a Node and a ColumnRow of one paint", () => {
     }
 });
 
+describe("a Node and a ColumnRow under a border drawn in from the outline", () => {
+    // A batched row ended its edges the border's whole width past its fill, a `Node` less along a slanted side, so a
+    // bordered node's edges drew a pixel apart on the two render paths (issue #11706).
+    for (const type of ["triangle", "ellipse", "rectangle"] as const) {
+        for (const position of ["inside", "center"] as const) {
+            it(`stop a line at the same place on a ${type}, border ${position}`, () => {
+                const { node, row } = nodeAndRow({
+                    shape: { type, size: 2 },
+                    texture: { color: "#6366F1" },
+                    border: { width: 0.4, color: "#000000", position },
+                });
+                assert.isAbove(row.borderReach, 0);
+                assert.strictEqual(row.borderReach, node.borderReach, "border reach");
+                const reaches = [0, 0.4, 1, Math.PI / 2, 2.5].map((angle) =>
+                    row.borderReachAlong({ x: Math.cos(angle), y: Math.sin(angle), z: 0 }),
+                );
+                if (type !== "rectangle") {
+                    assert.isTrue(
+                        reaches.some((reach) => reach !== row.borderReach),
+                        "a slanted side ends a line off the border's whole width",
+                    );
+                }
+                for (const angle of [0, 0.4, 1, Math.PI / 2, 2.5]) {
+                    const dir = { x: Math.cos(angle), y: Math.sin(angle), z: 0 };
+                    assert.strictEqual(row.borderReachAlong(dir), node.borderReachAlong(dir), `at ${String(angle)}`);
+                }
+            });
+        }
+    }
+});
+
 describe("roundRadiusOf", () => {
     const one = { x: 1, y: 1, z: 1 };
     const box = (x: number, y: number, z: number, cz = 0): { extendSize: typeof one; center: typeof one } => ({

@@ -97,6 +97,7 @@ import { sealedSet } from "../sealed";
 import { type DependencySources, visibilityCycle } from "../sets/dependencies";
 import type { SetWatch } from "../sets/notify";
 import type { CodedFact } from "../shared";
+import { PROVENANCE_VALUE } from "../sources/provenance";
 import type { HistoryCause } from "../types";
 import {
     assertConditions,
@@ -1526,7 +1527,15 @@ export function createVisibilityApi(sources: VisibilitySources): SessionVisibili
         const signature = signatureOf(filter);
         // ponytail: every entry rather than the ones the filter's paths name, so any run change
         // re-evaluates a filter; name the read runs if that ever costs a pass that matters.
-        return [...dispatcher.state.runs.values(), signature ?? {}];
+        // Which source supplied which element too: a condition made for a source judges only its
+        // elements, and a staged source's add writes its nodes, then its provenance. A read in
+        // between (under "batched" the layout reads the shown nodes as the rows arrive) evaluated
+        // the new rows as no source's and kept them all, under a tag the provenance did not move.
+        return [
+            ...dispatcher.state.runs.values(),
+            signature ?? {},
+            dispatcher.state.graph.values.get(PROVENANCE_VALUE),
+        ];
     };
 
     /**

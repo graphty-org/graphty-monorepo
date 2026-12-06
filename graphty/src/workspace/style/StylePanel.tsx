@@ -7,7 +7,7 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { Box, Checkbox, Stack, Tabs, Tooltip, VisuallyHidden } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
-import { cosmographOn, fileStylesOn } from "../features";
+import { fileStylesOn } from "../features";
 import { findTreeRow, isLocked, rowLayers as treeRowLayers } from "../graph-place/rows";
 import { errorWords } from "../project/words";
 import { RenderCount } from "../renderCount";
@@ -460,7 +460,6 @@ export function RowStyle({
                   colors,
                   dataVersion,
                   fileStylesOn(session),
-                  cosmographOn(session),
               ])
             : null;
     const drawn = new Map(
@@ -575,7 +574,7 @@ const SideSections = React.memo(
                     <PartsPanel ctx={ctx} />
                 ) : (
                     <section className="ws-style-group" data-group={ctx.side}>
-                        {sectionsFor(ctx.side, { cosmograph: cosmographOn(ctx.session) }).map((spec) =>
+                        {sectionsFor(ctx.side).map((spec) =>
                             spec.id === "text" ? (
                                 <LabelSection key={spec.id} ctx={ctx} />
                             ) : (

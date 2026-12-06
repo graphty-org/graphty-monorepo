@@ -419,7 +419,7 @@ import {
     type NodeThumbnailOptions,
 } from "./meshes/NodeThumbnail";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
-import { type Antialias, type LeanLines, pulledEdgesDefault } from "./meshes/PulledLineBatch";
+import { type Antialias, type LeanLines, pulledEdgesDefault, smoothLinesIn } from "./meshes/PulledLineBatch";
 import { keepLabelDepth, RichTextLabel } from "./meshes/RichTextLabel";
 import { onRewriteMissed } from "./meshes/RowPullPlugin";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
@@ -1522,7 +1522,6 @@ export class Graph implements GraphContext {
      * How the canvas multisamples: the constructor's `antialias`, or what {@link Graph.setAntialias}
      * changed it to. WebGPU, when it opens, is built the same way.
      * @returns The setting.
-     * @experimental cosmograph
      */
     get antialias(): Antialias {
         const above = this.#atRestAboveEdges;
@@ -1559,7 +1558,6 @@ export class Graph implements GraphContext {
      * {@link Graph.antialias} reads changes nothing.
      * @param value - The setting.
      * @returns Whether it was changed (or already was the setting).
-     * @experimental cosmograph
      */
     setAntialias(value: Antialias): boolean {
         // Writing back what `antialias` reads changes nothing: past `atRestAboveEdges` it reads "at-rest" while the
@@ -1688,6 +1686,7 @@ export class Graph implements GraphContext {
         // Get references from RenderManager for backward compatibility
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
+        this.#smoothLinesUnderShader();
         this.#notePaintDrawnOnFrames();
         this.camera = this.renderManager.camera;
         this.#hookCamera();
@@ -2741,25 +2740,10 @@ export class Graph implements GraphContext {
         // accelerator ever uploaded, which would become the resident one.
         //
         // Its undirected copy is looked up here too, while the data manager still holds the store
-        // that cached it: disposing that manager replaces that store, and a lookup afterwards
-        // would build a fresh copy no accelerator had ever seen -- so the release would free
-        // nothing and the real buffers would leak. It is looked up only when
-        // there is an accelerator with a `release` to hand it to: deriving it is a full CSR
-        // symmetrization of the whole edge list, and a graph that ran on the CPU must not pay for
-        // one at teardown to feed a release that does nothing.
+        // that cached it: disposing that manager replaces that store, and the copy the accelerator
+        // was handed would no longer be found -- so the real buffers would leak.
         const resident = this.#resident;
-        let residentUndirected: GraphSnapshot | undefined;
-        try {
-            if (resident !== null && typeof this.acceleration.accelerator?.release === "function") {
-                residentUndirected = this.dataManager.undirected(resident).snapshot;
-            }
-        } catch (error) {
-            // Symmetrizing a whole edge list is the one step here that can throw, and a throw would
-            // skip the manager teardown and the controller dispose below -- a leaked scene and a
-            // device that is never destroyed, to avoid leaking one buffer. The release that follows
-            // still frees the snapshot itself.
-            graphLogger.warn("An undirected copy could not be derived for release", { error });
-        }
+        const residentUndirected = resident === null ? undefined : this.residentCopy(resident);
 
         return () => {
             // The buffers go after the layout: disposing it is what stops the running simulation,
@@ -2774,6 +2758,19 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * The undirected copy of a snapshot that something derived, and so an accelerator can hold.
+     *
+     * Only one already derived: a copy derived for the release is a new object no accelerator ever
+     * saw, so freeing it frees nothing, and deriving it is a full symmetrization of every edge --
+     * on every freeze, which made each pause of a paced million-edge load derive one (issue #11665).
+     * @param snapshot - The snapshot.
+     * @returns Its derived undirected copy, or undefined when none was derived.
+     */
+    private residentCopy(snapshot: GraphSnapshot): GraphSnapshot | undefined {
+        return this.dataManager.peekUndirected(snapshot)?.snapshot;
+    }
+
+    /**
      * Frees the accelerator's device buffers for a snapshot the graph has stopped showing.
      *
      * `release` is feature-tested, never required: `GraphAccelerator` declares it through the index
@@ -2782,9 +2779,8 @@ export class Graph implements GraphContext {
      * layout simulation loads the undirected view of every snapshot -- and is skipped when the
      * graph is undirected already, where the two are one object.
      * @param snapshot - The snapshot to release; null before the first freeze, and nothing is done.
-     * @param undirected - Its undirected copy, when the caller already holds it. Left out, it is
-     * looked up here -- and only once there is something to release it to, so a graph running on
-     * the CPU never derives a copy nobody asked for.
+     * @param undirected - Its undirected copy when one was derived ({@link residentCopy}); left
+     * out, it is looked up here, from the store that holds the snapshot now.
      */
     private releaseSnapshot(snapshot: GraphSnapshot | null, undirected?: GraphSnapshot): void {
         const { accelerator } = this.acceleration;
@@ -2810,8 +2806,8 @@ export class Graph implements GraphContext {
 
         free(snapshot);
 
-        const copy = undirected ?? this.dataManager.undirected(snapshot).snapshot;
-        if (copy !== snapshot) {
+        const copy = undirected ?? this.residentCopy(snapshot);
+        if (copy !== undefined && copy !== snapshot) {
             free(copy);
         }
     }
@@ -3161,6 +3157,7 @@ export class Graph implements GraphContext {
         });
         this.engine = this.renderManager.engine;
         this.scene = this.renderManager.scene;
+        this.#smoothLinesUnderShader();
         this.#notePaintDrawnOnFrames();
         this.#tellPicksTheRows();
         this.camera = this.renderManager.camera;
@@ -3227,6 +3224,7 @@ export class Graph implements GraphContext {
             },
             nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
             idAt: (row) => this.dataManager.nodeIdAtRow(row),
+            held: () => this.updateManager.nodesWithHeldMeshes(),
         });
     }
 
@@ -5840,6 +5838,16 @@ export class Graph implements GraphContext {
      */
     getRowTable(): RowTable | null {
         return this.#rowTable;
+    }
+
+    /**
+     * Under `antialias` "shader", have the scene's edge lines smooth their own straight lines on either render path
+     * (`smoothsLines`), so the object path draws the picture the batched path's lean program draws (#10593).
+     */
+    #smoothLinesUnderShader(): void {
+        if (this.#antialias === "shader") {
+            smoothLinesIn(this.scene);
+        }
     }
 
     /**

@@ -2957,8 +2957,13 @@ export class UpdateManager implements Manager {
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
      * @param least - How many nodes a frame paints whatever the clock says.
+     * @returns True when it put any node first.
      */
-    private paintInViewFirst(painter: StylePainter, rows: Pick<ReadonlyMap<number, Node>, "get">, least: number): void {
+    private paintInViewFirst(
+        painter: StylePainter,
+        rows: Pick<ReadonlyMap<number, Node>, "get">,
+        least: number,
+    ): boolean {
         const waiting = painter.pendingNodeCount;
         const camera = this.graphContext.getScene().activeCamera;
         // Under "batched" a row with no `Node` is read from the row table, and goes first only while its paint keeps
@@ -2966,7 +2971,7 @@ export class UpdateManager implements Manager {
         const batches = this.graphContext.getNodeBatches?.() ?? null;
         const table = batches === null ? null : (this.graphContext.getRowTable?.() ?? null);
         if (this.inViewFirst || waiting <= least || !camera || (batches !== null && table === null)) {
-            return;
+            return false;
         }
         this.inViewFirst = true;
         const planes = Frustum.GetPlanes(camera.getViewMatrix().multiply(camera.getProjectionMatrix()));
@@ -3004,6 +3009,7 @@ export class UpdateManager implements Manager {
             }
         }
         painter.promoteNodes((row) => first.get(row) ?? Number.POSITIVE_INFINITY);
+        return first.size > 0;
     }
 
     /**
@@ -3117,12 +3123,12 @@ export class UpdateManager implements Manager {
         const least = minimumWorkPerFrame()
             ? MINIMUM_PAINT_BATCH
             : Math.max(NODE_PAINT_BATCH, Math.ceil(nodes / REPAINT_FRAMES));
-        const ranked = this.inViewFirst;
-        this.paintInViewFirst(painter, rows, least);
         // The frame that just put the nodes in view first paints only the nearest few whatever the clock says, so the
         // node a reader looks at is drawn on it: a batch's worth of labels (313 at 10,000 nodes, about 0.4 ms each)
-        // held that frame back by more than 100 ms (issue #11462). The frames after paint their share as before.
-        const floor = !ranked && this.inViewFirst ? Math.min(least, FIRST_VIEW_PAINT) : least;
+        // held that frame back by more than 100 ms (issue #11462). The frames after paint their share as before. A
+        // frame that put none first (a load's rows no batch draws yet, a new size) paints its share too: cut to the
+        // few, it only added a frame to the repaint.
+        const floor = this.paintInViewFirst(painter, rows, least) ? Math.min(least, FIRST_VIEW_PAINT) : least;
         const { resized, rebuilt } = disposeLabelsTogether(() => {
             const start = performance.now();
             const {

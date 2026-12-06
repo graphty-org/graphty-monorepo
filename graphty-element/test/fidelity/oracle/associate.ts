@@ -179,8 +179,27 @@ export function shapeOf(p: Prim): PShape | null {
         case 0:
             return curvedShapeOf(p);
         default:
-            return "other";
+            // a curve its program flattened into short segments (Cytoscape Web's SVG export draws a circle as 80
+            // straight lines, cx2-imatinib-smpdb) is told as the curve it is
+            return p.corners >= FLATTENED_CURVE_CORNERS && onEllipse(p) ? "ellipse" : "other";
     }
+}
+
+/** The fewest corners of a polygon read as a curve flattened into segments: more than any polygon shape class has. */
+const FLATTENED_CURVE_CORNERS = 16;
+
+/**
+ * Whether every point of an outline lies on the ellipse its box holds, within 6% of the radius there.
+ * @param p - a closed primitive
+ * @returns true on the ellipse
+ */
+function onEllipse(p: Prim): boolean {
+    const b = p.box;
+    const a = (b.x1 - b.x0) / 2;
+    const c = (b.y1 - b.y0) / 2;
+    const mx = b.x0 + a;
+    const my = b.y0 + c;
+    return a > 0 && c > 0 && p.points.every(([x, y]) => Math.abs(Math.hypot((x - mx) / a, (y - my) / c) - 1) < 0.06);
 }
 
 /**
@@ -199,9 +218,7 @@ function curvedShapeOf(p: Prim): PShape | null {
     }
     const mx = b.x0 + a;
     const my = b.y0 + c;
-    // how far each point is off the ellipse, as a share of the radius there
-    const off = p.points.map(([x, y]) => Math.abs(Math.hypot((x - mx) / a, (y - my) / c) - 1));
-    if (Math.max(...off) < 0.06) {
+    if (onEllipse(p)) {
         return "ellipse";
     }
     let area = 0;

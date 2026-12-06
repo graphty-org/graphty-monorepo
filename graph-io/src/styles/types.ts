@@ -1481,6 +1481,8 @@ export type StyleTool =
     | "cytoscape-fallbacks"
     /** Cytoscape.js 3.x. */
     | "cytoscape-js"
+    /** Cytoscape Web (web.cytoscape.org), which draws a CX2 file with Cytoscape.js. */
+    | "cytoscape-web"
     /** Graphviz. */
     | "graphviz"
     /** yEd and yFiles for Java 2.x. */

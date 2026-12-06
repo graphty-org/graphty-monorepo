@@ -639,6 +639,13 @@ export interface EdgeIdentityService {
      * @returns One entry per member: its edge's id, or undefined when it binds no single edge.
      */
     idsOf(members: readonly EdgeMember[]): (EdgeId | undefined)[];
+    /**
+     * An edge's own `id` value, as its record arrived: the record a session read gives carries the
+     * element's edge id under `id` instead, so a writer saving the record reads the file's here.
+     * @param id - The session edge id.
+     * @returns The value, or undefined when the record holds none or the graph no such edge.
+     */
+    ownId(id: EdgeId): unknown;
 }
 
 /** The graph value naming where the graph was last loaded from. */
@@ -824,6 +831,8 @@ export interface MovedEndpoints {
  * @param merged - The nodes merged away.
  * @param moved - Their edges' records, with each end already on the kept node.
  * @param endpoints - The keys `moved` names its ends by.
+ * @param ids - Each moved edge's own id, by position in `moved`: an edge keeps its id, so the loads
+ * that supplied it and a run's edge values still find it (issue #11680).
  * @returns The command.
  */
 export function mergeNodesCommand(
@@ -832,6 +841,7 @@ export function mergeNodesCommand(
     merged: readonly NodeId[],
     moved: readonly RecordInput[],
     endpoints: MovedEndpoints,
+    ids: readonly EdgeId[],
 ): BatchCommand {
     const steps: DataApplyCommand[] = [];
     if (values !== undefined && Object.keys(values).length > 0) {
@@ -845,7 +855,13 @@ export function mergeNodesCommand(
     if (moved.length > 0) {
         steps.push({
             op: "data.apply",
-            mutation: { kind: "add-edges", records: moved, source: endpoints.source, target: endpoints.target },
+            mutation: {
+                kind: "add-edges",
+                records: moved,
+                source: endpoints.source,
+                target: endpoints.target,
+                ids,
+            },
         });
     }
 

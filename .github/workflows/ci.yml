@@ -2879,11 +2879,16 @@ jobs:
             - name: Install the browser
               run: pnpm exec playwright install ${{ matrix.browser }}
 
+            # Its own limit, under the job's: a scenario whose wait never ends is stopped here, and the test names it
+            # and keeps its screenshot, where reaching the job's limit cancels the job with no log (#11678). The
+            # WebKit run takes about 19 minutes of the job's 30, after about 2.5 of setup.
             - name: Run the selection workspace's acceptance test
+              timeout-minutes: 25
               run: node graphty/acceptance/selection-workspace-uat.mjs --dist graphty/dist --browser ${{ matrix.browser }} --out "$RUNNER_TEMP/selection-workspace"
 
             - name: Keep the screenshots of failed scenarios
               if: failure()
+              timeout-minutes: 2
               uses: actions/upload-artifact@v7
               with:
                   name: selection-workspace-${{ matrix.browser }}

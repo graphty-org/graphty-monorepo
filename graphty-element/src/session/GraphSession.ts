@@ -52,7 +52,7 @@ import { DataConfig } from "../config/DataConfig";
 import { defaultEdgeStyle } from "../config/EdgeStyle";
 import { backgroundColorOf } from "../config/GraphStyle";
 import { defaultNodeStyle } from "../config/NodeStyle";
-import { createEdgeCounter, EDGE_ID_COLUMN, edgeIdOf, pairsOrdered } from "../data/edgeIdentity";
+import { createEdgeCounter, EDGE_ID_COLUMN, edgeCounterOf, edgeIdOf, pairsOrdered } from "../data/edgeIdentity";
 import { GraphStore, type Renumbering } from "../data/GraphStore";
 import { containersOf, GROUPS_VALUE, groupsOf } from "../data/groups";
 import { readonlyPositions } from "../data/lane";
@@ -3954,6 +3954,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         executionTicks++;
         advanceTick();
     };
+    /**
+     * How many of its moves were a result landing that nothing in the stack, the filters or an open
+     * filter draft reads: a new run's result, before a layer names it (issue #11696).
+     */
+    let unreadResultTicks = 0;
     /** How many of its moves were a visibility mask or a peek moving: what no value of an element reads. */
     let viewTicks = 0;
     const advanceViewTick = (): void => {
@@ -4244,6 +4249,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             return Array.from(edgeRowsOf(now, members), (row) =>
                 row < 0 || counters === null ? undefined : edgeIdOf(counters.data[row]),
             );
+        },
+        ownId: (id) => {
+            const counter = edgeCounterOf(id);
+            const row = counter === INVALID_INDEX ? INVALID_INDEX : snapshot().edgeIndexOf(counter);
+            return row === INVALID_INDEX ? undefined : records.edgeAttributes(row)?.id;
         },
     };
     // Which halves carry a value path: what a dependency and an attribute filter leaf read.
@@ -4772,6 +4782,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             const result = runs.get(change.run.id)?.result;
             if (result !== resultsSeen.get(change.run.id)) {
                 resultsSeen.set(change.run.id, result);
+                if (resultUnread(change.run.id)) {
+                    unreadResultTicks++;
+                }
                 advanceTick();
             }
 
@@ -6074,8 +6087,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         stateRevision: () => stateRevision,
         stateRevisionBesidesPointer: () => stateRevisionBesidesPointer,
         inputRevisionBesidesPointer: () => frozenTick() - pointerTicks,
-        inputRevisionBesidesExecutions: () => frozenTick() - executionTicks,
-        inputRevisionBesidesPointerAndExecutions: () => frozenTick() - pointerTicks - executionTicks,
+        inputRevisionBesidesExecutions: () => frozenTick() - executionTicks - unreadResultTicks,
+        inputRevisionBesidesPointerAndExecutions: () =>
+            frozenTick() - pointerTicks - executionTicks - unreadResultTicks,
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
@@ -6560,6 +6574,22 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
                 reads(condition.rule) ? [{ kind: "filter", id: condition.id }] : [],
             ),
         ];
+    }
+
+    /**
+     * Whether nothing a style count reads can read a run's result: no layer names the run, and no
+     * layer rule, filter or open filter draft reads it through a step. A set that reads it moves
+     * the sets revision when its members do.
+     * @param id - The run.
+     * @returns True when its result landing changes no count.
+     */
+    function resultUnread(id: RunId): boolean {
+        const layers = stack?.list() ?? [];
+        return (
+            !layers.some((layer) => JSON.stringify(layer).includes(id)) &&
+            runReaders(id).length === 0 &&
+            !draftReads(id)
+        );
     }
 
     /**

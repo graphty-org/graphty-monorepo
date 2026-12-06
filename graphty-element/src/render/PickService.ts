@@ -721,17 +721,22 @@ export function rowUnderPoint(scene: Scene, x: number, y: number): RowUnderPoint
         return { id: (label.metadata as { nodeId?: NodeIdType } | null | undefined)?.nodeId };
     }
 
-    const batched = rows?.shapeRayHit(x, y);
-    if (batched !== undefined && batched !== null) {
-        // The row's node, as the node ID target names a batched row on a move: hover is delivered to a built `Node`.
-        return { id: held?.rows.idAt(batched.row) };
-    }
-
+    // The nearer of the batched rows and the built nodes, a model among them tested by its own mesh, as pickAsDrawn
+    // takes the nearer of the rows and Babylon's pick (issue #11291); a tie goes to the row, as there.
+    const batched = rows?.shapeRayHit(x, y) ?? null;
     let id: NodeIdType | undefined;
     if (held !== undefined) {
         const scan = frozenRowScanOf(scene) ?? nearRayScan(scene, held.rows, x, y);
-        const hit = scan.shapeRayHit(x, y)?.row;
-        id = hit === undefined ? undefined : (scan.nodeAt(hit) as FrozenNode | undefined)?.id;
+        const hit = scan.shapeRayHit(x, y, true);
+        id =
+            hit === null || hit.distance >= (batched?.distance ?? Infinity)
+                ? undefined
+                : (scan.nodeAt(hit.row) as FrozenNode | undefined)?.id;
+    }
+
+    if (id === undefined && batched !== null) {
+        // The row's node, as the node ID target names a batched row on a move: hover is delivered to a built `Node`.
+        return { id: held?.rows.idAt(batched.row) };
     }
 
     // A node drawn smaller than the pointer can land on is found within NODE_PICK_MIN_RADIUS_PX, as a click finds it
@@ -958,15 +963,21 @@ export class RowScan {
      * The row at a canvas point.
      * @param x - X in CSS pixels.
      * @param y - Y in CSS pixels.
+     * @param ownMeshes - Also test a row the scan leaves to Babylon (a model) by its own pick mesh, as Babylon's pick
+     *     tests it, for an answer with no Babylon pick over every mesh ({@link rowUnderPoint}).
      * @returns The nearest row hit, or null.
      */
-    shapeRayHit(x: number, y: number): RowHit | null {
+    shapeRayHit(x: number, y: number, ownMeshes = false): RowHit | null {
         const { scene, rowRay } = this;
         scene.createPickingRayToRef(x, y, null, this.worldRay, null, false);
-        return this.walk(this.worldRay, (world) => {
-            scene.createPickingRayToRef(x, y, world, rowRay, null, false);
-            return rowRay;
-        });
+        return this.walk(
+            this.worldRay,
+            (world) => {
+                scene.createPickingRayToRef(x, y, world, rowRay, null, false);
+                return rowRay;
+            },
+            ownMeshes,
+        );
     }
 
     /**
@@ -1342,9 +1353,10 @@ export class RowScan {
      * Walk the rows a ray can reach, nearest first, stopping past the best hit.
      * @param ray - The ray in world space.
      * @param rayFor - The ray Babylon would test a mesh with this world matrix against.
+     * @param ownMeshes - Test a row left to Babylon by its own pick mesh ({@link RowScan.shapeRayHit}).
      * @returns The nearest row hit, or null.
      */
-    private walk(ray: Ray, rayFor: (world: Matrix) => Ray): RowHit | null {
+    private walk(ray: Ray, rayFor: (world: Matrix) => Ray, ownMeshes = false): RowHit | null {
         pickWork.rowScans++;
         const root = this.root?.computeWorldMatrix() ?? this.identity;
         root.invertToRef(this.inverse);
@@ -1365,7 +1377,7 @@ export class RowScan {
                 break;
             }
 
-            const hit = this.narrow(row, root, rayFor);
+            const hit = this.narrow(row, root, rayFor) ?? (ownMeshes ? this.ownMeshHit(row, rayFor) : null);
             if (
                 hit?.hit === true &&
                 (best === null ||
@@ -1577,6 +1589,18 @@ export class RowScan {
             this.world,
             false,
         );
+    }
+
+    /**
+     * Babylon's test of a row's own pick mesh, as its pick over the meshes tests it: for a row the scan leaves to
+     * Babylon, a model picked by its whole box (`NodeMesh.createModelInstance`).
+     * @param row - The row.
+     * @param rayFor - The ray for a world matrix.
+     * @returns What Babylon found, or null when the row has no pickable mesh of its own.
+     */
+    private ownMeshHit(row: number, rayFor: (world: Matrix) => Ray): PickingInfo | null {
+        const mesh = this.nodeAt(row)?.drawnPickMesh;
+        return mesh && drawnPickable(mesh) ? mesh.intersects(rayFor(mesh.computeWorldMatrix()), false) : null;
     }
 
     /**

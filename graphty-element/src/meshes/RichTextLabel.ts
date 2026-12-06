@@ -17,6 +17,7 @@ import { BadgeStyleManager } from "../BadgeStyleManager";
 import { type RichTextStyleType } from "../config";
 import { DEFAULT_LABEL_GRADIENT_COLORS } from "../config/RichTextStyle";
 import { GraphtyLogger, type Logger } from "../logging";
+import { syncWorldMatrix } from "../render/syncWorldMatrix";
 import { toColorValue } from "../session/styles/channels";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { addGradientStops, gradientOffsets } from "./edgeGradient";
@@ -1607,8 +1608,8 @@ export class RichTextLabel {
         // Pixels of the drawn frame: the canvas's CSS pixels times the element's pixel ratio.
         if (!this.inAtlas) {
             // Its world matrix as of now: the node it hangs from may have been rescaled this frame
-            // (`node.sizeSpace`), after Babylon last computed the label's.
-            mesh.computeWorldMatrix(true);
+            // (`node.sizeSpace`), after Babylon last computed the label's. Not forced: see syncWorldMatrix.
+            syncWorldMatrix(mesh);
         }
         const onScreen = this.screenFontPx(camera);
         if (onScreen <= 0) {

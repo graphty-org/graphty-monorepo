@@ -280,7 +280,18 @@ export class EdgeIdTarget {
                 this.counts.draws++;
             }
         });
-        scene.customRenderTargets.push(this.target);
+        // Not among the scene's targets until the first read (see engage).
+    }
+
+    /**
+     * Join the scene's render targets, at the first read. Joined at once, the target was drawn in
+     * the first frame and its program compiled by every `scene.isReady()` the render loop asks
+     * after a change, while no pointer had read it (issue #11698).
+     */
+    private engage(): void {
+        if (!this.scene.customRenderTargets.includes(this.target)) {
+            this.scene.customRenderTargets.push(this.target);
+        }
     }
 
     /**
@@ -296,6 +307,8 @@ export class EdgeIdTarget {
         if (this.disposed) {
             return null;
         }
+
+        this.engage();
 
         if (this.builtAt !== edgeDrawChanges.count) {
             this.rebuild();
@@ -414,6 +427,7 @@ export class EdgeIdTarget {
 
     /** Keep whole reads from now on, on WebGPU, and draw a frame to take the first. */
     private arm(): void {
+        this.engage();
         this.unasked = 0;
         if (!this.armed && this.scene.getEngine().isWebGPU) {
             this.armed = true;

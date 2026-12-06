@@ -1824,6 +1824,7 @@ export interface GraphFraming {
         readonly max: readonly [number, number];
     };
     readonly extent: "drawn" | "centers";
+    readonly maxZoom?: number;
     readonly padding?: number;
 }
 

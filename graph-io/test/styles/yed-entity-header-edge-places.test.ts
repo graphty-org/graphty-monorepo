@@ -254,7 +254,12 @@ describe("a yEd GML edge label", () => {
         expect(at[2]).toBeNull();
     });
 
-    it("keeps graphty's place for a free label", async () => {
-        expect((await placeOf("gml", gml('model "free" position "anywhere" x 10 y -20')))[0]).toBeNull();
+    it("centers a free label where its line leaves the source, whatever box the file stores", async () => {
+        // gml-specimen-edge-labels-p2 free-offset: yEd does not read a free label's box from GML
+        const at = await placeOf("gml", gml('model "free" position "anywhere" x 10 y -20'));
+        expect(at[0]).toBe("center");
+        // the line leaves the source at (20,0), and graphty-element hangs the label at (50,0)
+        expect(at[1]).toBeCloseTo(20 - 50, 2);
+        expect(at[2]).toBeNull();
     });
 });

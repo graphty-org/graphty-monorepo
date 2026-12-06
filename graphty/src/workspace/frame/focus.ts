@@ -1,3 +1,5 @@
+import { flushSync } from "react-dom";
+
 /**
  * Whether keyboard focus has fallen to the page itself, as it does when the control holding it
  * is removed (WCAG 2.4.3): the caller then hands it on to a stated target. A control that holds
@@ -112,6 +114,27 @@ export function focusOpenedGraphLater(to?: () => void): (focus?: boolean) => voi
             to();
         }
     };
+}
+
+/**
+ * Draws a workspace change at once and puts focus in the control it shows, in the same task, so
+ * keys typed right after the command's own key reach that control rather than the workspace's
+ * shortcuts (#11259). Only when the control is still not there (a place drawn later) does focus
+ * wait a frame for it.
+ * @param draw - the workspace change that shows the control.
+ * @param find - finds the control.
+ * @returns the control focused at once, or null when focus waits a frame.
+ */
+export function focusOnceDrawn(draw: () => void, find: () => HTMLElement | null): HTMLElement | null {
+    flushSync(draw);
+    const now = find();
+    if (now === null) {
+        requestAnimationFrame(() => {
+            find()?.focus();
+        });
+    }
+    now?.focus();
+    return now;
 }
 
 /**

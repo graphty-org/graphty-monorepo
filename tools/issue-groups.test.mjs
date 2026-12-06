@@ -1220,6 +1220,52 @@ describe("jobs", () => {
         assert.deepEqual(ledgerJobs(l, q([4, "high"]), NOW).rescan, [4], "each import replaces the blocked list");
     });
 
+    it("never offers a scan-blocked issue routed into a group of its own (#11660)", () => {
+        const l = fresh();
+        const due = new Date(NOW + HOUR).toISOString();
+        importScan(
+            l,
+            {
+                builtAt: new Date(NOW).toISOString(),
+                jobs: [],
+                blocked: [{ issue: 4, prs: [], reason: "owner-only", due }],
+            },
+            NOW,
+        );
+        route(l, { n: 4, why: "routed by hand", now: NOW, facts: factsOf() });
+        assert.deepEqual(ledgerJobs(l, q([4, "high"]), NOW).jobs, []);
+        assert.deepEqual(
+            ledgerJobs(l, q([4, "high"]), NOW + 2 * HOUR).jobs.map((j) => j.issues),
+            [[4]],
+            "past its due time it is offered again",
+        );
+    });
+
+    it("holds a scan-blocked issue until its due time, even past 2 hours after the scan (#11660)", () => {
+        const l = fresh();
+        const due = new Date(NOW + 5 * HOUR).toISOString();
+        importScan(
+            l,
+            { builtAt: new Date(NOW).toISOString(), jobs: [], blocked: [{ issue: 4, prs: [], reason: "waits", due }] },
+            NOW,
+        );
+        const r = ledgerJobs(l, q([4, "high"]), NOW + 3 * HOUR);
+        assert.deepEqual([r.jobs, r.rescan], [[], []]);
+        assert.deepEqual(ledgerJobs(l, q([4, "high"]), NOW + 6 * HOUR).rescan, [4]);
+    });
+
+    it("never offers a routed issue with a live wait, and refuses a wait already past its due time (#11660)", () => {
+        const l = fresh();
+        l.scannedAt = new Date(NOW).toISOString();
+        addWait(l, { n: 4, on: "scan-block", why: "owner", now: NOW, due: new Date(NOW + HOUR).toISOString() });
+        route(l, { n: 4, why: "routed by hand", now: NOW, facts: factsOf() });
+        assert.deepEqual(ledgerJobs(l, q([4, "high"]), NOW).jobs, []);
+        assert.throws(
+            () => addWait(l, { n: 5, on: "scan-block", why: "x", now: NOW, due: new Date(NOW - 1).toISOString() }),
+            /already passed/,
+        );
+    });
+
     it("offers a blocked issue again past the block's due time, and names critical/high blocks with no end", () => {
         const l = fresh();
         const blocked = [

@@ -95,6 +95,13 @@ export interface ArrangementEngine {
      * @param places - The places by id; empty for nowhere in particular.
      */
     seed?(places: ReadonlyMap<NodeId, { readonly x: number; readonly y: number; readonly z: number }>): void;
+    /**
+     * A source is about to be refreshed, replaced or reloaded: under `behavior.layout.holdDrawnNodes`
+     * the nodes the graph holds now stay where they are while the layout places what it brings.
+     * Absent on an engine that moves nothing on its own.
+     * @param ids - The nodes the graph holds before the source grows.
+     */
+    holdDrawn?(ids: ReadonlySet<NodeId>): void;
 }
 
 /** Where a capture is sealed: the history's seal target. */

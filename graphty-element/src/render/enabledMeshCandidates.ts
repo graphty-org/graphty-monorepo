@@ -21,6 +21,12 @@ import type { Scene } from "@babylonjs/core/scene.js";
  * cached) and checked it before reading the mask, and on a 10,000-label graph that walk was most
  * of the frame after a layout switch (issue #11330). Whatever reads a plane's matrix computes it
  * when it reads it (`computeWorldMatrix`, `getWorldMatrix`), in the same frame, from the same camera.
+ *
+ * A hidden mesh (`isVisible` false) that is no instance's source is left out for the same reason: Babylon draws
+ * only a visible mesh, yet it still paid each one's readiness check and world matrix before reading the flag. On
+ * the batched path every labeled row keeps a hidden anchor mesh its label hangs from, so a camera move at 100,000
+ * labeled rows walked 100,000 meshes that draw nothing (issue #11604); a label the declutter hides is another. A
+ * hidden source of instances stays in: Babylon draws its instances through it.
  * @param scene - The scene whose candidate list is narrowed.
  */
 export function drawOnlyEnabledMeshes(scene: Scene): void {
@@ -30,7 +36,7 @@ export function drawOnlyEnabledMeshes(scene: Scene): void {
         const { meshes } = scene;
         let count = 0;
         for (const mesh of meshes) {
-            if (mesh.layerMask !== 0 && mesh.isEnabled(false)) {
+            if (mesh.layerMask !== 0 && (mesh.isVisible || mesh.hasInstances) && mesh.isEnabled(false)) {
                 data[count++] = mesh;
             }
         }

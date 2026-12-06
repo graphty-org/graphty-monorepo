@@ -574,6 +574,21 @@ export interface DataService {
      */
     apply(mutation: DataMutation, draft: Draft, after?: UndoableContext["after"]): void;
     /**
+     * Apply one mutation that is large enough to be written as a load is, in slices with a frame
+     * between them and load progress after each; see `Ingest.applyPaced`.
+     * @param mutation - The mutation.
+     * @param draft - The command's draft.
+     * @param signal - Fires when the command is canceled.
+     * @param after - As for {@link DataService.apply}.
+     * @returns Settles once it is written; null when it is not written this way, and `apply` writes it.
+     */
+    applyPaced?(
+        mutation: DataMutation,
+        draft: Draft,
+        signal: AbortSignal,
+        after?: UndoableContext["after"],
+    ): Promise<void> | null;
+    /**
      * Carry out one import, writing through the graph primitives in `draft`.
      * @param command - The import.
      * @param draft - The command's draft.
@@ -965,8 +980,18 @@ const dataApply: UndoableDefinition<DataApplyCommand> = {
         return Object.freeze({ ...command, mutation: Object.freeze({ ...mutation, records }) });
     },
     execute: (command, ctx) => {
-        serviceOf(ctx.services.data).apply(command.mutation, ctx.draft, ctx.after);
-        refreshDerivedAfter(ctx);
+        const service = serviceOf(ctx.services.data);
+        // A large edge add is written in slices with a frame between them, so its progress shows (issue #11646).
+        const paced = service.applyPaced?.(command.mutation, ctx.draft, ctx.signal, ctx.after) ?? null;
+        if (paced === null) {
+            service.apply(command.mutation, ctx.draft, ctx.after);
+            refreshDerivedAfter(ctx);
+            return undefined;
+        }
+
+        return paced.then(() => {
+            refreshDerivedAfter(ctx);
+        });
     },
 };
 

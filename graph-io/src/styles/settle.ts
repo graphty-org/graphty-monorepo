@@ -706,9 +706,13 @@ export function settleFor(
     }
     labelGrid(extracted, snapshot, work, options.frame ?? null);
     renameAll(extracted, snapshot, work, tool);
+    const maxZoom = defaults?.fitMaxZoom?.value;
     const lengths: StyleLengths = graphty
         ? { units: "scene" }
-        : lengthsOf(defaults, snapshot.nodeCount, () => medianHalfDiagonal(extracted, snapshot, work));
+        : {
+              ...lengthsOf(defaults, snapshot.nodeCount, () => medianHalfDiagonal(extracted, snapshot, work)),
+              ...(maxZoom === undefined ? {} : { maxZoom }),
+          };
     const notes = [...extracted.styles.notes, ...nearestNotes(work)];
     return {
         ...extracted,

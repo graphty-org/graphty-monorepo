@@ -232,7 +232,6 @@ export function tooLargeError(
  * under `"objects"` the {@link DEFAULT_LIMITS} stand, because their reason (the heap a node of
  * meshes costs) still holds there. `fullDetailTriangleBudget` is honored on both paths. A field
  * left out keeps its default.
- * @experimental cosmograph
  */
 export type LimitsOption = Partial<
     Pick<Limits, "renderCeiling" | "edgesDrawn" | "objectRows" | "objectEdges" | "fullDetailTriangleBudget">

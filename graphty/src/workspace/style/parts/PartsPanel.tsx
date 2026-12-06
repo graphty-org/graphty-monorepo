@@ -13,18 +13,17 @@ import type { Channel } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React, { useRef, useState } from "react";
 
-import { cosmographOn } from "../../features";
 import { findTreeRow } from "../../graph-place/rows";
 import { isTypingTarget } from "../../keys/keys";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { LabelSection } from "../LabelSection";
 import type { RowContext } from "../PropertyRow";
 import { Section } from "../Section";
-import { experimentChannelsOff, optionTileWord, type SectionSpec } from "../words";
+import { optionTileWord, type SectionSpec } from "../words";
 import { itemWord, partWord } from "./find";
 import { FindSettingBox, FindSettingResults } from "./FindSetting";
 import { PartPage } from "./PartPage";
-import { itemChannels, partChannels, partsFor, type PartSpec } from "./parts";
+import { itemChannels, partChannels, PARTS, type PartSpec } from "./parts";
 
 /**
  * Every channel the row's layers write, a label style's fields counted as their own channels.
@@ -102,7 +101,7 @@ export function PartsPanel({ ctx: row }: Readonly<{ ctx: RowContext }>): React.J
     const [query, setQuery] = useState("");
     const box = useRef<HTMLInputElement>(null);
     const ctx: RowContext = { ...row, pickers: "listbox" };
-    const parts = partsFor(ctx.side, experimentChannelsOff({ cosmograph: cosmographOn(ctx.session) }));
+    const parts = PARTS[ctx.side];
     const writes = writesOf(ctx.session, ctx);
     const written = (channel: Channel): boolean => writes.has(channel) || (ctx.many?.count(channel) ?? 0) > 0;
     // "/" in the panel, outside a text field, is Find a setting's: the graph's Find keeps it elsewhere.

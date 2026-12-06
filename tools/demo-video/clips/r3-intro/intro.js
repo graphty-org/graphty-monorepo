@@ -7,11 +7,9 @@ import { onMap } from "../ch6/map.js";
 import { hideLegend, inspector } from "../r2-5b-and-more/more.js";
 
 /**
- * Intro takes leave the cosmograph experiment off: with it on, a 2D/3D switch re-lays the graph
- * from a jumble of giant spheres, and 2D draws no edges (README.md, "Known app defects"). And
- * file-styles off, as for every bank clip.
+ * Intro takes leave file-styles off, as for every bank clip.
  */
-export const INTRO_CLIP = { chapter: 0, featuresOff: ["file-styles", "cosmograph"] };
+export const INTRO_CLIP = { chapter: 0, featuresOff: ["file-styles"] };
 
 /** The canvas color for the intro: the stage's deep navy, so saturated nodes glow. */
 export const DARK = "0B1020";

@@ -431,6 +431,50 @@ const CYTOSCAPE_DESKTOP_CORNERS: ToolDefaultValue<number> = v(
 );
 
 /**
+ * How Cytoscape.js draws dashes, rounded corners and arrowheads, which Cytoscape Web draws with.
+ * @returns the drawing rules
+ */
+function cytoscapeJsDrawing(): Pick<
+    ToolDefaults,
+    "dashes" | "roundedCornerRadius" | "roundedCornerFraction" | "arrowhead"
+> {
+    return {
+        // drawEdgePath: `dotted` 1 1 and `dashed` its line-dash-pattern, 6 3 by default, butt-capped, whatever the width
+        dashes: {
+            dashed: fixedDash(6, 3, `${CYJS} 18667 (line-dash-pattern [6, 3]) and 29961`),
+            dotted: fixedDash(1, 1, `${CYJS} 29958 (drawEdgePath: setLineDash([1, 1]))`),
+        },
+        roundedCornerRadius: cornerCap(),
+        roundedCornerFraction: v(1 / 4, `${CYJS} 4386 (getRoundRectangleRadius: a quarter of the shorter side)`),
+        arrowhead: {
+            // getArrowWidth, and the triangle's points at +-0.15, -0.3 of it
+            length: (size, width) => 0.3 * Math.max((width * 13.37) ** 0.9, 29) * size,
+            aspect: 1,
+            // a tee is 0.1 of the arrow width deep, the triangle 0.3 long; triangle-tee reaches back to its bar at 0.5,
+            // circle-triangle to 0.6 and triangle-cross to its cross line at 0.4 plus the line's width
+            shapes: {
+                tee: { length: 1 / 3, aspect: 3 },
+                "other:triangle-tee": { length: 5 / 3, aspect: 0.6 },
+                "other:triangle-cross": { length: 1.5, aspect: 0.66 },
+                "other:circle-triangle": { length: 2, aspect: 0.5 },
+                "other:chevron": { length: 2 / 3, aspect: 1.5 },
+            },
+            source: `${CYJS} 23497 (getArrowWidth), 22714-22716 (triangle), 22813-22814 (tee), 22627 (arrowShapeWidth)`,
+        },
+    };
+}
+
+/** Cytoscape Web's default visual style. */
+const CYW = "cytoscape-web ee27dd45ed1b src/models/VisualStyleModel/impl/defaultVisualStyle.ts, getDefaultVisualStyle";
+/** Cytoscape Web sets a wrapped label's lines one font size apart. */
+const CYTOSCAPE_WEB_LINE_HEIGHT = v(
+    1,
+    `${MEASURED}cx2-imatinib-smpdb: a 16px label's lines at y 0 and 16), Cytoscape Web 1.1.1`,
+);
+/** Cytoscape Web's conversion of a visual style to Cytoscape.js. */
+const CYW_CYJS = "cytoscape-web ee27dd45ed1b src/models/VisualStyleModel/impl/cyJsVisualPropertyConverter.ts";
+
+/**
  * The defaults of every program graph-io recognizes as a file's writer, by tool id.
  * @category Styles
  */
@@ -578,32 +622,7 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 tool: "cytoscape-js",
                 version: "cytoscape.js 3.34.3",
                 units: "px",
-                // drawEdgePath: `dotted` 1 1 and `dashed` its line-dash-pattern, 6 3 by default, butt-capped, whatever
-                // the width
-                dashes: {
-                    dashed: fixedDash(6, 3, `${CYJS} 18667 (line-dash-pattern [6, 3]) and 29961`),
-                    dotted: fixedDash(1, 1, `${CYJS} 29958 (drawEdgePath: setLineDash([1, 1]))`),
-                },
-                roundedCornerRadius: cornerCap(),
-                roundedCornerFraction: v(
-                    1 / 4,
-                    `${CYJS} 4386 (getRoundRectangleRadius: a quarter of the shorter side)`,
-                ),
-                arrowhead: {
-                    // getArrowWidth, and the triangle's points at +-0.15, -0.3 of it
-                    length: (size, width) => 0.3 * Math.max((width * 13.37) ** 0.9, 29) * size,
-                    aspect: 1,
-                    // a tee is 0.1 of the arrow width deep, the triangle 0.3 long; triangle-tee reaches back to its bar
-                    // at 0.5, circle-triangle to 0.6 and triangle-cross to its cross line at 0.4 plus the line's width
-                    shapes: {
-                        tee: { length: 1 / 3, aspect: 3 },
-                        "other:triangle-tee": { length: 5 / 3, aspect: 0.6 },
-                        "other:triangle-cross": { length: 1.5, aspect: 0.66 },
-                        "other:circle-triangle": { length: 2, aspect: 0.5 },
-                        "other:chevron": { length: 2 / 3, aspect: 1.5 },
-                    },
-                    source: `${CYJS} 23497 (getArrowWidth), 22714-22716 (triangle), 22813-22814 (tee), 22627 (arrowShapeWidth)`,
-                },
+                ...cytoscapeJsDrawing(),
                 node: {
                     fill: v("#999999", `${CYJS} 18536`),
                     fillOpacity: v(1, `${CYJS} 18538`),
@@ -673,6 +692,62 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                     background: v("#ffffff", `${CYJS} 31537 (clearCanvas: clearRect)`),
                 },
                 derived: [],
+            },
+            {
+                tool: "cytoscape-web",
+                version: "cytoscape-web ee27dd45ed1b (Cytoscape Web 1.1.1)",
+                units: "px",
+                ...cytoscapeJsDrawing(),
+                node: {
+                    fill: v("#89d0f5", `${CYW} (nodeBackgroundColor)`),
+                    fillOpacity: v(1, `${CYW} (nodeBackgroundOpacity)`),
+                    shape: v("round-rectangle", `${CYW} (nodeShape)`),
+                    width: v(75, `${CYW} (nodeWidth)`),
+                    height: v(35, `${CYW} (nodeHeight)`),
+                    borderColor: v("#cccccc", `${CYW} (nodeBorderColor)`),
+                    borderWidth: v(0, `${CYW} (nodeBorderWidth)`),
+                    borderStyle: v("solid", `${CYW} (nodeBorderLineType)`),
+                    borderOpacity: v(1, `${CYW} (nodeBorderOpacity)`),
+                    // nodeBorderWidth becomes border-width alone: Cytoscape.js's own border-position, center
+                    borderPosition: v("center", `${CYW_CYJS} (VpName2CyjsVpName: no border-position); ${CYJS} 18563`),
+                    opacity: v(1, `${CYW} (nodeOpacity)`),
+                    labelColor: v("#000000", `${CYW} (nodeLabelColor)`),
+                    labelFont: v("sans-serif", `${CYW} (nodeLabelFont)`),
+                    labelSize: v(12, `${CYW} (nodeLabelFontSize)`),
+                    labelPosition: v("center", `${CYW} (nodeLabelPosition)`),
+                    labelWrapWidth: v(100, `${CYW} (nodeMaxLabelWidth, text-max-width)`),
+                    labelLineHeight: CYTOSCAPE_WEB_LINE_HEIGHT,
+                    labelWrapTrailingSpace: v(true, `${CYJS} 25218`),
+                    labelWrapSkipEndSpace: v(true, `${CYJS} 25218`),
+                },
+                edge: {
+                    color: v("#848484", `${CYW} (edgeLineColor)`),
+                    width: v(2, `${CYW} (edgeWidth)`),
+                    lineStyle: v("solid", `${CYW} (edgeLineType)`),
+                    opacity: v(1, `${CYW} (edgeOpacity)`),
+                    sourceArrow: v("none", `${CYW} (edgeSourceArrowShape)`),
+                    targetArrow: v("none", `${CYW} (edgeTargetArrowShape)`),
+                    sourceArrowColor: v("#000000", `${CYW} (edgeSourceArrowColor)`),
+                    targetArrowColor: v("#000000", `${CYW} (edgeTargetArrowColor)`),
+                    // the arrow sizes are not converted (cxVisualPropertyConverter.ts has no entry): Cytoscape.js's own
+                    arrowSize: v(1, `${CYW_CYJS} (no arrow-scale); ${CYJS} 18660`),
+                    // EDGE_CURVED is not converted either: Cytoscape.js bezier edges, straight unless fanned
+                    curved: v(false, `${CYW_CYJS} (no curve-style); ${CYJS} 18658`),
+                    fanSpacing: v(20, `${CYJS} 18647`),
+                    fanned: v(
+                        true,
+                        `${MEASURED}cx2-imatinib-smpdb: two edges joining the same two nodes bow to either side), Cytoscape Web 1.1.1`,
+                    ),
+                    labelColor: v("#000000", `${CYW} (edgeLabelColor)`),
+                    labelFont: v("sans-serif", `${CYW} (edgeLabelFont)`),
+                    labelSize: v(10, `${CYW} (edgeLabelFontSize)`),
+                    labelPosition: v("center", `${CYJS} 24942`),
+                    labelLineHeight: CYTOSCAPE_WEB_LINE_HEIGHT,
+                },
+                graph: { background: v("#ffffff", `${CYW} (networkBackgroundColor)`) },
+                derived: [
+                    { kind: "labelFromColumn", column: "name", source: `${CYW} (nodeLabel passthrough of name)` },
+                ],
             },
             {
                 tool: "graphviz",

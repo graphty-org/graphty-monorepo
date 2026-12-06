@@ -295,10 +295,7 @@ function stateOf(session: GraphSession): unknown {
         viewRotation: session.config.viewRotation,
         framing: session.config.framing,
         hiddenColumns: session.data.hiddenColumns(),
-        layers: session.styles
-            .list()
-            .filter((layer) => !layer.locked)
-            .map((layer) => ({ name: layer.name, selector: layer.selector, set: layer.set })),
+        layers: session.styles.list().map((layer) => ({ name: layer.name, selector: layer.selector, set: layer.set })),
         runs: session.runs.list().map((run) => ({ id: run.id, algorithm: run.algorithm, source: run.params.source })),
         layout: { id: session.layout.id, dimension: session.layout.dimension },
     };
@@ -309,11 +306,7 @@ function stateOf(session: GraphSession): unknown {
  * @param session - The session.
  * @returns The names.
  */
-const layerNames = (session: GraphSession): string[] =>
-    session.styles
-        .list()
-        .filter((layer) => !layer.locked)
-        .map((layer) => layer.name);
+const layerNames = (session: GraphSession): string[] => session.styles.list().map((layer) => layer.name);
 
 /**
  * The file id of the layer with a name.

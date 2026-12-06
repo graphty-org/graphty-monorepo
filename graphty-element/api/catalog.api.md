@@ -1157,11 +1157,10 @@ export type GraphtyErrorCode =
 */
 | "E_DUPLICATE_PLUGIN"
 /**
-* The target is owned by the element and may not be removed or edited: the base and
-* selection style layers carry `locked: true` and exist by construction. `details` name the
-* target. The caller adds its own layer above instead of editing the protected one. Also what
-* saving a view under a camera view's id refuses with, and a saved view that a camera view's
-* id shadows; `details` are then `{ name }`, and the caller picks another name.
+* The name is held by a camera view: what saving a view under a camera view's id refuses
+* with, and a saved view that a camera view's id shadows. `details` are `{ name }`, and the
+* caller picks another name. No style layer is ever refused with it: every layer may be
+* changed or removed.
 */
 | "E_PROTECTED"
 /**
@@ -2022,13 +2021,10 @@ export type LabelTextAlign = "left" | "center" | "right";
 export type LayerId = string;
 
 // @public
-export type LayerKind = "base" | "encoding" | "highlight" | "custom";
+export type LayerKind = "encoding" | "highlight" | "custom";
 
 // @public
 export type LayerSource = {
-    by: "element";
-    reason: "default" | "selection" | "hover" | "notes";
-} | {
     by: "run";
     runId: RunId;
     algorithm: AlgorithmKey;

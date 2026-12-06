@@ -1277,7 +1277,7 @@ function pickedEdges(ctx: UndoableContext): PickedEdges[] {
     const picked: PickedEdges[] = [];
     for (const { layer } of ctx.state.styles) {
         const { selector } = layer;
-        if (layer.locked || selector.match !== "ids" || selector.edges === undefined || selector.edges.length === 0) {
+        if (selector.match !== "ids" || selector.edges === undefined || selector.edges.length === 0) {
             continue;
         }
 

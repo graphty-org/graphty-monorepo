@@ -49,8 +49,7 @@ afterEach(() => {
 function styledNodes(session: GraphSession): string[] {
     return Object.keys(DEPARTMENTS).filter((id) =>
         session.styles.explain({ node: id }).contributions.some((contribution) => {
-            const layer = session.styles.get(contribution.layerId);
-            return layer !== undefined && layer.source.by !== "element";
+            return session.styles.get(contribution.layerId) !== undefined;
         }),
     );
 }

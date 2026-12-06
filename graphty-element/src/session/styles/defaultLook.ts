@@ -70,14 +70,13 @@ export function defaultLookRow(): RowSpec {
  */
 export function floorLayerIds(layers: readonly Layer[]): ReadonlySet<LayerId> {
     const floor = new Set<LayerId>();
-    const own = layers.filter((layer) => !layer.locked);
-    const first = own[0];
+    const first = layers[0];
     if (first === undefined) {
         return floor;
     }
 
     const row = first.row ?? first.id;
-    for (const layer of own) {
+    for (const layer of layers) {
         if ((layer.row ?? layer.id) !== row) {
             break;
         }

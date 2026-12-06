@@ -83,7 +83,6 @@ async function openSettings(): Promise<HTMLElement> {
 function labelLayer(session: GraphSession): ReturnType<GraphSession["styles"]["list"]>[number] | undefined {
     return session.styles
         .list()
-        .filter((l) => l.source.by !== "element")
         .find((l) => l.encode?.["node.label"] !== undefined || l.set?.["node.labelStyle"] !== undefined);
 }
 

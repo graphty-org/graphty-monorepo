@@ -1280,8 +1280,7 @@ export interface RunsApi {
      * @param options - How the move is dispatched.
      * @param options.signal - Withdraws the move.
      * @returns Settles once the block has moved. Rejects with `E_UNKNOWN_RUN` for a run this
-     *     session does not hold, `E_UNKNOWN_LAYER` when `before` is not in the stack,
-     *     `E_PROTECTED` when `before` is an element-owned layer (nothing goes beneath those) and
+     *     session does not hold, `E_UNKNOWN_LAYER` when `before` is not in the stack and
      *     `E_BAD_COMMAND` when `before` is one of the run's own layers.
      */
     move(id: RunId, before: LayerId | null, options?: { readonly signal?: AbortSignal }): Promise<void>;

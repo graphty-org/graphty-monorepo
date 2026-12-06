@@ -1014,7 +1014,6 @@ word:
 
 | `fact.code`       | Why the channel cannot be edited there                                   | `fact.params`                        |
 | ----------------- | ------------------------------------------------------------------------ | ------------------------------------ |
-| `layer.locked`    | The layer belongs to the element; add a layer above it instead           | `layerId`, `name`                    |
 | `channel.encoded` | The layer works the channel out from the data; `resolveToStatic()` first | `layerId`, `name`, `channel`, `path` |
 
 ```typescript

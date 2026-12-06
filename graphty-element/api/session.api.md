@@ -589,7 +589,7 @@ export interface ChannelExplanation {
 }
 
 // @public
-export type ChannelRefusalCode = "layer.locked" | "channel.encoded";
+export type ChannelRefusalCode = "channel.encoded";
 
 // @public
 export interface ChannelShare {
@@ -1245,13 +1245,6 @@ export type EdgeRef = EdgeId | EdgeMember;
 // @public
 export interface ElementKinds extends ValueCounts {
     readonly column: string;
-}
-
-// @public
-export interface ElementLayerSpec extends LayerSpec {
-    source: Extract<LayerSource, {
-        by: "element";
-    }>;
 }
 
 // @public
@@ -2199,11 +2192,10 @@ export type GraphtyErrorCode =
 */
 | "E_DUPLICATE_PLUGIN"
 /**
-* The target is owned by the element and may not be removed or edited: the base and
-* selection style layers carry `locked: true` and exist by construction. `details` name the
-* target. The caller adds its own layer above instead of editing the protected one. Also what
-* saving a view under a camera view's id refuses with, and a saved view that a camera view's
-* id shadows; `details` are then `{ name }`, and the caller picks another name.
+* The name is held by a camera view: what saving a view under a camera view's id refuses
+* with, and a saved view that a camera view's id shadows. `details` are `{ name }`, and the
+* caller picks another name. No style layer is ever refused with it: every layer may be
+* changed or removed.
 */
 | "E_PROTECTED"
 /**
@@ -3801,7 +3793,6 @@ export interface Layer {
     readonly hidden?: true;
     readonly id: LayerId;
     readonly kind: LayerKind;
-    readonly locked: boolean;
     readonly name: string;
     readonly row?: LayerId;
     readonly selector: Selector_2;
@@ -3826,7 +3817,7 @@ export interface LayerGroup extends ValueGroup {
 export type LayerId = string;
 
 // @public
-export type LayerKind = "base" | "encoding" | "highlight" | "custom";
+export type LayerKind = "encoding" | "highlight" | "custom";
 
 // @public
 export interface LayerPatch {
@@ -3863,9 +3854,6 @@ export interface LayerReach {
 
 // @public
 export type LayerSource = {
-    by: "element";
-    reason: "default" | "selection" | "hover" | "notes";
-} | {
     by: "run";
     runId: RunId;
     algorithm: AlgorithmKey;
@@ -10142,7 +10130,7 @@ export interface UnknownRulePath {
 export interface UpdateManyResult {
     readonly skipped: readonly {
         readonly id: LayerId;
-        readonly code: "E_LOCKED" | "E_PROTECTED";
+        readonly code: "E_LOCKED";
     }[];
     readonly updated: readonly Layer[];
 }

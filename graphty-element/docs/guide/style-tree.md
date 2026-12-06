@@ -60,5 +60,5 @@ locking it locks every layer in it, and moving it moves all of them.
 Each call is one undo step. `toDocument()` saves the tree with the layers, so a saved project
 reopens with its folders, pins, locks and hidden rows.
 
-The reader's lock is not `Layer.locked`, which no layer in the stack carries: every layer, a new
-project's default look (the Everything row) included, takes every operation.
+Apart from the reader's lock, every layer, a new project's default look (the Everything row)
+included, takes every operation.

@@ -49,11 +49,7 @@ const optionAdds = new Set<(side: "node" | "edge", channel: Channel) => boolean>
  */
 function isSet(ctx: RowContext, descriptor: ChannelDescriptor): boolean {
     const line = lineIn(ctx, descriptor.channel);
-    return (
-        (line !== undefined && !line.layer.locked) ||
-        partlySet(ctx, descriptor.channel) !== undefined ||
-        modelSet(ctx, descriptor.channel)
-    );
+    return line !== undefined || partlySet(ctx, descriptor.channel) !== undefined || modelSet(ctx, descriptor.channel);
 }
 
 /**
@@ -67,7 +63,7 @@ function modelSet(ctx: RowContext, channel: Channel): boolean {
         return false;
     }
     const model = lineIn(ctx, "node.model");
-    return model !== undefined && !model.layer.locked;
+    return model !== undefined;
 }
 
 /**
@@ -482,7 +478,7 @@ function ItemHead({
             const held = item.channels.filter(
                 (channel) => layer.set?.[channel] !== undefined || layer.encode?.[channel] !== undefined,
             );
-            if (held.length > 0 && !layer.locked) {
+            if (held.length > 0) {
                 await removeLine(ctx.session, layer, ...held);
             }
         }

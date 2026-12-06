@@ -1213,10 +1213,6 @@ function capSwatches(all: readonly LegendSwatch[]): { swatches: LegendSwatch[]; 
  * were prepared, except each block's `painted` count, which walks the layer's elements once. The one cost it adds is the sweep that finds a stepped
  * encoding's group boundaries, which is a few hundred calls into a closure per block.
  *
- * THE BASE LAYERS ARE NOT IN IT. A layer of kind "base" is what the picture looks like when
- * nothing has been said about the data, and a legend is a list of the things that HAVE been said.
- * A consumer that wants the defaults too reads `styles.list()`, which has them.
- *
  * A DISABLED LAYER IS NOT IN IT EITHER, because it paints nothing, and a legend row for paint
  * nobody can see is the false claim this whole file is arranged against.
  * @param sources - The stack, the prepared encodings, the scales and the field names.
@@ -1229,7 +1225,7 @@ export function buildLegend(sources: LegendSources): readonly LegendBlock[] {
     for (let at = 0; at < layers.length; at++) {
         const layer = layers[at];
 
-        if (!layer.enabled || layer.kind === "base") {
+        if (!layer.enabled) {
             continue;
         }
 

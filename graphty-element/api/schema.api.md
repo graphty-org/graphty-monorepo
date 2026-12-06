@@ -2159,13 +2159,10 @@ export function labelTemplateRow(line: string): LabelTemplateRow | null;
 export type LayerId = string;
 
 // @public
-export type LayerKind = "base" | "encoding" | "highlight" | "custom";
+export type LayerKind = "encoding" | "highlight" | "custom";
 
 // @public
 export type LayerSource = {
-    by: "element";
-    reason: "default" | "selection" | "hover" | "notes";
-} | {
     by: "run";
     runId: RunId;
     algorithm: AlgorithmKey;

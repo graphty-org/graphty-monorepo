@@ -162,8 +162,8 @@ and sized by a `team` attribute gives:
   column (`By team`), a group the file selects, derived drawing values (`Arrows`, `Dashes`, `Corners`, `Draw order`)
   and the exceptions on top. Values that follow no rule the load can name (a GEXF file's own `viz:color` and
   `viz:size` on each node) are copied element by element into one layer. Rename any of them as you would your own.
-- **`kind`** is `"base"` for defaults, `"encoding"` for mappings and groups, and `"custom"` for
-  values copied element by element.
+- **`kind`** is `"encoding"` for mappings and groups, and `"custom"` for defaults and for values
+  copied element by element.
 - **The selector** picks the elements of this load only, so a second file loaded beside the first
   never repaints it. A group's selector is short: when a file names its groups by long lists of
   elements, the load writes each element's group into a value of its own (below) and selects on

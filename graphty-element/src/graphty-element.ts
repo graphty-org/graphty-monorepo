@@ -17,6 +17,7 @@ import type {
 import type { GraphOverview, OverviewOptions } from "./camera/overview";
 import type { SkippedPreset } from "./camera/presets";
 import type { CameraViewExtent, ViewInsets } from "./camera/types";
+import type { CanvasKeyAction } from "./catalog/canvasKeys";
 import { layoutDescriptor, layoutIdForEngine } from "./catalog/layouts";
 import type {
     AlgorithmKey,
@@ -1167,6 +1168,18 @@ export class Graphty extends LitElement {
             );
         });
         this.#graph.eventManager.onEdgeEvent.add((event) => {
+            if (event.type === "edge-click") {
+                const detail: EdgeEventDetail = {
+                    edgeId: event.edgeId,
+                    source: event.source,
+                    target: event.target,
+                    button: event.button,
+                    modifiers: event.modifiers,
+                };
+                this.dispatchEvent(new CustomEvent("graphty-edge-click", { detail, bubbles: true, composed: true }));
+                return;
+            }
+
             if (event.type !== "edge-hover") {
                 return;
             }
@@ -5163,6 +5176,29 @@ export class Graphty extends LitElement {
     }
 
     /**
+     * Move the camera one step of a canvas key's action, as one tap of that key on the focused
+     * canvas does, so an on-screen navigation button moves the camera the way its key does.
+     * The actions and their keys are `CANVAS_KEY_DESCRIPTORS` (`@graphty/graphty-element/catalog`);
+     * one the drawing's camera has no key for (a turn in 2D, a pan in 3D) does nothing. Not an
+     * undoable step: the camera is view state.
+     * @param action - The action, such as `"turn-left"` or `"roll-right"`.
+     * @since 3.40.0
+     * @example
+     * ```typescript
+     * import { CANVAS_KEY_DESCRIPTORS } from "@graphty/graphty-element/catalog";
+     * for (const key of CANVAS_KEY_DESCRIPTORS.filter((entry) => entry.view === "3d")) {
+     *     const button = document.createElement("button");
+     *     button.textContent = key.plainName;
+     *     button.onclick = () => element.cameraStep(key.action);
+     *     document.body.append(button);
+     * }
+     * ```
+     */
+    cameraStep(action: CanvasKeyAction): void {
+        this.#graph.cameraStep(action);
+    }
+
+    /**
      * Center the camera on the selection -- its nodes and the ends of its edges -- keeping where
      * it stands. With nothing selected
      * the camera does not move. Not an undoable step: the camera is view state.
@@ -8041,6 +8077,8 @@ declare global {
         "graphty-node-drag-end": CustomEvent<NodeEventDetail>;
         /** Emitted when the pointer moves onto an edge, with the edge's id and its tooltip's words. */
         "graphty-edge-hover": CustomEvent<EdgeEventDetail>;
+        /** Emitted when an edge is clicked, with the edge's id and ends, the button and the modifier keys. */
+        "graphty-edge-click": CustomEvent<EdgeEventDetail>;
         /** Emitted when how many node labels are drawn, or hidden and why, changes. */
         "graphty-label-change": CustomEvent<NodeLabelCounts>;
         /** Emitted once the element has started, with the experiments it switched on and the ids it did not recognize. */

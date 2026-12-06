@@ -697,6 +697,9 @@ export interface CameraWaypoint {
 }
 
 // @public
+export type CanvasKeyAction = "zoom-in" | "zoom-out" | "pan-up" | "pan-down" | "pan-left" | "pan-right" | "turn-up" | "turn-down" | "turn-left" | "turn-right" | "roll-left" | "roll-right";
+
+// @public
 export interface Capabilities {
     readonly acceleration: AccelerationStatus;
     readonly calibration: CalibrationRecord | null;
@@ -1154,7 +1157,8 @@ export class Edge {
     // @internal
     appendDrawnCurve(out: number[]): number;
     applySessionPaint(paint: EdgePaint): void;
-    arrowCap: ArrowCap | null;
+    get arrowCap(): ArrowCap | null;
+    set arrowCap(cap: ArrowCap | null);
     get arrowHeadStackCaps(): readonly ArrowCap[];
     // (undocumented)
     arrowHeadText: RichTextLabel | null;
@@ -1170,6 +1174,8 @@ export class Edge {
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
+    // @internal
+    get builtMesh(): AbstractMesh | PatternedLineMesh | undefined;
     // @internal
     columnEnd(end: "source" | "target"): ColumnRow | undefined;
     get data(): AdHocData;
@@ -1230,7 +1236,8 @@ export class Edge {
     isSelected(): boolean;
     // (undocumented)
     label: RichTextLabel | null;
-    mesh: AbstractMesh | PatternedLineMesh;
+    get mesh(): AbstractMesh | PatternedLineMesh;
+    set mesh(mesh: AbstractMesh | PatternedLineMesh);
     // (undocumented)
     opts: EdgeOpts;
     get parallelCount(): number;
@@ -1316,11 +1323,30 @@ export interface EdgeAddEvent {
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 // @public
-export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent;
+export interface EdgeClickEvent {
+    button: number;
+    edgeId: EdgeId;
+    modifiers: {
+        shift: boolean;
+        ctrl: boolean;
+        alt: boolean;
+        meta: boolean;
+    };
+    source: NodeId;
+    target: NodeId;
+    type: "edge-click";
+}
+
+// @public
+export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent | EdgeClickEvent;
 
 // @public
 export interface EdgeEventDetail {
+    button?: number;
     edgeId: EdgeId;
+    modifiers?: EdgeClickEvent["modifiers"];
+    source?: NodeId;
+    target?: NodeId;
     tooltip?: string;
 }
 
@@ -3356,6 +3382,7 @@ export class Graph implements GraphContext {
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     // (undocumented)
     camera: CameraManager;
+    cameraStep(action: CanvasKeyAction): void;
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
     cancelAiCommand(): void;
     cancelAnimationCapture(): boolean;
@@ -3947,6 +3974,7 @@ export class Graphty extends LitElement {
     set batchedAboveNodes(value: number | undefined);
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     get cameraPlaced(): boolean;
+    cameraStep(action: CanvasKeyAction): void;
     get cameraTransitionDuration(): number | undefined;
     set cameraTransitionDuration(value: number | undefined);
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
@@ -6497,7 +6525,7 @@ class Node_2 implements ModelUser {
     resampleLabel(): void;
     get roundRadius(): number | null;
     // @internal
-    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean): {
+    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean, borderReach?: number): {
         source: Mesh;
         matrix: ArrayLike<number>;
     } | null;
@@ -9840,6 +9868,8 @@ export class UpdateManager implements Manager {
     viewMoved(): void;
     // @internal
     viewSizedNodeDisposed(node: Node_2): void;
+    // @internal
+    whatTheGpuOwes(): string | null;
     whyFrameIsNotStable(): string;
     get zoomToFitCompleted(): boolean;
 }

@@ -158,6 +158,24 @@ describe("the find box", () => {
         assert.strictEqual((find as HTMLInputElement).value, "Ben");
     });
 
+    it("takes every letter typed right after '/' into the box, none as a canvas shortcut (#11259)", async () => {
+        await openWithGraph();
+        await screen.findByRole("combobox", { name: "Find" });
+        const toolbar = await screen.findByRole("toolbar", { name: "Canvas tools" });
+        const [first] = within(toolbar).getAllByRole("button");
+        first.focus();
+        // No pause after "/": "l" is the Legend's key, and must reach the box instead.
+        await userEvent.keyboard("/lead");
+
+        const find = await screen.findByRole("combobox", { name: "Find" });
+        assert.strictEqual((find as HTMLInputElement).value, "lead");
+        assert.strictEqual(
+            screen.getByRole("button", { name: "Legend" }).getAttribute("aria-pressed"),
+            "false",
+            "the Legend stays off",
+        );
+    });
+
     it("makes a layer from a number rule named by its card, and shows the rule as that card", async () => {
         const session = await openWithGraph();
         await focusFind();

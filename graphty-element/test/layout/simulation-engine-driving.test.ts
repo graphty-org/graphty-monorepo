@@ -22,7 +22,7 @@ import { AcceleratorRegistry } from "../../src/acceleration/registry";
 import type { GraphtyError } from "../../src/errors";
 import { layoutEngineInternals } from "../../src/layout/LayoutEngine";
 import { NGRAPH_MAX_STEPS } from "../../src/layout/NGraphLayoutEngine";
-import { SimulationLayoutEngine } from "../../src/layout/SimulationLayoutEngine";
+import { packedRadius, SimulationLayoutEngine } from "../../src/layout/SimulationLayoutEngine";
 import { DataManager } from "../../src/managers/DataManager";
 import { EventManager } from "../../src/managers/EventManager";
 import { DefaultGraphContext } from "../../src/managers/GraphContext";
@@ -349,6 +349,28 @@ describe("a force layout on an accelerator", () => {
         }
         assert.isTrue(engine.isSettled, "the layout comes to rest");
         assert.isAtMost(engine.iterationsDone, NGRAPH_MAX_STEPS, "at the cap, not past it");
+    });
+
+    it("publishes a seeded start of a large graph no narrower than its nodes pack into", async () => {
+        // Issue #10226: a seeded start places every row in a box a couple of units wide whatever the node count, and
+        // spring-electrical publishes at its own size, so 10,000 nodes were drawn stacked inside one node's width.
+        const { h, fake } = accelerated();
+        const n = 2000;
+        h.dataManager.addNodes(Array.from({ length: n }, (_, i) => ({ id: `n${i}` })));
+        await layoutManagerInternals.setLayout(h.manager, "spring-electrical", { seed: 4, dim: 2 });
+        frames(h, 1);
+        await fake.flush();
+        frames(h, 1);
+
+        const ids = [...h.dataManager.nodes.keys()] as string[];
+        const radii = new Float32Array(ids.map((id) => h.node(id).spacingRadius(true)));
+        const packed = packedRadius(radii, 2);
+        const points = ids.map((id) => h.at(id));
+        const cx = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+        const cy = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+        const spread = Math.max(...points.map((p) => Math.hypot(p.x - cx, p.y - cy)));
+        assert.isAbove(packed, 10, "the nodes need a disc many units wide");
+        assert.isAtLeast(spread, packed * 0.999, "the first published frame is at least that wide");
     });
 
     it("leaves Spring Electrical asked for by name uncapped", async () => {

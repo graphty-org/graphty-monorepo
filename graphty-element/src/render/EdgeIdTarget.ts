@@ -11,6 +11,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 
 import type { Edge } from "../Edge";
 import type { EdgeRowLines } from "../meshes/EdgeRowLines";
+import { syncWorldMatrix } from "./syncWorldMatrix";
 
 /**
  * @file The edge ID target: what an edge hover reads instead of measuring every edge on screen
@@ -245,7 +246,9 @@ export class EdgeIdTarget {
                 const root = this.host.root();
                 for (const mesh of [this.mesh, this.rowMesh]) {
                     mesh.parent = root;
-                    mesh.computeWorldMatrix(true);
+                    // Not forced: a forced compute forces the graph root too, which leaves every node under it stale
+                    // (see syncWorldMatrix).
+                    syncWorldMatrix(mesh);
                 }
 
                 this.material.setTexture("rowPosition", this.host.positionTexture());

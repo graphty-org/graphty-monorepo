@@ -17,6 +17,7 @@ import { BadgeStyleManager } from "../BadgeStyleManager";
 import { type RichTextStyleType } from "../config";
 import { DEFAULT_LABEL_GRADIENT_COLORS } from "../config/RichTextStyle";
 import { GraphtyLogger, type Logger } from "../logging";
+import { syncWorldMatrix } from "../render/syncWorldMatrix";
 import { toColorValue } from "../session/styles/channels";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { addGradientStops, gradientOffsets } from "./edgeGradient";
@@ -360,6 +361,7 @@ type ResolvedRichTextLabelOptions = RequiredExceptOptional<
     | "shiftY"
     | "shiftOf"
     | "gapOf"
+    | "turnFirst"
     | "box"
     | "_badgeType"
     | "_smartSizing"
@@ -1607,8 +1609,8 @@ export class RichTextLabel {
         // Pixels of the drawn frame: the canvas's CSS pixels times the element's pixel ratio.
         if (!this.inAtlas) {
             // Its world matrix as of now: the node it hangs from may have been rescaled this frame
-            // (`node.sizeSpace`), after Babylon last computed the label's.
-            mesh.computeWorldMatrix(true);
+            // (`node.sizeSpace`), after Babylon last computed the label's. Not forced: see syncWorldMatrix.
+            syncWorldMatrix(mesh);
         }
         const onScreen = this.screenFontPx(camera);
         if (onScreen <= 0) {
@@ -2745,6 +2747,21 @@ export class RichTextLabel {
     }
 
     /**
+     * The size a label beside its target is placed by. With `turnFirst`, a turned label is beside its target by the box
+     * it is drawn in, not by its unturned words, so a label at a node's top right turned 90 degrees stands above the
+     * corner, as yEd's corners model draws it (graphml-synthetic-nodes label-corners-ne); otherwise it is placed
+     * unturned and turned about its pivot.
+     * @param width - The label's width, in world units.
+     * @param height - The label's height, in world units.
+     * @returns The width and height it is placed by.
+     */
+    private besideSize(width: number, height: number): { width: number; height: number } {
+        const turn = this.options.turnFirst === true ? ((this.options.rotation ?? 0) * Math.PI) / 180 : 0;
+        const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+        return { width: width * cos + height * sin, height: width * sin + height * cos };
+    }
+
+    /**
      * Move a label placed beside its target by its whole box so that its words' own font box, not the box, is the
      * offset away from the target, when its `gapOf` is `"words"`: Cytoscape.js draws a top label's last line with
      * `textBaseline = "bottom"` at `y = node top - padding` (cytoscape.js 3.34.3 `recalculateNodeLabelProjection` and
@@ -2897,7 +2914,7 @@ export class RichTextLabel {
                 newPos,
                 position,
                 bounds,
-                { width: labelWidth, height: labelHeight },
+                this.besideSize(labelWidth, labelHeight),
                 this.options.attachOffset,
                 stretch ?? undefined,
             );

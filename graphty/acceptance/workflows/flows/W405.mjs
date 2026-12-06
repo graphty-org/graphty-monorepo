@@ -13,7 +13,7 @@
  */
 import assert from "node:assert/strict";
 
-import { runFor } from "../prepare-analysis.mjs";
+import { hideRunLayers, runFor } from "../prepare-analysis.mjs";
 import { applyLayout, bindStyle, csvRows, look, rises } from "../prepare-data.mjs";
 import { canvasTool, filterCard, place, useFilter } from "../steps.mjs";
 
@@ -67,7 +67,10 @@ export default {
         if (await popover.isVisible()) await u.key("Escape");
         await popover.waitFor({ state: "hidden" });
         await applyLayout(p, "force", { engine: "forceatlas2", options: { seed: 1 } });
-        await runFor(p, "louvain", "Louvain");
+        const louvain = await runFor(p, "louvain", "Louvain");
+        // the reader switches the Louvain groups off in the Style tree, so the family colors show
+        // (the run's color layer sits above the Everything layer and would paint over them)
+        await hideRunLayers(p, [louvain]);
         await bindStyle(p, "edge.width", "count");
         await bindStyle(p, "node.size", "segments");
         await bindStyle(p, "node.color", "family");

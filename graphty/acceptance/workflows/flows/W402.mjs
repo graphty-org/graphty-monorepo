@@ -62,7 +62,10 @@ export default {
 
     checks: {
         "the span the new card showed, 27 to 88, is the one graphty-element counts": async (g) => {
-            const h = await g.session((s) => s.data.histogram({ kind: "edge", name: "alignment_score" }));
+            // every edge, not only the 15 the card leaves shown: the app reads the working graph
+            const h = await g.session((s) =>
+                s.data.histogram({ kind: "edge", name: "alignment_score" }, { scope: "graph" }),
+            );
             assert.deepEqual([h.min, h.max], [27, 88], JSON.stringify(h));
         },
         "the card in Filters reads 15 of 17 edges": async (g) =>

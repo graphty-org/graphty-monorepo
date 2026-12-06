@@ -2,7 +2,7 @@
  * W335 Citation Census of a Work's Citing Literature by Field and Period: the keywords of the works
  * citing a paper, drawn on a fixed base map. Prepared: the keyword table (with x / y, so the graph
  * opens on Keep positions) and the co-occurrence table loaded, the 6 rows naming a keyword the
- * table lacks left out and their issue set aside, a card keeping the keywords with total 5 or
+ * table lacks left out and listed in the load report, a card keeping the keywords with total 5 or
  * more, Leiden run and node color by mean year. The walk shows the legend. Retrieving the citing
  * works, the field-by-period crosstab and attaching the method record to the figure are missing.
  *
@@ -21,7 +21,8 @@ const NODES = rowsOf("citing-keyword-nodes.csv");
 const KEPT = NODES.filter((r) => Number(r.total) >= 5)
     .map((r) => r.id)
     .sort();
-let ignored = null;
+// the load report's unmatched rows and the unknown-end issues left, read right after the load
+let leftOut = null;
 
 export default {
     id: "W335",
@@ -39,11 +40,19 @@ export default {
             unmatched: "leave-out",
             positions: { x: "x", y: "y" },
         });
-        // fix-a-data-issue: the unknown ends read, then set aside
-        ignored = await p.session(async (s) => {
-            const found = s.data.issues().filter((i) => i.code === "unknown-end");
-            for (const issue of found) await s.data.ignoreIssue(issue);
-            return found.map((i) => i.count);
+        // fix-a-data-issue, read only: with unmatched "leave-out" the load makes no node for an
+        // unknown end, so data.issues() raises no unknown-end issue (graphty-element issues.ts:
+        // unknown-end is for nodes the load made); the left-out rows are listed in the load report
+        leftOut = await p.session((s) => {
+            const report = s.data.lastImport();
+            return {
+                rows: report.unmatched.rows,
+                ids: (report.rows?.unmatched ?? [])
+                    .filter((r) => r.reason.code === "unknown-end")
+                    .flatMap((r) => r.reason.params.ids)
+                    .sort(),
+                issues: s.data.issues().filter((i) => i.code === "unknown-end").length,
+            };
         });
         await card(p, "Total 5 or more", "nodes", [
             { op: "keep", rule: { kind: "range", attribute: "data.total", min: 5 } },
@@ -87,8 +96,12 @@ export default {
             // the legend writes numbers with digit grouping: the year 2012 reads "2,012"
             await legendNames(g, ["mean_year", "2,012", "2,024"]);
         },
-        "the unknown ends were listed before they were set aside": async () =>
-            assert.ok(ignored.length > 0, JSON.stringify(ignored)),
+        "the 6 rows naming unknown keywords were listed in the load report and left out": async () =>
+            assert.deepEqual(leftOut, {
+                rows: 6,
+                ids: ["kw900", "kw901", "kw902", "kw903", "kw904", "kw905"],
+                issues: 0,
+            }),
     },
 
     pending: [

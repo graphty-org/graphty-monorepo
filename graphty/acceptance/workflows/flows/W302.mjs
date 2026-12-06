@@ -107,12 +107,25 @@ export default {
             assert.ok(spans.G02.to <= Date.parse("2019-04-02T00:00:00Z"), JSON.stringify(spans));
             assert.ok(spans.G01.to > spans.G02.to, "G01 has no removal, so it runs on past G02's end");
         },
-        "the import report names the unplaceable gauges (G09, G10) and the unmatched end G12": async (g) => {
-            const report = await g.session((s) =>
-                JSON.stringify({ last: s.data.lastImport(), issues: s.data.issues(), notices: s.time.notices() }),
+        "the import report names flows.csv's unmatched end G12": async (g) => {
+            // an unmatched row names its missing end by role; endpoints names the column each role read
+            const last = await g.session((s) => s.data.lastImport());
+            const missing = (last?.rows?.unmatched ?? []).flatMap((row) =>
+                row.missingEnds.map((end) => row.values[last.endpoints[end]]),
             );
-            for (const id of ["G09", "G10", "G12"])
-                assert.ok(report.includes(`"${id}"`), `${id} in ${report.slice(0, 600)}`);
+            assert.ok(missing.includes("G12"), JSON.stringify(last?.rows?.unmatched));
+        },
+        "the import report names the unplaceable gauges (G09, G10)": async (g) => {
+            // the unmatched flows row G09-G12 names G09 for another reason, so it is left out here
+            const report = await g.session((s) => {
+                const last = s.data.lastImport();
+                return JSON.stringify({
+                    last: last && { ...last, rows: { ...last.rows, unmatched: [] } },
+                    issues: s.data.issues(),
+                    notices: s.time.notices(),
+                });
+            });
+            for (const id of ["G09", "G10"]) assert.ok(report.includes(`"${id}"`), `${id} in ${report.slice(0, 600)}`);
         },
         "Timeline settings show the Untimed control": async (g) =>
             assert.ok(await g.page.getByText("Untimed", { exact: false }).first().isVisible()),
@@ -135,5 +148,13 @@ export default {
             reason: "time-location-parsing (missing): geocoding by place name needs @graphty/gazetteer (PR 7799) and a join of a cell-site list on cell id and sector has no UI",
         },
     ],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // a load reports rows its time column cannot read (time.extent().unparsed), but no load
+            // report, issue or notice names rows whose lat or lon is blank: only a location-map layout
+            // run reports them (W_LOCATION_UNPARSED)
+            check: "the import report names the unplaceable gauges (G09, G10)",
+            bug: 11687,
+        },
+    ],
 };

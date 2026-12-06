@@ -178,5 +178,11 @@ export default {
             check: "the Test preview counts the 20 nodes Load would bring, and marks the read as capped",
             bug: 11625,
         },
+        {
+            // data.source-expand adds x1-x3 with the expansion's key in _source.loads but writes no
+            // provenance, so data.sourcesOf names no load for them (nodeSource still finds the load)
+            check: "every node traces to the one network source",
+            bug: 11686,
+        },
     ],
 };

@@ -199,5 +199,12 @@ export default {
     },
 
     pending: [],
-    knownBugs: [],
+    knownBugs: [
+        {
+            // replaceSourceNow patches the kept edges' records (update-rows without replace), so the 16
+            // edges team.csv also held keep last month's weight beside the copy's strength
+            check: "the edge width style bound to weight is left unbound: no edge has weight, and width no longer varies",
+            bug: 11685,
+        },
+    ],
 };

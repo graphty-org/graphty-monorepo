@@ -71,6 +71,10 @@ export default {
             await u.page.getByRole("menuitem", { name: /^Back to start/ }).click();
             await u.upload(u.page.getByRole("button", { name: /^Open a file/ }), "staff-50k.graphml");
             await opened(u);
+        });
+        // fails on a known bug (#11552: the force layout of the 50,000-node vault never settles, so
+        // u.still() never returns and no node holds still under the pointer to be clicked)
+        await u.step("3. Click a node in the large vault once it holds still", async () => {
             // the middle of a 50,000-node drawing is often empty: Find puts a node there first, then
             // the selection Find made is cleared (Escape leaves the Find box, Escape on the drawing
             // clears), so the click alone selects what is under the pointer
@@ -128,5 +132,5 @@ export default {
             reason: "active-item-sync (element-only): graphty-element has selection events; the app hands no id back",
         },
     ],
-    knownBugs: [],
+    knownBugs: [{ step: "3. Click a node in the large vault once it holds still", bug: 11552 }],
 };

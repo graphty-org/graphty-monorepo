@@ -182,7 +182,8 @@ export default {
                 return {
                     status: run.status,
                     stale: run.stale,
-                    edges: run.scope.edges,
+                    // a Run's scope is a ResolvedScope: edges is the id set, edgeCount its size
+                    edges: run.scope.edgeCount,
                     shown: s.data.edges({ scope: "visible" }).length,
                     modularity: s.results.get(run.id)?.graph?.modularity,
                 };

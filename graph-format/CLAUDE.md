@@ -38,7 +38,7 @@ graph-format/
 |   +-- types/                    # columns.ts snapshot.ts builder.ts wire.ts (12.2 types), internal.ts (construction contracts)
 |   +-- ids/                      # node-id-map.ts (five kinds), string-store.ts (Utf8 store, lazy decode), edge-id-index.ts
 |   +-- columns/                  # column.ts table.ts bitmap.ts dictionary.ts infer.ts growable.ts remap.ts
-|   +-- builder/                  # graph-builder.ts freeze.ts (6.3 pipeline) compact.ts counting-sort.ts arena.ts
+|   +-- builder/                  # graph-builder.ts freeze.ts (6.3 pipeline) compact.ts counting-sort.ts append-core.ts arena.ts
 |   +-- snapshot/                 # graph-snapshot.ts views.ts queries.ts derived.ts validate.ts hash.ts
 |   +-- populate/                 # from-edge-arrays.ts from-csr.ts from-records.ts
 |   +-- wire/                     # to-wire.ts from-wire.ts bytes.ts (GSNP container)

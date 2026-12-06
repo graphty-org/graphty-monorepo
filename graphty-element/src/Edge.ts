@@ -99,6 +99,7 @@ import { holdStraightPieces, pulledEdgesDefault, type PulledLineBatch } from "./
 import { readColor } from "./meshes/readColor";
 import type { RestSource } from "./meshes/restPlacement";
 import { type AttachPosition, RichTextLabel, type RichTextLabelOptions } from "./meshes/RichTextLabel";
+import { pixelsPerUnit } from "./meshes/screenSize";
 import { isPositive } from "./meshes/shapeOutlines";
 import { SUPPORT_DEFAULTS, type SupportEdge } from "./meshes/supportPoints";
 import { Node, NodeIdType, XLABEL_UNSHARED } from "./Node";
@@ -3868,6 +3869,7 @@ export class Edge {
             pulledCapHosts.has(this.context.getScene()) &&
             // a look a 2D scene does not pull
             pulledHeadOf(style, EdgeMesh.drawsFlat(this.context.getScene())) !== null &&
+            !this.sizesArrowsOnScreen() &&
             !this.pullsCurve(style) &&
             !style.line?.animationSpeed &&
             this.headEnd("source", rows) &&
@@ -7389,7 +7391,37 @@ export class Edge {
         const row = this.rowEnd(end);
         const table = row === undefined ? null : (this.context.getRowTable?.() ?? null);
         const scale = this.rowOrNodeScale(end, row === undefined || table === null ? null : table.extentOf(row.index));
-        return Number.isFinite(scale) && scale > 0 ? scale : 1;
+        const own = Number.isFinite(scale) && scale > 0 ? scale : 1;
+        return Math.max(own, this.screenFloorAt(end));
+    }
+
+    /**
+     * The scale at which a cap of size 1 at one end is drawn `layoutBehavior.edge.arrowMinPixels` CSS pixels long
+     * on screen, at that end's depth; 0 when the option is unset or there is no camera.
+     *
+     * ponytail: the scene's root scale (an XR gesture's) is not divided out, as `Node.roundedPixelsPerUnit` leaves it.
+     * @param end - The end the cap stands on.
+     * @returns The scale.
+     */
+    private screenFloorAt(end: "source" | "target"): number {
+        const pixels = this.context.getStyles().config.behavior.edge.arrowMinPixels;
+        const camera = pixels === undefined ? null : this.context.getScene().activeCamera;
+        if (pixels === undefined || camera === null) {
+            return 0;
+        }
+
+        // CSS pixels, as `Node.roundedPixelsPerUnit` counts them
+        const perUnit = pixelsPerUnit(camera, this.endPosition(end)) * camera.getEngine().getHardwareScalingLevel();
+        return perUnit > 0 ? pixels / (EdgeMesh.calculateArrowLength() * perUnit) : 0;
+    }
+
+    /**
+     * Whether arrowheads are sized on screen (`layoutBehavior.edge.arrowMinPixels`): such a head is placed on the
+     * CPU, from the camera, so it is never pulled from the row table.
+     * @returns True when they are.
+     */
+    private sizesArrowsOnScreen(): boolean {
+        return this.context.getStyles().config.behavior.edge.arrowMinPixels !== undefined;
     }
 
     /**

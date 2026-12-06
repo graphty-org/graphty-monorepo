@@ -54,6 +54,7 @@ describe("Automatic Layout Updates", () => {
                 node: {
                     pinOnDrag: false,
                 },
+                edge: {},
                 labels: {
                     declutter: false,
                     avoidNodesAndEdges: false,

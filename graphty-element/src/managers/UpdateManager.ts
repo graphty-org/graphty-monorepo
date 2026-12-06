@@ -4356,6 +4356,7 @@ export class UpdateManager implements Manager {
             }
         }
         this.refreshScreenBorders();
+        this.followArrowFloor();
         this.fitAnnotations?.();
         this.spreadDraft?.();
 
@@ -6906,6 +6907,51 @@ export class UpdateManager implements Manager {
                 this.freezeLanded = true;
             }
         }
+    }
+
+    /** The `layoutBehavior.edge.arrowMinPixels` and camera matrices edges were last laid at; see `followArrowFloor`. */
+    private arrowFloorAt: [number | undefined, number, number] = [undefined, -1, -1];
+
+    /**
+     * Keep arrowheads at least `layoutBehavior.edge.arrowMinPixels` long on screen (`Edge.capScaleAt`): every edge
+     * is laid again on a frame the option or the camera's view or projection changed while it is set. On
+     * "batched", setting or clearing it moves the headed edges between the row table, whose heads the camera does
+     * not size, and `Edge`s, which place their heads for it.
+     *
+     * ponytail: every built edge is laid again on each such frame, capped or not; keep a list of capped edges if a
+     * large graph's zoom stutters with the option set.
+     */
+    private followArrowFloor(): void {
+        const camera = this.graphContext.getScene().activeCamera;
+        const pixels = this.graphContext.getStyles().config.behavior.edge.arrowMinPixels;
+        const before = this.arrowFloorAt;
+        const now: [number | undefined, number, number] = [
+            pixels,
+            camera?.getViewMatrix().updateFlag ?? -1,
+            camera?.getProjectionMatrix().updateFlag ?? -1,
+        ];
+        this.arrowFloorAt = now;
+        const switched = (before[0] === undefined) !== (pixels === undefined);
+        if (before[0] === pixels && (pixels === undefined || (before[1] === now[1] && before[2] === now[2]))) {
+            return;
+        }
+
+        if (switched && (this.graphContext.getNodeBatches?.() ?? null) !== null) {
+            for (const edge of this.builtEdges()) {
+                edge.updateStyle();
+            }
+
+            if (pixels !== undefined) {
+                for (const row of this.graphContext.getEdgeRowLines?.()?.headRows() ?? []) {
+                    this.buildRowEdge(row);
+                }
+            }
+
+            this.meshesAdded();
+        }
+
+        this.pending.changed();
+        this.relayEveryEdge();
     }
 
     /** The camera's matrices when screen-width borders were last checked; see `refreshScreenBorders`. */

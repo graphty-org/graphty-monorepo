@@ -6342,7 +6342,12 @@ export class SessionData implements SessionDataApi {
         // written later or a join's. A copy read from an address may have changed since, so it
         // is not read again and nothing comes off.
         const was = this.sourceInput(key);
-        const own = was === undefined || hasAddress(was) ? undefined : (await this.captureLoad(was, choices))?.held;
+        const own =
+            was === undefined || hasAddress(was)
+                ? undefined
+                : // Read as the load was, never with the caller's choices for the newer copy; a copy
+                  // that cannot be read so takes nothing off.
+                  (await this.captureLoad(was, withReadRoles(entry)).catch(() => undefined))?.held;
         const { unbound, strip } = this.unboundBy(key, nodes, edges, held, plan, own);
         await send({
             op: "batch",

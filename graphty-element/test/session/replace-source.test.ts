@@ -301,6 +301,25 @@ describe("replacing a load with a newer copy", () => {
         session.dispose();
     });
 
+    it("drops a column from a copy whose ends the caller maps to columns the load never had", async () => {
+        const session = createGraphSession({ workingGraph: false });
+        await (
+            await session.data.prepare(file("subject,object,weight\na,b,1\nb,c,5\n", "ties.csv"))
+        ).load({ mapping: { rowsAre: "edges", source: "subject", target: "object" } });
+        const [only] = session.data.sources();
+        await session.data.replaceSource(only.key, file("from,to,strength\na,b,1\nb,c,5\n", "ties-v2.csv"), {
+            mapping: { rowsAre: "edges", source: "from", target: "to" },
+        });
+        assert.deepStrictEqual(
+            session.data.edges().map((each) => [each.source, each.target, each.weight, each.strength]),
+            [
+                ["a", "b", undefined, 1],
+                ["b", "c", undefined, 5],
+            ],
+        );
+        session.dispose();
+    });
+
     it("reads the copy with the column roles the load was read with, the caller's choices still winning", async () => {
         const session = createGraphSession({ workingGraph: false });
         const ties = (extra: string[]): string =>

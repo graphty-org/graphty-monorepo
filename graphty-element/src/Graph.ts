@@ -4116,7 +4116,7 @@ export class Graph implements GraphContext {
         }
 
         const drawn = mesh.isEnabled() && mesh.isVisible;
-        const closeRect = drawn ? closeRectOnScreen(mesh) : undefined;
+        const closeRect = drawn && mesh.drawn !== null ? closeRectOnScreen(mesh.drawn) : undefined;
         return {
             text: label.textRuns.map((line) => line.map((run) => run.text).join("")).join("\n"),
             drawn,

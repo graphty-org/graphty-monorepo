@@ -24,6 +24,7 @@ import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
 import { batchUploadFrames } from "../meshes/FrameRoster";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { withoutEyeLine } from "../meshes/labelEyeLine";
+import type { LabelPlane } from "../meshes/LabelPlane";
 import { screenFitFrames } from "../meshes/labelScreenFit";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
 import { prepareOverlayShader } from "../meshes/overlayMaterial";
@@ -318,7 +319,11 @@ function centerOf(node: Node): { min: Vector3; max: Vector3 } {
  * @param labelMesh - The plane, or nothing.
  * @param inside - The hull of the nodes: a label strictly inside it is left out.
  */
-function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, inside: InnerHull | null = null): void {
+function growForLabel(
+    box: FramingBox,
+    labelMesh: LabelPlane | null | undefined,
+    inside: InnerHull | null = null,
+): void {
     if (!labelMesh) {
         return;
     }
@@ -336,7 +341,7 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, insid
  * @param mesh - The mesh.
  * @param inside - The hull of the nodes: a mesh strictly inside it is left out.
  */
-function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = null): void {
+function growForMesh(box: FramingBox, mesh: Mesh | LabelPlane, inside: InnerHull | null = null): void {
     const { minimumWorld, maximumWorld, vectorsWorld } = mesh.getBoundingInfo().boundingBox;
     if (framingWalk.skipInside && boxInsideHull(inside, minimumWorld, maximumWorld)) {
         framingWalk.inside++;

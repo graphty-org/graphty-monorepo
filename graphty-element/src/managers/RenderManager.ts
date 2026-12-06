@@ -984,9 +984,15 @@ export class RenderManager implements Manager {
         width: -1,
         height: -1,
         clear: new Float32Array(4),
-        observers: [] as readonly unknown[],
+        observers: [] as readonly (object | undefined)[],
         contents: [] as unknown[],
     };
+    /**
+     * Every frame observer that was the newest of its observable when a frame was drawn: that
+     * frame served it. One that is newest again only because a newer one-shot callback removed
+     * itself waits for nothing, and drawing for it drew each change one frame more (#11698).
+     */
+    private readonly servedObservers = new WeakSet();
     /** The hemispheric fill light; see {@link applyLighting}. */
     private readonly hemi: HemisphericLight;
     /** The key (or head) light, a directional light that turns with the camera. */
@@ -2090,7 +2096,7 @@ export class RenderManager implements Manager {
      * when a one-shot callback removed in the meantime leaves the count unchanged.
      * @returns The last observer of each, in a fixed order.
      */
-    private newestFrameObservers(): readonly unknown[] {
+    private newestFrameObservers(): readonly (object | undefined)[] {
         return [
             this.scene.onBeforeRenderObservable.observers.at(-1),
             this.scene.onAfterRenderObservable.observers.at(-1),
@@ -2121,7 +2127,12 @@ export class RenderManager implements Manager {
             Math.fround(clearColor.g) === from.clear[1] &&
             Math.fround(clearColor.b) === from.clear[2] &&
             Math.fround(clearColor.a) === from.clear[3] &&
-            observers.every((observer, i) => observer === from.observers[i]) &&
+            // None, or one a drawn frame already served, is nobody waiting: a one-shot newer one
+            // removed itself.
+            observers.every(
+                (observer, i) =>
+                    observer === from.observers[i] || observer === undefined || this.servedObservers.has(observer),
+            ) &&
             (anyCamera ||
                 (RenderManager.sameMatrix(camera.getViewMatrix().m, from.view) &&
                     RenderManager.sameMatrix(camera.getProjectionMatrix().m, from.projection)))
@@ -2204,6 +2215,11 @@ export class RenderManager implements Manager {
         from.clear[2] = clearColor.b;
         from.clear[3] = clearColor.a;
         from.observers = this.newestFrameObservers();
+        for (const observer of from.observers) {
+            if (observer !== undefined) {
+                this.servedObservers.add(observer);
+            }
+        }
     }
 
     /**

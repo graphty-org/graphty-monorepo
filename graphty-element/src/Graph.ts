@@ -5656,6 +5656,12 @@ export class Graph implements GraphContext {
      * @internal
      */
     private async paintDrawn(): Promise<void> {
+        // Every paint queued so far is on the canvas already: waiting for one more frame drew each
+        // change twice, once for the change and once for its after-frame listeners (#11698).
+        if (!this.getStylePainter().hasPending && !this.#paintUndrawn) {
+            return;
+        }
+
         // ponytail: at most this many frames, so a paint rewritten every frame (an animation)
         // cannot starve the listeners; a longer repaint is heard after its first frames.
         for (let frame = 0; frame < PAINT_DRAWN_FRAMES; frame++) {

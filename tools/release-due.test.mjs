@@ -13,7 +13,9 @@ import {
     approvalsIn,
     attemptOf,
     cancelWithNote,
+    checkFirst,
     due,
+    finishCheck,
     fixForwardMerges,
     PAID_RETEST_MAX_MS,
     restartDispatch,
@@ -268,5 +270,75 @@ describe("release-due cancel note", () => {
             noNote.fn,
         );
         assert.deepEqual(noNote.calls, ["run cancel 9"]);
+    });
+});
+
+// #3454: a restart first runs the red run's failing tests on the restart commit; the full run restarts only when they pass
+describe("release-due restart check", () => {
+    const sha = "c".repeat(40);
+    const title = "Full run red: CI on aaaaaaa";
+    const text = "The full run failed on aaaaaaa (CI): https://github.com/o/r/actions/runs/77";
+    const test = { shard: "graphty-element-unit", file: "graphty-element/test/a.test.ts", name: "a > works" };
+    const llm = { shard: "llm-regression", file: "graphty-element/test/ai/x.test.ts", name: "x" };
+    const input = (args, key) =>
+        args[args.findIndex((a, i) => args[i - 1] === "-f" && a.startsWith(`${key}=`))]?.slice(key.length + 1);
+
+    it("checks the red run's failing tests on the restart commit before restarting", () => {
+        const args = checkFirst({ issue: 5, sha, mode: "restart", title, text, failures: { tests: [test, llm] } });
+        assert.deepEqual(args.slice(0, 3), ["workflow", "run", "bisect.yml"]);
+        assert.equal(input(args, "restart_issue"), "5");
+        assert.equal(input(args, "bad"), sha);
+        assert.equal(input(args, "run_id"), "77");
+        const state = JSON.parse(input(args, "state"));
+        assert.deepEqual(state.next, { points: [sha], runs: 1, confirm: true });
+        assert.deepEqual(
+            state.targets.map((t) => t.file),
+            [test.file],
+            "the LLM lane's paid tests are not run",
+        );
+        const bisect = workflow("bisect.yml");
+        assert.equal(bisect.on.workflow_dispatch.inputs.restart_issue.type, "string");
+    });
+
+    it("restarts as today when the red run recorded no failing test, or the store did not answer", () => {
+        const restart = restartDispatch("restart", sha);
+        assert.deepEqual(checkFirst({ issue: 5, sha, mode: "restart", title, text, failures: { tests: [] } }), restart);
+        assert.deepEqual(checkFirst({ issue: 5, sha, mode: "restart", title, text, failures: null }), restart);
+        const t4 = { title: "Full run red: T4 GPU on aaaaaaa", failures: { tests: [test] } };
+        assert.deepEqual(checkFirst({ issue: 5, sha, mode: "restart", text, ...t4 }), restart, "only the CI lane");
+        assert.deepEqual(
+            checkFirst({ issue: 5, sha, mode: "restart", title, text: "", failures: { tests: [test] } }),
+            restart,
+            "no red run named",
+        );
+    });
+
+    const state = JSON.parse(
+        input(checkFirst({ issue: 5, sha, mode: "restart", title, text, failures: { tests: [test] } }), "state"),
+    );
+    const id = state.targets[0].id;
+    const gh = () => {
+        const calls = [];
+        return { calls, fn: (args) => (calls.push(args), "") };
+    };
+
+    it("dispatches the restart when the failing tests pass there", () => {
+        const { calls, fn } = gh();
+        finishCheck(state, [{ sha, runs: 1, failed: {} }], 5, "https://x/runs/1", fn);
+        assert.deepEqual(calls, [restartDispatch("restart", sha)]);
+    });
+
+    it("reports the tests that still fail instead of restarting", () => {
+        const { calls, fn } = gh();
+        finishCheck(state, [{ sha, runs: 1, failed: { [id]: 1 } }], 5, "https://x/runs/1", fn);
+        assert.equal(calls.length, 1);
+        assert.deepEqual(calls[0].slice(0, 3), ["issue", "comment", "5"]);
+        assert.ok(calls[0][4].includes(id) && calls[0][4].includes("https://x/runs/1"));
+    });
+
+    it("restarts as today when the check reported no result (its job was lost)", () => {
+        const { calls, fn } = gh();
+        finishCheck(state, [], 5, "https://x/runs/1", fn);
+        assert.deepEqual(calls, [restartDispatch("restart", sha)]);
     });
 });

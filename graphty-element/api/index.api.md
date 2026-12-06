@@ -944,6 +944,8 @@ export class DataManager implements Manager {
     notePainted(dirty: ReadonlySet<string> | null): void;
     // @internal
     notePaintQueued(): void;
+    // @internal
+    peekUndirected(snapshot: GraphSnapshot): DerivedGraph | undefined;
     get positions(): ReadonlyElementPositions;
     // @internal
     publishProgress(change: ProgressChange): void;
@@ -6441,6 +6443,8 @@ class Node_2 implements ModelUser {
     get drawnWorldScaling(): Vector3;
     // @internal
     drawShrunk(scale: number, whole: number): void;
+    // @internal
+    edgeEndsMeasured: boolean;
     // @internal
     framingBounds(): {
         min: Vector3;

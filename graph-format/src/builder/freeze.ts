@@ -37,6 +37,7 @@ import {
     type U32,
 } from "../types/index.js";
 import { type SnapshotParts } from "../types/internal.js";
+import { appendIntoCore } from "./append-core.js";
 import { copyCoreIntoArena } from "./arena.js";
 import {
     compactStaging,
@@ -46,7 +47,7 @@ import {
     type Staging,
     type StagingColumn,
 } from "./compact.js";
-import { appendIntoCore, removeFromCore, type SortInput, sortIntoCore, type SortResult } from "./counting-sort.js";
+import { removeFromCore, type SortInput, sortIntoCore, type SortResult } from "./counting-sort.js";
 import { assertDuplicatePolicy } from "./options.js";
 
 // ============================================================ context and outcome

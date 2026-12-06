@@ -130,6 +130,17 @@ describe("the framing setting", () => {
         assert.closeTo(b.x, (WIDTH * 3) / 4, 1, "b's center is a quarter in from the right");
         assert.closeTo((a.y + b.y) / 2, HEIGHT / 2, 1, "the box is centered up and down");
     });
+
+    it.each(["2d", "3d"] as const)("frames no nearer than the largest zoom, centered (%s)", async (view) => {
+        const element = await mounted();
+        await element.setViewMode(view);
+        // the centers, 200 units apart across, would fill the canvas; half a pixel per unit draws them 100 px apart
+        await element.session.config.set({ framing: { extent: "centers", padding: 0, maxZoom: 0.5 } });
+        const { a, b } = await framed(element);
+        assert.closeTo(b.x - a.x, 100, 1, "the centers are drawn at the largest zoom");
+        assert.closeTo((a.x + b.x) / 2, WIDTH / 2, 1, "centered across");
+        assert.closeTo((a.y + b.y) / 2, HEIGHT / 2, 1, "centered up and down");
+    });
 });
 
 /** A Pajek drawing: four vertices inside the file's 0..1 square, which Pajek frames whatever the vertices' extent. */

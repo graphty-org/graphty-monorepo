@@ -1299,6 +1299,9 @@ const NO_EDGE_IDS: Readonly<Record<string, EdgeId>> = Object.freeze({});
 /** Refreshes a source a version 2 open held, or gives undefined for a key it does not hold. */
 type HeldRefresh = (load: string, options: SourceLoadOptions) => Promise<SourceRefreshReport | undefined>;
 
+/** Counted work, read by tests: `recordReads` is how many records type previews have looked up. */
+export const previewCounters = { recordReads: 0 };
+
 /**
  * The session's view of the graph data.
  *
@@ -1371,6 +1374,8 @@ export class SessionData implements SessionDataApi {
     /** `previewType`'s answers, by column and type, for the current data revision (#10801). */
     private readonly typePreviews: RevisionCache<TypeChangePreview>;
     /** Each kind's records in graph order, for the current data revision: read once for every column previewed. */
+    /** Whether a type preview has read since the last {@link SessionData.prepareReads}, or none has run yet. */
+    private previewsRead = true;
     private readonly previewRecords: RevisionCache<readonly (Readonly<Record<string, unknown>> | undefined)[]>;
     /** The descriptors with their declarations and roles laid over, and what they were laid from. */
     private attributeOverlay: {
@@ -8492,11 +8497,22 @@ export class SessionData implements SessionDataApi {
      * @returns each record's value, undefined for none, in the graph's order
      */
     private columnValues(kind: "node" | "edge", name: string): unknown[] {
-        // Read straight from the records, which are looked up once for every column: `rawRows`
-        // builds a row object per record, and looking each record up again for each column was
-        // most of the Data rail's first open at 100k nodes (#10801).
-        const records = this.previewRecords.get(kind, () => {
+        this.previewsRead = true;
+        return this.recordsOf(kind).map((record) => record?.[name]);
+    }
+
+    /**
+     * Each kind's records in graph order, for this data revision. Read straight from the records,
+     * which are looked up once for every column: `rawRows` builds a row object per record, and
+     * looking each record up again for each column was most of the Data rail's first open at 100k
+     * nodes (#10801).
+     * @param kind - nodes or edges
+     * @returns the records
+     */
+    private recordsOf(kind: "node" | "edge"): readonly (Readonly<Record<string, unknown>> | undefined)[] {
+        return this.previewRecords.get(kind, () => {
             const snapshot = this.current();
+            previewCounters.recordReads += kind === "node" ? snapshot.nodeCount : snapshot.edgeCount;
             if (kind === "node") {
                 return Array.from({ length: snapshot.nodeCount }, (_unused, index) =>
                     this.records?.nodeAttributes(index, snapshot.ids.idOf(index)),
@@ -8505,7 +8521,21 @@ export class SessionData implements SessionDataApi {
 
             return Array.from({ length: snapshot.edgeCount }, (_unused, index) => this.records?.edgeAttributes(index));
         });
-        return records.map((record) => record?.[name]);
+    }
+
+    /**
+     * Read now what every type preview of this data revision reads, each kind's records, so the
+     * first preview after the data moves does not (#10801). The session calls it while idle. Only
+     * the first data, or data after a preview has read since the last time: an edit nobody previews
+     * after must not cost a read of every record (test/browser/single-edit-counted-work.test.ts).
+     */
+    prepareReads(): void {
+        if (!this.previewsRead) {
+            return;
+        }
+        this.previewsRead = false;
+        this.recordsOf("node");
+        this.recordsOf("edge");
     }
 
     /**

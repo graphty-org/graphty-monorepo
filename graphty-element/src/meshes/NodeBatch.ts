@@ -1806,7 +1806,7 @@ export class NodeBatches {
      */
     recolors(index: number, paint: NodePaint): boolean {
         const had = this.columnRows.get(index);
-        return had !== undefined && had.paint.style === paint.style && had.paint.meshKey === paint.meshKey;
+        return had?.paint.style === paint.style && had.paint.meshKey === paint.meshKey;
     }
 
     private recolor(had: ColumnRow, paint: NodePaint): boolean {

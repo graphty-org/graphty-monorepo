@@ -1139,7 +1139,7 @@ export class DataManager implements Manager {
     private edgeSetChanged(source: NodeIdType, target: NodeIdType): void {
         const before = this.edgeVersion;
         this.edgeVersion++;
-        this.edgeSetLog.record(before, this.edgeVersion, [source, target]);
+        this.edgeSetLog.record(before, this.edgeVersion, [source, target], this.edgeMap.size);
     }
 
     /**
@@ -1979,8 +1979,12 @@ export class DataManager implements Manager {
             return 0;
         }
 
-        const edge = this.edges.get(id);
         const counter = edgeCounterOf(id);
+        // A stored edge's `Edge` from its row: a forward add of a million edges reconciles each one it already drew, and
+        // asking the edge map by id string for each took 1.8 s (issue #11656).
+        const row = record === undefined ? INVALID_INDEX : this.store.edgeIndexOf(counter);
+        const atRow = row === INVALID_INDEX ? undefined : this.edgeRows[row];
+        const edge = atRow?.id === id ? atRow : this.edges.get(id);
         const pending = waiting.get(counter);
         if (record === undefined) {
             if (edge !== undefined) {
@@ -1997,7 +2001,7 @@ export class DataManager implements Manager {
 
         if (edge !== undefined) {
             adoptEdgeRecord(edge, record as AdHocData);
-            this.placeKept("edge", edge, this.store.edgeIndexOf(counter));
+            this.placeKept("edge", edge, row);
             return 0;
         }
 
@@ -2006,7 +2010,6 @@ export class DataManager implements Manager {
             return 0;
         }
 
-        const row = this.store.edgeIndexOf(counter);
         if (row === INVALID_INDEX) {
             return 0;
         }
@@ -4215,13 +4218,26 @@ export class DataManager implements Manager {
         pairs: Iterable<readonly [NodeIdType, NodeIdType]>,
     ): { readonly a: NodeIdType; readonly b: NodeIdType; readonly members: (Edge | number)[] }[] {
         const snapshot = this.getSnapshot();
+        // Stored pairs by their rows, as one number: a frame after a slice of a paced load reads hundreds of thousands of
+        // pairs, and a string key for each took most of the 8 s those reads cost (issue #11656).
+        const seenRows = new Set<number>();
         const seen = new Set<string>();
         const found: { readonly a: NodeIdType; readonly b: NodeIdType; readonly members: (Edge | number)[] }[] = [];
         for (const [a, b] of pairs) {
-            const key = pairKey(a, b);
-            if (!seen.has(key)) {
-                seen.add(key);
-                found.push({ a, b, members: this.pairMembers(snapshot, a, b) });
+            const u = isStorableId(a) ? snapshot.ids.indexOf(a) : INVALID_INDEX;
+            const v = isStorableId(b) ? snapshot.ids.indexOf(b) : INVALID_INDEX;
+            if (u === INVALID_INDEX || v === INVALID_INDEX) {
+                const key = pairKey(a, b);
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    found.push({ a, b, members: [] });
+                }
+            } else {
+                const key = Math.min(u, v) * snapshot.nodeCount + Math.max(u, v);
+                if (!seenRows.has(key)) {
+                    seenRows.add(key);
+                    found.push({ a, b, members: this.pairMembers(snapshot, u, v) });
+                }
             }
         }
 
@@ -4233,17 +4249,11 @@ export class DataManager implements Manager {
      * {@link drawnBundle} gathers them: the `Edge` of each that has one, in build order on the
      * objects path, and the row of each stored with none.
      * @param snapshot - The current snapshot.
-     * @param a - One node.
-     * @param b - The other.
+     * @param u - One node's row.
+     * @param v - The other's.
      * @returns The members.
      */
-    private pairMembers(snapshot: GraphSnapshot, a: NodeIdType, b: NodeIdType): (Edge | number)[] {
-        const u = isStorableId(a) ? snapshot.ids.indexOf(a) : INVALID_INDEX;
-        const v = isStorableId(b) ? snapshot.ids.indexOf(b) : INVALID_INDEX;
-        if (u === INVALID_INDEX || v === INVALID_INDEX) {
-            return [];
-        }
-
+    private pairMembers(snapshot: GraphSnapshot, u: number, v: number): (Edge | number)[] {
         const rows = snapshotRowsBetween(snapshot, u, v);
         const built: Edge[] = [];
         const unbuilt: number[] = [];

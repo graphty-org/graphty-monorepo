@@ -12,9 +12,10 @@
 
 import "../../src/graphty-element";
 
-import { afterEach, assert, describe, it } from "vitest";
+import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
+import { Edge } from "../../src/Edge";
 import { operationQueueOf } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
 import type { ProgressChange } from "../../src/session/shared";
@@ -162,6 +163,58 @@ describe("a large edgeData load (issue #11646)", () => {
 
         assert.deepEqual(changes, []);
         assert.strictEqual(element.edgeData?.length, 100);
+    });
+});
+
+/**
+ * Edges between grid nodes, `count` of them, each joining a pair no other joins: no edge's fan changes as another arrives.
+ * @param count - How many; at most fifty for each node.
+ * @returns The records.
+ */
+function distinctEdges(count: number): Record<string, unknown>[] {
+    return Array.from({ length: count }, (_, i) => {
+        const source = i % NODES;
+        return { source: `n${String(source)}`, target: `n${String((source + Math.floor(i / NODES) + 1) % NODES)}` };
+    });
+}
+
+describe("the frames between the slices of a large edgeData load (issue #11656)", () => {
+    // The frame after each slice of a paced write follows an add of thousands of edges to a graph that holds more: it
+    // places the edges added since the last frame. Each slice is driven here as its own add, so every one is followed by
+    // a frame, however fast the machine writes.
+    it("place the edges an add of thousands brought, not every edge of the graph", async () => {
+        const element = await mounted();
+        const all = distinctEdges(20_000);
+        const first = 10_000;
+        const slice = 5_000;
+        element.nodeData = nodes();
+        element.edgeData = all.slice(0, first);
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.graph.setLayout("fixed", { dim: 2 });
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForSettled();
+        await element.waitForStableFrame();
+
+        const update = vi.spyOn(Edge.prototype, "update");
+        const placed: number[] = [];
+        try {
+            for (let at = first; at < all.length; at += slice) {
+                update.mockClear();
+                await element.session.data.addEdges(all.slice(at, at + slice));
+                await operationQueueOf(element.graph).waitForCompletion();
+                await element.waitForStableFrame();
+                placed.push(update.mock.calls.length);
+            }
+        } finally {
+            update.mockRestore();
+        }
+
+        // A walk of every edge after each add placed 15,000, then 20,000: the whole graph each time.
+        assert.lengthOf(placed, 2);
+        for (const each of placed) {
+            assert.isAtMost(each, 2 * slice, "edges placed after an add of 5,000");
+        }
+        assert.strictEqual(element.graph.getDataManager().edges.size, all.length);
     });
 });
 

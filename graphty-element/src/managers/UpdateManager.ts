@@ -1166,7 +1166,10 @@ export class UpdateManager implements Manager {
                 this.drawnSelectedNodes.clear();
             }
 
-            this.edgesToMask.push(...changed);
+            // one by one: a pause of a paced load names hundreds of thousands, past what a spread may pass
+            for (const edge of changed) {
+                this.edgesToMask.push(edge);
+            }
         }
 
         this.appliedNodeSet = nodeVersion;

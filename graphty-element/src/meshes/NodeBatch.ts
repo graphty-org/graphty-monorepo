@@ -1158,7 +1158,7 @@ export class NodeBatches {
 
     /**
      * Whether any row drawn with no `Node` has been painted below z-index 0, which a 2D view draws behind edges.
-     * It stays set once set: while it is unset, an edge's paint reads no end's look (`UpdateManager.endBehindEdges`).
+     * It stays set once set: while it is unset, an edge's paint reads no end's look (`edgeEnds.endBehindEdges`).
      */
     paintedBehindEdges = false;
     /** The look a row stored with no `Node` has until its first paint, and its source. */

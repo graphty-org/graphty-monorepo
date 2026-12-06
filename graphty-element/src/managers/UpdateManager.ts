@@ -16,6 +16,7 @@ import type { EdgeId, NodeId } from "../catalog/types";
 import type { NodeIdType } from "../config/GraphBehavior";
 import { WRITABLE_LANE, writableLane } from "../data/lane";
 import { Edge, pulledEdgesOf, pulledLines } from "../Edge";
+import { type EdgeEnd, endForcesObjects, endHiddenByStyle } from "../edgeEnds";
 import { appendDrawnCurveInWorld } from "../edgeWorldCurve";
 import { type LayoutEngine, laysEdgeRoutes, StaticLayoutEngine } from "../layout/LayoutEngine";
 import type { LocationMapFrame } from "../layout/locationMap/place";
@@ -1951,12 +1952,12 @@ export class UpdateManager implements Manager {
     }
 
     /**
-     * Whether a node row's own style hides it, whether or not a `Node` draws it ({@link UpdateManager.rowHiddenByStyle}).
+     * A node row as the shared end rules read it (`edgeEnds.ts`): its `Node` while one draws it, else the row.
      * @param row - The node row.
-     * @returns True when it does.
+     * @returns The node or the row.
      */
-    private endHiddenByStyle(row: number): boolean {
-        return this.dataManager.nodesByIndex[row]?.hiddenByStyle ?? this.styleHiddenRows.has(row);
+    private endOf(row: number): EdgeEnd {
+        return this.dataManager.nodesByIndex[row] ?? row;
     }
 
     /**
@@ -2299,7 +2300,7 @@ export class UpdateManager implements Manager {
                 : Array.from(rows, (row) => dataManagerInternals.edgesAtRow(this.dataManager, row));
         let redrawn = false;
         for (const { built, rows: edgeRows } of at) {
-            for (const edgeRow of lines.rowsOffEnds((end) => this.endHiddenByStyle(end), edgeRows)) {
+            for (const edgeRow of lines.rowsOffEnds((end) => endHiddenByStyle(this.endOf(end), this), edgeRows)) {
                 painter.queue("edge", edgeRow);
             }
 
@@ -2426,10 +2427,9 @@ export class UpdateManager implements Manager {
             paint !== null &&
             source !== target &&
             !this.mapArcsEdges() &&
-            !this.endBehindEdges(source) &&
-            !this.endBehindEdges(target) &&
-            !this.endInvisible(source) &&
-            !this.endInvisible(target) &&
+            // an end drawn behind edges or invisible ends the line at its outline, which a row line does not
+            !endForcesObjects(this.endOf(source), this.graphContext, this, this.endShownByPendingPaint(source)) &&
+            !endForcesObjects(this.endOf(target), this.graphContext, this, this.endShownByPendingPaint(target)) &&
             !this.rowSelected(index);
         if (lineable && lines.paintRow(index, source, target, paint)) {
             lines.setHidden(index, this.rowHidden(index));
@@ -2555,50 +2555,6 @@ export class UpdateManager implements Manager {
         }
 
         return ((engine as { geoFrame?: unknown } | undefined)?.geoFrame ?? null) !== null && !this.graphContext.is2D();
-    }
-
-    /**
-     * Whether a node row is drawn behind edges (`Node.isDrawnBehindEdges`), so an edge ends at its outline:
-     * read from the row's paint when no `Node` draws it, so none is built.
-     * @param row - The node row.
-     * @returns True when it is.
-     */
-    private endBehindEdges(row: number): boolean {
-        const node = this.dataManager.nodesByIndex[row];
-        if (node !== undefined) {
-            return node.isDrawnBehindEdges;
-        }
-
-        // No row painted behind edges, the common case, reads no look: 2M map reads at 100k + 1M.
-        const batches = this.graphContext.getNodeBatches?.() ?? null;
-        if (batches?.paintedBehindEdges !== true || !this.graphContext.is2D()) {
-            return false;
-        }
-
-        const look = batches.lookOf(row);
-        return (look?.paint.style.shape?.zIndex ?? 0) < 0;
-    }
-
-    /**
-     * Whether a node row is drawn at opacity 0 (`Node.drawnOpacity`), so an edge ends at its outline (`Edge.bareEnd`),
-     * which a row line, drawn center to center, does not: read from the row's batch when no `Node` draws it.
-     * @param row - The node row.
-     * @returns True when it is.
-     */
-    private endInvisible(row: number): boolean {
-        // a row its style hides is drawn at w = 0, which a row line reads as no end; the object path draws the edge
-        if (this.endHiddenByStyle(row) && !this.endShownByPendingPaint(row)) {
-            return true;
-        }
-
-        const node = this.dataManager.nodesByIndex[row];
-        if (node !== undefined) {
-            return node.drawnOpacity <= 0;
-        }
-
-        const batches = this.graphContext.getNodeBatches?.() ?? null;
-        const column = batches?.columnRowOf(row);
-        return column !== undefined && batches !== null && batches.columnOpacityOf(column) <= 0;
     }
 
     /**

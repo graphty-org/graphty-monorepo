@@ -214,8 +214,9 @@ reader picks the same newest marker.
 `jobs` prints one line per job, `job #a #b <priority> <group> tests a:<test> b:<test>[@<with>] -- <why>; files
 <path>...`, in strict priority order. Members of started, ready, frozen and held groups, members recorded under an
 exclusion, issues with a live wait and follow-up groups whose base is still open are not offered. A top-10 queue issue
-in no group is offered alone as `unscanned` and named on a `rescan:` line, unless the last scan listed it as blocked
-(owner-only, waiting on a decision, colliding with an open pull request); a ledger whose last scan is over 2 hours old
+in no group is offered alone as `unscanned` and named on a `rescan:` line. An issue the last scan listed as blocked
+(owner-only, waiting on a decision, colliding with an open pull request) is never offered, in a group or not, until
+its `due` time passes or the pull request, branch, claim or group it names ends; a ledger whose last scan is over 2 hours old
 also asks for a rescan. While the ledger is empty, `jobs` runs `tools/issue-queue.mjs jobs` instead, so the round works
 as before.
 

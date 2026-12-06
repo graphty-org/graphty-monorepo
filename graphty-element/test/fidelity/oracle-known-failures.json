@@ -28195,7 +28195,7 @@
             "label.lines": [],
             "label.anchor": [],
             "stray.present": ["path@2263,35,2277,49","path@2266,41,2273,43"],
-            "label.rotation": ["edge:n0::n137->n0::n152#g0"]
+            "label.rotation": []
         },
         "graphml-yfiles-html-ss13-tree@matched": {
             "node.present": [],
@@ -28250,7 +28250,7 @@
             "label.lines": [],
             "label.anchor": [],
             "stray.present": ["path@2263,35,2277,49","path@2266,41,2273,43"],
-            "label.rotation": ["edge:n0::n137->n0::n152#g0"]
+            "label.rotation": []
         },
         "graphml-yfiles-html-stag-flowchart": {
             "node.present": [],
@@ -40167,7 +40167,7 @@
             "frame.rotation": [],
             "frame.zoom": [],
             "background": [],
-            "stray.present": ["picture@128,226,164,262"]
+            "stray.present": []
         },
         "yed-live-graphml-specimen-images-charts@matched": {
             "node.present": [],
@@ -40189,7 +40189,7 @@
             "frame.rotation": [],
             "frame.zoom": [],
             "background": [],
-            "stray.present": ["picture@128,226,164,262"]
+            "stray.present": []
         },
         "yed-live-graphml-specimen-labels": {
             "node.present": [],
@@ -40411,7 +40411,7 @@
             "label.anchor": [],
             "label.background": [],
             "label.backgroundBorder": [],
-            "stray.present": ["rect@30,890,36,896","text@810,367,864,381"],
+            "stray.present": ["rect@30,890,36,896"],
             "label.weight": ["v2-markup-wrapping"]
         },
         "yed-live-graphml-specimen-labels-p5@matched": {
@@ -40439,7 +40439,7 @@
             "label.anchor": [],
             "label.background": [],
             "label.backgroundBorder": [],
-            "stray.present": ["rect@30,890,36,896","text@810,367,864,381"],
+            "stray.present": ["rect@30,890,36,896"],
             "label.weight": ["v2-markup-wrapping"]
         },
         "yed-live-graphml-specimen-labels@matched": {

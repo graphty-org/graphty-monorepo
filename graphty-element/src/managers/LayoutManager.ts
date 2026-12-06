@@ -511,6 +511,8 @@ interface BuildOptions {
      * it was (issue #9279).
      */
     readonly flatten?: boolean;
+    /** The same layout built again over a changed view: a fixed layout keeps its spread (`continueFixed`). */
+    readonly followsView?: boolean;
 }
 
 /**
@@ -1778,17 +1780,21 @@ export class LayoutManager implements Manager {
     /**
      * The same fixed layout, rebuilt for the other dimension, keeps every node where it is drawn:
      * a switch put each node moved by `positions.set` or a drag back at its data position (#9637).
+     * Rebuilt over a changed view, it keeps the spread it first drew the graph with, so a filter
+     * moves no shown node (#11716).
      * @param engine - The engine just built, not yet initialized.
-     * @param how - The build; only a 2D/3D switch of the same layout continues.
+     * @param how - The build; a 2D/3D switch of the same layout continues, a view change keeps the spread.
      */
     private continueFixed(engine: LayoutEngine, how: BuildOptions): void {
         const previous = this.layoutEngine;
-        if (
-            (how.lift === true || how.flatten === true) &&
-            engine instanceof FixedLayout &&
-            previous instanceof FixedLayout
-        ) {
+        if (!(engine instanceof FixedLayout && previous instanceof FixedLayout)) {
+            return;
+        }
+
+        if (how.lift === true || how.flatten === true) {
             engine.continueFrom(previous, how.lift === true);
+        } else if (how.followsView === true) {
+            engine.keepSpread(previous);
         }
     }
 
@@ -3670,6 +3676,7 @@ export class LayoutManager implements Manager {
             live: () => this.#generation === now,
             explicitScope: false,
             transition: !atRest,
+            followsView: true,
         });
     }
 

@@ -1792,6 +1792,12 @@ export interface FileStyles {
          * defaults alone.
          */
         readonly settingsGiven?: boolean;
+        /**
+         * How many times farther apart than the program's default the file's own layout settings lay out the nodes of
+         * a file that stores no positions (vis-network's `springLength` over its default), when the file changes it;
+         * settled into `lengths.spacing`.
+         */
+        readonly spacingScale?: number;
     };
     /** The unit of every length: pixels, or the writing tool's relative size factor. */
     readonly units: {
@@ -2001,6 +2007,11 @@ export type ImporterStyles =
           readonly tool?: StyleTool | null;
           /** Whether the import was given program settings that differ from the program's defaults (see `FileStyles`). */
           readonly settingsGiven?: boolean;
+          /**
+           * How many times farther apart than the program's default the file's own layout settings lay out its nodes
+           * when it stores no positions (vis-network's `springLength` over its default). Unset, 1.
+           */
+          readonly spacingScale?: number;
           /** The unit of every length. */
           readonly units?: "px" | "relative";
           /** Node output. */

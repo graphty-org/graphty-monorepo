@@ -101,6 +101,8 @@ interface StyleTruth {
     readonly tool: StyleTool | null;
     /** Whether the import was given program settings other than its defaults (see `FileStyles`). */
     readonly settingsGiven?: boolean;
+    /** How many times the program's default spacing the file's own layout settings give (see `FileStyles`). */
+    readonly spacingScale?: number;
     readonly units: "px" | "relative";
     readonly graph: GraphStyle;
     readonly node: ReaderOutput;
@@ -189,6 +191,7 @@ export function readFileStyles(
             dialect: canonical.dialect,
             tool: canonical.tool,
             settingsGiven: canonical.settingsGiven,
+            spacingScale: canonical.spacingScale,
             units: canonical.units,
             graph: canonical.graph,
             node: canonical.node,
@@ -386,6 +389,7 @@ function canonicalOf(
             dialect: got.dialect ?? null,
             tool: got.tool ?? null,
             settingsGiven: got.settingsGiven === true,
+            ...(got.spacingScale === undefined ? {} : { spacingScale: got.spacingScale }),
             units: got.units ?? "px",
             graph: got.graph ?? {},
             node: got.node ?? { values: {} },

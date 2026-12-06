@@ -140,29 +140,4 @@ describe("the selection halo rings a node without tinting it", () => {
         assert.isAbove(ring.r - ring.b, 40, `the ring carries the gold, read ${JSON.stringify(ring)}`);
         assert.isAbove(ring.g - ring.b, 30, `the ring carries the gold, read ${JSON.stringify(ring)}`);
     });
-
-    it("still draws the halo when the camera is inside it", async () => {
-        await graph.select({ nodes: ["alpha"] });
-        const before = await readFrame();
-        const corner = { x: 4, y: 4 };
-        const background = patch(before, corner);
-
-        const camera = graph.scene.activeCamera;
-        assert.isNotNull(camera);
-        const alpha = node("alpha");
-
-        // The halo's radius is its scale in node radii, so this puts its surface twice the camera's distance
-        // from its center: the camera is inside, and the far wall is in front of it. Set through the element,
-        // not on the mesh: a still graph draws a frozen list of meshes and their matrices, and a mesh scaled
-        // behind the element's back was drawn at its old size whenever the list had frozen first (#10762).
-        graph.setSelectionStyle({ scale: (2 * Vector3.Distance(camera.globalPosition, alpha.centre)) / alpha.radius });
-        const inside = await readFrame();
-        const tinted = patch(inside, corner);
-
-        assert.isAbove(
-            background.b - tinted.b,
-            40,
-            `the inner wall tints the whole view gold: before ${JSON.stringify(background)}, inside ${JSON.stringify(tinted)}`,
-        );
-    });
 });

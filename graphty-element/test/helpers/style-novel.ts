@@ -49,8 +49,10 @@ export const DIMS = {
     outer: ["none", "abut", "gap", "count3", "negative", "dashed", "translucent"],
     plate: ["none", "underlay", "overlay", "both", "underlay-ellipse", "overlay-round-rect", "underlay-translucent"],
     shadow: ["none", "offset", "blurred-translucent", "negative"],
-    effects: ["none", "halo", "outline", "glow", "halo+outline", "halo+glow", "outline+glow", "all"],
-    haloVariant: ["std", "wide", "translucent"],
+    // The node halo and the node outline effect are gone (the selection draws a ring, node.outerBorder*): glow is
+    // the one effect left.
+    effects: ["none", "glow"],
+    haloVariant: ["std"],
     fillOpacity: ["1", "0.5", "0.1", "0"],
     fillPaint: ["solid", "equal-bg", "equal-border", "linear-gradient", "radial-gradient"],
     material: ["unlit", "lit", "flat", "wireframe"],
@@ -108,17 +110,7 @@ export const DIMS = {
         "removed-readded",
         "swapped-order",
     ],
-    state: [
-        "none",
-        "hovered",
-        "selected",
-        "pinned",
-        "selected+pinned",
-        "selected+layer-halo-false",
-        "selected+own-haloColor",
-        "unhovered",
-        "unselected",
-    ],
+    state: ["none", "hovered", "selected", "pinned", "selected+pinned", "unhovered", "unselected"],
     selectionStyle: ["default", "scale3-opacity0.5", "edge"],
     background: ["white", "black", "equal-fill", "dark-scheme", "skybox"],
     shaders: ["none", "node-shader", "edge-shader"],
@@ -787,7 +779,7 @@ export function novelCases(): NovelCase[] {
             }
         }
         for (const value of LABEL_LOCATIONS) {
-            for (const setup of ["border+gap", "underlay", "halo"]) {
+            for (const setup of ["border+gap", "underlay"]) {
                 cases.push({
                     id: `label-locations-${value}-${setup}-${view}`,
                     family: "label-locations",
@@ -796,7 +788,6 @@ export function novelCases(): NovelCase[] {
                         border: setup === "border+gap" ? "outside" : "none",
                         outer: setup === "border+gap" ? "gap" : "none",
                         plate: setup === "underlay" ? "underlay" : "none",
-                        effects: setup === "halo" ? "halo" : "none",
                         labelLocation: "bottom",
                     },
                     extra: { kind: "label", value, setup },
@@ -816,7 +807,7 @@ export function novelCases(): NovelCase[] {
             }
         }
         for (const model of E5_MODELS) {
-            for (const deco of ["border", "halo", "outline", "border+halo"]) {
+            for (const deco of ["border", "none"]) {
                 for (const variant of ["contain-bounds", "stretch-origin", "turn90-up-z"]) {
                     cases.push({
                         id: `models-${model}-${deco}-${variant}-${view}`,
@@ -825,7 +816,6 @@ export function novelCases(): NovelCase[] {
                             ...base(view),
                             shape: "sphere",
                             border: deco.includes("border") ? "outside" : "none",
-                            effects: { outline: "outline", halo: "halo", "border+halo": "halo" }[deco] ?? "none",
                         },
                         extra: { kind: "model", value: model, setup: variant },
                     });
@@ -1539,7 +1529,6 @@ function secondSet(row: Readonly<Row>, palette: typeof PALETTE_A | typeof PALETT
     return {
         "node.color": hexOf(palette.fill2),
         "node.borderColor": hexOf(palette.border2),
-        "node.haloColor": hexOf(palette.halo2),
     };
 }
 
@@ -1595,20 +1584,6 @@ export function layersOf(row: Readonly<Row>, assets: Assets, extra: Extra = {}):
                 target: "node",
                 selector: { match: "ids", nodes: ["a"] },
                 set: { "node.visible": false },
-            },
-        });
-    }
-    if (row.state === "selected+layer-halo-false" || row.state === "selected+own-haloColor") {
-        layers.push({
-            role: "state",
-            spec: {
-                name: "novel selected",
-                target: "node",
-                selector: { match: "state", state: "selected" },
-                set:
-                    row.state === "selected+layer-halo-false"
-                        ? { "node.halo": false }
-                        : { "node.haloColor": hexOf(PALETTE_A.halo2) },
             },
         });
     }

@@ -15,12 +15,6 @@
  * every entry below names the field of the parsed style it lands on. Several entries narrow that
  * claim, and every one of them says so in `caveat` rather than pretending:
  *
- * - `node.marker` draws nothing at all: it is reserved for markers the element draws itself (a
- *   note's marker), and `NodeStyle.texture.icon`, the field it names, has no renderer. A picture
- *   or an icon on a node is `node.image` (a URL or data: URL over the node's face), `node.glyph`
- *   (an icon-font character) or `node.texture` (a picture as the shape's surface). It is marked
- *   `renderable: false` and its value type is `never`, so writing it is a compile error rather
- *   than a silent no-op.
  * - `edge.curvature` is a switch, not an amount. The edge renderer offsets its control points by
  *   a fixed fraction of the edge length, so "curve this edge" is the only thing it can be told.
  * - `edge.patternCount` counts the elements of a PATTERNED line. A solid line has none to count,
@@ -35,8 +29,7 @@
  * caveat says what the renderer can and cannot draw; a style field that IS declared and that no
  * channel reaches belongs in the reachability waiver list, `src/catalog/unreachable.ts`, where a
  * test can see it rather than only a reader. `node.glow` used to carry a note about the glow's
- * strength having no channel, and the strength has one now; `node.outline` carried one saying
- * every outline was drawn at one width, and `node.outlineWidth` sets it per layer now.
+ * strength having no channel, and the strength has one now.
  *
  * The enumerated channels take their values from the element's own schemas -- the node shape
  * list, the line pattern list, the arrow list -- read out of the Zod enums rather than retyped.
@@ -51,10 +44,28 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
-import type { LabelDeclutterOrder, LabelLocation, LabelTextAlign } from "../../catalog/label-style";
+import type { ChartData, PieData, RecordData, StripeData } from "../../catalog/data-lists";
+import { leavingLook } from "../../catalog/label-looks";
+import {
+    LABEL_CAP,
+    type LabelDeclutterOrder,
+    type LabelEntry,
+    type LabelLocation,
+    type LabelTextAlign,
+    MAIN_LABEL_ID,
+} from "../../catalog/label-style";
 import { projectShaderDescriptor } from "../../catalog/shaderRegistry";
 import { isExclusivePlace, type ShaderPlace, type ShaderUse } from "../../catalog/shaders";
-import type { Binding, Channel, EdgeLinePattern, LabelStyle, Rgba } from "../../catalog/types";
+import type {
+    Binding,
+    Channel,
+    EdgeLinePattern,
+    LabelFieldAddress,
+    LabelStyle,
+    ListItemAddress,
+    Rgba,
+    ShaderParamAddress,
+} from "../../catalog/types";
 import { colorToHex } from "../../config/common";
 import {
     defaultEdgeStyle,
@@ -78,6 +89,8 @@ import {
     NodeSizeSpaces,
     type NodeStyleConfig,
 } from "../../config/NodeStyle";
+import { OKABE_ITO_COLORS } from "../../config/palettes/categorical";
+import { EDGE_CONSTANTS } from "../../constants/meshConstants";
 import {
     FILE_STYLE_ARROWS,
     FILE_STYLE_CHANNELS,
@@ -85,7 +98,9 @@ import {
     FILE_STYLE_NODE_SHAPES,
     FILE_STYLE_SIZE_MODES,
 } from "../../features/fileStyles";
+import { isFlatShape, isRoundCornerShape, isRoundRectangle } from "../../meshes/shapeOutlines";
 import { isAssetId } from "../assets/assetId";
+import { createCarriedLooks, withLabelLook } from "./carried";
 
 // ---------------------------------------------------------------------------------------------
 // Color: one string parse, kept
@@ -282,8 +297,11 @@ type LabelBackgroundShapeValue = "rectangle" | "circle";
  */
 type LabelShiftOfValue = "box" | "words";
 
-/** What a label's box is sized to (`labelBox`): its words, its words held at a side, or its target's width. */
-type LabelBoxValue = "words" | "words-at-side" | "target-width";
+/**
+ * What a label's box is sized to (`labelBox`): its words, its words held at a side, its target's width, or its words
+ * moved inside its target's width by the alignment.
+ */
+type LabelBoxValue = "words" | "words-at-side" | "target-width" | "words-in-target";
 
 /** How a node's size is read: as a multiplier of the shape's own geometry, or as its largest extent. */
 type NodeSizeModeValue = NonNullable<NonNullable<NodeStyleConfig["shape"]>["sizeMode"]>;
@@ -368,10 +386,6 @@ const ARROW_SIDE_VALUES: readonly ("left" | "right")[] = ["left", "right"];
 
 /**
  * The value each channel carries once it has been resolved, which is what a repaint reads.
- *
- * `node.marker` is `never` because the element draws nothing for it. That is not a placeholder:
- * a channel whose only possible value is "no value" cannot be written by accident, and the
- * compiler says so at the line that tried rather than at a frame that came out looking wrong.
  */
 export interface ChannelValues {
     "node.color": ColorValue;
@@ -433,22 +447,16 @@ export interface ChannelValues {
     "node.labelShiftOf": LabelShiftOfValue;
     "node.labelGapOf": LabelShiftOfValue;
     "node.labelBox": LabelBoxValue;
+    "edge.labelBox": LabelBoxValue;
     "node.tooltip": string;
     "node.tooltipStyle": LabelStyle;
     "node.opacity": number;
-    "node.outline": ColorValue;
-    "node.outlineWidth": number;
     "node.glow": ColorValue;
     "node.glowStrength": number;
-    "node.halo": boolean;
-    "node.haloColor": ColorValue;
-    "node.haloScale": number;
-    "node.haloOpacity": number;
     "node.wireframe": boolean;
     "node.meshDetail": NodeMeshDetailValue;
     "node.flat": boolean;
     "node.unlit": boolean;
-    "node.marker": never;
     "node.width": number;
     "node.height": number;
     "node.depth": number;
@@ -601,16 +609,11 @@ export interface ChannelValues {
     "edge.fadeOpacity": number;
     "edge.blending": boolean;
     "edge.opacity": number;
-    "edge.bandColor": ColorValue;
-    "edge.bandWidth": number;
-    "edge.bandOpacity": number;
     "edge.outlineColor": ColorValue;
     "edge.outlineWidth": number;
+    "edge.outlineScale": number;
     "edge.outlineOpacity": number;
     "edge.outlineStyle": EdgeOutlineValue;
-    "edge.underlayColor": ColorValue;
-    "edge.underlayOpacity": number;
-    "edge.underlayPadding": number;
     "edge.overlayColor": ColorValue;
     "edge.overlayOpacity": number;
     "edge.overlayPadding": number;
@@ -641,6 +644,8 @@ export interface ChannelValues {
     "edge.supportScale": EdgeSupportScaleValue;
     "edge.route": EdgeRouteValue;
     "edge.arcHeight": number;
+    "edge.bundleStrength": number;
+    "edge.bundleIterations": number;
     "edge.nodeGap": number;
     "edge.sourceNodeGap": number;
     "edge.targetNodeGap": number;
@@ -739,6 +744,12 @@ export interface ChannelValues {
     "edge.labelUnderline": boolean;
     "node.shaders": readonly ShaderUse[];
     "edge.shaders": readonly ShaderUse[];
+    "node.labels": readonly LabelEntry[];
+    "edge.labels": readonly LabelEntry[];
+    "node.pieData": PieData;
+    "node.stripeData": StripeData;
+    "node.chartData": ChartData;
+    "node.recordData": RecordData;
     "edge.taper": number;
     "edge.taperSource": number;
     "edge.lift": number;
@@ -783,7 +794,6 @@ export interface ChannelValues {
     "edge.labelShiftY": number;
     "edge.labelShiftOf": LabelShiftOfValue;
     "edge.labelGapOf": LabelShiftOfValue;
-    "edge.labelBox": LabelBoxValue;
     "node.xlabel": string;
     "node.xlabelStyle": LabelStyle;
     "node.xlabelLocation": LabelLocation;
@@ -805,15 +815,13 @@ export interface ChannelValues {
 /**
  * The channels whose value is a color, and which therefore accept a string when authored.
  *
- * Written out rather than derived, because `never` -- which is what `node.marker` carries --
- * extends every type and would quietly join any union derived by a conditional. The list is tied
- * to the table by {@link COLOR_CHANNELS} and asserted in the tests, so the two cannot drift.
+ * Written out rather than derived, so a channel whose value type widens never joins it by
+ * accident. The list is tied to the table by {@link COLOR_CHANNELS} and asserted in the tests, so
+ * the two cannot drift.
  */
 export type ColorChannel =
     | "node.color"
-    | "node.outline"
     | "node.glow"
-    | "node.haloColor"
     | "node.labelColor"
     | "node.labelBackground"
     | "node.borderColor"
@@ -834,7 +842,6 @@ export type ColorChannel =
     | "node.labelBorder"
     | "node.xlabelColor"
     | "edge.color"
-    | "edge.bandColor"
     | "edge.arrowHeadColor"
     | "edge.arrowTailColor"
     | "edge.labelColor"
@@ -852,7 +859,6 @@ export type ColorChannel =
     | "edge.arrowMiddleHeadFillColor"
     | "edge.arrowMiddleTailFillColor"
     | "edge.outlineColor"
-    | "edge.underlayColor"
     | "edge.overlayColor"
     | "edge.labelOutline"
     | "edge.labelBorder";
@@ -879,9 +885,19 @@ export type ChannelValueKind =
     | "nothing"
     /**
      * A list of shader uses ({@link ShaderUse}), resolved across layers by place: see
-     * `node.shaders`. @since 3.36.0
+     * `node.shaders`. Since 3.36.0.
      */
-    | "shaderUses";
+    | "shaderUses"
+    /**
+     * A list of labels ({@link LabelEntry}), merged across layers by id: see `node.labels`.
+     * Since 3.63.0.
+     */
+    | "labelEntries"
+    /**
+     * A pie's, stripes', chart's or record's data spec ({@link PieData}, {@link StripeData}, {@link ChartData},
+     * {@link RecordData}), which fills the fixed lists at the layer's place: see `node.pieData`. Since 3.68.0.
+     */
+    | "dataSpec";
 
 /**
  * Whether a value is the whole number an "enum" channel with a `min` takes beside its words: a
@@ -899,6 +915,12 @@ export function isEnumCount(descriptor: ChannelDescriptor, value: unknown): valu
         value >= descriptor.min
     );
 }
+
+/**
+ * A single value a channel's descriptor states: a default, a starting value, a partner's value.
+ * @since 3.62.0
+ */
+export type ChannelScalar = string | number | boolean;
 
 /** One channel: what it paints, what it accepts, and what the renderer really does with it. */
 export interface ChannelDescriptor {
@@ -927,7 +949,7 @@ export interface ChannelDescriptor {
      * line's color, so its default is the line's default and a layer that sets `edge.color`
      * moves it too.
      */
-    readonly default?: string | number | boolean;
+    readonly default?: ChannelScalar;
     /** The kind of value it accepts. */
     readonly accepts: ChannelValueKind;
     /** Every value it accepts, when `accepts` is "enum". */
@@ -947,6 +969,13 @@ export interface ChannelDescriptor {
     readonly exclusiveMin?: boolean;
     /** The largest value the renderer draws, when `accepts` is "number" and it is bounded. */
     readonly max?: number;
+    /**
+     * The top of a control's range, on an unbounded number channel with a natural top: a glow's
+     * strength past 4 looks no different. A suggestion only: a larger value is still taken and
+     * drawn, an encoding's default range does not read it, and `max` is what refuses a value.
+     * @since 3.62.0
+     */
+    readonly suggestedMax?: number;
     /**
      * Whether it takes whole numbers only, when `accepts` is "number": a line count. An encoding rounds
      * what it computes for such a channel.
@@ -976,7 +1005,12 @@ export interface ChannelDescriptor {
      * added in a minor release.
      * @since 3.38.0
      */
-    readonly unsupported?: { readonly code: "channel.not-drawn"; readonly params: Readonly<Record<string, never>> };
+    readonly unsupported?: {
+        /** The reason's code. */
+        readonly code: "channel.not-drawn";
+        /** The code's parameters: none yet. */
+        readonly params: Readonly<Record<string, never>>;
+    };
     /**
      * The value that draws nothing, on an effect that is off until a layer switches it on: the
      * outline's and the glow's `"none"`, the animation's 0, and a text background's `"none"` where
@@ -1001,6 +1035,13 @@ export interface ChannelDescriptor {
      */
     readonly step?: number;
     /**
+     * Whether the number is an angle, in degrees: a shape's, a pie's or a label's rotation, a gradient's
+     * direction, a model's turn. A style editor picks it with an angle control rather than a plain number.
+     * Absent on every other channel.
+     * @since 3.69.0
+     */
+    readonly angle?: true;
+    /**
      * What {@link ChannelDescriptor.caveat} says, as a code an application words: see
      * {@link ChannelCaveatCode}. Absent on a channel whose caveat has no code yet.
      * @since 3.26.0
@@ -1008,7 +1049,7 @@ export interface ChannelDescriptor {
     readonly caveatCode?: ChannelCaveatCode;
     /**
      * The channel whose drawn part this one adjusts, on a channel that is a sub-setting of
-     * another: a band's width and opacity modify `edge.bandColor`, an arrowhead's size, color and
+     * another: an outline's width and opacity modify `edge.outlineColor`, an arrowhead's size, color and
      * opacity modify `edge.arrowHead`, a label's size, color, background and style modify its
      * words (`node.label`). A style editor offers one item per drawn part -- the channels with no
      * `modifies` -- and the channels that modify it as that part's settings. Absent on a channel
@@ -1018,7 +1059,7 @@ export interface ChannelDescriptor {
     readonly modifies?: Channel;
     /**
      * The target whose shaders the channel's uses name, on a shader list channel: what a picker
-     * offers for it (a node list also takes group outlines). Absent on every other channel.
+     * offers for it. Absent on every other channel.
      * @since 3.36.0
      */
     readonly shaderTarget?: "node" | "edge";
@@ -1038,11 +1079,155 @@ export interface ChannelDescriptor {
      * @since 3.40.0
      */
     readonly listOf?: "color" | "number";
+    /**
+     * The range of each item of a number list (`listOf` `"number"`) whose items are fractions: 0 to 1 for a
+     * gradient's stops and a pie's or stripes' opacities. With `share`, each item is that share of the whole (a
+     * pie's slice, a stripe's band): capped at what the items before it left, and an item left unset splits what
+     * remains evenly. An unset item before a set one is written as the word `auto`, which keeps the later items in
+     * their places (`readChannelList` with `keepPlace`, `writeChannelList`, `setListShare`). Absent on every other
+     * channel.
+     * @since 3.65.0
+     */
+    readonly listItems?: {
+        /** The least an item may be. */
+        readonly min: number;
+        /** The most an item may be. */
+        readonly max: number;
+        /** True when each item is a share of the whole, as described above. */
+        readonly share?: true;
+    };
+    /**
+     * The values of another channel this one is drawn with, on a channel that does something only
+     * while that channel holds one of them: a gradient's direction only on a linear gradient, a
+     * dash's length only on a dashed or dotted line. An unset `channel` counts as its `default`. A
+     * style editor offers the setting only then. Absent on a channel drawn whatever another holds.
+     * It is the first channel condition of {@link ChannelDescriptor.drawnWhen}, kept for readers
+     * written before that list; read `drawnWhen` (or `channelDrawn`) for every condition.
+     * @since 3.59.0
+     */
+    readonly appliesWhen?: {
+        /** The other channel. */
+        readonly channel: Channel;
+        /** The values of the other channel this one is drawn with. */
+        readonly values: readonly string[];
+    };
+    /**
+     * Everything that must hold for the channel to change the picture, every one of them: a value
+     * another channel holds, another channel set or unset, or the view (`"2d"` or `"3d"`). A node's
+     * draw order only in 2D; a support point only on a curved edge; a polygon's corners only on a
+     * polygon. Evaluate it with `channelDrawn` from the `./catalog` entry, which reads an unset
+     * channel as its default. Absent on a channel drawn whenever it is set.
+     * @since 3.62.0
+     */
+    readonly drawnWhen?: readonly ChannelCondition[];
+    /**
+     * The channel that replaced this one, on a channel that is an older spelling of part of it: still drawn, still
+     * read from a file's styles, but saying nothing that channel cannot. `node.gradientColor` (a gradient from the
+     * node's color into one more) is the two-color spelling of `node.gradientColors`, which a layer setting both
+     * draws in its place. A style editor edits that channel and offers no control of this one's own. Absent on
+     * every channel nothing replaced.
+     * @since 3.70.0
+     */
+    readonly supersededBy?: Channel;
+    /**
+     * The views an enum value draws in, for a value narrower than its channel: `node.sizeSpace` "pivot" draws a node
+     * at the depth the camera turns about, and only a 3D view has depths, so it draws only in 3D. A value not listed
+     * draws wherever the channel does.
+     * @since 3.62.0
+     */
+    readonly valueViews?: Readonly<Record<string, readonly ("2d" | "3d")[]>>;
+    /**
+     * What must hold for an enum value to draw anything other than the channel's default, for a value that draws the
+     * same as the default in some states: `node.sizeMode` "uniform" draws a node at the default icosphere's extent,
+     * which is what "scale" draws already for an icosphere, a flat shape, or a node with its own width, height, depth
+     * or `planar`. Evaluate it with `valueDrawn` from the `./catalog` entry. A value not listed draws whenever the
+     * channel does.
+     * @since 3.66.0
+     */
+    readonly valueDrawnWhen?: Readonly<Record<string, readonly ChannelCondition[]>>;
+    /**
+     * Other channels a layer must also write for this one to draw, each with the value to write:
+     * a border color needs a border width above 0, a shadow color an opacity and an offset, a
+     * wireframe a low mesh detail. Write a partner only where what lies beneath draws nothing for
+     * it, so a width a lower layer already gives is kept. A sub-setting with no `needs` of its own
+     * takes its part's (its `modifies` channel's). Absent on a channel that draws on its own.
+     * @since 3.62.0
+     */
+    readonly needs?: readonly ChannelNeed[];
+    /**
+     * The channel's own first value when a style editor adds it, on a channel whose `default`
+     * draws nothing or too little to see: a pattern count of 10 (the count's floor draws only a
+     * mark at each end), an animation speed of 1, a label size that can be read. Absent where the
+     * default is a fine first value.
+     * @since 3.62.0
+     */
+    readonly start?: ChannelScalar;
+    /**
+     * Other channels a style editor writes beside this one when it adds it, each with the value to write, for a first
+     * look worth seeing that the channel does not need in order to draw: a plate behind the node starts as a rounded
+     * card (`node.underlayShape` "round-rectangle"). Write them after {@link ChannelDescriptor.needs}, and only for a
+     * partner the layer does not set. Absent on a channel whose needs are its whole first look.
+     * @since 3.63.0
+     */
+    readonly startsWith?: readonly ChannelNeed[];
 }
 
 /**
+ * Another channel, and the value to write to it, that a channel needs to draw: see
+ * {@link ChannelDescriptor.needs}.
+ * @since 3.62.0
+ */
+export interface ChannelNeed {
+    /** The partner channel. */
+    readonly channel: Channel;
+    /** The value to write to it. */
+    readonly value: ChannelScalar;
+}
+
+/**
+ * One thing that must hold for a channel to change the picture (see
+ * {@link ChannelDescriptor.drawnWhen}): another channel holds one of `values` (a boolean is written
+ * `"true"` or `"false"`, a number as its digits; an unset channel counts as its default), another
+ * channel is `set` to anything, another channel is `unset`, the view is `dimension`, the layout places
+ * nodes in `arranged` dimensions (`session.layout.arrangedDimension`), or every condition of at least one
+ * list of `anyOf` holds.
+ * @since 3.62.0
+ */
+export type ChannelCondition =
+    | {
+          /** The other channel. */
+          readonly channel: Channel;
+          /** The values it must hold, one of them. */
+          readonly values: readonly string[];
+      }
+    | {
+          /** The other channel. */
+          readonly channel: Channel;
+          /** True: it must be set to anything. */
+          readonly set: true;
+      }
+    | {
+          /** The other channel. */
+          readonly channel: Channel;
+          /** True: it must be unset. */
+          readonly unset: true;
+      }
+    | {
+          /** The view it must be. */
+          readonly dimension: "2d" | "3d";
+      }
+    | {
+          /** The dimensions the layout must place nodes in. */
+          readonly arranged: "2d" | "3d";
+      }
+    | {
+          /** Lists of conditions; every condition of at least one list must hold. */
+          readonly anyOf: readonly (readonly ChannelCondition[])[];
+      };
+
+/**
  * A caveat a channel carries, as a code. No channel carries one now: `"outline.sharedWidth"`
- * (every outline drawn at one width) was retired when `node.outlineWidth` gave each layer its own.
+ * was retired, and the node outline with it.
  *
  * More codes may be added in a minor release.
  * @since 3.26.0
@@ -1065,32 +1250,14 @@ export const EFFECT_OFF = "none";
  */
 export const OFF_COLOR: ColorValue = Object.freeze({ r: 0, g: 0, b: 0, a: 0, hex: EFFECT_OFF });
 
-/** What an edge band is, read by `edge.bandColor`. */
-const BAND_CAVEAT =
-    "A wider line drawn behind the edge's own, so the line keeps its paint down the middle and " +
-    "the band shows on both sides as a casing.";
-
-/** The color an outline is drawn in when a style switches one on without naming a color. */
-export const DEFAULT_OUTLINE_COLOR = "#FFFF00";
-
 /**
  * The glow color to start from when switching a glow on: the `node.glow` channel's default. A glow
  * is drawn only when a style names a color (a strength alone draws nothing), so a consumer that
- * turns glow on writes this color. Cyan rather than white: the glow is drawn around the node over the element's light (#F5F5F5)
- * canvas, where a white glow would not be seen. A saturated cyan leaves a visible halo there.
+ * turns glow on writes this color. A saturated golden yellow rather than a pale one: the glow is
+ * drawn around the node over the element's light (#F5F5F5) canvas, where a pale yellow or white
+ * glow would not be seen.
  */
-export const DEFAULT_GLOW_COLOR = "#00B4FF";
-
-/**
- * What the four halo channels draw, written once and read by each of them.
- */
-const NODE_HALO_CAVEAT =
-    "The halo is the selection highlight -- the node's own shape, scaled about its center -- drawn " +
-    "on any node a layer picks. Any of its color, scale or opacity switches it on; `node.halo` " +
-    "alone switches it on in the selection's look, and false takes it off, even off a selected " +
-    "node. A selected node a layer gives a halo shows one halo: each value the layer sets wins, " +
-    "and the selection style (`selectionStyle`) gives the rest. Each distinct color and opacity " +
-    "is its own source mesh; the scale is per node.";
+export const DEFAULT_GLOW_COLOR = "#FFC800";
 
 /**
  * What an arrow caption narrows, written once and read by all four caption channels.
@@ -1111,8 +1278,7 @@ const NODE_HALO_CAVEAT =
  * What an edge animation speed can and cannot move.
  *
  * Only one of the element's line renderers carries a moving texture: the one that draws a
- * straight solid line in 3D. A two-dimensional line, a bezier and all eight patterned line types
- * are built by renderers that have nothing to run along them, so a speed set on one of those is
+ * straight solid line, in either view. A bezier and all eight patterned line types are built by renderers that have nothing to run along them, so a speed set on one of those is
  * accepted and the line stays still.
  *
  * The number is a MULTIPLE of the element's own pace rather than a distance or a frequency. One
@@ -1120,7 +1286,7 @@ const NODE_HALO_CAVEAT =
  * animation off and draws a flat line.
  */
 const EDGE_ANIMATION_CAVEAT =
-    "An edge animates only where it is a straight solid line in 3D; a 2D line, a bezier and a " +
+    "An edge animates only where it is a straight solid line, in 2D and 3D; a bezier and a " +
     "patterned line have no moving texture to run. The value is a multiple of the element's own " +
     "pace -- 1 is that pace, 2 is twice it -- and 0 draws a flat line.";
 
@@ -1165,18 +1331,23 @@ const EDGE_BEND_CURVE_VALUES: readonly EdgeBendCurveValue[] = [
 const EDGE_SUPPORT_MODEL_VALUES: readonly EdgeSupportModelValue[] = ["barnesHut", "forceAtlas2"];
 const EDGE_SUPPORT_SCALE_VALUES: readonly EdgeSupportScaleValue[] = ["unit", "drawing"];
 const SUPPORT_CAVEAT = " Only an edge with an `edge.supportModel` has a support point; any other ignores it.";
-const EDGE_ROUTE_VALUES: readonly EdgeRouteValue[] = ["straight", "arc", "great-circle"];
+const EDGE_ROUTE_VALUES: readonly EdgeRouteValue[] = ["straight", "arc", "great-circle", "bundled"];
+const BUNDLED: ChannelCondition = { channel: "edge.route", values: ["bundled"] };
 const EDGE_COLOR_FROM_VALUES: readonly EdgeColorFromValue[] = ["none", "source", "target"];
 
 const EDGE_OUTLINE_CAVEAT =
-    "A band drawn under the edge's line along its whole length, `edge.outlineWidth` wider than the " +
-    "line (half of it each side, in the line's width units), as Cytoscape.js draws a line outline and " +
-    "vis-network an edge background, in `edge.outlineStyle`'s pattern (solid, dash, dot or dash-dot). Drawn only " +
-    "with a width above 0, and under solid lines: a dotted " +
+    "A band drawn under the edge's line along its whole length, `edge.outlineScale` of the line's widths " +
+    "across (1 unset) plus `edge.outlineWidth` (half of it each side, in the line's width units): unset scale, " +
+    "the band is `edge.outlineWidth` wider than the line; scale 5 and no width, five times the line's width " +
+    "whatever it is; scale 0, `edge.outlineWidth` across whatever the line's width. As Cytoscape.js draws a line outline or an " +
+    "underlay and vis-network an edge background, in `edge.outlineStyle`'s pattern (solid, dash, dot or " +
+    "dash-dot), in both views; the starting Selected layer draws a selected edge's casing with it. Drawn only " +
+    "when the band is wider than the line, and under solid lines: a dotted " +
     "or dashed line drawn as separate pieces has none.";
 
 const NODE_IMAGE_CAVEAT =
-    "A picture drawn over the node's face from `node.image`, its URL (a data: URL too). " +
+    "A picture drawn over the node's face from `node.image`, its URL (a data: URL too) or an image asset id " +
+    "of `session.assets`, as `node.texture` takes. " +
     '`node.imageFit` sizes it: "contain" keeps its proportions inside the node, "cover" over the whole ' +
     'node, "fill" stretches it, "none" draws it at `node.imageWidth` x `node.imageHeight` or its own ' +
     "pixels at `node.imagePixelSize` each. `node.imagePositionX` / `-Y` place it across the room left " +
@@ -1222,8 +1393,8 @@ const NODE_CHART_CAVEAT =
     "A chart over the node's face, drawn when `node.chartValues` (numbers separated by spaces) and " +
     "`node.chartColors` (CSS colors separated by spaces, item i in color i, the last for the rest) are set: " +
     '`node.chartKind` "bar" (bars side by side), "stacked-bar" (the values piled into one bar), "line", "box" ' +
-    "(the values are the low whisker, the quartiles and median, the high whisker; its median in the second " +
-    'color, else black) or "cells" (a row of colored cells). The plot is a box `node.chartSize` times the ' +
+    "(each five values are one box: the low whisker, the quartiles and median, the high whisker; box b in color b, " +
+    'its median in color boxes + b, else black) or "cells" (a row of colored cells). The plot is a box `node.chartSize` times the ' +
     "node's (`node.chartWidth` and `node.chartHeight` give its width and height apart, shares of the node's), " +
     "centered on the node or moved by `node.chartOffsetX` / `-Y` (in the units of `node.size`, y down); the values run from `node.chartMin` to `node.chartMax` bottom to top (left to right with " +
     "`node.chartHorizontal`), the categories along the other side after `node.chartMargin` at each end and " +
@@ -1231,6 +1402,34 @@ const NODE_CHART_CAVEAT =
     "whisker's width, `node.chartBorderWidth` and `node.chartBorderColor` a bar's and a box's outline, and " +
     "`node.chartBackgroundColor` at `node.chartBackgroundOpacity` fills the plot box under the chart (unset, none).";
 
+/**
+ * A data channel's descriptor: it takes a data spec and fills the fixed lists it names.
+ * @param channel - The channel.
+ * @param plainName - Its name.
+ * @param shortName - Its short name.
+ * @param group - Its group.
+ * @param caveat - What it fills.
+ * @returns The descriptor.
+ */
+function dataChannel(
+    channel: Channel,
+    plainName: string,
+    shortName: string,
+    group: ChannelGroup,
+    caveat: string,
+): ChannelDescriptor {
+    return {
+        channel,
+        target: "node",
+        plainName,
+        shortName,
+        group,
+        accepts: "dataSpec",
+        stylePath: `data.${channel.slice("node.".length)}`,
+        renderable: true,
+        caveat,
+    };
+}
 /** Where a node's chart is drawn. */
 const NODE_CHART_PLACE_CAVEAT =
     '`node.chartPlace` "over" (the default) draws the chart over the node\'s shape; "replace" draws it in place ' +
@@ -1250,13 +1449,13 @@ const NODE_STRIPES_CAVEAT =
     "Bands of color over the node's face, inside its outline: `node.stripeColors`, `node.stripeSizes` " +
     'and `node.stripeOpacities` as a pie\'s, following one another top to bottom ("down") or left to ' +
     'right ("right", `node.stripeDirection`), over a box `node.stripeSize` times the node\'s; ' +
-    '`node.stripeFrame`, four fractions "top right bottom left", keeps only that rim of the box.';
+    '`node.stripeFrame`, four fractions "top right bottom left" (`node.stripeFrame.0` to `.3` each one; a side not ' +
+    "given is 0, and four zeros draw the whole band), keeps only that rim of each band.";
 
 const NODE_OUTER_BORDER_CAVEAT =
     "A second ring outside the node's border, `node.outerBorderOffset` beyond the border's outer edge " +
     "(Cytoscape.js's outline): drawn only with a width above 0. Widths and the offset are in the units " +
-    "of `node.borderWidth`; `node.outerBorderCount` draws that many rings, each the offset beyond the one before. " +
-    "It is not `node.outline`, which is a highlight drawn over the node's rim.";
+    "of `node.borderWidth`; `node.outerBorderCount` draws that many rings, each the offset beyond the one before.";
 
 const NODE_SHADOW_CAVEAT =
     "A shadow drawn beneath the node: the node's own shape in `node.shadowColor`, moved by `node.shadowOffsetX` " +
@@ -1266,11 +1465,12 @@ const NODE_SHADOW_CAVEAT =
 const NODE_RAISED_BORDER_CAVEAT =
     "Strips along the inside of the node's edge that make it look raised: `node.raisedBorderLightColor` on its left " +
     "and top, `node.raisedBorderDarkColor` on its bottom and right, cut to the node's outline. Drawn only with a " +
-    "`node.raisedBorderWidth` above 0, in the units of `node.borderWidth`.";
+    "`node.raisedBorderWidth` above 0, in the units of `node.borderWidth`, on a flat shape, in the 2D view only: " +
+    "the 3D view draws nothing for it.";
 
 const ARROW_CAPTION_CAVEAT =
-    "A caption hangs from the cap at that end of the edge, so an end drawn with no arrow carries " +
-    'none: a tail caption needs `edge.arrowTail` set to something other than "none". The words ' +
+    "A caption is drawn at that end of the edge, beside its cap where it has one; an end drawn with " +
+    'no arrow (`edge.arrowTail` "none", the default) carries its caption all the same. The words ' +
     "are what switch a caption on, so a layer that writes only the caption's appearance and no " +
     "words draws nothing.";
 
@@ -1577,6 +1777,7 @@ function arrowEndChannels<End extends "Head" | "Tail">(end: End): Record<ArrowEn
             shortName: `${end} caption rotation`,
             group: "arrows",
             accepts: "number",
+            angle: true,
             stylePath: `arrow${end}.text.rotation`,
             renderable: true,
             caveat: "How far the caption is turned, in degrees clockwise on screen about its own middle; unset, level.",
@@ -1643,7 +1844,10 @@ function arrowMidChannels<End extends "MiddleHead" | "MiddleTail">(
     return Object.fromEntries(rows.map((row) => [row.channel, row])) as Record<ArrowMidChannel<End>, ChannelDescriptor>;
 }
 
-/** The label channels that write one field of a label style. */
+/**
+ * The label channels that write one field of a label style. An edge text's box is measured against a fixed band
+ * (`LabelStyle.box`), so `edge.labelBox` is one too.
+ */
 type LabelFieldChannel<Target extends "node" | "edge"> =
     `${Target}.label${"Color" | "Size" | "LetterSize" | "Font" | "Weight" | "Italic" | "Underline" | "WrapWidth" | "WrapTrailingSpace" | "WrapSkipEndSpace" | "WrapUnkerned" | "WrapEllipsis" | "WrapAnywhere" | "WrapSpaceCount" | "MaxLines" | "MaxLinesEllipsis" | "RunAlign" | "MinScreenSize" | "OnTop" | "Rotation" | "Background" | "Outline" | "OutlineWidth" | "Border" | "BorderWidth" | "Opacity" | "BackgroundOpacity" | "OutlineOpacity" | "BorderOpacity" | "Padding" | "CornerRadius" | "LineHeight" | "LineBox" | "BorderAlign" | "BorderStyle" | "BackgroundShape" | "Image" | "ImageWidth" | "ImageHeight" | "ImageOffsetX" | "ImageOffsetY" | "OffsetX" | "OffsetY" | "ShiftX" | "ShiftY" | "ShiftOf" | "GapOf" | "Box"}`;
 
@@ -1697,15 +1901,65 @@ const LABEL_FIELD_OF_SUFFIX = {
     ShiftOf: "shiftOf",
     GapOf: "gapOf",
     Box: "box",
-} as const satisfies Record<string, keyof LabelStyle>;
+} as const satisfies Record<string, LabelFieldName & keyof LabelStyle>;
 
-/** A label style field one channel writes on its own. */
+/**
+ * A label style field one channel writes on its own: see {@link labelFieldOf}.
+ * @since 3.58.0
+ */
 export type LabelFieldName =
-    | (typeof LABEL_FIELD_OF_SUFFIX)[keyof typeof LABEL_FIELD_OF_SUFFIX]
+    | "background"
+    | "backgroundOpacity"
+    | "backgroundShape"
+    | "borderAlign"
+    | "borderColor"
+    | "borderOpacity"
+    | "borderStyle"
+    | "borderWidth"
+    | "box"
+    | "boxPadding"
+    | "color"
+    | "cornerRadius"
     | "declutter"
+    | "font"
+    | "gapOf"
+    | "image"
+    | "imageHeight"
+    | "imageOffsetX"
+    | "imageOffsetY"
+    | "imageWidth"
+    | "italic"
+    | "letterSize"
+    | "lineBox"
+    | "lineHeight"
+    | "location"
+    | "maxLines"
+    | "maxLinesEllipsis"
     | "minNodeScreenSize"
+    | "minScreenSize"
+    | "offsetX"
+    | "offsetY"
+    | "onTop"
+    | "opacity"
+    | "outline"
+    | "outlineOpacity"
+    | "outlineWidth"
+    | "rotation"
+    | "runAlign"
+    | "shiftOf"
+    | "shiftX"
+    | "shiftY"
+    | "sizePx"
     | "textAlign"
-    | "location";
+    | "underline"
+    | "weight"
+    | "wrapAnywhere"
+    | "wrapEllipsis"
+    | "wrapSkipEndSpace"
+    | "wrapSpaceCount"
+    | "wrapTrailingSpace"
+    | "wrapUnkerned"
+    | "wrapWidth";
 
 /** Every way `labelTextAlign` lines up a label's lines. */
 const LABEL_TEXT_ALIGN_VALUES: readonly LabelTextAlign[] = ["left", "center", "right"];
@@ -1894,7 +2148,7 @@ function labelFieldChannels<Target extends "node" | "edge">(
         // Screen pixels, never scaled with the graph: a size below which the label is not drawn.
         row("MinScreenSize", "Min Screen Size", { accepts: "number", min: 0 }),
         row("OnTop", "On Top", { accepts: "boolean" }),
-        row("Rotation", "Rotation", { accepts: "number" }),
+        row("Rotation", "Rotation", { accepts: "number", angle: true }),
         row("Background", "Background", {
             accepts: "color",
             caveat: "The color of a panel drawn behind the label's words, as a program's label background is.",
@@ -2063,7 +2317,8 @@ function labelFieldChannels<Target extends "node" | "edge">(
                 'What the label\'s box is sized to: "words", round its words, an inside label too large for its ' +
                 'node being centered; "words-at-side", round its words, an inside label staying against the side ' +
                 'it names however large it is; "target-width", as "words-at-side" and at least as wide as its ' +
-                'node, a band across it. Unset, "words".',
+                'target, a band across it; "words-in-target", round its words, moved by Text Align inside that ' +
+                "band. The band is a node's width, or six of an edge text's line heights. Unset, \"words\".",
         }),
     ];
 
@@ -2119,7 +2374,7 @@ const LABEL_BACKGROUND_SHAPE_VALUES: readonly LabelBackgroundShapeValue[] = ["re
 const LABEL_SHIFT_OF_VALUES: readonly LabelShiftOfValue[] = ["box", "words"];
 
 /** Every box the `labelBox` channels take. */
-const LABEL_BOX_VALUES: readonly LabelBoxValue[] = ["words", "words-at-side", "target-width"];
+const LABEL_BOX_VALUES: readonly LabelBoxValue[] = ["words", "words-at-side", "target-width", "words-in-target"];
 
 /**
  * A node label field channel: an edge label belongs to no node, so an
@@ -2176,10 +2431,29 @@ function xlabelLook(
 
 /**
  * Where a label field channel writes: the label style channel it lands in and the field.
+ *
+ * A label field channel (`node.labelColor`, `edge.labelSize`, ...) sets one field of a label style
+ * on its own, and is the one a field varies through, since a whole label style cannot be bound to
+ * data. A settings panel that edits a label style field by field reads this to find the channel
+ * that varies a field, instead of copying the names.
  * @param channel - Any channel.
  * @returns The style channel and the field, or undefined for a channel that is not a label field.
+ * @since 3.58.0
+ * @example
+ * ```ts
+ * import { labelFieldOf } from "@graphty/graphty-element/catalog";
+ * labelFieldOf("node.labelColor"); // { into: "node.labelStyle", field: "color" }
+ * labelFieldOf("node.labelSize"); // { into: "node.labelStyle", field: "sizePx" }
+ * ```
  */
-export function labelFieldOf(channel: Channel): { readonly into: Channel; readonly field: LabelFieldName } | undefined {
+export function labelFieldOf(channel: Channel):
+    | {
+          /** The label style channel the field lands in. */
+          readonly into: Channel;
+          /** The field of that style the channel sets. */
+          readonly field: LabelFieldName;
+      }
+    | undefined {
     if (channel === "node.labelDeclutter") {
         return { into: "node.labelStyle", field: "declutter" };
     }
@@ -2216,6 +2490,91 @@ export function labelFieldOf(channel: Channel): { readonly into: Channel; readon
 }
 
 /**
+ * The field channels of the text kinds other than a label: a tooltip's, an external label's and
+ * an arrow caption's, each writing one field of its own label style.
+ */
+type TextField = readonly [string, { readonly into: Channel; readonly field: LabelFieldName }];
+const OTHER_TEXT_FIELDS: ReadonlyMap<string, { readonly into: Channel; readonly field: LabelFieldName }> = new Map<
+    string,
+    { readonly into: Channel; readonly field: LabelFieldName }
+>([
+    ...(
+        [
+            ["Size", "sizePx"],
+            ["Color", "color"],
+            ["Background", "background"],
+        ] as const
+    ).flatMap(([suffix, field]): TextField[] =>
+        (["node", "edge"] as const).map((target): TextField => [
+            `${target}.tooltip${suffix}`,
+            { into: `${target}.tooltipStyle` as Channel, field },
+        ]),
+    ),
+    ...(["node", "edge"] as const).flatMap((target) =>
+        (
+            [
+                ["Location", "location"],
+                ["OffsetX", "offsetX"],
+                ["OffsetY", "offsetY"],
+            ] as const
+        ).map(([suffix, field]): TextField => [
+            `${target}.xlabel${suffix}`,
+            { into: `${target}.xlabelStyle` as Channel, field },
+        ]),
+    ),
+    // How an external label's lines line up; its color, font, weight and italic are labelFieldOf's.
+    ["node.xlabelTextAlign", { into: "node.xlabelStyle", field: "textAlign" }],
+    ...(["Head", "Tail"] as const).flatMap((end) =>
+        (
+            [
+                ["Size", "sizePx"],
+                ["LetterSize", "letterSize"],
+                ["Font", "font"],
+                ["Color", "color"],
+                ["Weight", "weight"],
+                ["Opacity", "opacity"],
+                ["Rotation", "rotation"],
+                ["OffsetX", "offsetX"],
+                ["OffsetY", "offsetY"],
+                ["Background", "background"],
+            ] as const
+        ).map(([suffix, field]): TextField => [
+            `edge.arrow${end}Text${suffix}`,
+            { into: `edge.arrow${end}TextStyle` as Channel, field },
+        ]),
+    ),
+]);
+
+/**
+ * The text and the field one channel sets, for every text kind: a label's field channels (as
+ * {@link labelFieldOf} answers), a tooltip's (`node.tooltipSize` the `sizePx` of
+ * `node.tooltipStyle`), an external label's (`node.xlabelLocation`) and an arrow caption's
+ * (`edge.arrowHeadTextFont`). Absent for a channel that sets no text field, such as a caption's
+ * distance from its node.
+ *
+ * It is a fact for a style editor, which offers each as a field of its text's style. A tooltip's,
+ * an external label's and a caption's field channels are painted by their own style paths, which
+ * draw the same field.
+ * @param channel - The channel.
+ * @returns The text's style channel and the field, or undefined.
+ * @since 3.62.0
+ * @example
+ * ```ts
+ * textFieldOf("edge.arrowHeadTextFont"); // { into: "edge.arrowHeadTextStyle", field: "font" }
+ * ```
+ */
+export function textFieldOf(channel: Channel):
+    | {
+          /** The text's style channel the field lands in. */
+          readonly into: Channel;
+          /** The field of that style the channel sets. */
+          readonly field: LabelFieldName;
+      }
+    | undefined {
+    return OTHER_TEXT_FIELDS.get(channel) ?? labelFieldOf(channel);
+}
+
+/**
  * The label style one painted label field stands for: `{ sizePx: 12 }` for a size of 12.
  * @param field - The field.
  * @param painted - What the field's channel painted; a color arrives resolved.
@@ -2236,7 +2595,8 @@ export function labelPatchOf(field: LabelFieldName, painted: unknown): LabelStyl
  * A layer that names one field has said nothing about the others: `{color}` stacked over
  * `{sizePx: 24}` is a red label at 24 px, not a red label at the default size. A field set to
  * undefined says nothing either. The result is a new object whenever there is something beneath,
- * because a painted value is shared by every element its layer painted.
+ * because a painted value is shared by every element its layer painted. A style that names a look other than the
+ * one beneath drops the fields that look beneath set, so it draws its own look and nothing of the other.
  * @param held - What the layers beneath painted, or undefined.
  * @param over - What this layer paints.
  * @returns The merged label style.
@@ -2246,7 +2606,10 @@ export function mergeLabelStyle(held: unknown, over: object): object {
         return over;
     }
 
-    const merged: Record<string, unknown> = { ...held };
+    // A style naming another look starts from it, not from the look beneath (Text over a Card is plain).
+    const merged: Record<string, unknown> = {
+        ...leavingLook(held as Record<string, unknown>, (over as { look?: unknown }).look),
+    };
 
     for (const [field, value] of Object.entries(over)) {
         if (value !== undefined) {
@@ -2275,8 +2638,7 @@ const NODE_BORDER_CAVEAT =
     "A border is a ring drawn OUTSIDE the node's fill, so it never covers it, and an edge " +
     "stops at its outer edge; `node.borderPosition` sets whether the fill is the node's size or shrinks inside it. Its width is in the units of `node.size` and is drawn only when it is " +
     "above 0. A flat shape's border follows its outline in every view; a solid's follows the " +
-    "outline it shows from the front and turns to face the camera in a 3D view. Unlike " +
-    "`node.outline`, which is a screen-space glow of one fixed width, a border scales with the node.";
+    "outline it shows from the front and turns to face the camera in a 3D view; an edge stops at it.";
 
 /** How a reader says a node measures along each axis. */
 const EXTENT_ADJECTIVE = { width: "wide", height: "tall", depth: "deep" } as const;
@@ -2464,6 +2826,39 @@ function shaderChannel(target: "node" | "edge"): ChannelDescriptor {
     };
 }
 
+/** How label sampling and decluttering treat a label list's further labels, by target. */
+const LABEL_LIST_THINNING = {
+    node:
+        "Label sampling (`labels.sampleCell`) holds them back with the node's label; label decluttering " +
+        "(`labels.declutter`) shows or hides them with it.",
+    edge: "Label decluttering (`labels.declutter`) thins them with the edge's other texts.",
+} as const;
+
+/**
+ * A node's or an edge's label list: several labels, merged by id.
+ * @param target - Nodes or edges.
+ * @returns The descriptor.
+ */
+function labelListChannel(target: "node" | "edge"): ChannelDescriptor {
+    return {
+        channel: `${target}.labels`,
+        target,
+        plainName: `${target === "node" ? "Node" : "Edge"} Labels`,
+        shortName: "Labels",
+        group: "text",
+        accepts: "labelEntries",
+        stylePath: "labels",
+        renderable: true,
+        caveat:
+            `Several labels on one ${target}, each { id, name?, text?, style?, off? }; the element never draws a name, ` +
+            `it keeps and saves it for an editor to show. Entries merge by id across ` +
+            `layers, field by field; \`${target}.labelStyle\` and the label field channels are the base style ` +
+            `of every entry. The entry with id "label" is \`${target}.label\`'s own label; an entry with no text draws its words. ` +
+            `A field of one label varies by data through the encode key "${target}.labels.<id>.<field>". ` +
+            `At most ${String(LABEL_CAP)} further labels are drawn per element. ${LABEL_LIST_THINNING[target]}`,
+    };
+}
+
 /**
  * A label padding channel of a node that grows to hold its label.
  * @param axis - Which padding: "X" or "Y".
@@ -2494,7 +2889,7 @@ type HaloKind = "underlay" | "overlay";
 /** The channels of a node's underlay or overlay: `node.underlayColor` and so on. */
 type NodeHaloChannel<K extends HaloKind> = `node.${K}${"Color" | "Opacity" | "Padding" | "Shape" | "CornerRadius"}`;
 
-/** The channels of an edge's underlay or overlay: `edge.underlayColor` and so on. */
+/** The channels of an edge's overlay: `edge.overlayColor` and so on (the band beneath the line is `edge.outline*`). */
 type EdgeHaloChannel<K extends HaloKind> = `edge.${K}${"Color" | "Opacity" | "Padding"}`;
 
 /**
@@ -2509,14 +2904,16 @@ function haloChannels(target: "node" | "edge", kind: HaloKind): ChannelDescripto
     const Kind = kind === "underlay" ? "Underlay" : "Overlay";
     const where = kind === "underlay" ? "beneath" : "over";
     const at = target === "node" ? kind : `line.${kind}`;
+    const views = kind === "overlay" ? ", in the 2D view only." : ".";
     const caveat =
         target === "node"
             ? `A filled shape drawn ${where} the node, \`node.${kind}Padding\` beyond its box on every side ` +
               `(in the units of \`node.size\`), as Cytoscape.js draws its ${kind}. Drawn only with an ` +
-              "opacity above 0; unset, its shape is the node's own."
+              "opacity above 0, in the 2D view only; unset, its shape is the node's own, and a solid shape is " +
+              "drawn as its flat silhouette."
             : `A band drawn ${where} the edge's line along its whole length, twice \`edge.${kind}Padding\` ` +
               `wide (in the line's width units) whatever the line's own width, as Cytoscape.js draws its ` +
-              `${kind}. Drawn only with an opacity above 0.`;
+              `${kind}. Drawn only with an opacity above 0${views}`;
     const row = (suffix: string, rest: Partial<ChannelDescriptor>): ChannelDescriptor =>
         ({
             channel: `${target}.${kind}${suffix}` as Channel,
@@ -2598,6 +2995,20 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         accepts: "enum",
         values: NODE_SIZE_MODE_VALUES,
         stylePath: "shape.sizeMode",
+        // "uniform" fits every node to the default icosphere's extent, which "scale" already draws for an icosphere
+        // and for every node it fits (NodeMesh.isFitted): a flat shape, or one with a width, height, depth or planar.
+        valueDrawnWhen: {
+            uniform: [
+                {
+                    channel: "node.shape",
+                    values: NODE_SHAPE_VALUES.filter((shape) => !isFlatShape(shape) && shape !== "icosphere"),
+                },
+                { channel: "node.width", unset: true },
+                { channel: "node.height", unset: true },
+                { channel: "node.depth", unset: true },
+                { channel: "node.planar", values: ["false"] },
+            ],
+        },
         renderable: true,
     },
     "node.sizeSpace": {
@@ -2610,6 +3021,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         accepts: "enum",
         values: NODE_SIZE_SPACE_VALUES,
         stylePath: "shape.sizeSpace",
+        // drawn at the camera's pivot depth: only a 3D perspective view has depths to differ
+        valueViews: { pivot: ["3d"] },
         renderable: true,
     },
     "node.shape": {
@@ -2683,34 +3096,6 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         stylePath: "texture.color.opacity",
         renderable: true,
     },
-    "node.outline": {
-        channel: "node.outline",
-        target: "node",
-        plainName: "Node Outline",
-        shortName: "Outline",
-        group: "effects",
-        // The color an outline is drawn in when a style switches one on without naming one.
-        default: DEFAULT_OUTLINE_COLOR,
-        accepts: "color",
-        stylePath: "effect.outline.color",
-        off: EFFECT_OFF,
-        renderable: true,
-    },
-    "node.outlineWidth": {
-        channel: "node.outlineWidth",
-        target: "node",
-        plainName: "Node Outline Width",
-        shortName: "Outline width",
-        group: "effects",
-        // What an outline with no width is drawn at when the graph sets none
-        // (`layoutBehavior.node.outlineWidth`): the ring's own band. A width alone draws nothing.
-        default: 1,
-        accepts: "number",
-        min: 0,
-        max: 10,
-        stylePath: "effect.outline.width",
-        renderable: true,
-    },
     "node.glow": {
         channel: "node.glow",
         target: "node",
@@ -2734,58 +3119,10 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         default: 1,
         accepts: "number",
         min: 0,
+        suggestedMax: 4,
+        step: 0.1,
         stylePath: "effect.glow.strength",
         renderable: true,
-    },
-    "node.halo": {
-        channel: "node.halo",
-        target: "node",
-        plainName: "Node Halo",
-        shortName: "Halo",
-        group: "effects",
-        accepts: "boolean",
-        stylePath: "effect.halo.enabled",
-        renderable: true,
-        caveat: NODE_HALO_CAVEAT,
-    },
-    "node.haloColor": {
-        channel: "node.haloColor",
-        target: "node",
-        plainName: "Node Halo Color",
-        shortName: "Halo color",
-        group: "effects",
-        default: DEFAULT_SELECTION_STYLE.color,
-        accepts: "color",
-        stylePath: "effect.halo.color",
-        renderable: true,
-        caveat: NODE_HALO_CAVEAT,
-    },
-    "node.haloScale": {
-        channel: "node.haloScale",
-        target: "node",
-        plainName: "Node Halo Scale",
-        shortName: "Halo scale",
-        group: "effects",
-        default: DEFAULT_SELECTION_STYLE.scale,
-        accepts: "number",
-        min: 0,
-        stylePath: "effect.halo.scale",
-        renderable: true,
-        caveat: NODE_HALO_CAVEAT,
-    },
-    "node.haloOpacity": {
-        channel: "node.haloOpacity",
-        target: "node",
-        plainName: "Node Halo Opacity",
-        shortName: "Halo opacity",
-        group: "effects",
-        default: DEFAULT_SELECTION_STYLE.opacity,
-        accepts: "number",
-        min: 0,
-        max: 1,
-        stylePath: "effect.halo.opacity",
-        renderable: true,
-        caveat: NODE_HALO_CAVEAT,
     },
     "node.wireframe": {
         channel: "node.wireframe",
@@ -2794,6 +3131,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         shortName: "Wireframe",
         group: "effects",
         default: false,
+        // Off draws nothing: a wireframe starts on.
+        start: true,
         accepts: "boolean",
         stylePath: "effect.wireframe",
         renderable: true,
@@ -2850,21 +3189,6 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "sphere reads as a flat dot. In 2D every node is drawn unlit already, so it changes " +
             "nothing there.",
     },
-    "node.marker": {
-        channel: "node.marker",
-        target: "node",
-        plainName: "Node Marker",
-        shortName: "Marker",
-        group: "effects",
-        unsupported: { code: "channel.not-drawn", params: {} },
-        accepts: "nothing",
-        stylePath: "texture.icon",
-        renderable: false,
-        caveat:
-            "Reserved for markers the element draws itself; a layer cannot write it. A picture or an " +
-            "icon on a node is `node.image` (a URL or data: URL over the node's face), `node.glyph` " +
-            "(an icon-font character) or `node.texture` (a picture as the shape's surface).",
-    },
     "node.width": extentChannel("width", "x"),
     "node.height": extentChannel("height", "y"),
     "node.depth": extentChannel("depth", "z"),
@@ -2894,9 +3218,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         stylePath: "shape.planar",
         renderable: true,
         caveat:
-            "A planar node is drawn thin along z, as a flat shape facing a 2D camera, even in a 3D " +
-            "view. The flat shapes (rectangle, ellipse, diamond and the rest) are always drawn thin, " +
-            "in 2D and 3D views alike; this makes a solid shape thin too.",
+            "A planar node is drawn thin along z, as a flat shape facing a 2D camera. The flat shapes " +
+            "(rectangle, ellipse, diamond and the rest) are always drawn thin; this makes a solid shape thin too.",
     },
     "node.zIndex": {
         channel: "node.zIndex",
@@ -3046,7 +3369,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "How far a zigzag or sinewave border swings to either side of the ring's middle, in the units of " +
             "`node.borderWidth`. Set, the border's width is the thickness of the waving line and " +
-            "`node.borderWavePeriod` how often it repeats; unset, the wave is drawn within the ring. A sine " +
+            "`node.borderWavePeriod` how often it repeats; unset, a quarter of a set period, else the wave is " +
+            "drawn within the ring. A sine " +
             "wave's periods are each drawn straight from where they start, so on a small node they loop out " +
             "past it, as Cytoscape desktop draws them.",
     },
@@ -3062,7 +3386,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         renderable: true,
         caveat:
             "How far round the node a zigzag or sinewave border runs before it repeats, in the units of " +
-            "`node.borderWidth`. Used with `node.borderWaveAmplitude`; unset or 0, it is four times the amplitude.",
+            "`node.borderWidth`. Unset or 0, it is four times `node.borderWaveAmplitude`; set with no amplitude, the " +
+            "wave swings a quarter of it.",
     },
     "node.outerBorderColor": {
         channel: "node.outerBorderColor",
@@ -3437,6 +3762,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         plainName: "Node Glyph",
         shortName: "Glyph",
         group: "shape",
+        // An unset glyph draws nothing: a glyph starts as a letter.
+        start: "A",
         accepts: "text",
         stylePath: "glyph.text",
         renderable: true,
@@ -3448,6 +3775,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         plainName: "Node Glyph Font",
         shortName: "Glyph font",
         group: "shape",
+        // What an unset glyph font draws in (NodeDecorationMesh's buildGlyph).
+        default: "sans-serif",
         accepts: "text",
         stylePath: "glyph.font",
         renderable: true,
@@ -3559,6 +3888,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         group: "shape",
         default: 0,
         accepts: "number",
+        angle: true,
         stylePath: "pie.rotation",
         renderable: true,
         caveat: NODE_PIE_CAVEAT,
@@ -4092,6 +4422,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         group: "shape",
         default: 0,
         accepts: "number",
+        angle: true,
         stylePath: "shape.rotation",
         renderable: true,
         caveat:
@@ -4147,8 +4478,10 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             '(`[[-0.5, 0, "a"], [0.5, 0, "b"]]` is two words side by side, as Graphviz draws a record\'s ' +
             "fields). A fourth item gives what differs from the label: " +
             '`{ "size": 0.2, "color": "#404040", "font": "Arial", "rotation": 45 }`, the size a share of the ' +
-            "node's height, the rotation in degrees clockwise (a chart's item labels). Drawn beside the node's " +
-            "label, whatever it says.",
+            "node's height, the rotation in degrees clockwise (a chart's item labels). An entry may leave its " +
+            'point out, `["text"]` or `["text", look]`: it sits one line below the entry before it, at its x ' +
+            "(the first at the center), so a record's fields stack without placing each. Drawn beside the " +
+            "node's label, whatever it says.",
     },
     "node.labelTable": {
         channel: "node.labelTable",
@@ -4179,6 +4512,45 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "`node.labelFit` the table is the label's box the node grows round; without it the table is drawn at its own " +
             "size, and a table giving `shrinkToNode: true` is drawn smaller, words and all, to fit inside the node.",
     },
+    "node.pieData": dataChannel(
+        "node.pieData",
+        "Node Pie Data",
+        "Pie data",
+        "shape",
+        "A pie from data: an ordered list of entries (columns, a pattern of columns, fixed values), each a slice, " +
+            "a list value spreading into one slice per value. It fills `node.pieColors`, `node.pieSizes` and " +
+            "`node.pieOpacities` (and appends slice texts to `node.shapeTexts`) at this layer's place, so a layer " +
+            "above writing one of those wins it; a layer does not hold both. See docs/guide/data-lists.md.",
+    ),
+    "node.stripeData": dataChannel(
+        "node.stripeData",
+        "Node Stripe Data",
+        "Stripe data",
+        "shape",
+        "Stripes from data: an ordered list of entries (columns, a pattern of columns, fixed values), each a band, " +
+            "a list value spreading into one band per value (a list of words one band per distinct word, the same " +
+            "color on every node). It fills `node.stripeColors`, `node.stripeSizes` and `node.stripeOpacities` at " +
+            "this layer's place, so a layer above writing one of those wins it; a layer does not hold both. See " +
+            "docs/guide/data-lists.md.",
+    ),
+    "node.chartData": dataChannel(
+        "node.chartData",
+        "Node Chart Data",
+        "Chart data",
+        "shape",
+        "A chart from data: an ordered list of entries, each a bar (a list value or a pattern of columns one " +
+            "bar per item). It fills `node.chartValues`, `node.chartColors`, `node.chartMin` and `node.chartMax` " +
+            "at this layer's place; `node.chartKind` stays its own channel. See docs/guide/data-lists.md.",
+    ),
+    "node.recordData": dataChannel(
+        "node.recordData",
+        "Node Record Data",
+        "Record data",
+        "text",
+        "A record from data: an ordered list of rows, each a name and a value in its format. It fills " +
+            "`node.labelTable` (layout table) or `node.shapeTexts` (layout points) at this layer's place. See " +
+            "docs/guide/data-lists.md.",
+    ),
     "node.shapeLineWidth": {
         channel: "node.shapeLineWidth",
         target: "node",
@@ -4329,7 +4701,9 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         accepts: "color",
         stylePath: "texture.color.colors",
         renderable: true,
+        supersededBy: "node.gradientColors",
         caveat:
+            "The two-color spelling of `node.gradientColors`, which is drawn in its place when a layer sets it. " +
             "Fills the node with a linear gradient from its `node.color` into this color, running " +
             "the way `node.gradientDirection` says. A gradient is part of the node's mesh rather " +
             "than of its instance, so each distinct gradient is its own source mesh and its own ramp " +
@@ -4343,6 +4717,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         group: "color",
         default: 0,
         accepts: "number",
+        angle: true,
         min: 0,
         max: 360,
         stylePath: "texture.color.direction",
@@ -4459,6 +4834,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         group: "shape",
         default: 0,
         accepts: "number",
+        angle: true,
         min: -360,
         max: 360,
         stylePath: "shape.modelTurn",
@@ -4732,46 +5108,6 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "dense graph, and overlapping lines do not muddy. Every pixel the line covers is its color at " +
             "full strength, so `edge.opacity` and the fade channels have no effect on it.",
     },
-    "edge.bandColor": {
-        channel: "edge.bandColor",
-        target: "edge",
-        plainName: "Edge Band Color",
-        shortName: "Band",
-        group: "line",
-        // The selection look's blue: a band is drawn only once a layer names a color.
-        default: "#0077BB",
-        accepts: "color",
-        stylePath: "band.color",
-        off: EFFECT_OFF,
-        renderable: true,
-        caveat: BAND_CAVEAT,
-    },
-    "edge.bandWidth": {
-        channel: "edge.bandWidth",
-        target: "edge",
-        plainName: "Edge Band Width",
-        shortName: "Band width",
-        group: "line",
-        // A multiple of twice the line's own width, as the selection look's edgeScale.
-        default: 2.5,
-        accepts: "number",
-        min: 0,
-        stylePath: "band.scale",
-        renderable: true,
-    },
-    "edge.bandOpacity": {
-        channel: "edge.bandOpacity",
-        target: "edge",
-        plainName: "Edge Band Opacity",
-        shortName: "Band opacity",
-        group: "line",
-        default: 1,
-        accepts: "number",
-        min: 0,
-        max: 1,
-        stylePath: "band.opacity",
-        renderable: true,
-    },
     "edge.outlineColor": {
         channel: "edge.outlineColor",
         target: "edge",
@@ -4794,6 +5130,21 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         accepts: "number",
         min: 0,
         stylePath: "line.outline.width",
+        renderable: true,
+        caveat: EDGE_OUTLINE_CAVEAT,
+    },
+    "edge.outlineScale": {
+        channel: "edge.outlineScale",
+        target: "edge",
+        plainName: "Edge Outline Scale",
+        shortName: "Outline scale",
+        group: "line",
+        default: 1,
+        accepts: "number",
+        min: 0,
+        suggestedMax: 10,
+        step: 0.1,
+        stylePath: "line.outline.scale",
         renderable: true,
         caveat: EDGE_OUTLINE_CAVEAT,
     },
@@ -4824,7 +5175,6 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         renderable: true,
         caveat: EDGE_OUTLINE_CAVEAT,
     },
-    ...haloRows("edge", "underlay"),
     ...haloRows("edge", "overlay"),
     "edge.gradientColors": {
         channel: "edge.gradientColors",
@@ -4893,6 +5243,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         group: "line",
         accepts: "enum",
         values: EDGE_LINE_VALUES,
+        // A solid line is what an edge draws with nothing set: a pattern starts as one that shows.
+        start: "dash",
         stylePath: "line.type",
         renderable: true,
     },
@@ -4925,7 +5277,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             "How far a sinewave or zigzag line swings to either side of its path, in the units of " +
             "`edge.width`. Set, the edge's width is the thickness of the waving line and `edge.wavePeriod` " +
-            "how often it repeats; unset, the wave is drawn within the edge's width.",
+            "how often it repeats; unset, a quarter of a set period, else the wave is drawn within the edge's width.",
     },
     "edge.wavePeriod": {
         channel: "edge.wavePeriod",
@@ -4939,7 +5291,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         renderable: true,
         caveat:
             "How far along its path a sinewave or zigzag line runs before it repeats, in the units of " +
-            "`edge.width`. Used with `edge.waveAmplitude`; unset or 0, it is four times the amplitude.",
+            "`edge.width`. Unset or 0, it is four times `edge.waveAmplitude`; set with no amplitude, the wave " +
+            "swings a quarter of it.",
     },
     "edge.dashLength": {
         channel: "edge.dashLength",
@@ -5156,7 +5509,7 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         exclusiveMin: true,
         stylePath: "line.supportUnit",
         renderable: true,
-        caveat: `How many scene units one support unit is, the unit of the lengths and forces of the support (1 when unset).${SUPPORT_CAVEAT}`,
+        caveat: `How many scene units one support unit is, the unit of the lengths and forces of the support (1 when unset and the support scale is "unit"; with both unset the scale is "drawing").${SUPPORT_CAVEAT}`,
     },
     "edge.supportScale": {
         channel: "edge.supportScale",
@@ -5169,8 +5522,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         stylePath: "line.supportScale",
         renderable: true,
         caveat:
-            'What unit the lengths and forces of the support are in: "unit" (when unset), the support unit; ' +
-            '"drawing", the size at which the forces hold the drawn nodes in balance, so an edge bows among ' +
+            'What unit the lengths and forces of the support are in: "unit", the support unit (when unset ' +
+            'and a support unit is set); "drawing" (when both are unset), the size at which the forces hold the drawn nodes in balance, so an edge bows among ' +
             `nodes any layout placed as among nodes those forces placed themselves.${SUPPORT_CAVEAT}`,
     },
     "edge.route": {
@@ -5186,8 +5539,45 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
         caveat:
             'The path an edge takes between its nodes: "straight"; "arc", raised toward the viewer in the ' +
             'vertical plane through both ends; "great-circle", along the great circle about the scene\'s ' +
-            "origin, lifted at its middle. Left unset, the layout decides: the location map raises arcs " +
-            "over its flat map in 3D and draws great circles on its globe; every other layout draws straight.",
+            'origin, lifted at its middle; "bundled", through the points force-directed edge bundling gives it ' +
+            "among every other edge drawn bundled (Holten and van Wijk 2009), so edges running the same way " +
+            "gather (`edge.bundleStrength`, `edge.bundleIterations`); bundles are worked out in the x-y plane, so in " +
+            "3D edges apart only in depth bundle together. Left unset, the layout decides: the location " +
+            "map raises arcs over its flat map in 3D and draws great circles on its globe; every other layout " +
+            "draws straight.",
+    },
+    "edge.bundleStrength": {
+        channel: "edge.bundleStrength",
+        target: "edge",
+        plainName: "Edge Bundle Strength",
+        shortName: "Bundle strength",
+        group: "line",
+        default: 1,
+        accepts: "number",
+        min: 0,
+        max: 1,
+        step: 0.05,
+        stylePath: "line.bundleStrength",
+        renderable: true,
+        caveat: 'How far an `edge.route` "bundled" edge is drawn toward its bundle: 0 straight, 1 fully bundled.',
+    },
+    "edge.bundleIterations": {
+        channel: "edge.bundleIterations",
+        target: "edge",
+        plainName: "Edge Bundle Iterations",
+        shortName: "Bundle iterations",
+        group: "line",
+        default: 50,
+        accepts: "number",
+        min: 1,
+        max: 500,
+        step: 1,
+        integer: true,
+        stylePath: "line.bundleIterations",
+        renderable: true,
+        caveat:
+            'How many steps an `edge.route` "bundled" bundle takes in its first cycle; more gathers tighter ' +
+            "bundles. Edges with different strengths or iterations bundle apart.",
     },
     "edge.arcHeight": {
         channel: "edge.arcHeight",
@@ -5363,6 +5753,8 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
     },
     "node.shaders": shaderChannel("node"),
     "edge.shaders": shaderChannel("edge"),
+    "node.labels": labelListChannel("node"),
+    "edge.labels": labelListChannel("edge"),
     "edge.taper": {
         channel: "edge.taper",
         target: "edge",
@@ -5617,13 +6009,8 @@ function shippedDefault(descriptor: ChannelDescriptor): string | number | boolea
 }
 
 /** Which drawn part each sub-setting channel adjusts: see {@link ChannelDescriptor.modifies}. */
-const MODIFIES: ReadonlyMap<string, Channel> = new Map<string, Channel>([
+const DECLARED_MODIFIES: ReadonlyMap<string, Channel> = new Map<string, Channel>([
     ["node.glowStrength", "node.glow"],
-    ["node.outlineWidth", "node.outline"],
-    ["node.haloScale", "node.haloColor"],
-    ["node.haloOpacity", "node.haloColor"],
-    ["edge.bandWidth", "edge.bandColor"],
-    ["edge.bandOpacity", "edge.bandColor"],
     ["edge.patternCount", "edge.style"],
     ["edge.fadeStart", "edge.fadeEnd"],
     ["edge.fadeOpacity", "edge.fadeEnd"],
@@ -5642,6 +6029,65 @@ const MODIFIES: ReadonlyMap<string, Channel> = new Map<string, Channel>([
     ),
 ]);
 
+/**
+ * The parts whose settings share the part's name as a prefix: every channel named `<part><Setting>`
+ * adjusts `<part>`'s drawn part. The head named second is the channel that switches the part on.
+ */
+const PART_PREFIXES: readonly (readonly [prefix: string, head: Channel])[] = [
+    ["node.border", "node.borderColor"],
+    ["node.outerBorder", "node.outerBorderColor"],
+    ["node.raisedBorder", "node.raisedBorderWidth"],
+    ["node.shadow", "node.shadowColor"],
+    ["node.underlay", "node.underlayColor"],
+    ["node.overlay", "node.overlayColor"],
+    ["edge.outline", "edge.outlineColor"],
+    ["edge.overlay", "edge.overlayColor"],
+    ["node.glyph", "node.glyph"],
+    ["node.image", "node.image"],
+    ["node.pie", "node.pieColors"],
+    ["node.stripe", "node.stripeColors"],
+    ["node.chart", "node.chartValues"],
+    ["node.model", "node.model"],
+    ["node.xlabel", "node.xlabel"],
+    ["edge.xlabel", "edge.xlabel"],
+    // Longest first, so an arrow's caption settings find the caption before the cap.
+    ["edge.arrowHeadText", "edge.arrowHeadText"],
+    ["edge.arrowTailText", "edge.arrowTailText"],
+    ["edge.arrowMiddleHead", "edge.arrowMiddleHead"],
+    ["edge.arrowMiddleTail", "edge.arrowMiddleTail"],
+    ["edge.arrowHead", "edge.arrowHead"],
+    ["edge.arrowTail", "edge.arrowTail"],
+];
+
+/**
+ * The text a label field channel adjusts: `node.labelFont` the node's label, `edge.arrowHeadTextColor`
+ * the caption at the head.
+ * @param channel - The channel.
+ * @returns The text's channel, or undefined for a channel that sets no label field.
+ */
+function textHeadOf(channel: Channel): Channel | undefined {
+    const into = textFieldOf(channel)?.into;
+    return into === undefined || into === channel ? undefined : (into.replace(/Style$/, "") as Channel);
+}
+
+/** Which drawn part each sub-setting channel adjusts: see {@link ChannelDescriptor.modifies}. */
+const MODIFIES: ReadonlyMap<string, Channel> = new Map<string, Channel>(
+    (Object.keys(DECLARED) as Channel[]).flatMap((channel): [string, Channel][] => {
+        const declared = DECLARED_MODIFIES.get(channel) ?? textHeadOf(channel);
+        if (declared !== undefined) {
+            return [[channel, declared]];
+        }
+
+        // A part's own channel (a caption, a cap) is a head, even where a shorter prefix matches it.
+        if (PART_PREFIXES.some(([, head]) => head === channel)) {
+            return [];
+        }
+
+        const part = PART_PREFIXES.find(([prefix]) => channel.startsWith(prefix));
+        return part === undefined ? [] : [[channel, part[1]]];
+    }),
+);
+
 /** What each space-separated list channel holds: see {@link ChannelDescriptor.listOf}. */
 const LIST_OF: ReadonlyMap<string, "color" | "number"> = new Map<string, "color" | "number">([
     ["node.gradientColors", "color"],
@@ -5652,11 +6098,469 @@ const LIST_OF: ReadonlyMap<string, "color" | "number"> = new Map<string, "color"
     ["node.stripeColors", "color"],
     ["node.stripeSizes", "number"],
     ["node.stripeOpacities", "number"],
+    ["node.stripeFrame", "number"],
     ["node.chartColors", "color"],
     ["node.chartValues", "number"],
     ["edge.gradientColors", "color"],
     ["edge.gradientStops", "number"],
     ["edge.strandColors", "color"],
+]);
+
+/** The range of each item of a list of fractions: see {@link ChannelDescriptor.listItems}. */
+const FRACTION: NonNullable<ChannelDescriptor["listItems"]> = { min: 0, max: 1 };
+const SHARE: NonNullable<ChannelDescriptor["listItems"]> = { min: 0, max: 1, share: true };
+const ITEM_RANGES: ReadonlyMap<string, NonNullable<ChannelDescriptor["listItems"]>> = new Map([
+    ["node.gradientStops", FRACTION],
+    ["node.pieSizes", SHARE],
+    ["node.pieOpacities", FRACTION],
+    ["node.stripeSizes", SHARE],
+    ["node.stripeOpacities", FRACTION],
+    ["node.stripeFrame", FRACTION],
+    ["edge.gradientStops", FRACTION],
+]);
+
+/** Which channels are drawn only with some values of another: see {@link ChannelDescriptor.appliesWhen}. */
+const APPLIES_WHEN: ReadonlyMap<string, NonNullable<ChannelDescriptor["appliesWhen"]>> = new Map([
+    ["node.gradientDirection", { channel: "node.gradientKind", values: ["linear"] }],
+    ["node.gradientCenterX", { channel: "node.gradientKind", values: ["radial"] }],
+    ["node.gradientCenterY", { channel: "node.gradientKind", values: ["radial"] }],
+    ["node.gradientRadius", { channel: "node.gradientKind", values: ["radial"] }],
+    // A dash length or gap of its own is a dashed or dotted line's (EdgeMesh.joinedPattern).
+    ["edge.dashLength", { channel: "edge.style", values: ["dash", "dot"] }],
+    ["edge.dashGap", { channel: "edge.style", values: ["dash", "dot"] }],
+    // A dash array is drawn in place of a dashed, dotted or dash-dot line's own elements (EdgeMesh.DASH_ARRAY_TYPES).
+    ["edge.dashArray", { channel: "edge.style", values: ["dash", "dot", "dash-dot"] }],
+    ["edge.waveAmplitude", { channel: "edge.style", values: ["sinewave", "zigzag"] }],
+    ["edge.wavePeriod", { channel: "edge.style", values: ["sinewave", "zigzag"] }],
+] satisfies [Channel, NonNullable<ChannelDescriptor["appliesWhen"]>][]);
+
+/** The node shapes drawn as flat outlines, read from the renderer's own test. */
+const FLAT_SHAPES: readonly string[] = NODE_SHAPE_VALUES.filter((shape) => isFlatShape(shape));
+
+/** The node shapes whose corners `node.cornerRadius` rounds. */
+const ROUND_CORNER_SHAPES: readonly string[] = NODE_SHAPE_VALUES.filter((shape) => isRoundCornerShape(shape));
+
+/**
+ * The caps an outline width (`edge.arrow*OutlineWidth`) frames: FilledArrowRenderer.OPEN_OUTLINES's types, which this
+ * Node-safe module cannot import; test/meshes/open-outline-caps.test.ts keeps the two the same.
+ */
+export const OPEN_OUTLINE_CAPS: readonly string[] = [
+    "open-normal",
+    "open-diamond",
+    "open-dot",
+    "open-inverted",
+    "open-box",
+    "hollow-vee",
+];
+
+/** The line patterns drawn as separate elements a count caps: every one but solid, zigzag and sinewave. */
+const COUNTED_PATTERNS: readonly string[] = EdgeLineTypes.options.filter(
+    (style) => style !== "solid" && style !== "zigzag" && style !== "sinewave",
+);
+
+const ONLY_2D: ChannelCondition = { dimension: "2d" };
+const ONLY_3D: ChannelCondition = { dimension: "3d" };
+const CURVED: ChannelCondition = { channel: "edge.curvature", values: ["true"] };
+const FLAT_SHAPE: ChannelCondition = { channel: "node.shape", values: FLAT_SHAPES };
+const LABEL_FIT: ChannelCondition = { channel: "node.labelFit", set: true };
+/**
+ * Something to fit a node round (Node.fitToLabel): its label's words, its label table, or the picture it is asked to
+ * hold (`node.labelFitImage`); a node with none of them keeps its size.
+ */
+const FITS: ChannelCondition = {
+    anyOf: [
+        [{ channel: "node.label", set: true }],
+        [{ channel: "node.labelTable", set: true }],
+        [
+            { channel: "node.image", set: true },
+            { channel: "node.labelFitImage", set: true },
+        ],
+    ],
+};
+const MODEL: ChannelCondition = { channel: "node.model", set: true };
+const BLENDED: ChannelCondition = { channel: "edge.blending", values: ["true"] };
+const IMAGE_AT_OWN_SIZE: ChannelCondition = { channel: "node.imageFit", values: ["none"] };
+/** A picture placed on the node (`node.image`): `node.texture` wraps its picture over the surface and reads none of these. */
+const IMAGE_SET: ChannelCondition = { channel: "node.image", set: true };
+/**
+ * A route the style stores (`edge.bends`, `edge.sourcePort`, `edge.targetPort`) is drawn through its own points and
+ * wins over a support point, a fan and a circle (Edge.placeLine lays a stored route before `bundleRoute`).
+ */
+const NO_STORED_ROUTE: readonly ChannelCondition[] = [
+    { channel: "edge.bends", unset: true },
+    { channel: "edge.sourcePort", unset: true },
+    { channel: "edge.targetPort", unset: true },
+];
+const SUPPORT: readonly ChannelCondition[] = [CURVED, { channel: "edge.supportModel", set: true }, ...NO_STORED_ROUTE];
+const NO_SUPPORT: ChannelCondition = { channel: "edge.supportModel", unset: true };
+const SHAPE_LINES: readonly ChannelCondition[] = [FLAT_SHAPE, { channel: "node.shapeLines", set: true }];
+
+/**
+ * What each channel needs beyond {@link APPLIES_WHEN} to change the picture, read from its
+ * caveat: see {@link ChannelDescriptor.drawnWhen}. `test/session/styles/channels.test.ts` fails
+ * when a caveat says a channel is ignored somewhere and it has no entry here or in its allow-list.
+ */
+const DRAWN_WHEN: ReadonlyMap<string, readonly ChannelCondition[]> = new Map<Channel, readonly ChannelCondition[]>([
+    // "3D views draw by real depth and ignore it."
+    ["node.zIndex", [ONLY_2D]],
+    ["node.drawOrder", [ONLY_2D]],
+    // "In 2D every node is drawn unlit already, so it changes nothing there."
+    ["node.unlit", [ONLY_3D]],
+    ["node.flat", [ONLY_3D]],
+    // The 2D view looks straight down on the layout, so a node's depth is never seen there.
+    ["node.depth", [ONLY_3D]],
+    // "Drawn only for a flat layout in the 3D view."
+    ["edge.lift", [ONLY_3D, { arranged: "2d" }]],
+    // "An edge animates only where it is a straight solid line."
+    [
+        "edge.animationSpeed",
+        [
+            { channel: "edge.style", values: ["solid"] },
+            { channel: "edge.curvature", values: ["false"] },
+        ],
+    ],
+    // "A straight edge ignores it."
+    ["edge.supportModel", [CURVED, ...NO_STORED_ROUTE]],
+    ["edge.supportSpringLength", SUPPORT],
+    ["edge.supportSpringConstant", SUPPORT],
+    ["edge.supportRepulsion", SUPPORT],
+    ["edge.supportCentralGravity", SUPPORT],
+    // "unit" scale only: a "drawing" scale finds its own unit and reads the support unit at most as a fallback
+    ["edge.supportUnit", [...SUPPORT, { channel: "edge.supportScale", values: ["unit"] }]],
+    ["edge.supportScale", SUPPORT],
+    // "How far an `edge.route` "bundled" edge is drawn toward its bundle."
+    ["edge.bundleStrength", [BUNDLED]],
+    ["edge.bundleIterations", [BUNDLED]],
+    // "A straight route ignores it": a raised route only; unset, the layout picks it (a location map in 3D).
+    ["edge.arcHeight", [{ channel: "edge.route", values: ["arc", "great-circle"] }]],
+    // "A support point wins over a fan and a circle" (Edge.ts): a force-curved edge bows to its support point.
+    ["edge.arcRadius", [CURVED, NO_SUPPORT, ...NO_STORED_ROUTE]],
+    ["edge.bendCurve", [CURVED]],
+    ["edge.fanned", [CURVED, NO_SUPPORT, ...NO_STORED_ROUTE]],
+    ["edge.fanSpacing", [CURVED, NO_SUPPORT, ...NO_STORED_ROUTE]],
+    // "It applies to a patterned line only."
+    ["edge.patternCount", [{ channel: "edge.style", values: COUNTED_PATTERNS }]],
+    // "Drawn on solid lines."
+    ["edge.gradientColors", [{ channel: "edge.style", values: ["solid"] }]],
+    ["edge.gradientStops", [{ channel: "edge.style", values: ["solid"] }]],
+    ["edge.gradientKind", [{ channel: "edge.style", values: ["solid"] }]],
+    // "Every pixel the line covers is its color at full strength" without blending.
+    ["edge.opacity", [BLENDED]],
+    ["edge.fadeEnd", [BLENDED]],
+    ["edge.fadeStart", [BLENDED, { channel: "edge.fadeEnd", set: true }]],
+    ["edge.fadeOpacity", [BLENDED, { channel: "edge.fadeEnd", set: true }]],
+    // "Other shapes ignore it."
+    ["node.cornerRadius", [{ channel: "node.shape", values: ROUND_CORNER_SHAPES }]],
+    ["node.exactCornerRadius", [{ channel: "node.shape", values: ROUND_CORNER_SHAPES }]],
+    [
+        "node.cornerFraction",
+        [
+            { channel: "node.shape", values: NODE_SHAPE_VALUES.filter((shape) => isRoundRectangle(shape)) },
+            { channel: "node.exactCornerRadius", values: ["false"] },
+        ],
+    ],
+    ["node.shapePoints", [{ channel: "node.shape", values: ["polygon", "round-polygon"] }]],
+    ["node.shapeStretchPoints", [{ channel: "node.shape", values: ["polygon", "round-polygon"] }]],
+    // "Solids ignore it."
+    ["node.shapeRotation", [FLAT_SHAPE]],
+    ["node.shapeParts", [FLAT_SHAPE]],
+    ["node.shapeLines", [FLAT_SHAPE]],
+    ["node.shapeLineWidth", SHAPE_LINES],
+    ["node.shapeLineHaloColor", SHAPE_LINES],
+    ["node.shapeLineHaloWidth", SHAPE_LINES],
+    // Raised edge imitates a flat bevel cut to the node's outline: "in the 2D view only".
+    ["node.raisedBorderWidth", [ONLY_2D, FLAT_SHAPE]],
+    ["node.raisedBorderLightColor", [ONLY_2D, FLAT_SHAPE]],
+    ["node.raisedBorderDarkColor", [ONLY_2D, FLAT_SHAPE]],
+    // A zigzag or sinewave border's wave.
+    ["node.borderWaveAmplitude", [{ channel: "node.borderStyle", values: ["zigzag", "sinewave"] }]],
+    ["node.borderWavePeriod", [{ channel: "node.borderStyle", values: ["zigzag", "sinewave"] }]],
+    // "Without `node.labelFit` it changes nothing."
+    ["node.labelFit", [FITS]],
+    ["node.labelPaddingX", [FITS, LABEL_FIT]],
+    ["node.labelPaddingY", [FITS, LABEL_FIT]],
+    ["node.labelFitSquare", [FITS, LABEL_FIT]],
+    ["node.labelFitQuantum", [FITS, LABEL_FIT]],
+    // "also holds its picture (`node.image`)": a picture is fitted round with no label at all (labelFit.ts heldBox).
+    ["node.labelFitImage", [LABEL_FIT, IMAGE_SET]],
+    ["node.labelFitImagePadding", [LABEL_FIT, IMAGE_SET, { channel: "node.labelFitImage", set: true }]],
+    // A model's settings, only on a node drawn as a model.
+    ...(
+        [
+            "node.modelSourceUp",
+            "node.modelTurn",
+            "node.modelTint",
+            "node.modelAnimation",
+            "node.modelAnimationSpeed",
+            "node.modelAnimationOffset",
+            "node.modelDoubleSided",
+            "node.modelFit",
+            "node.modelCenter",
+        ] as const
+    ).map((channel): [Channel, readonly ChannelCondition[]] => [channel, [MODEL]]),
+    // "Only open caps draw it."
+    ...(["Head", "Tail", "MiddleHead", "MiddleTail"] as const).map((end): [Channel, readonly ChannelCondition[]] => [
+        `edge.arrow${end}OutlineWidth`,
+        [{ channel: `edge.arrow${end}`, values: OPEN_OUTLINE_CAPS }],
+    ]),
+    // "A cap of another type ignores it."
+    ["edge.arrowHeadImage", [{ channel: "edge.arrowHead", values: ["image"] }]],
+    ["edge.arrowTailImage", [{ channel: "edge.arrowTail", values: ["image"] }]],
+    ["edge.arrowMiddleHeadImage", [{ channel: "edge.arrowMiddleHead", values: ["image"] }]],
+    ["edge.arrowMiddleTailImage", [{ channel: "edge.arrowMiddleTail", values: ["image"] }]],
+    // A node's and an edge's underlay and overlay are flat plates: "in the 2D view only". An
+    // underlay's or overlay's corners are rounded only on a round-cornered shape of its own; unset, it follows the node.
+    ...(["Color", "Opacity", "Padding", "Shape"] as const).flatMap(
+        (suffix): [Channel, readonly ChannelCondition[]][] => [
+            [`node.underlay${suffix}`, [ONLY_2D]],
+            [`node.overlay${suffix}`, [ONLY_2D]],
+        ],
+    ),
+    ...(["Color", "Opacity", "Padding"] as const).flatMap((suffix): [Channel, readonly ChannelCondition[]][] => [
+        [`edge.overlay${suffix}`, [ONLY_2D]],
+    ]),
+    ["node.underlayCornerRadius", [ONLY_2D, { channel: "node.underlayShape", values: ROUND_CORNER_SHAPES }]],
+    ["node.overlayCornerRadius", [ONLY_2D, { channel: "node.overlayShape", values: ROUND_CORNER_SHAPES }]],
+    // A picture drawn at a size of its own (`node.imageFit` "none"). `node.imageClip` has no entry: under
+    // every fit it decides whether the picture is cut to the node's outline (a "contain" picture's corners
+    // stick out past a sphere's), NodeDecorationMesh.buildImage.
+    ["node.imageWidth", [IMAGE_SET, IMAGE_AT_OWN_SIZE]],
+    ["node.imageHeight", [IMAGE_SET, IMAGE_AT_OWN_SIZE]],
+    ["node.imagePixelSize", [IMAGE_SET, IMAGE_AT_OWN_SIZE]],
+    ["node.imageAutoSize", [IMAGE_SET, IMAGE_AT_OWN_SIZE]],
+    // Every other setting of the placed picture: nothing to place, fit, tile or fade without `node.image`.
+    ...(
+        [
+            "node.imageFallback",
+            "node.imageFit",
+            "node.imageOffsetX",
+            "node.imageOffsetY",
+            "node.imageRepeat",
+            "node.imageClip",
+            "node.imageSmoothing",
+            "node.imageOpacity",
+            "node.imageAspect",
+        ] as const
+    ).map((channel): [Channel, readonly ChannelCondition[]] => [channel, [IMAGE_SET]]),
+    // A position places the picture across the room the node leaves it: a stretched ("fill") picture leaves none.
+    // Within the other fits the room is the picture's own proportions against the node's, which no channel holds.
+    ["node.imagePositionX", [IMAGE_SET, { channel: "node.imageFit", values: ["contain", "cover", "none"] }]],
+    ["node.imagePositionY", [IMAGE_SET, { channel: "node.imageFit", values: ["contain", "cover", "none"] }]],
+    // A chart's line width only on a line chart; its border and background settings only with a color.
+    ["node.chartLineWidth", [{ channel: "node.chartKind", values: ["line"] }]],
+    ["node.chartBorderWidth", [{ channel: "node.chartBorderColor", set: true }]],
+    ["node.chartBackgroundOpacity", [{ channel: "node.chartBackgroundColor", set: true }]],
+    // What a group's padding is a share of, only with a share.
+    ["node.groupPaddingOf", [{ channel: "node.groupPaddingRatio", set: true }]],
+]);
+
+/** A border thin enough to stay out of the way and thick enough to see: what a border's settings need. */
+const THIN_BORDER: ChannelNeed = { channel: "node.borderWidth", value: 0.1 };
+
+/** The first three colors of the element's default categorical palette, for a chart's first bars. */
+const THREE_COLORS = OKABE_ITO_COLORS.slice(0, 3).join(" ");
+
+/**
+ * The label field channels of one text kind that need a sibling to draw.
+ * @param base - The text kind's channel, such as `node.label`.
+ * @returns The rows, for channels that exist.
+ */
+function labelNeeds(base: "node.label" | "edge.label"): [Channel, readonly ChannelNeed[]][] {
+    const background: ChannelNeed = { channel: `${base}Background` as Channel, value: "#FFFFFF" };
+    const border: ChannelNeed = { channel: `${base}BorderWidth` as Channel, value: 2 };
+    const outline: ChannelNeed = { channel: `${base}Outline` as Channel, value: "#FFFFFF" };
+    return [
+        [`${base}BackgroundOpacity` as Channel, [background]],
+        [`${base}CornerRadius` as Channel, [background]],
+        [`${base}BackgroundShape` as Channel, [background]],
+        // A border's width draws it (in black); its color, alignment and opacity need a width.
+        [`${base}Border` as Channel, [border]],
+        [`${base}BorderAlign` as Channel, [border]],
+        [`${base}BorderOpacity` as Channel, [border]],
+        [`${base}OutlineWidth` as Channel, [outline]],
+    ];
+}
+
+/** What each channel needs written beside it to draw: see {@link ChannelDescriptor.needs}. */
+const NEEDS: ReadonlyMap<string, readonly ChannelNeed[]> = new Map<Channel, readonly ChannelNeed[]>([
+    ["node.borderColor", [THIN_BORDER]],
+    ["node.borderStyle", [THIN_BORDER]],
+    ["node.borderOpacity", [THIN_BORDER]],
+    ["node.borderPosition", [THIN_BORDER]],
+    [
+        "node.outerBorderColor",
+        // A ring draws on its own, outside whatever border there is or is not: it needs no border width. A thin
+        // stroke (the starting Selected row's width is about as thin) with a small gap off the rim, so it reads as
+        // a ring and not as a donut the node's width.
+        [
+            { channel: "node.outerBorderWidth", value: 0.2 },
+            { channel: "node.outerBorderOffset", value: 0.1 },
+        ],
+    ],
+    ["node.raisedBorderLightColor", [{ channel: "node.raisedBorderWidth", value: 0.1 }]],
+    ["node.raisedBorderDarkColor", [{ channel: "node.raisedBorderWidth", value: 0.1 }]],
+    ["node.shapeLines", [THIN_BORDER, { channel: "node.borderColor", value: "#000000" }]],
+    [
+        "node.shadowColor",
+        [
+            { channel: "node.shadowOpacity", value: 0.5 },
+            { channel: "node.shadowOffsetX", value: 0.1 },
+            { channel: "node.shadowOffsetY", value: 0.1 },
+        ],
+    ],
+    // Unset, a plate draws at opacity 0 (nothing) and padding 0 (hidden behind the node it is as large as).
+    [
+        "node.underlayColor",
+        [
+            { channel: "node.underlayOpacity", value: 1 },
+            { channel: "node.underlayPadding", value: 0.2 },
+        ],
+    ],
+    // Unset, a plate's opacity is 0 and it is not drawn (NodeMesh.createPlate); translucent enough to read as a plate
+    // laid over the node, never as its fill color.
+    ["node.overlayColor", [{ channel: "node.overlayOpacity", value: 0.3 }]],
+    ["node.glowStrength", [{ channel: "node.glow", value: DEFAULT_GLOW_COLOR }]],
+    [
+        "node.chartKind",
+        [
+            { channel: "node.chartValues", value: "1 2 3" },
+            { channel: "node.chartColors", value: THREE_COLORS },
+        ],
+    ],
+    ["node.chartValues", [{ channel: "node.chartColors", value: THREE_COLORS }]],
+    ["node.chartColors", [{ channel: "node.chartValues", value: "1 2 3" }]],
+    ["node.wireframe", [{ channel: "node.meshDetail", value: "low" }]],
+    ...labelNeeds("node.label"),
+    ...labelNeeds("edge.label"),
+    // A one-line label's box is its words: alignment moves it only inside the band of its target's width.
+    ["node.labelTextAlign", [{ channel: "node.labelBox", value: "words-in-target" }]],
+    ["edge.labelTextAlign", [{ channel: "edge.labelBox", value: "words-in-target" }]],
+    // Half the width each side of the line, in the line's width units: 2 is a line's width each side.
+    ["edge.outlineColor", [{ channel: "edge.outlineWidth", value: 2 }]],
+    ["edge.outlineOpacity", [{ channel: "edge.outlineWidth", value: 2 }]],
+    ["edge.outlineStyle", [{ channel: "edge.outlineWidth", value: 2 }]],
+    [
+        "edge.overlayColor",
+        [
+            // Half strength, and as wide as an outline's start (`edge.outlineWidth` 2 past the default line's 8, so 5
+            // either side of its middle): it reaches past the default line's sides.
+            { channel: "edge.overlayOpacity", value: 0.5 },
+            { channel: "edge.overlayPadding", value: (EDGE_CONSTANTS.DEFAULT_LINE_WIDTH + 2) / 2 },
+        ],
+    ],
+    ["edge.dashLength", [{ channel: "edge.style", value: "dash" }]],
+    ["edge.dashGap", [{ channel: "edge.style", value: "dash" }]],
+    ["edge.dashArray", [{ channel: "edge.style", value: "dash" }]],
+    ["edge.waveAmplitude", [{ channel: "edge.style", value: "sinewave" }]],
+    ["edge.wavePeriod", [{ channel: "edge.style", value: "sinewave" }]],
+    // Short enough that an ordinary graph's longer lines reach it and fade all the way.
+    ["edge.fadeStart", [{ channel: "edge.fadeEnd", value: 150 }]],
+    ["edge.fadeOpacity", [{ channel: "edge.fadeEnd", value: 150 }]],
+    ["edge.animationSpeed", [{ channel: "edge.style", value: "solid" }]],
+    ["edge.supportModel", [{ channel: "edge.curvature", value: true }]],
+    ...(
+        [
+            "edge.supportSpringLength",
+            "edge.supportSpringConstant",
+            "edge.supportRepulsion",
+            "edge.supportCentralGravity",
+            "edge.supportUnit",
+            "edge.supportScale",
+        ] as const
+    ).map((channel): [Channel, readonly ChannelNeed[]] => [
+        channel,
+        [
+            { channel: "edge.curvature", value: true },
+            { channel: "edge.supportModel", value: "barnesHut" },
+        ],
+    ]),
+]);
+
+/** Tops of a control's range: see {@link ChannelDescriptor.suggestedMax}. */
+const SUGGESTED_MAX: ReadonlyMap<string, number> = new Map<Channel, number>([
+    ["node.outerBorderCount", 10],
+    ["edge.animationSpeed", 5],
+    ["edge.patternCount", 50],
+    ...(["Head", "Tail", "MiddleHead", "MiddleTail"] as const).flatMap((end) =>
+        (["Size", "Width"] as const).map((what): [Channel, number] => [`edge.arrow${end}${what}` as Channel, 5]),
+    ),
+]);
+
+/**
+ * The value an enum channel is drawn with while nothing sets it, where the renderer's own
+ * fallback is not in the element's default style: each is the "Unset, ..." of its field.
+ */
+const ENUM_DEFAULTS: ReadonlyMap<string, string> = new Map<Channel, string>([
+    ...(["node", "edge"] as const).flatMap((target): [Channel, string][] =>
+        (
+            [
+                ["Weight", "normal"],
+                ["TextAlign", "center"],
+                ["Location", "top"],
+                ["RunAlign", "baseline"],
+                ["LineBox", "font"],
+                ["BorderAlign", "outside"],
+                ["BorderStyle", "solid"],
+                ["BackgroundShape", "rectangle"],
+                ["ShiftOf", "box"],
+                ["GapOf", "box"],
+            ] as const
+        ).map(([field, value]): [Channel, string] => [`${target}.label${field}` as Channel, value]),
+    ),
+    ["node.labelBox", "words"],
+    ["edge.labelBox", "words"],
+    // Unset, an external label sits against its node's top left corner (or up and left of a line's middle).
+    ["node.xlabelLocation", "top-left"],
+    ["edge.xlabelLocation", "top-left"],
+    // Unset, with no support unit either, lengths are in drawing units (Edge.ts); a unit makes it "unit".
+    ["edge.supportScale", "drawing"],
+    ["edge.arrowHeadTextWeight", "normal"],
+    ["edge.arrowTailTextWeight", "normal"],
+]);
+
+/** A label line three node sizes tall, which reads at the default camera on a fitted graph. */
+const READABLE_LABEL_SIZE = 3 * LABEL_SIZE_PER_WORLD_UNIT;
+
+/** An arrowhead one and a half node sizes long, which reads at the default camera on a fitted graph. */
+const READABLE_ARROW_SIZE = 3;
+
+/** Each channel's first value where its default draws nothing: see {@link ChannelDescriptor.start}. */
+const START: ReadonlyMap<string, ChannelScalar> = new Map<Channel, ChannelScalar>([
+    // The count's floor (2) draws only a mark at each end, so the line seems to vanish.
+    ["edge.patternCount", 10],
+    // 0 draws a still line.
+    ["edge.animationSpeed", 1],
+    ["node.labelSize", READABLE_LABEL_SIZE],
+    ["edge.labelSize", READABLE_LABEL_SIZE],
+    // A tooltip is a label shown on hover, read at the same size.
+    ["node.tooltipSize", READABLE_LABEL_SIZE],
+    ["edge.tooltipSize", READABLE_LABEL_SIZE],
+    // An end caption is a label at an end of the line, read at the same size.
+    ["edge.arrowHeadTextSize", READABLE_LABEL_SIZE],
+    ["edge.arrowTailTextSize", READABLE_LABEL_SIZE],
+    // 0 draws no raised edge; a tenth of the node shows it.
+    ["node.raisedBorderWidth", 0.1],
+    // An end with no arrowhead draws nothing: an editor adding an end starts with the plain arrow.
+    ["edge.arrowHead", "normal"],
+    ["edge.arrowTail", "normal"],
+    ["edge.arrowMiddleHead", "normal"],
+    ["edge.arrowMiddleTail", "normal"],
+    // An arrowhead of size 1 is half a node long: a few pixels on a fitted graph, the same as the arrow a directed
+    // graph already draws, and too small to tell its direction part-way along the line. Three reads at the default
+    // camera, as a label three node sizes tall does.
+    ...(["Head", "Tail", "MiddleHead", "MiddleTail"] as const).map((end): [Channel, number] => [
+        `edge.arrow${end}Size` as Channel,
+        READABLE_ARROW_SIZE,
+    ]),
+]);
+
+/** What a style editor writes beside each channel when it adds it, beyond its needs: see {@link ChannelDescriptor.startsWith}. */
+const STARTS_WITH: ReadonlyMap<string, readonly ChannelNeed[]> = new Map<Channel, readonly ChannelNeed[]>([
+    // A plate behind the node starts as a card, never as a ring the node's own shape (ia-design 2).
+    ["node.underlayColor", [{ channel: "node.underlayShape", value: "round-rectangle" }]],
+    // A plate over the node draws at padding 0, exactly over it; 0.1 past it reads as larger. Padding is in the
+    // per-size units every plate and border width uses (NodeMesh.extentPerSize): a tenth of a size-1 node.
+    ["node.overlayColor", [{ channel: "node.overlayPadding", value: 0.1 }]],
 ]);
 
 /**
@@ -5684,10 +6588,20 @@ function stepOf(descriptor: ChannelDescriptor): number | undefined {
  */
 export const CHANNEL_DESCRIPTORS: Readonly<Record<Channel, ChannelDescriptor>> = Object.fromEntries(
     Object.values(DECLARED).map((descriptor): [Channel, ChannelDescriptor] => {
-        const value = shippedDefault(descriptor) ?? descriptor.default;
+        const value = shippedDefault(descriptor) ?? descriptor.default ?? ENUM_DEFAULTS.get(descriptor.channel);
+        const suggestedMax = descriptor.suggestedMax ?? SUGGESTED_MAX.get(descriptor.channel);
         const step = descriptor.step ?? stepOf(descriptor);
         const modifies = MODIFIES.get(descriptor.channel);
         const listOf = LIST_OF.get(descriptor.channel);
+        const listItems = ITEM_RANGES.get(descriptor.channel);
+        const appliesWhen = APPLIES_WHEN.get(descriptor.channel);
+        const needs = NEEDS.get(descriptor.channel);
+        const start = START.get(descriptor.channel);
+        const startsWith = STARTS_WITH.get(descriptor.channel);
+        const drawnWhen = [
+            ...(appliesWhen === undefined ? [] : [appliesWhen]),
+            ...(DRAWN_WHEN.get(descriptor.channel) ?? []),
+        ];
 
         return [
             descriptor.channel,
@@ -5695,8 +6609,15 @@ export const CHANNEL_DESCRIPTORS: Readonly<Record<Channel, ChannelDescriptor>> =
                 ...descriptor,
                 ...(value === undefined ? {} : { default: value }),
                 ...(step === undefined ? {} : { step }),
+                ...(suggestedMax === undefined ? {} : { suggestedMax }),
                 ...(modifies === undefined ? {} : { modifies }),
                 ...(listOf === undefined ? {} : { listOf }),
+                ...(listItems === undefined ? {} : { listItems }),
+                ...(appliesWhen === undefined ? {} : { appliesWhen }),
+                ...(drawnWhen.length === 0 ? {} : { drawnWhen: Object.freeze(drawnWhen) }),
+                ...(needs === undefined ? {} : { needs }),
+                ...(start === undefined ? {} : { start }),
+                ...(startsWith === undefined ? {} : { startsWith }),
                 // @experimental file-styles
                 ...(FILE_STYLE_CHANNELS.has(descriptor.channel) ? { feature: "file-styles" as const } : {}),
             },
@@ -5763,8 +6684,20 @@ export function labelStyleFieldChannels(channel: Channel, value: unknown): reado
  * @since 3.40.0
  */
 export const PRIMARY_CHANNELS = Object.freeze({
-    node: Object.freeze({ color: "node.color", size: "node.size" }),
-    edge: Object.freeze({ color: "edge.color", size: "edge.width" }),
+    /** A node's primary channels. */
+    node: Object.freeze({
+        /** The channel that colors a node. */
+        color: "node.color",
+        /** The channel that sizes a node. */
+        size: "node.size",
+    }),
+    /** An edge's primary channels. */
+    edge: Object.freeze({
+        /** The channel that colors an edge. */
+        color: "edge.color",
+        /** The channel that sizes an edge: its line's width. */
+        size: "edge.width",
+    }),
 } as const) satisfies Readonly<Record<"node" | "edge", { readonly color: Channel; readonly size: Channel }>>;
 
 /** Every channel that carries a color, which is the set {@link ColorChannel} names. */
@@ -5921,44 +6854,210 @@ export function modelBindingProblem(
           };
 }
 
-/**
- * Channels an earlier build saved under another name, by old name. Only a document being read
- * consults this: the channel set, `channelDescriptor` and every document the element writes use
- * the new name.
- */
-const RENAMED_CHANNELS: Readonly<Record<string, Channel>> = {
-    // Same drawn part and units (`effect.halo.scale`, times the node's radius): only the name moved.
-    "node.haloSize": "node.haloScale",
-};
+/** A removed channel's value read into the channels that draw its look now, or dropped. */
+export interface RemovedChannelRead<T> {
+    /** The layer, naming only current channels. */
+    readonly spec: T;
+    /** The removed channels that had no translation and were dropped, as named in the layer. */
+    readonly dropped: readonly string[];
+}
+
+const HALO_KEYS = ["node.halo", "node.haloColor", "node.haloScale", "node.haloSize", "node.haloOpacity"] as const;
+const BAND_KEYS = ["edge.bandColor", "edge.bandWidth", "edge.bandOpacity"] as const;
+const UNDERLAY_KEYS = ["edge.underlayColor", "edge.underlayOpacity", "edge.underlayPadding"] as const;
+const REMOVED_KEYS: ReadonlySet<string> = new Set([
+    ...HALO_KEYS,
+    ...BAND_KEYS,
+    ...UNDERLAY_KEYS,
+    "node.outline",
+    "node.outlineWidth",
+]);
+
+/** Bound values that read straight across to a current channel; every other removed binding is dropped. */
+const REMOVED_BINDINGS: ReadonlyMap<string, string> = new Map([
+    ["node.haloColor", "node.outerBorderColor"],
+    ["node.haloOpacity", "node.outerBorderOpacity"],
+    ["node.outline", "node.borderColor"],
+    ["edge.bandColor", "edge.outlineColor"],
+    ["edge.bandOpacity", "edge.outlineOpacity"],
+    ["edge.underlayColor", "edge.outlineColor"],
+    ["edge.underlayOpacity", "edge.outlineOpacity"],
+]);
 
 /**
- * A saved layer with any renamed channel read under its current name, so a document an earlier
- * build wrote opens with the look it was saved with. Where a layer names both, the current name wins.
- * @param spec - A layer as a document holds it.
- * @returns The same layer when it names no old channel, otherwise a copy that names the new ones.
+ * An edge's removed band (`edge.band*`, `bandWidth` s a casing s times twice the line's width) and underlay
+ * (`edge.underlay*`, twice its padding across whatever the line's width) as its outline, which draws both.
+ * @param set - The layer's set values.
+ * @returns The outline values they read as.
  */
-export function readRenamedChannels<T extends { readonly set?: object; readonly encode?: object }>(spec: T): T {
-    const rename = (entries: object | undefined): object | undefined => {
-        if (entries === undefined || !Object.keys(entries).some((key) => key in RENAMED_CHANNELS)) {
-            return entries;
+function readRemovedCasing(set: Readonly<Record<string, unknown>>): Record<string, unknown> {
+    const added: Record<string, unknown> = {};
+    const paint = (color: string, opacity: string): void => {
+        if (color in set) {
+            added["edge.outlineColor"] = set[color];
         }
-
-        const out: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(entries)) {
-            const current = RENAMED_CHANNELS[key] ?? key;
-            if (current === key || !(current in entries)) {
-                out[current] = value;
-            }
+        if (opacity in set) {
+            added["edge.outlineOpacity"] = set[opacity];
         }
-
-        return out;
     };
-    const set = rename(spec.set);
-    const encode = rename(spec.encode);
+    if (UNDERLAY_KEYS.some((key) => key in set)) {
+        const padding = set["edge.underlayPadding"];
+        added["edge.outlineScale"] = 0;
+        added["edge.outlineWidth"] = typeof padding === "number" ? Math.max(0, 2 * padding) : 0;
+        paint("edge.underlayColor", "edge.underlayOpacity");
+    }
+    if (BAND_KEYS.some((key) => key in set)) {
+        const scale = set["edge.bandWidth"] ?? DEFAULT_SELECTION_STYLE.edgeScale;
+        added["edge.outlineScale"] = typeof scale === "number" ? Math.max(0, 2 * scale) : 0;
+        added["edge.outlineWidth"] = 0;
+        paint("edge.bandColor", "edge.bandOpacity");
+    }
+    return added;
+}
 
-    return set === spec.set && encode === spec.encode
-        ? spec
-        : { ...spec, ...(set === undefined ? {} : { set }), ...(encode === undefined ? {} : { encode }) };
+/**
+ * An edge band's width written as the other band kind, so a style editor that turns an outline into an overlay
+ * (or back) keeps the band it draws. An overlay of `edge.overlayPadding` p is 2p across whatever the line's width,
+ * as an outline of `edge.outlineScale` 0 and `edge.outlineWidth` 2p is. An outline of any other scale is
+ * `edge.outlineScale` line widths plus `edge.outlineWidth` across, so it reads as an overlay along a line of
+ * `lineWidth`, the default line's width (`EDGE_CONSTANTS.DEFAULT_LINE_WIDTH`) when not given.
+ * @param to - The kind to write: `"outline"` (`edge.outline*`) or `"overlay"` (`edge.overlay*`).
+ * @param values - The band's current values, of the other kind.
+ * @param lineWidth - The width of the line the band is drawn along (`edge.width`); the default line's when omitted.
+ * @returns The width channels of `to` that draw the same band, or undefined when the band sets no width (no
+ * overlay padding, or no outline width or scale).
+ */
+export function edgeBandWidthAs(
+    to: "outline" | "overlay",
+    values: Readonly<Record<string, unknown>>,
+    lineWidth: number = EDGE_CONSTANTS.DEFAULT_LINE_WIDTH,
+): Readonly<Record<string, number>> | undefined {
+    if (to === "outline") {
+        const padding = values["edge.overlayPadding"];
+        return typeof padding === "number" ? { "edge.outlineScale": 0, "edge.outlineWidth": 2 * padding } : undefined;
+    }
+    const width = values["edge.outlineWidth"];
+    const scale = values["edge.outlineScale"];
+    if (typeof width !== "number" && typeof scale !== "number") {
+        return undefined;
+    }
+    const extra = typeof width === "number" ? width : 0;
+    if (scale === 0) {
+        return { "edge.overlayPadding": extra / 2 };
+    }
+    return { "edge.overlayPadding": (lineWidth * (typeof scale === "number" ? scale : 1) + extra) / 2 };
+}
+
+/**
+ * The set values of a layer that names removed channels, in current channels.
+ * @param set - The layer's set values.
+ * @returns The values in current channels, with what was dropped.
+ */
+function readRemovedSet(set: Readonly<Record<string, unknown>>): {
+    values: Record<string, unknown>;
+    dropped: string[];
+} {
+    const added: Record<string, unknown> = {};
+    if (HALO_KEYS.some((key) => key in set)) {
+        if (set["node.halo"] === false) {
+            added["node.outerBorderWidth"] = 0;
+        } else {
+            const scale = set["node.haloScale"] ?? set["node.haloSize"] ?? DEFAULT_SELECTION_STYLE.scale;
+            added["node.outerBorderColor"] = set["node.haloColor"] ?? DEFAULT_SELECTION_STYLE.color;
+            added["node.outerBorderWidth"] = typeof scale === "number" ? Math.max(0, (scale - 1) / 2) : 0;
+            added["node.outerBorderOpacity"] = set["node.haloOpacity"] ?? DEFAULT_SELECTION_STYLE.opacity;
+        }
+    }
+    if ("node.outline" in set) {
+        added["node.borderColor"] = set["node.outline"];
+        added["node.borderWidth"] = THIN_BORDER.value;
+    }
+    const kept = Object.entries(set).filter(([key]) => !REMOVED_KEYS.has(key));
+    // a current channel the layer names itself wins over a translated one
+    return {
+        values: { ...added, ...readRemovedCasing(set), ...Object.fromEntries(kept) },
+        dropped: "node.outlineWidth" in set ? ["node.outlineWidth"] : [],
+    };
+}
+
+/**
+ * The bindings of a layer that names removed channels, in current channels.
+ * @param encode - The layer's bindings.
+ * @returns The bindings in current channels, with what was dropped.
+ */
+function readRemovedEncode(encode: Readonly<Record<string, unknown>>): {
+    values: Record<string, unknown>;
+    dropped: string[];
+} {
+    const added = Object.entries(encode).flatMap(([key, value]): [string, unknown][] => {
+        const to = REMOVED_BINDINGS.get(key);
+        return to === undefined ? [] : [[to, value]];
+    });
+    const kept = Object.entries(encode).filter(([key]) => !REMOVED_KEYS.has(key));
+    return {
+        values: { ...Object.fromEntries(added), ...Object.fromEntries(kept) },
+        dropped: Object.keys(encode).filter((key) => REMOVED_KEYS.has(key) && !REMOVED_BINDINGS.has(key)),
+    };
+}
+
+/**
+ * A saved layer that names a removed channel, read with the channels that draw its look today, so
+ * a document an earlier build wrote opens with the look it was saved with.
+ *
+ * The halo was a ring drawn wider: `node.halo*` reads as `node.outerBorder*`, any halo channel
+ * switching the ring on as it switched the halo on (a bound one too), with the old selection look
+ * filling in what it did not set (`node.haloScale` s is a ring `(s - 1) / 2` wide), and `node.halo: false` a ring
+ * of width 0. The node outline reads as a border (`node.outline` to `node.borderColor`, with the
+ * width a border needs). An edge's band (`edge.band*`) and underlay (`edge.underlay*`) read as its outline
+ * (`edge.outline*`): a band of width s is `edge.outlineScale` 2s, an underlay of padding p `edge.outlineScale` 0
+ * and `edge.outlineWidth` 2p. A bound halo scale, band width, underlay padding and `node.outlineWidth` have no
+ * reading and are dropped. Where a layer names the current channel too, the current one wins.
+ * @param spec - A layer as a document or a caller gives it.
+ * @returns The layer in current channels and what was dropped.
+ */
+export function readRemovedChannels<T extends { readonly set?: object; readonly encode?: object }>(
+    spec: T,
+): RemovedChannelRead<T> {
+    const names = (entries: object | undefined): boolean =>
+        entries !== undefined && Object.keys(entries).some((key) => REMOVED_KEYS.has(key));
+    if (!names(spec.set) && !names(spec.encode)) {
+        return { spec, dropped: [] };
+    }
+    let set = spec.set === undefined ? undefined : readRemovedSet(spec.set as Record<string, unknown>);
+    const encode = spec.encode === undefined ? undefined : readRemovedEncode(spec.encode as Record<string, unknown>);
+    // a bound halo channel switches the ring on too: give it the old selection look's width
+    const bound = spec.encode;
+    const boundHalo = bound !== undefined && HALO_KEYS.some((key) => key in bound);
+    if (boundHalo && !(set?.values !== undefined && "node.outerBorderWidth" in set.values)) {
+        set = {
+            values: { ...set?.values, "node.outerBorderWidth": (DEFAULT_SELECTION_STYLE.scale - 1) / 2 },
+            dropped: set?.dropped ?? [],
+        };
+    }
+    // a bound band or underlay drew at its width unset: give the outline that width (a band's default scale)
+    const casingKeys = Object.keys(bound ?? {}).filter((key) =>
+        ([...BAND_KEYS, ...UNDERLAY_KEYS] as readonly string[]).includes(key),
+    );
+    if (casingKeys.length > 0 && !(set?.values !== undefined && "edge.outlineScale" in set.values)) {
+        const casing = readRemovedCasing(Object.fromEntries(casingKeys.map((key) => [key, undefined])));
+        set = {
+            // the layer's own outline width wins over the translated one
+            values: {
+                "edge.outlineScale": casing["edge.outlineScale"],
+                "edge.outlineWidth": casing["edge.outlineWidth"],
+                ...set?.values,
+            },
+            dropped: set?.dropped ?? [],
+        };
+    }
+    return {
+        spec: {
+            ...spec,
+            ...(set === undefined ? {} : { set: set.values }),
+            ...(encode === undefined ? {} : { encode: encode.values }),
+        },
+        dropped: [...(encode?.dropped ?? []), ...(set?.dropped ?? [])],
+    };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -6028,7 +7127,7 @@ function mergeParams(held: unknown, over: object): Record<string, unknown> {
  * @param over - What this layer paints.
  * @returns The resolved list, a fresh array.
  */
-export function mergeShaderUses(held: unknown, over: unknown): readonly ShaderUse[] {
+function mergeShaderUses(held: unknown, over: unknown): readonly ShaderUse[] {
     const beneath: readonly ShaderUse[] = Array.isArray(held) ? (held as ShaderUse[]) : [];
     if (!Array.isArray(over)) {
         return patchUses(beneath, over);
@@ -6120,7 +7219,7 @@ export function drawnUses(uses: readonly ShaderUse[] | undefined): {
     const stacked: { use: ShaderUse; place: ShaderPlace }[] = [];
     for (const use of uses ?? []) {
         const place = placeOfUse(use);
-        if (place === undefined || place === "group" || use.off === true) {
+        if (place === undefined || use.off === true) {
             continue;
         }
 
@@ -6137,14 +7236,139 @@ export function drawnUses(uses: readonly ShaderUse[] | undefined): {
 
 /**
  * Stack a value over what lies beneath on a channel whose values merge rather than replace: a
- * label style (field by field) or a shader list (resolved by place).
+ * label style (field by field), a shader list (resolved by place) or a label list (merged by id).
  * @param channel - The channel.
  * @param held - What the layers beneath painted, or undefined.
  * @param over - What this layer paints.
  * @returns The merged value.
  */
-export function mergeChannelValue(channel: string, held: unknown, over: object): object {
+export function mergeChannelValue(channel: string, held: unknown, over: object): unknown {
+    const listOf = LIST_OF.get(channel);
+    if (listOf !== undefined) {
+        return mergeListItems(held, over, listOf);
+    }
+
+    if (isLabelListChannel(channel)) {
+        return mergeLabelEntries(held, over);
+    }
+
     return isShaderListChannel(channel) ? mergeShaderUses(held, over) : mergeLabelStyle(held, over);
+}
+
+/** Where a list item's address points: the list channel and the item's index from 0. */
+export interface ListItemTarget {
+    /** The list channel. */
+    readonly channel: Channel;
+    /** The item's index, from 0. */
+    readonly index: number;
+}
+
+/** The key a list item patch carries its items under, so it is never taken for a list. */
+const LIST_ITEMS = "listItems";
+
+/**
+ * The `encode` key that addresses one item of a list channel: see {@link ListItemAddress}.
+ * @param channel - The list channel (its descriptor has a `listOf`).
+ * @param index - The item, from 0.
+ * @returns The address.
+ * @since 3.62.0
+ */
+export function listItemAddress(channel: Channel, index: number): ListItemAddress {
+    return `${channel}.${index}` as ListItemAddress;
+}
+
+/**
+ * Read an `encode` key that addresses one item of a list channel.
+ * @param name - The key.
+ * @returns Where it points, or null when it is not a list item's address.
+ * @since 3.62.0
+ */
+export function parseListItemAddress(name: string): ListItemTarget | null {
+    const match = /^((?:node|edge)\.[A-Za-z]+)\.(\d+)$/.exec(name);
+    if (match === null || !LIST_OF.has(match[1])) {
+        return null;
+    }
+
+    return { channel: match[1] as Channel, index: Number(match[2]) };
+}
+
+/**
+ * One item of a list, as the patch a list item binding paints.
+ * @param index - The item.
+ * @param value - Its value: a number, or a color (written as its hex).
+ * @returns The patch.
+ */
+export function listItemPatch(index: number, value: unknown): object {
+    const items = Object.create(null) as Record<string, unknown>;
+    items[String(index)] = typeof value === "object" && value !== null && "hex" in value ? value.hex : value;
+    return { [LIST_ITEMS]: items };
+}
+
+/**
+ * Change items of a resolved list (its items separated by spaces): see {@link listItemPatch}.
+ * A color list changes only the items it holds: a color past its end has no band or slice to
+ * change. A number list (shares, opacities) is padded with unset items (`auto`, which the renderer
+ * reads as unset, `UNSET_LIST_ITEM`) up to the item, so an item over a list left unset draws.
+ * @param held - The list the layers beneath resolve, or what a patch over nothing holds.
+ * @param over - The patch, or a whole list.
+ * @param listOf - What the list holds.
+ * @returns The list.
+ */
+function mergeListItems(held: unknown, over: object, listOf: "color" | "number"): unknown {
+    const items = (over as { readonly [LIST_ITEMS]?: Readonly<Record<string, unknown>> })[LIST_ITEMS];
+    if (items === undefined) {
+        return over;
+    }
+
+    // A color over no list draws nothing: there is no list to change.
+    if (typeof held !== "string" && listOf === "color") {
+        return held;
+    }
+
+    const list = typeof held === "string" ? held.split(/\s+/).filter((item) => item !== "") : [];
+    for (const [at, value] of Object.entries(items)) {
+        if (typeof value === "string" || typeof value === "number") {
+            putListItem(list, Number(at), String(value), listOf === "number");
+        }
+    }
+
+    return list.length === 0 ? held : list.join(" ");
+}
+
+/**
+ * Put one item in a list's place: past its end, a number list grows with unset items (`auto`) up to it, a color
+ * list is left as it is.
+ * @param list - the items, changed in place.
+ * @param index - the item's place.
+ * @param value - its value.
+ * @param grows - whether the list grows to hold it.
+ */
+function putListItem(list: string[], index: number, value: string, grows: boolean): void {
+    while (grows && list.length <= index) {
+        list.push("auto");
+    }
+    if (index < list.length) {
+        list[index] = value;
+    }
+}
+
+/**
+ * The indices of a list item patch that land past the end of the list beneath, and so change
+ * nothing: every one of them over no list.
+ * @param held - What the layers beneath painted, or undefined.
+ * @param over - The list item patch.
+ * @returns The indices left out, and the length of the list beneath (0 over no list).
+ */
+export function listItemsPastEnd(held: unknown, over: object): { readonly indices: number[]; readonly length: number } {
+    const items = (over as { readonly [LIST_ITEMS]?: Readonly<Record<string, unknown>> })[LIST_ITEMS] ?? {};
+    const length = typeof held === "string" ? held.split(/\s+/).filter((item) => item !== "").length : 0;
+
+    return {
+        indices: Object.keys(items)
+            .map(Number)
+            .filter((index) => index >= length),
+        length,
+    };
 }
 
 /** Where a parameter address points: the list channel, the shader and the parameter. */
@@ -6158,10 +7382,25 @@ export interface ShaderParamTarget {
 }
 
 /**
+ * The `encode` key that addresses one shader parameter, `"<target>.shaders.<shader id>.<parameter id>"`:
+ * a layer that encodes it overrides that parameter of the shader's use, its own or the one the
+ * layers beneath give, and nothing else of it.
+ * @param target - Nodes or edges.
+ * @param shader - The shader id.
+ * @param param - The parameter's name.
+ * @returns The address.
+ * @since 3.62.0
+ */
+export function shaderParamAddress(target: "node" | "edge", shader: string, param: string): ShaderParamAddress {
+    return `${target}.shaders.${shader}.${param}`;
+}
+
+/**
  * Read an `encode` key that addresses one shader parameter:
  * `"<target>.shaders.<shader id>.<parameter id>"`.
  * @param name - The key.
  * @returns Where it points, or null when it is not a parameter address.
+ * @since 3.62.0
  */
 export function parseShaderParamAddress(name: string): ShaderParamTarget | null {
     const match = /^(node|edge)\.(shaders)\.(.+)\.([^./]+)$/.exec(name);
@@ -6195,3 +7434,206 @@ export function prototypeFreeMap(value: object): Record<string, unknown> {
 
     return copy;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Label lists: several labels per element, merged by id
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Whether a channel's values are label lists: `node.labels` and `edge.labels`.
+ * @param channel - The channel.
+ * @returns True for the two label list channels.
+ */
+export function isLabelListChannel(channel: string): boolean {
+    return channel === "node.labels" || channel === "edge.labels";
+}
+
+/**
+ * Stack one layer's labels over what the layers beneath resolved, by id: an entry sets the fields
+ * it names over the entry with its id beneath (its style field by field), `off` removes the label
+ * with its id (kept as an off entry, so the main label is hidden too), and a new id adds a label.
+ * An entry's style that names a look (`look: "card"`) is stacked as if it wrote the look's fields,
+ * beneath its own, as `node.labelStyle` is. A map of partial entries by id instead of a list (what
+ * a label field bound per element paints) merges the same way, but only into a label already there
+ * and not off (the main label {@link MAIN_LABEL_ID} is always there): a field binding sets that
+ * field and nothing else, so it never adds a label or brings back one a layer beneath switched off.
+ * @param held - What the layers beneath resolved, or undefined.
+ * @param over - What this layer paints: a list of entries, or partial entries by id.
+ * @returns The resolved list, a fresh array; nothing it is given is changed.
+ */
+export function mergeLabelEntries(held: unknown, over: unknown): readonly LabelEntry[] {
+    const out = new Map<string, LabelEntry>();
+    for (const entry of Array.isArray(held) ? (held as readonly LabelEntry[]) : []) {
+        out.set(entry.id, entry);
+    }
+
+    const patch = !Array.isArray(over);
+    for (const [id, entry] of labelWritesOf(over)) {
+        if (entry.off === true) {
+            out.set(id, { id, off: true });
+            continue;
+        }
+
+        const beneath = out.get(id);
+        if (patch && !patchReaches(id, beneath)) {
+            continue;
+        }
+
+        out.set(id, entryOver(id, beneath?.off === true ? undefined : beneath, entry));
+    }
+
+    return [...out.values()];
+}
+
+/**
+ * One label entry over the entry with its id beneath: each field it names wins, its style field by field.
+ * @param id - The label's id.
+ * @param base - The entry beneath, or undefined.
+ * @param entry - What this layer writes.
+ * @returns The merged entry.
+ */
+function entryOver(id: string, base: LabelEntry | undefined, entry: Partial<LabelEntry>): LabelEntry {
+    const name = entry.name ?? base?.name;
+    const text = entry.text ?? base?.text;
+    const style = entryStyleOver(base?.style, entry.style);
+    return {
+        id,
+        ...(name === undefined ? {} : { name }),
+        ...(text === undefined ? {} : { text }),
+        ...(style === undefined ? {} : { style }),
+    };
+}
+
+/**
+ * One entry's style stacked over the style beneath, its named look expanded beneath its own fields.
+ * @param held - The style beneath, or undefined.
+ * @param over - The entry's style, or undefined.
+ * @returns The merged style, or undefined for none.
+ */
+function entryStyleOver(held: LabelStyle | undefined, over: LabelStyle | undefined): LabelStyle | undefined {
+    // ponytail: built-in looks only; pass the session's carried looks through mergeLabelEntries if a saved
+    // file's own label look must reach a label entry.
+    return over === undefined ? held : mergeLabelStyle(held, withLabelLook(over, BUILT_IN_LOOKS));
+}
+
+/** No carried looks: a label entry's look resolves against the catalog alone. */
+const BUILT_IN_LOOKS = createCarriedLooks();
+
+/**
+ * Whether a field binding's patch lands on a label: one there and not off, or the main label.
+ * @param id - The label's id.
+ * @param beneath - The entry with that id the layers beneath resolved, or undefined.
+ * @returns True when the patch merges.
+ */
+function patchReaches(id: string, beneath: LabelEntry | undefined): boolean {
+    return beneath === undefined ? id === MAIN_LABEL_ID : beneath.off !== true;
+}
+
+/**
+ * What one layer's label value writes, by id: a list's entries, or a patch's partial entries.
+ * @param over - The value.
+ * @returns The writes, in order.
+ */
+function labelWritesOf(over: unknown): readonly [string, Partial<LabelEntry>][] {
+    if (Array.isArray(over)) {
+        return (over as readonly LabelEntry[]).map((entry) => [entry.id, entry]);
+    }
+
+    return typeof over === "object" && over !== null ? Object.entries(over as Record<string, Partial<LabelEntry>>) : [];
+}
+
+/** Where a label field address points: the list channel, the label's id and the field. */
+export interface LabelFieldTarget {
+    /** The list channel the value lands in: `node.labels` or `edge.labels`. */
+    readonly channel: Channel;
+    /** The label's id. */
+    readonly id: string;
+    /** A label style field, or `text` for the label's words. */
+    readonly field: LabelFieldName | "text";
+}
+
+/**
+ * The `encode` key that addresses one field of one label of a label list,
+ * `"<target>.labels.<label id>.<field>"`: see {@link LabelFieldAddress}.
+ * @param target - Nodes or edges.
+ * @param id - The label's id; {@link MAIN_LABEL_ID} is `node.label`'s own.
+ * @param field - A label style field, or `text`.
+ * @returns The address.
+ * @since 3.63.0
+ */
+export function labelFieldAddress(
+    target: "node" | "edge",
+    id: string,
+    field: LabelFieldName | "text",
+): LabelFieldAddress {
+    return `${target}.labels.${id}.${field}`;
+}
+
+/**
+ * Read an `encode` key that addresses one field of one label: `"<target>.labels.<label id>.<field>"`.
+ * @param name - The key.
+ * @returns Where it points, or null when it is not a label field address.
+ * @since 3.63.0
+ */
+export function parseLabelFieldAddress(name: string): LabelFieldTarget | null {
+    const match = /^(node|edge)\.labels\.(.+)\.([A-Za-z]+)$/.exec(name);
+    if (match === null) {
+        return null;
+    }
+
+    return { channel: `${match[1]}.labels` as Channel, id: match[2], field: match[3] as LabelFieldName | "text" };
+}
+
+/**
+ * The partial label one painted label field stands for, by id: `{ top: { style: { color } } }`,
+ * or `{ top: { text } }` for the words.
+ * @param target - Where the value lands.
+ * @param painted - What the field's binding painted; a color arrives resolved.
+ * @returns The patch {@link mergeLabelEntries} merges.
+ */
+export function labelEntryPatch(target: LabelFieldTarget, painted: unknown): object {
+    const patch = Object.create(null) as Record<string, Partial<LabelEntry>>;
+    patch[target.id] =
+        target.field === "text" ? { text: String(painted) } : { style: labelPatchOf(target.field, painted) };
+    return patch;
+}
+
+/**
+ * The labels one element draws beside `node.label`'s own: every entry not off, other than
+ * {@link MAIN_LABEL_ID}, at most {@link LABEL_CAP}, the first kept.
+ * @param entries - The resolved list, or anything else.
+ * @returns The drawn entries, how many the cap left out, and those it left out.
+ */
+export function drawnLabelEntries(entries: unknown): {
+    readonly drawn: readonly LabelEntry[];
+    readonly left: number;
+    readonly dropped: readonly LabelEntry[];
+} {
+    const all = (Array.isArray(entries) ? (entries as readonly LabelEntry[]) : []).filter(
+        (entry) => entry.off !== true && entry.id !== MAIN_LABEL_ID,
+    );
+    const dropped = all.slice(LABEL_CAP);
+    return { drawn: all.slice(0, LABEL_CAP), left: dropped.length, dropped };
+}
+
+/**
+ * The channel one label field address is bound as: `node.label` for its words, else the field's
+ * own channel (`node.labelColor` for `color`).
+ * @param target - Where the address points.
+ * @returns The descriptor, or undefined for a field no channel sets on its own.
+ */
+export function labelFieldChannel(target: LabelFieldTarget): ChannelDescriptor | undefined {
+    const list = CHANNEL_DESCRIPTORS[target.channel] as ChannelDescriptor | undefined;
+    if (list?.accepts !== "labelEntries") {
+        return undefined;
+    }
+
+    if (target.field === "text") {
+        return CHANNEL_DESCRIPTORS[`${list.target}.label` as Channel];
+    }
+
+    const [channel] = labelStyleFieldChannels(`${list.target}.labelStyle` as Channel, { [target.field]: true });
+    return channel === undefined ? undefined : CHANNEL_DESCRIPTORS[channel];
+}
+
+export { LABEL_CAP } from "../../catalog/label-style";

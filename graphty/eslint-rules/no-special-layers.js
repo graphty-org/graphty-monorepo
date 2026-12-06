@@ -240,7 +240,7 @@ export function createRule(readBaseline) {
                     }
                 },
                 "Program:exit"() {
-                    const file = relative(ROOT, context.filename).split("\\").join("/");
+                    const file = relative(ROOT, context.filename).replaceAll("\\", "/");
                     /** @type {Map<string, number>} */
                     const seen = new Map();
                     for (const { rule, detail, node } of found) {

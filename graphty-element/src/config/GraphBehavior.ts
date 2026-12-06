@@ -35,29 +35,58 @@ const NodeBehaviorShape = z.strictObject({
     sizeSpace: NodeSizeSpaces.optional(),
 
     /**
-     * How wide a node outline is drawn when its style sets no width (the `node.outlineWidth`
-     * channel), as a multiple of the ring's own band. Unset, the ring's own width (1).
+     * Whether a node's chart, image, pie, stripes and glyph keep the camera's up-down as the 3D
+     * camera orbits, as labels do.
+     *
+     * OFF BY DEFAULT, which is the mechanism underneath: on a solid node in the 3D view these face
+     * the camera's position with their up along the world's Y axis, so a camera that has rolled
+     * against that axis -- the element's trackball camera does, after any tilt -- sees them turned
+     * clockwise or counter-clockwise. On, they take their up from the camera's, so they read the
+     * same way up on screen at any orbit. Flat shapes and the 2D view do not turn them either way.
+     * @since 3.72.0
      */
-    outlineWidth: z.number().positive().max(10).optional(),
+    upright: z.boolean().optional(),
 });
 
 /**
  * Read a saved `depthIndependentSize`, which `sizeSpace` replaced: true is `sizeSpace: "pivot"`
- * (unless `sizeSpace` is set too), false is dropped. Old projects, tag attributes and
- * `session.config.set` calls keep their look instead of failing the strict parse.
+ * (unless `sizeSpace` is set too), false is dropped; and drop a saved `outlineWidth`, whose node
+ * outline is gone. Old projects, tag attributes and `session.config.set` calls keep their look
+ * instead of failing the strict parse.
  * @param value - The node behavior as given.
- * @returns It, without the old key.
+ * @returns It, without the old keys.
  */
 function migrateDepthIndependent(value: z.input<typeof NodeBehaviorShape>): unknown {
-    if (typeof value !== "object" || value === null || !("depthIndependentSize" in value)) {
+    if (typeof value !== "object" || value === null || !("depthIndependentSize" in value || "outlineWidth" in value)) {
         return value;
     }
 
-    const { depthIndependentSize, ...rest } = value as { depthIndependentSize?: unknown; sizeSpace?: unknown };
+    const {
+        depthIndependentSize,
+        outlineWidth: _outlineWidth,
+        ...rest
+    } = value as {
+        depthIndependentSize?: unknown;
+        outlineWidth?: unknown;
+        sizeSpace?: unknown;
+    };
     return depthIndependentSize === true && rest.sizeSpace === undefined ? { ...rest, sizeSpace: "pivot" } : rest;
 }
 
 const NodeBehaviorOpts = z.preprocess(migrateDepthIndependent, NodeBehaviorShape).prefault({});
+
+/**
+ * Every way node labels can draw their words (`labels.labelText`), as a const array for validation and
+ * controls: `"canvas"` each label on its own canvas, `"glyphs"` plain labels from one shared atlas.
+ * @since 3.63.0
+ */
+export const LABEL_TEXT_VALUES = ["canvas", "glyphs"] as const;
+
+/**
+ * How node labels draw their words while `labels.labelText` is unset: each label on its own canvas.
+ * @since 3.67.0
+ */
+export const DEFAULT_LABEL_TEXT: (typeof LABEL_TEXT_VALUES)[number] = "canvas";
 
 const LabelBehaviorOpts = z
     .strictObject({
@@ -109,7 +138,7 @@ const LabelBehaviorOpts = z
          * glyph that no longer fits in the atlas -- is drawn on its own canvas, label by label.
          * Applies to labels built after it is set.
          */
-        labelText: z.enum(["canvas", "glyphs"]).optional(),
+        labelText: z.enum(LABEL_TEXT_VALUES).optional(),
     })
     .prefault({});
 

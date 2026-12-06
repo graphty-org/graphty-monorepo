@@ -11,6 +11,7 @@ import { parseShaderText, shaderTemplate, splitShaderText } from "@graphty/graph
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
 import { commands, type Locator, page, userEvent } from "vitest/browser";
 
+import { withoutFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import {
     addNodeLayer,
@@ -26,6 +27,9 @@ import {
     treeRow,
     usesOn,
 } from "./shaderHarness";
+
+// Style panel v2 (the style-panel-v2 experiment) replaces the Style tab body these tests drive.
+withoutFeatures(["style-panel-v2"]);
 
 declare module "vitest/browser" {
     interface BrowserCommands {
@@ -214,7 +218,11 @@ describe("the code dialog on the real element", () => {
         await mount();
         const gallery = await openGallery();
         const items = [...gallery.querySelectorAll<HTMLElement>("button, input")];
-        assert.strictEqual(items[0]?.textContent, "New shader...", "New shader... is at the top of the box");
+        assert.strictEqual(
+            items[0],
+            within(gallery).getByRole("button", { name: "New shader..." }),
+            "New shader... is at the top of the box",
+        );
         await userEvent.click(page.elementLocator(gallery).getByRole("button", { name: "New shader...", exact: true }));
         const box = await codeBox();
         const dialog = screen.getByRole("dialog", { name: "New shader" });
@@ -364,15 +372,9 @@ describe("the code dialog on the real element", () => {
         assert.isTrue(added.ok);
 
         const gallery = await openGallery();
-        await userEvent.click(
-            page
-                .elementLocator(gallery)
-                .getByRole("radiogroup", { name: "Origin", exact: true })
-                .getByText("This project", { exact: true }),
-        );
-        const tile = (): Locator =>
-            page.elementLocator(gallery).getByRole("button", { name: "Pulse ring", exact: true });
-        await userEvent.click(tile(), { button: "right" });
+        await userEvent.click(page.elementLocator(gallery).getByRole("button", { name: "Pulse ring", exact: true }), {
+            button: "right",
+        });
         await userEvent.click(page.getByRole("menuitem", { name: /^Delete from project/ }));
         await waitFor(() => {
             assert.lengthOf(session.shaders.list(), 0);
@@ -390,12 +392,6 @@ describe("the code dialog on the real element", () => {
         assert.isTrue(added.ok);
 
         const gallery = await openGallery();
-        await userEvent.click(
-            page
-                .elementLocator(gallery)
-                .getByRole("radiogroup", { name: "Origin", exact: true })
-                .getByText("This project", { exact: true }),
-        );
         const tile = await within(gallery).findByRole("button", { name: "Pulse ring" });
         tile.focus();
         await userEvent.keyboard("{Shift>}{F10}{/Shift}");
@@ -966,7 +962,7 @@ vec4 shade(NodeInput n) { return n.color * gain; }
         await userEvent.click(page.getByRole("menuitem", { name: "Add Shader...", exact: true }));
     }
 
-    it("switching Node to Background shows BackgroundInput and back restores the typed code; Around the group shows GroupInput", async () => {
+    it("switching Node to Background shows BackgroundInput and back restores the typed code; Place offers no group (E422)", async () => {
         await mount();
         const box = await openNew();
         await userEvent.fill(box, "vec4 shade(NodeInput n) {\n    return n.color * 0.5;\n}\n");
@@ -981,10 +977,9 @@ vec4 shade(NodeInput n) { return n.color * gain; }
         });
         const dialog = screen.getByRole("dialog", { name: "New shader" });
         await userEvent.click(page.elementLocator(dialog).getByLabelText(/^Place/));
-        await userEvent.click(page.getByRole("option", { name: "Around the group", exact: true }));
-        await waitFor(() => {
-            assert.include(textOf(box), "GroupInput");
-        });
+        await screen.findAllByRole("option");
+        assert.isNull(screen.queryByRole("option", { name: "Around the group" }), "group outlines are gone");
+        await userEvent.keyboard("{Escape}");
     });
 
     it("from a node list switched to Background, Add to project joins the project and changes no layer", async () => {

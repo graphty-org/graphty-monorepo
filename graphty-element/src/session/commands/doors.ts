@@ -29,7 +29,7 @@
  */
 
 import { fromEdgeArrays } from "@graphty/graph-format";
-import { defineSource, registerSource, registry } from "@graphty/graph-io";
+import { defineSource, registerSource, registry, sha256HexSync } from "@graphty/graph-io";
 
 import type { LayerSpec } from "../../catalog/types";
 import type { DrawnAnnotation } from "../annotations";
@@ -1019,6 +1019,7 @@ const SESSION: Readonly<Record<string, Door>> = {
     time: READ,
     styles: READ,
     shaders: READ,
+    fonts: READ,
     views: READ,
     tours: READ,
     graphs: READ,
@@ -1365,6 +1366,43 @@ function onDoorShader(args: readonly unknown[], expect: readonly SessionCommand[
     };
 }
 
+/** The bytes of the door font: a WOFF2 signature, which is all a session with no FontFace reads. */
+const DOOR_FONT = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0, 0, 0, 0]);
+
+/** The command adding the door font. */
+const DOOR_FONT_SET = {
+    op: "font.set",
+    family: "Door",
+    font: {
+        family: "Door",
+        sha256: sha256HexSync(DOOR_FONT),
+        format: "woff2",
+        byteLength: DOOR_FONT.length,
+        data: btoa(String.fromCodePoint(...DOOR_FONT)),
+    },
+} as const;
+
+/** The rows of `session.fonts`. */
+const FONTS_API: Readonly<Record<string, Door>> = {
+    add: calls(() => [DOOR_FONT, { family: "Door" }], [DOOR_FONT_SET]),
+    list: READ,
+    remove: {
+        kind: "dispatches",
+        op: "font.set",
+        call: {
+            kind: "call",
+            args: ["Door"],
+            around: async (target) => {
+                await (target as { add(bytes: Uint8Array, options: object): PromiseLike<unknown> }).add(DOOR_FONT, {
+                    family: "Door",
+                });
+                return () => Promise.resolve();
+            },
+        },
+        expect: [{ op: "font.set", family: "Door", font: null }],
+    },
+};
+
 /** The rows of `session.shaders`. */
 const SHADERS_API: Readonly<Record<string, Door>> = {
     add: calls([DOOR_SHADER], [{ op: "shader.set", id: "user/door", text: DOOR_SHADER }]),
@@ -1480,6 +1518,30 @@ const STYLES_API: Readonly<Record<string, Door>> = {
         [{ op: "style.patch", action: "highlight", spec: { run: "no-such-run" } }],
     ),
     highlightStyle: READ,
+    familyMember: READ,
+    familyValues: READ,
+    // A switch is one update of the layer it names: here the layer the call sets up.
+    switchFamily: {
+        kind: "dispatches",
+        op: "style.patch",
+        call: {
+            kind: "call",
+            args: ["door-red_1", "node.fill", "gradient", { set: { "node.gradientColors": "#ff0000 #ffffff" } }],
+            around: async (target) => {
+                await (target as { add(spec: LayerSpec): PromiseLike<unknown> }).add(DOOR_RED);
+                return () => Promise.resolve();
+            },
+        },
+        expect: [
+            {
+                op: "style.patch",
+                action: "update",
+                id: "door-red_1",
+                patch: { set: { "node.gradientColors": "#ff0000 #ffffff" }, encode: {} },
+                keepEmpty: true,
+            },
+        ],
+    },
     defaultValue: READ,
     mark: calls(
         [{ run: "no-such-run", set: { "node.color": "#ff0000" } }],
@@ -1497,6 +1559,10 @@ const STYLES_API: Readonly<Record<string, Door>> = {
     drawnCount: READ,
     drawnValues: READ,
     legendOf: READ,
+    newLabelId: READ,
+    labelsBeneath: READ,
+    dataFacts: READ,
+    dataSample: READ,
     resolveToStatic: calls(
         ["no-such-layer", "node.color"],
         [{ op: "style.patch", action: "resolveToStatic", id: "no-such-layer", channel: "node.color" }],
@@ -1518,6 +1584,10 @@ const STYLES_API: Readonly<Record<string, Door>> = {
     ),
     setFoldBelow: calls(
         ["no-such-layer", "data.group", 3],
+        [{ op: "style.patch", action: "update", id: "no-such-layer", patch: {} }],
+    ),
+    moveListItems: calls(
+        ["no-such-layer", ["node.stripeColors"], [0]],
         [{ op: "style.patch", action: "update", id: "no-such-layer", patch: {} }],
     ),
     valueAt: READ,
@@ -1703,6 +1773,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             startingCameraDistance: CAMERA,
             autoFrame: CAMERA,
             zoomToPointer: CAMERA,
+            cameraKeysRoot: CAMERA,
             viewInsets: CAMERA,
             runAlgorithmsOnLoad: assigns(true, [{ op: "config.set", values: { runAlgorithmsOnLoad: true } }]),
             historyKeys: INPUT,
@@ -1801,7 +1872,6 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             nodesInRect: READ,
             screenToWorld: READ,
             elementAt: READ,
-            groupOutlineAt: READ,
             drawnShaders: READ,
             setData: calls(
                 [{ nodes: [{ id: "d1" }], edges: [] }],
@@ -2025,7 +2095,6 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             getNodeBatches: READ,
             getEdgeRowLines: READ,
             drawnNodeSpots: READ,
-            drawnHalos: READ,
             getNodeIdTarget: READ,
             getEdgeIdTarget: READ,
             renderPath: READ,
@@ -2059,6 +2128,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             setAutoFrame: CAMERA,
             getZoomToPointer: READ,
             setZoomToPointer: CAMERA,
+            getCameraKeysRoot: READ,
+            setCameraKeysRoot: CAMERA,
             getLighting: READ,
             setLighting: VIEW_SETTING,
             getGlobeLook: READ,
@@ -2083,7 +2154,6 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             nodeScreenPosition: READ,
             screenToWorld: READ,
             elementAt: READ,
-            groupOutlineAt: READ,
             drawnShaders: READ,
             getCameraController: READ,
             getNodeMesh: READ,
@@ -2190,6 +2260,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             // Whether a style layer states where the node's label goes: read by the label declutter.
             labelPlaced: READ,
             update: RENDER,
+            syncUpright: RENDER,
             setMeshPosition: RENDER,
             updateStyle: RENDER,
             refreshFonts: RENDER,
@@ -2200,11 +2271,11 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             isDisposed: READ,
             modelDrawn: READ,
             imageDrawn: READ,
+            labelsBuilt: READ,
             getRenderState: READ,
             setRenderState: RENDER,
             isSelected: READ,
             setSelected: SELECTION,
-            refreshSelectionOverlay: RENDER,
             shaderStateChanged: RENDER,
             shaderStateBits: RENDER,
             refreshShaderPaint: RENDER,
@@ -2213,6 +2284,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             unpin: calls([], [UNPIN_N1]),
             showTooltip: RENDER,
             hideTooltip: RENDER,
+            startLabelAnimations: RENDER,
             tooltipText: READ,
             getPosition: READ,
             isPinned: READ,
@@ -2239,6 +2311,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             decorationPieces: READ,
             shapeTextLabels: RENDER,
             xlabelLabel: RENDER,
+            extraLabels: RENDER,
             syncXlabelPlace: RENDER,
             resampleLabel: RENDER,
             isDrawnAsGroup: READ,
@@ -2279,7 +2352,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             drawnBoundingRadius: RENDER,
             drawnScene: RENDER,
             isDrawn: READ,
-            drawnSelectionHalo: READ,
+            drawnSelectionRing: READ,
             drawnGeneration: READ,
             drawnRootScale: READ,
             makeDrawnPickable: RENDER,
@@ -2312,6 +2385,13 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             ray: RENDER,
             label: RENDER,
             xlabelLabel: RENDER,
+            extraLabels: RENDER,
+            tooltip: RENDER,
+            showTooltip: RENDER,
+            hideTooltip: RENDER,
+            tooltipText: READ,
+            // What the edge hands the bundler: its end positions and bundle options, read only.
+            forceBundleInput: READ,
             arrowHeadText: RENDER,
             arrowTailText: RENDER,
             parallelRank: RENDER,
@@ -2350,6 +2430,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             getInterceptPoints: READ,
             trimInput: READ,
             supportEdge: READ,
+            startLabelAnimations: RENDER,
             isPulled: READ,
             followsRows: READ,
             followRenumberedRows: RENDER,
@@ -2380,7 +2461,6 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             emptyClick: EVENTS,
             elementClick: EVENTS,
             cameraGestureEnd: EVENTS,
-            groupOutlineClick: EVENTS,
             layoutMotion: EVENTS,
         },
     },
@@ -2525,6 +2605,8 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             clear: calls([], [CLEAR]),
             startLabelAnimations: RENDER,
             getStats: READ,
+            // The bundled route's shared bends, worked out from the drawn edges; a cache, never saved.
+            forceBundles: RENDER,
         },
     },
     {
@@ -4517,6 +4599,12 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
         doors: SHADERS_API,
     },
     {
+        name: "FontsApi",
+        file: "src/session/fonts.ts",
+        half: "session",
+        doors: FONTS_API,
+    },
+    {
         name: "SessionStylesApi",
         file: "src/session/styles/StylesApi.ts",
         half: "session",
@@ -4777,7 +4865,6 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             backgroundOverride: RENDER,
             darkScheme: RENDER,
             bindShaderScene: RENDER,
-            pickGroupOutline: READ,
             shaderPasses: READ,
             shaderPicturePending: READ,
             applyLighting: RENDER,
@@ -4839,6 +4926,12 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
         },
     },
     {
+        name: "ForceBundles",
+        file: "src/meshes/edgeBundling.ts",
+        half: "renderer",
+        whole: RENDER,
+    },
+    {
         name: "LabelDeclutter",
         file: "src/managers/LabelDeclutter.ts",
         half: "renderer",
@@ -4871,6 +4964,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             limitSteps: BUDGET,
             restoreTo: HISTORY,
             cancel: IN_FLIGHT,
+            endStep: HISTORY,
             clear: HISTORY,
         },
     },

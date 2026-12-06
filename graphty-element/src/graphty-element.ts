@@ -17,17 +17,10 @@ import type {
 import type { GraphOverview, OverviewOptions } from "./camera/overview";
 import type { SkippedPreset } from "./camera/presets";
 import type { CameraViewExtent, ViewInsets } from "./camera/types";
+import type { CameraKeysRoot } from "./cameras/cameraKeysRoot";
 import type { CanvasKeyAction } from "./catalog/canvasKeys";
 import { layoutDescriptor, layoutIdForEngine } from "./catalog/layouts";
-import type {
-    AlgorithmKey,
-    DrawnShaders,
-    ElementAtResult,
-    FormatId,
-    GroupOutlineAtResult,
-    Scope,
-    ScopeInput,
-} from "./catalog/types";
+import type { AlgorithmKey, DrawnShaders, ElementAtResult, FormatId, Scope, ScopeInput } from "./catalog/types";
 import type {
     ColorScheme,
     FitInsets,
@@ -487,7 +480,10 @@ export class Graphty extends LitElement {
         source: string,
         params: Readonly<Record<string, unknown>>,
         options: SourceLoadOptions = {},
-    ): Promise<{ key: string }> {
+    ): Promise<{
+        /** The load's key in `session.data.loads()`. */
+        key: string;
+    }> {
         const { data } = this.session;
         await data.import({ source, config: params }, options);
         return { key: data.loads().at(-1)?.key ?? "" };
@@ -3496,9 +3492,7 @@ export class Graphty extends LitElement {
      * "pivot" draws every node in the 3D view as if it stood at the depth the camera turns about,
      * so a node with a larger size is never drawn smaller because it is farther away -- set it
      * when node size shows a value readers compare; "screen" keeps every node one size on screen
-     * at any depth and zoom. `node.outlineWidth` (unset by default) draws
-     * the band of every outline whose style sets no width (the `node.outlineWidth` channel) at
-     * that multiple of its own width. `camera.pivotOnSelection` (off by
+     * at any depth and zoom. `camera.pivotOnSelection` (off by
      * default) makes the selection the camera's pivot: one selected node, or the average position
      * of several, is what the camera turns and zooms about, in 2D, 3D, VR and AR.
      *
@@ -3867,8 +3861,8 @@ export class Graphty extends LitElement {
     }
 
     /**
-     * What a selected node looks like: the halo's color, how far it stands out past the node,
-     * and how solid it is.
+     * What a selected node looks like: the color of the ring outside its border, how far it
+     * reaches past the node (a ring `(scale - 1) / 2` wide), and how solid it is.
      * @remarks
      * Merged over what is already set, so naming one field leaves the others alone, and it takes
      * effect on a selection that is already on screen.
@@ -4399,6 +4393,37 @@ export class Graphty extends LitElement {
     }
 
     /**
+     * Where the camera keys (the arrows, W, A, S, D and the others in `CANVAS_KEY_DESCRIPTORS`)
+     * are heard besides the focused canvas.
+     * @remarks
+     * Null (the default), only the focused canvas answers them, so a click on anything else on the
+     * page stops them until the canvas is clicked again. Set to `document` (or any element around
+     * the graph), they keep working while focus is anywhere inside it, except in a control that
+     * takes those keys itself: a text field, a select, a list, a menu, a slider, a tab list, a
+     * tree, a grid, editable text or a modal dialog. A press already handled (`defaultPrevented`)
+     * is left alone too. With two graphs on one root, both answer. A preference of this view, not
+     * part of the project: no undo step, not saved. A property only; it has no attribute.
+     * @since 3.40.0
+     * @example
+     * ```typescript
+     * element.cameraKeysRoot = document;
+     * ```
+     * @returns The root, or null for the focused canvas only
+     */
+    @property({ attribute: false })
+    get cameraKeysRoot(): CameraKeysRoot | null {
+        return this.#graph.getCameraKeysRoot();
+    }
+    /**
+     * Sets where the camera keys are heard besides the focused canvas.
+     */
+    set cameraKeysRoot(value: CameraKeysRoot | null) {
+        const oldValue = this.cameraKeysRoot;
+        this.#graph.setCameraKeysRoot(value);
+        this.requestUpdate("cameraKeysRoot", oldValue);
+    }
+
+    /**
      * Whether the camera was placed since the element last framed the graph on its own.
      * @remarks
      * True once the reader zooms, turns or pans the view with the mouse, a touch or a key, or the
@@ -4921,7 +4946,10 @@ export class Graphty extends LitElement {
             restoreCamera?: boolean;
             signal?: AbortSignal;
         },
-    ): Promise<{ /** How the tour ended. */ reason: import("./camera/tour.js").TourEndReason }> {
+    ): Promise<{
+        /** How the tour ended. */
+        reason: import("./camera/tour.js").TourEndReason;
+    }> {
         return this.#graph.playTour(tour, options);
     }
 
@@ -5283,7 +5311,14 @@ export class Graphty extends LitElement {
      * @deprecated Read `session.catalog.cameras()` for the camera views and `session.views` for
      *     the saved ones.
      */
-    getCameraPresets(): Record<string, import("./screenshot/types.js").CameraState | { builtin: true }> {
+    getCameraPresets(): Record<
+        string,
+        | import("./screenshot/types.js").CameraState
+        | {
+              /** True: the name is a camera view, recomputed against what is on screen. */
+              builtin: true;
+          }
+    > {
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- the deprecated element method forwards to Graph's own
         return this.#graph.getCameraPresets();
     }
@@ -5607,7 +5642,10 @@ export class Graphty extends LitElement {
         type: string,
         opts?: object,
         options?: { replace?: boolean; signal?: AbortSignal },
-    ): Promise<{ loadId: number }> {
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -5627,7 +5665,13 @@ export class Graphty extends LitElement {
      * await element.loadFromUrl('https://example.com/graph.json');
      * ```
      */
-    async loadFromUrl(url: string, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromUrl(
+        url: string,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -5649,7 +5693,13 @@ export class Graphty extends LitElement {
      * await element.loadFromFile(file);
      * ```
      */
-    async loadFromFile(file: File, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromFile(
+        file: File,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -6502,7 +6552,12 @@ export class Graphty extends LitElement {
      * // Position a tooltip at screenPos
      * ```
      */
-    worldToScreen(worldPos: { x: number; y: number; z: number }): { x: number; y: number } {
+    worldToScreen(worldPos: { x: number; y: number; z: number }): {
+        /** The screen x coordinate, in pixels. */
+        x: number;
+        /** The screen y coordinate, in pixels. */
+        y: number;
+    } {
         return this.#graph.worldToScreen(worldPos);
     }
 
@@ -6590,7 +6645,14 @@ export class Graphty extends LitElement {
      * }
      * ```
      */
-    screenToWorld(screenPos: { x: number; y: number }): { x: number; y: number; z: number } | null {
+    screenToWorld(screenPos: { x: number; y: number }): {
+        /** The world x coordinate. */
+        x: number;
+        /** The world y coordinate. */
+        y: number;
+        /** The world z coordinate. */
+        z: number;
+    } | null {
         return this.#graph.screenToWorld(screenPos);
     }
 
@@ -6674,29 +6736,9 @@ export class Graphty extends LitElement {
     }
 
     /**
-     * The group outline under a point on the element: the shape a use at the place `group` on a
-     * style layer's `node.shaders` draws around a group of nodes, as a click there would see it.
-     * Only where no node and no edge is (`elementAt` answers those), the topmost outline first.
-     * @param point - The point, in CSS pixels from the element's top-left corner.
-     * @param point.x - X coordinate
-     * @param point.y - Y coordinate
-     * @returns `{ kind: "group-outline", layer, shader, group }`, or `null` when no outline is there.
-     * @since 3.36.0
-     * @example
-     * ```typescript
-     * const hit = element.groupOutlineAt({ x: 200, y: 150 });
-     * if (hit !== null) console.log("community", hit.group, "of layer", hit.layer);
-     * ```
-     */
-    groupOutlineAt(point: { x: number; y: number }): GroupOutlineAtResult | null {
-        return this.#graph.groupOutlineAt(point);
-    }
-
-    /**
      * What the element's shaders draw at this moment: per node shader (a surface, a sprite or an
      * effect), how many nodes draw it and how many play its entrance now (a reticle's snap, a
-     * shockwave's ring); and the group outlines drawn on the last frame, each with its layer, its
-     * shader and the groups it outlines. For tools, tests and an application that shows whether an effect plays;
+     * shockwave's ring). For tools, tests and an application that shows whether an effect plays;
      * read it again after a frame, it is not a live value.
      * @returns The counts.
      * @since 3.36.0

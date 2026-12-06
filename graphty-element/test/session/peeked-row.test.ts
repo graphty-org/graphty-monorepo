@@ -32,15 +32,15 @@ function edgeId(session: GraphSession): string {
 }
 
 /**
- * The halo color a node is drawn with, and the layer it came from.
+ * The ring color a node is drawn with (`node.outerBorderColor`), and the layer it came from.
  * @param session - The session.
  * @param node - The node.
  * @returns The color as upper-case hex and the layer's id, or undefined.
  */
-function halo(session: GraphSession, node: string): { hex?: string; layer?: string } {
+function ring(session: GraphSession, node: string): { hex?: string; layer?: string } {
     const explained = session.styles.explain({ node });
-    const hex = explained.merged["node.haloColor"]?.hex.toUpperCase();
-    const layer = explained.channels.find((each) => each.channel === "node.haloColor")?.layerId;
+    const hex = explained.merged["node.outerBorderColor"]?.hex.toUpperCase();
+    const layer = explained.channels.find((each) => each.channel === "node.outerBorderColor")?.layerId;
     return hex === undefined ? {} : { hex, layer };
 }
 
@@ -54,26 +54,26 @@ describe("the Peeked row", () => {
                     layer.target === "node" && layer.selector.match === "state" && layer.selector.state === "peeked",
             );
         assert.isDefined(peeked, "a layer on the state peeked");
-        assert.isUndefined(halo(session, "a").hex, "nothing peeked yet");
+        assert.isUndefined(ring(session, "a").hex, "nothing peeked yet");
         assert.notStrictEqual(peeked.locked, true, "a layer like any other");
 
         await session.selection.peek({ ids: ["a"] });
         await session.styles.settled();
-        assert.deepStrictEqual(halo(session, "a"), { hex: "#334155", layer: peeked.id });
-        assert.isUndefined(halo(session, "b").hex, "only what the peek names");
+        assert.deepStrictEqual(ring(session, "a"), { hex: "#334155", layer: peeked.id });
+        assert.isUndefined(ring(session, "b").hex, "only what the peek names");
         assert.strictEqual(
-            session.styles.explain({ edge: edgeId(session) }).merged["edge.bandColor"],
+            session.styles.explain({ edge: edgeId(session) }).merged["edge.outlineColor"],
             undefined,
             "an edge the peek leaves out",
         );
 
-        await session.styles.update(peeked.id, { set: { "node.haloColor": "#ff0000" } });
+        await session.styles.update(peeked.id, { set: { "node.outerBorderColor": "#ff0000" } });
         await session.styles.settled();
-        assert.strictEqual(halo(session, "a").hex, "#FF0000");
+        assert.strictEqual(ring(session, "a").hex, "#FF0000");
 
         await session.selection.peek(null);
         await session.styles.settled();
-        assert.isUndefined(halo(session, "a").hex, "cleared with the peek");
+        assert.isUndefined(ring(session, "a").hex, "cleared with the peek");
         session.dispose();
     });
 
@@ -85,7 +85,7 @@ describe("the Peeked row", () => {
 
         await session.selection.peek({ ids: ["a"] });
         await session.styles.settled();
-        assert.isUndefined(halo(session, "a").hex);
+        assert.isUndefined(ring(session, "a").hex);
         session.dispose();
     });
 
@@ -97,13 +97,13 @@ describe("the Peeked row", () => {
             name: "Mine",
             target: "edge",
             selector: { match: "state", state: "peeked" },
-            set: { "edge.bandColor": "#00ff00" },
+            set: { "edge.outlineColor": "#00ff00" },
         });
 
         await session.selection.peek({ ids: [edgeId(session)] });
         await session.styles.settled();
         assert.strictEqual(
-            session.styles.explain({ edge: edgeId(session) }).merged["edge.bandColor"]?.hex.toUpperCase(),
+            session.styles.explain({ edge: edgeId(session) }).merged["edge.outlineColor"]?.hex.toUpperCase(),
             "#00FF00",
         );
         session.dispose();

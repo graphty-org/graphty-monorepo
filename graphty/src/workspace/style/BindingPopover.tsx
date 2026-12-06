@@ -5,6 +5,7 @@ import {
     PanelLabelsProvider,
     RampEditor,
     type RampEditorHandle,
+    type RampEditorProps,
     ResetButton,
     ToggleRow,
 } from "@graphty/compact-mantine";
@@ -14,6 +15,7 @@ import type { GraphSession, ReadableValue } from "@graphty/graphty-element/sessi
 import { ActionIcon, Box, Button, Group, Menu, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 
+import { stylePanelV2On } from "../features";
 import { GLYPHS } from "../glyphs";
 import { count as countOf } from "../inspector/words";
 import { formatNumber } from "../settings/numberFormat";
@@ -21,12 +23,26 @@ import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { wholeNumbers } from "./cards";
 import { GroupList, LayerGroupList } from "./Groups";
+import { IconButton } from "./IconButtons";
 import { NewPaletteButton } from "./NewPaletteButton";
 import { type DataBinding, type DataChoice, type LayerBinding, startingValue, topmostRow } from "./row";
+import { InHalfLine } from "./segmentGlyphs";
 import { focusLineNext } from "./useFocusLine";
+import { SegmentsLine } from "./v2/RubricLine";
 import { ValueField } from "./ValueField";
 import { ValuePicker } from "./ValuePicker";
-import { channelPhrase, channelWord, enumWords, failureWords, LAYER_TOKEN, paletteWord, SCALE_WORDS } from "./words";
+import {
+    channelPhrase,
+    channelWord,
+    COMBINE_OPTIONS,
+    COMBINE_WORDS,
+    combineOf,
+    enumWords,
+    failureWords,
+    LAYER_TOKEN,
+    paletteWord,
+    SCALE_WORDS,
+} from "./words";
 
 /** What `toColorValue` reads. */
 type ColorInput = Parameters<typeof toColorValue>[0];
@@ -54,12 +70,16 @@ const OVERFLOW_WORDS = {
     ],
 } as const;
 
-/** How a number meets what the layers beneath painted. */
-const COMBINE_WORDS = [
-    { value: "replace", label: "Replace" },
-    { value: "multiply", label: "Multiply" },
-    { value: "add", label: "Add" },
-];
+/** Style panel v2's short words for what happens past the palette, as grouped buttons. */
+const OVERFLOW_SHORT: Readonly<Record<string, string>> = {
+    other: "Other",
+    shape: "Shape",
+    pattern: "Pattern",
+    extend: "Extend",
+};
+
+/** How a number meets what the layers beneath painted, in today's words (`COMBINE_WORDS`). */
+const COMBINE_SELECT = Object.entries(COMBINE_WORDS).map(([value, { word }]) => ({ value, label: word }));
 
 /**
  * A painted value as a CSS color, when it is a color.
@@ -168,6 +188,21 @@ type BindingPopoverProps = {
 );
 
 /**
+ * A control with its name as the small label above it (owner's input rules: every input is self describing):
+ * grouped buttons of words say nothing of what they choose.
+ * @param props - Component props
+ * @param props.children - the control, named by its `label`
+ * @returns The captioned control
+ */
+function Captioned({ children }: Readonly<{ children: React.ReactNode }>): React.JSX.Element {
+    return (
+        <PanelLabelsProvider showLabels>
+            <FieldRow>{children}</FieldRow>
+        </PanelLabelsProvider>
+    );
+}
+
+/**
  * The binding popover (tier3 design, section 4), the one for every source: a value of the data on
  * one layer or held for several, or the selected layers themselves (Vary by Layer, each layer one
  * group, from graphty-element's `styles.layerGroups`). In this order: the source and Change source;
@@ -180,36 +215,48 @@ type BindingPopoverProps = {
  */
 export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.Element | null {
     const { session } = useWorkspace();
-    const { descriptor, onSource, byLayer, remembered } = props;
+    const { descriptor } = props;
     const { channel } = descriptor;
     const writesTo = `${props.layers === undefined ? props.layerId : props.layers.join(",")}:${channel}`;
     const groupsKept = `groups:${writesTo}`;
     // A group's detail takes the popover over: what belongs to the whole binding steps aside. The
     // group list keeps which groups are open in the workspace store.
-    const detail = useWorkspaceState(
+    // Style panel v2 opens a group's detail beside the popover, so nothing in the popover steps aside for it.
+    const detailOpen = useWorkspaceState(
         (state) => groupsKept in state.groupLists && state.groupLists[groupsKept].opened !== undefined,
     );
     if (session === null) {
         return null;
     }
+    const v2 = stylePanelV2On(session);
+    const detail = detailOpen && !v2;
     const isNumber = descriptor.accepts === "number";
     const name = channelWord(channel);
     const parts =
         props.layers === undefined ? dataParts(session, props, groupsKept) : layerParts(session, props, groupsKept);
     const { binding, patch } = parts;
     const numberParts = isNumber && !detail;
+    const rare = <RareChoices session={session} descriptor={descriptor} parts={parts} detail={detail} v2={v2} />;
 
     return (
         <Stack gap={8} role="group" aria-label={`${name} binding`}>
-            <SourceHeader
-                descriptor={descriptor}
-                source={parts.source}
-                byLayer={parts.noun === "layers"}
-                inUse={parts.inUse}
-                onSource={onSource}
-                layerChoice={parts.noun === "layers" ? undefined : byLayer}
-                remembered={parts.noun === "layers" ? remembered : undefined}
-            />
+            {/* v2: Change source is the dialog's header button (useChangeSource), and the title names the source. */}
+            {v2 ? null : <PartsSourceHeader descriptor={descriptor} parts={parts} props={props} />}
+            {/* v2: what the number does with the value underneath, first (owner, 2026-11-23). */}
+            {numberParts && v2 ? (
+                <Beside other={parts.rampScale}>
+                    <Captioned>
+                        <SegmentsLine
+                            label="Operation"
+                            options={COMBINE_OPTIONS}
+                            value={binding.combine ?? "replace"}
+                            onPick={(mode) => {
+                                patch({ combine: combineOf(mode) });
+                            }}
+                        />
+                    </Captioned>
+                </Beside>
+            ) : null}
             {parts.ramp}
             {parts.categorical ? (
                 <GroupsSection session={session} descriptor={descriptor} parts={parts} detail={detail} />
@@ -221,14 +268,137 @@ export function BindingPopover(props: Readonly<BindingPopoverProps>): React.JSX.
                     descriptor={descriptor}
                     range={binding.range}
                     patch={patch}
+                    captions={v2}
                 />
             ) : null}
-            {detail || !parts.noValue ? null : (
-                <NoValue session={session} descriptor={descriptor} missing={binding.missing ?? "skip"} patch={patch} />
-            )}
-            {numberParts ? <CombineField name={name} binding={binding} patch={patch} /> : null}
+            {v2 ? null : rare}
+            {numberParts && !v2 ? <CombineField name={name} binding={binding} patch={patch} /> : null}
+            {v2 ? rare : null}
         </Stack>
     );
+}
+
+/**
+ * The v1 popover's Source line for its parts: several layers on their own values offer the field last picked for
+ * them, and a value of the data offers the Layer choice back to each layer's own value.
+ * @param props - Component props
+ * @param props.descriptor - the bound property
+ * @param props.parts - what the source puts in the popover
+ * @param props.props - the popover's props
+ * @returns The line
+ */
+function PartsSourceHeader({
+    descriptor,
+    parts,
+    props,
+}: Readonly<{ descriptor: ChannelDescriptor; parts: Parts; props: Readonly<BindingPopoverProps> }>): React.JSX.Element {
+    const layers = parts.noun === "layers";
+    return (
+        <SourceHeader
+            descriptor={descriptor}
+            source={parts.source}
+            byLayer={layers}
+            inUse={parts.inUse}
+            onSource={props.onSource}
+            layerChoice={layers ? undefined : props.byLayer}
+            remembered={layers ? props.remembered : undefined}
+        />
+    );
+}
+
+/**
+ * The binding's rarer choices: No value, and in v2 the ramp's Scale and Clamp outliers and More values than colors
+ * too, last, two to a line where they go together (Scale | Clamp outliers, More values than colors | No value), so
+ * the dialog is at most 6 lines tall with no Advanced pop-over of its own (owner's input rules, 2026-11-24).
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @param props.descriptor - the bound property
+ * @param props.parts - what the source puts in the popover
+ * @param props.detail - whether a group's detail has taken the popover over
+ * @param props.v2 - Style panel v2
+ * @returns The choices
+ */
+function RareChoices({
+    session,
+    descriptor,
+    parts,
+    detail,
+    v2,
+}: Readonly<{
+    session: GraphSession;
+    descriptor: ChannelDescriptor;
+    parts: Parts;
+    detail: boolean;
+    v2: boolean;
+}>): React.JSX.Element | null {
+    const { binding, patch } = parts;
+    const overflow =
+        v2 && parts.categorical && !detail && overflowLine(session, descriptor, parts) ? (
+            <OverflowField session={session} descriptor={descriptor} parts={parts} />
+        ) : null;
+    const noValue =
+        detail || !parts.noValue ? null : (
+            <NoValue
+                session={session}
+                descriptor={descriptor}
+                missing={binding.missing ?? "skip"}
+                patch={patch}
+                segments={v2}
+                // Its one value on its own line beside its choice, unless the line is already a pair.
+                beside={overflow === null}
+            />
+        );
+    if (!v2) {
+        return noValue;
+    }
+    // What happens past the palette is a rare choice: it leaves the groups for the last line, beside No value.
+    // A number's Scale is on its Operation line; a color ramp's has a line of its own.
+    const isNumber = descriptor.accepts === "number";
+    const rampScale = detail || isNumber ? null : parts.rampScale;
+    const rampClamp = detail ? null : parts.rampClamp;
+    if (rampScale === null && rampClamp === null && noValue === null && overflow === null) {
+        return null;
+    }
+    return (
+        <>
+            {rampScale}
+            {rampClamp}
+            {overflow === null || noValue === null ? (overflow ?? noValue) : <Pair>{[overflow, noValue]}</Pair>}
+        </>
+    );
+}
+
+/**
+ * Two choices that go together on one line, each half of it (owner's input rules: two inputs on a line where they
+ * make sense together).
+ * @param props - Component props
+ * @param props.children - the two
+ * @returns The line
+ */
+function Pair({ children }: Readonly<{ children: readonly [React.ReactNode, React.ReactNode] }>): React.JSX.Element {
+    return (
+        <Group grow gap={8} wrap="nowrap" align="flex-end" data-pair="">
+            {/* Each half has one column (layout rules 3 and 4). */}
+            <InHalfLine.Provider value>
+                {children[0]}
+                {children[1]}
+            </InHalfLine.Provider>
+        </Group>
+    );
+}
+
+/**
+ * A line with another choice beside it when there is one (a number's Operation and its Scale), else the line alone.
+ * @param props - Component props
+ * @param props.other - the choice beside it, or null
+ * @param props.children - the line
+ * @returns The line
+ */
+function Beside({
+    other,
+    children,
+}: Readonly<{ other: React.ReactNode; children: React.ReactNode }>): React.JSX.Element {
+    return other === null || other === undefined ? <>{children}</> : <Pair>{[children, other]}</Pair>;
 }
 
 /**
@@ -258,7 +428,7 @@ function GroupsSection({
     // "More values than colors" only when there are: more groups than the palette in force holds.
     // A choice made for it (a run's "Extend the palette") changes nothing while every group has a
     // color of its own, so it is not offered then either.
-    const overflows = overflowsPalette(session, binding, parts);
+    const overflows = !stylePanelV2On(session) && overflowsPalette(session, binding, parts);
     return (
         <Stack gap={8}>
             {detail ? null : parts.readAs}
@@ -275,6 +445,17 @@ function GroupsSection({
             {plain && overflows ? <OverflowField session={session} descriptor={descriptor} parts={parts} /> : null}
         </Stack>
     );
+}
+
+/**
+ * Whether the "More values than colors" line shows: a color read through a palette, its groups past it.
+ * @param session - the element's session
+ * @param descriptor - the bound property
+ * @param parts - what the source puts in the popover
+ * @returns whether it shows
+ */
+function overflowLine(session: GraphSession, descriptor: ChannelDescriptor, parts: Parts): boolean {
+    return descriptor.accepts === "color" && !parts.asWritten && overflowsPalette(session, parts.binding, parts);
 }
 
 /**
@@ -305,6 +486,29 @@ function OverflowField({
     parts,
 }: Readonly<{ session: GraphSession; descriptor: ChannelDescriptor; parts: Parts }>): React.JSX.Element {
     const { binding, patch } = parts;
+    const pick = (overflow: string): void => {
+        // Keep the palette the groups are drawn in: with none named, the element picks its own for the new
+        // overflow (a ramp for number groups), and "Extend the palette" would not extend the one shown.
+        const shown = session.catalog.palettes().find((p) => p.kind === "categorical" && p.id === parts.palette)?.id;
+        patch({ overflow: overflow as LayerBinding["overflow"], palette: binding.palette ?? shown });
+    };
+    if (stylePanelV2On(session)) {
+        // Three choices are grouped buttons (design "Input rules"), with short words; the long ones are tooltips.
+        return (
+            <Captioned>
+                <SegmentsLine
+                    label={`More ${parts.noun} than colors`}
+                    options={OVERFLOW_WORDS[descriptor.target].map((each) => ({
+                        value: each.value,
+                        name: OVERFLOW_SHORT[each.value] ?? each.label,
+                        tip: each.label,
+                    }))}
+                    value={binding.overflow ?? "other"}
+                    onPick={pick}
+                />
+            </Captioned>
+        );
+    }
     return (
         <PanelLabelsProvider showLabels>
             <FieldRow>
@@ -315,16 +519,7 @@ function OverflowField({
                     data={[...OVERFLOW_WORDS[descriptor.target]]}
                     value={binding.overflow ?? "other"}
                     onChange={(overflow) => {
-                        // Keep the palette the groups are drawn in: with none named, the
-                        // element picks its own for the new overflow (a ramp for number
-                        // groups), and "Extend the palette" would not extend the one shown.
-                        const shown = session.catalog
-                            .palettes()
-                            .find((p) => p.kind === "categorical" && p.id === parts.palette)?.id;
-                        patch({
-                            overflow: String(overflow) as LayerBinding["overflow"],
-                            palette: binding.palette ?? shown,
-                        });
+                        pick(String(overflow));
                     }}
                 />
             </FieldRow>
@@ -356,10 +551,10 @@ function CombineField({
                     label={`How ${name.toLowerCase()} meets the layers beneath`}
                     kind="select"
                     width="fill"
-                    data={[...COMBINE_WORDS]}
+                    data={COMBINE_SELECT}
                     value={binding.combine ?? "replace"}
                     onChange={(mode) => {
-                        patch({ combine: mode === "multiply" || mode === "add" ? mode : undefined });
+                        patch({ combine: combineOf(String(mode)) });
                     }}
                 />
             </FieldRow>
@@ -386,11 +581,19 @@ interface Parts {
     /** The palette it paints with when it names none. */
     readonly palette: string | undefined;
     readonly ramp: React.ReactNode;
+    /** v2: the ramp's Scale (and Steps for a stepped scale); null without a ramp. */
+    readonly rampScale: React.ReactNode;
+    /** v2: the ramp's Clamp outliers line, with its percentiles or Fit to the data on it; null without a ramp. */
+    readonly rampClamp: React.ReactNode;
     readonly readAs: React.ReactNode;
     readonly list: React.ReactNode;
     /** Whether No value shows. */
     readonly noValue: boolean;
 }
+
+/** The action reading a field of color values through a palette again, and the one reading them as colors. */
+const USE_PALETTE = { label: "Use a palette", glyph: "groupColors" } as const;
+const USE_VALUES = { label: "Use the values as colors", glyph: "pick" } as const;
 
 /**
  * The sections a value of the data fills: the element's preview of the binding decides ramp or
@@ -433,19 +636,28 @@ function dataParts(
             preview !== null && !categorical && (isColor || descriptor.accepts === "number") ? (
                 <Ramp {...part} preview={preview} />
             ) : null,
+        rampScale:
+            preview !== null && !categorical && (isColor || descriptor.accepts === "number") ? (
+                <RampScale {...part} preview={preview} savesPalette={isColor} />
+            ) : null,
+        rampClamp:
+            preview !== null && !categorical && (isColor || descriptor.accepts === "number") ? (
+                <ClampLine binding={binding} patch={patch} />
+            ) : null,
         readAs: (
             <>
                 {isColor && readable?.kind === "number" && binding.scale === "ordinal" ? (
-                    <QuietButton
+                    <IconButton
+                        label="Use a ramp"
+                        glyph="gradientLinear"
                         onClick={() => {
                             patch({ scale: undefined, palette: undefined, overflow: undefined });
                         }}
-                    >
-                        Use a ramp
-                    </QuietButton>
+                    />
                 ) : null}
                 {isColor && readable?.valuesAreColors === true ? (
-                    <QuietButton
+                    <IconButton
+                        {...(asWritten ? USE_PALETTE : USE_VALUES)}
                         onClick={() => {
                             patch(
                                 asWritten
@@ -453,9 +665,7 @@ function dataParts(
                                     : { scale: "passthrough", palette: undefined, overflow: undefined },
                             );
                         }}
-                    >
-                        {asWritten ? "Use a palette" : "Use the values as colors"}
-                    </QuietButton>
+                    />
                 ) : null}
             </>
         ),
@@ -467,10 +677,12 @@ function dataParts(
                 binding={binding}
                 source={source}
                 keptAs={keptAs}
+                beside={stylePanelV2On(session)}
                 {...(held ? { onHeld: onChange } : {})}
             />
         ),
-        noValue: preview !== null && (categorical || !isColor),
+        // v2: a color ramp's No value is this line too, never the ramp's worded chit (input rules: buttons are icons).
+        noValue: preview !== null && (categorical || !isColor || stylePanelV2On(session)),
     };
 }
 
@@ -506,6 +718,8 @@ function layerParts(
         asWritten: false,
         palette,
         ramp: null,
+        rampScale: null,
+        rampClamp: null,
         readAs: null,
         list: (
             <LayerGroupList
@@ -576,16 +790,14 @@ function SourceHeader({
                             By {remembered.name}
                         </Button>
                     )}
-                    <Button
-                        size="compact-xs"
-                        variant="default"
-                        aria-expanded={choosing}
+                    <IconButton
+                        label="Change source"
+                        glyph="switchTo"
+                        expanded={choosing}
                         onClick={() => {
                             setChoosing(!choosing);
                         }}
-                    >
-                        Change source
-                    </Button>
+                    />
                 </Group>
             </Group>
             {choosing ? (
@@ -648,20 +860,27 @@ function colorsInForce(
  * @param props.binding - the binding
  * @param props.shown - the palette it paints with when it names none
  * @param props.patch - writes the pick
+ * @param props.inForceShown - unset, show the palette in force as the field's value (Style panel v2's rule that every
+ *     input shows a value), not as its placeholder
+ * @param props.captioned - draws its own "Palette" caption above it (false where its line names it)
  * @returns The select
  */
-function PaletteSelect({
+export function PaletteSelect({
     session,
     channel,
     binding,
     shown,
     patch,
+    inForceShown = false,
+    captioned = true,
 }: Readonly<{
     session: GraphSession;
     channel: ChannelDescriptor["channel"];
     binding: LayerBinding;
     shown: string | undefined;
     patch: (change: Partial<LayerBinding>) => void;
+    inForceShown?: boolean;
+    captioned?: boolean;
 }>): React.JSX.Element {
     const value = binding.palette;
     const palettes = session.catalog.palettes().filter((p) => p.kind === "categorical");
@@ -687,49 +906,54 @@ function PaletteSelect({
     // Unset, the field holds nothing: the palette in force is its placeholder and its name says
     // it is not set, so the open list checks no palette as if one were chosen.
     const name = value === undefined && inForce !== undefined ? `Palette, not set, ${nameOf(inForce)}` : "Palette";
-    return (
+    const field = (
+        <FieldRow
+            trailing={
+                <>
+                    <NewPaletteButton
+                        session={session}
+                        kind="categorical"
+                        colors={colorsInForce(session, binding, shown)}
+                        onSaved={(saved) => {
+                            patch({ palette: saved.id, colors: undefined });
+                        }}
+                    />
+                    {value !== undefined && (
+                        <ResetButton
+                            label="Palette"
+                            fullLabel={`Reset the ${channelPhrase(channel)} palette to default`}
+                            onClick={() => {
+                                patch({ palette: undefined });
+                            }}
+                        />
+                    )}
+                </>
+            }
+        >
+            <PanelField
+                label={name}
+                kind="select"
+                width="fill"
+                data={palettes.map((p) => ({ value: p.id, label: nameOf(p.id) }))}
+                value={value ?? (inForceShown ? (inForce ?? null) : null)}
+                placeholder={value === undefined && inForce !== undefined ? nameOf(inForce) : undefined}
+                glyph={strips[value ?? inForce ?? ""]}
+                optionGlyphs={strips}
+                onChange={(palette) => {
+                    patch({ palette: String(palette) });
+                }}
+            />
+        </FieldRow>
+    );
+    return captioned ? (
         <Stack gap={2}>
             <span className="cm-field-label" aria-hidden="true">
                 Palette
             </span>
-            <FieldRow
-                trailing={
-                    <>
-                        <NewPaletteButton
-                            session={session}
-                            kind="categorical"
-                            colors={colorsInForce(session, binding, shown)}
-                            onSaved={(saved) => {
-                                patch({ palette: saved.id, colors: undefined });
-                            }}
-                        />
-                        {value !== undefined && (
-                            <ResetButton
-                                label="Palette"
-                                fullLabel={`Reset the ${channelPhrase(channel)} palette to default`}
-                                onClick={() => {
-                                    patch({ palette: undefined });
-                                }}
-                            />
-                        )}
-                    </>
-                }
-            >
-                <PanelField
-                    label={name}
-                    kind="select"
-                    width="fill"
-                    data={palettes.map((p) => ({ value: p.id, label: nameOf(p.id) }))}
-                    value={value ?? null}
-                    placeholder={value === undefined && inForce !== undefined ? nameOf(inForce) : undefined}
-                    glyph={strips[value ?? inForce ?? ""]}
-                    optionGlyphs={strips}
-                    onChange={(palette) => {
-                        patch({ palette: String(palette) });
-                    }}
-                />
-            </FieldRow>
+            {field}
         </Stack>
+    ) : (
+        field
     );
 }
 
@@ -812,6 +1036,312 @@ function openLayerFor(
 }
 
 /**
+ * The numeric scales a ramp can read through, in words.
+ * @param session - the element's session
+ * @returns the scales
+ */
+function numericScales(session: GraphSession): { value: string; label: string }[] {
+    return session.catalog
+        .scales()
+        .filter((s) => s.domainKind === "numeric")
+        .map((s) => ({ value: s.name, label: SCALE_WORDS[s.name] ?? enumWords(s.name) }));
+}
+
+/**
+ * Whether a color read from a number may take one color per value: a number with few distinct values (College
+ * football's conference codes), read through the ordinal scale and a categorical palette, extended past its colors.
+ * @param session - the element's session.
+ * @param binding - the binding.
+ * @param descriptor - the bound property.
+ * @returns whether it may.
+ */
+function perValueOf(session: GraphSession, binding: DataBinding, descriptor: ChannelDescriptor): boolean {
+    const readable = readableOf(session, binding, descriptor.target);
+    return (
+        descriptor.accepts === "color" &&
+        readable?.kind === "number" &&
+        readable.valueCount !== undefined &&
+        readable.valueCount > 1 &&
+        readable.valueCount <= PER_VALUE_MOST
+    );
+}
+
+/** What One color per value writes: the ordinal scale, its palette extended, and nothing of the ramp's. */
+const PER_VALUE: Partial<DataBinding> = {
+    scale: "ordinal",
+    overflow: "extend",
+    palette: undefined,
+    reverse: undefined,
+    domain: undefined,
+    clamp: undefined,
+    midpoint: undefined,
+    bins: undefined,
+};
+
+/** The Scale select's value for One color per value, which is no numeric scale of the element's. */
+const PER_VALUE_SCALE = "ordinal";
+
+/**
+ * A stepped scale's Steps field. An element, not a component, so a `FieldRow` reads its caption from it.
+ * @param binding - the binding.
+ * @param preview - the element's preview of it.
+ * @param patch - writes a change.
+ * @returns The field.
+ */
+function stepsField(
+    binding: DataBinding,
+    preview: PartProps["preview"],
+    patch: (change: Partial<DataBinding>) => void,
+): React.JSX.Element {
+    return (
+        <PanelField
+            label="Steps"
+            kind="number"
+            width="fill"
+            value={binding.bins ?? preview.stepCounts.length}
+            min={2}
+            max={12}
+            decimalScale={0}
+            onChange={(bins) => {
+                patch({ bins: Number(bins) });
+            }}
+        />
+    );
+}
+
+/**
+ * Clamp outliers' switch or checkbox: on, it clamps at the 2nd and 98th percentiles.
+ * @param clamp - the clamp, if on.
+ * @param patch - writes a change.
+ * @param control - a switch, or a checkbox (Style panel v2).
+ * @returns The toggle.
+ */
+function clampToggle(
+    clamp: DataBinding["clamp"],
+    patch: (change: Partial<DataBinding>) => void,
+    control: "switch" | "checkbox",
+): React.JSX.Element {
+    return (
+        <ToggleRow
+            label="Clamp outliers"
+            control={control}
+            checked={clamp !== undefined}
+            onChange={(on) => {
+                patch(on ? { clamp: [2, 98], domain: undefined } : { clamp: undefined });
+            }}
+        />
+    );
+}
+
+/**
+ * The clamp's two percentile fields. Elements, not components, so a `FieldRow` reads their captions.
+ * @param clamp - the clamp.
+ * @param patch - writes a change.
+ * @returns The lowest and the highest percentile.
+ */
+function percentileFields(
+    clamp: NonNullable<DataBinding["clamp"]>,
+    patch: (change: Partial<DataBinding>) => void,
+): React.JSX.Element[] {
+    return [
+        <PanelField
+            key="low"
+            label="Lowest percentile"
+            kind="number"
+            width="fill"
+            value={clamp[0]}
+            min={0}
+            max={clamp[1]}
+            onChange={(low) => {
+                patch({ clamp: [Number(low), clamp[1]] });
+            }}
+        />,
+        <PanelField
+            key="high"
+            label="Highest percentile"
+            kind="number"
+            width="fill"
+            value={clamp[1]}
+            min={clamp[0]}
+            max={100}
+            onChange={(high) => {
+                patch({ clamp: [clamp[0], Number(high)] });
+            }}
+        />,
+    ];
+}
+
+/**
+ * The palette a ramp paints with when its binding names none, and whether the palette in force has a middle.
+ * @param session - the element's session
+ * @param layerId - the binding's layer
+ * @param channel - the bound channel
+ * @param binding - the binding
+ * @returns the palette shown and whether it is diverging
+ */
+function rampPaletteOf(
+    session: GraphSession,
+    layerId: LayerId,
+    channel: string,
+    binding: DataBinding,
+): { shownPalette: string | undefined; diverging: boolean } {
+    const palettes = session.catalog.palettes().filter((p) => p.kind !== "categorical");
+    const shownPalette = session.styles.legendOf(layerId).find((each) => each.channel === channel)?.palette?.name;
+    const diverging = palettes.find((p) => p.id === (binding.palette ?? shownPalette))?.kind === "diverging";
+    return { shownPalette, diverging };
+}
+
+/**
+ * v2: a ramp's Scale, and for a stepped scale its Steps beside it, on one line (a number's is beside its Operation).
+ * Its reset clears both. A color from a number of few values also offers One color per value here.
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @param props.descriptor - the bound property
+ * @param props.layerId - the binding's layer
+ * @param props.binding - the binding
+ * @param props.preview - the element's preview of it
+ * @param props.patch - writes a change
+ * @param props.savesPalette - a color ramp: its "+" that saves its colors as a palette ends the line
+ * @returns The line
+ */
+function RampScale({
+    session,
+    descriptor,
+    layerId,
+    binding,
+    preview,
+    patch,
+    savesPalette,
+}: Readonly<PartProps & { savesPalette: boolean }>): React.JSX.Element {
+    const scale = binding.scale ?? preview.scale;
+    // A color ramp's "+" that saves its colors as a palette sits at the end of this line, so it adds no line of its
+    // own (owner's input rules: the link dialog is at most 6 components tall).
+    const ramp = savesPalette ? rampPaletteOf(session, layerId, descriptor.channel, binding) : null;
+    // One color per value is one more way to read the number, so it is a choice here (the dialog stays 6 lines tall).
+    const scales = perValueOf(session, binding, descriptor)
+        ? [...numericScales(session), { value: PER_VALUE_SCALE, label: "One color per value" }]
+        : numericScales(session);
+    const stepped = scale === "bins" || scale === "quantile";
+    return (
+        <PanelLabelsProvider showLabels>
+            <FieldRow
+                trailing={
+                    <>
+                        {ramp === null ? null : (
+                            <NewPaletteButton
+                                session={session}
+                                kind={ramp.diverging ? "diverging" : "sequential"}
+                                colors={colorsInForce(session, binding, ramp.shownPalette)}
+                                onSaved={(saved) => {
+                                    patch({ palette: saved.id, colors: undefined });
+                                }}
+                            />
+                        )}
+                        {(binding.scale !== undefined || binding.bins !== undefined) && (
+                            <ResetButton
+                                label="Scale"
+                                onClick={() => {
+                                    patch({ scale: undefined, bins: undefined });
+                                }}
+                            />
+                        )}
+                    </>
+                }
+            >
+                <PanelField
+                    label="Scale"
+                    kind="select"
+                    width="fill"
+                    // Unset, it shows the scale in force.
+                    data={scales}
+                    value={scale}
+                    onChange={(next) => {
+                        patch(next === PER_VALUE_SCALE ? PER_VALUE : { scale: String(next), palette: binding.palette });
+                    }}
+                />
+                {stepped ? stepsField(binding, preview, patch) : null}
+            </FieldRow>
+        </PanelLabelsProvider>
+    );
+}
+
+/**
+ * v2: Clamp outliers on one line with what it brings: its two percentiles once on, or Fit to the data once the
+ * ramp's extent is set by hand (a clamp and a hand-set extent exclude each other), so the link dialog never grows a
+ * line for them (owner's input rules: at most 6 components tall).
+ * @param props - Component props
+ * @param props.binding - the binding
+ * @param props.patch - writes a change
+ * @returns The line
+ */
+function ClampLine({
+    binding,
+    patch,
+}: Readonly<{ binding: DataBinding; patch: (change: Partial<DataBinding>) => void }>): React.JSX.Element {
+    const { clamp, domain } = binding;
+    return (
+        <Group gap={8} wrap="nowrap" align="flex-end" data-clamp-line="">
+            {clampToggle(clamp, patch, "checkbox")}
+            {clamp === undefined ? null : (
+                <PanelLabelsProvider showLabels>
+                    <FieldRow groupLabel="Clamp at percentiles" style={{ flex: "1 1 auto", minWidth: 0 }}>
+                        {percentileFields(clamp, patch)}
+                    </FieldRow>
+                </PanelLabelsProvider>
+            )}
+            {domain === undefined || domain === "auto" ? null : <FitToData patch={patch} />}
+        </Group>
+    );
+}
+
+/**
+ * Fit to the data: takes back an extent set by hand on the ramp.
+ * @param props - Component props
+ * @param props.patch - writes a change
+ * @returns The button
+ */
+function FitToData({ patch }: Readonly<{ patch: (change: Partial<DataBinding>) => void }>): React.JSX.Element {
+    return (
+        <IconButton
+            label="Fit to the data"
+            glyph="maximize"
+            onClick={() => {
+                patch({ domain: undefined });
+            }}
+        />
+    );
+}
+
+/**
+ * Style panel v1's no-value chit on a color ramp. v2 draws No value as RareChoices' line instead, never this worded
+ * chit (input rules: buttons are icons).
+ * @param v2 - Style panel v2: no chit
+ * @param session - the element's session
+ * @param descriptor - the bound property
+ * @param preview - the binding's preview
+ * @param patch - writes a change
+ * @returns the RampEditor's noValue props, none in v2
+ */
+function rampNoValue(
+    v2: boolean,
+    session: GraphSession,
+    descriptor: ChannelDescriptor,
+    preview: Preview,
+    patch: (change: Partial<LayerBinding>) => void,
+): Pick<RampEditorProps, "noValue" | "onNoValueChange"> {
+    if (v2) {
+        return {};
+    }
+    return {
+        noValue: { count: preview.noValue, paint: cssOf(preview.noValuePaints) ?? null },
+        onNoValueChange: (paint: boolean) => {
+            const start = cssOf(startingValue(descriptor, session)) ?? "#999999";
+            patch({ missing: paint ? { value: start } : "skip" });
+        },
+    };
+}
+
+/**
  * The two sizes a size's ramp paints, drawn as a wedge under its histogram: the binding's own, which keep a reversed
  * ramp's direction, else the element's default range (the key reads it low to high).
  * @param binding - the binding
@@ -820,6 +1350,62 @@ function openLayerFor(
  */
 function sizesOf(binding: DataBinding, range: { min: number; max: number } | undefined): [number, number] | undefined {
     return binding.range ?? (range === undefined ? undefined : [range.min, range.max]);
+}
+
+/**
+ * A color ramp's "+" that saves the colors it paints as a palette of the project, and picks it.
+ * @param props - Component props
+ * @param props.session - the element's session
+ * @param props.binding - the binding
+ * @param props.diverging - whether its palette has a middle
+ * @param props.shownPalette - the palette it paints with when it names none
+ * @param props.patch - writes a change
+ * @returns The button, on its own line
+ */
+function RampNewPalette({
+    session,
+    binding,
+    diverging,
+    shownPalette,
+    patch,
+}: Readonly<{
+    session: GraphSession;
+    binding: DataBinding;
+    diverging: boolean;
+    shownPalette: string | undefined;
+    patch: (change: Partial<DataBinding>) => void;
+}>): React.JSX.Element {
+    return (
+        <Group gap={4} justify="flex-end">
+            <NewPaletteButton
+                session={session}
+                kind={diverging ? "diverging" : "sequential"}
+                colors={colorsInForce(session, binding, shownPalette)}
+                onSaved={(saved) => {
+                    patch({ palette: saved.id, colors: undefined });
+                }}
+            />
+        </Group>
+    );
+}
+
+/**
+ * The v1 ramp's extent lines: Fit to the data once the extent is set by hand, then Clamp outliers.
+ * @param props - Component props
+ * @param props.binding - the binding
+ * @param props.patch - writes a change
+ * @returns The lines
+ */
+function RampExtent({
+    binding,
+    patch,
+}: Readonly<{ binding: DataBinding; patch: (change: Partial<DataBinding>) => void }>): React.JSX.Element {
+    return (
+        <>
+            {binding.domain !== undefined && binding.domain !== "auto" ? <FitToData patch={patch} /> : null}
+            <Clamp binding={binding} patch={patch} />
+        </>
+    );
 }
 
 /**
@@ -847,25 +1433,16 @@ function Ramp({
     const isColor = descriptor.accepts === "color";
     const domain = preview.domain ?? [0, 0];
     const scale = binding.scale ?? preview.scale;
-    const scales = session.catalog
-        .scales()
-        .filter((s) => s.domainKind === "numeric")
-        .map((s) => ({ value: s.name, label: SCALE_WORDS[s.name] ?? enumWords(s.name) }));
+    const scales = numericScales(session);
+    // v2: Scale and Clamp outliers are on lines of their own (RampScale, ClampLine).
+    const v2 = stylePanelV2On(session);
     const palettes = session.catalog.palettes().filter((p) => p.kind !== "categorical");
     const block = session.styles.legendOf(layerId).find((each) => each.channel === descriptor.channel);
-    const shownPalette = block?.palette?.name;
+    const { shownPalette, diverging } = rampPaletteOf(session, layerId, descriptor.channel, binding);
     const sizes = isColor ? undefined : sizesOf(binding, block?.range);
-    const diverging = palettes.find((p) => p.id === (binding.palette ?? shownPalette))?.kind === "diverging";
     const stepped = preview.steps.length > 0;
-    // A number with few distinct values (College football's conference codes) can take one color
-    // each, through the ordinal scale and a categorical palette, extended past its colors.
-    const readable = readableOf(session, binding, descriptor.target);
-    const perValue =
-        isColor &&
-        readable?.kind === "number" &&
-        readable.valueCount !== undefined &&
-        readable.valueCount > 1 &&
-        readable.valueCount <= PER_VALUE_MOST;
+    // v2: One color per value is a choice of the Scale (RampScale), not a line of its own.
+    const perValue = !v2 && perValueOf(session, binding, descriptor);
     // Steps from the element's cut points: the first runs from below, the last to above.
     const steps = stepped
         ? preview.stepCounts.map((count, at) => ({
@@ -881,111 +1458,92 @@ function Ramp({
         return to === undefined ? `${valueWords(from)} and above` : `${valueWords(from)} to ${valueWords(to)}`;
     };
 
+    const editor = (
+        <RampEditor
+            label={`${channelWord(descriptor.channel)} by ${source}`}
+            bins={preview.bins.map((bin) => ({
+                from: bin.from ?? 0,
+                to: bin.to ?? 0,
+                count: bin.count,
+                paint: isColor ? cssOf(bin.paints) : undefined,
+                label: `${valueWords(bin.from)} to ${valueWords(bin.to)}: ${String(bin.count)}`,
+            }))}
+            domain={[domain[0], domain[1]]}
+            onDomainChange={(next) => {
+                // A domain and a clamp both set the extent; the element takes one.
+                patch({ domain: next, clamp: undefined });
+            }}
+            midpoint={diverging ? (binding.midpoint ?? (domain[0] + domain[1]) / 2) : undefined}
+            onMidpointChange={(midpoint) => {
+                patch({ midpoint });
+            }}
+            clamp={
+                binding.clamp === undefined
+                    ? undefined
+                    : { low: domain[0], high: domain[1], below: preview.below, above: preview.above }
+            }
+            steps={[...preview.steps]}
+            step={wholeNumbers(session, binding.by) ? 1 : undefined}
+            // The handle's name is the editor's own ("Ramp start"); its value is said in the data's terms.
+            describe={(_handle: RampEditorHandle, value) => `${source} ${valueWords(value)}`}
+            labels={{ from: "Values from", to: "Values to" }}
+            // v2: the range's boxes (and a diverging ramp's midpoint) on one line under the handles, no captions.
+            compactRange={v2}
+            sizes={sizes}
+            scale={binding.scale}
+            defaultScale={preview.scale}
+            // Inside a binding every field shows what it paints now, a default included.
+            scales={v2 ? undefined : scales}
+            onScaleChange={(next) => {
+                patch({ scale: next, palette: binding.palette });
+            }}
+            {...(isColor
+                ? {
+                      palette: binding.palette,
+                      defaultPalette: preview.palette ?? shownPalette ?? palettes[0]?.id,
+                      palettes: palettes.map((p) => ({
+                          value: p.id,
+                          label: paletteWord(p.id, p.plainName),
+                          stops: [...p.colors],
+                      })),
+                      onPaletteChange: (palette: string | undefined) => {
+                          patch({ palette });
+                      },
+                      reverse: binding.reverse === true,
+                      onReverseChange: (reverse: boolean) => {
+                          patch({ reverse: reverse || undefined });
+                      },
+                      ...rampNoValue(v2, session, descriptor, preview, patch),
+                  }
+                : {})}
+        />
+    );
+
     return (
         <Stack gap={8}>
-            <RampEditor
-                label={`${channelWord(descriptor.channel)} by ${source}`}
-                bins={preview.bins.map((bin) => ({
-                    from: bin.from ?? 0,
-                    to: bin.to ?? 0,
-                    count: bin.count,
-                    paint: isColor ? cssOf(bin.paints) : undefined,
-                    label: `${valueWords(bin.from)} to ${valueWords(bin.to)}: ${String(bin.count)}`,
-                }))}
-                domain={[domain[0], domain[1]]}
-                onDomainChange={(next) => {
-                    // A domain and a clamp both set the extent; the element takes one.
-                    patch({ domain: next, clamp: undefined });
-                }}
-                midpoint={diverging ? (binding.midpoint ?? (domain[0] + domain[1]) / 2) : undefined}
-                onMidpointChange={(midpoint) => {
-                    patch({ midpoint });
-                }}
-                clamp={
-                    binding.clamp === undefined
-                        ? undefined
-                        : { low: domain[0], high: domain[1], below: preview.below, above: preview.above }
-                }
-                steps={[...preview.steps]}
-                step={wholeNumbers(session, binding.by) ? 1 : undefined}
-                // The handle's name is the editor's own ("Ramp start"); its value is said in the data's terms.
-                describe={(_handle: RampEditorHandle, value) => `${source} ${valueWords(value)}`}
-                labels={{ from: "Values from", to: "Values to" }}
-                sizes={sizes}
-                scale={binding.scale}
-                defaultScale={preview.scale}
-                // Inside a binding every field shows what it paints now, a default included.
-                scales={scales}
-                onScaleChange={(next) => {
-                    patch({ scale: next, palette: binding.palette });
-                }}
-                {...(isColor
-                    ? {
-                          palette: binding.palette,
-                          defaultPalette: preview.palette ?? shownPalette ?? palettes[0]?.id,
-                          palettes: palettes.map((p) => ({
-                              value: p.id,
-                              label: paletteWord(p.id, p.plainName),
-                              stops: [...p.colors],
-                          })),
-                          onPaletteChange: (palette: string | undefined) => {
-                              patch({ palette });
-                          },
-                          reverse: binding.reverse === true,
-                          onReverseChange: (reverse: boolean) => {
-                              patch({ reverse: reverse || undefined });
-                          },
-                          noValue: { count: preview.noValue, paint: cssOf(preview.noValuePaints) ?? null },
-                          onNoValueChange: (paint: boolean) => {
-                              const start = cssOf(startingValue(descriptor, session)) ?? "#999999";
-                              patch({ missing: paint ? { value: start } : "skip" });
-                          },
-                      }
-                    : {})}
-            />
-            {isColor ? (
-                <Group gap={4} justify="flex-end">
-                    <NewPaletteButton
-                        session={session}
-                        kind={diverging ? "diverging" : "sequential"}
-                        colors={colorsInForce(session, binding, shownPalette)}
-                        onSaved={(saved) => {
-                            patch({ palette: saved.id, colors: undefined });
-                        }}
-                    />
-                </Group>
+            {editor}
+            {/* v2: the "+" is on the Scale line (RampScale). */}
+            {isColor && !v2 ? (
+                <RampNewPalette
+                    session={session}
+                    binding={binding}
+                    diverging={diverging}
+                    shownPalette={shownPalette}
+                    patch={patch}
+                />
             ) : null}
-            {binding.domain !== undefined && binding.domain !== "auto" ? (
-                <Button
-                    size="compact-xs"
-                    variant="subtle"
-                    onClick={() => {
-                        patch({ domain: undefined });
-                    }}
-                >
-                    Fit to the data
-                </Button>
-            ) : null}
-            <Clamp binding={binding} patch={patch} />
+            {/* v2: Fit to the data and Steps are on the Clamp outliers and Scale lines (ClampLine, RampScale). */}
+            {v2 ? null : <RampExtent binding={binding} patch={patch} />}
             {perValue ? (
-                <QuietButton
+                <IconButton
+                    label="One color per value"
+                    glyph="category"
                     onClick={() => {
-                        patch({
-                            scale: "ordinal",
-                            overflow: "extend",
-                            palette: undefined,
-                            reverse: undefined,
-                            domain: undefined,
-                            clamp: undefined,
-                            midpoint: undefined,
-                            bins: undefined,
-                        });
+                        patch(PER_VALUE);
                     }}
-                >
-                    One color per value
-                </QuietButton>
+                />
             ) : null}
-            {scale === "bins" || scale === "quantile" ? (
+            {!v2 && (scale === "bins" || scale === "quantile") ? (
                 <PanelLabelsProvider showLabels>
                     <FieldRow
                         trailing={
@@ -999,18 +1557,7 @@ function Ramp({
                             )
                         }
                     >
-                        <PanelField
-                            label="Steps"
-                            kind="number"
-                            width="fill"
-                            value={binding.bins ?? preview.stepCounts.length}
-                            min={2}
-                            max={12}
-                            decimalScale={0}
-                            onChange={(bins) => {
-                                patch({ bins: Number(bins) });
-                            }}
-                        />
+                        {stepsField(binding, preview, patch)}
                     </FieldRow>
                 </PanelLabelsProvider>
             ) : null}
@@ -1066,50 +1613,21 @@ function Ramp({
 function Clamp({
     binding,
     patch,
-}: Readonly<{ binding: DataBinding; patch: (change: Partial<DataBinding>) => void }>): React.JSX.Element {
+}: Readonly<{
+    binding: DataBinding;
+    patch: (change: Partial<DataBinding>) => void;
+}>): React.JSX.Element {
     const { clamp } = binding;
     return (
         <Stack gap={4}>
-            <ToggleRow
-                label="Clamp outliers"
-                control="switch"
-                checked={clamp !== undefined}
-                onChange={(on) => {
-                    patch(on ? { clamp: [2, 98], domain: undefined } : { clamp: undefined });
-                }}
-            />
+            {clampToggle(clamp, patch, "switch")}
             {clamp === undefined ? null : (
                 <Group grow gap={8} role="group" aria-label="Clamp at percentiles">
-                    <PanelLabelsProvider showLabels>
-                        <FieldRow>
-                            <PanelField
-                                label="Lowest percentile"
-                                kind="number"
-                                width="fill"
-                                value={clamp[0]}
-                                min={0}
-                                max={clamp[1]}
-                                onChange={(low) => {
-                                    patch({ clamp: [Number(low), clamp[1]] });
-                                }}
-                            />
-                        </FieldRow>
-                    </PanelLabelsProvider>
-                    <PanelLabelsProvider showLabels>
-                        <FieldRow>
-                            <PanelField
-                                label="Highest percentile"
-                                kind="number"
-                                width="fill"
-                                value={clamp[1]}
-                                min={clamp[0]}
-                                max={100}
-                                onChange={(high) => {
-                                    patch({ clamp: [clamp[0], Number(high)] });
-                                }}
-                            />
-                        </FieldRow>
-                    </PanelLabelsProvider>
+                    {percentileFields(clamp, patch).map((field) => (
+                        <PanelLabelsProvider key={field.key} showLabels>
+                            <FieldRow>{field}</FieldRow>
+                        </PanelLabelsProvider>
+                    ))}
                 </Group>
             )}
         </Stack>
@@ -1194,24 +1712,6 @@ function ValueRow({
 }
 
 /**
- * A quiet text action of the popover, at its start edge: a way to read the same value another way.
- * @param props - Component props
- * @param props.children - its words
- * @param props.onClick - what it does
- * @returns The button
- */
-function QuietButton({
-    children,
-    onClick,
-}: Readonly<{ children: React.ReactNode; onClick: () => void }>): React.JSX.Element {
-    return (
-        <Button size="compact-xs" variant="subtle" style={{ alignSelf: "flex-start" }} onClick={onClick}>
-            {children}
-        </Button>
-    );
-}
-
-/**
  * The range a size reads into. Both ends are written together, once the reader has given both:
  * with no range on the binding (a run's result, #915) one end alone would leave the other to be
  * made up here.
@@ -1220,6 +1720,7 @@ function QuietButton({
  * @param props.descriptor - the bound property
  * @param props.range - the binding's range, if it has one
  * @param props.patch - writes a change
+ * @param props.captions - Style panel v2: the names are compact-mantine's captions above the boxes
  * @returns The two fields
  */
 function Range({
@@ -1227,11 +1728,14 @@ function Range({
     descriptor,
     range,
     patch,
+    captions = false,
 }: Readonly<{
     keptAs: string;
     descriptor: ChannelDescriptor;
     range: DataBinding["range"];
     patch: (change: Partial<DataBinding>) => void;
+    /** Style panel v2: the names are compact-mantine's captions above the boxes. */
+    captions?: boolean;
 }>): React.JSX.Element {
     const [kept, keep] = useKeptEntry("bindingDrafts", keptAs);
     const draft: readonly [number | undefined, number | undefined] =
@@ -1248,30 +1752,43 @@ function Range({
             keep({ low, high });
         }
     };
+    const labels = [`${channelWord(descriptor.channel)} from`, `${channelWord(descriptor.channel)} to`] as const;
+    const box = (label: string, index: 0 | 1): React.JSX.Element => (
+        <ComboInput
+            label={label}
+            numeric
+            variant="outlined"
+            options={[]}
+            placeholder="Not set"
+            value={draft[index]}
+            min={descriptor.min}
+            max={descriptor.max}
+            onChange={(value) => {
+                set(index, value);
+            }}
+        />
+    );
+    if (captions) {
+        // v2: compact-mantine's captions above the pair (owner, 2026-11-24: names above, never the app's own).
+        return (
+            <PanelLabelsProvider showLabels>
+                <FieldRow groupLabel="Range">
+                    {box(labels[0], 0)}
+                    {box(labels[1], 1)}
+                </FieldRow>
+            </PanelLabelsProvider>
+        );
+    }
     return (
         <Group grow gap={8} role="group" aria-label="Range">
             {/* Named for what it sets: "Size from", "Size to", never "Paints" on a size. */}
-            {[`${channelWord(descriptor.channel)} from`, `${channelWord(descriptor.channel)} to`].map(
-                (label, index) => (
-                    // A visible label over each box, as the ramp's "Values from" and "Values to" have.
-                    <label key={label} style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                        <span className="cm-field-label">{label}</span>
-                        <ComboInput
-                            label={label}
-                            numeric
-                            variant="outlined"
-                            options={[]}
-                            placeholder="Not set"
-                            value={draft[index]}
-                            min={descriptor.min}
-                            max={descriptor.max}
-                            onChange={(value) => {
-                                set(index === 0 ? 0 : 1, value);
-                            }}
-                        />
-                    </label>
-                ),
-            )}
+            {labels.map((label, index) => (
+                // A visible label over each box, as the ramp's "Values from" and "Values to" have.
+                <label key={label} style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                    <span className="cm-field-label">{label}</span>
+                    {box(label, index === 0 ? 0 : 1)}
+                </label>
+            ))}
         </Group>
     );
 }
@@ -1283,6 +1800,8 @@ function Range({
  * @param props.descriptor - the bound property
  * @param props.missing - the binding's `missing`
  * @param props.patch - writes a change
+ * @param props.segments - draws the two choices as grouped buttons (Style panel v2)
+ * @param props.beside - Style panel v2: its one value beside its choice on the same line, not under it
  * @returns The control
  */
 function NoValue({
@@ -1290,11 +1809,17 @@ function NoValue({
     descriptor,
     missing,
     patch,
+    segments,
+    beside = false,
 }: Readonly<{
     session: GraphSession;
     descriptor: ChannelDescriptor;
     missing: NonNullable<DataBinding["missing"]>;
     patch: (change: Partial<LayerBinding>) => void;
+    /** Style panel v2: two choices are grouped buttons (design "Input rules"). */
+    segments: boolean;
+    /** Style panel v2: its one value beside its choice on the same line (so the dialog stays 6 lines tall). */
+    beside?: boolean;
 }>): React.JSX.Element {
     const given = missing === "skip" ? null : missing.value;
     // One value starts where a new line of this property would: the element's default for it.
@@ -1314,6 +1839,33 @@ function NoValue({
                 }}
             />
         );
+    const pick = (choice: string): void => {
+        patch({ missing: choice === "value" ? { value: start } : "skip" });
+    };
+    if (segments) {
+        const choice = (
+            <Captioned>
+                <SegmentsLine
+                    label="No value"
+                    options={[
+                        { value: "skip", name: "Leave as is" },
+                        { value: "value", name: "One value" },
+                    ]}
+                    value={given === null ? "skip" : "value"}
+                    onPick={pick}
+                />
+            </Captioned>
+        );
+        if (beside && field !== null) {
+            return <Pair>{[choice, <Captioned key="value">{field}</Captioned>]}</Pair>;
+        }
+        return (
+            <Stack gap={4}>
+                {choice}
+                {field}
+            </Stack>
+        );
+    }
     return (
         <Stack gap={4}>
             <PanelLabelsProvider showLabels>
@@ -1329,7 +1881,7 @@ function NoValue({
                         ]}
                         value={given === null ? "skip" : "value"}
                         onChange={(choice) => {
-                            patch({ missing: choice === "value" ? { value: start } : "skip" });
+                            pick(String(choice));
                         }}
                     />
                 </FieldRow>

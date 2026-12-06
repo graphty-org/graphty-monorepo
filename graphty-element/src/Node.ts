@@ -5,7 +5,7 @@ import type { BoundingBox } from "@babylonjs/core/Culling/boundingBox.js";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import { Ray } from "@babylonjs/core/Culling/ray.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
-import { Color4 } from "@babylonjs/core/Maths/math.color.js";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
@@ -20,13 +20,7 @@ import omit from "lodash/omit.js";
 
 import type { ShaderUse } from "./catalog/shaders";
 import type { Rgba } from "./catalog/types";
-import {
-    AdHocData,
-    DEFAULT_SELECTION_STYLE,
-    defaultNodeStyle,
-    type GraphSelectionStyleConfig,
-    NodeStyleConfig,
-} from "./config";
+import { AdHocData, DEFAULT_SELECTION_STYLE, defaultNodeStyle, NodeStyleConfig } from "./config";
 import { drawnText, labelTextOf, richTextLabelOptions } from "./config/RichTextStyle";
 import { writableLane } from "./data/lane";
 import type { ElementPositions } from "./data/positions";
@@ -41,21 +35,22 @@ import {
     batchableOf,
     type BatchView,
     bootstrapNodePaint,
+    drawnLabelsKey,
+    drawnLabelsOf,
     type NodePaint,
     type NodeSizeSpace,
     shaderPartOf,
-    withoutHalo,
+    withoutBatchedRing,
 } from "./managers/StylePainter";
+import { readLabelTable } from "./meshes/channelTexts";
 import { convexRayHit } from "./meshes/convexHit";
 import { surfaceReach, type Xyz } from "./meshes/edgeRoute";
-import { applyFlatHalo, flatHaloLift, haloAxisScale, haloLookOf, isGrownHalo, sourceHaloLift } from "./meshes/flatHalo";
 import { disposeAtNextFrame, disposeLater } from "./meshes/handOverTogether";
 import { drawInRowOrder } from "./meshes/instanceRowOrder";
 import { oweLabelAnimations } from "./meshes/labelAnimationDebt";
 import { unfreezeFor } from "./meshes/LabelBatch";
 import { imageAspectExtent, labelFitExtent, tableShrink } from "./meshes/labelFit";
-import { type LabelTable, layoutLabelTable, readLabelTable, roundedBoxOutline } from "./meshes/labelTable";
-import type { MeshCache } from "./meshes/MeshCache";
+import { type LabelTable, layoutLabelTable, roundedBoxOutline } from "./meshes/labelTable";
 import { moveInstance } from "./meshes/moveInstance";
 import type { PieceBox } from "./meshes/nodeDecoration";
 import {
@@ -81,7 +76,6 @@ import {
     type SurfacePath,
 } from "./meshes/NodeShaderDrawing";
 import { LabelAnchor } from "./meshes/NodeShapeGeometry";
-import { createOverlayMaterial, keepBehindMiddle } from "./meshes/overlayMaterial";
 import { pictureSize } from "./meshes/pictureSize";
 import { readColor } from "./meshes/readColor";
 import { type AttachPosition, RichTextLabel, type RichTextLabelOptions } from "./meshes/RichTextLabel";
@@ -96,6 +90,7 @@ import {
     shapeTexts,
 } from "./meshes/shapeOutlines";
 import type { TemplateAnimation } from "./models/animateTemplate";
+import { pictureAddress } from "./models/assetPicture";
 import { loadedChunk } from "./models/loadModel";
 import {
     animationOf,
@@ -114,13 +109,7 @@ import { exactOf, type RowTable } from "./render/RowTable";
 import { sceneWrites } from "./render/sceneWrites";
 import { dispatcherOf } from "./session/GraphSession";
 import { frozenRecord } from "./session/project/draft";
-import {
-    CHANNEL_DESCRIPTORS,
-    DEFAULT_GLOW_COLOR,
-    DEFAULT_OUTLINE_COLOR,
-    drawnUses,
-    toColorValue,
-} from "./session/styles/channels";
+import { CHANNEL_DESCRIPTORS, DEFAULT_GLOW_COLOR, drawnUses, toColorValue } from "./session/styles/channels";
 import { notePlaced, transitionsOf } from "./transitions/LayoutTransitionRunner";
 
 /** A node's id, as the data gave it: a string or a number. */
@@ -139,17 +128,48 @@ export type NodeRenderState = "visible" | "hidden" | "context";
 
 const logger = GraphtyLogger.getLogger(["graphty", "node"]);
 
-/**
- * The prefix of the cached source meshes selection halos are instances of. There is one source
- * per node mesh source -- the halo is the node's own geometry -- keyed by the node's cache key.
- */
-export const SELECTION_HALO_MESH = "graphty-selection-halo";
-
-/** Each scene's hidden halo instances no node draws, by their source's cache key; see `Node.takeSpareHalo`. */
-const spareHalos = new WeakMap<Scene, Map<string, AbstractMesh[]>>();
-
 /** The cached source mesh every context point is an instance of. */
 const CONTEXT_POINT_MESH = "graphty-context-point";
+
+/** Each scene's hidden rings (`node.outerBorder*`), by look, for the next node to show one in; see `Node.syncOuterBorder`. */
+const spareRings = new WeakMap<Scene, Map<string, Set<AbstractMesh>>>();
+/** The look each ring a node showed was built for, as `Node.syncOuterBorder` keys it. */
+const ringKeys = new WeakMap<AbstractMesh, string>();
+/** The node each ring was last shown by. */
+const ringOwners = new WeakMap<AbstractMesh, Node>();
+
+/** Each scene's nodes owed a ring once the frame's paints are drawn; see `Node.settleOwedRings`. */
+const owedRings = new WeakMap<Scene, Set<Node>>();
+
+/**
+ * A scene's nodes owed a ring.
+ * @param scene - The scene.
+ * @returns They.
+ */
+function owedRingsOf(scene: Scene): Set<Node> {
+    let owed = owedRings.get(scene);
+    if (owed === undefined) {
+        owed = new Set();
+        owedRings.set(scene, owed);
+    }
+
+    return owed;
+}
+
+/**
+ * A scene's hidden rings, by look.
+ * @param scene - The scene.
+ * @returns They.
+ */
+function spareRingsOf(scene: Scene): Map<string, Set<AbstractMesh>> {
+    let spares = spareRings.get(scene);
+    if (spares === undefined) {
+        spares = new Map();
+        spareRings.set(scene, spares);
+    }
+
+    return spares;
+}
 
 /**
  * The picture a node that grows round its picture holds (`shape.labelFitImage`), or takes the proportions of
@@ -214,14 +234,6 @@ export const XLABEL_UNSHARED = [
     "shiftY",
     "position",
 ] as const;
-
-/*
- * The halo's color, size and opacity are NOT constants any more: they are
- * `graph.selection` in the element's configuration, set through
- * `element.selectionStyle` or `graph.setSelectionStyle()`. The gold, the 1.45 and the 0.4 that
- * used to live here are the schema's defaults, in `src/config/GraphStyle.ts`, so an element
- * nobody has configured still draws exactly what it always drew.
- */
 
 /** The context point's color: neutral, so it never reads as a category. */
 const CONTEXT_POINT_COLOR = "#8A8A8A";
@@ -403,6 +415,88 @@ let keepsMesh: (node: Node, paint: NodePaint) => boolean;
 /** Reads a node's own mesh in this module, where the consumer's {@link Node.mesh} is not read. */
 let ownAnchor: (node: Node) => TransformNode;
 
+/** A decoration on a solid in 3D turns about the node's center to look at the camera's position. */
+const FACE_THE_CAMERA = TransformNode.BILLBOARDMODE_ALL | TransformNode.BILLBOARDMODE_USE_POSITION;
+
+/** Scratch for {@link rollToCameraUp}. */
+const uprightRoll = new Matrix();
+const uprightWorld = new Matrix();
+
+/**
+ * A mesh's world matrix, its numbers, and its scene's camera's view matrix numbers.
+ * @param mesh - The mesh, its world matrix just computed.
+ * @returns The three, or null when the scene has no camera.
+ */
+function worldAndView(mesh: AbstractMesh): { w: Matrix; m: Matrix["m"]; v: Matrix["m"] } | null {
+    const camera = mesh.getScene().activeCamera;
+    if (!camera) {
+        return null;
+    }
+    const w = mesh.getWorldMatrix();
+    return { w, m: w.m, v: camera.getViewMatrix().m };
+}
+
+/**
+ * Roll a camera-facing decoration about the line it faces the camera along, so its up is the
+ * camera's up (`layoutBehavior.node.upright`). Babylon's position billboard turns the card by yaw
+ * and pitch alone, keeping its up on the world's Y axis; the element's trackball camera rolls
+ * against that axis as it orbits, so the card turned on screen. Called right after Babylon
+ * computes the card's world matrix, which for a billboard is every frame it is drawn.
+ * @param mesh - The decoration, its world matrix just computed.
+ */
+function rollToCameraUp(mesh: AbstractMesh): void {
+    const seen = worldAndView(mesh);
+    if (seen === null) {
+        return;
+    }
+    const { w, m, v } = seen;
+    // The camera's up in the world is the second column of its view matrix's rotation.
+    const ux = v[1];
+    const uy = v[5];
+    const uz = v[9];
+    const xLength = Math.hypot(m[0], m[1], m[2]);
+    const yLength = Math.hypot(m[4], m[5], m[6]);
+    if (xLength === 0 || yLength === 0) {
+        return;
+    }
+    const alongX = (ux * m[0] + uy * m[1] + uz * m[2]) / xLength;
+    const alongY = (ux * m[4] + uy * m[5] + uz * m[6]) / yLength;
+    // Turning the card by `angle` about its own z moves its y row to -sin(angle) x + cos(angle) y.
+    const angle = Math.atan2(-alongX, alongY);
+    if (angle === 0) {
+        return;
+    }
+    Matrix.RotationZToRef(angle, uprightRoll);
+    uprightRoll.multiplyToRef(w, uprightWorld);
+    w.copyFrom(uprightWorld);
+}
+
+/** The flat nodes' meshes given the screen-facing roll of {@link faceTheScreen}, each once. */
+const screenFacing = new WeakSet<AbstractMesh>();
+
+/**
+ * Turn a flat node's mesh to lie in the screen's plane, its up the camera's up, keeping its place and size
+ * (`layoutBehavior.node.upright` in 3D). A flat shape is otherwise a slab fixed in the world, so a chart, picture
+ * or pie on it turned on screen as the camera orbited. Its decorations, border and plates are its children and
+ * turn with it. Called right after Babylon computes the mesh's world matrix.
+ * @param mesh - The node's mesh, its world matrix just computed.
+ */
+function faceTheScreen(mesh: AbstractMesh): void {
+    const seen = worldAndView(mesh);
+    if (seen === null) {
+        return;
+    }
+    const { w, m, v } = seen;
+    const sx = Math.hypot(m[0], m[1], m[2]);
+    const sy = Math.hypot(m[4], m[5], m[6]);
+    const sz = Math.hypot(m[8], m[9], m[10]);
+    // The view matrix's rotation columns are the camera's right, up and forward in the world. The flat
+    // shape's front faces -z, as the 2D camera sees it, so its z goes along the camera's forward.
+    w.setRowFromFloats(0, v[0] * sx, v[4] * sx, v[8] * sx, 0);
+    w.setRowFromFloats(1, v[1] * sy, v[5] * sy, v[9] * sy, 0);
+    w.setRowFromFloats(2, v[2] * sz, v[6] * sz, v[10] * sz, 0);
+}
+
 /** Keeps a node's mesh through a 2D/3D switch; see {@link keepNodeMeshForDimension}. */
 let keepForDimension: (node: Node) => InstancedMesh | null;
 
@@ -427,7 +521,7 @@ export function keepNodeMeshForDimension(node: Node): InstancedMesh | null {
  */
 export const nodeInternals = {} as {
     /**
-     * The node's border, outer border, shadow, underlay, overlay, selection halo and face
+     * The node's border, outer border, shadow, underlay, overlay and face
      * decoration meshes and the look it last drew.
      */
     drawn(node: Node): {
@@ -439,7 +533,6 @@ export const nodeInternals = {} as {
         shadow: Node["shadow"];
         underlay: Node["underlay"];
         overlay: Node["overlay"];
-        halo: Node["halo"];
         decorations: Node["decorations"];
     };
 };
@@ -759,7 +852,6 @@ export class Node implements ModelUser {
             shadow: node.shadow,
             underlay: node.underlay,
             overlay: node.overlay,
-            halo: node.halo,
             decorations: node.decorations,
         });
         keepsMesh = (node, paint) => {
@@ -917,6 +1009,15 @@ export class Node implements ModelUser {
     /** The external label on screen (`xlabel`), drawn beside the node. */
     xlabelLabel?: RichTextLabel;
 
+    /** The further labels on screen (`node.labels`), by id, beside the label `node.label` draws. */
+    readonly extraLabels = new Map<string, RichTextLabel>();
+
+    /** What the further labels on screen were drawn from, or undefined for none. See {@link syncExtraLabels}. */
+    private drawnExtraLabels?: string;
+
+    /** Whether label sampling (`labels.sampleCell`) holds this node's labels back. See {@link syncOwnLabel}. */
+    private labelsWithheld = false;
+
     /** What the external label on screen was drawn from, or undefined for none. See {@link syncXlabel}. */
     private drawnXlabel?: string;
 
@@ -991,6 +1092,9 @@ export class Node implements ModelUser {
 
     /** The style and the instance color the current mesh was built from; see `paintFrom`. */
     #drawnStyle: NodeStyleConfig | null = null;
+
+    /** Whether the decorations were last built on a flat shape; see {@link Node.syncUpright}. */
+    #flatFace = false;
 
     /**
      * The style the current mesh was built from.
@@ -1096,6 +1200,8 @@ export class Node implements ModelUser {
 
     /** The node's outer border (`outerBorder`), a child of its mesh like its border, or null when its style draws none. */
     private outerBorder: AbstractMesh | null = null;
+    /** What the ring shows now (`node.outerBorder*`), undefined while it is hidden or there is none. */
+    private outerBorderLook: NodeStyleConfig["outerBorder"] = undefined;
     /** The filled shapes drawn beneath (`underlay`) and over (`overlay`) the node, children of its mesh, or null. */
     private underlay: AbstractMesh | null = null;
     private overlay: AbstractMesh | null = null;
@@ -1181,11 +1287,9 @@ export class Node implements ModelUser {
     /**
      * Whether this node is in the session's selection.
      *
-     * The highlight this drives is drawn BY CONSTRUCTION -- a halo mesh the element owns -- and
-     * not by a style layer. Selection used to be expressed by writing a flag onto this node's
-     * result bag and letting a layer whose selector read that flag repaint it, which put the
-     * element's own highlight into the reader's layer stack to fight for precedence with the
-     * layers they had actually asked for.
+     * The highlight it drives is a ring the style stack draws from the node's `selected` state
+     * (`node.outerBorder*`): the starting Selected row, or the session's own selection layer
+     * while the starting rows are off.
      */
     private selected = false;
 
@@ -1208,9 +1312,6 @@ export class Node implements ModelUser {
      */
     private sessionPaint: NodePaint | null = null;
 
-    /** The halo instance drawn around this node while it is selected, or null when it is not. */
-    private halo: AbstractMesh | null = null;
-
     /** Whether the mesh was built as a group following its members: see `groupRegionPaint`. */
     private drawnAsGroup = false;
     /**
@@ -1230,15 +1331,6 @@ export class Node implements ModelUser {
     private groupFill: Mesh | null = null;
     /** A hidden instance keeping alive the shared source a group's own fill took the place of. */
     private groupFillKeep: InstancedMesh | null = null;
-    /** The cache key of the halo's source mesh, so a node that changes shape rebuilds its halo. */
-    private haloKey: string | null = null;
-
-    /** How far toward the camera the halo is moved from the node: a 2D halo's lift over the edges. */
-    private haloLift = 0;
-
-    /** How many times the node's size the halo is drawn: its look's `scale`. */
-    private haloScale = 1;
-
     /**
      * Which shader path draws this node's surface or sprite (design/rendering/shader-styles.md
      * section 5), or null while it is drawn plainly. Part of its source mesh's key: an impostor or
@@ -1348,8 +1440,8 @@ export class Node implements ModelUser {
         this.syncLabel(o, true);
         this.syncTooltip();
 
-        // Everything that lives on the instance rather than in its source: the color, the
-        // outline and the glow. See applyInstancePaint.
+        // Everything that lives on the instance rather than in its source: the color and the
+        // glow. See applyInstancePaint.
         this.applyInstancePaint(o, paint.color);
 
         NodeBehavior.addDefaultBehaviors(this, this.opts);
@@ -1629,6 +1721,38 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Build the node's underlay and overlay plates. A plate is drawn in the 2D view only (its
+     * channels' drawnWhen), so in 3D both are left empty.
+     * @param key - The mesh cache key of this style and zoom step.
+     * @param style - The resolved style.
+     * @param border - The border, whose inset a solid's fill is drawn in by.
+     */
+    private syncPlates(key: string, style: NodeStyleConfig, border: NodeStyleConfig["border"]): void {
+        for (const kind of ["underlay", "overlay"] as const) {
+            const old = this[kind];
+            if (old !== null && !old.isDisposed()) {
+                old.dispose();
+            }
+
+            const plate = NodeMesh.createPlate(
+                this.context.getMeshCache(),
+                { styleId: key, is2D: this.context.is2D(), size: this.size },
+                { shape: style.shape, border },
+                this.context.is2D() ? style[kind] : undefined,
+                kind,
+                this.ringFill(),
+                this.context.getScene(),
+            );
+            if (plate !== null) {
+                plate.parent = this.#anchor;
+                plate.position.setAll(0);
+            }
+
+            this[kind] = plate;
+        }
+    }
+
+    /**
      * What a border is built from at the current zoom: the screen scale of a screen-pixel border, the dash floor's
      * scale ({@link Node.dashFloorScale}), the border in scene units, its mesh key and its drawn width.
      * @param meshKey - The source mesh key the node is drawn under.
@@ -1740,42 +1864,16 @@ export class Node implements ModelUser {
             this.outerBorder.dispose();
         }
 
-        this.outerBorder = NodeMesh.createOuterBorder(
-            this.context.getMeshCache(),
-            { styleId, is2D: this.context.is2D(), size: this.size, dashUnit },
-            { shape: style.shape, border, outerBorder: style.outerBorder },
-            this.#anchor as AbstractMesh,
-            this.context.getScene(),
+        this.outerBorder = null;
+        // A model is marked along its silhouette instead (syncModelMark).
+        this.buildOuterBorder(
+            { ...style, outerBorder: this.modelFor(style) === null ? style.outerBorder : undefined },
+            { styleId, border, dashUnit },
+            this.ringFill(),
         );
-
-        if (this.outerBorder !== null) {
-            this.outerBorder.parent = this.#anchor;
-            this.outerBorder.position.setAll(0);
-        }
         this.outlineReach = this.drawnBorderReach(style, this.borderWidth);
 
-        for (const kind of ["underlay", "overlay"] as const) {
-            const old = this[kind];
-            if (old !== null && !old.isDisposed()) {
-                old.dispose();
-            }
-
-            const halo = NodeMesh.createHalo(
-                this.context.getMeshCache(),
-                { styleId: key, is2D: this.context.is2D(), size: this.size },
-                { shape: style.shape, border },
-                style[kind],
-                kind,
-                this.#anchor as AbstractMesh,
-                this.context.getScene(),
-            );
-            if (halo !== null) {
-                halo.parent = this.#anchor;
-                halo.position.setAll(0);
-            }
-
-            this[kind] = halo;
-        }
+        this.syncPlates(key, style, border);
 
         for (const layer of this.shadow) {
             if (!layer.isDisposed()) {
@@ -1797,6 +1895,226 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Build the node's ring (`node.outerBorder*`) as a child of its anchor, or none when its style draws none.
+     * @param style - The resolved style.
+     * @param built - The border's cache key, its drawn border and the floored pattern unit it was built with.
+     * @param built.styleId - The cache key.
+     * @param built.border - The border.
+     * @param built.dashUnit - The pattern unit, or undefined.
+     * @param fill - The node's own mesh, or its source while a batch draws it, whose outline a solid's ring follows.
+     * @returns How many meshes this built: 0, 1 for the ring, 2 with its source.
+     */
+    private buildOuterBorder(
+        style: NodeStyleConfig,
+        built: { styleId: string; border: NodeStyleConfig["border"]; dashUnit: number | undefined },
+        fill: AbstractMesh,
+    ): number {
+        const scene = this.context.getScene();
+        const before = scene.meshes.length;
+        this.outerBorderLook = style.outerBorder;
+        this.outerBorder = NodeMesh.createOuterBorder(
+            this.context.getMeshCache(),
+            { styleId: built.styleId, is2D: this.context.is2D(), size: this.size, dashUnit: built.dashUnit },
+            { shape: style.shape, border: built.border, outerBorder: style.outerBorder },
+            fill,
+            scene,
+        );
+
+        if (this.outerBorder !== null) {
+            this.outerBorder.parent = this.#anchor;
+            this.outerBorder.position.setAll(0);
+        }
+
+        return scene.meshes.length - before;
+    }
+
+    /**
+     * Show, hide or build the node's ring (`node.outerBorder*`) for a paint that keeps its mesh: the ring is a
+     * `content` channel, so selecting a node (the Selected row draws its ring) rebuilds nothing and leaves the node in
+     * its batch. A ring hidden is kept for the next paint that shows one in the same look, this node's or another's
+     * (`spareRings`), so a selection moved from node to node builds no mesh. Each one shown, hidden or built reports
+     * itself to the frame (`UpdateManager.haloTouched`), which draws it into the frozen list of what is drawn instead
+     * of thawing it (issue #10128).
+     * @param o - The resolved style.
+     */
+    private syncOuterBorder(o: NodeStyleConfig): void {
+        const look = this.drawnAsGroup || this.drawnModel !== null ? undefined : o.outerBorder;
+        const ring = this.outerBorder !== null && !this.outerBorder.isDisposed() ? this.outerBorder : null;
+        if (ring !== null && isEqual(look, this.outerBorderLook)) {
+            return;
+        }
+
+        const scene = this.context.getScene();
+        const updates = this.context.getUpdateManager?.();
+        this.outerBorderLook = look;
+        this.owedRing = null;
+        if (look === undefined) {
+            if (ring?.isEnabled(false) === true) {
+                updates?.haloTouched(ring, 0);
+                ring.setEnabled(false);
+                spareRingsOf(scene)
+                    .get(ringKeys.get(ring) ?? "")
+                    ?.add(ring);
+                this.context.getNodeBatches?.()?.rewalk(this);
+            }
+
+            return;
+        }
+
+        // the fit the mesh was built from (a label-fitted node's own width and height), with the paint's ring
+        const fit = this.#fit;
+        const style = { ...fit.style, outerBorder: look };
+        const { dashScale, border, key } = this.borderPlan(fit.meshKey, style);
+        const styleId = dashScale === null ? key : `${key}|dash${String(dashScale)}`;
+        const dashUnit = dashScale === null ? undefined : PATTERN_UNIT_FLOOR_PX / dashScale;
+        // so the key names a live source
+        this.ringFill();
+        const ringKey = JSON.stringify([
+            styleId,
+            this.context.is2D(),
+            this.size,
+            dashUnit,
+            this.#source.uniqueId,
+            look,
+        ]);
+        const spares = spareRingsOf(scene);
+        if (ring !== null && ringKeys.get(ring) !== ringKey) {
+            spares.get(ringKeys.get(ring) ?? "")?.delete(ring);
+            ring.dispose();
+        }
+
+        this.outerBorder = null;
+        if (ring !== null && ringKeys.get(ring) === ringKey) {
+            this.showRing(ring);
+            return;
+        }
+
+        // Shown once the frame's paints are drawn (`Node.settleOwedRings`): a ring another node hides in the same frame
+        // (a selection moved from node to node) is then spare, whichever of the two is painted first.
+        this.owedRing = { style, built: { styleId, border, dashUnit }, key: ringKey };
+        owedRingsOf(scene).add(this);
+    }
+
+    /**
+     * What the node's ring follows the outline of: its own mesh, or while a batch draws it, its source. The anchor
+     * a batch leaves holds no geometry, and a source the mesh cache let go since the node was built is asked for again,
+     * so the ring is never built round nothing.
+     * @returns The mesh.
+     */
+    private ringFill(): AbstractMesh {
+        if (this.#mesh !== null) {
+            return this.#mesh;
+        }
+
+        if (this.#source.isDisposed()) {
+            const { meshKey, style } = this.#fit;
+            this.#source = NodeMesh.source(
+                this.context.getMeshCache(),
+                ...this.sourceArgs(meshKey, style, this.imageFor(style)),
+                this.context.getScene(),
+            );
+        }
+
+        return this.#source;
+    }
+
+    /** The ring this node shows once the frame's paints are drawn; see {@link Node.settleOwedRings}. */
+    private owedRing: {
+        style: NodeStyleConfig;
+        built: { styleId: string; border: NodeStyleConfig["border"]; dashUnit: number | undefined };
+        key: string;
+    } | null = null;
+
+    /**
+     * Show the rings the frame's paints asked for and found no ring of their own for: a ring another node hid in the
+     * same frame, else a new one.
+     * @param scene - The scene.
+     * @internal
+     */
+    static settleOwedRings(scene: Scene): void {
+        const owed = owedRings.get(scene);
+        if (owed === undefined || owed.size === 0) {
+            return;
+        }
+
+        const nodes = [...owed];
+        owed.clear();
+        for (const node of nodes) {
+            node.settleOwedRing();
+        }
+    }
+
+    /** Show the ring this node is owed, a spare one or a new one; see {@link Node.settleOwedRings}. */
+    private settleOwedRing(): void {
+        const owed = this.owedRing;
+        this.owedRing = null;
+        if (owed === null || this.disposed) {
+            return;
+        }
+
+        const scene = this.context.getScene();
+        const spares = spareRingsOf(scene);
+        const spare = this.takeSpareRing(spares.get(owed.key));
+        if (spare !== null) {
+            this.showRing(spare);
+        } else {
+            // the fill is read now, not at the paint: the mesh cache may have let a batched node's source go since
+            const built = this.buildOuterBorder(owed.style, owed.built, this.ringFill());
+            if (this.outerBorder !== null) {
+                ringKeys.set(this.outerBorder, owed.key);
+                ringOwners.set(this.outerBorder, this);
+                if (!spares.has(owed.key)) {
+                    spares.set(owed.key, new Set());
+                }
+                this.context.getUpdateManager?.().haloTouched(this.outerBorder, built);
+                NodeMesh.followViewNow(this.outerBorder);
+            }
+        }
+
+        this.context.getNodeBatches?.()?.rewalk(this);
+        this.syncSelectionMarks();
+    }
+
+    /**
+     * Show a hidden ring, this node's own or one another node gave back, round this node.
+     * @param ring - The ring.
+     */
+    private showRing(ring: AbstractMesh): void {
+        spareRingsOf(this.context.getScene())
+            .get(ringKeys.get(ring) ?? "")
+            ?.delete(ring);
+        this.context.getUpdateManager?.().haloTouched(ring, 0);
+        ring.parent = this.#anchor;
+        ring.position.setAll(0);
+        ring.setEnabled(true);
+        NodeMesh.followViewNow(ring);
+        this.outerBorder = ring;
+        ringOwners.set(ring, this);
+        this.context.getNodeBatches?.()?.rewalk(this);
+    }
+
+    /**
+     * A hidden ring another node gave back, taken from that node.
+     * @param spares - The hidden rings of the look wanted.
+     * @returns The ring, or null when none is spare.
+     */
+    private takeSpareRing(spares: Set<AbstractMesh> | undefined): AbstractMesh | null {
+        for (const spare of spares ?? []) {
+            spares?.delete(spare);
+            if (!spare.isDisposed()) {
+                const owner = ringOwners.get(spare);
+                if (owner?.outerBorder === spare) {
+                    owner.outerBorder = null;
+                }
+
+                return spare;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Build what this node draws over its face (its pie, stripes and image) from its style, as
      * children of its mesh, so they move, hide and are disposed with the node. Called after every
      * new mesh: the old ones went with the old mesh.
@@ -1810,15 +2128,41 @@ export class Node implements ModelUser {
             }
         }
 
+        // On a solid in the 3D view the face is the outline it shows the camera, so its decorations
+        // turn about the node's center to look at the camera's POSITION, as a solid's border ring turns
+        // with it: built on a card at the solid's front, they sat beside the node from the front and
+        // edge-on from the side. Facing the position rather than the view plane, the card lies on the
+        // line from the camera through the node's center, so it is drawn centered on the node however
+        // far from the middle of a perspective view the node is.
+        const facesCamera = !this.context.is2D() && !isFlatShape(style.shape?.type ?? "");
+        // A placed picture named by an image asset id loads from the asset's bytes, as `node.texture`'s does; while
+        // the asset is on its way the node draws none and is drawn again once it is held.
+        const src = style.image?.src ?? "";
+        const address =
+            src === ""
+                ? src
+                : pictureAddress(this.context.getSession?.(), src, () => {
+                      if (!this.disposed) {
+                          this.updateStyle();
+                      }
+                  });
+        const pictured: DecoratedStyle =
+            address === src
+                ? style
+                : { ...style, image: address === null ? undefined : { ...style.image, src: address } };
+        // A raised edge is a flat bevel: the 2D view draws it, the 3D view does not (its drawnWhen says so).
         const { pieces, image, glyph } = createNodeDecorations(
             this.context.getMeshCache(),
             `${meshKey}-${this.context.is2D() ? "2d" : "3d"}`,
-            style,
+            this.context.is2D() ? pictured : { ...pictured, raisedBorder: undefined },
             this.size,
             this.#anchor as AbstractMesh,
             this.context.getScene(),
-            (ref, failed) => {
-                publishImageFailure(this.context.getSession?.(), ref, failed);
+            {
+                onImageFailed: (ref, failed) => {
+                    publishImageFailure(this.context.getSession?.(), ref, failed);
+                },
+                facesCamera,
             },
         );
         this.decorations = [pieces, image, glyph].filter((m): m is InstancedMesh => m !== null);
@@ -1833,6 +2177,58 @@ export class Node implements ModelUser {
                 mesh.metadata = { nodeId: this.id };
                 keepPicturePick(mesh);
             }
+            this.faceDecoration(mesh, facesCamera);
+        }
+        this.#flatFace = isFlatShape(style.shape?.type ?? "");
+        this.syncUpright();
+    }
+
+    /**
+     * Have one of a solid's decorations face the camera, rolled upright while `layoutBehavior.node.upright` is on,
+     * or keep it fixed to the node.
+     * @param mesh - The decoration.
+     * @param facesCamera - Whether it faces the camera.
+     */
+    private faceDecoration(mesh: AbstractMesh, facesCamera: boolean): void {
+        mesh.billboardMode = facesCamera ? FACE_THE_CAMERA : TransformNode.BILLBOARDMODE_NONE;
+        if (facesCamera) {
+            // Read each time, so a change reaches cards already drawn. ponytail: one roll per
+            // decorated node per drawn frame, as Babylon's own billboard already costs; a vertex
+            // shader billboard is the upgrade if it shows in the frame budget.
+            mesh.onAfterWorldMatrixUpdateObservable.add(() => {
+                if (this.context.getStyles().config.behavior.node.upright) {
+                    rollToCameraUp(mesh);
+                }
+            });
+        }
+    }
+
+    /**
+     * Turn a flat node that draws a chart, picture or pie in the 3D view to face the screen while
+     * `layoutBehavior.node.upright` is on, and back to its fixed place in the world when it is off.
+     * A solid's decorations face the camera on their own (`rollToCameraUp`).
+     * @internal
+     */
+    syncUpright(): void {
+        const mesh = this.#mesh;
+        if (mesh === null || mesh.isDisposed()) {
+            return;
+        }
+        const flat = this.#flatFace;
+        const on =
+            this.context.getStyles().config.behavior.node.upright === true &&
+            !this.context.is2D() &&
+            flat &&
+            this.decorations.length > 0;
+        // A billboard has its world matrix computed every frame, which the roll needs as the camera moves.
+        mesh.billboardMode = on ? TransformNode.BILLBOARDMODE_ALL : TransformNode.BILLBOARDMODE_NONE;
+        if (on && !screenFacing.has(mesh)) {
+            screenFacing.add(mesh);
+            mesh.onAfterWorldMatrixUpdateObservable.add(() => {
+                if (mesh.billboardMode !== TransformNode.BILLBOARDMODE_NONE) {
+                    faceTheScreen(mesh);
+                }
+            });
         }
     }
 
@@ -1913,21 +2309,7 @@ export class Node implements ModelUser {
         if (box !== undefined) {
             this.drawAsGroup(box);
         }
-        const moved = this.borderReach !== before;
-        // the halo's band starts past the border, so it is grown again round the rebuilt one: a 2D halo's band is
-        // built into its source (applyFlatHalo), so it is drawn again from the source for the new reach
-        if (moved && this.halo?.isEnabled() === true && !this.halo.isDisposed()) {
-            if (
-                this.haloKey !== null &&
-                this.haloKey !== this.haloSourceKey(this.haloLook() ?? this.selectionStyle())
-            ) {
-                this.syncHalo();
-            } else {
-                this.scaleHalo(this.halo);
-                this.syncOverlayPositions();
-            }
-        }
-        return moved;
+        return this.borderReach !== before;
     }
 
     /**
@@ -2192,6 +2574,9 @@ export class Node implements ModelUser {
 
         this.label?.reattach();
         this.xlabelLabel?.reattach();
+        for (const label of this.extraLabels.values()) {
+            label.reattach();
+        }
     }
 
     /**
@@ -2222,7 +2607,7 @@ export class Node implements ModelUser {
         }
         this.shaderDrawing?.moved(this, x, y, z);
         // The overlays follow here, not only in update(): over a settled layout the update loop
-        // visits no node, so a dragged node's halo stayed where the drag began until the drop.
+        // visits no node, so a dragged node's overlay stayed where the drag began until the drop.
         this.syncOverlayPositions();
     }
 
@@ -2290,9 +2675,7 @@ export class Node implements ModelUser {
      * @internal
      */
     togglesOwnMeshes(): boolean {
-        return (
-            this.batchSource === null || this.halo !== null || this.contextPoint !== null || this.labels().length > 0
-        );
+        return this.batchSource === null || this.contextPoint !== null || this.labels().length > 0;
     }
 
     /**
@@ -2306,8 +2689,9 @@ export class Node implements ModelUser {
     get walksEachFrame(): boolean {
         return (
             this.batchSource === null ||
-            this.halo?.isEnabled() === true ||
             this.contextPoint?.isEnabled() === true ||
+            // its ring hangs from the anchor, which only a visit moves while the layout moves the row
+            this.outerBorder?.isEnabled(false) === true ||
             this.batchTable?.isHeld(this.row) === true ||
             // A border hangs from the anchor too, now that a bordered node is batched (issue #10928).
             (this.border !== null && !this.border.isDisposed()) ||
@@ -2317,11 +2701,21 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Start the animation of every label this node has on screen (each starts once).
+     * @internal
+     */
+    startLabelAnimations(): void {
+        for (const label of this.labels()) {
+            label.startAnimation();
+        }
+    }
+
+    /**
      * Every label this node has on screen: its label, tooltip, external label and further texts.
      * @returns They.
      */
     private labels(): RichTextLabel[] {
-        const all = [this.label, this.tooltip, this.xlabelLabel, ...this.shapeTextLabels];
+        const all = [this.label, this.tooltip, this.xlabelLabel, ...this.shapeTextLabels, ...this.extraLabels.values()];
         return all.filter((label): label is RichTextLabel => label !== undefined);
     }
 
@@ -2547,20 +2941,6 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Keep a hidden halo no node draws for the next node to draw a halo in its look (`takeSpareHalo`).
-     * @param key - The cache key of its source.
-     * @param halo - The halo.
-     */
-    private spareHalo(key: string, halo: AbstractMesh): void {
-        const scene = this.context.getScene();
-        const byKey = spareHalos.get(scene) ?? new Map<string, AbstractMesh[]>();
-        spareHalos.set(scene, byKey);
-        const spare = byKey.get(key) ?? [];
-        byKey.set(key, spare);
-        spare.push(halo);
-    }
-
-    /**
      * Move a node's place, state and parts from one scene node to another.
      * @param from - What held them.
      * @param to - What holds them now.
@@ -2713,7 +3093,8 @@ export class Node implements ModelUser {
             !this.drawnAsGroup &&
             this.drawnModel === null &&
             this.shaderPath === null &&
-            batchableOf({ style: withoutHalo(style) }, view)
+            // its ring is an instance of its own beside its anchor (`syncOuterBorder`), as a halo was
+            batchableOf({ style: withoutBatchedRing(style) }, view)
         );
     }
 
@@ -2924,16 +3305,10 @@ export class Node implements ModelUser {
             this.#anchor.scaling.z /= whole;
         }
 
-        if (this.halo?.isEnabled() === true && !this.halo.isDisposed()) {
-            this.scaleHalo(this.halo);
-            this.syncOverlayPositions();
-        }
-
         // a label undoes its node's scale only when it is placed: placed before a size space rescaled the node, it was
-        // drawn at the node's scale until a halo placed it again (#10690)
+        // drawn at the node's scale until something placed it again (#10690)
         this.label?.reattach();
         this.xlabelLabel?.reattach();
-
         this.measureRow();
         // the shader drawing's slots hold the radius they were painted at: a view scale changes it (issue #10688)
         this.shaderDrawing?.resized(this, this.shaderRadius());
@@ -2993,15 +3368,6 @@ export class Node implements ModelUser {
      */
     get isDrawn(): boolean {
         return !this.#anchor.isDisposed() && this.#anchor.isEnabled();
-    }
-
-    /**
-     * Whether a selection highlight is drawn around the node now.
-     * @returns True while its halo is on the canvas.
-     * @internal
-     */
-    get drawnSelectionHalo(): boolean {
-        return this.halo !== null && !this.halo.isDisposed();
     }
 
     /**
@@ -3101,7 +3467,13 @@ export class Node implements ModelUser {
             return false;
         }
 
-        const texts = [this.label, this.tooltip, this.xlabelLabel, ...this.shapeTextLabels];
+        const texts = [
+            this.label,
+            this.tooltip,
+            this.xlabelLabel,
+            ...this.shapeTextLabels,
+            ...this.extraLabels.values(),
+        ];
         const textsUse = texts.some((text) => text?.usesFont(families) === true);
         // A glyph drawn in the family was forgotten by the mesh cache (`forgetGlyphs`), its instance with it.
         const glyphGone = this.decorations.some((mesh) => mesh.isDisposed());
@@ -3114,6 +3486,7 @@ export class Node implements ModelUser {
             this.drawnLabelStyle = undefined;
             this.drawnShapeTexts = undefined;
             this.drawnXlabel = undefined;
+            this.drawnExtraLabels = undefined;
             this.fittedFor = null;
             const tooltipShown = this.tooltip !== undefined;
             this.updateStyle();
@@ -3239,10 +3612,7 @@ export class Node implements ModelUser {
 
         return (
             drawn.style === paint.style ||
-            isEqual(
-                { ...drawn.style, effect: { ...drawn.style.effect, halo: undefined } },
-                { ...paint.style, effect: { ...paint.style.effect, halo: undefined } },
-            )
+            isEqual({ ...drawn.style, outerBorder: undefined }, { ...paint.style, outerBorder: undefined })
         );
     }
 
@@ -3336,7 +3706,7 @@ export class Node implements ModelUser {
      * So this method is everything the `instance` role promises, and `paintFrom` calls it on BOTH
      * of its branches -- once when it has just rebuilt the mesh, because every one of these lives
      * ON an instance and the instance is new, and once when it has not, because that is the whole
-     * of what the role means. `test/browser/channel-paints.test.ts` is the gate: it edits a live
+     * of what the role means. `test/browser/channel-paints-node.test.ts` is the gate: it edits a live
      * session and requires the picture to move.
      * @param style - The resolved style the effects are read from.
      * @param color - The per-instance color, or null when no layer painted one.
@@ -3344,20 +3714,12 @@ export class Node implements ModelUser {
     private applyInstancePaint(style: NodeStyleConfig, color: Rgba | null): void {
         this.applyInstanceColor(color);
         this.syncModelAnimation(style);
-        // A node drawn by the shader batch draws its outline ring and glow there, from its radius:
-        // on its invisible pick proxy they would ring nothing.
-        // A model node marks its silhouette instead (syncModelMark): a ring is a circle whatever the
-        // model's shape, and a glow on its shared source mesh lights every node drawing the model.
+        // A node drawn by the shader batch draws its glow there, from its radius: on its invisible
+        // pick proxy it would ring nothing.
+        // A model node marks its silhouette instead (syncModelMark): a glow on its shared source
+        // mesh lights every node drawing the model.
         const effect = this.drawnByBatch() || this.drawnModel !== null ? undefined : style.effect;
         if (this.#mesh !== null) {
-            const type = style.shape?.type;
-            NodeEffects.applyOutlineEffect(
-                this.#mesh,
-                effect,
-                () => this.outlineReach,
-                type !== undefined && isFlatShape(type),
-                () => [this.border, this.outerBorder],
-            );
             NodeEffects.applyGlowEffect(this.#mesh, effect);
         }
         this.syncModelMark();
@@ -3436,7 +3798,7 @@ export class Node implements ModelUser {
 
     /**
      * Hand the shader drawing what this node looks like now: its surface or sprite, its effects,
-     * and the halo, ring and glow the batch draws for it.
+     * and the glow the batch draws for it.
      */
     private syncShaders(): void {
         const style = this.drawnStyle;
@@ -3470,12 +3832,24 @@ export class Node implements ModelUser {
 
     /**
      * The resolved color the node was last painted with (r, g and b 0..255, a 0..1), or null
-     * before its first paint. What a group outline averages over its members.
+     * before its first paint.
      * @returns The color.
      * @internal
      */
     get paintedColor(): Rgba | null {
         return this.drawnColor;
+    }
+
+    /**
+     * Whether a selection mark is drawn around the node now: it is selected and its ring
+     * (`node.outerBorder*`) is on the canvas.
+     * @returns True while its ring is drawn.
+     * @internal
+     */
+    get drawnSelectionRing(): boolean {
+        return (
+            this.selected && this.outerBorder !== null && !this.outerBorder.isDisposed() && this.outerBorder.isEnabled()
+        );
     }
 
     /**
@@ -3489,9 +3863,6 @@ export class Node implements ModelUser {
         const opacity = typeof painted === "object" ? (painted.opacity ?? 1) : 1;
         const color = this.drawnColor ?? { r: 255, g: 255, b: 255, a: 1 };
         const batch = this.drawnByBatch();
-        const halo = batch && this.getRenderState() === "visible" ? this.haloLook() : null;
-        const haloColor = halo === null ? null : hexOf(halo.color, DEFAULT_SELECTION_STYLE.color);
-        const outline = style.effect?.outline;
         const glow = style.effect?.glow;
         const glowColor = glow?.color;
         return {
@@ -3502,17 +3873,6 @@ export class Node implements ModelUser {
             opacity,
             radius: this.shaderRadius(),
             drawn: this.getRenderState() === "visible",
-            halo:
-                halo === null || haloColor === null || halo.opacity === 0
-                    ? null
-                    : { color: haloColor.hex, scale: halo.scale, opacity: halo.opacity * haloColor.alpha },
-            ring:
-                batch && outline && NodeEffects.outlineDrawn(style.effect)
-                    ? {
-                          color: hexOf(NodeEffects.extractColorValue(outline.color), "#000000").hex,
-                          width: NodeEffects.outlineWidthOf(this.context.getScene(), outline.width),
-                      }
-                    : null,
             glow:
                 batch && glow && glowColor !== undefined && (glow.strength ?? 1) > 0
                     ? {
@@ -3972,7 +4332,7 @@ export class Node implements ModelUser {
         this.applyInstancePaint(o, color);
         this.syncLabel(o, false);
         this.syncTooltip();
-        this.syncHalo();
+        this.syncSelectionMarks();
     }
 
     /**
@@ -4212,9 +4572,10 @@ export class Node implements ModelUser {
                 metadata.styleId = meshKey;
             }
             this.applyInstancePaint(o, color);
+            this.syncOuterBorder(o);
             this.syncLabel(o, false);
             this.syncTooltip();
-            this.syncHalo();
+            this.syncSelectionMarks();
             return;
         }
 
@@ -4357,7 +4718,7 @@ export class Node implements ModelUser {
         // The mesh above is a NEW instance, so everything that lives ON an instance rather than
         // in its source has to be said again: what the masks said about this node, and everything
         // the `instance` role covers. Otherwise a restyle silently un-hides a filtered node,
-        // drops its halo, and repaints it in its source mesh's own color.
+        // drops its ring, and repaints it in its source mesh's own color.
         this.applyRenderState();
         this.applyInstancePaint(o, color);
     }
@@ -4426,6 +4787,8 @@ export class Node implements ModelUser {
         this.xlabelLabel?.dispose();
         this.xlabelLabel = undefined;
         this.drawnXlabel = undefined;
+        this.disposeExtraLabels();
+        this.drawnExtraLabels = undefined;
 
         // A tooltip outlives no node: its plane is not parented to the node's mesh, so nothing
         // else would take it down and a hovered node that is then removed would leave its words
@@ -4435,14 +4798,6 @@ export class Node implements ModelUser {
         // Cleared with it, so the cache never says a label is drawn that is not.
         this.drawnLabelText = undefined;
         this.drawnLabelStyle = undefined;
-
-        if (this.halo) {
-            if (!this.halo.isDisposed()) {
-                this.halo.dispose();
-            }
-
-            this.halo = null;
-        }
 
         if (this.contextPoint) {
             if (!this.contextPoint.isDisposed()) {
@@ -4555,8 +4910,8 @@ export class Node implements ModelUser {
      * Put the meshes into the state the two masks describe.
      *
      * Every operation here is O(1) per node and touches no style, no material and no layer: a
-     * node is drawn or it is not, and the two overlays are instances of ONE shared source mesh
-     * each, so the halo and the context point cost no material of their own however many nodes
+     * node is drawn or it is not, and the context point is an instance of ONE shared source mesh
+     * so it costs no material of its own however many nodes
      * carry one.
      */
     private applyRenderState(): void {
@@ -4578,9 +4933,11 @@ export class Node implements ModelUser {
             }
         }
 
-        const labelMesh = this.label?.labelMesh;
-        if (labelMesh && !labelMesh.isDisposed()) {
-            labelMesh.setEnabled(drawn);
+        for (const label of [this.label, ...this.extraLabels.values()]) {
+            const labelMesh = label?.labelMesh;
+            if (labelMesh && !labelMesh.isDisposed()) {
+                labelMesh.setEnabled(drawn);
+            }
         }
 
         // A node that has just been filtered out cannot be under the pointer any more, and a
@@ -4592,61 +4949,48 @@ export class Node implements ModelUser {
         }
 
         this.showOverlay("context", state === "context");
-        // A hidden node draws no halo: the selection is still the selection, but there is nothing
-        // on screen for it to ring.
-        this.syncHalo();
+        this.syncSelectionMarks();
     }
 
     /**
-     * What a selected node is configured to look like.
-     *
-     * Read on every overlay pass rather than cached, because a consumer can restyle the
-     * selection while a selection is on screen and a cached answer would keep drawing the old
-     * one until something else happened to rebuild the node.
-     * @returns The configured color, scale and opacity.
+     * Bring the node's selection marks up to date: a selected node is marked by a ring the style
+     * stack draws (`node.outerBorder*`, the session's selection layer or the starting Selected
+     * row); here only a model's silhouette band and the shader batch's look follow it.
      */
-    private selectionStyle(): GraphSelectionStyleConfig {
-        return this.context.getStyles().config.graph.selection ?? DEFAULT_SELECTION_STYLE;
-    }
-
-    /**
-     * The look this node's halo is drawn in, or null when it draws none.
-     *
-     * ONE HALO, TWO SOURCES. The selection draws one on a selected node, in the configured
-     * selection style; a layer draws one on any node through the `node.halo*` channels. A
-     * node with both shows one halo: each value the layer set wins and the selection style gives
-     * the rest, and a layer's `node.halo: false` takes the halo off even a selected node. With
-     * the starting rows on, the Selected row draws the selection's halo as a style instead, so
-     * the selection itself draws none and a node never carries two.
-     * @returns The color, scale and opacity, or null.
-     */
-    private haloLook(): GraphSelectionStyleConfig | null {
-        const selectionDraws = this.selected && this.context.getStyles().config.graph.startingRows !== true;
-        return haloLookOf(this.drawnStyle?.effect?.halo, this.selectionStyle(), selectionDraws);
-    }
-
-    /**
-     * Draw or take down this node's halo from the selection and the layers as they now stand.
-     */
-    private syncHalo(): void {
-        // Drawn only while the node is: a layer hiding it (what lies outside a time window) hides its halo too.
-        const look = this.getRenderState() === "visible" ? this.haloLook() : null;
+    private syncSelectionMarks(): void {
         this.syncModelMark();
-        if (this.drawnModel !== null) {
-            // A copy of one part, scaled out, is no halo for a model: its silhouette is marked instead.
-            this.showOverlay("halo", false);
-            return;
+        if (this.label?.setRing(this.ringScale()) === true) {
+            LabelDeclutter.track(this.#anchor.getScene(), this.context, this);
         }
-
-        if (this.drawnByBatch()) {
-            // The shader batch draws the halo from the radius; the mesh halo would be the proxy's.
-            this.showOverlay("halo", false);
-            this.ringLabel(look === null || look.opacity === 0 ? null : look.scale);
+        if (this.drawnModel === null && this.drawnByBatch()) {
             this.syncShaders();
-            return;
         }
+    }
 
-        this.showOverlay("halo", look !== null, look ?? undefined);
+    /**
+     * How far the node's ring (`node.outerBorder*`) reaches, over the node's own largest
+     * half-extent, so its label keeps clear of the ring as it keeps clear of the node.
+     * @returns The reach, or null when no ring is drawn.
+     */
+    private ringScale(): number | null {
+        const ring = this.outerBorder;
+        const mesh = this.#mesh;
+        if (ring === null || ring.isDisposed() || !ring.isEnabled() || mesh?.isDisposed() === true) {
+            return null;
+        }
+        ring.computeWorldMatrix(true);
+        const reach = ring.getBoundingInfo().boundingBox.extendSizeWorld;
+        // a node a batch draws has only its anchor: its source's box, scaled as the anchor is
+        let own: Vector3;
+        if (mesh === null) {
+            this.#anchor.computeWorldMatrix(true);
+            own = this.#source.getBoundingInfo().boundingBox.extendSize.multiply(this.#anchor.absoluteScaling);
+        } else {
+            mesh.computeWorldMatrix(true);
+            own = mesh.getBoundingInfo().boundingBox.extendSizeWorld;
+        }
+        const across = Math.max(own.x, own.y, own.z);
+        return across > 0 ? Math.max(reach.x, reach.y) / across : null;
     }
 
     /**
@@ -4692,8 +5036,7 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Mark, change or take off the silhouette band of a model node: its halo, else its outline,
-     * else its glow, drawn around the model's outline on screen (src/models/NodeOutlineLayers.ts).
+     * Mark, change or take off the silhouette band of a model node: its ring (`node.outerBorder*`), else its glow, drawn around the model's outline on screen (src/models/NodeOutlineLayers.ts).
      */
     private syncModelMark(): void {
         const model = this.drawnModel;
@@ -4717,28 +5060,21 @@ export class Node implements ModelUser {
     }
 
     /**
-     * The band a model node is marked with: its halo (selection or `node.halo*`), else its
-     * outline, else its glow. Width in pixels: a halo's `(scale - 1) x 6` (3 at the default
-     * 1.45, a line that hugs the model at any zoom: at 9 a small model drawn 20 pixels tall
-     * vanished into a disc of the mark), an outline's width x 4, a glow's strength x 8, each
-     * between 2 and 16.
+     * The band a model node is marked with: its ring (`node.outerBorder*`, a selected node's mark),
+     * else its glow. Width in pixels: a ring's width x 12 (3 at the selection's default 0.225, as the selection halo
+     * it replaced drew it: a line that hugs the model at any zoom, where 9 pixels swallowed a small model drawn 20
+     * pixels tall in a disc of the mark), a glow's strength x 8, each between 2 and 16.
      * @returns The look, or null for no mark.
      */
     private modelMarkLook(): ModelMarkLook | null {
         const pixels = (value: number): number => Math.min(16, Math.max(2, Math.round(value)));
-        const halo = this.haloLook();
-        if (halo !== null && halo.opacity !== 0) {
-            const { rgb } = readColor(halo.color, DEFAULT_SELECTION_STYLE.color);
-            return { color: rgb.toHexString(), thickness: pixels((halo.scale - 1) * 6) };
+        const ring = this.drawnStyle?.outerBorder;
+        if (ring?.color !== undefined && (ring.width ?? 0) > 0 && (ring.opacity ?? 1) > 0) {
+            const { rgb } = readColor(ring.color, DEFAULT_SELECTION_STYLE.color);
+            return { color: rgb.toHexString(), thickness: pixels((ring.width ?? 0) * 12) };
         }
 
         const effect = this.drawnStyle?.effect;
-        if (effect?.outline !== undefined && NodeEffects.outlineDrawn(effect)) {
-            const { rgb } = readColor(NodeEffects.extractColorValue(effect.outline.color), DEFAULT_OUTLINE_COLOR);
-            const width = NodeEffects.outlineWidthOf(this.context.getScene(), effect.outline.width);
-            return { color: rgb.toHexString(), thickness: pixels(width * 4) };
-        }
-
         const glow = NodeEffects.extractColorValue(effect?.glow?.color);
         const strength = effect?.glow?.strength ?? 1;
         if (glow !== undefined && strength > 0) {
@@ -4750,42 +5086,20 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Redraw this node's selection halo from the configuration as it now stands.
-     *
-     * Called for every node when `graph.setSelectionStyle()` changes it. A node with no halo has
-     * nothing to redraw and nothing happens.
-     */
-    refreshSelectionOverlay(): void {
-        if (this.disposed) {
-            return;
-        }
-
-        this.syncHalo();
-    }
-
-    /**
-     * Turn one of this node's two overlays on or off, building it the first time it is needed.
-     * @param kind - Which overlay.
+     * Turn this node's context point on or off, building it the first time it is needed.
+     * @param kind - Which overlay: the context point.
      * @param wanted - Whether it should be drawn.
-     * @param look - The halo's look; the selection style when absent.
      */
-    private showOverlay(
-        kind: "halo" | "context",
-        wanted: boolean,
-        look: GraphSelectionStyleConfig = this.selectionStyle(),
-    ): void {
-        const existing = kind === "halo" ? this.halo : this.contextPoint;
-
-        // A HALO OF OPACITY 0 IS NOT DRAWN AT ALL. Drawn invisible it still covered the node in
-        // the depth and stencil buffers, so an outline on a selected node (`node.outline`) was
-        // painted over the whole node instead of around it. The halo's OWN look: a layer's
-        // halo is drawn even while the selection's own halo is hidden at opacity 0.
-        if (!wanted || (kind === "halo" && look.opacity === 0)) {
+    private showOverlay(kind: "context", wanted: boolean): void {
+        const existing = this.contextPoint;
+        if (!wanted) {
             // Only a drawn overlay makes the node walk each frame (`walksEachFrame`), so hiding one
             // that is not drawn changes nothing the batch needs to hear: a time window that hides
             // 40,000 plain nodes asked it 80,000 times (issue #6025).
             const drawn = existing?.isEnabled() === true;
-            this.hideOverlay(kind, existing);
+            if (existing && !existing.isDisposed()) {
+                existing.setEnabled(false);
+            }
             if (drawn) {
                 this.context.getNodeBatches?.()?.rewalk(this);
             }
@@ -4793,153 +5107,12 @@ export class Node implements ModelUser {
             return;
         }
 
-        const selection = look;
-        const { overlay, built } = this.overlayToShow(kind, existing, selection);
-
-        if (kind === "halo") {
-            this.halo = overlay;
-            // WRITTEN ON EVERY PASS, not only when the halo is built. Every halo in the graph is
-            // an instance of ONE source mesh and shares ONE material, so a selection restyled
-            // while a selection is on screen is this one write -- and it is the same write for
-            // one selected node and for forty thousand. Minting a source mesh per appearance
-            // instead would leave one behind in the cache for every color a color picker
-            // passed through.
-            Node.paintHalo(overlay, look);
-            this.ringLabel(look.scale);
-            // The node's own geometry, stretched about its center so its band is one width all
-            // round (haloAxisScale): a box gets a box, a cylinder a cylinder, and a node drawn
-            // wider than tall a halo as thick at its top as at its sides.
-            this.haloScale = selection.scale;
-            this.scaleHalo(overlay);
-        } else {
-            this.contextPoint = overlay;
-            overlay.scaling.setAll(Math.max(this.size, MIN_OVERLAY_SIZE) * CONTEXT_POINT_SCALE);
-        }
-
+        const overlay = existing && !existing.isDisposed() ? existing : this.createOverlay(kind);
+        this.contextPoint = overlay;
+        overlay.scaling.setAll(Math.max(this.size, MIN_OVERLAY_SIZE) * CONTEXT_POINT_SCALE);
         this.syncOverlayPositions();
-        if (kind === "halo") {
-            this.context.getUpdateManager?.().haloTouched(overlay, built);
-        }
-
         overlay.setEnabled(true);
         this.context.getNodeBatches?.()?.rewalk(this);
-    }
-
-    /**
-     * Scale the halo to the node's drawn scale, stretched about its center so its band is one
-     * width all round (haloAxisScale). Run again whenever the node is drawn at a new scale: the
-     * halo hangs from graph-root, not from the anchor, so a node shrunk to its size on screen
-     * (`node.sizeSpace` "screen" or "pivot") would otherwise sit on a halo at its old size
-     * (issue #10404).
-     * @param halo - The halo.
-     */
-    private scaleHalo(halo: AbstractMesh): void {
-        const own = this.#anchor.scaling;
-        // a 2D halo is grown from the outline in its source already (applyFlatHalo): drawn at the node's own scale
-        const grow = isGrownHalo(halo)
-            ? { x: 1, y: 1, z: 1 }
-            : haloAxisScale(
-                  halo.getBoundingInfo().boundingBox.extendSize,
-                  this.haloScale,
-                  // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it
-                  // (#10435); in the mesh's own units, as the border is built under the anchor: divided by the anchor's
-                  // scale it was counted twice, and a node drawn at its screen size got a halo far past its border
-                  // (#10496)
-                  this.borderReach - this.fillInset(),
-              );
-        halo.scaling.copyFromFloats(own.x * grow.x, own.y * grow.y, own.z * grow.z);
-        this.haloLift = flatHaloLift(halo, own.z);
-    }
-
-    /**
-     * The overlay to draw: the one built already, a spare halo, or a new instance.
-     * @param kind - Which overlay.
-     * @param existing - The one this node holds, or null.
-     * @param selection - The halo's look.
-     * @returns The overlay, and the meshes just built for it: none, its instance, or its instance and its source.
-     */
-    private overlayToShow(
-        kind: "halo" | "context",
-        existing: AbstractMesh | null,
-        selection: GraphSelectionStyleConfig,
-    ): { overlay: AbstractMesh; built: number } {
-        // A halo is the node's own shape, so a node redrawn in another shape needs another halo,
-        // and its own look's material, so a halo changing look needs another one too.
-        const stale = kind === "halo" && existing !== null && this.haloKey !== this.haloSourceKey(selection);
-        if (stale && !existing.isDisposed()) {
-            existing.dispose();
-        }
-
-        if (existing && !stale && !existing.isDisposed()) {
-            return { overlay: existing, built: 0 };
-        }
-
-        const spare = kind === "halo" ? this.takeSpareHalo(selection) : null;
-        if (spare !== null) {
-            return { overlay: spare, built: 0 };
-        }
-
-        // The first halo of a look also builds its source mesh (a cache miss), which the frame must be told of too, or
-        // the first selection on a page thaws the frozen list (issue #10124).
-        const cache = this.context.getMeshCache();
-        const { misses } = cache;
-        const overlay = this.createOverlay(kind, selection);
-        return { overlay, built: cache.misses > misses ? 2 : 1 };
-    }
-
-    /**
-     * A halo another node gave back, in this look, to draw this node's with: a selection moved from one node to another
-     * then builds no mesh, which a frame would have to find and draw (issue #10128).
-     * @param look - The halo's look.
-     * @returns The halo, or null when none is spare.
-     */
-    private takeSpareHalo(look: GraphSelectionStyleConfig): AbstractMesh | null {
-        const key = this.haloSourceKey(look);
-        const spare = spareHalos.get(this.context.getScene())?.get(key);
-        while (spare !== undefined && spare.length > 0) {
-            const halo = spare.pop();
-            if (halo !== undefined && !halo.isDisposed()) {
-                this.haloKey = key;
-                return halo;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Stop drawing one of this node's overlays, keeping it for the next time it is wanted.
-     * @param kind - Which overlay.
-     * @param existing - The overlay, when one was built.
-     */
-    private hideOverlay(kind: "halo" | "context", existing: AbstractMesh | null): void {
-        if (kind === "halo" && existing && !existing.isDisposed() && this.haloKey !== null) {
-            // Given back, hidden, for the next node to draw a halo in this look (`takeSpareHalo`).
-            this.context.getUpdateManager?.().haloTouched(existing, 0);
-            this.spareHalo(this.haloKey, existing);
-            this.halo = null;
-            this.haloKey = null;
-        }
-
-        if (existing && !existing.isDisposed()) {
-            existing.setEnabled(false);
-        }
-
-        if (kind === "halo") {
-            this.ringLabel(null);
-        }
-    }
-
-    /**
-     * Keep the label clear of the halo as it keeps clear of the node, and have the label overlap
-     * pass look again: the label moved with no node moving.
-     * @param scale - The halo's size over the node's, or null when no halo is drawn.
-     */
-    private ringLabel(scale: number | null): void {
-        const { label } = this;
-        if (label?.setRing(scale) === true) {
-            LabelDeclutter.track(this.#anchor.getScene(), this.context, this);
-        }
     }
 
     /**
@@ -4958,7 +5131,7 @@ export class Node implements ModelUser {
      * How far the node's drawn surface reaches from its center at most: its largest half-extent,
      * in the units its position is laid out in.
      *
-     * THE NODE'S OWN EXTENT, not its world one. The node and the halo are children of
+     * THE NODE'S OWN EXTENT, not its world one. The node and its overlays are children of
      * `graph-root`, and an XR gesture scales that root -- so measuring in world space would
      * count the gesture in a value that is compared with layout coordinates and local scalings.
      *
@@ -5260,37 +5433,18 @@ export class Node implements ModelUser {
      * Build one overlay instance for this node.
      *
      * The source mesh is interned in the mesh cache under a fixed name, so the whole graph shares
-     * one sphere and one material per overlay kind: turning the context layer on for 40,000 hidden
-     * nodes allocates 40,000 instances of one mesh, not 40,000 meshes.
-     * @param kind - Which overlay.
-     * @param selection - The halo's look.
+     * one sphere and one material: turning the context layer on for 40,000 hidden nodes allocates
+     * 40,000 instances of one mesh, not 40,000 meshes.
+     * @param _kind - Which overlay: the context point.
      * @returns The instance, parented and ready to be positioned.
      */
-    private createOverlay(kind: "halo" | "context", selection: GraphSelectionStyleConfig): AbstractMesh {
+    private createOverlay(_kind: "context"): AbstractMesh {
         const scene = this.context.getScene();
-        const name = kind === "halo" ? this.haloSourceKey(selection) : CONTEXT_POINT_MESH;
-        const color = kind === "halo" ? selection.color : CONTEXT_POINT_COLOR;
-        const alpha = kind === "halo" ? selection.opacity : CONTEXT_POINT_ALPHA;
-        const shape = kind === "halo" ? this.nodeSourceMesh() : null;
-        const flat = kind === "halo" && this.context.is2D();
-        const inset = this.fillInset();
-        const band = Node.haloBand(shape, selection.scale, this.borderReach - inset, flat, inset);
-        const overlay = this.context.getMeshCache().get(name, () => {
-            // Grown from the node's plain outline, not from its fill: an inside or centered border draws the fill in,
-            // and one almost as wide as the node draws it in to a sliver off its middle, which stretched back out
-            // to the halo's size was thrown far off the node (#10435).
-            const plain = shape === null ? null : this.plainShapeMesh();
-            const source = Node.createOverlaySource(name, color, alpha, scene, plain ?? shape, flat, band);
-            plain?.dispose();
-            return source;
-        });
-
-        if (kind === "halo") {
-            this.haloKey = name;
-        }
-
-        // Never pickable: the halo sits OVER the node it rings, so a pickable halo would take
-        // every click meant for the node underneath it and selection would stop working.
+        const overlay = this.context
+            .getMeshCache()
+            .get(CONTEXT_POINT_MESH, () =>
+                Node.createOverlaySource(CONTEXT_POINT_MESH, CONTEXT_POINT_COLOR, CONTEXT_POINT_ALPHA, scene),
+            );
         overlay.isPickable = false;
 
         const graphRoot = scene.getTransformNodeByName("graph-root");
@@ -5302,256 +5456,30 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Bring the shared halo material into line with the configured appearance.
-     * @param overlay - Any halo instance; its material is the shared one.
-     * @param selection - The color and opacity to draw it in.
-     */
-    private static paintHalo(overlay: AbstractMesh, selection: GraphSelectionStyleConfig): void {
-        const { material } = overlay;
-
-        if (!(material instanceof StandardMaterial)) {
-            return;
-        }
-
-        // The color's own alpha multiplies the configured opacity (issue #2071).
-        const { rgb, alpha } = readColor(selection.color, DEFAULT_SELECTION_STYLE.color);
-
-        material.emissiveColor = rgb;
-        material.alpha = selection.opacity * alpha;
-    }
-
-    /**
-     * Whether a mesh is flat: its geometry has no depth along one axis.
-     * @param mesh - The mesh.
-     * @returns True when one extent is (next to) zero beside the largest.
-     */
-    private static isFlat(mesh: Mesh): boolean {
-        const { extendSize } = mesh.getBoundingInfo().boundingBox;
-        const largest = Math.max(extendSize.x, extendSize.y, extendSize.z);
-        return Math.min(extendSize.x, extendSize.y, extendSize.z) <= largest * 1e-3;
-    }
-
-    /**
-     * Build the one source mesh a kind of overlay is instanced from.
+     * Build the one source mesh the context point is instanced from: a unit sphere.
      * @param name - The mesh name, which is also its cache key.
      * @param color - The color, as a hex string.
      * @param alpha - How opaque it is, in `[0, 1]`.
      * @param scene - The scene to build it in.
-     * @param shape - The node source mesh whose geometry a halo shares, or null for a unit sphere.
-     * @param flat - Whether it is a 2D halo: a sheet in front of the edges (`applyFlatHalo`).
-     * @param band - How far a 2D halo reaches past the node's outline ({@link Node.haloBand}).
      * @returns The source mesh.
      */
-    private static createOverlaySource(
-        name: string,
-        color: string,
-        alpha: number,
-        scene: Scene,
-        shape: Mesh | null,
-        flat = false,
-        band = 0,
-    ): Mesh {
-        let source: Mesh;
-        // In front of the edges' plane, where a lifted 2D halo needs no depth offset.
-        let lifted = false;
-        if (flat && shape?.geometry) {
-            source = new Mesh(name, scene);
-            const front = applyFlatHalo(source, shape, band);
-            source.metadata = { flatHaloFront: front };
-            lifted = front < 0;
-        } else if (shape?.geometry) {
-            // SHARED geometry, not a copy: one halo source per node source costs a material and
-            // no vertices, and Babylon reference-counts the geometry so either can be disposed
-            // first. A new mesh rather than a clone, so nothing of the node's own source -- its
-            // material, its instance color buffer, its visibility -- comes with it.
-            source = new Mesh(name, scene);
-            shape.geometry.applyToMesh(source);
-        } else {
-            source = MeshBuilder.CreateSphere(name, { diameter: 1, segments: 8 }, scene);
-        }
-
-        // Its shader was compiled right after the scene's first frame of nodes (`prepareOverlayShader`).
-        const material = createOverlayMaterial(`${name}-material`, color, alpha, scene);
-        // A halo around a solid draws only its far side. The near side lies in front of the node
-        // it surrounds, and blending it over the node tinted the whole node the halo's color (a
-        // selected blue node drew gray-brown) instead of ringing it. The far side lies behind the
-        // node, so the node hides it inside its own outline and it shows only around it, as a
-        // ring; and from inside the halo every face seen is a far face, so the ring survives the
-        // camera there. A flat node's halo has no far side -- it is one sheet in the node's own
-        // plane, which the zOffset below keeps behind the node -- so it keeps both faces, and so
-        // does a context point, drawn in place of a hidden node with nothing in front of it.
-        material.backFaceCulling = name.startsWith(SELECTION_HALO_MESH) && !Node.isFlat(source);
+    private static createOverlaySource(name: string, color: string, alpha: number, scene: Scene): Mesh {
+        const source = MeshBuilder.CreateSphere(name, { diameter: 1, segments: 8 }, scene);
+        const material = new StandardMaterial(`${name}-material`, scene);
+        // Unlit on purpose: an overlay is a marker, and a marker that changes shade as the camera
+        // orbits reads as another node rather than as an annotation on one.
+        material.disableLighting = true;
+        const painted = readColor(color, CONTEXT_POINT_COLOR);
+        material.emissiveColor = painted.rgb;
+        material.diffuseColor = Color3.Black();
+        material.specularColor = Color3.Black();
+        material.alpha = alpha * painted.alpha;
+        // drawn in place of a hidden node with nothing in front of it, so both faces show
+        material.backFaceCulling = false;
         material.cullBackFaces = false;
-        // Some far faces of a tetrahedron, a torus, or a box or cone seen at an angle lie in front of the node's
-        // middle, where its border, outer border and plates are drawn as flat rings: kept behind them (#10499). A
-        // 3D view's camera is a perspective one.
-        if (material.backFaceCulling && !flat) {
-            keepBehindMiddle(material);
-        }
-        // Drawn just behind a surface it shares a depth with, so around a flat node -- whose
-        // scaled copy lies in the node's own plane -- the halo shows as a rim around the node
-        // instead of fighting it for the same pixels. Too small to move a 3D halo visibly. A 2D
-        // halo lifted in front of the edges is already behind its node's front, and the offset
-        // would push it back into the edges' plane (issue #7453).
-        material.zOffsetUnits = lifted ? 0 : 4;
         source.material = material;
 
         return source;
-    }
-
-    /**
-     * This node's shape at its plain outline, as it is drawn with no border, when a border drew its fill in from it.
-     * @returns A new mesh the caller disposes, or null when the fill is drawn at the outline.
-     */
-    private plainShapeMesh(): Mesh | null {
-        const shape = this.drawnStyle?.shape;
-        if (shape?.type === undefined || this.drawnModel !== null || this.fillInset() <= 0) {
-            return null;
-        }
-        return NodeMesh.createPlain(
-            { styleId: `${this.#anchor.name}|plain`, is2D: this.context.is2D(), size: this.size },
-            shape,
-            this.context.getScene(),
-        );
-    }
-
-    /**
-     * The source mesh this node is drawn from, whether its own mesh or a batch draws it.
-     * @returns The mesh whose geometry the node is drawn with.
-     */
-    private nodeSourceMesh(): Mesh | null {
-        // #source, not #mesh: a row a batch draws has no mesh, and its halo still takes its shape
-        return this.#source instanceof Mesh ? this.#source : null;
-    }
-
-    /**
-     * The cache key of the halo source for this node's current shape and the halo's look: one per
-     * node source mesh in the selection's own look, so every selected node of one shape shares
-     * one halo source, and one more per color and opacity a layer's halo asks for. Every
-     * halo of one source shares one material, so two looks cannot share a source.
-     * @param look - The halo's look.
-     * @returns The key.
-     */
-    private haloSourceKey(look: GraphSelectionStyleConfig): string {
-        const is2D = this.context.is2D();
-        const inset = this.fillInset();
-        const band = Node.haloBand(this.nodeSourceMesh(), look.scale, this.borderReach - inset, is2D, inset);
-        return Node.haloSourceName(this.#anchor.name, look, this.selectionStyle(), is2D, band);
-    }
-
-    /**
-     * How far a 2D halo reaches past its node's outline, in the node mesh's own units: the look's `scale - 1` times the
-     * smaller half-extent across the face, past a border drawn beyond the outline -- the band {@link haloAxisScale}
-     * grows each axis by. Built into the halo's source (applyFlatHalo), so it is rounded to three figures to keep the
-     * sources few. 0 for a 3D halo, which is still grown per axis.
-     *
-     * ponytail: a 3D halo is the shape scaled per axis (haloAxisScale), not grown from its outline; issue #10949
-     * tracks moving it, and a 3D flat shape's, onto growOutline too.
-     * @param shape - The node source mesh.
-     * @param scale - The look's scale.
-     * @param border - How far the node's border reaches past its plain outline, in the mesh's units.
-     * @param is2D - Whether the view is 2D.
-     * @param inset - How far in from its plain outline a border draws the node's fill, which `shape` is drawn at.
-     * @returns The band.
-     */
-    private static haloBand(shape: Mesh | null, scale: number, border: number, is2D: boolean, inset = 0): number {
-        if (!is2D || shape === null) {
-            return 0;
-        }
-        const { extendSize } = shape.getBoundingInfo().boundingBox;
-        const face = Math.min(extendSize.x, extendSize.y) + inset;
-        const band = (face > 0 ? (scale - 1) * face : 0) + border;
-        return Number(band.toPrecision(3));
-    }
-
-    /**
-     * The cache key of the halo source around a node source in a look ({@link Node.haloSourceKey}).
-     * @param shapeName - The node source's name, which its instances and anchors carry too.
-     * @param look - The halo's look.
-     * @param selection - The selection style.
-     * @param is2D - Whether the view is 2D.
-     * @param band - A 2D halo's band, built into its source ({@link Node.haloBand}).
-     * @returns The key.
-     */
-    private static haloSourceName(
-        shapeName: string,
-        look: GraphSelectionStyleConfig,
-        selection: GraphSelectionStyleConfig,
-        is2D: boolean,
-        band: number,
-    ): string {
-        const view = is2D ? [":2d", String(band)].join(":") : "";
-        const key = `${SELECTION_HALO_MESH}:${shapeName}${view}`;
-        // ponytail: one cached source per halo color and opacity ever drawn; evict unused
-        // ones if a continuous halo color encoding ever shows up in a profile.
-        return look.color === selection.color && look.opacity === selection.opacity
-            ? key
-            : `${key}:${look.color}:${String(look.opacity)}`;
-    }
-
-    /**
-     * The source mesh every halo of a look around a node source is drawn from, painted in that look: the one a
-     * `Node`'s halo is an instance of, and that a node batch draws the halos of its rows with no `Node` from.
-     * @param cache - The mesh cache.
-     * @param shape - The node source mesh.
-     * @param look - The halo's look.
-     * @param selection - The selection style.
-     * @param is2D - Whether the view is 2D.
-     * @returns The halo source.
-     * @internal
-     */
-    static haloSource(
-        cache: MeshCache,
-        shape: Mesh,
-        look: GraphSelectionStyleConfig,
-        selection: GraphSelectionStyleConfig,
-        is2D: boolean,
-    ): Mesh {
-        const band = Node.haloBand(shape, look.scale, 0, is2D);
-        const name = Node.haloSourceName(shape.name, look, selection, is2D, band);
-        const source = cache.sourceFor(name, () =>
-            Node.createOverlaySource(name, look.color, look.opacity, shape.getScene(), shape, is2D, band),
-        );
-        Node.paintHalo(source, look);
-        return source;
-    }
-
-    /**
-     * The halo a row drawn with no `Node` carries, as a `Node` painted the same would draw it ({@link Node.showOverlay}):
-     * its source, and its matrix against the row's place -- the shape stretched to an even band, and a 2D halo
-     * lifted in front of the edges. Such a row sits at its source's own size, and is never selected itself: the
-     * selection draws on it only through a layer. Its band starts past the row's border, as a `Node`'s does.
-     * @param cache - The mesh cache.
-     * @param shape - The row's source mesh.
-     * @param layer - The halo its paint carries.
-     * @param selection - The selection style.
-     * @param is2D - Whether the view is 2D.
-     * @param borderReach - How far the row's border reaches past its fill.
-     * @returns The two, or null when the row draws no halo.
-     * @internal
-     */
-    static rowHalo(
-        cache: MeshCache,
-        shape: Mesh,
-        layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined,
-        selection: GraphSelectionStyleConfig,
-        is2D: boolean,
-        borderReach = 0,
-    ): { source: Mesh; matrix: ArrayLike<number> } | null {
-        const look = haloLookOf(layer, selection, false);
-        if (look === null || look.opacity === 0) {
-            return null;
-        }
-
-        const source = Node.haloSource(cache, shape, look, selection, is2D);
-        // a 2D halo is grown from the outline in its source already (applyFlatHalo)
-        const grow = isGrownHalo(source)
-            ? { x: 1, y: 1, z: 1 }
-            : haloAxisScale(source.getBoundingInfo().boundingBox.extendSize, look.scale, borderReach);
-        const matrix = Matrix.Scaling(grow.x, grow.y, grow.z);
-        // the 2D camera looks along +z, so toward it is down z (`syncOverlayPositions`)
-        matrix.setTranslationFromFloats(0, 0, -sourceHaloLift(source, 1));
-        return { source, matrix: matrix.m };
     }
 
     /**
@@ -5563,12 +5491,6 @@ export class Node implements ModelUser {
      */
     private syncOverlayPositions(): void {
         this.followRow();
-        if (this.halo && !this.halo.isDisposed()) {
-            this.halo.position.copyFrom(this.#anchor.position);
-            // the 2D camera looks along +z, so toward it is down z
-            this.halo.position.z -= this.haloLift;
-        }
-
         if (this.contextPoint && !this.contextPoint.isDisposed()) {
             this.contextPoint.position.copyFrom(this.#anchor.position);
         }
@@ -5700,6 +5622,48 @@ export class Node implements ModelUser {
         this.syncShapeTexts(o, rebuild);
         this.syncXlabel(o, rebuild);
         this.syncOwnLabel(o, rebuild);
+        this.syncExtraLabels(o, rebuild);
+    }
+
+    /**
+     * Bring the further labels on screen (`node.labels`) into line with one resolved style: each
+     * block `StylePainter` resolved into `style.labels` is built as the label is. Rebuilt only when
+     * what they are drawn from changes, or the mesh they hang from was replaced.
+     * @param o - The resolved style.
+     * @param rebuild - True to build them again even when they ask for what is drawn.
+     */
+    private syncExtraLabels(o: NodeStyleConfig, rebuild: boolean): void {
+        // Held back with the label, by label sampling (see syncOwnLabel).
+        const drawn = this.labelsWithheld ? [] : drawnLabelsOf(o);
+        const key = drawnLabelsKey(drawn, (block) => this.extractLabelText(block));
+        if (!rebuild && key === this.drawnExtraLabels) {
+            return;
+        }
+
+        this.disposeExtraLabels();
+        this.drawnExtraLabels = key;
+        for (const { id, block } of drawn) {
+            this.extraLabels.set(id, this.createLabel({ ...o, label: block }));
+        }
+    }
+
+    /** Take the further labels (`node.labels`) off screen. */
+    private disposeExtraLabels(): void {
+        for (const label of this.extraLabels.values()) {
+            label.dispose();
+        }
+
+        this.extraLabels.clear();
+    }
+
+    /**
+     * Whether any of this node's labels is on screen: the label, or a further label (`node.labels`).
+     * What label sampling reads to tell a built node from a held-back one.
+     * @internal
+     * @returns True when one is.
+     */
+    get labelsBuilt(): boolean {
+        return this.label !== undefined || this.extraLabels.size > 0;
     }
 
     /**
@@ -5710,6 +5674,7 @@ export class Node implements ModelUser {
     resampleLabel(): void {
         if (this.drawnStyle !== null) {
             this.syncOwnLabel(this.drawnStyle, true);
+            this.syncExtraLabels(this.drawnStyle, true);
         }
     }
 
@@ -5722,8 +5687,15 @@ export class Node implements ModelUser {
         // a table label draws its words in its cells
         const wanted = this.tableTexts === null ? drawnText(o.label) : undefined;
         const text = wanted === undefined ? undefined : this.extractLabelText(wanted);
-        // Label sampling may hold the label back until its screen cell picks this node.
-        const withheld = LabelDeclutter.withholds(this.#anchor.getScene(), this.context, this, wanted !== undefined);
+        // Label sampling may hold the labels back until its screen cell picks this node; the
+        // further labels (`node.labels`) are held back with the label, so they count as wanting one.
+        const withheld = LabelDeclutter.withholds(
+            this.#anchor.getScene(),
+            this.context,
+            this,
+            wanted !== undefined || drawnLabelsOf(o).length > 0,
+        );
+        this.labelsWithheld = withheld;
 
         const textIsNode = Node.textIsNode(o);
         if (
@@ -5788,6 +5760,8 @@ export class Node implements ModelUser {
             ...(place ? { offsetX: place[0], offsetY: place[1] } : {}),
             ...wanted,
         };
+        // its animation starts with the label's, on the first frame at rest
+        oweLabelAnimations(this.#anchor.getScene());
         this.xlabelLabel = Node.passThrough(
             new RichTextLabel(this.#anchor.getScene(), this.createLabelOptions(String(wanted.text), style)),
         );
@@ -5857,7 +5831,17 @@ export class Node implements ModelUser {
 
         const scene = this.#anchor.getScene();
         const style = { ...o.label, location: "center" as const, attachOffset: 0, offsetX: 0, offsetY: 0 };
-        this.shapeTextLabels = texts.map(([x, y, text, look], at) => {
+        // A text with no point of its own sits one of the previous text's lines below it, at its x.
+        let previous: { readonly x: number; readonly y: number; readonly label: RichTextLabel } | undefined;
+        this.shapeTextLabels = texts.map(([x, y, text, look], i) => {
+            // right and down on screen
+            const at =
+                x !== undefined && y !== undefined
+                    ? { x: x * half.x, y: -y * half.y }
+                    : {
+                          x: previous?.x ?? 0,
+                          y: previous === undefined ? 0 : previous.y + previous.label.worldLineHeight,
+                      };
             const options = this.createLabelOptions(text, {
                 ...style,
                 ...(look.size === undefined ? {} : { letterSize: look.size * 2 * half.y }),
@@ -5865,14 +5849,15 @@ export class Node implements ModelUser {
                 ...(look.font === undefined ? {} : { font: look.font }),
                 ...(look.rotation === undefined ? {} : { rotation: look.rotation }),
             });
-            return Node.passThrough(
+            const label = Node.passThrough(
                 new RichTextLabel(scene, {
-                    ...(at < own.length || k === 1 ? options : shrunkLetters(options, k)),
-                    // right and down on screen
-                    offsetX: x * half.x,
-                    offsetY: -y * half.y,
+                    ...(i < own.length || k === 1 ? options : shrunkLetters(options, k)),
+                    offsetX: at.x,
+                    offsetY: at.y,
                 }),
             );
+            previous = { ...at, label };
+            return label;
         });
     }
 
@@ -5885,7 +5870,16 @@ export class Node implements ModelUser {
      * is rebuilt so it does not keep saying what a layer has just stopped saying.
      */
     private syncTooltip(): void {
-        if (this.tooltip === undefined || isEqual(this.wantedTooltip(), this.shownTooltip)) {
+        if (this.tooltip === undefined) {
+            // The pointer arrived before the words did (a layer added, or its paint landing, while
+            // the reader rests on the node): nothing else will draw the tooltip until they leave.
+            if (this.context.getSelectionManager?.()?.isHovered(this.id) === true) {
+                this.showTooltip();
+            }
+            return;
+        }
+
+        if (isEqual(this.wantedTooltip(), this.shownTooltip)) {
             return;
         }
 
@@ -5935,6 +5929,8 @@ export class Node implements ModelUser {
                 onTop: true,
             }),
         );
+        // drawn on a pointer's arrival, when the graph is already at rest: its animation starts now
+        this.tooltip.startAnimation();
         this.context.getNodeBatches?.()?.rewalk(this);
     }
 
@@ -6033,6 +6029,7 @@ export class Node implements ModelUser {
         // Labels that would overlap on screen are thinned out when `labels.declutter` is on; see
         // LabelDeclutter.
         LabelDeclutter.track(scene, this.context, this);
+        const ringed = this.ringScale();
         // Its animation starts on the first frame at rest with no style paint left to draw.
         oweLabelAnimations(scene);
         labelOptions.glyphs = this.context.getStyles().config.behavior.labels.labelText === "glyphs";
@@ -6048,10 +6045,7 @@ export class Node implements ModelUser {
             label.labelMesh.isPickable = true;
             label.labelMesh.metadata = { nodeId: this.id };
         }
-
-        if (this.halo?.isEnabled() === true) {
-            label.setRing(this.haloLook()?.scale ?? null);
-        }
+        label.setRing(ringed);
 
         return label;
     }

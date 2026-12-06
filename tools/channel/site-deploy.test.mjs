@@ -142,7 +142,11 @@ describe("site-deploy.yml", () => {
     it("reports each job's result to the store's durations, which a site repository may write", () => {
         const r = runReport();
         assert.equal(r.status, 0, r.stderr);
-        assert.ok(r.args.includes("https://results.example/v1/durations"), r.args.join(" "));
+        // r.args is curl's argument list: the address is one whole argument
+        assert.ok(
+            r.args.some((arg) => arg === "https://results.example/v1/durations"),
+            r.args.join(" "),
+        );
         assert.ok(r.args.includes("Authorization: Bearer oidc-token"));
         const body = JSON.parse(r.args[r.args.indexOf("--data") + 1]);
         assert.deepEqual(
@@ -184,10 +188,10 @@ describe("site-deploy.yml", () => {
 describe("graphty/sites/nightly.json", () => {
     const config = JSON.parse(readFileSync(new URL("../../graphty/sites/nightly.json", import.meta.url), "utf8"));
 
-    it("names the nightly site, its own datasets, the shared PostHog project and styles from files", () => {
+    it("names the nightly site, its own datasets, the shared PostHog project, styles from files and the Style panel v2", () => {
         assert.deepEqual(config, {
             site: "nightly",
-            features: ["file-styles"],
+            features: ["file-styles", "style-panel-v2"],
             datasets: "https://nightly.graphty.app/data/graph-samples/v1/",
             sentryEnvironment: "nightly",
             analytics: {

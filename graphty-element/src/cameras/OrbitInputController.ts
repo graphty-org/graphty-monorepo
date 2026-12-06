@@ -2,6 +2,7 @@
 import Hammer from "hammerjs";
 
 import { type CanvasKeyAction, canvasKeyAction } from "../catalog/canvasKeys";
+import { CameraKeys } from "./cameraKeysRoot";
 import { type CameraGestureKind, type GestureEndHooks, owePress, WheelRun } from "./gestureEnd";
 import { wheelZoomFactor } from "./InputUtils";
 import { OrbitCameraController, OrbitConfig } from "./OrbitCameraController";
@@ -41,6 +42,8 @@ function axisOf(plus: boolean, minus: boolean): number {
 export class OrbitInputController implements GestureEndHooks {
     /** Told once when a reader's camera gesture ends; see `camera:gesture-end`. */
     public onGestureEnd: ((kind: CameraGestureKind) => void) | null = null;
+    /** Asks the render loop for one more frame, for a camera key pressed off the canvas. */
+    public requestFrame: (() => void) | null = null;
     /** Told at each press, the moment it happens; see the camera manager's `onPress`. */
     public onPress: (() => void) | null = null;
     /** What the pointer drag under way has done, once it moved the camera. */
@@ -77,6 +80,8 @@ export class OrbitInputController implements GestureEndHooks {
     private readonly config: OrbitConfig;
     private hammer: HammerManager | null = null;
     private enabled = false;
+    /** The camera keys, on the canvas and on the root `graphty-element`'s `cameraKeysRoot` sets. */
+    readonly keys: CameraKeys;
 
     /**
      * Whether the wheel zooms toward the point under the pointer rather than toward the view's
@@ -319,6 +324,10 @@ export class OrbitInputController implements GestureEndHooks {
      */
     constructor(canvas: HTMLCanvasElement, controller: OrbitCameraController) {
         this.canvas = canvas;
+        this.keys = new CameraKeys(this.canvas, this.keyDownHandler, this.keyUpHandler, this.releaseKeys, () => {
+            // Off the canvas, so the render loop, resting, was not woken by it.
+            this.requestFrame?.();
+        });
         this.controller = controller;
         this.config = controller.config;
 
@@ -417,10 +426,7 @@ export class OrbitInputController implements GestureEndHooks {
         this.canvas.addEventListener("wheel", this.wheelHandler, { passive: false });
         this.canvas.addEventListener("contextmenu", this.contextMenuHandler);
 
-        this.canvas.addEventListener("keydown", this.keyDownHandler);
-        this.canvas.addEventListener("keyup", this.keyUpHandler);
-        this.canvas.addEventListener("blur", this.releaseKeys);
-        document.addEventListener("visibilitychange", this.releaseKeys);
+        this.keys.attach();
 
         if (!this.hammer) {
             this.attachMouseTouch();
@@ -446,10 +452,7 @@ export class OrbitInputController implements GestureEndHooks {
         this.canvas.removeEventListener("wheel", this.wheelHandler);
         this.canvas.removeEventListener("contextmenu", this.contextMenuHandler);
 
-        this.canvas.removeEventListener("keydown", this.keyDownHandler);
-        this.canvas.removeEventListener("keyup", this.keyUpHandler);
-        this.canvas.removeEventListener("blur", this.releaseKeys);
-        document.removeEventListener("visibilitychange", this.releaseKeys);
+        this.keys.detach();
         this.releaseKeys();
         // Input taken away (a node drag, another camera) ends nothing a reader can finish.
         this.dragKind = null;

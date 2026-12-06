@@ -9,6 +9,7 @@
 import { z } from "zod";
 
 import { DataConfig } from "../config/DataConfig";
+import { FRAMING_EXTENT_VALUES } from "../config/Framing";
 import { GraphBehaviorOpts } from "../config/GraphBehavior";
 import { GraphStyle, LayoutTransition } from "../config/GraphStyle";
 
@@ -78,7 +79,7 @@ export const CONFIG_KEYS: ReadonlyMap<string, ConfigKey> = new Map<string, Confi
     ["runAlgorithmsOnLoad", { group: "runAlgorithmsOnLoad", schema: z.boolean().default(false) }],
     ["background", { group: "background", schema: GraphStyle.shape.background }],
     ["selectionStyle", { group: "selectionStyle", schema: unwrap(GraphStyle.shape.selection).prefault({}) }],
-    // Unset by default: set, the starting rows gain the Pinned row, drawing this halo.
+    // Unset by default: set, the starting rows gain the Pinned row, drawing this ring.
     ["pinnedStyle", { group: "pinnedStyle", schema: unwrap(GraphStyle.shape.selection) }],
     // Unset by default: set, the starting Hovered row draws this halo.
     ["hoveredStyle", { group: "hoveredStyle", schema: unwrap(GraphStyle.shape.selection) }],
@@ -104,7 +105,7 @@ export const CONFIG_KEYS: ReadonlyMap<string, ConfigKey> = new Map<string, Confi
             group: "framing",
             schema: z
                 .strictObject({
-                    extent: z.enum(["drawn", "centers"]),
+                    extent: z.enum(FRAMING_EXTENT_VALUES),
                     padding: z.number().min(0).optional(),
                     box: z
                         .strictObject({

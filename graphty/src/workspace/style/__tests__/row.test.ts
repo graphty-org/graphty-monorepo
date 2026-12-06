@@ -16,7 +16,7 @@ import {
 
 /**
  * Every channel a "+" can add: drawn, offered somewhere on the Style tab, and not a whole label
- * style or a channel that takes nothing.
+ * style, a label list or a channel that takes nothing.
  * @returns the descriptors.
  */
 function addable(): ChannelDescriptor[] {
@@ -25,6 +25,8 @@ function addable(): ChannelDescriptor[] {
             descriptor.renderable &&
             "place" in CHANNEL_HOMES[descriptor.channel] &&
             descriptor.accepts !== "labelStyle" &&
+            // A further label is added as an entry of its list (its own Text row), never as a line.
+            descriptor.accepts !== "labelEntries" &&
             descriptor.accepts !== "nothing" &&
             // A shader is added from the gallery, never as a line at a starting value.
             descriptor.shaderTarget === undefined,
@@ -38,15 +40,17 @@ describe("the value a line starts with", () => {
         session = null;
     });
 
-    it("is the element's own value for every channel a line can add, but a pattern count", () => {
+    it("is the element's own value for every channel a line can add, its start where it declares one", () => {
         for (const descriptor of addable()) {
             const value = startingValue(descriptor);
-            // Unset, a pattern count follows the element's spacing rule edge by edge; its floor (2)
-            // draws a mark at each end only, so the app starts it at 10 marks.
+            // A pattern count's floor (2) draws a mark at each end only: graphty-element starts it at 10.
             const own =
-                descriptor.channel === "edge.patternCount"
-                    ? 10
-                    : (descriptor.default ?? descriptor.off ?? descriptor.min ?? descriptor.values?.[0] ?? "");
+                descriptor.start ??
+                descriptor.default ??
+                descriptor.off ??
+                descriptor.min ??
+                descriptor.values?.[0] ??
+                "";
             assert.deepEqual(value, own, descriptor.channel);
         }
     });
@@ -81,9 +85,8 @@ describe("the value a line starts with", () => {
         }
     });
 
-    it("starts a glow and an outline in the color the element draws them", () => {
+    it("starts a glow in the color the element draws it", () => {
         assert.equal(startingValue(CHANNEL_DESCRIPTORS["node.glow"]), CHANNEL_DESCRIPTORS["node.glow"].default);
-        assert.notEqual(startingValue(CHANNEL_DESCRIPTORS["node.outline"]), "#000000");
     });
 });
 

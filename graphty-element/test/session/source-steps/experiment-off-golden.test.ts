@@ -89,9 +89,10 @@ describe("source-steps off: nothing changes", () => {
             ["Everything", "Filtered Out", "Selected", "Hovered", "Peeked"],
         );
         assert.notInclude(JSON.stringify(rows), "graphty:source-draft");
-        // Taken with the experiment off: the rows as every consumer gets them today.
+        // Taken with the experiment off: the rows as every consumer gets them today (Selected draws its ring as
+        // node.outerBorder*, in the gold selection color, and Peeked its slate ring and edge outline).
         const digest = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
-        assert.strictEqual(digest, "17b33a1806b4bb3a5aea2b4f7067ad879c012d923d3ec650fd779a67bb1d4b28");
+        assert.strictEqual(digest, "afea44a173fbf627d86042c37c9e16b71acef72a764edf06e271e9a375fedb3a");
         const reads = await session.styles.add({
             name: "Draft",
             target: "node",

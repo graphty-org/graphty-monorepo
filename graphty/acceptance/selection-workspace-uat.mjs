@@ -146,10 +146,11 @@ class Visit {
             if (this.side === "edge") {
                 await this.page.getByRole("tab", { name: /^Edge/ }).first().click();
             }
+            // v1's Style Nodes... button, or the v2 Style panel's Select nodes... line
+            const many = `${this.many[0].toUpperCase()}${this.many.slice(1)}`;
             await this.page
-                .getByRole("button", {
-                    name: `Style ${this.many[0].toUpperCase()}${this.many.slice(1)}...`,
-                })
+                .getByRole("button", { name: new RegExp(String.raw`^(Style ${many}|Select ${this.many})\.\.\.`) })
+                .first()
                 .click();
             await this.ws.waitFor();
         } else {
@@ -1057,7 +1058,7 @@ async function walkRow(page, row) {
 // A layer saved by Done opens again as the same cards with the same counts.
 async function reopenSame(v) {
     await v.page.getByRole("button", { name: "Graph", exact: true }).click();
-    await v.page.getByRole("button", { name: /^Style Nodes\.\.\./ }).click();
+    await v.page.getByRole("button", { name: /^Select nodes\.\.\./ }).click();
     await v.ws.waitFor();
     await v.check("reopen");
     await assertOrder(v, "reopen");
@@ -1308,7 +1309,7 @@ const reopenOrder = async (page) => {
     await v.page.mouse.click(520, 80);
     await v.leave("done");
     await v.page.getByRole("button", { name: "Graph", exact: true }).click();
-    await v.page.getByRole("button", { name: /^Style Nodes\.\.\./ }).click();
+    await v.page.getByRole("button", { name: /^Select nodes\.\.\./ }).click();
     await v.ws.waitFor();
     await v.unfold(0);
     await v.step(0, 0).getByRole("checkbox").first().waitFor();

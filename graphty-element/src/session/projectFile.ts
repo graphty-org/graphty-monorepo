@@ -22,7 +22,15 @@ import { GENERATOR_CATALOG } from "@graphty/graph-samples";
 
 import type { CameraState } from "../camera/types";
 import { sourceDescriptors } from "../catalog/sources";
-import { type EdgeId, type NodeId, PROJECT_FILE, type RunId, type Scope, type SourceKey } from "../catalog/types";
+import {
+    type EdgeId,
+    type NodeId,
+    PROJECT_FILE,
+    type RunId,
+    type Scope,
+    type SourceKey,
+    type StyleDocument,
+} from "../catalog/types";
 import { type GraphtyErrorCode, type GraphtyWarningCode } from "../errors/codes";
 import { GraphtyError, isGraphtyError } from "../errors/GraphtyError";
 import { ANNOTATIONS_VALUE, drawnAnnotationsOf } from "./annotations";
@@ -47,6 +55,7 @@ import type { ProjectFileHandle } from "./document2/codecs/fileHandles";
 import type { OpenChoices } from "./document2/document";
 import type { ProjectFileFacts, ProjectSaveFacts } from "./document2/facts";
 import type { DocumentCode, DocumentProblem, DocumentSection, SourceStorage } from "./document2/types";
+import { loadDocumentFonts } from "./fonts";
 import { expandedGraph } from "./groups";
 import { ISSUES_VALUE, type IssueState } from "./issues";
 import { loadLineOf } from "./loadLine";
@@ -2119,6 +2128,10 @@ async function clearInto(tx: TransactionScope, playback: unknown): Promise<void>
 
     await clearStyleRows(tx);
 
+    // So no uploaded font carries from one project into the next.
+    for (const font of tx.fonts.list()) {
+        await tx.fonts.remove(font.family);
+    }
     // So no saved palette carries from one project into the next.
     for (const palette of tx.styles.savedPalettes()) {
         await tx.styles.removeSavedPalette(palette.id);
@@ -2391,6 +2404,8 @@ async function addStylesAndNotes(
     const { tx, problems } = opening;
     for (const { kind: _kind, ...style } of members.get("graphty-style") ?? []) {
         await attempt(opening, "styles", async () => {
+            // Its fonts' faces load first, so the first label built in one already has it.
+            problems.push(...(await loadDocumentFonts(style.fonts as StyleDocument["fonts"])));
             const report = await tx.styles.applyTemplate(remap(style) as never, { keepEnabled });
             for (const fact of report.shaders ?? []) {
                 if (fact.code === "shader.unknown") {

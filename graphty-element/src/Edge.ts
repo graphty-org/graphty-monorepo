@@ -28,10 +28,18 @@ import { dataManagerInternals } from "./managers/DataManager";
 import type { GraphContext } from "./managers/GraphContext";
 import { LabelDeclutter } from "./managers/LabelDeclutter";
 import type { RowRenumbering } from "./managers/RowRenumbering";
-import { bootstrapEdgePaint, type EdgePaint } from "./managers/StylePainter";
+import {
+    bootstrapEdgePaint,
+    changedTooltip,
+    drawnLabelsKey,
+    drawnLabelsOf,
+    type EdgePaint,
+} from "./managers/StylePainter";
 import { type ArrowCap, type ArrowCapBatch, pulledCapHosts } from "./meshes/ArrowCapBatch";
 import { type ArrowStackPart, parseArrowStack } from "./meshes/arrowStack";
+import { parseBends } from "./meshes/channelTexts";
 import type { JoinedPatternKind } from "./meshes/CustomLineRenderer";
+import type { BundleEdge, BundleOptions } from "./meshes/edgeBundling";
 import type { EdgeEffectBatch, ShadedEdgeBatch } from "./meshes/EdgeEffectBatch";
 import { gradientColorList, gradientPieceColors } from "./meshes/edgeGradient";
 import { EDGE_STATE_BITS } from "./meshes/edgeJoinShader";
@@ -55,7 +63,6 @@ import {
     liftRoute,
     loopTeardrop,
     type MidpointHeads,
-    parseBends,
     parsePort,
     pointFromEnd,
     raisedArc,
@@ -81,6 +88,7 @@ import {
 } from "./meshes/edgeTrim";
 import { TEE_DEPTH } from "./meshes/FilledArrowRenderer";
 import { batchUploadFrames } from "./meshes/FrameRoster";
+import { oweLabelAnimations } from "./meshes/labelAnimationDebt";
 import type { ColumnRow } from "./meshes/NodeBatch";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { movingTexel } from "./meshes/pulledAnimatedLine";
@@ -132,6 +140,13 @@ const EDGE_LABEL_LOCATION: AttachPosition = "center";
 const EDGE_LABEL_OFFSET = 0;
 
 /**
+ * How wide the band an edge text's `"target-width"` or `"words-in-target"` box is measured against is, in the text's
+ * own line heights (`LabelStyle.box`): an edge has no box of its own, and its line's length would carry an end caption
+ * half a line from its end and grow a small text's texture past what a texture can hold.
+ */
+const EDGE_TEXT_BAND_LINES = 6;
+
+/**
  * Whether an end placed last frame is where it is now, to a thousandth: Babylon's `equalsWithEpsilon` read inline. The
  * update pass asks it twice of every edge on every frame, and through the vector's accessors and `WithinEpsilon` it
  * was a fifth of placing 100,000 edges after a layout switch on the "objects" path (issue #10638).
@@ -156,6 +171,9 @@ const DRAWN_ENDS: EdgePosition = { src: { x: 0, y: 0, z: 0 }, dst: { x: 0, y: 0,
  * placed it: up and left, its lower right corner on the middle, the first place Graphviz's lib/label/xlabels.c tries.
  */
 const EDGE_XLABEL_LOCATION: AttachPosition = "top-left";
+
+/** Where an edge's tooltip hangs from the line's middle when its block does not say: up and right, as a node's. */
+const EDGE_TOOLTIP_LOCATION: AttachPosition = "top-right";
 
 /**
  * Where a caption hangs from the cap it belongs to, when its own block does not say.
@@ -281,21 +299,27 @@ function pulledLook(style: EdgeStyleConfig): boolean {
             EdgeMesh.pulledPattern(style, line.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH) !== null &&
             drawnText(style.label) === undefined &&
             (EdgeMesh.drawsNoCap(style.arrowHead) || pulledHeadOf(style) !== null) &&
-            EdgeMesh.drawsNoCap(style.arrowTail) &&
-            style.band?.color === undefined;
+            EdgeMesh.drawsNoCap(style.arrowTail);
         pulledLookOf.set(style, pulls);
     }
 
     return pulls;
 }
 
-/** Which of an edge's caps an entry of {@link Edge.drawnCaps} is: an end's, or one drawn part-way along the line. */
 /**
  * How far behind the line, along the 2D camera's view (+z), an edge's outline band is drawn: far
  * above the depth buffer's resolution there and far below anything a reader could see.
  */
 const OUTLINE_BEHIND = 0.002;
 
+/**
+ * How far an edge's outline band is pushed back in depth in 3D (a material's `zOffset` and `zOffsetUnits`), so the
+ * line it cases wins every pixel they share and the band shows only beside it. A selected edge's band is pulled
+ * forward instead ({@link HALO_DEPTH_OFFSET}), and is open down the middle; an outline is drawn whole.
+ */
+const OUTLINE_DEPTH_OFFSET = 2;
+
+/** Which of an edge's caps an entry of {@link Edge.drawnCaps} is: an end's, or one drawn part-way along the line. */
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 /**
@@ -849,13 +873,27 @@ function unparkCap(cap: ArrowCap): boolean {
 }
 
 /**
+ * What a style asks of the force-directed bundles (`line.route` "bundled" and its two settings), as one key.
+ * @param style - The style.
+ * @returns The key; empty for an edge drawn another way.
+ */
+function bundleKeyOf(style: EdgeStyleConfig | null): string {
+    const line = style?.line;
+    return line?.route === "bundled" ? `${String(line.bundleStrength)}|${String(line.bundleIterations)}` : "";
+}
+
+/**
  * Represents a directed edge between two nodes in the graph visualization.
  * Handles rendering of edge lines, arrow heads/tails, and labels with support for various styles.
  */
 export class Edge {
+    /** The graph this edge belongs to. */
     parentGraph: Graph | GraphContext;
+    /** The options the edge was made with. */
     opts: EdgeOpts;
+    /** The id of the node the edge starts at. */
     readonly srcId: NodeIdType;
+    /** The id of the node the edge ends at. */
     readonly dstId: NodeIdType;
 
     /**
@@ -1403,8 +1441,8 @@ export class Edge {
     /** This edge's slots in {@link Edge.outlineBatch}, one per piece of its line. */
     private outlineSlots: number[] = [];
 
-    /** The bands drawn beneath (`line.underlay`) and over (`line.overlay`) this edge's line, with their slots. */
-    private haloBands: { kind: "underlay" | "overlay"; batch: EdgeLineBatch; slots: number[] }[] = [];
+    /** The band drawn over (`line.overlay`) this edge's line, with its slots. */
+    private haloBands: { batch: EdgeLineBatch; slots: number[] }[] = [];
 
     /**
      * The pieces a line painted in a gradient (`line.gradient`) is drawn as, source end first:
@@ -1554,9 +1592,13 @@ export class Edge {
      */
     private sessionPaint: EdgePaint | null = null;
     // XXX: performance impact when not needed?
+    /** The ray cast along the edge to find where it meets its nodes' outlines. */
     ray: Ray;
+    /** The edge's label, or null when it draws none. */
     label: RichTextLabel | null = null;
+    /** The caption drawn at the edge's arrowhead, or null when it draws none. */
     arrowHeadText: RichTextLabel | null = null;
+    /** The caption drawn at the edge's arrow tail, or null when it draws none. */
     arrowTailText: RichTextLabel | null = null;
     private _arrowHeadTextOffset = ARROW_CAPTION_OFFSET;
     private _arrowTailTextOffset = ARROW_CAPTION_OFFSET;
@@ -1567,6 +1609,15 @@ export class Edge {
 
     /** The external label on screen (`xlabel`), drawn beside the line's middle. */
     xlabelLabel: RichTextLabel | null = null;
+
+    /** The further labels on screen (`edge.labels`), by id, each placed against the line's middle as the label is. */
+    readonly extraLabels = new Map<string, RichTextLabel>();
+
+    /** Where each further label sits against the line's middle, by id; see {@link extraLabels}. */
+    private readonly extraLabelPlaces = new Map<string, { offset: number; attachPosition: AttachPosition }>();
+
+    /** What the further labels on screen were drawn from, or undefined for none. See {@link syncExtraLabels}. */
+    private drawnExtraLabels?: string;
     private _xlabelOffset = 0;
     private _xlabelAttachPosition: AttachPosition = EDGE_XLABEL_LOCATION;
     /** The labels the layout left out when it last placed this edge ({@link EdgePosition.leftOut}). */
@@ -1575,6 +1626,17 @@ export class Edge {
     private _xlabelPlacedByStyle = false;
     /** What the external label on screen was drawn from, or undefined for none. See {@link syncXlabel}. */
     private drawnXlabel?: string;
+
+    /**
+     * The tooltip on screen (`edge.tooltip`), and null whenever the pointer is not over this edge's line. Hover-only,
+     * as a node's is: built when the pointer arrives and disposed when it leaves, so a graph whose every edge has a
+     * tooltip carries at most one tooltip mesh.
+     */
+    tooltip: RichTextLabel | null = null;
+    /** The tooltip block the style stack resolved for this edge, or undefined when it has none. */
+    private wantedTooltip?: RichTextStyleType;
+    private _tooltipOffset = 0;
+    private _tooltipAttachPosition: AttachPosition = EDGE_TOOLTIP_LOCATION;
 
     /**
      * The words the label on screen is drawing, and undefined when this edge draws no label.
@@ -1630,6 +1692,9 @@ export class Edge {
     private endsMoving = false;
     /** Where the line's support point was when the line was last placed (`line.supportModel`). */
     private _lastVia: Xyz | null = null;
+
+    /** The force-directed bundles this edge was last drawn along (`line.route` "bundled"). */
+    private _lastForceBundles = -1;
 
     /**
      * Set once {@link Edge.dispose} has run. Guards the two methods that would otherwise rebuild
@@ -1709,13 +1774,19 @@ export class Edge {
      *     {@link Edge.drawnPattern}.
      */
     get drawnLine(): {
+        /** The batch's name, which carries the line's interned appearance. */
         name: string;
+        /** The drawn line's length. */
         length: number;
+        /** The line width the batch was built with. */
         width: number;
+        /** The opacity the line is drawn at. */
         visibility: number;
+        /** The middle of the drawn line. */
         center: Vector3;
         /** @deprecated The British spelling of `center`, removed in the next major. */
         centre: Vector3;
+        /** The pattern drawn along the line, or null for a solid line. */
         pattern: JoinedPatternKind | null;
     } | null {
         // read before the first paint, the line is the placeholder's, as `mesh` builds it
@@ -1911,7 +1982,12 @@ export class Edge {
      * curved, bent or lifted route. Read like {@link Edge.drawnCurve}, from the slots.
      * @returns One entry per effect drawn.
      */
-    get drawnEffects(): { id: string; points: Vector3[] }[] {
+    get drawnEffects(): {
+        /** The effect's shader id. */
+        id: string;
+        /** The points the effect's run of pieces is placed through, in order. */
+        points: Vector3[];
+    }[] {
         return [...this.effectRuns.values()].flatMap((run) => {
             const last = run.slots.at(-1);
             if (run.batch.disposed || last === undefined) {
@@ -1987,7 +2063,16 @@ export class Edge {
      * visibility is the opacity the cap is drawn at.
      * @returns One entry per cap this edge draws, head before tail.
      */
-    get drawnCaps(): { end: EdgeCapEnd; name: string; span: number; visibility: number }[] {
+    get drawnCaps(): {
+        /** Which cap this is. */
+        end: EdgeCapEnd;
+        /** The cap's shape: the name its mesh carries. */
+        name: string;
+        /** How far the cap reaches. */
+        span: number;
+        /** The opacity the cap is drawn at. */
+        visibility: number;
+    }[] {
         const caps: { end: EdgeCapEnd; cap: ArrowCap | null }[] = [
             { end: "arrowHead", cap: this.arrowCap },
             ...this.headStack.map(({ cap }) => ({ end: "arrowHead" as const, cap })),
@@ -2187,6 +2272,61 @@ export class Edge {
     invalidatePositionCache(): void {
         this._lastSrcPos = null;
         this._lastDstPos = null;
+        // a restyle or a resize may take this edge into or out of the force-directed bundles
+        if (this.drawnStyle?.line?.route === "bundled" || this._lastForceBundles !== -1) {
+            this.context.getDataManager().forceBundles.touch();
+        }
+    }
+
+    /**
+     * This edge's ends and bundling options, when it is drawn with `line.route` "bundled".
+     * @returns Them, or undefined for an edge drawn another way.
+     * @internal
+     */
+    forceBundleInput(): { edge: BundleEdge; options: BundleOptions } | undefined {
+        const line = this.drawnStyle?.line;
+        const lnk = line?.route === "bundled" ? this.laidOutPosition() : undefined;
+        if (lnk === undefined || this.isLoop) {
+            return undefined;
+        }
+        return {
+            edge: { src: { x: lnk.src.x, y: lnk.src.y }, dst: { x: lnk.dst.x, y: lnk.dst.y } },
+            options: { strength: line?.bundleStrength ?? 1, iterations: line?.bundleIterations ?? 50 },
+        };
+    }
+
+    /**
+     * The inner points this edge's force-directed bundle draws it through (`line.route` "bundled"), as bends: each
+     * point's share of the way along the line between the two centers and across it ({@link bendPoints}).
+     * @param src - The source center.
+     * @param dst - The target center.
+     * @returns Them, flat along, across pairs, or undefined when it is drawn straight.
+     */
+    private forceBundleBends(src: Vector3, dst: Vector3): readonly number[] | undefined {
+        if (this.drawnStyle?.line?.route !== "bundled") {
+            this._lastForceBundles = -1;
+            return undefined;
+        }
+        const data = this.context.getDataManager();
+        const bends = data.forceBundles.bendsOf(
+            this,
+            () => data.edges.values(),
+            (edge) => edge.forceBundleInput(),
+        );
+        this._lastForceBundles = data.forceBundles.version;
+        const dx = dst.x - src.x;
+        const dy = dst.y - src.y;
+        const length2 = dx * dx + dy * dy;
+        if (bends.length === 0 || length2 === 0) {
+            return undefined;
+        }
+        const pairs: number[] = [];
+        for (let i = 0; i + 1 < bends.length; i += 2) {
+            const rx = bends[i] - src.x;
+            const ry = bends[i + 1] - src.y;
+            pairs.push((rx * dx + ry * dy) / length2, (ry * dx - rx * dy) / length2);
+        }
+        return pairs;
     }
 
     /**
@@ -2298,7 +2438,16 @@ export class Edge {
         const via = this.drawnStyle?.line?.supportModel === undefined ? null : this.supportVia();
         const viaMoved = via !== this._lastVia;
 
-        if (!srcMoved && !dstMoved && !viaMoved && edgeVersion === this.bundleVersion) {
+        // A force-directed bundle moves when any edge in it does: one moving end works every bundle out again.
+        const forceBundles =
+            this.drawnStyle?.line?.route === "bundled" ? this.context.getDataManager().forceBundles : null;
+        if (forceBundles !== null && (srcMoved || dstMoved)) {
+            forceBundles.touch();
+        }
+        const forceMoved =
+            forceBundles !== null && (forceBundles.stale || forceBundles.version !== this._lastForceBundles);
+
+        if (!srcMoved && !dstMoved && !viaMoved && !forceMoved && edgeVersion === this.bundleVersion) {
             return;
         }
 
@@ -2348,13 +2497,19 @@ export class Edge {
             this.laidCurve = null;
             this.placeLifted(this.lineBatch, src, dst, lift);
         } else {
-            bent = this.placeLine(src, dst, lnk.bends, lnk.lineEnds, lnk.laidCurve);
+            const forced = this.forceBundleBends(src, dst);
+            bent =
+                forced === undefined
+                    ? this.placeLine(src, dst, lnk.bends, lnk.lineEnds, lnk.laidCurve)
+                    : this.placeLine(src, dst, forced);
         }
 
         if (bentBefore !== (this.bundled || this.lifted)) {
             edgeDrawChanges.count++;
         }
 
+        // A text's "target-width" or "words-in-target" box is measured against a fixed band (`LabelStyle.box`).
+        this.spanTexts();
         // the layout's place (Graphviz's `lp` and `xlp`) is the label's center
         const laidLabel = lnk.labelAt !== undefined && !this.lifted;
         this.label?.attachTo(
@@ -2364,6 +2519,20 @@ export class Edge {
         );
 
         this.placeXlabel(src, dst, bent, lnk.xlabelAt);
+        this.tooltip?.attachTo(
+            this.labelPoint(src, dst, bent, undefined),
+            this._tooltipAttachPosition,
+            this._tooltipOffset,
+        );
+        for (const [id, label] of this.extraLabels) {
+            const place = this.extraLabelPlaces.get(id);
+            label.attachTo(
+                this.labelPoint(src, dst, bent, undefined),
+                place?.attachPosition ?? EDGE_LABEL_LOCATION,
+                place?.offset ?? 0,
+            );
+        }
+
         this.placeArrowCaptions(src, dst, lnk);
         // the layout may leave a label out (Graphviz's `forcelabels=false` with no room for it)
         this.leftOutLabels = lnk.leftOut ?? [];
@@ -2731,7 +2900,13 @@ export class Edge {
      * @internal
      */
     refreshFonts(families: ReadonlySet<string>): boolean {
-        const texts = [this.label, this.xlabelLabel, this.arrowHeadText, this.arrowTailText];
+        const texts = [
+            this.label,
+            this.xlabelLabel,
+            this.arrowHeadText,
+            this.arrowTailText,
+            ...this.extraLabels.values(),
+        ];
         if (this.disposed || this.drawnStyle === null || !texts.some((text) => text?.usesFont(families) === true)) {
             return false;
         }
@@ -2808,16 +2983,10 @@ export class Edge {
      */
     private paintHalo(style: EdgeStyleConfig): void {
         const { graph } = this.context.getStyles().config;
-        // A band a layer painted; else, while selected, the selection settings' band -- unless the
-        // starting rows are on, where the Selected row draws it as a style instead.
+        // While selected, the selection settings' band -- unless the starting rows are on, where the
+        // Selected row draws it as an outline (`edge.outline*`) instead.
         let selection: Pick<GraphSelectionStyleConfig, "edgeColor" | "edgeScale" | "edgeOpacity"> | null = null;
-        if (style.band?.color !== undefined) {
-            selection = {
-                edgeColor: style.band.color,
-                edgeScale: style.band.scale ?? DEFAULT_SELECTION_STYLE.edgeScale,
-                edgeOpacity: style.band.opacity ?? DEFAULT_SELECTION_STYLE.edgeOpacity,
-            };
-        } else if (this.selected && graph.startingRows !== true) {
+        if (this.selected && graph.startingRows !== true) {
             selection = graph.selection ?? DEFAULT_SELECTION_STYLE;
         }
         const width = (style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH) * 2 * (selection?.edgeScale ?? 0);
@@ -2947,9 +3116,14 @@ export class Edge {
         const sameGeometry = sameRoute && sameFlavor && (meshKey === this.meshKey || sameStyle(style, this.drawnStyle));
 
         if (!meshDisposed && (sameGeometry || (sameRoute && sameFlavor && this.restyleInPlace(meshKey, style)))) {
+            // the same line, through other points when it joins, leaves or reshapes a force-directed bundle
+            const rebundles = bundleKeyOf(style) !== bundleKeyOf(this.drawnStyle);
             this.meshKey = meshKey;
             this.drawnStyle = style;
             this.syncContent(style, false);
+            if (rebundles) {
+                this.invalidatePositionCache();
+            }
             return;
         }
 
@@ -3835,6 +4009,8 @@ export class Edge {
             pulledLook(style) &&
             // a route the layout lays itself (Graphviz's splines) is followed by a placed line, never a pulled one
             !laysEdgeRoutes(this.context.getLayoutManager().layoutEngine) &&
+            // and so is a force-directed bundle's route (`line.route` "bundled", Edge.forceBundleBends)
+            line.route !== "bundled" &&
             // a group, or a 2D node below z-index 0, ends the line at its outline (`Edge.plateEnd`), not its center
             !this.endBehindEdges("source") &&
             !this.endBehindEdges("target") &&
@@ -4633,19 +4809,60 @@ export class Edge {
      */
     private syncContent(style: EdgeStyleConfig, rebuild: boolean): void {
         // Every one runs: each brings its own part into line, whatever the others found.
-        const label = this.syncLabel(style, rebuild);
+        const own = this.syncLabel(style, rebuild);
+        const extra = this.syncExtraLabels(style, rebuild);
+        const label = own || extra;
         const xlabel = this.syncXlabel(style, rebuild);
         const captions = this.syncArrowCaptions(style, rebuild);
+        this.syncTooltip(style);
         const bends = this.syncBends(style);
         const placement = this.syncPlacement(style);
 
         if (label || xlabel || captions || bends || placement) {
             this.invalidatePositionCache();
             // Overlapping texts are thinned out with node labels when `labels.declutter` is on.
-            if (this.label ?? this.xlabelLabel ?? this.arrowHeadText ?? this.arrowTailText) {
+            if (
+                (this.label ?? this.xlabelLabel ?? this.arrowHeadText ?? this.arrowTailText) ||
+                this.extraLabels.size > 0
+            ) {
                 LabelDeclutter.trackEdge(this.context.getScene(), this.context, this);
             }
         }
+    }
+
+    /**
+     * Bring the further labels (`edge.labels`) into line with one resolved style: each block `StylePainter` resolved
+     * into `style.labels` is built as the label is. See {@link syncContent}.
+     * @param style - The resolved style.
+     * @param rebuild - True when the meshes the labels are positioned against have just been replaced.
+     * @returns True when they were rebuilt.
+     */
+    private syncExtraLabels(style: EdgeStyleConfig, rebuild: boolean): boolean {
+        const drawn = drawnLabelsOf(style);
+        const key = drawnLabelsKey(drawn, (block) => this.extractLabelText(block));
+        if (!rebuild && key === this.drawnExtraLabels) {
+            return false;
+        }
+
+        this.disposeExtraLabels();
+        this.drawnExtraLabels = key;
+        for (const { id, block } of drawn) {
+            const { label, offset, attachPosition } = this.createLabel({ ...style, label: block });
+            this.extraLabels.set(id, label);
+            this.extraLabelPlaces.set(id, { offset, attachPosition });
+        }
+
+        return true;
+    }
+
+    /** Take the further labels (`edge.labels`) off screen. */
+    private disposeExtraLabels(): void {
+        for (const label of this.extraLabels.values()) {
+            label.dispose();
+        }
+
+        this.extraLabels.clear();
+        this.extraLabelPlaces.clear();
     }
 
     /**
@@ -4722,6 +4939,85 @@ export class Edge {
     }
 
     /**
+     * Remember what this edge's tooltip should say, and redraw it if one is on screen. A tooltip is drawn when the
+     * pointer arrives over the line, which no paint knows of, so a paint records the answer for then; a tooltip the
+     * reader is looking at is rebuilt so it does not keep saying what a layer has just stopped saying.
+     * @param style - The resolved style.
+     */
+    private syncTooltip(style: EdgeStyleConfig): void {
+        const change = changedTooltip(style.tooltip, this.wantedTooltip);
+        if (change === null) {
+            return;
+        }
+
+        this.wantedTooltip = change.wanted;
+        if (this.tooltip) {
+            this.hideTooltip();
+            this.showTooltip();
+        }
+    }
+
+    /**
+     * Draw this edge's tooltip, if a layer gave it one: called when the pointer arrives over the line. Does nothing
+     * when no layer wrote `edge.tooltip`, so hovering an unannotated graph costs one comparison.
+     */
+    showTooltip(): void {
+        if (this.disposed || this.tooltip || this.wantedTooltip === undefined) {
+            return;
+        }
+
+        const placement = this.placementOf(this.wantedTooltip, EDGE_TOOLTIP_LOCATION, 0);
+        this.tooltip = new RichTextLabel(this.context.getScene(), {
+            ...this.createLabelOptions(this.extractLabelText(this.wantedTooltip), this.wantedTooltip, placement),
+            onTop: true,
+        });
+        this._tooltipAttachPosition = placement.attachPosition;
+        this._tooltipOffset = placement.attachOffset;
+        // Drawn on a pointer's arrival, when the graph is already at rest: placed now, and its animation starts now.
+        if (this._lastSrcPos !== null && this._lastDstPos !== null) {
+            this.tooltip.spanAcross(EDGE_TEXT_BAND_LINES);
+            this.tooltip.attachTo(
+                this.labelPoint(this._lastSrcPos, this._lastDstPos, true, undefined),
+                placement.attachPosition,
+                placement.attachOffset,
+            );
+        }
+        this.tooltip.startAnimation();
+    }
+
+    /**
+     * Tell every text of this edge the band a `"target-width"` or `"words-in-target"` box is measured against
+     * (`LabelStyle.box`): {@link EDGE_TEXT_BAND_LINES} of its own line heights, whatever the line's length, so a
+     * caption stays near its end, the texture stays small and a moving edge never redraws its texts for it.
+     */
+    private spanTexts(): void {
+        for (const text of [
+            this.label,
+            this.xlabelLabel,
+            this.tooltip,
+            this.arrowHeadText,
+            this.arrowTailText,
+            ...this.extraLabels.values(),
+        ]) {
+            text?.spanAcross(EDGE_TEXT_BAND_LINES);
+        }
+    }
+
+    /** Take this edge's tooltip off the screen: the pointer left the line, or the edge went. */
+    hideTooltip(): void {
+        this.tooltip?.dispose();
+        this.tooltip = null;
+    }
+
+    /**
+     * The words this edge's tooltip draws, or undefined when no layer gave it one.
+     * @returns The tooltip text.
+     */
+    get tooltipText(): string | undefined {
+        return this.wantedTooltip === undefined ? undefined : this.extractLabelText(this.wantedTooltip);
+    }
+
+    /**
      * Record the style values that key no mesh but move what is drawn: the captions' distances
      * along the line, the fan, the route and the gap at the nodes. See {@link syncContent}.
      * @param style - The resolved style.
@@ -4749,7 +5045,9 @@ export class Edge {
             changed = true;
         }
 
-        const route = `${String(style.line?.route)} ${String(style.line?.arcHeight)}`;
+        // A lift keys no mesh either: a new one only raises the route (`placeLifted`), which an edge whose ends stand
+        // still placed only when they next moved.
+        const route = `${String(style.line?.route)} ${String(style.line?.arcHeight)} ${String(style.line?.lift)}`;
         if (route !== this.drawnRoute) {
             this.drawnRoute = route;
             changed = true;
@@ -4911,6 +5209,7 @@ export class Edge {
 
         this.disposed = true;
         edgeDrawChanges.count++;
+        this.hideTooltip();
 
         // An edge disposed before its first paint built nothing, so it has no line or cap to hand back. Reading
         // `mesh` here would build the placeholder only to dispose the batch every edge of that look shares. The
@@ -4954,6 +5253,8 @@ export class Edge {
         this.xlabelLabel?.dispose();
         this.xlabelLabel = null;
         this.drawnXlabel = undefined;
+        this.disposeExtraLabels();
+        this.drawnExtraLabels = undefined;
         this.arrowHeadText?.dispose();
         this.arrowHeadText = null;
         this.arrowTailText?.dispose();
@@ -5213,6 +5514,7 @@ export class Edge {
     private textMeshes(): [AbstractMesh, "label" | "xlabel" | "headLabel" | "tailLabel"][] {
         const texts = [
             [this.label, "label"],
+            ...[...this.extraLabels.values()].map((label) => [label, "label"] as const),
             [this.xlabelLabel, "xlabel"],
             [this.arrowHeadText, "headLabel"],
             [this.arrowTailText, "tailLabel"],
@@ -5429,7 +5731,10 @@ export class Edge {
                 centralGravity: line?.supportCentralGravity ?? SUPPORT_DEFAULTS.centralGravity,
                 // a unit of 0 has no size: drawn as unset, as the channel refuses it
                 unit: line?.supportUnit || 1,
-                scale: line?.supportScale ?? "unit",
+                // With neither a unit nor a scale the forces' numbers (vis-network's, in pixels) are
+                // read at the drawing's own size: read as scene units they threw the support points
+                // 5 to 10 graph widths away. A file always writes its unit, so it keeps its result.
+                scale: line?.supportScale ?? (line?.supportUnit ? "unit" : "drawing"),
             },
         };
     }
@@ -5462,7 +5767,8 @@ export class Edge {
     private routeOf(style: EdgeStyleConfig | null): "straight" | "arc" | "great-circle" {
         const asked = style?.line?.route;
         if (asked !== undefined) {
-            return asked;
+            // a bundled edge is a straight line through the points its bundle gives it
+            return asked === "bundled" ? "straight" : asked;
         }
 
         // Read by shape, not by class: the layout module is not imported here.
@@ -6565,9 +6871,11 @@ export class Edge {
     private createOutline(meshKey: string, style: EdgeStyleConfig): void {
         this.createHaloBands(meshKey, style);
         const outline = style.line?.outline;
-        const extra = outline?.width ?? 0;
+        const line = style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH;
+        // `scale` of the line's widths across, plus `width`: unset scale, `width` past the line
+        const across = line * (outline?.scale ?? 1) + (outline?.width ?? 0);
         const opacity = outline?.opacity ?? 1;
-        if (extra <= 0 || opacity <= 0 || this.lineBatch === null) {
+        if (across <= line || opacity <= 0 || this.lineBatch === null) {
             return;
         }
 
@@ -6576,7 +6884,7 @@ export class Edge {
             this.context.getMeshCache(),
             {
                 styleId: `${meshKey}-outline`,
-                width: (style.line?.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH) + extra,
+                width: across,
                 color: outline?.color ?? "#000000",
             },
             { ...style, line: { ...style.line, type: outline?.type ?? "solid", opacity, animationSpeed: 0 } },
@@ -6588,9 +6896,13 @@ export class Edge {
         }
 
         this.outlineSlots = [this.outlineBatch.acquire(this)];
-        // ponytail: in 3D the band and the line are drawn at the same depth, so either may show where they overlap
         if (this.context.is2D()) {
             this.outlineBatch.mesh.position.z = OUTLINE_BEHIND;
+        } else if (this.outlineBatch.mesh.material) {
+            // In 3D the band is pushed back in depth, so the line wins every pixel they share and the band shows
+            // only beside it, as a casing. The batch is the outline's alone.
+            this.outlineBatch.mesh.material.zOffset = OUTLINE_DEPTH_OFFSET;
+            this.outlineBatch.mesh.material.zOffsetUnits = OUTLINE_DEPTH_OFFSET;
         }
     }
 
@@ -6668,39 +6980,34 @@ export class Edge {
     }
 
     /**
-     * Build the bands drawn beneath (`line.underlay`) and over (`line.overlay`) this edge's line:
-     * Cytoscape.js's underlay and overlay, each twice its padding wide whatever the line's width, a
-     * hair behind or before the line in 2D.
+     * Build the band drawn over (`line.overlay`) this edge's line: Cytoscape.js's overlay, twice its
+     * padding wide whatever the line's width, a hair before the line, in 2D only. The band beneath
+     * the line is its outline ({@link Edge.createOutline}).
      * @param meshKey - The source mesh key the edge is drawn under.
      * @param style - The style the line is drawn from.
      */
     private createHaloBands(meshKey: string, style: EdgeStyleConfig): void {
-        for (const kind of ["underlay", "overlay"] as const) {
-            const halo = style.line?.[kind];
-            const opacity = halo?.opacity ?? 0;
-            const width = 2 * (halo?.padding ?? 0);
-            if (opacity <= 0 || width <= 0 || this.lineBatch === null) {
-                continue;
-            }
-
-            const batch = EdgeMesh.lineBatch(
-                this.context.getMeshCache(),
-                { styleId: `${meshKey}-${kind}`, width, color: halo?.color ?? "#000000" },
-                { ...style, line: { ...style.line, type: "solid", opacity, animationSpeed: 0 } },
-                this.context.getScene(),
-                false,
-            );
-            if (batch === null) {
-                continue;
-            }
-
-            // ponytail: in 3D a band and the line are drawn at the same depth, so either may show where they overlap
-            if (this.context.is2D()) {
-                batch.mesh.position.z = kind === "underlay" ? OUTLINE_BEHIND : -OUTLINE_BEHIND;
-            }
-
-            this.haloBands.push({ kind, batch, slots: [batch.acquire(this)] });
+        const halo = style.line?.overlay;
+        // An overlay is drawn in the 2D view only (its channels' drawnWhen).
+        const opacity = this.context.is2D() ? (halo?.opacity ?? 0) : 0;
+        const width = 2 * (halo?.padding ?? 0);
+        if (opacity <= 0 || width <= 0 || this.lineBatch === null) {
+            return;
         }
+
+        const batch = EdgeMesh.lineBatch(
+            this.context.getMeshCache(),
+            { styleId: `${meshKey}-overlay`, width, color: halo?.color ?? "#000000" },
+            { ...style, line: { ...style.line, type: "solid", opacity, animationSpeed: 0 } },
+            this.context.getScene(),
+            false,
+        );
+        if (batch === null) {
+            return;
+        }
+
+        batch.mesh.position.z = -OUTLINE_BEHIND;
+        this.haloBands.push({ batch, slots: [batch.acquire(this)] });
     }
 
     /**
@@ -7425,6 +7732,20 @@ export class Edge {
     }
 
     /**
+     * Start the animation of every label this edge has on screen (each starts once).
+     * @internal
+     */
+    startLabelAnimations(): void {
+        for (const label of [this.label, this.xlabelLabel, this.arrowHeadText, this.arrowTailText]) {
+            label?.startAnimation();
+        }
+
+        for (const label of this.extraLabels.values()) {
+            label.startAnimation();
+        }
+    }
+
+    /**
      * Where one of this edge's three pieces of text hangs, and how far off.
      *
      * ONE PLACE FOR BOTH ANSWERS, because they were worked out twice and could disagree: the
@@ -7508,6 +7829,8 @@ export class Edge {
         block: RichTextStyleType | undefined,
         placement: { attachPosition: AttachPosition; attachOffset: number },
     ): RichTextLabelOptions {
+        // Every edge label is built from these options; its animation starts on the first frame at rest.
+        oweLabelAnimations(this.context.getScene());
         if (!block) {
             return {
                 text: labelText,

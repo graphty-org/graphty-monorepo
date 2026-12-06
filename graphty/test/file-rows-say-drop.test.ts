@@ -41,7 +41,9 @@ describe("file rows say they take a drop", () => {
     const rows = all.filter(({ props }) => !/variant="(drop|button)"/.test(props));
 
     it("finds the app's file rows", () => {
-        assert.isAtLeast(rows.length, 5);
+        // Four rows: the background image and the node picture moved to compact-mantine's ImagePicker,
+        // whose own drop target says "Or drop a picture here".
+        assert.isAtLeast(rows.length, 4);
     });
 
     it("names a drop in each row's placeholder, and says what a drop does while one is dragged over it", () => {

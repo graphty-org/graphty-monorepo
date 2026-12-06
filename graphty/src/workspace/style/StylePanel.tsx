@@ -7,10 +7,11 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { Box, Checkbox, Stack, Tabs, Tooltip, VisuallyHidden } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
-import { fileStylesOn } from "../features";
+import { fileStylesOn, stylePanelV2On } from "../features";
 import { findTreeRow, isLocked, rowLayers as treeRowLayers } from "../graph-place/rows";
 import { errorWords } from "../project/words";
 import { RenderCount } from "../renderCount";
+import { StyleOpenLine } from "../selection/StyleOpenLine";
 import type { WorkspaceStore } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { type CardField, isBlankRow, writeKind } from "./cards";
@@ -26,6 +27,7 @@ import {
     everythingRow,
     hiddenByOf,
     type NewLayer,
+    paintedOverOf,
     rowLayers,
     selectedLayerRow,
     sourceName,
@@ -36,7 +38,12 @@ import { Section } from "./Section";
 import { useFocusLine } from "./useFocusLine";
 import { useLabelColumn } from "./useLabelColumn";
 import { useDataVersion, useStyleVersion } from "./useStyleVersion";
+import { DATA_OF, sampleFacts, specOf } from "./v2/dataEntries";
+import { StylePanelV2 } from "./v2/StylePanelV2";
 import { WhichPicker } from "./WhichPicker";
+
+/** A kind the row does not style yet: its Select line counts none. */
+const NO_COUNT = { short: "None", full: "none" } as const;
 import { sectionsFor } from "./words";
 
 /**
@@ -179,6 +186,7 @@ function rowKinds(session: GraphSession, store: WorkspaceStore, rowId: string): 
                 rows={[rowId]}
                 side={side}
                 autoOpen={justOn || isBlankRow(session, rowId)}
+                openWorkspace={justOn && stylePanelV2On(session)}
                 {...(fileStylesOn(session) ? { summary: ruleLine } : {})}
                 {...elsewhere}
             />
@@ -359,7 +367,7 @@ const KIND_WORDS: Readonly<Record<Target, { tab: string; many: string }>> = {
 
 /**
  * One row's Style tab (V7, the owner's choice of 2026-10-16): Node and Edge tabs; each tab holds
- * the kind's switch and its Style Nodes... or Style Edges... line (a tree row), then its sections.
+ * the kind's switch (v1 only) and its Select nodes... or Select edges... line (a tree row), then its sections.
  * One tab state for the panel: kept while the next row styles that kind, else the kind the row
  * styles, Node on a tie.
  * @param props - Component props
@@ -426,6 +434,8 @@ export function RowStyle({
     const fresher = fresh !== undefined && fresh.selector.match !== "everything";
     const beneath = beneathOf(session, treeRow, fresher ? "selection" : "graph");
     const hiddenBy = treeRow === undefined || many !== undefined ? undefined : hiddenByOf(session, treeRow, row);
+    const paintedOverBy =
+        treeRow === undefined || many !== undefined ? undefined : paintedOverOf(session, treeRow, row);
     const colors = documentColors(session);
     const dataVersion = useDataVersion(session, element);
     const ctxOf = (side: Target): RowContext => ({
@@ -436,6 +446,7 @@ export function RowStyle({
         fresh,
         beneath,
         hiddenBy,
+        paintedOverBy,
         documentColors: colors,
         ...many?.(side),
     });
@@ -456,10 +467,22 @@ export function RowStyle({
                   // What a bound field draws: a repaint can change it while the counts stay put (a
                   // fixed color bound to Degree paints the same nodes, #9981).
                   ctx.layers.map((layer) => session.styles.legendOf(layer.id)),
-                  channelsFor(side).map(({ channel }) => [beneath(channel), hiddenBy?.(channel)]),
+                  channelsFor(side).map(({ channel }) => [
+                      beneath(channel),
+                      hiddenBy?.(channel),
+                      paintedOverBy?.(channel),
+                  ]),
                   colors,
                   dataVersion,
+                  // A data row's sample facts (its parts' colors): a layer just given data has none until it is
+                  // painted, which comes after the change that wrote it.
+                  Object.values(DATA_OF).map((channel) =>
+                      channel === undefined || specOf(ctx, channel) === undefined
+                          ? null
+                          : sampleFacts(ctx, channel, null),
+                  ),
                   fileStylesOn(session),
+                  stylePanelV2On(session),
               ])
             : null;
     const drawn = new Map(
@@ -484,16 +507,27 @@ export function RowStyle({
             </Stack>
         );
     }
+    const v2 = stylePanelV2On(session);
     const show = (side: Target): void => {
         setAdding(null);
+        if (v2) {
+            // Back on a tab, its workspace does not open again.
+            setJustOn(null);
+        }
         setTab(side);
     };
     const turn = async (side: Target, on: boolean): Promise<void> => {
         if (kinds === undefined) {
             return;
         }
+        // Set before the write: the picker the new part draws reads it as it arrives.
+        if (on) {
+            setJustOn(side);
+        }
         await kinds.toggle(side, on);
-        setJustOn(on ? side : null);
+        if (!on) {
+            setJustOn(null);
+        }
         setTab(side);
     };
     const elsewhere = (side: Target): Elsewhere => ({
@@ -533,7 +567,18 @@ export function RowStyle({
                     const other: Target = side === "node" ? "edge" : "node";
                     return (
                         <Tabs.Panel key={side} value={side}>
-                            {kinds !== undefined && (
+                            {kinds !== undefined && v2 && !styled(side) && (
+                                // v2 has no switch: a kind the row does not style yet is its Select
+                                // line, which starts the kind on every element and opens the workspace.
+                                <StyleOpenLine
+                                    side={side}
+                                    count={NO_COUNT}
+                                    onOpen={() => {
+                                        void turn(side, true);
+                                    }}
+                                />
+                            )}
+                            {kinds !== undefined && !v2 && (
                                 <KindSwitch
                                     side={side}
                                     state={kinds.state(side)}
@@ -567,24 +612,26 @@ export function RowStyle({
  */
 const SideSections = React.memo(
     function SideSections({ ctx }: Readonly<{ ctx: RowContext; signature: string | null }>): React.JSX.Element {
-        return (
-            <RenderCount id={`style-sections-${ctx.side}`}>
-                {/* The file-styles experiment draws both tabs by part of the drawing. */}
-                {fileStylesOn(ctx.session) ? (
-                    <PartsPanel ctx={ctx} />
-                ) : (
-                    <section className="ws-style-group" data-group={ctx.side}>
-                        {sectionsFor(ctx.side).map((spec) =>
-                            spec.id === "text" ? (
-                                <LabelSection key={spec.id} ctx={ctx} />
-                            ) : (
-                                <Section key={spec.id} ctx={ctx} spec={spec} />
-                            ),
-                        )}
-                    </section>
-                )}
-            </RenderCount>
-        );
+        // Style panel v2 (with file styles) draws its own sections; file styles alone, by part of the drawing.
+        let sections: React.JSX.Element;
+        if (stylePanelV2On(ctx.session)) {
+            sections = <StylePanelV2 ctx={ctx} />;
+        } else if (fileStylesOn(ctx.session)) {
+            sections = <PartsPanel ctx={ctx} />;
+        } else {
+            sections = (
+                <section className="ws-style-group" data-group={ctx.side}>
+                    {sectionsFor(ctx.side).map((spec) =>
+                        spec.id === "text" ? (
+                            <LabelSection key={spec.id} ctx={ctx} />
+                        ) : (
+                            <Section key={spec.id} ctx={ctx} spec={spec} />
+                        ),
+                    )}
+                </section>
+            );
+        }
+        return <RenderCount id={`style-sections-${ctx.side}`}>{sections}</RenderCount>;
     },
     (before, after) => before.signature !== null && before.signature === after.signature,
 );
@@ -667,7 +714,7 @@ export function SelectionRowStyle(): React.JSX.Element | null {
 type Highlight = GraphSession["config"]["selectionStyle"];
 
 /**
- * The two parts of the highlight: the halo a selected node is drawn with and the band a selected
+ * The two parts of the highlight: the ring a selected node is drawn with and the band a selected
  * edge is drawn with, each its own color, opacity and size in the element's `selectionStyle`.
  */
 const HIGHLIGHT_PARTS = [
@@ -717,16 +764,33 @@ export function SelectionStyle(): React.JSX.Element | null {
                         <CompactColorInput
                             color={hex(current[part.color])}
                             defaultColor={hex(DEFAULT_SELECTION_STYLE[part.color])}
-                            opacity={Math.round(current[part.opacity] * 100)}
-                            defaultOpacity={Math.round(DEFAULT_SELECTION_STYLE[part.opacity] * 100)}
-                            onChangeEnd={(color, opacity) => {
-                                write({
-                                    [part.color]: color ?? DEFAULT_SELECTION_STYLE[part.color],
-                                    [part.opacity]: (opacity ?? DEFAULT_SELECTION_STYLE[part.opacity] * 100) / 100,
-                                });
+                            // Opacity is a line of its own, never the color's box (owner, 2026-11-28).
+                            showOpacity={false}
+                            onChangeEnd={(color) => {
+                                write({ [part.color]: color ?? DEFAULT_SELECTION_STYLE[part.color] });
                             }}
                         />
                     </div>
+                    <FieldRow>
+                        <ControlLabel size="xs" truncate>
+                            Opacity
+                        </ControlLabel>
+                        <ComboInput
+                            label="Opacity"
+                            width="100%"
+                            numeric
+                            options={[]}
+                            value={Math.round(current[part.opacity] * 100)}
+                            min={0}
+                            max={100}
+                            step={1}
+                            onChange={(percent) => {
+                                if (typeof percent === "number" && percent >= 0 && percent <= 100) {
+                                    write({ [part.opacity]: percent / 100 });
+                                }
+                            }}
+                        />
+                    </FieldRow>
                     <FieldRow>
                         <ControlLabel size="xs" truncate>
                             Size

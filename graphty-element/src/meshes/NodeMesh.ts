@@ -13,6 +13,7 @@ import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
+import { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
@@ -21,6 +22,7 @@ import type { NodeStyleConfig } from "../config";
 import { PolyhedronType, SHAPE_CONSTANTS } from "../constants/meshConstants";
 import type { ModelTemplate } from "../models/ModelCache";
 import { addGradientStops } from "./edgeGradient";
+import { FLAT_RING_LIFT } from "./flatHalo";
 import { shadeInstanceColors } from "./InstanceColorShading";
 import { setUpQuietly } from "./LabelBatch";
 import type { MeshCache } from "./MeshCache";
@@ -36,12 +38,14 @@ import {
     ringVertexData,
     setLabelBox,
 } from "./NodeShapeGeometry";
+import { readColor } from "./readColor";
 import { ON_TOP_RENDERING_GROUP } from "./RichTextLabel";
 import {
     bandRing,
     borderRing,
     convexHull,
     drawnAgainstBox,
+    flatShapeOf,
     flatShapeOutline,
     growOutline,
     insetOutline,
@@ -191,14 +195,78 @@ const SHADOW_LAYERS = 4;
 const Z_INDEX_STEP = 0.05;
 
 /**
- * The nearest node in front of the camera that draws an instance of a ring.
+ * The rows a node batch draws a ring for with no instance of it (`NodeBatches.syncRing`): {@link NodeMesh}'s
+ * `followView` counts them as drawings beside the ring's instances, and turns and sizes each of them as
+ * `faceEachNode` turns an instance, once a view change.
+ * @internal
+ */
+export interface RingRows {
+    /** Changes whenever a row joins, leaves or moves, or the world the rows are drawn under changes. */
+    readonly version: string;
+    /**
+     * Visit each row drawn.
+     * @param visit - Called with the row, its middle in world space (reused between calls) and its scale.
+     */
+    forEach(visit: (row: number, middle: Vector3, scale: number) => void): void;
+    /**
+     * The world matrix every row is drawn under, which a `Node`'s anchor's world stands for.
+     * @returns The matrix.
+     */
+    world(): Matrix;
+    /**
+     * Draw a row's ring turned and grown as a billboarded instance of it would be.
+     * @param row - The row.
+     * @param view - The camera's view matrix.
+     * @param turn - The turn in the camera's view, or null for none.
+     * @param growth - How much larger than the ring it is drawn.
+     */
+    face(row: number, view: Matrix, turn: Quaternion | null, growth: number): void;
+    /** Every row was faced: send them. */
+    faced(): void;
+    /**
+     * The ring's geometry was built again round a new outline.
+     * @param data - The new geometry.
+     */
+    rebuilt(data: VertexData): void;
+}
+
+/** The rows a node batch draws for each ring source ({@link RingRows}). */
+const RING_ROWS = new WeakMap<Mesh, RingRows>();
+
+/** Each solid's ring source's fit to the view, run now by {@link NodeMesh.followViewNow}. */
+const FOLLOW_NOW = new WeakMap<Mesh, () => void>();
+
+/**
+ * Have the view's pass over a ring source count a ring batch's rows as drawings, once per source.
+ * @param ring - The ring's source mesh.
+ * @param rows - The rows, made only when the source has none yet.
+ * @internal
+ */
+export function watchRingRows(ring: Mesh, rows: () => RingRows): void {
+    if (!RING_ROWS.has(ring)) {
+        RING_ROWS.set(ring, rows());
+    }
+}
+
+/** The nearest thing drawing a ring: a node's anchor, or a row of a ring batch. */
+interface NearestDrawing {
+    /** Says which, and for a row the rows' version. */
+    readonly id: string;
+    /** Its world matrix, whose turn and scale the outline is seen through. */
+    readonly world: Matrix;
+    /** Its scale. */
+    readonly scale: number;
+}
+
+/**
+ * The nearest node or ring-batch row in front of the camera that draws a ring.
  * @param ring - The ring's source mesh.
  * @param view - The camera's view matrix.
  * @param ahead - 1 where the camera looks along +z in its view, -1 where along -z.
  * @param at - Set to that node's middle in the camera's view.
- * @returns The node, or null when none is in front of the camera.
+ * @returns The drawing, or null when none is in front of the camera.
  */
-function nearestDrawing(ring: Mesh, view: Matrix, ahead: number, at: Vector3): TransformNode | null {
+function nearestDrawing(ring: Mesh, view: Matrix, ahead: number, at: Vector3): NearestDrawing | null {
     let nearest: TransformNode | null = null;
     let distance = Infinity;
     forEachDrawn(ring, view, (_instance, node, middle) => {
@@ -208,7 +276,67 @@ function nearestDrawing(ring: Mesh, view: Matrix, ahead: number, at: Vector3): T
         }
     });
 
-    return nearest;
+    const rows = RING_ROWS.get(ring);
+    let nearestRow = -1;
+    let rowScale = 1;
+    const middle = new Vector3();
+    rows?.forEach((row, place, scale) => {
+        Vector3.TransformCoordinatesToRef(place, view, middle);
+        if (middle.z * ahead > 0 && middle.z * ahead < distance) {
+            [nearestRow, rowScale, distance] = [row, scale, middle.z * ahead];
+            at.copyFrom(middle);
+        }
+    });
+    if (rows !== undefined && nearestRow >= 0) {
+        return { id: `row${String(nearestRow)}|${rows.version}`, world: rows.world(), scale: rowScale };
+    }
+
+    const node = nearest as TransformNode | null;
+    return node === null
+        ? null
+        : { id: String(node.uniqueId), world: node.getWorldMatrix(), scale: node.absoluteScaling.x };
+}
+
+/**
+ * Turn and size every row of a ring batch as {@link faceEachNode} turns and sizes an instance: in a 3D perspective
+ * view to face the line to the row's middle and grown for its distance, otherwise only billboarded.
+ * @param rows - The rows.
+ * @param view - The camera's view matrix.
+ * @param ahead - 1 where the camera looks along +z in its view, -1 where along -z.
+ * @param size - The solid's radius and the ring's back, or null outside a perspective view.
+ * @param size.radius - Its radius.
+ * @param size.back - How far the ring's far face is behind the node's middle along the view.
+ * @param nearest - The nearest drawing's middle in the camera's view.
+ * @param nearestScale - Its scale.
+ */
+function faceEachRow(
+    rows: RingRows,
+    view: Matrix,
+    ahead: number,
+    size: { radius: number; back: number } | null,
+    nearest: Vector3,
+    nearestScale: number,
+): void {
+    const forward = new Vector3(0, 0, ahead);
+    const turn = new Quaternion();
+    const middle = new Vector3();
+    const unit = size === null ? 1 : seenGrowth(nearest.length(), size.radius * nearestScale, size.back * nearestScale);
+    rows.forEach((row, place, scale) => {
+        if (size === null) {
+            rows.face(row, view, null, 1);
+            return;
+        }
+
+        Vector3.TransformCoordinatesToRef(place, view, middle);
+        const distance = middle.length();
+        if (middle.z * ahead <= 0) {
+            return;
+        }
+
+        Quaternion.FromUnitVectorsToRef(forward, middle.scaleInPlace(1 / distance), turn);
+        rows.face(row, view, turn, seenGrowth(distance, size.radius * scale, size.back * scale) / unit);
+    });
+    rows.faced();
 }
 
 /**
@@ -441,6 +569,10 @@ function haloDepth(
     }
     const [front, rear] = ahead > 0 ? [near, far] : [far, near];
     const out = depth * 0.01 + depth / 2;
+    if (halo === "middle") {
+        return (front + rear) / 2 + ahead * out;
+    }
+
     if (halo === "underlay" || typeof halo === "object") {
         return rear + ahead * (out + (typeof halo === "object" ? halo.behind : 0));
     }
@@ -449,8 +581,12 @@ function haloDepth(
     return front - ahead * (halo === "overlay" ? out + depth * 1.02 : out);
 }
 
-/** Where a solid's ring is moved off it in a 3D view: in front of it, over its fill's edge, or behind it. */
-type FrontOrBack = "underlay" | "overlay" | "border";
+/**
+ * Where a solid's ring is moved off it in a 3D view: in front of it, over its fill's edge, behind it, or just behind
+ * its middle (a ring outside its outline, `node.outerBorder*`: an arrowhead ending at the outline is drawn over it,
+ * as over the selection halo it replaced, issue #10126).
+ */
+type FrontOrBack = "underlay" | "overlay" | "border" | "middle";
 
 /**
  * Move a node mesh's geometry back so its front face sits `-zIndex` steps behind the plane every
@@ -1125,6 +1261,25 @@ export class NodeMesh {
     }
 
     /**
+     * Shrink a solid fill at its own proportions by an inset on every side: its widest extent across the view less
+     * twice the inset, as {@link borderFit} brings a fitted fill in.
+     * @param mesh - The fill, at its own size.
+     * @param inset - How far in its edge comes.
+     */
+    private static shrinkBy(mesh: Mesh, inset: number): void {
+        mesh.refreshBoundingInfo();
+        const { extendSize } = mesh.getBoundingInfo().boundingBox;
+        const across = 2 * Math.max(extendSize.x, extendSize.y);
+        if (across <= 0) {
+            return;
+        }
+
+        const k = Math.max(across - 2 * inset, MIN_NODE_SIZE) / across;
+        mesh.bakeTransformIntoVertices(Matrix.Scaling(k, k, k));
+        mesh.refreshBoundingInfo();
+    }
+
+    /**
      * How a border's position fits it to the node's size: how far the fill is drawn in from the
      * size on every side, and how wide the ring outside the fill is, both in world units. Outside
      * (the default), the fill is the size and the ring is the border's width. Centered, the fill
@@ -1210,7 +1365,9 @@ export class NodeMesh {
      * @internal
      */
     static waveOf(border: NodeStyleConfig["border"], perSize: number): WaveShape | undefined {
-        const amplitude = border?.waveAmplitude;
+        // A period with no swing of its own swings a quarter of it, the ratio a swing with no period gets: drawn
+        // within the ring instead, the period drew nothing.
+        const amplitude = border?.waveAmplitude ?? (border?.wavePeriod ? border.wavePeriod / 4 : undefined);
         if (amplitude === undefined || (border?.style !== "zigzag" && border?.style !== "sinewave")) {
             return undefined;
         }
@@ -1535,7 +1692,14 @@ export class NodeMesh {
         // out past the border's outer edge, wherever the border is drawn (a border at opacity 0 still takes its room)
         const gap = ring + (outerBorder?.offset ?? 0) * perSize;
         const flat = isFlatShape(shape.type);
-        const instance = cache.get(this.ringKey("node-outer-border", options, shape, fill), () => {
+        // One ring per style, never one per node: a batch draws the rings of rows with no `Node` from that one source,
+        // each row turned and grown for its place (faceEachRow), and a `Node`'s ring must be the same one or the two
+        // render paths draw different rings (issue #10617).
+        // ponytail: a stretched solid's outer ring is the nearest node's outline seen from its own line of sight;
+        // a ring per node, as the border gets (ownRingSuffix), if far nodes of one style show the difference.
+        // the ring's look is no part of the node's style key (its channels are `content`), so it keys its own source
+        const look = { ...options, styleId: `${options.styleId}|outer${JSON.stringify(outerBorder)}` };
+        const instance = cache.get(this.ringKey("node-outer-border", look, shape, fill, false), () => {
             const extents = this.fillExtents(sized, inset);
             // a flat shape's ring is offset from its own outline, not from the drawn-in fill's: insetting a star by
             // more than half an arm folds the fill's outline over itself, and the ring offset from it crossed the middle
@@ -1557,9 +1721,18 @@ export class NodeMesh {
                     return borderRing(base, width, outerBorder?.style ?? "solid", undefined, options.dashUnit);
                 }).flat();
             const color = outerBorder?.color ?? "#000000";
-            const ring = { outline, depth, piecesOf, flat, color, opacity };
+            const ring = { outline, depth, piecesOf, flat, color, opacity, middle: true };
 
-            return this.borderSlab("node-outer-border", ring, shape, options, fill, scene);
+            const mesh = this.borderSlab("node-outer-border", ring, shape, options, fill, scene);
+            // a 2D ring placed by no z-index or draw order of its own is drawn just in front of the edges, under an
+            // arrowhead ending at its node
+            if (options.is2D && shape.onTop !== true && (shape.zIndex ?? 0) >= 0 && shape.drawOrder === undefined) {
+                const front = mesh.getBoundingInfo().boundingBox.minimum.z;
+                mesh.bakeTransformIntoVertices(Matrix.Translation(0, 0, -FLAT_RING_LIFT - front));
+                mesh.refreshBoundingInfo();
+            }
+
+            return mesh;
         });
 
         placeDecoration(instance.sourceMesh, "outer-border", [options.is2D, shape, border, outerBorder]);
@@ -1573,30 +1746,30 @@ export class NodeMesh {
      * cached under the node's style key as its outer border is.
      * @param cache - The mesh cache the node's own mesh came from.
      * @param options - The node's mesh options.
-     * @param createOptions - The node's shape and its border.
-     * @param halo - The underlay or overlay.
+     * @param createOptions - The node's shape, and its border, whose inset a solid's fill is drawn in by.
+     * @param plate - The underlay or overlay.
      * @param kind - Which of the two.
      * @param fill - The node's own mesh, whose outline and depth it follows.
      * @param scene - The scene.
      * @returns The instance, or null.
      */
-    static createHalo(
+    static createPlate(
         cache: MeshCache,
         options: NodeMeshOptions,
         createOptions: Pick<NodeMeshCreateOptions, "shape" | "border">,
-        halo: NodeStyleConfig["underlay"],
+        plate: NodeStyleConfig["underlay"],
         kind: "underlay" | "overlay",
         fill: AbstractMesh,
         scene?: Scene,
     ): InstancedMesh | null {
         const { shape, border } = createOptions;
-        const opacity = halo?.opacity ?? 0;
+        const opacity = plate?.opacity ?? 0;
         if (shape?.type === undefined || opacity <= 0) {
             return null;
         }
 
         const perSize = this.extentPerSize(shape);
-        const pad = (halo?.padding ?? 0) * perSize;
+        const pad = (plate?.padding ?? 0) * perSize;
         const sized = this.extentsOf(shape, Math.max(shape.size ?? options.size, MIN_NODE_SIZE));
         const flat = isFlatShape(shape.type);
         // a fitted solid's fill is drawn in by a centered or inside border (createMeshWithoutCache): grow its outline
@@ -1604,13 +1777,14 @@ export class NodeMesh {
         const reach = pad + this.grownBackInset(shape, border, sized, fill);
         // keyed by the model as a ring is (ringKey): a plate built round a node's shape while its model loads is not
         // the model's plate, whose outline and depth are the model's (issue #10784)
-        const perNode = halo?.shape === undefined || !isFlatShape(halo.shape);
+        const perNode = plate?.shape === undefined;
         const instance = cache.get(this.ringKey(`node-${kind}`, options, shape, fill, perNode), () => {
-            const own = halo?.shape;
+            // a solid shape of its own is drawn as its flat silhouette: a plate is a flat slab
+            const own = plate?.shape === undefined ? undefined : flatShapeOf(plate.shape);
             const unit = this.plateUnit(shape, fill);
-            const corner = halo?.cornerRadius === undefined ? undefined : halo.cornerRadius * perSize;
+            const corner = plate?.cornerRadius === undefined ? undefined : plate.cornerRadius * perSize;
             let outline: Point2[];
-            const ownOutline = own !== undefined && isFlatShape(own);
+            const ownOutline = own !== undefined;
             // drawn as a ring from the middle out, so it fills the whole shape
             const piecesOf = (round: Point2[]): RingPiece[] => [
                 { inner: round.map((): Point2 => [0, 0]), outer: round, closed: true },
@@ -1637,14 +1811,14 @@ export class NodeMesh {
             if (!ownOutline && !flat && !options.is2D) {
                 this.followView(mesh, fill, depth, (round) => piecesOf(growOutline(round, reach)), unit, kind, true);
             }
-            mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
+            mesh.material = this.createBorderMaterial(plate?.color ?? "#000000", opacity, scene);
             // drawn in the fill's pass: an onTop fill's later pass, with depth cleared, painted over its own overlay
             mesh.renderingGroupId = fill.renderingGroupId;
 
             return mesh;
         });
 
-        placeDecoration(instance.sourceMesh, kind, [options.is2D, shape, border, halo]);
+        placeDecoration(instance.sourceMesh, kind, [options.is2D, shape, border, plate]);
         return settlePlate(instance, !flat && !options.is2D);
     }
 
@@ -1982,6 +2156,7 @@ export class NodeMesh {
      * @param ring.color - The ring's color.
      * @param ring.opacity - The ring's opacity, 0..1.
      * @param ring.over - Whether a solid's ring is drawn over its fill's edge, in front of it, in a 3D view.
+     * @param ring.middle - Whether a solid's ring is drawn just behind its middle in a 3D view (an outer border).
      * @param shape - The node's shape block.
      * @param options - The node's mesh options.
      * @param fill - The node's own mesh.
@@ -1998,6 +2173,7 @@ export class NodeMesh {
             color: string;
             opacity: number;
             over?: boolean;
+            middle?: boolean;
         },
         shape: NodeStyleConfig["shape"],
         options: NodeMeshOptions,
@@ -2014,7 +2190,8 @@ export class NodeMesh {
         }
         placeByZIndex(mesh, shape, options.is2D);
         if (!ring.flat && !options.is2D) {
-            this.followView(mesh, fill, ring.depth, ring.piecesOf, unit, ring.over === true ? "border" : undefined);
+            const at = ring.middle === true ? "middle" : undefined;
+            this.followView(mesh, fill, ring.depth, ring.piecesOf, unit, ring.over === true ? "border" : at);
         }
         mesh.material = this.createBorderMaterial(ring.color, ring.opacity, scene);
 
@@ -2120,10 +2297,27 @@ export class NodeMesh {
         const [scale, at] = [new Vector3(), new Vector3()];
         const facing = new Quaternion();
         let seen = "";
+        let rowsSeen = "";
         let drawn: Point2[] = [];
         let drawnShift = Number.NaN;
         let drawnBack = Number.NaN;
-        const observer = scene.onBeforeRenderObservable.add(() => {
+        // a ring batch's rows are turned once a view change, not every frame as the instances are
+        const turnRows = (
+            key: string,
+            view: Matrix,
+            ahead: number,
+            size: Parameters<typeof faceEachRow>[3],
+            scaleAt: number,
+        ): void => {
+            const rows = RING_ROWS.get(mesh);
+            const rowsKey = `${key}|${rows?.version ?? ""}|${String(size !== null)}`;
+            if (rows !== undefined && rowsKey !== rowsSeen) {
+                rowsSeen = rowsKey;
+                faceEachRow(rows, view, ahead, size, at, scaleAt);
+            }
+        };
+        let fitted = false;
+        const follow = (now = false): void => {
             const camera = scene.activeCamera;
             if (camera === null || source.isDisposed()) {
                 return;
@@ -2136,15 +2330,16 @@ export class NodeMesh {
                 return;
             }
 
-            const world = nearest.getWorldMatrix();
+            const { world } = nearest;
             const box = mesh.getBoundingInfo().boundingBox;
             const perspective = camera.mode === Camera.PERSPECTIVE_CAMERA;
             const backZ = ahead > 0 ? box.maximum.z : box.minimum.z;
+            const size = { radius: source.getBoundingInfo().boundingSphere.radius, back: backZ * ahead };
             if (perspective) {
-                const { radius } = source.getBoundingInfo().boundingSphere;
-                faceEachNode(mesh, view, ahead, { radius, back: backZ * ahead }, at, nearest.absoluteScaling.x, facing);
+                faceEachNode(mesh, view, ahead, size, at, nearest.scale, facing);
             }
-            const key = `${String(view.updateFlag)}|${String(nearest.uniqueId)}|${String(world.updateFlag)}`;
+            const key = `${String(view.updateFlag)}|${nearest.id}|${String(world.updateFlag)}`;
+            turnRows(key, view, ahead, perspective ? size : null, nearest.scale);
             if (key === seen) {
                 return;
             }
@@ -2181,15 +2376,77 @@ export class NodeMesh {
             drawnShift = shift;
             drawnBack = back;
             const pieces = piecesOf(outline.map(([x, y]): Point2 => [x * ux, y * uy]));
-            placedRing(pieces, depth, [back / ux, back / uy, 1 / uz], shift, !plate).applyToMesh(mesh, true);
+            const data = placedRing(pieces, depth, [back / ux, back / uy, 1 / uz], shift, !plate);
+            data.applyToMesh(mesh, true);
             // A new submesh and box: a frozen list of what is drawn holds the old submesh, whose counts overrun these
-            // buffers, and every instance holds the old box.
-            refreshSharedBounds(mesh);
+            // buffers, and every instance holds the old box. The first fit made now, as a ring is shown between frames,
+            // is in no frozen list yet: the frame draws the ring into it (`UpdateManager.haloTouched`).
+            refreshSharedBounds(mesh, fitted || !now);
+            fitted = true;
+            RING_ROWS.get(mesh)?.rebuilt(data);
+        };
+        const observer = scene.onBeforeRenderObservable.add(() => {
+            follow();
+        });
+        FOLLOW_NOW.set(mesh, () => {
+            follow(true);
         });
         mesh.onDisposeObservable.addOnce(() => {
             scene.onBeforeRenderObservable.remove(observer);
         });
     }
+
+    /**
+     * Fit a solid's ring (`node.outerBorder*`) round the view now, as the next frame would: a ring shown between
+     * frames is drawn into the frozen list of what is drawn (`UpdateManager.haloTouched`), and fitted only by that
+     * frame, its new geometry would thaw the list (`refreshSharedBounds`).
+     * @param ring - A ring instance just shown.
+     */
+    static followViewNow(ring: AbstractMesh): void {
+        const source = ring instanceof Mesh ? ring : (ring as InstancedMesh).sourceMesh;
+        const follow = FOLLOW_NOW.get(source);
+        if (follow !== undefined) {
+            ring.computeWorldMatrix(true);
+            follow();
+        }
+    }
+
+    /**
+     * Have the shader a ring (`node.outerBorder*`, the Selected row's mark) is drawn with compiled before the first
+     * selection needs it: built on first use, its compile held back the frame that drew the first selection (issue
+     * #10124). Called once per scene right after the first frame that shows its nodes. Babylon keeps a compiled shader
+     * while anything holds it, and the holder submesh below keeps holding it after the mesh is disposed, so a ring
+     * material built later finds its shader ready. A ring's shader depends on nothing of its shape or color, only on
+     * whether it is see-through, so the two compiles serve every ring of the scene.
+     * @param scene - The scene.
+     */
+    static prepareRingShader(scene: Scene): void {
+        if (this.ringShaderPrepared.has(scene)) {
+            return;
+        }
+
+        this.ringShaderPrepared.add(scene);
+        const square: Point2[] = [
+            [-1, -1],
+            [1, -1],
+            [1, 1],
+            [-1, 1],
+        ];
+        const mesh = ringSlab("graphty-ring-shader", borderRing(square, 0.1, "solid"), 0.1, scene);
+        mesh.setEnabled(false);
+        for (const opacity of [1, 0.5]) {
+            const material = this.createBorderMaterial("#000000", opacity, scene);
+            // Not added to the mesh, so disposing the mesh leaves the shader it holds alone.
+            const holder = new SubMesh(0, 0, 0, 0, 0, mesh, undefined, false, false);
+            // Asking starts the compile; the shader finishes compiling on its own, off this call.
+            material.isReadyForSubMesh(mesh, holder, true);
+            material.dispose();
+        }
+        mesh.dispose();
+    }
+
+    /** The scenes whose ring shader {@link NodeMesh.prepareRingShader} has asked for. */
+    private static readonly ringShaderPrepared = new WeakSet<Scene>();
 
     /**
      * The border's material: its color, unlit, so a border reads as the color a file gave it in
@@ -2202,8 +2459,10 @@ export class NodeMesh {
     private static createBorderMaterial(color: string, opacity: number, scene?: Scene): StandardMaterial {
         const mat = new StandardMaterial("node-border", scene);
         mat.disableLighting = true;
-        mat.emissiveColor = Color3.FromHexString(color);
-        mat.alpha = opacity;
+        // A color's own alpha multiplies the opacity, as every other color channel's does.
+        const { rgb, alpha } = readColor(color, "#000000");
+        mat.emissiveColor = rgb;
+        mat.alpha = opacity * alpha;
         mat.freeze();
 
         return mat;

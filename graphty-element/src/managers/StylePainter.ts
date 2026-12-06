@@ -1,8 +1,11 @@
 import cloneDeep from "lodash/cloneDeep.js";
 import get from "lodash/get.js";
+import isEqual from "lodash/isEqual.js";
 
 import { BadgeStyleManager } from "../BadgeStyleManager";
-import { type LabelBadge, RICH_TEXT_KEYS } from "../catalog/label-style";
+import { UNPAINTED_NODE_HEX } from "../catalog/channelValues";
+import { labelLook } from "../catalog/label-looks";
+import { type LabelBadge, type LabelEntry, MAIN_LABEL_ID, RICH_TEXT_KEYS } from "../catalog/label-style";
 import type { Channel, LabelStyle, Rgba } from "../catalog/types";
 import {
     defaultEdgeStyle,
@@ -14,7 +17,7 @@ import {
     RichTextStyle,
 } from "../config";
 import type { NodeSizeSpace as NodeSizeSpaceValue } from "../config/NodeStyle";
-import { drawnText } from "../config/RichTextStyle";
+import { drawnText, type RichTextStyleType } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { gradientColorList, gradientStopList } from "../meshes/edgeGradient";
 import { drawnAgainstBox, isFlatShape, isPatternedBorder } from "../meshes/shapeOutlines";
@@ -24,6 +27,7 @@ import {
     CHANNEL_DESCRIPTORS,
     type ChannelDescriptor,
     type ColorValue,
+    drawnLabelEntries,
     EFFECT_OFF,
     labelFieldOf,
     labelPatchOf,
@@ -181,20 +185,21 @@ export function batchableOf(paint: Pick<NodePaint, "style">, view: BatchView): b
 }
 
 /**
- * A style less its halo. A built `Node` draws its halo as an overlay of its own, hung from its anchor, whatever
- * draws its body -- as it does for a selection drawn without the starting rows -- so a halo keeps its body on
- * the batch. Counted as unbatchable, one selected node put every row of its look back on an instance mesh,
- * and each such row needed a `Node` built for it (issue #9164).
+ * A style less the ring a node batch draws for it (`node.outerBorder*`, the Selected starting row's mark): a
+ * solid ring is drawn by a ring batch of its own over the row's place (`NodeBatches.syncRing`), as a `Node`'s is an
+ * instance beside its body. A patterned ring, whose pattern is measured at the zoom it is drawn at, stays with a
+ * `Node`. Counted as unbatchable, a select-all built a `Node` for every selected row (issue #10622).
  * @param style - The style.
- * @returns It, without `effect.halo`.
+ * @returns It, without its outer border when a batch draws that.
  */
-export function withoutHalo(style: NodeStyleConfig): NodeStyleConfig {
-    if (style.effect?.halo === undefined) {
+export function withoutBatchedRing(style: NodeStyleConfig): NodeStyleConfig {
+    const ring = style.outerBorder;
+    if (ring === undefined || isPatternedBorder(ring.style)) {
         return style;
     }
 
-    const { halo: _halo, ...effect } = style.effect;
-    return { ...style, effect };
+    const { outerBorder: _ring, ...rest } = style;
+    return rest;
 }
 
 /**
@@ -259,7 +264,7 @@ export function plainEdgePaint(paint: EdgePaint): EdgePaint {
 const PLAIN_TEXTURE_KEYS: ReadonlySet<string> = new Set(["color"]);
 
 /** The color a source mesh's material is built in when the instance carries the real one. */
-const NEUTRAL_HEX = "#FFFFFF";
+const NEUTRAL_HEX = UNPAINTED_NODE_HEX;
 
 /** The node style every painted node is filled out from, parsed once. */
 const NODE_BASE: NodeStyleConfig = NodeStyle.parse(defaultNodeStyle);
@@ -553,7 +558,8 @@ function richTextOf(style: LabelStyle): Record<string, unknown> {
 function writeChannel(bag: Record<string, unknown>, channel: Channel, value: unknown, plainText: boolean): void {
     const descriptor = CHANNEL_DESCRIPTORS[channel];
 
-    if (!descriptor.renderable) {
+    // A label list is written once every other channel is in: see {@link writeLabelEntries}.
+    if (!descriptor.renderable || descriptor.accepts === "labelEntries") {
         return;
     }
 
@@ -589,8 +595,12 @@ function writeChannel(bag: Record<string, unknown>, channel: Channel, value: unk
 
     setAtPath(bag, descriptor.stylePath, color === null ? value : color.hex);
 
-    // An edge's bends are text with no block to switch on: only words (`*.text`) are.
-    if (descriptor.accepts === "text" && descriptor.stylePath.endsWith(".text")) {
+    // An edge's bends are text with no block to switch on: only words (`*.text`) are, and an edge label's table
+    // (`label.table`), which is drawn in place of the words.
+    if (
+        descriptor.accepts === "text" &&
+        (descriptor.stylePath.endsWith(".text") || descriptor.stylePath === "label.table")
+    ) {
         // A label, a tooltip or an arrow caption is drawn only when it is switched on, and a
         // layer that wrote the words has switched it on. Without this the text is resolved,
         // kept, and never drawn. A label style that says `enabled: false` overrides this,
@@ -610,6 +620,134 @@ function writeChannel(bag: Record<string, unknown>, channel: Channel, value: unk
             setAtPath(bag, `${blockOf(descriptor.stylePath)}.plainText`, true);
         }
     }
+}
+
+/** One further label a node or an edge draws (`node.labels`), as the renderer reads it: its id and its rich-text block. */
+export interface DrawnLabel {
+    /** The label's id in its list. */
+    readonly id: string;
+    /** The resolved rich-text block it is drawn from, as `style.label` is. */
+    readonly block: NonNullable<NodeStyleConfig["label"]>;
+}
+
+/**
+ * The tooltip a node or edge should hold after a paint, when it differs from the one it holds. The result is CLONED:
+ * the resolved block belongs to a paint the painter rebuilds on every call, and holding the reference would make
+ * the next comparison pass whenever somebody else writes through it.
+ * @param block - The resolved `tooltip` block.
+ * @param held - The tooltip block held now.
+ * @returns The block to hold (undefined when none draws), or null when the held one still stands.
+ */
+export function changedTooltip<T extends Pick<RichTextStyleType, "enabled" | "fontSize">>(
+    block: T | undefined,
+    held: T | undefined,
+): { wanted: T | undefined } | null {
+    const wanted = drawnText(block);
+    return isEqual(wanted, held) ? null : { wanted: wanted === undefined ? undefined : cloneDeep(wanted) };
+}
+
+/**
+ * The further labels (`node.labels`, `edge.labels`) a resolved style draws: the blocks resolved into
+ * `style.labels` that have words to draw.
+ * @param style - The resolved node or edge style.
+ * @returns The drawn labels, in order.
+ */
+export function drawnLabelsOf(style: object): readonly DrawnLabel[] {
+    const wanted = (style as { labels?: readonly DrawnLabel[] }).labels ?? [];
+    return wanted.filter(({ block }) => drawnText(block) !== undefined);
+}
+
+/**
+ * A key for the further labels drawn, which changes only when what they draw changes.
+ * @param drawn - The drawn labels ({@link drawnLabelsOf}).
+ * @param textOf - How the node or edge turns a block into its words.
+ * @returns The key, or undefined when there are none.
+ */
+export function drawnLabelsKey(
+    drawn: readonly DrawnLabel[],
+    textOf: (block: DrawnLabel["block"]) => unknown,
+): string | undefined {
+    return drawn.length === 0 ? undefined : JSON.stringify(drawn.map(({ id, block }) => [id, textOf(block), block]));
+}
+
+/**
+ * Write a label list (`node.labels`, `edge.labels`) into the style being built, once every other
+ * channel is in: the entry with id {@link MAIN_LABEL_ID} restyles (or with `off` hides) the label
+ * `style.label` draws, and every other drawn entry becomes a block of `style.labels`, the label's
+ * block as the layers wrote it (the base style of every entry) with the entry's own fields over
+ * it, filled with the label defaults. An entry that names a look other than the label's starts from its own
+ * look: the fields the label's look set are left out of its block, so a Text label beside a Card is plain.
+ * @param bag - The style being built.
+ * @param entries - The resolved list, or undefined.
+ * @param base - The label defaults.
+ * @param mainStyle - The label style the layers painted the label, or undefined.
+ */
+function writeLabelEntries(bag: Record<string, unknown>, entries: unknown, base: unknown, mainStyle: unknown): void {
+    if (!Array.isArray(entries)) {
+        return;
+    }
+
+    const own: Record<string, unknown> = { ...(bag.label as Record<string, unknown> | undefined) };
+    const main = (entries as readonly LabelEntry[]).find((entry) => entry.id === MAIN_LABEL_ID);
+    if (main?.off === true) {
+        setAtPath(bag, "label.enabled", false);
+    } else if (main !== undefined) {
+        for (const [field, setting] of Object.entries(richTextOf(main.style ?? {}))) {
+            setAtPath(bag, `label.${field}`, setting);
+        }
+
+        if (main.text !== undefined) {
+            setAtPath(bag, "label.text", main.text);
+            setAtPath(bag, "label.enabled", true);
+        }
+    }
+
+    const { drawn } = drawnLabelEntries(entries);
+    if (drawn.length === 0) {
+        return;
+    }
+
+    bag.labels = drawn.map((entry): DrawnLabel => {
+        const fields = richTextOf(entry.style ?? {});
+        const block: Record<string, unknown> = {
+            ...ownUnder(own, mainStyle, entry.style?.look),
+            ...fields,
+            ...(entry.text === undefined ? {} : { text: entry.text }),
+            // Drawn unless a style beneath or its own switches labels off.
+            enabled: fields.enabled ?? own.enabled ?? true,
+        };
+        return { id: entry.id, block: fillDefaults(block, base) as DrawnLabel["block"] };
+    });
+}
+
+/**
+ * The label's block as a further label starts from it: without the fields the label's look set, when the
+ * further label names another look.
+ * @param own - The label's block.
+ * @param mainStyle - The label style the layers painted the label, or undefined.
+ * @param look - The look the further label names, or undefined.
+ * @returns The block the further label's fields go over.
+ */
+function ownUnder(
+    own: Readonly<Record<string, unknown>>,
+    mainStyle: unknown,
+    look: string | undefined,
+): Record<string, unknown> {
+    const mainLook = typeof mainStyle === "object" && mainStyle !== null ? (mainStyle as LabelStyle).look : undefined;
+    const from = mainLook === undefined ? undefined : labelLook(mainLook);
+    if (look === undefined || from === undefined || look === from.id) {
+        return { ...own };
+    }
+
+    const left: Record<string, unknown> = { ...own };
+    // ponytail: matched by value, as leavingLook is: a field a layer set at exactly the look's value goes too.
+    for (const [field, value] of Object.entries(richTextOf(from.style))) {
+        if (left[field] === value) {
+            Reflect.deleteProperty(left, field);
+        }
+    }
+
+    return left;
 }
 
 /**
@@ -788,6 +926,8 @@ function nodePaintOf(
             read(fill, value);
         }
     }
+
+    writeLabelEntries(bag, resolved["node.labels"], NODE_BASE.label, resolved["node.labelStyle"]);
 
     const painted = fill.color ?? null;
     // NO LAYER PAINTS A COLOR: THE ELEMENT'S OWN DEFAULT, never "leave the instance as it was".
@@ -1002,6 +1142,8 @@ function edgePaintOf(
         writeChannel(bag, name as Channel, value, plainText(name as Channel));
     }
 
+    writeLabelEntries(bag, resolved["edge.labels"], EDGE_BASE.label, resolved["edge.labelStyle"]);
+
     const headed = edgeHeaded(resolved, directed);
     const bases = darkLabel(bag, dark) ? EDGE_BASES_DARK : EDGE_BASES;
     const base = headed ? bases.directed : bases.undirected;
@@ -1088,28 +1230,6 @@ function sharedColorPaint(
     return made;
 }
 
-/** The selection halo's channels: content beside the node's mesh, but one look for every row that carries the same values. */
-const HALO_CHANNELS: ReadonlySet<Channel> = new Set<Channel>([
-    "node.halo",
-    "node.haloColor",
-    "node.haloScale",
-    "node.haloOpacity",
-]);
-
-/**
- * One halo channel's value as it goes in a row's identity.
- * @param value - The resolved value: a color, a number or a flag.
- * @returns The value as text.
- */
-function haloToken(value: unknown): string {
-    const color = asColorValue(value);
-    if (color !== null) {
-        return `${color.hex}/${String(color.a)}`;
-    }
-
-    return typeof value === "number" || typeof value === "boolean" ? String(value) : JSON.stringify(value);
-}
-
 /**
  * A channel's plain value as part of a shared paint's identity, or null when it is not plain.
  *
@@ -1133,7 +1253,7 @@ function plainToken(channel: string, value: unknown, plainText: boolean): string
 /**
  * The look a node row shares with every row of the same mesh key, or null when its paint does not
  * follow from the key: every channel it carries keys its mesh, or is the color, the opacity, the
- * visible flag or the halo, whose values are in the identity. The color's alpha (an opacity) and, under a gradient, its hex (the ramp's start)
+ * visible flag, whose values are in the identity. The color's alpha (an opacity) and, under a gradient, its hex (the ramp's start)
  * are folded into the mesh key by {@link nodePaintOf}, so they are in the identity too; the rest of
  * the color is only the instance's and is not.
  * Any other channel with a plain value ({@link plainToken}) is in the identity as well.
@@ -1148,7 +1268,6 @@ function nodeIdentity(
     plainText: (channel: Channel) => boolean,
 ): string | null {
     let gradient = false;
-    let halo = "";
     let words = "";
     for (const name in resolved) {
         const channel = name as Channel;
@@ -1159,11 +1278,6 @@ function nodeIdentity(
 
         if (channelRole(channel) === "mesh") {
             gradient ||= channel.startsWith("node.gradient");
-        } else if (HALO_CHANNELS.has(channel)) {
-            // The halo's look is the same for every row that carries it, so it goes in the identity rather than
-            // making every halo row build its own style (issue #10048: a halo restyle on 50,000 batched rows took
-            // 3.6 s, a third of it building one style per row).
-            halo += `|${channel}=${haloToken(resolved[channel])}`;
         } else if (channel !== "node.color" && channel !== "node.opacity" && channel !== "node.visible") {
             const token = plainToken(channel, resolved[channel], plainText(channel));
             if (token === null) {
@@ -1177,7 +1291,7 @@ function nodeIdentity(
     const color = asColorValue(resolved["node.color"]);
     const alpha = color !== null && color.a < 1 ? String(color.a) : "";
     const hex = gradient ? (color?.hex ?? "") : "";
-    return `s${String(meshKey)}|${String(resolved["node.opacity"])}|${String(resolved["node.visible"])}|${alpha}|${hex}${halo}${words}`;
+    return `s${String(meshKey)}|${String(resolved["node.opacity"])}|${String(resolved["node.visible"])}|${alpha}|${hex}${words}`;
 }
 
 /**

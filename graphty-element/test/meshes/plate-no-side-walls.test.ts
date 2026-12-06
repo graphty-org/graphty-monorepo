@@ -79,7 +79,7 @@ for (const type of ["ellipse", "sphere"] as const) {
         for (const kind of ["underlay", "overlay"] as const) {
             test(`a ${type}'s ${kind} plate in ${view} has no side walls`, () => {
                 const fill = NodeMesh.create(cache, options, { shape }, scene);
-                const plate = NodeMesh.createHalo(
+                const plate = NodeMesh.createPlate(
                     cache,
                     options,
                     { shape },

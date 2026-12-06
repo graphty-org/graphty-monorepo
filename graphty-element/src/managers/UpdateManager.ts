@@ -25,13 +25,13 @@ import { batchUploadFrames } from "../meshes/FrameRoster";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { withoutEyeLine } from "../meshes/labelEyeLine";
 import { screenFitFrames } from "../meshes/labelScreenFit";
+import { NodeMesh } from "../meshes/NodeMesh";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
-import { prepareOverlayShader } from "../meshes/overlayMaterial";
 import { armPoolReserve, clearPoolReserve } from "../meshes/poolReserve";
 import { pulledEdgesDefault } from "../meshes/PulledLineBatch";
 import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
-import { collectResizedNodes, type Node, nodeKeepsMeshFor, type NodeRenderState } from "../Node";
+import { collectResizedNodes, Node, nodeKeepsMeshFor, type NodeRenderState } from "../Node";
 import { hoverUnderStillPointer } from "../NodeBehavior";
 import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import type { NodeMoves } from "../render/NodeMoveLog";
@@ -3144,6 +3144,8 @@ export class UpdateManager implements Manager {
                 taken,
                 ...painted
             } = this.paintNodeBatch(painter, rows, this.nodeBatchSize(deadline - start, nodes), floor, deadline);
+            // the rings these paints showed, once every ring they hid is spare (a selection moved from node to node)
+            Node.settleOwedRings(this.graphContext.getScene());
             if (painter.nodesFromBuildsOnly) {
                 for (const [node] of batch) {
                     this.builtNodesPainted.add(node);
@@ -4235,8 +4237,8 @@ export class UpdateManager implements Manager {
         }
         this.nodesDrawn = true;
         this.eventManager.emit("graph-first-frame", { frames: this.frameCount });
-        // A node drawn now may be selected next: have its halo's shader ready before it is, but after this frame.
-        prepareOverlayShader(this.graphContext.getScene());
+        // A node drawn now may be selected next: have its ring's shader ready before it is, but after this frame.
+        NodeMesh.prepareRingShader(this.graphContext.getScene());
     }
 
     /**
@@ -6815,6 +6817,8 @@ export class UpdateManager implements Manager {
      */
     private settleActiveMeshFreeze(): void {
         const scene = this.graphContext.getScene();
+        // a ring owed by a paint drawn outside the frame's node repaint
+        Node.settleOwedRings(scene);
 
         // A MESH THAT APPEARED IS A CHANGE NOBODY TELLS US ABOUT. A tooltip, a label, a highlight
         // and an effect are all built on demand, by code that has no idea this manager exists, and

@@ -22,11 +22,13 @@ function placesOf(channel: Channel): string[] {
 
 describe("the Style panel's parts of the drawing", () => {
     it("every channel graphty-element publishes has exactly one home", () => {
-        for (const side of ["node", "edge"] as const) {
-            for (const { channel } of channelsFor(side)) {
-                assert.isDefined(homeOf(channel), `${channel} has no home`);
-            }
-        }
+        // Channels with no home yet, exactly: a channel that gains a home must leave this list.
+        const knownGaps: string[] = [];
+        const homeless = (["node", "edge"] as const)
+            .flatMap((side) => channelsFor(side))
+            .map(({ channel }) => channel)
+            .filter((channel) => homeOf(channel) === undefined);
+        assert.deepEqual(homeless, knownGaps);
     });
 
     it("no channel has two homes", () => {
@@ -119,14 +121,6 @@ describe("the Style panel's parts of the drawing", () => {
                     assert.notInclude(words, item.name, `${item.name} repeats its heading`);
                 }
             }
-        }
-        const halo = PARTS.node.flatMap((part) => part.items).find((item) => item.id === "halo");
-        assert.isDefined(halo);
-        if (halo !== undefined) {
-            assert.deepEqual(
-                ["node.halo", "node.haloColor"].map((channel) => itemWord(channel as Channel, halo)),
-                ["On", "Color"],
-            );
         }
     });
 

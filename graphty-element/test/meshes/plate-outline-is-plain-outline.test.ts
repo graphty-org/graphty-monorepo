@@ -60,7 +60,7 @@ for (const type of shapes) {
                 );
                 const options = { styleId: style, is2D: true, size: 1 };
                 const fill = NodeMesh.create(cache, options, { shape, border }, scene);
-                const halo = NodeMesh.createHalo(
+                const underlay = NodeMesh.createPlate(
                     cache,
                     options,
                     { shape, border },
@@ -77,13 +77,13 @@ for (const type of shapes) {
                     fill,
                     scene,
                 );
-                assert.exists(halo);
+                assert.exists(underlay);
                 assert.lengthOf(shadow, 1);
 
                 const per = NodeMesh.extentPerSize(shape);
                 const want = reaches(plain);
                 for (const [kind, got] of [
-                    ["underlay", reaches(halo)],
+                    ["underlay", reaches(underlay)],
                     ["shadow", reaches(shadow[0])],
                 ] as const) {
                     const worst = Math.max(...got.map((r, i) => Math.abs(r - want[i])));

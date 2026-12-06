@@ -97,17 +97,27 @@ const REFERENCED_GRAPH = JSON.stringify({
 });
 
 /**
- * The one intended difference, per file: a layer's `kind`. The layer an encoding made (in the run
+ * The intended differences, per file. First, a layer's `kind`. The layer an encoding made (in the run
  * file, and in the file whose view layers sit in the style tree) keeps `kind: "encoding"` in a
  * version 1 open and comes back `custom` from the migration. Version 2
  * has no layer kind on purpose (spec 4.2 rule 1; CLAUDE.md, "there are no special layers": code
  * never branches on a layer's kind), so a migrated layer opens without one. `summaryDiff`
  * reports `layer kind` only when the style layers match once their kinds are left out; any other
  * style difference still reads `styles`.
+ *
+ * Then what this release removed after the record was made: a node's halo reads as its outer ring
+ * (`node.haloSize` becomes `node.outerBorder*`, in the file of newer and unreadable members), and
+ * group outlines are gone, so the soap-bubble and metaball-hull presets and the group shader place
+ * the recorded nebula text used no longer exist: the shaders files open without those uses, and
+ * nebula is copied from today's text where a file names it by id.
  */
 const INTENDED: Readonly<Record<string, string>> = {
     run: "layer kind",
     "view layers in the tree": "layer kind",
+    "newer and unreadable members": "styles",
+    "shaders 0": "config,shaders,styles",
+    "shaders 1": "config,shaders,styles",
+    "shaders named by id": "shaders",
 };
 
 /** What one open left. */

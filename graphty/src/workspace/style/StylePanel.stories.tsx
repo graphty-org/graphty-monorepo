@@ -8,6 +8,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { loadSiteConfig, resetSiteConfig } from "../../siteConfig";
 import { freshStore } from "../../stories/freshStore";
 import { paintSettled } from "../../stories/paintSettled";
+import { keepFeaturesOff } from "../../test/featuresOff";
 import { fixWallClock } from "../../test/fixedWallClock";
 import { sampleTile } from "../../test/sample-tile";
 import { siteFeatures } from "../../test/siteFeatures";
@@ -259,7 +260,8 @@ const meta: Meta<typeof Workspace> = {
     component: Workspace,
     parameters: { layout: "fullscreen" },
     // A run row's header shows when the run started, to the second: start runs on a fixed clock.
-    beforeEach: fixWallClock,
+    // Style panel v2 replaces the Style tab body these stories show (kept off in the On configuration only).
+    beforeEach: [fixWallClock, () => keepFeaturesOff(["style-panel-v2"])],
 };
 
 export default meta;
@@ -324,7 +326,7 @@ export const Tree: Story = sceneStory(async () => {
     await openStyle("Everything");
 });
 
-/** Selected at rest: the selection look as a halo and a band. */
+/** Selected at rest: the selection look as a ring and a band. */
 export const SelectedAtRest: Story = sceneStory(async () => {
     await openStyle("Selected");
 });
@@ -630,7 +632,7 @@ export const LabelSettings: Story = sceneStory(async () => {
     await page().findByRole("dialog", { name: "Label settings" });
 });
 
-/** Key people's Shape "+": the options the layer does not set yet, Wireframe, Outline, Glow and Halo among them. */
+/** Key people's Shape "+": the options the layer does not set yet, Wireframe and Glow among them. */
 export const ShapeMenu: Story = sceneStory(async () => {
     const tab = await openStyle("Key people");
     await userEvent.click(within(tab).getByRole("button", { name: "Add to node shape" }));
@@ -984,20 +986,21 @@ export const CustomModelProjectTile: Story = nodeModelsStory(
 );
 
 /**
- * A picture on Key people (node-models design 13.7) by real input: Fill's "+" adds Picture and opens
+ * A picture on Key people (node-models design 13.7) by real input: Fill's "+" menu's Picture opens
  * the Picture pop-over, and the car kit's colormap.png chosen there draws on the layer's nodes.
  */
 export const Picture: Story = nodeModelsStory(
     sceneStory(async ({ session }) => {
         const tab = await openStyle("Key people");
-        // Key people sets its color: Fill's "+" has only Picture left, and adds it at once.
+        // Key people sets its color: Fill's "+" offers what is left, Opacity and Picture, in a menu.
         await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
+        await userEvent.click(await page().findByRole("menuitem", { name: "Picture" }));
         const picture: HTMLElement = await page().findByRole("dialog", { name: "Picture" });
         const colormap = new Uint8Array(await (await fetch(colormapUrl)).arrayBuffer());
         dropFiles(within(picture).getByRole("button", { name: "Choose picture" }), [
             new File([colormap], "colormap.png", { type: "image/png" }),
         ]);
-        await within(tab).findByRole("textbox", { name: "Node picture, colormap" });
+        await within(tab).findByRole("combobox", { name: "Node picture, colormap" });
         await waitFor(() => {
             expect(session.assets.list().some((r) => r.kind === "image" && r.state === "accepted")).toBe(true);
         });
@@ -1075,6 +1078,9 @@ async function loadFootball(canvasElement: HTMLElement): Promise<GraphtyElement>
  */
 export const FootballConference: Story = {
     ...freshStore(),
+    // The Style panel by part (the file-styles experiment) names Fill's Color "Solid": this story drives the one
+    // it replaces.
+    beforeEach: () => keepFeaturesOff(["style-panel-v2", "file-styles"]),
     play: async ({ canvasElement }) => {
         const element = await loadFootball(canvasElement);
         const { session } = element;
@@ -1121,5 +1127,24 @@ export const FootballConference: Story = {
         });
         await within(popover).findByRole("combobox", { name: /^Palette/ });
         await element.waitForStableFrame();
+    },
+};
+
+/**
+ * Style panel v2 (the style-panel-v2 experiment, with file-styles): Everything's node tab, every
+ * section a header with its rule and "+", the layer's things as rows with their common lines.
+ */
+export const StylePanelV2: Story = {
+    ...sceneStory(async () => {
+        await openStyle("Everything");
+        await page().findByRole("heading", { level: 3, name: "Shape" });
+    }),
+    name: "Style panel v2",
+    beforeEach: async () => {
+        await siteFeatures(["file-styles", "style-panel-v2"]);
+        return async () => {
+            resetSiteConfig();
+            await loadSiteConfig();
+        };
     },
 };

@@ -319,6 +319,12 @@ import type {
     SourceSettings,
 } from "./sources/types";
 import { computeDistances, computeFingerprint, computeStatistics, defaultDistanceSources } from "./statistics";
+import {
+    isDataChannel,
+    renameDataSpecEdgePaths,
+    renameDataSpecKeys,
+    renameDataSpecNodePaths,
+} from "./styles/dataLists";
 import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
 import { expressionPaths, quotePath } from "./styles/predicate";
@@ -10288,14 +10294,20 @@ function renamedRows(
 function pushLayerRenames(steps: SessionCommand[], styles: readonly CompiledLayer[], rename: ColumnRename): void {
     const { kind, from, name } = rename;
     for (const { layer } of styles) {
-        if (layer.locked || layer.target !== kind) {
+        if (layer.locked) {
+            continue;
+        }
+
+        if (layer.target !== kind) {
+            pushEdgeRenameInNodeLayer(steps, layer, rename);
             continue;
         }
 
         const patch: Record<string, unknown> = {};
         for (const part of ["selector", "set", "encode"] as const) {
             const before = layer[part];
-            const after = before === undefined ? before : renameColumnIn(before, from, name);
+            const after = before === undefined ? before : renamedIn(part, before, from, name);
+
             if (after !== before) {
                 patch[part] = after;
             }
@@ -10305,6 +10317,50 @@ function pushLayerRenames(steps: SessionCommand[], styles: readonly CompiledLaye
             steps.push({ op: "style.patch", action: "update", id: layer.id, patch });
         }
     }
+}
+
+/**
+ * Add the step renaming an edge column a node layer's Graph values read, when any does.
+ * @param steps - The steps, added to.
+ * @param layer - A layer painting the other kind.
+ * @param rename - The rename.
+ */
+function pushEdgeRenameInNodeLayer(steps: SessionCommand[], layer: CompiledLayer["layer"], rename: ColumnRename): void {
+    const { kind, from, name } = rename;
+    if (kind !== "edge" || layer.set === undefined) {
+        return;
+    }
+
+    const set = renameDataSpecEdgePaths(layer.set, `data.${from}`, `data.${name}`);
+    if (set !== layer.set) {
+        steps.push({ op: "style.patch", action: "update", id: layer.id, patch: { set } });
+    }
+}
+
+/**
+ * One part of a layer with a column renamed in it: its paths, and in its `set` a data spec's category keys too.
+ * @param part - Which part.
+ * @param before - The part.
+ * @param from - The old column name.
+ * @param name - The new one.
+ * @returns The part, the same object when nothing changed.
+ */
+function renamedIn<T extends object>(part: "selector" | "set" | "encode", before: T, from: string, name: string): T {
+    if (part !== "set") {
+        return renameColumnIn(before, from, name);
+    }
+
+    // A data spec is renamed by its own rules (a Graph value's edge-side paths are another kind's columns); the
+    // rest of the set by the generic path rewrite.
+    const set = before as Record<string, unknown>;
+    const rest = Object.fromEntries(Object.entries(set).filter(([key]) => !isDataChannel(key)));
+    const renamedRest = renameColumnIn(rest, from, name);
+    const specs = renameDataSpecKeys(
+        renameDataSpecNodePaths(set, `data.${from}`, `data.${name}`),
+        `data.${from}`,
+        `data.${name}`,
+    );
+    return renamedRest === rest && specs === set ? before : ({ ...specs, ...renamedRest } as T);
 }
 
 /**

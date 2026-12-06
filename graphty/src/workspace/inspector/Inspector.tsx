@@ -12,6 +12,7 @@ import { KIND_ICONS } from "../data-place/sourceKindIcons";
 import { SourceValues } from "../data-place/SourceValues";
 import { TypeGlyphIcon } from "../data-place/TypeGlyphIcon";
 import { columnGlyph, loadName, sourceKeyOf, sourceKindWord, sourcesWords, type TypeGlyph } from "../data-place/words";
+import { stylePanelV2On } from "../features";
 import { INSPECTOR_TITLE_ID } from "../frame/focus";
 import { Sections } from "../frame/menus";
 import { GLYPHS, KIND_GLYPHS } from "../glyphs";
@@ -41,6 +42,7 @@ import { FolderPanel } from "../style/FolderPanel";
 import { MultiRowPanel } from "../style/MultiRowPanel";
 import { GroupStyle, SelectionRowStyle, SelectionStyle, StylePanel } from "../style/StylePanel";
 import { GraphSettings } from "./GraphSettings";
+import { GraphSettingsV2 } from "./GraphSettingsV2";
 import { AttributeValues, Overview } from "./GraphValues";
 import { identityOf, type InspectedKindId, type Resolved, resolveInspected } from "./inspected";
 import { MENUS } from "./kindMenus";
@@ -188,14 +190,6 @@ function useCloseOnNewSelection(session: GraphSession | null, store: Workspace["
                 }
             }),
             session.on("canvas:element-click", close),
-            // A click on a group outline selects the layer that draws it, as a click on its tree row.
-            session.on("canvas:group-outline-click", ({ layer }) => {
-                if (store.get().selectionWorkspace !== null) {
-                    return;
-                }
-                const id = session.styles.get(layer)?.row ?? layer;
-                store.set({ inspected: { kind: "layer-row", id } });
-            }),
         ];
         return () => {
             for (const stop of stops) {
@@ -624,8 +618,8 @@ export function Inspector(): React.JSX.Element {
             <Stack
                 gap={0}
                 data-inspected={kindId}
-                // The scrollbar takes its own room, so the content never runs under it and scrolls sideways.
-                style={{ flex: 1, minHeight: 0, overflowY: "auto", scrollbarGutter: "stable" }}
+                // The panel body around it is the one scroller (frame.css, .ws-panel-body).
+                style={{ flex: 1, minHeight: 0 }}
             >
                 <Stack gap={0} px="md" py={6}>
                     <Group gap={6} wrap="nowrap">
@@ -743,7 +737,8 @@ function graphHeader(session: GraphSession, doors: Doors): Header {
     return {
         name: "Graph",
         spoken: doors.projectName === undefined ? `Graph, ${size}` : `Graph, ${doors.projectName}: ${size}`,
-        from: words === undefined ? undefined : { words, open: doors.openData },
+        // Style panel v2's sidebar holds controls only (#8739): no "from" marker under its title.
+        from: words === undefined || stylePanelV2On(session) ? undefined : { words, open: doors.openData },
     };
 }
 
@@ -900,7 +895,8 @@ function bodyOf(
     switch (resolved.kind) {
         case "graph":
             return {
-                style: <GraphSettings />,
+                // Style panel v2 (with file styles) draws its own Graph settings.
+                style: stylePanelV2On(session) ? <GraphSettingsV2 /> : <GraphSettings />,
                 values: <Overview />,
             };
         case "node":

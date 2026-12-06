@@ -24,7 +24,7 @@ import { Workspace } from "../../Workspace";
  * @returns the color in lower case, or undefined when no layer gives it a halo.
  */
 function halo(session: GraphSession, node: string | number): string | undefined {
-    return session.styles.explain({ node }).merged["node.haloColor"]?.hex.toLowerCase();
+    return session.styles.explain({ node }).merged["node.outerBorderColor"]?.hex.toLowerCase();
 }
 
 /**

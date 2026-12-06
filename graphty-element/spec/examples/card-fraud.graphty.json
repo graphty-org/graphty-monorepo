@@ -685,7 +685,7 @@
                         "state": "selected"
                     },
                     "set": {
-                        "node.outline": "#2457c5"
+                        "node.borderColor": "#2457c5"
                     }
                 }
             ],
@@ -1437,7 +1437,7 @@
                         ]
                     },
                     "set": {
-                        "node.outline": "#c62828"
+                        "node.borderColor": "#c62828"
                     }
                 },
                 {

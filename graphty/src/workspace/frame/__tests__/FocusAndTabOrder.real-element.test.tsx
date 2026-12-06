@@ -60,8 +60,8 @@ async function openRings(): Promise<{ session: GraphSession; store: WorkspaceSto
 }
 
 /**
- * Fills the Everything layer's Fill: it sets Color already, and a picture here, so Fill's "+" has
- * nothing left to add.
+ * Fills the Everything layer's Fill: it sets Color already, and a picture and an opacity here (opacity is a line
+ * of its own that "+" offers, no longer carried in the color's box), so Fill's "+" has nothing left to add.
  * @param session - the element's session.
  */
 async function fillEverything(session: GraphSession): Promise<void> {
@@ -69,7 +69,9 @@ async function fillEverything(session: GraphSession): Promise<void> {
     if (everything === undefined) {
         throw new Error("no Everything layer");
     }
-    await session.styles.update(everything.id, { set: { ...everything.set, "node.texture": "asset:not-held" } });
+    await session.styles.update(everything.id, {
+        set: { ...everything.set, "node.texture": "asset:not-held", "node.opacity": 1 },
+    });
 }
 
 /**
@@ -247,7 +249,7 @@ describe("focus and Tab order in the workspace, on the real element", () => {
         await userEvent.click(await treeRow("Everything"));
         await userEvent.click(await inspector().findByRole("tab", { name: "Style" }));
         await userEvent.click(await inspector().findByRole("tab", { name: /^Node/ }));
-        // Fill holds Color and Picture, which Everything sets (Shape's "+" still offers a sprite).
+        // Fill holds Color, Opacity and Picture, which Everything sets (Shape's "+" still offers a sprite).
         const add = await inspector().findByRole("button", { name: "Add to node fill" });
         assert.strictEqual(add.getAttribute("aria-disabled"), "true");
         assert.strictEqual(add.tabIndex, -1, "a + that adds nothing is a dead stop");

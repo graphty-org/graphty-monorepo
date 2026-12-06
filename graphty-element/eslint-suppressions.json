@@ -50,6 +50,11 @@
       "count": 1
     }
   },
+  "src/Edge.ts": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
   "src/Graph.ts": {
     "sonarjs/no-async-constructor": {
       "count": 1
@@ -532,11 +537,6 @@
       "count": 2
     }
   },
-  "src/session/assets/AssetsApi.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 3
-    }
-  },
   "src/session/assets/projectMember.ts": {
     "sonarjs/cognitive-complexity": {
       "count": 1
@@ -582,11 +582,6 @@
   },
   "src/session/commands/style.ts": {
     "sonarjs/no-alphabetical-sort": {
-      "count": 1
-    }
-  },
-  "src/session/cost/estimate.ts": {
-    "unicorn/prefer-string-replace-all": {
       "count": 1
     }
   },
@@ -699,11 +694,6 @@
     },
     "unicorn/no-array-callback-reference": {
       "count": 2
-    }
-  },
-  "src/session/runs/caveatFacts.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
     }
   },
   "src/session/runs/groupNumbers.ts": {
@@ -819,7 +809,7 @@
       "count": 1
     },
     "unicorn/no-array-callback-reference": {
-      "count": 2
+      "count": 3
     }
   },
   "src/session/styles/channels.ts": {
@@ -858,9 +848,6 @@
       "count": 1
     },
     "unicorn/no-array-callback-reference": {
-      "count": 3
-    },
-    "unicorn/numeric-separators-style": {
       "count": 1
     }
   },

@@ -1,11 +1,21 @@
-import { ComboInput, CompactColorInput, Popout, PopoutButton, VariablePill } from "@graphty/compact-mantine";
+import {
+    ComboInput,
+    CompactColorInput,
+    ControlGroup,
+    PanelField,
+    Popout,
+    PopoutButton,
+    SegmentedControl,
+    VariablePill,
+} from "@graphty/compact-mantine";
 import { type ChannelDescriptor, channelsFor } from "@graphty/graphty-element/catalog";
 import type { Channel, ChannelValue, LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession, HistoryStepId, Layer, LayerGroup, LegendBlock } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, TextInput, Tooltip, VisuallyHidden } from "@mantine/core";
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ActionIcon, Button, Tooltip, VisuallyHidden } from "@mantine/core";
+import React, { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { factSentence, paintWords, swatchName } from "../canvas/legendWords";
+import { stylePanelV2On } from "../features";
 import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
 import { count } from "../inspector/words";
@@ -13,10 +23,13 @@ import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
+import { useChangeSource } from "./changeSource";
+import { DraftScope } from "./draftScope";
+import { FieldHint } from "./fieldHint";
 import { useAssetLine } from "./ModelField";
+import type { ValueSection } from "./parts/ValueListbox";
 import {
     bulkOpened,
-    carriedOpacity,
     type DataBinding,
     type DataChoice,
     layersBinding,
@@ -24,16 +37,21 @@ import {
     type Line,
     lineIn,
     type LiteralWrite,
+    needsFor,
     type NewLayer,
     partlySet,
     propose,
     readsNothing,
     removeLine,
     sourceName,
+    startForOrNone,
     startingValue,
     type Target,
+    type TemplateWrite,
     writeIn,
 } from "./row";
+import { ScrubSlots } from "./scrubSlots";
+import { tippedWord } from "./segmentTips";
 import {
     focusLineNext,
     focusSectionNext,
@@ -43,6 +61,7 @@ import {
     useFocusOnRemoval,
 } from "./useFocusLine";
 import { useTypedWords } from "./useTypedWords";
+import { LinkedControl } from "./v2/DataLink";
 import { ModelNameField, ValueField } from "./ValueField";
 import { ValuePicker } from "./ValuePicker";
 import {
@@ -50,6 +69,7 @@ import {
     bindLabel,
     channelWord,
     colorName,
+    colorPalettes,
     COMBINE_WORDS,
     type EncodeKey,
     enumWords,
@@ -63,12 +83,16 @@ import {
     listWords,
     paletteWord,
     SCALE_WORDS,
+    scrubLetter,
     takesBinding,
     valueWords,
 } from "./words";
 
 /** The width of a field's pop-outs (the vary list, a binding, a row's settings): 240 px at every window size. */
 const POPOUT_WIDTH = 240;
+
+/** Style panel v2's link dialog: two choices to a line (design "Input rules"). */
+const LINK_DIALOG_WIDTH = 312;
 
 /** The first choice of a vary list that keeps the field's own value. */
 const FIXED_LABELS: Partial<Record<EncodeKey, string>> = { "node.size": "Fixed size", "node.tooltip": "Fixed text" };
@@ -79,6 +103,8 @@ const FIXED_LABELS: Partial<Record<EncodeKey, string>> = { "node.size": "Fixed s
  */
 export interface BeneathValue {
     readonly value?: unknown;
+    /** The layers beneath paint different values on the row's elements (no one `value`). */
+    readonly mixed?: true;
 }
 
 /** Everything a field of one row needs: the row, where it writes, and what lies beneath it. */
@@ -100,8 +126,16 @@ export interface RowContext {
     readonly many?: ManyRows;
     /** Which of the row's fields its own shader hides, by the shader's name, where the row is a tree row. */
     readonly hiddenBy?: (channel: Channel) => string | undefined;
+    /** The layer outside the row drawn instead of a field on every one of the row's elements, by its name. */
+    readonly paintedOverBy?: (channel: Channel) => string | undefined;
     /** `"listbox"`: a choice property picks from a named, searchable list with the graph's values first. */
     readonly pickers?: "listbox";
+    /** A long value list's sections, so its picker shows one at a time (Style panel v2 only). */
+    readonly listSections?: (channel: Channel) => readonly ValueSection[] | undefined;
+    /** Style panel v2: a value bound to data is its column's name alone, its range only in its tooltip (#8739). */
+    readonly namesOnly?: boolean;
+    /** Style panel v2: a write brings the values graphty-element says it needs to draw (`needsFor`). */
+    readonly withNeeds?: boolean;
 }
 
 /** Several rows edited as one: each write reaches every row, one undo step. */
@@ -115,11 +149,11 @@ export interface ManyRows {
     /** Writes one value or binding to every row; `after` merges it into that undo step. */
     readonly write: (
         channel: EncodeKey,
-        write: LiteralWrite | { readonly binding: DataBinding },
+        write: LiteralWrite | { readonly binding: DataBinding } | TemplateWrite,
         after?: HistoryStepId,
     ) => Promise<unknown>;
-    /** Takes the channel off every row. */
-    readonly clear: (channel: Channel) => Promise<unknown>;
+    /** Takes the channels off every row, one undo step. */
+    readonly clear: (channel: Channel, ...more: Channel[]) => Promise<unknown>;
     /**
      * Which rows set the channel, which do not, how many values they set it to, and the locked
      * rows an edit leaves alone.
@@ -328,6 +362,23 @@ function undrawnCode(session: GraphSession, layer: LayerId, channel: Channel): s
  */
 let kept: { readonly element: HTMLElement; readonly line: string; readonly label: string | null } | null = null;
 
+/**
+ * Forgets the kept control once focus lands outside its line (a pop-over's field, a menu, another project's
+ * tab): a control kept as it left the page with no next focus (a pop-over's settings button as its tab closed)
+ * would otherwise pull focus back to its line the next time focus falls to the page, out of whatever the reader
+ * is typing in (E495: a pop-over field tabbed past jumped to the sidebar's first line).
+ * @param event - the focus that arrived.
+ */
+function forgetKept(event: FocusEvent): void {
+    const line = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-line]") : null;
+    if (kept !== null && line?.dataset.line !== kept.line) {
+        kept = null;
+    }
+}
+if (typeof document !== "undefined") {
+    document.addEventListener("focusin", forgetKept, true);
+}
+
 /** What can take keyboard focus inside a line. */
 const LINE_CONTROL = "button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
@@ -415,6 +466,25 @@ interface FieldProps {
     readonly settings?: React.ReactNode;
     /** The property is a setting drawn under its style's row, indented under it. */
     readonly setting?: boolean;
+    /**
+     * A thing's row in Style panel v2: the field is the thing's main control, its first trailing
+     * slot holds `slot` (the thing's settings button) in place of the vary glyph, and its minus
+     * removes the whole thing. `name` is drawn in the label column; null draws none, the control
+     * spanning it.
+     */
+    readonly thing?: {
+        readonly name: string | null;
+        readonly slot: React.ReactNode;
+        readonly removeLabel: string;
+        readonly onRemove: () => void;
+        /** What the control takes, as its tooltip ("Character or icon" for a Glyph). */
+        readonly hint?: string;
+    };
+    /**
+     * Drawn as an unset line of Style panel v2: the layer does not set it, so it has no minus and
+     * no vary glyph, and is not marked set; its first value sets it.
+     */
+    readonly unsetLine?: boolean;
 }
 
 /** The workspace store. */
@@ -478,7 +548,9 @@ function failureOf(store: Store, channel: Channel): (error: unknown) => void {
 function fieldWrite(ctx: RowContext, channel: Channel, store: Store): (next: FieldWrite, words?: string) => void {
     const fail = failureOf(store, channel);
     return (next, words) => {
-        writeIn(ctx, channel, next)
+        const needs =
+            ctx.withNeeds === true ? needsFor(ctx, channel, "value" in next ? next.value : undefined) : undefined;
+        writeIn(ctx, channel, next, needs)
             .then(async (id) => {
                 if (words !== undefined && ctx.many === undefined) {
                     // Said once the change is on the screen: counting it and re-rendering for the
@@ -632,7 +704,9 @@ interface FieldKeys {
  */
 function fieldKeyDown(event: React.KeyboardEvent<HTMLDivElement>, keys: FieldKeys): void {
     const target = event.target as HTMLElement;
-    if (target.closest(".ws-field-control") === null) {
+    // A key from a popover the row opened (its settings) reaches here through React's portal: it
+    // is that popover's line's, never this row's.
+    if (!event.currentTarget.contains(target) || target.closest(".ws-field-control") === null) {
         return;
     }
     const input = target instanceof HTMLInputElement ? target : undefined;
@@ -737,15 +811,14 @@ function fieldControl(props: FieldControlProps): React.ReactNode {
                 label={name}
                 value={undefined}
                 shown={
-                    fresh
-                        ? (ctx.beneath(descriptor.channel).value ?? startingValue(descriptor, ctx.session))
-                        : undefined
+                    // A channel with no starting value (a label style, a list) waits empty for the first pick.
+                    fresh ? (ctx.beneath(descriptor.channel).value ?? startForOrNone(ctx, descriptor)) : undefined
                 }
                 mixed={!fresh}
                 waiting={fresh}
                 swatches={ctx.documentColors}
                 extraChoices={extraChoices}
-                listbox={ctx.pickers === "listbox" ? ctx.session : undefined}
+                {...listOf(ctx, descriptor)}
                 onChange={pick}
             />
         );
@@ -808,6 +881,7 @@ function OneValue({
     extraChoices: ExtraChoices;
     waiting?: boolean;
 }>): React.JSX.Element {
+    const scope = useContext(DraftScope);
     if (descriptor.accepts === "color") {
         return (
             <ColorValue
@@ -828,7 +902,7 @@ function OneValue({
                 value={value}
                 shown={value}
                 extraChoices={extraChoices}
-                listbox={ctx.pickers === "listbox" ? ctx.session : undefined}
+                {...listOf(ctx, descriptor)}
                 onChange={pick}
             />
         );
@@ -843,7 +917,7 @@ function OneValue({
     }
     return (
         <TextValue
-            keptAs={`${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`}
+            keptAs={`${scope}|${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`}
             name={name}
             value={value}
             writeValue={writeValue}
@@ -882,16 +956,11 @@ function ColorValue({
     writeValue: (value: ChannelValue) => void;
     waiting?: boolean;
 }>): React.JSX.Element {
-    const { store } = useWorkspace();
-    const shown = waiting ? (ctx.beneath(descriptor.channel).value ?? startingValue(descriptor, ctx.session)) : value;
+    const shown = waiting ? (ctx.beneath(descriptor.channel).value ?? startForOrNone(ctx, descriptor)) : value;
     const hex = hexOf(shown) ?? "#000000";
-    const channel = carriedOpacity(ctx, descriptor.channel);
-    const percent = (read: unknown): number | undefined =>
-        typeof read === "number" ? Math.round(read * 10_000) / 100 : undefined;
-    const own = channel === undefined ? undefined : percent(lineIn(ctx, channel)?.value);
-    const beneath = channel === undefined ? undefined : percent(ctx.beneath(channel).value);
     return (
         <CompactColorInput
+            palettes={colorPalettes(ctx.session)}
             aria-label={name}
             // The box is read with the color's word beside its hex: "Color, set, red".
             valueText={waiting ? undefined : colorName(hex)}
@@ -902,21 +971,13 @@ function ColorValue({
             // nobody chose (Enter on it would write it).
             emptySwatch={waiting}
             emptyText={waiting ? COLOR_CUE : undefined}
-            opacity={own}
-            defaultOpacity={beneath ?? 100}
-            showOpacity={channel !== undefined}
+            // Opacity inherits apart from the color, so it is a line of its own with its own "-" (owner, 2026-11-28).
+            showOpacity={false}
             showReset={false}
             swatches={ctx.documentColors}
-            onChangeEnd={(next, opacity) => {
+            onChangeEnd={(next) => {
                 if (next !== undefined && (waiting || next.slice(0, 7).toUpperCase() !== hex)) {
                     writeValue(next.slice(0, 7).toUpperCase());
-                }
-                if (channel !== undefined && opacity !== undefined && opacity !== (own ?? beneath ?? 100)) {
-                    fieldWrite(
-                        ctx,
-                        channel,
-                        store,
-                    )({ value: opacity / 100 }, `${fieldName(channel)} now ${String(opacity)}%`);
                 }
             }}
         />
@@ -950,6 +1011,8 @@ function NumberValue({
     const percent = isPercent(descriptor);
     const scale = percent ? 100 : 1;
     const { min, max } = descriptor;
+    const scrub = React.useContext(ScrubSlots);
+    const letter = scrub ? scrubLetter(name) : undefined;
     return (
         <ComboInput
             label={name}
@@ -958,7 +1021,7 @@ function NumberValue({
             options={[]}
             value={typeof value === "number" ? Math.round(value * scale * 100) / 100 : ""}
             suffix={percent ? "%" : undefined}
-            glyph={prefix === undefined ? undefined : <span>{prefix}</span>}
+            glyph={prefix === undefined ? letter : <span>{prefix}</span>}
             min={min === undefined ? undefined : min * scale}
             max={max === undefined ? undefined : max * scale}
             step={!percent && max !== undefined && max <= 1 ? 0.1 : 1}
@@ -996,14 +1059,16 @@ function TextValue({
     // The words typed and not yet written, kept in the workspace store until the field is left.
     const typed = useTypedWords(keptAs, text, writeValue);
     return (
-        <TextInput
+        <PanelField
             // Keyed by the value, so Undo, Redo or another edit shows the new text.
             key={text}
-            size="xs"
-            aria-label={name}
+            kind="text"
+            width="fill"
+            title={React.useContext(FieldHint)}
+            label={name}
             // on reload: fresh: derived: the kept words typed, else the words the layer sets
             defaultValue={typed.kept ?? text}
-            onChange={typed.onChange}
+            onChange={typed.onWords}
             onBlur={(event) => {
                 typed.commit(event.currentTarget.value);
             }}
@@ -1015,6 +1080,78 @@ function TextValue({
                 }
             }}
         />
+    );
+}
+
+/**
+ * A bound value's Stop varying, where its vary glyph sat (Figma's detach on a variable field). It is the one
+ * way back to a single value, so its words say what it does. Both panels draw the existing detach glyph
+ * (`GLYPHS.unlink`, E355: keep the by-data control as it is); `GLYPHS.link` is the bind button's.
+ * @param props - Component props
+ * @param props.ctx - the row
+ * @param props.descriptor - the bound property
+ * @param props.name - its name
+ * @param props.to - where it is bound, for focus
+ * @param props.onStop - writes the one value and returns it
+ * @returns The button
+ */
+export function StopVarying({
+    ctx,
+    descriptor,
+    name,
+    to,
+    onStop,
+}: Readonly<{
+    ctx: RowContext;
+    descriptor: ChannelDescriptor;
+    name: string;
+    to: EncodeKey;
+    onStop: () => ChannelValue;
+}>): React.JSX.Element {
+    const { store } = useWorkspace();
+    const stop = `Stop varying ${name.toLowerCase()} by data`;
+    if (stylePanelV2On(ctx.session)) {
+        // Layout rules 9 and 12: a calculated line's slot is its link, in the brand ink and shown at rest. It opens
+        // the line's link dialog (the pill's), whose unlink icon returns the value to fixed.
+        const linkName = `${name} by data`;
+        return (
+            <Tooltip label={linkName}>
+                <ActionIcon
+                    variant="subtle"
+                    size="sm"
+                    aria-label={linkName}
+                    // It opens the pill's dialog by pressing the pill, which states the dialog's ARIA itself.
+                    data-linked=""
+                    onClick={(event) => {
+                        event.currentTarget
+                            .closest(".ws-row")
+                            ?.querySelector<HTMLElement>(".ws-varied button")
+                            ?.click();
+                    }}
+                >
+                    <GLYPHS.link size={14} aria-hidden />
+                </ActionIcon>
+            </Tooltip>
+        );
+    }
+    return (
+        <Tooltip label={stop}>
+            <ActionIcon
+                variant="subtle"
+                size="sm"
+                aria-label={stop}
+                onClick={() => {
+                    // Focus stays on the property: its field, now holding the one value.
+                    focusLineNext(ctx.session, to, "fixed");
+                    const value = onStop();
+                    store.set({
+                        announcement: `${name} no longer varies by data, now ${valueWords(descriptor, value)}`,
+                    });
+                }}
+            >
+                <GLYPHS.unlink size={14} aria-hidden />
+            </ActionIcon>
+        </Tooltip>
     );
 }
 
@@ -1070,30 +1207,20 @@ function varySlotOf(props: VarySlotProps): React.ReactNode {
     const { own, spread } = lines;
     const { channel } = descriptor;
     if (own?.binding !== undefined) {
-        // A bound field's Stop varying sits where its vary glyph sat (Figma's detach on a variable
-        // field). It is the one way back to a single value, so its words say what it does.
-        const stop = `Stop varying ${name.toLowerCase()} by data`;
         const { binding } = own;
         return (
-            <Tooltip label={stop}>
-                <ActionIcon
-                    variant="subtle"
-                    size="sm"
-                    aria-label={stop}
-                    onClick={() => {
-                        // A property set for a few groups goes back to the one value the rest have.
-                        const value = binding.otherwise ?? startingValue(descriptor, ctx.session, own.layer.selector);
-                        // Focus stays on the property: its field, now holding the one value.
-                        focusLineNext(ctx.session, channel, "fixed");
-                        store.set({
-                            announcement: `${name} no longer varies by data, now ${valueWords(descriptor, value)}`,
-                        });
-                        write({ value });
-                    }}
-                >
-                    <GLYPHS.unlink size={14} aria-hidden />
-                </ActionIcon>
-            </Tooltip>
+            <StopVarying
+                ctx={ctx}
+                descriptor={descriptor}
+                name={name}
+                to={channel}
+                onStop={() => {
+                    // A property set for a few groups goes back to the one value the rest have.
+                    const value = binding.otherwise ?? startingValue(descriptor, ctx.session, own.layer.selector);
+                    write({ value });
+                    return value;
+                }}
+            />
         );
     }
     if (spread !== undefined) {
@@ -1217,6 +1344,152 @@ function fieldNotes({ ctx, channel, own, pending, hiddenBy, label, breakdown }: 
 }
 
 /**
+ * The minus's name on a property row.
+ * @param ctx - the row.
+ * @param name - the property's name.
+ * @returns the words.
+ */
+function removeNameOf(ctx: RowContext, name: string): string {
+    return ctx.many === undefined ? `Remove ${name.toLowerCase()}` : `Remove ${name.toLowerCase()} from every layer`;
+}
+
+/**
+ * How a choice field's list is drawn: a named, searchable list (with its sections, and without
+ * counts in Style panel v2), or today's select.
+ * @param ctx - the row.
+ * @param descriptor - the property.
+ * @returns the list's props for ValueField.
+ */
+function listOf(
+    ctx: RowContext,
+    descriptor: ChannelDescriptor,
+): Pick<React.ComponentProps<typeof ValueField>, "listbox" | "sections" | "counts"> {
+    return {
+        listbox: ctx.pickers === "listbox" ? ctx.session : undefined,
+        sections: ctx.listSections?.(descriptor.channel),
+        counts: ctx.namesOnly !== true,
+    };
+}
+
+/**
+ * A property row's one line: its name in the label column (none, the control spanning it, for a
+ * Style panel v2 thing its section names), then the control and the trailing columns. In Style panel
+ * v2 (`above`) the name is never beside the control: it is compact-mantine's small label above it, a
+ * `ControlGroup` legend over the line, so the control, its link or settings button and its minus keep the whole
+ * line (owner, 2026-11-24). Not `Input.Wrapper`: its label would rename every control inside it (a segment line's
+ * radio group takes the wrapper's label in place of its own name) and its ids are for one input, not a line.
+ * @param props - Component props
+ * @param props.name - the name, or null for none
+ * @param props.settings - a style's own "+" beside its name
+ * @param props.above - Style panel v2: the name above the line, never beside it
+ * @param props.children - the control and the trailing columns
+ * @returns The line
+ */
+export function FieldLine({
+    name,
+    settings,
+    above = false,
+    children,
+}: Readonly<{
+    name: string | null;
+    settings: React.ReactNode;
+    above?: boolean;
+    children: React.ReactNode;
+}>): React.JSX.Element {
+    if (name === null) {
+        return <div className="ws-field ws-varies">{children}</div>;
+    }
+    if (above) {
+        return (
+            <ControlGroup label={name} actions={settings ?? undefined}>
+                <div className="ws-field ws-varies">{children}</div>
+            </ControlGroup>
+        );
+    }
+    return (
+        <div className="ws-field ws-varies" data-named="">
+            <span className="ws-field-label">
+                <span className="ws-field-name" title={name} aria-hidden data-control-label="">
+                    {name}
+                </span>
+                {settings}
+            </span>
+            {children}
+        </div>
+    );
+}
+
+/**
+ * The name a field's line draws: the thing's for a Style panel v2 thing row, else the field's; none for a Style panel
+ * v2 color named only "Color", which its swatch already says (design "Input rules").
+ * @param v2 - Style panel v2.
+ * @param descriptor - the property.
+ * @param label - the field's name.
+ * @param thing - the thing whose row it is, if any.
+ * @returns the name, or null.
+ */
+function lineNameOf(
+    v2: boolean,
+    descriptor: ChannelDescriptor,
+    label: string,
+    thing: FieldProps["thing"],
+): string | null {
+    const name = thing === undefined ? label : thing.name;
+    return v2 && descriptor.accepts === "color" && name === "Color" ? null : name;
+}
+
+/**
+ * A field's vary glyph, minus and set mark, or none of them for an unset Style panel v2 line.
+ * @param unset - whether the line is unset.
+ * @param vary - its vary glyph.
+ * @param minus - its minus.
+ * @returns what it draws.
+ */
+function unsetSlots(
+    unset: boolean,
+    vary: React.ReactNode,
+    minus: React.ReactNode,
+): { readonly vary: React.ReactNode; readonly minus: React.ReactNode; readonly set: "" | undefined } {
+    return unset ? { vary: null, minus: null, set: undefined } : { vary, minus, set: "" };
+}
+
+/**
+ * A field's minus. The field's notes are its tooltip, never a caption under it (#8739): the control
+ * keeps its own tooltip, and a pop-over it opens is never inside another.
+ * @param props - Component props
+ * @param props.name - its name ("Remove node size")
+ * @param props.notes - the field's notes
+ * @param props.onRemove - what it removes
+ * @returns The minus
+ */
+function FieldMinus({
+    name,
+    notes,
+    onRemove,
+}: Readonly<{ name: string; notes: readonly string[]; onRemove: () => void }>): React.JSX.Element {
+    return (
+        <Tooltip
+            label={
+                notes.length === 0 ? (
+                    name
+                ) : (
+                    <>
+                        {name}
+                        {notes.map((note) => (
+                            <div key={note}>{note}</div>
+                        ))}
+                    </>
+                )
+            }
+        >
+            <ActionIcon variant="subtle" size="sm" aria-label={name} onClick={onRemove}>
+                <GLYPHS.remove size={14} aria-hidden />
+            </ActionIcon>
+        </Tooltip>
+    );
+}
+
+/**
  * One property this layer sets (the owner's style panel design, 2026-10-13): its name, its value,
  * the vary glyph, and a minus that removes it so the layers beneath show through. A property the
  * layer does not set has no row at all, so nothing here ever shows a value from beneath. Several
@@ -1231,6 +1504,8 @@ function fieldNotes({ ctx, channel, own, pending, hiddenBy, label, breakdown }: 
  * @param props.onCancel - takes a just-added property away again
  * @param props.settings - a style's own "+" beside its name, adding its settings
  * @param props.setting - drawn as a setting under its style's row
+ * @param props.thing - drawn as a Style panel v2 thing row: its name, settings slot and whole-thing minus
+ * @param props.unsetLine - drawn as an unset Style panel v2 line: no minus, no vary glyph
  * @returns The row, or nothing when the layer does not set the property
  */
 export function Field({
@@ -1241,6 +1516,8 @@ export function Field({
     onCancel,
     settings,
     setting = false,
+    thing,
+    unsetLine = false,
 }: Readonly<FieldProps>): React.JSX.Element | null {
     const { store } = useWorkspace();
     const box = useRef<HTMLDivElement>(null);
@@ -1252,7 +1529,10 @@ export function Field({
     const [varyOpen, setVaryOpen] = useState(() => listOpensNext(channel));
     // Several layers: the binding popover opened from Vary (by Layer, or by a value of the data),
     // kept in the workspace store so a reload opens it again as the reader left it.
-    const [bulk, keepBulk] = useKeptEntry("bulkBindings", `${ctx.side}:${ctx.row.join(",")}:${channel}`);
+    const [bulk, keepBulk] = useKeptEntry(
+        "bulkBindings",
+        `${useContext(DraftScope)}|${ctx.side}:${ctx.row.join(",")}:${channel}`,
+    );
     const fail = failureOf(store, channel);
     const { escapedBulk, bulkWrite } = useBulkWrites(session, box, fail, () => {
         keepBulk(undefined);
@@ -1293,6 +1573,7 @@ export function Field({
         }
     };
     const remove =
+        thing?.onRemove ??
         asset?.remove ??
         ((): void => {
             removeField({ ctx, channel, name, lines, box, store, onCancel });
@@ -1380,14 +1661,21 @@ export function Field({
         label,
         breakdown: fieldBreakdown(ctx, channel, label, lines, pending),
     });
-    const removeName =
-        ctx.many === undefined ? `Remove ${name.toLowerCase()}` : `Remove ${name.toLowerCase()} from every layer`;
+    const v2 = stylePanelV2On(session);
+    const lineName = lineNameOf(v2, descriptor, label, thing);
+    const removeName = thing?.removeLabel ?? removeNameOf(ctx, name);
+    // An unset Style panel v2 line has no vary glyph and no minus, and is not marked set.
+    const {
+        vary: shownVary,
+        minus,
+        set,
+    } = unsetSlots(unsetLine, varySlot, <FieldMinus name={removeName} notes={notes} onRemove={remove} />);
     return (
         <div
             ref={box}
             className="ws-row"
             data-line={channel}
-            data-set=""
+            data-set={set}
             data-setting={setting ? "" : undefined}
             data-accepts={descriptor.accepts}
             data-bound={own?.binding === undefined ? undefined : ""}
@@ -1397,40 +1685,31 @@ export function Field({
         >
             {/* One line: the name, the field, then two reserved 24 px columns, vary and minus,
                 so the field keeps its width (Figma's property row). */}
-            <div className="ws-field ws-varies" data-named="">
-                <span className="ws-field-label">
-                    <span className="ws-field-name" title={label} aria-hidden data-control-label="">
-                        {label}
-                    </span>
-                    {settings}
-                </span>
-                <div className="ws-field-control" data-notes={notes.length === 0 ? undefined : notes.join(" ")}>
-                    {control}
+            <FieldLine name={lineName} settings={settings} above={v2}>
+                <div
+                    className="ws-field-control"
+                    title={thing?.hint}
+                    data-notes={notes.length === 0 ? undefined : notes.join(" ")}
+                >
+                    {/* Layout rules 9 and 12: a thing row's slot holds its "...", so once its value is calculated
+                        the brand-ink link sits right after its control, shown at rest. */}
+                    {v2 &&
+                    thing?.slot !== undefined &&
+                    own?.binding !== undefined &&
+                    shownVary !== null &&
+                    shownVary !== undefined ? (
+                        <LinkedControl
+                            control={<FieldHint.Provider value={thing.hint}>{control}</FieldHint.Provider>}
+                            link={shownVary}
+                        />
+                    ) : (
+                        <FieldHint.Provider value={thing?.hint}>{control}</FieldHint.Provider>
+                    )}
                 </div>
-                <span className="ws-slot ws-vary">{varySlot}</span>
-                <span className="ws-slot">
-                    {/* The field's notes are its row's minus tooltip, never a caption under it (#8739): the
-                        control keeps its own tooltip, and a pop-over it opens is never inside another. */}
-                    <Tooltip
-                        label={
-                            notes.length === 0 ? (
-                                removeName
-                            ) : (
-                                <>
-                                    {removeName}
-                                    {notes.map((note) => (
-                                        <div key={note}>{note}</div>
-                                    ))}
-                                </>
-                            )
-                        }
-                    >
-                        <ActionIcon variant="subtle" size="sm" aria-label={removeName} onClick={remove}>
-                            <GLYPHS.remove size={14} aria-hidden />
-                        </ActionIcon>
-                    </Tooltip>
-                </span>
-            </div>
+                {/* `[link or ...] [-]`: right after the control, the minus right-most (design "Input rules"). */}
+                <span className="ws-slot ws-vary">{thing?.slot ?? shownVary}</span>
+                <span className="ws-slot">{minus}</span>
+            </FieldLine>
             {asset?.extras}
             {bulk === undefined ? null : (
                 <BulkBinding
@@ -1474,27 +1753,40 @@ export function Field({
  * @param props.to - where the binding is written, when not the descriptor's channel
  * @param props.label - the glyph's name, when the property has no channel word
  * @param props.onFail - says a refused binding
+ * @param props.anyKind - offers a binding whatever the channel's kind
+ * @param props.which - a line of two values (a pair, "Offset X Y"): each value, the first the descriptor's
  * @returns The column, empty when the channel takes no binding
  */
 export function VarySlot({
     ctx,
-    descriptor,
-    to = descriptor.channel,
+    descriptor: first,
+    to: firstTo = first.channel,
     label,
     onFail,
+    anyKind = false,
+    which,
 }: Readonly<{
     ctx: RowContext;
     descriptor: ChannelDescriptor;
     /** Where the binding is written: a shader parameter's address, whose descriptor names its list channel. */
     to?: EncodeKey;
+    /** Offers a binding on a channel of any kind (Style panel v2's Visibility, a boolean). */
+    anyKind?: boolean;
     /** The glyph's name, when the property is not a channel of its own (a shader parameter). */
     label?: string;
     /** Says a refused binding, when the property has no channel word. */
     onFail?: (error: unknown) => void;
+    /** A line of two values: each one's name ("X") and where it is bound; the list opens with a choice of which. */
+    which?: readonly VaryTarget[];
 }>): React.JSX.Element {
     const { store } = useWorkspace();
     // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [open, setOpen] = useState(false);
+    // on reload: fresh: pointer: which of several values is shown, picked for a look
+    const [picked, setPicked] = useState(0);
+    const chosen = which?.[picked];
+    const descriptor = chosen?.descriptor ?? first;
+    const to = chosen?.to ?? (chosen === undefined ? firstTo : descriptor.channel);
     const bind = (choice: DataChoice): void => {
         const proposal = propose(ctx.session, choice, to);
         if (!proposal.ok) {
@@ -1512,19 +1804,84 @@ export function VarySlot({
     };
     return (
         <span className="ws-slot ws-vary">
-            {takesBinding(descriptor) && (
+            {(anyKind || takesBinding(descriptor)) && (
                 <VaryButton
                     ctx={ctx}
                     descriptor={descriptor}
                     to={to}
-                    label={label}
+                    // One name for the link wherever it is drawn: its first value's, never the value last picked
+                    // in its list ("Node shape by attribute", even after the model was bound from it).
+                    label={label ?? (which === undefined ? undefined : bindLabel(first))}
                     onPick={bind}
                     open={open}
                     onOpenChange={setOpen}
+                    which={
+                        which === undefined || which.length < 2 ? undefined : (
+                            <WhichValue
+                                v2={stylePanelV2On(ctx.session)}
+                                which={which}
+                                picked={picked}
+                                onPick={setPicked}
+                            />
+                        )
+                    }
                 />
             )}
         </span>
     );
+}
+
+/**
+ * A two-value line's link list's choice of which value it binds: a drop-down in Style panel v2 (layout rule 10: words
+ * are never buttons), else segments.
+ * @param props - Component props
+ * @param props.v2 - drawn in Style panel v2
+ * @param props.which - the values
+ * @param props.picked - the value chosen
+ * @param props.onPick - chooses one
+ * @returns The choice
+ */
+function WhichValue({
+    v2,
+    which,
+    picked,
+    onPick: setPicked,
+}: Readonly<{
+    v2: boolean;
+    which: readonly VaryTarget[];
+    picked: number;
+    onPick: (at: number) => void;
+}>): React.JSX.Element {
+    return v2 ? (
+        <PanelField
+            label="Which value"
+            kind="select"
+            width="fill"
+            value={String(picked)}
+            onChange={(next) => {
+                setPicked(Number(next));
+            }}
+            data={which.map((each, at) => ({ value: String(at), label: each.name }))}
+        />
+    ) : (
+        <SegmentedControl
+            label="Which value"
+            fullWidth
+            size="xs"
+            value={String(picked)}
+            onChange={(next) => {
+                setPicked(Number(next));
+            }}
+            data={which.map((each, at) => ({ value: String(at), label: tippedWord(each.name) }))}
+        />
+    );
+}
+
+/** One value of a line VarySlot binds: its name on the line ("X") and its channel, or where it is bound. */
+export interface VaryTarget {
+    readonly name: string;
+    readonly descriptor: ChannelDescriptor;
+    readonly to?: EncodeKey;
 }
 
 /**
@@ -1539,6 +1896,7 @@ export function VarySlot({
  * @param props.remembers - several layers: a click binds the field last picked for them
  * @param props.open - whether the picker is open
  * @param props.onOpenChange - opens or closes it
+ * @param props.which - a pair's choice of which value the list binds, drawn above it
  * @returns The button and its pop-out
  */
 function VaryButton({
@@ -1551,7 +1909,10 @@ function VaryButton({
     remembers = false,
     open,
     onOpenChange: setOpen,
+    which,
 }: Readonly<{
+    /** A pair's choice of which value the list binds. */
+    which?: React.ReactNode;
     ctx: RowContext;
     descriptor: ChannelDescriptor;
     /** Where the binding is written, when not the descriptor's channel: a shader parameter's address. */
@@ -1592,7 +1953,79 @@ function VaryButton({
     const label = named ?? bindLabel(descriptor);
     const layers = ctx.many?.inOrder?.(channel).length ?? 0;
     return (
-        <Popout opened={open} onOpenChange={openList}>
+        <LinkPopout label={label} open={open} onOpenChange={openList}>
+            {which}
+            <ValuePicker
+                title={label}
+                target={ctx.side}
+                channel={channel}
+                // Layout rule 9 (owner, 2026-12-03): in Style panel v2 a value is fixed until linked, so the link's
+                // list has no "Fixed ..." row.
+                fixedLabel={stylePanelV2On(ctx.session) ? undefined : FIXED_LABELS[channel]}
+                byLayer={
+                    onLayer === undefined || layers < 2
+                        ? undefined
+                        : {
+                              count: layers,
+                              onPick: () => {
+                                  openList(false);
+                                  onLayer();
+                              },
+                          }
+                }
+                onFixed={() => {
+                    openList(false);
+                    // The field keeps its value; focus goes to it to change it, and the list
+                    // closing is said, not silent.
+                    store.set({
+                        announcement: `${named === undefined ? fieldName(descriptor.channel) : label} stays a fixed value`,
+                    });
+                    focusLineNext(ctx.session, channel);
+                }}
+                onPick={(choice) => {
+                    openList(false);
+                    // Several layers: the preview opens first, and Apply moves focus on.
+                    if (ctx.many === undefined) {
+                        focusLineNext(ctx.session, channel, true);
+                    }
+                    keepBulkField(store, ctx, choice);
+                    onPick(choice);
+                }}
+                onClose={() => {
+                    openList(false);
+                }}
+            />
+        </LinkPopout>
+    );
+}
+
+/**
+ * The calculated link icon and the pop-out it opens: the one link every line draws to make a value calculated, whatever
+ * the pop-out lists (a channel's values, a data row's sources).
+ * @param props - Component props
+ * @param props.label - one name for the button, its tooltip and its pop-out
+ * @param props.open - whether the pop-out is open
+ * @param props.onOpenChange - opens or closes it
+ * @param props.linked - whether the value is calculated now
+ * @param props.children - the pop-out's contents
+ * @returns The link
+ */
+function LinkPopout({
+    label,
+    open,
+    onOpenChange,
+    linked = false,
+    children,
+}: Readonly<{
+    label: string;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    /** Whether the value is calculated now: its link is drawn in the brand ink, shown at rest (layout rules 1, 9). */
+    linked?: boolean;
+    children: React.ReactNode;
+}>): React.JSX.Element {
+    return (
+        <Popout opened={open} onOpenChange={onOpenChange}>
             <Popout.Trigger>
                 {/* The Tooltip passes the trigger's click and ref to the button, but not its ARIA,
                     so the button states its own. */}
@@ -1603,6 +2036,8 @@ function VaryButton({
                         aria-label={label}
                         aria-haspopup="dialog"
                         aria-expanded={open}
+                        // Layout rules 9 and 12: a calculated value's link is drawn in the brand ink, shown at rest.
+                        data-linked={linked ? "" : undefined}
                     />
                 </Tooltip>
             </Popout.Trigger>
@@ -1611,44 +2046,7 @@ function VaryButton({
                 header={{ variant: "title", title: label }}
                 closeLabel={`Close ${label}`}
             >
-                <ValuePicker
-                    title={label}
-                    target={ctx.side}
-                    channel={channel}
-                    fixedLabel={FIXED_LABELS[channel]}
-                    byLayer={
-                        onLayer === undefined || layers < 2
-                            ? undefined
-                            : {
-                                  count: layers,
-                                  onPick: () => {
-                                      openList(false);
-                                      onLayer();
-                                  },
-                              }
-                    }
-                    onFixed={() => {
-                        openList(false);
-                        // The field keeps its value; focus goes to it to change it, and the list
-                        // closing is said, not silent.
-                        store.set({
-                            announcement: `${named === undefined ? fieldName(descriptor.channel) : label} stays a fixed value`,
-                        });
-                        focusLineNext(ctx.session, channel);
-                    }}
-                    onPick={(choice) => {
-                        openList(false);
-                        // Several layers: the preview opens first, and Apply moves focus on.
-                        if (ctx.many === undefined) {
-                            focusLineNext(ctx.session, channel, true);
-                        }
-                        keepBulkField(store, ctx, choice);
-                        onPick(choice);
-                    }}
-                    onClose={() => {
-                        openList(false);
-                    }}
-                />
+                {children}
             </Popout.Panel>
         </Popout>
     );
@@ -1658,7 +2056,7 @@ function VaryButton({
  * What a bound field reads: one layer's binding of a value of the data, or several layers each
  * holding its own plain value (the Layer source, while they are edited together).
  */
-type BoundSource =
+export type BoundSource =
     | {
           readonly kind: "data";
           /** The layer that holds the binding. */
@@ -1690,7 +2088,7 @@ type BoundSource =
  * @param props.source - what it reads
  * @returns The pill and its popover
  */
-function BoundValue({
+export function BoundValue({
     ctx,
     descriptor,
     source,
@@ -1698,7 +2096,10 @@ function BoundValue({
     const { session } = ctx;
     // The binding pop-out is open, and for several layers the edits it holds until it closes, when
     // they are written to every layer: kept in the workspace store so a reload opens it again.
-    const [kept, keep] = useKeptEntry("bindingDrafts", `${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`);
+    const [kept, keep] = useKeptEntry(
+        "bindingDrafts",
+        `${useContext(DraftScope)}|${ctx.side}:${ctx.row.join(",")}:${descriptor.channel}`,
+    );
     const open = kept?.open === true;
     const draft = kept?.draft ?? null;
     const setOpen = (next: boolean): void => {
@@ -1722,7 +2123,7 @@ function BoundValue({
                 name={view.name}
                 // The pill names the column ("donations"); its range ("From 1 to 3") and notes are in
                 // the tooltip, never a line under it (#8739).
-                value={isColor || view.list === undefined ? view.detail : undefined}
+                value={ctx.namesOnly !== true && (isColor || view.list === undefined) ? view.detail : undefined}
                 tooltip={[...new Set([view.plain ?? view.name, view.detail, described])]
                     .filter((w) => w !== undefined && w !== "")
                     .join("\n")}
@@ -1737,6 +2138,13 @@ function BoundValue({
             {described === "" ? null : <VisuallyHidden id={describedId}>{described}</VisuallyHidden>}
         </>
     );
+    // v2: Change source is the link dialog's header button, its list beside the dialog.
+    const changeSource = useChangeSource({
+        descriptor,
+        inUse: source.kind === "layers" ? [] : [(draft ?? source.binding).by],
+        onSource: source.kind === "layers" ? source.onOpen : source.bind,
+    });
+    const v2 = stylePanelV2On(session);
     if (source.kind === "layers") {
         // The popover is the row's BulkBinding, opened by Layer on each layer's value.
         return <div className="ws-varied">{drawn(source.onOpen)}</div>;
@@ -1797,12 +2205,37 @@ function BoundValue({
                     })}
             </div>
             <Popout.Panel
-                width={POPOUT_WIDTH}
+                // v2: wider, for its pairs (Scale | Clamp outliers, More values than colors | No value).
+                width={v2 ? LINK_DIALOG_WIDTH : POPOUT_WIDTH}
+                placement="left"
+                alignment="start"
                 anchorY={pill}
                 header={{ variant: "title", title: bindingTitle(channel, sourceWords) }}
                 closeLabel={`Close ${bindingTitle(channel, sourceWords)}`}
+                actions={
+                    v2
+                        ? [
+                              changeSource.action,
+                              // Layout rule 9 (owner, 2026-12-03): the link dialog's unlink icon returns the value to
+                              // its fixed value.
+                              {
+                                  id: "unlink",
+                                  label: `Stop varying ${fieldName(channel).toLowerCase()} by data`,
+                                  icon: <GLYPHS.unlink size={14} aria-hidden />,
+                                  onClick: () => {
+                                      setOpen(false);
+                                      write({
+                                          value:
+                                              binding.otherwise ?? startingValue(descriptor, session, layer.selector),
+                                      });
+                                  },
+                              },
+                          ]
+                        : undefined
+                }
             >
                 <Popout.Content>
+                    {v2 ? changeSource.picker : null}
                     <BindingPopover
                         descriptor={descriptor}
                         layerId={layer.id}
@@ -1882,7 +2315,9 @@ function dataView(
     if (unresolved) {
         size = undefined;
     } else if (list?.kind === "categorical") {
-        size = count(list.entries.length + list.hidden, "group");
+        // The groups the binding reads, as its group list holds them: the legend keeps only the values that paint
+        // something, so a model by data before any value is mapped to a model has rows for none of them.
+        size = count(session.styles.groups(layer.id, binding.by).length, "group");
     } else if (list?.ends !== undefined) {
         size = `${list.ends[0]} to ${list.ends[1]}`;
     }

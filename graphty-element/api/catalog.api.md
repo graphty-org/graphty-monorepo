@@ -336,6 +336,20 @@ export interface AlgorithmDescriptor {
 // @public
 export type AlgorithmKey = KnownAlgorithm | (string & {});
 
+// @public
+export interface ArrowStackPart {
+    // (undocumented)
+    readonly outline?: number;
+    // (undocumented)
+    readonly side?: "left" | "right";
+    // (undocumented)
+    readonly size?: number;
+    // (undocumented)
+    readonly type: string;
+    // (undocumented)
+    readonly width?: number;
+}
+
 export { assetFileExtensions }
 
 export { AssetKind }
@@ -410,6 +424,7 @@ export type Binding = {
 } | {
     template: readonly string[];
     format?: BindingNumberFormat;
+    values?: Readonly<Record<string, TemplateValue>>;
 } | {
     by: Path;
     combine?: CombineMode;
@@ -547,7 +562,7 @@ export interface CatalogApi {
     palettes(): readonly PaletteDescriptor[];
     scales(): readonly ScaleDescriptor[];
     screenshotPresets(): readonly ScreenshotPreset[];
-    shaders(): readonly ShaderDescriptor[];
+    shaders(filter?: ShaderFilter): readonly ShaderDescriptor[];
     // @deprecated (undocumented)
     themes(): readonly ThemeDescriptor[];
     timeAttributes(): readonly AttributeDescriptor[];
@@ -561,10 +576,17 @@ export interface CatalogApi {
 export type CatalogKind = (typeof CATALOG_KINDS)[number];
 
 // @public
+export type CategoryOverrides = Readonly<Record<string, {
+    readonly color?: string;
+    readonly label?: string;
+    readonly opacity?: number;
+}>>;
+
+// @public
 export function changeShaderParamType(param: ShaderParamDraft, type: ShaderParamDescriptor["type"], labels?: readonly string[]): ShaderParamDraft;
 
 // @public
-export type Channel = "node.color" | "node.size" | "node.sizeMode" | "node.sizeSpace" | "node.shape" | "node.label" | "node.labelStyle" | "node.labelColor" | "node.labelSize" | "node.labelLetterSize" | "node.labelFont" | "node.labelWeight" | "node.labelItalic" | "node.labelUnderline" | "node.labelWrapWidth" | "node.labelWrapTrailingSpace" | "node.labelWrapSkipEndSpace" | "node.labelWrapUnkerned" | "node.labelWrapEllipsis" | "node.labelWrapAnywhere" | "node.labelWrapSpaceCount" | "node.labelMaxLines" | "node.labelMaxLinesEllipsis" | "node.labelRunAlign" | "node.labelMinScreenSize" | "node.labelOnTop" | "node.labelDeclutter" | "node.labelMinNodeScreenSize" | "node.labelTextAlign" | "node.labelLocation" | "node.labelRotation" | "node.labelBackground" | "node.labelOutline" | "node.labelOutlineWidth" | "node.labelBorder" | "node.labelBorderWidth" | "node.labelOpacity" | "node.labelBackgroundOpacity" | "node.labelOutlineOpacity" | "node.labelBorderOpacity" | "node.labelPadding" | "node.labelCornerRadius" | "node.labelLineHeight" | "node.labelLineBox" | "node.labelBorderAlign" | "node.labelBorderStyle" | "node.labelBackgroundShape" | "node.labelImage" | "node.labelImageWidth" | "node.labelImageHeight" | "node.labelImageOffsetX" | "node.labelImageOffsetY" | "node.labelOffsetX" | "node.labelOffsetY" | "node.labelShiftX" | "node.labelShiftY" | "node.labelShiftOf" | "node.labelGapOf" | "node.labelBox" | "node.tooltip" | "node.tooltipStyle" | "node.opacity" | "node.outline" | "node.outlineWidth" | "node.glow" | "node.glowStrength" | "node.halo" | "node.haloColor" | "node.haloScale" | "node.haloOpacity" | "node.wireframe" | "node.meshDetail" | "node.flat" | "node.unlit" | "node.marker" | "node.width" | "node.height" | "node.depth" | "node.relativeExtents" | "node.planar" | "node.zIndex" | "node.drawOrder" | "node.onTop" | "node.borderColor" | "node.borderWidth" | "node.borderScreenWidth" | "node.borderOpacity" | "node.borderStyle" | "node.borderPosition" | "node.borderWaveAmplitude" | "node.borderWavePeriod" | "node.outerBorderColor" | "node.outerBorderWidth" | "node.outerBorderOpacity" | "node.outerBorderStyle" | "node.outerBorderOffset" | "node.outerBorderCount" | "node.raisedBorderWidth" | "node.raisedBorderLightColor" | "node.raisedBorderDarkColor" | "node.shadowColor" | "node.shadowOpacity" | "node.shadowBlur" | "node.shadowOffsetX" | "node.shadowOffsetY" | "node.underlayColor" | "node.underlayOpacity" | "node.underlayPadding" | "node.underlayShape" | "node.underlayCornerRadius" | "node.overlayColor" | "node.overlayOpacity" | "node.overlayPadding" | "node.overlayShape" | "node.overlayCornerRadius" | "node.cornerRadius" | "node.exactCornerRadius" | "node.cornerFraction" | "node.shapePoints" | "node.shapeStretchPoints" | "node.shapeRotation" | "node.shapeParts" | "node.shapeLines" | "node.shapeTexts" | "node.labelTable" | "node.shapeLineWidth" | "node.shapeLineHaloColor" | "node.shapeLineHaloWidth" | "node.labelFit" | "node.labelPaddingX" | "node.labelPaddingY" | "node.labelFitSquare" | "node.labelFitQuantum" | "node.labelFitImage" | "node.labelFitImagePadding" | "node.imageAspect" | "node.gradientColor" | "node.gradientDirection" | "node.gradientColors" | "node.gradientStops" | "node.gradientKind" | "node.gradientCenterX" | "node.gradientCenterY" | "node.gradientRadius" | "node.image" | "node.imageFallback" | "node.imageFit" | "node.imageWidth" | "node.imageHeight" | "node.imagePixelSize" | "node.imagePositionX" | "node.imagePositionY" | "node.imageOffsetX" | "node.imageOffsetY" | "node.imageRepeat" | "node.imageClip" | "node.imageSmoothing" | "node.imageAutoSize" | "node.imageOpacity" | "node.glyph" | "node.glyphFont" | "node.glyphSize" | "node.glyphWeight" | "node.glyphColor" | "node.pieColors" | "node.pieSizes" | "node.pieOpacities" | "node.pieRadius" | "node.pieHole" | "node.pieRotation" | "node.pieFitBox" | "node.pieOffsetX" | "node.pieOffsetY" | "node.stripeColors" | "node.stripeSizes" | "node.stripeOpacities" | "node.stripeDirection" | "node.stripeSize" | "node.stripeFrame" | "node.chartKind" | "node.chartPlace" | "node.chartValues" | "node.chartColors" | "node.chartMin" | "node.chartMax" | "node.chartHorizontal" | "node.chartSize" | "node.chartWidth" | "node.chartHeight" | "node.chartOffsetX" | "node.chartOffsetY" | "node.chartMargin" | "node.chartGap" | "node.chartLineWidth" | "node.chartBorderColor" | "node.chartBorderWidth" | "node.chartBackgroundColor" | "node.chartBackgroundOpacity" | "node.model" | "node.modelSourceUp" | "node.modelTurn" | "node.modelTint" | "node.modelDoubleSided" | "node.modelAnimation" | "node.modelAnimationSpeed" | "node.modelAnimationOffset" | "node.modelFit" | "node.modelCenter" | "node.texture" | "node.groupPadding" | "node.groupPaddingRatio" | "node.groupPaddingOf" | "node.groupMinWidth" | "node.groupMinHeight" | "node.groupMinWidthBiasLeft" | "node.groupMinHeightBiasTop" | "node.groupIncludeLabels" | "edge.color" | "edge.colorFrom" | "edge.width" | "edge.minScreenWidth" | "edge.drawOrder" | "edge.fadeStart" | "edge.fadeEnd" | "edge.fadeOpacity" | "edge.blending" | "edge.opacity" | "edge.bandColor" | "edge.bandWidth" | "edge.bandOpacity" | "edge.outlineColor" | "edge.outlineWidth" | "edge.outlineOpacity" | "edge.outlineStyle" | "edge.underlayColor" | "edge.underlayOpacity" | "edge.underlayPadding" | "edge.overlayColor" | "edge.overlayOpacity" | "edge.overlayPadding" | "edge.gradientColors" | "edge.gradientStops" | "edge.gradientKind" | "edge.strandColors" | "edge.strandSpacing" | "edge.style" | "edge.patternCount" | "edge.waveAmplitude" | "edge.wavePeriod" | "edge.dashLength" | "edge.dashGap" | "edge.dashArray" | "edge.curvature" | "edge.bends" | "edge.fanSpacing" | "edge.fanned" | "edge.bendCurve" | "edge.arcRadius" | "edge.supportModel" | "edge.supportSpringLength" | "edge.supportSpringConstant" | "edge.supportRepulsion" | "edge.supportCentralGravity" | "edge.supportUnit" | "edge.supportScale" | "edge.route" | "edge.arcHeight" | "edge.nodeGap" | "edge.sourceNodeGap" | "edge.targetNodeGap" | "edge.sourcePort" | "edge.targetPort" | "edge.arrowHead" | "edge.arrowHeadSize" | "edge.arrowHeadWidth" | "edge.arrowHeadSide" | "edge.arrowHeadOutlineWidth" | "edge.arrowHeadPosition" | "edge.arrowHeadGap" | "edge.arrowHeadStack" | "edge.arrowHeadColor" | "edge.arrowHeadFillColor" | "edge.arrowHeadOpacity" | "edge.arrowHeadImage" | "edge.arrowHeadText" | "edge.arrowHeadTextStyle" | "edge.arrowHeadTextSize" | "edge.arrowHeadTextLetterSize" | "edge.arrowHeadTextFont" | "edge.arrowHeadTextColor" | "edge.arrowHeadTextWeight" | "edge.arrowHeadTextOpacity" | "edge.arrowHeadTextDistance" | "edge.arrowHeadTextRotation" | "edge.arrowHeadTextOffsetX" | "edge.arrowHeadTextOffsetY" | "edge.arrowTail" | "edge.arrowTailSize" | "edge.arrowTailWidth" | "edge.arrowTailSide" | "edge.arrowTailOutlineWidth" | "edge.arrowTailPosition" | "edge.arrowTailGap" | "edge.arrowTailStack" | "edge.arrowTailColor" | "edge.arrowTailFillColor" | "edge.arrowTailOpacity" | "edge.arrowTailImage" | "edge.arrowTailText" | "edge.arrowTailTextStyle" | "edge.arrowTailTextSize" | "edge.arrowTailTextLetterSize" | "edge.arrowTailTextFont" | "edge.arrowTailTextColor" | "edge.arrowTailTextWeight" | "edge.arrowTailTextOpacity" | "edge.arrowTailTextDistance" | "edge.arrowTailTextRotation" | "edge.arrowTailTextOffsetX" | "edge.arrowTailTextOffsetY" | "edge.arrowMiddleHead" | "edge.arrowMiddleHeadSize" | "edge.arrowMiddleHeadWidth" | "edge.arrowMiddleHeadSide" | "edge.arrowMiddleHeadOutlineWidth" | "edge.arrowMiddleHeadPosition" | "edge.arrowMiddleHeadColor" | "edge.arrowMiddleHeadFillColor" | "edge.arrowMiddleHeadOpacity" | "edge.arrowMiddleHeadImage" | "edge.arrowMiddleTail" | "edge.arrowMiddleTailSize" | "edge.arrowMiddleTailWidth" | "edge.arrowMiddleTailSide" | "edge.arrowMiddleTailOutlineWidth" | "edge.arrowMiddleTailPosition" | "edge.arrowMiddleTailColor" | "edge.arrowMiddleTailFillColor" | "edge.arrowMiddleTailOpacity" | "edge.arrowMiddleTailImage" | "edge.animationSpeed" | "edge.label" | "edge.labelStyle" | "edge.tooltip" | "edge.tooltipStyle" | "edge.labelColor" | "edge.labelSize" | "edge.labelLetterSize" | "edge.labelFont" | "edge.labelWeight" | "edge.labelItalic" | "edge.labelUnderline" | "node.visible" | "node.tooltipSize" | "node.tooltipColor" | "node.tooltipBackground" | "edge.visible" | "edge.labelBackground" | "edge.tooltipSize" | "edge.tooltipColor" | "edge.tooltipBackground" | "edge.arrowHeadTextBackground" | "edge.arrowTailTextBackground" | "node.shaders" | "edge.shaders" | "edge.taper" | "edge.taperSource" | "edge.lift" | "edge.labelWrapWidth" | "edge.labelWrapTrailingSpace" | "edge.labelWrapSkipEndSpace" | "edge.labelWrapUnkerned" | "edge.labelWrapEllipsis" | "edge.labelWrapAnywhere" | "edge.labelWrapSpaceCount" | "edge.labelMaxLines" | "edge.labelMaxLinesEllipsis" | "edge.labelRunAlign" | "edge.labelMinScreenSize" | "edge.labelOnTop" | "edge.labelTextAlign" | "edge.labelLocation" | "edge.labelRotation" | "edge.labelOutline" | "edge.labelOutlineWidth" | "edge.labelBorder" | "edge.labelBorderWidth" | "edge.labelOpacity" | "edge.labelBackgroundOpacity" | "edge.labelOutlineOpacity" | "edge.labelBorderOpacity" | "edge.labelPadding" | "edge.labelTable" | "edge.labelCornerRadius" | "edge.labelLineHeight" | "edge.labelLineBox" | "edge.labelBorderAlign" | "edge.labelBorderStyle" | "edge.labelBackgroundShape" | "edge.labelImage" | "edge.labelImageWidth" | "edge.labelImageHeight" | "edge.labelImageOffsetX" | "edge.labelImageOffsetY" | "edge.labelOffsetX" | "edge.labelOffsetY" | "edge.labelShiftX" | "edge.labelShiftY" | "edge.labelShiftOf" | "edge.labelGapOf" | "edge.labelBox" | "node.xlabel" | "node.xlabelStyle" | "node.xlabelLocation" | "node.xlabelOffsetX" | "node.xlabelOffsetY" | "node.xlabelTextAlign" | "node.xlabelColor" | "node.xlabelFont" | "node.xlabelWeight" | "node.xlabelItalic" | "edge.xlabel" | "edge.xlabelStyle" | "edge.xlabelLocation" | "edge.xlabelOffsetX" | "edge.xlabelOffsetY";
+export type Channel = "node.color" | "node.size" | "node.sizeMode" | "node.sizeSpace" | "node.shape" | "node.label" | "node.labelStyle" | "node.labelColor" | "node.labelSize" | "node.labelLetterSize" | "node.labelFont" | "node.labelWeight" | "node.labelItalic" | "node.labelUnderline" | "node.labelWrapWidth" | "node.labelWrapTrailingSpace" | "node.labelWrapSkipEndSpace" | "node.labelWrapUnkerned" | "node.labelWrapEllipsis" | "node.labelWrapAnywhere" | "node.labelWrapSpaceCount" | "node.labelMaxLines" | "node.labelMaxLinesEllipsis" | "node.labelRunAlign" | "node.labelMinScreenSize" | "node.labelOnTop" | "node.labelDeclutter" | "node.labelMinNodeScreenSize" | "node.labelTextAlign" | "node.labelLocation" | "node.labelRotation" | "node.labelBackground" | "node.labelOutline" | "node.labelOutlineWidth" | "node.labelBorder" | "node.labelBorderWidth" | "node.labelOpacity" | "node.labelBackgroundOpacity" | "node.labelOutlineOpacity" | "node.labelBorderOpacity" | "node.labelPadding" | "node.labelCornerRadius" | "node.labelLineHeight" | "node.labelLineBox" | "node.labelBorderAlign" | "node.labelBorderStyle" | "node.labelBackgroundShape" | "node.labelImage" | "node.labelImageWidth" | "node.labelImageHeight" | "node.labelImageOffsetX" | "node.labelImageOffsetY" | "node.labelOffsetX" | "node.labelOffsetY" | "node.labelShiftX" | "node.labelShiftY" | "node.labelShiftOf" | "node.labelGapOf" | "node.labelBox" | "node.tooltip" | "node.tooltipStyle" | "node.opacity" | "node.glow" | "node.glowStrength" | "node.wireframe" | "node.meshDetail" | "node.flat" | "node.unlit" | "node.width" | "node.height" | "node.depth" | "node.relativeExtents" | "node.planar" | "node.zIndex" | "node.drawOrder" | "node.onTop" | "node.borderColor" | "node.borderWidth" | "node.borderScreenWidth" | "node.borderOpacity" | "node.borderStyle" | "node.borderPosition" | "node.borderWaveAmplitude" | "node.borderWavePeriod" | "node.outerBorderColor" | "node.outerBorderWidth" | "node.outerBorderOpacity" | "node.outerBorderStyle" | "node.outerBorderOffset" | "node.outerBorderCount" | "node.raisedBorderWidth" | "node.raisedBorderLightColor" | "node.raisedBorderDarkColor" | "node.shadowColor" | "node.shadowOpacity" | "node.shadowBlur" | "node.shadowOffsetX" | "node.shadowOffsetY" | "node.underlayColor" | "node.underlayOpacity" | "node.underlayPadding" | "node.underlayShape" | "node.underlayCornerRadius" | "node.overlayColor" | "node.overlayOpacity" | "node.overlayPadding" | "node.overlayShape" | "node.overlayCornerRadius" | "node.cornerRadius" | "node.exactCornerRadius" | "node.cornerFraction" | "node.shapePoints" | "node.shapeStretchPoints" | "node.shapeRotation" | "node.shapeParts" | "node.shapeLines" | "node.shapeTexts" | "node.labelTable" | "node.shapeLineWidth" | "node.shapeLineHaloColor" | "node.shapeLineHaloWidth" | "node.labelFit" | "node.labelPaddingX" | "node.labelPaddingY" | "node.labelFitSquare" | "node.labelFitQuantum" | "node.labelFitImage" | "node.labelFitImagePadding" | "node.imageAspect" | "node.gradientColor" | "node.gradientDirection" | "node.gradientColors" | "node.gradientStops" | "node.gradientKind" | "node.gradientCenterX" | "node.gradientCenterY" | "node.gradientRadius" | "node.image" | "node.imageFallback" | "node.imageFit" | "node.imageWidth" | "node.imageHeight" | "node.imagePixelSize" | "node.imagePositionX" | "node.imagePositionY" | "node.imageOffsetX" | "node.imageOffsetY" | "node.imageRepeat" | "node.imageClip" | "node.imageSmoothing" | "node.imageAutoSize" | "node.imageOpacity" | "node.glyph" | "node.glyphFont" | "node.glyphSize" | "node.glyphWeight" | "node.glyphColor" | "node.pieColors" | "node.pieSizes" | "node.pieOpacities" | "node.pieRadius" | "node.pieHole" | "node.pieRotation" | "node.pieFitBox" | "node.pieOffsetX" | "node.pieOffsetY" | "node.stripeColors" | "node.stripeSizes" | "node.stripeOpacities" | "node.stripeDirection" | "node.stripeSize" | "node.stripeFrame" | "node.chartKind" | "node.chartPlace" | "node.chartValues" | "node.chartColors" | "node.chartMin" | "node.chartMax" | "node.chartHorizontal" | "node.chartSize" | "node.chartWidth" | "node.chartHeight" | "node.chartOffsetX" | "node.chartOffsetY" | "node.chartMargin" | "node.chartGap" | "node.chartLineWidth" | "node.chartBorderColor" | "node.chartBorderWidth" | "node.chartBackgroundColor" | "node.chartBackgroundOpacity" | "node.model" | "node.modelSourceUp" | "node.modelTurn" | "node.modelTint" | "node.modelDoubleSided" | "node.modelAnimation" | "node.modelAnimationSpeed" | "node.modelAnimationOffset" | "node.modelFit" | "node.modelCenter" | "node.texture" | "node.groupPadding" | "node.groupPaddingRatio" | "node.groupPaddingOf" | "node.groupMinWidth" | "node.groupMinHeight" | "node.groupMinWidthBiasLeft" | "node.groupMinHeightBiasTop" | "node.groupIncludeLabels" | "edge.color" | "edge.colorFrom" | "edge.width" | "edge.minScreenWidth" | "edge.drawOrder" | "edge.fadeStart" | "edge.fadeEnd" | "edge.fadeOpacity" | "edge.blending" | "edge.opacity" | "edge.outlineColor" | "edge.outlineWidth" | "edge.outlineScale" | "edge.outlineOpacity" | "edge.outlineStyle" | "edge.overlayColor" | "edge.overlayOpacity" | "edge.overlayPadding" | "edge.gradientColors" | "edge.gradientStops" | "edge.gradientKind" | "edge.strandColors" | "edge.strandSpacing" | "edge.style" | "edge.patternCount" | "edge.waveAmplitude" | "edge.wavePeriod" | "edge.dashLength" | "edge.dashGap" | "edge.dashArray" | "edge.curvature" | "edge.bends" | "edge.fanSpacing" | "edge.fanned" | "edge.bendCurve" | "edge.arcRadius" | "edge.supportModel" | "edge.supportSpringLength" | "edge.supportSpringConstant" | "edge.supportRepulsion" | "edge.supportCentralGravity" | "edge.supportUnit" | "edge.supportScale" | "edge.route" | "edge.bundleStrength" | "edge.bundleIterations" | "edge.arcHeight" | "edge.nodeGap" | "edge.sourceNodeGap" | "edge.targetNodeGap" | "edge.sourcePort" | "edge.targetPort" | "edge.arrowHead" | "edge.arrowHeadSize" | "edge.arrowHeadWidth" | "edge.arrowHeadSide" | "edge.arrowHeadOutlineWidth" | "edge.arrowHeadPosition" | "edge.arrowHeadGap" | "edge.arrowHeadStack" | "edge.arrowHeadColor" | "edge.arrowHeadFillColor" | "edge.arrowHeadOpacity" | "edge.arrowHeadImage" | "edge.arrowHeadText" | "edge.arrowHeadTextStyle" | "edge.arrowHeadTextSize" | "edge.arrowHeadTextLetterSize" | "edge.arrowHeadTextFont" | "edge.arrowHeadTextColor" | "edge.arrowHeadTextWeight" | "edge.arrowHeadTextOpacity" | "edge.arrowHeadTextDistance" | "edge.arrowHeadTextRotation" | "edge.arrowHeadTextOffsetX" | "edge.arrowHeadTextOffsetY" | "edge.arrowTail" | "edge.arrowTailSize" | "edge.arrowTailWidth" | "edge.arrowTailSide" | "edge.arrowTailOutlineWidth" | "edge.arrowTailPosition" | "edge.arrowTailGap" | "edge.arrowTailStack" | "edge.arrowTailColor" | "edge.arrowTailFillColor" | "edge.arrowTailOpacity" | "edge.arrowTailImage" | "edge.arrowTailText" | "edge.arrowTailTextStyle" | "edge.arrowTailTextSize" | "edge.arrowTailTextLetterSize" | "edge.arrowTailTextFont" | "edge.arrowTailTextColor" | "edge.arrowTailTextWeight" | "edge.arrowTailTextOpacity" | "edge.arrowTailTextDistance" | "edge.arrowTailTextRotation" | "edge.arrowTailTextOffsetX" | "edge.arrowTailTextOffsetY" | "edge.arrowMiddleHead" | "edge.arrowMiddleHeadSize" | "edge.arrowMiddleHeadWidth" | "edge.arrowMiddleHeadSide" | "edge.arrowMiddleHeadOutlineWidth" | "edge.arrowMiddleHeadPosition" | "edge.arrowMiddleHeadColor" | "edge.arrowMiddleHeadFillColor" | "edge.arrowMiddleHeadOpacity" | "edge.arrowMiddleHeadImage" | "edge.arrowMiddleTail" | "edge.arrowMiddleTailSize" | "edge.arrowMiddleTailWidth" | "edge.arrowMiddleTailSide" | "edge.arrowMiddleTailOutlineWidth" | "edge.arrowMiddleTailPosition" | "edge.arrowMiddleTailColor" | "edge.arrowMiddleTailFillColor" | "edge.arrowMiddleTailOpacity" | "edge.arrowMiddleTailImage" | "edge.animationSpeed" | "edge.label" | "edge.labelStyle" | "edge.tooltip" | "edge.tooltipStyle" | "edge.labelColor" | "edge.labelSize" | "edge.labelLetterSize" | "edge.labelFont" | "edge.labelWeight" | "edge.labelItalic" | "edge.labelUnderline" | "node.visible" | "node.tooltipSize" | "node.tooltipColor" | "node.tooltipBackground" | "edge.visible" | "edge.labelBackground" | "edge.tooltipSize" | "edge.tooltipColor" | "edge.tooltipBackground" | "edge.arrowHeadTextBackground" | "edge.arrowTailTextBackground" | "node.shaders" | "edge.shaders" | "node.labels" | "edge.labels" | "node.pieData" | "node.stripeData" | "node.chartData" | "node.recordData" | "edge.taper" | "edge.taperSource" | "edge.lift" | "edge.labelWrapWidth" | "edge.labelWrapTrailingSpace" | "edge.labelWrapSkipEndSpace" | "edge.labelWrapUnkerned" | "edge.labelWrapEllipsis" | "edge.labelWrapAnywhere" | "edge.labelWrapSpaceCount" | "edge.labelMaxLines" | "edge.labelMaxLinesEllipsis" | "edge.labelRunAlign" | "edge.labelMinScreenSize" | "edge.labelOnTop" | "edge.labelTextAlign" | "edge.labelLocation" | "edge.labelRotation" | "edge.labelOutline" | "edge.labelOutlineWidth" | "edge.labelBorder" | "edge.labelBorderWidth" | "edge.labelOpacity" | "edge.labelBackgroundOpacity" | "edge.labelOutlineOpacity" | "edge.labelBorderOpacity" | "edge.labelPadding" | "edge.labelTable" | "edge.labelCornerRadius" | "edge.labelLineHeight" | "edge.labelLineBox" | "edge.labelBorderAlign" | "edge.labelBorderStyle" | "edge.labelBackgroundShape" | "edge.labelImage" | "edge.labelImageWidth" | "edge.labelImageHeight" | "edge.labelImageOffsetX" | "edge.labelImageOffsetY" | "edge.labelOffsetX" | "edge.labelOffsetY" | "edge.labelShiftX" | "edge.labelShiftY" | "edge.labelShiftOf" | "edge.labelGapOf" | "edge.labelBox" | "node.xlabel" | "node.xlabelStyle" | "node.xlabelLocation" | "node.xlabelOffsetX" | "node.xlabelOffsetY" | "node.xlabelTextAlign" | "node.xlabelColor" | "node.xlabelFont" | "node.xlabelWeight" | "node.xlabelItalic" | "edge.xlabel" | "edge.xlabelStyle" | "edge.xlabelLocation" | "edge.xlabelOffsetX" | "edge.xlabelOffsetY";
 
 // @public
 export const CHANNEL_DESCRIPTORS: Readonly<Record<Channel, ChannelDescriptor>>;
@@ -573,51 +595,127 @@ export const CHANNEL_DESCRIPTORS: Readonly<Record<Channel, ChannelDescriptor>>;
 export type ChannelCaveatCode = never;
 
 // @public
+export type ChannelCondition = {
+    readonly channel: Channel;
+    readonly values: readonly string[];
+} | {
+    readonly channel: Channel;
+    readonly set: true;
+} | {
+    readonly channel: Channel;
+    readonly unset: true;
+} | {
+    readonly dimension: "2d" | "3d";
+} | {
+    readonly arranged: "2d" | "3d";
+} | {
+    readonly anyOf: readonly (readonly ChannelCondition[])[];
+};
+
+// @public
 export interface ChannelDescriptor {
     readonly accepts: ChannelValueKind;
+    readonly angle?: true;
+    readonly appliesWhen?: {
+        readonly channel: Channel;
+        readonly values: readonly string[];
+    };
     readonly caveat?: string;
     readonly caveatCode?: ChannelCaveatCode;
     readonly channel: Channel;
-    readonly default?: string | number | boolean;
+    readonly default?: ChannelScalar;
+    readonly drawnWhen?: readonly ChannelCondition[];
     readonly exclusiveMin?: boolean;
     readonly feature?: "file-styles";
     readonly follows?: Channel;
     readonly group: ChannelGroup;
     readonly integer?: boolean;
+    readonly listItems?: {
+        readonly min: number;
+        readonly max: number;
+        readonly share?: true;
+    };
     readonly listOf?: "color" | "number";
     readonly max?: number;
     readonly min?: number;
     readonly modifies?: Channel;
+    readonly needs?: readonly ChannelNeed[];
     readonly off?: string | number;
     readonly perWorldUnit?: number;
     readonly plainName: string;
     readonly renderable: boolean;
     readonly shaderTarget?: "node" | "edge";
     readonly shortName: string;
+    readonly start?: ChannelScalar;
+    readonly startsWith?: readonly ChannelNeed[];
     readonly step?: number;
     readonly stylePath: string;
+    readonly suggestedMax?: number;
+    readonly supersededBy?: Channel;
     readonly target: "node" | "edge";
     readonly unsupported?: {
         readonly code: "channel.not-drawn";
         readonly params: Readonly<Record<string, never>>;
     };
+    readonly valueDrawnWhen?: Readonly<Record<string, readonly ChannelCondition[]>>;
     readonly values?: readonly string[];
+    readonly valueViews?: Readonly<Record<string, readonly ("2d" | "3d")[]>>;
 }
 
 // @public
 export function channelDescriptor(channel: string): ChannelDescriptor | undefined;
 
 // @public
+export function channelDrawn(channel: Channel, read: (other: Channel) => unknown, dimension: DrawnView): DrawnResult<ChannelCondition>;
+
+// @public
 export type ChannelGroup = "shape" | "color" | "effects" | "text" | "line" | "arrows";
+
+// @public
+export interface ChannelItemTypes {
+    "edge.arrowHeadStack": ArrowStackPart;
+    "edge.arrowTailStack": ArrowStackPart;
+    "edge.bends": ChannelPoint;
+    "edge.labelTable": LabelTableRow;
+    "edge.sourcePort": ChannelPoint;
+    "edge.targetPort": ChannelPoint;
+    "node.labelTable": LabelTableRow;
+    "node.shapeLines": readonly ChannelPoint[];
+    "node.shapeParts": readonly ChannelPoint[];
+    "node.shapePoints": ChannelPoint;
+    "node.shapeTexts": ShapeTextItem;
+}
+
+// @public
+export interface ChannelNeed {
+    readonly channel: Channel;
+    readonly value: ChannelScalar;
+}
+
+// @public
+export interface ChannelPoint {
+    // (undocumented)
+    readonly x: number;
+    readonly xLength?: number;
+    // (undocumented)
+    readonly y: number;
+    readonly yLength?: number;
+}
 
 // @public
 export const CHANNELS: readonly Channel[];
 
 // @public
+export type ChannelScalar = string | number | boolean;
+
+// @public
 export function channelsFor(target: "node" | "edge"): readonly ChannelDescriptor[];
 
 // @public
-export type ChannelValue = string | number | boolean | LabelStyle | Rgba | readonly ShaderUse[];
+export type ChannelStyleFamily = StyleFamilyBase<"node" | "edge", Channel>;
+
+// @public
+export type ChannelValue = string | number | boolean | LabelStyle | Rgba | readonly ShaderUse[] | readonly LabelEntry[] | PieData | StripeData | ChartData | RecordData;
 
 // @public
 export interface ChannelValueDescriptor {
@@ -630,9 +728,34 @@ export interface ChannelValueDescriptor {
 export type ChannelValueKind = "color" | "number" | "text" | "boolean" | "enum" | "labelStyle" | "nothing"
 /**
 * A list of shader uses ({@link ShaderUse}), resolved across layers by place: see
-* `node.shaders`. @since 3.36.0
+* `node.shaders`. Since 3.36.0.
 */
-| "shaderUses";
+| "shaderUses"
+/**
+* A list of labels ({@link LabelEntry}), merged across layers by id: see `node.labels`.
+* Since 3.63.0.
+*/
+| "labelEntries"
+/**
+* A pie's, stripes', chart's or record's data spec ({@link PieData}, {@link StripeData}, {@link ChartData},
+* {@link RecordData}), which fills the fixed lists at the layer's place: see `node.pieData`. Since 3.68.0.
+*/
+| "dataSpec";
+
+// @public
+export interface ChartData extends DataListCommon {
+    readonly scale?: {
+        readonly share?: "layer" | "graph" | "node";
+        readonly min?: number;
+        readonly max?: number;
+        readonly center?: number;
+        readonly clip?: readonly [number, number];
+        readonly normalize?: "raw" | "share" | "rank";
+    };
+    readonly series?: "entry" | {
+        readonly separator: string;
+    };
+}
 
 // @public
 export function checkApiKeyShape(id: AiProviderId, key: string): AiKeyShapeCheck;
@@ -652,14 +775,122 @@ export interface ColorValue extends Rgba {
 }
 
 // @public
+export function combineDrawn(channel: Channel, mode: CombineMode, beneath: number | "mixed" | undefined): DrawnResult<{
+    readonly mode: CombineMode;
+    readonly base: number;
+}>;
+
+// @public
 export const COST_CLASSES: readonly ["instant", "iterative", "heavy", "cubic", "unbounded"];
 
 // @public
 export type CostClass = (typeof COST_CLASSES)[number];
 
+// @public
+export const DATA_FIXED_CHANNELS: Readonly<Record<DataChannel, readonly Channel[]>>;
+
+// @public
+export interface DataCategoryFact {
+    readonly color: string;
+    readonly key: string;
+    readonly name: string;
+    readonly pinned: boolean;
+    readonly role?: "other" | "missing";
+    readonly unseen?: true;
+}
+
+// @public
+export type DataChannel = "node.pieData" | "node.stripeData" | "node.chartData" | "node.recordData";
+
+// @public
+export type DataEntry = (DataEntryCommon & {
+    readonly field: Path;
+}) | (DataEntryCommon & {
+    readonly pattern: string;
+    readonly except?: true;
+}) | (DataEntryCommon & {
+    readonly graph: GraphMeasure;
+}) | (DataEntryCommon & {
+    readonly value: number;
+}) | (DataEntryCommon & {
+    readonly text: string;
+});
+
+// @public
+export interface DataEntryCommon {
+    readonly at?: readonly [number, number];
+    readonly color?: string;
+    readonly each?: "count" | "equal" | "items" | "sum" | "mean" | "min" | "max";
+    readonly format?: DataFormat;
+    readonly label?: string;
+    readonly missing?: "skip" | "gray" | "zero" | "gap" | "drop" | {
+        readonly text: string;
+    };
+    readonly opacity?: number;
+    readonly style?: ShapeTextLook;
+}
+
+// @public
+export interface DataEntryFact {
+    readonly parts?: readonly DataPartFact[];
+    readonly text: string | null;
+    readonly value: unknown;
+}
+
+// @public
+export interface DataFacts {
+    readonly categories: readonly DataCategoryFact[];
+    readonly entries: readonly DataEntryFact[];
+    readonly largestTotal?: number;
+    readonly name: string;
+    readonly node: NodeId;
+    readonly palette?: PaletteId;
+    readonly undrawn: CodedFact<DataUndrawnCode> | null;
+}
+
+// @public
+export function dataFit(channel: DataChannel, value: ReadableValue): CodedFact<DataFitCode> | null;
+
+// @public
+export type DataFitCode = "data.needsNumbers" | "data.wrongHalf";
+
+// @public
+export type DataFormat = BindingNumberFormat;
+
+// @public
+export interface DataListCommon {
+    readonly categories?: CategoryOverrides;
+    readonly colors?: readonly string[];
+    readonly entries: readonly DataEntry[];
+    readonly keep?: number;
+    readonly order?: "listed" | "largest" | "name";
+    readonly other?: {
+        readonly label?: string;
+        readonly color?: string;
+    };
+    readonly palette?: PaletteId;
+}
+
+// @public
+export interface DataPartFact {
+    readonly color: string;
+    readonly column?: true;
+    readonly key: string;
+    readonly name: string;
+    readonly role?: "other";
+    readonly text: string;
+    readonly value?: number | null;
+}
+
 export { DATASET_DESCRIPTORS }
 
 export { DatasetMeta }
+
+// @public
+export type DataSpecReason = "data-and-fixed" | "entry-source" | "entry-kind" | "measure-of" | "hops" | "keep" | "most" | "clip" | "window" | "palette" | "colors" | "shape" | "where" | "option";
+
+// @public
+export type DataUndrawnCode = "data.noEntries" | "data.noValues" | "data.notNumbers" | "data.zeroTotal" | "data.nothingOver" | "data.patternEmpty" | "data.paintedOver" | "data.notPainted";
 
 export { DEFAULT_DATASET_BASE_URL }
 
@@ -697,6 +928,24 @@ export { detectModelFormat }
 export type DrawingMode = "2d" | "3d";
 
 // @public
+export function drawnDefault(channel: Channel, read: (other: Channel) => unknown): ChannelValue | undefined;
+
+// @public
+export type DrawnResult<Condition> = {
+    readonly drawn: true;
+} | {
+    readonly drawn: false;
+    readonly unmet: Condition;
+};
+
+// @public
+export type DrawnView = "2d" | "3d" | {
+    readonly dimension: "2d" | "3d";
+    readonly arrangedDimension?: "2d" | "3d";
+    readonly id?: string;
+};
+
+// @public
 export const EDGE_ARROW_DESCRIPTORS: readonly GlyphDescriptor<EdgeArrowKind>[];
 
 // @public
@@ -704,6 +953,9 @@ export const EDGE_LINE_DESCRIPTORS: readonly GlyphDescriptor<EdgeLinePattern>[];
 
 // @public
 export type EdgeArrowKind = NonNullable<NonNullable<EdgeStyleConfig["arrowHead"]>["type"]>;
+
+// @public
+export function edgeBandWidthAs(to: "outline" | "overlay", values: Readonly<Record<string, unknown>>, lineWidth?: number): Readonly<Record<string, number>> | undefined;
 
 // @public
 export type EdgeId = string;
@@ -740,6 +992,8 @@ export interface EnabledFeatures {
 // @public
 export type Encoding = Partial<Record<Channel, Binding>> & {
     [address: ShaderParamAddress]: Binding;
+    [address: ListItemAddress]: Binding;
+    [address: LabelFieldAddress]: Binding;
 };
 
 // @public
@@ -751,7 +1005,7 @@ export interface FeatureDescriptor {
 }
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "file-styles" | "source-steps" | "source-references";
+export type FeatureId = "data-management" | "location-map" | "file-styles" | "source-steps" | "source-references" | "style-panel-v2";
 
 // @public
 export const FEATURES: readonly FeatureDescriptor[];
@@ -805,6 +1059,9 @@ export interface FieldInterpretation {
     // @deprecated
     summary: string;
 }
+
+// @public
+export type FieldStyleFamily = StyleFamilyBase<"label" | "graph", string>;
 
 // @public @deprecated
 export type Filter = RuleTree;
@@ -865,6 +1122,9 @@ export interface FormatStyles {
 }
 
 // @public
+export function formatValue(value: unknown, format?: DataFormat, newest?: number): string;
+
+// @public
 export interface FunctionDescriptor {
     arity: [number, number];
     // @deprecated
@@ -893,6 +1153,29 @@ export interface GlyphDescriptor<Id extends string = string> {
 export const GRADUATED_FEATURES: readonly string[];
 
 export { GraphListing }
+
+// @public
+export interface GraphMeasure {
+    readonly direction?: "in" | "out" | "both";
+    readonly groupBy?: ({
+        readonly by: "value";
+    } & WalkPath) | {
+        readonly by: "direction";
+    } | ({
+        readonly by: "time";
+        readonly period: "hour" | "day" | "week" | "month" | "quarter" | "year";
+        readonly window?: {
+            readonly last: number;
+            readonly from: "newest" | "now";
+        };
+    } & WalkPath);
+    readonly hops?: 1 | 2 | 3;
+    readonly measure: "count" | "sum" | "mean" | "min" | "max" | "mode";
+    readonly of?: WalkPath;
+    readonly over: "edges" | "neighbors" | "members";
+    readonly where?: RuleTree;
+    readonly whereOn?: "edge" | "node";
+}
 
 // @public
 export type GraphtyErrorCode =
@@ -1093,6 +1376,21 @@ export type GraphtyErrorCode =
 * it again fails the same way. (design/documents/README.md, "Error and warning codes")
 */
 | "E_BAD_DOCUMENT"
+/**
+* `session.fonts.add` was handed bytes that are not a TrueType, OpenType, WOFF or WOFF2 font,
+* or that the browser could not read as one. `details.family`. Nothing was added.
+*/
+| "E_FONT_PARSE"
+/**
+* `session.fonts.add` was handed a font file over the limit (10 MiB). `details.byteLength`,
+* `details.limit`. Nothing was added.
+*/
+| "E_FONT_TOO_LARGE"
+/**
+* `session.fonts.add` named a family another font of the project holds (compared without
+* case). `details.family` is the holder's. Nothing was added; pass another `family`.
+*/
+| "E_FONT_FAMILY_TAKEN"
 /**
 * A saved document, or a member of one, has a `version` this release does not read.
 * `details` are `{ kind, found, reads }`. Nothing in the session changed. The caller opens it
@@ -1798,6 +2096,9 @@ export function isOptionType(value: unknown): value is OptionType;
 export function isResultShape(value: unknown): value is ResultShape;
 
 // @public
+export type ItemChannel = keyof ChannelItemTypes;
+
+// @public
 export type ItemKey = {
     readonly field: string;
     readonly value: string | number | boolean;
@@ -1838,6 +2139,12 @@ export const KNOWN_PALETTE_IDS: readonly ["viridis", "ylorbr", "plasma", "infern
 export type KnownAlgorithm = (typeof KNOWN_ALGORITHMS)[number];
 
 // @public
+export const LABEL_CAP = 8;
+
+// @public
+export const LABEL_LOCATION_PLACES: readonly LabelLocationPlace[];
+
+// @public
 export const LABEL_LOOKS: readonly LabelLookDescriptor[];
 
 // @public
@@ -1859,6 +2166,60 @@ export type LabelBadge = "notification" | "label" | "label-success" | "label-war
 export type LabelDeclutterOrder = "degree" | "size";
 
 // @public
+export interface LabelEntry {
+    readonly id: string;
+    readonly name?: string;
+    readonly off?: true;
+    readonly style?: LabelStyle;
+    readonly text?: string;
+}
+
+// @public
+export type LabelFieldAddress = `${"node" | "edge"}.labels.${string}.${string}`;
+
+// @public
+export function labelFieldAddress(target: "node" | "edge", id: string, field: LabelFieldName | "text"): LabelFieldAddress;
+
+// @public
+export type LabelFieldCondition = {
+    readonly field: keyof LabelStyle;
+    readonly values: readonly string[];
+} | {
+    readonly field: keyof LabelStyle;
+    readonly set: true;
+} | {
+    readonly field: keyof LabelStyle;
+    readonly unset: true;
+} | {
+    readonly dimension: "2d" | "3d";
+};
+
+// @public
+export function labelFieldDrawn(field: keyof LabelStyle, read: (other: keyof LabelStyle) => unknown, dimension: "2d" | "3d"): DrawnResult<LabelFieldCondition>;
+
+// @public
+export type LabelFieldName = "background" | "backgroundOpacity" | "backgroundShape" | "borderAlign" | "borderColor" | "borderOpacity" | "borderStyle" | "borderWidth" | "box" | "boxPadding" | "color" | "cornerRadius" | "declutter" | "font" | "gapOf" | "image" | "imageHeight" | "imageOffsetX" | "imageOffsetY" | "imageWidth" | "italic" | "letterSize" | "lineBox" | "lineHeight" | "location" | "maxLines" | "maxLinesEllipsis" | "minNodeScreenSize" | "minScreenSize" | "offsetX" | "offsetY" | "onTop" | "opacity" | "outline" | "outlineOpacity" | "outlineWidth" | "rotation" | "runAlign" | "shiftOf" | "shiftX" | "shiftY" | "sizePx" | "textAlign" | "underline" | "weight" | "wrapAnywhere" | "wrapEllipsis" | "wrapSkipEndSpace" | "wrapSpaceCount" | "wrapTrailingSpace" | "wrapUnkerned" | "wrapWidth";
+
+// @public
+export interface LabelFieldNeed {
+    readonly field: keyof LabelStyle;
+    readonly value: string | number | boolean;
+}
+
+// @public
+export function labelFieldOf(channel: Channel): {
+    readonly into: Channel;
+    readonly field: LabelFieldName;
+} | undefined;
+
+// @public
+export interface LabelFieldTarget {
+    readonly channel: Channel;
+    readonly field: LabelFieldName | "text";
+    readonly id: string;
+}
+
+// @public
 export type LabelFieldValueKind = "color" | "colors" | "number" | "text" | "boolean" | "enum";
 
 // @public
@@ -1872,6 +2233,15 @@ export type LabelIconPosition = "left" | "right";
 
 // @public
 export type LabelLocation = "top" | "top-right" | "top-left" | "left" | "center" | "right" | "bottom" | "bottom-left" | "bottom-right" | "inside-top" | "inside-bottom" | "inside-left" | "inside-right" | "inside-top-left" | "inside-top-right" | "inside-bottom-left" | "inside-bottom-right" | "automatic";
+
+// @public
+export interface LabelLocationPlace {
+    readonly column?: "left" | "center" | "right";
+    // (undocumented)
+    readonly id: LabelLocation;
+    readonly places: readonly ("outside" | "inside")[];
+    readonly row?: "top" | "middle" | "bottom";
+}
 
 // @public
 export function labelLook(id: string): LabelLookDescriptor | undefined;
@@ -1912,7 +2282,7 @@ export interface LabelStyle {
     borderOpacity?: number;
     borderStyle?: "solid" | "double";
     borderWidth?: number;
-    box?: "words" | "words-at-side" | "target-width";
+    box?: "words" | "words-at-side" | "target-width" | "words-in-target";
     boxPadding?: number;
     closeButton?: boolean;
     color?: string;
@@ -1989,6 +2359,7 @@ export interface LabelStyle {
     sizeMode?: LabelSizeMode;
     sizePx?: number;
     smartOverflow?: boolean;
+    strikethrough?: boolean;
     textAlign?: LabelTextAlign;
     underline?: boolean;
     weight?: number | "normal" | "bold";
@@ -2004,14 +2375,83 @@ export interface LabelStyle {
 // @public
 export interface LabelStyleFieldDescriptor {
     readonly accepts: LabelFieldValueKind;
+    readonly angle?: true;
     readonly default?: string | number | boolean | readonly string[];
+    readonly drawnOn?: readonly Channel[];
+    readonly drawnWhen?: readonly LabelFieldCondition[];
     readonly exclusiveMin?: boolean;
     readonly field: keyof LabelStyle;
     readonly integer?: boolean;
     readonly max?: number;
     readonly min?: number;
+    readonly needs?: readonly LabelFieldNeed[];
     readonly plainName: string;
+    readonly start?: string | number | boolean;
     readonly values?: readonly string[];
+}
+
+// @public
+export interface LabelTable {
+    readonly align?: TableAlign;
+    readonly baseline?: number;
+    readonly border?: number;
+    readonly cellBorder?: number;
+    readonly cellPadding?: number;
+    readonly cellSpacing?: number;
+    readonly fill?: string;
+    readonly fillGradient?: string;
+    readonly fillGradientAngle?: number;
+    readonly fixedSize?: boolean;
+    readonly height?: number;
+    readonly imagePixel?: number;
+    readonly lineHeight?: number | "font";
+    readonly radius?: number;
+    readonly rows: readonly LabelTableRow[];
+    readonly shrinkToNode?: boolean;
+    readonly textPixel?: number;
+    readonly valign?: TableVAlign;
+    readonly width?: number;
+}
+
+// @public
+export interface LabelTableCell {
+    readonly align?: TableAlign | "text";
+    readonly balign?: TableAlign;
+    readonly border?: number;
+    readonly colspan?: number;
+    readonly fill?: string;
+    readonly fillGradient?: string;
+    readonly fillGradientAngle?: number;
+    readonly fixedSize?: boolean;
+    readonly height?: number;
+    readonly hidden?: boolean;
+    readonly image?: LabelTableImage;
+    readonly lines?: readonly LabelTableLine[];
+    readonly padding?: number;
+    readonly rowspan?: number;
+    readonly rule?: boolean;
+    readonly table?: LabelTable;
+    readonly valign?: TableVAlign;
+    readonly width?: number;
+}
+
+// @public
+export interface LabelTableImage {
+    readonly pixelSize?: number;
+    readonly scale?: "true" | "width" | "height" | "both";
+    readonly src: string;
+}
+
+// @public
+export interface LabelTableLine {
+    readonly align?: TableAlign;
+    readonly text: string;
+}
+
+// @public
+export interface LabelTableRow {
+    readonly cells: readonly LabelTableCell[];
+    readonly rule?: boolean;
 }
 
 // @public
@@ -2161,6 +2601,21 @@ export interface LegacyAlgorithmMapping {
 export function listGraphs(source: DataSourceInput): Promise<readonly GraphListing[] | null>;
 
 // @public
+export type ListItemAddress = `${"node" | "edge"}.${string}.${number}`;
+
+// @public
+export function listItemAddress(channel: Channel, index: number): ListItemAddress;
+
+// @public
+export interface ListItemTarget {
+    readonly channel: Channel;
+    readonly index: number;
+}
+
+// @public
+export function listShares(channel: Channel, value: unknown, count: number): readonly number[];
+
+// @public
 export const LOG_SINK_DESCRIPTORS: readonly LogSinkDescriptor[];
 
 // @public
@@ -2178,6 +2633,9 @@ export function logSinkDescriptor(id: LogSinkId): LogSinkDescriptor | undefined;
 
 // @public
 export type LogSinkId = (typeof KNOWN_LOG_SINK_IDS)[number] | (string & {});
+
+// @public
+export const MAIN_LABEL_ID = "label";
 
 // @beta
 export interface MeasureLeaf {
@@ -2263,13 +2721,21 @@ export type ModelTurnStep = "left" | "right" | "forward" | "back";
 export type ModelUpAxis = "y" | "z" | "-y" | "-z" | "x" | "-x";
 
 // @public
-export const NODE_SHAPE_DESCRIPTORS: readonly GlyphDescriptor<NodeShape>[];
+export function naturalCompare(a: string, b: string): number;
+
+// @public
+export const NODE_SHAPE_DESCRIPTORS: readonly NodeShapeDescriptor[];
 
 // @public
 export type NodeId = string | number;
 
 // @public
 export type NodeShape = NonNullable<NonNullable<NodeStyleConfig["shape"]>["type"]>;
+
+// @public
+export interface NodeShapeDescriptor extends GlyphDescriptor<NodeShape> {
+    readonly flat: boolean;
+}
 
 // @beta
 export interface NonemptyLeaf {
@@ -2390,10 +2856,19 @@ export interface PaletteToSave {
 }
 
 // @public
+export function parseLabelFieldAddress(name: string): LabelFieldTarget | null;
+
+// @public
+export function parseListItemAddress(name: string): ListItemTarget | null;
+
+// @public
 export function parseScope(value: unknown): Scope;
 
 // @public
 export function parseSetDefinition(value: unknown): SetDefinition;
+
+// @public
+export function parseShaderParamAddress(name: string): ShaderParamTarget | null;
 
 // @public
 export function parseShaderText(text: ShaderText, options?: ShaderTextOptions): ShaderTextResult;
@@ -2403,6 +2878,20 @@ export type Path = string;
 
 // @public
 export type PathKind = "simple" | "trail" | "walk" | "cycle";
+
+// @public
+export interface PieData extends DataListCommon {
+    readonly empty?: "none" | "ring" | "slice";
+    readonly emptyColor?: string;
+    readonly labels?: "none" | "value" | "percent";
+    readonly whole?: "total" | {
+        readonly max: number;
+        readonly track?: string;
+    };
+}
+
+// @public
+export type PlacedListItem = string | number | undefined;
 
 // @public
 export const PRIMARY_CHANNELS: Readonly<{
@@ -2455,6 +2944,7 @@ export interface ReadableValue {
         readonly max: number;
     };
     readonly runId?: RunId;
+    readonly spread?: "categories" | "numbers";
     readonly technicalName: string;
     readonly tests: readonly RuleTestKind[];
     readonly usedBy?: readonly AttributeUse[];
@@ -2468,7 +2958,28 @@ export interface ReadableValue {
 export type ReadableValueKind = "number" | "category" | "text" | "yes-no";
 
 // @public
+export function readChannelItems<C extends ItemChannel>(channel: C, value: unknown): readonly ChannelItemTypes[C][];
+
+// @public
 export function readChannelList(channel: Channel, value: unknown): readonly (string | number)[];
+
+// @public
+export function readChannelList(channel: Channel, value: unknown, options: ReadChannelListOptions): readonly PlacedListItem[];
+
+// @public
+export interface ReadChannelListOptions {
+    readonly keepPlace?: boolean;
+}
+
+// @public
+export interface RecordData {
+    readonly entries: readonly DataEntry[];
+    readonly header?: Path;
+    readonly layout?: "table" | "points";
+    readonly more?: string;
+    readonly most?: number;
+    readonly rows?: "plain" | "lines" | "zebra";
+}
 
 // @public
 export function removeShaderParam(draft: ShaderTextDraft, name: string, index?: number): ShaderTextDraft;
@@ -2879,6 +3390,9 @@ export type SetDefinitionInput = {
 export type SetId = string;
 
 // @public
+export function setListShare(channel: Channel, value: unknown, count: number, index: number, share: number | undefined): string;
+
+// @public
 export type SetOperand = Scope | {
     readonly inline: {
         readonly nodes: number;
@@ -2930,7 +3444,6 @@ export interface ShaderDescriptor {
     readonly categories?: readonly string[];
     readonly copyOf?: string;
     readonly cost: ShaderCost;
-    readonly form?: "field" | "sphere";
     readonly hash?: string;
     readonly id: string;
     readonly minSize?: number;
@@ -2942,13 +3455,20 @@ export interface ShaderDescriptor {
     readonly plainName: string;
     readonly preview?: ShaderPreview;
     readonly reach?: number;
-    readonly reachParam?: string;
     readonly reads: readonly ShaderInput[];
     readonly requires?: readonly ShaderRequirement[];
     readonly tags?: readonly string[];
     readonly target: ShaderTarget;
     readonly thumbnail?: string;
+    readonly views?: readonly ("2d" | "3d")[];
     readonly webgpu: ShaderWebGpu;
+}
+
+// @public
+export interface ShaderFilter {
+    readonly allows?: ShaderPlace;
+    readonly place?: ShaderPlace;
+    readonly target?: ShaderTarget;
 }
 
 // @public
@@ -2961,7 +3481,10 @@ export interface ShaderGlyph {
 export function shaderIdForName(name: string): string;
 
 // @public
-export type ShaderInput = "color" | "opacity" | "size" | "shape" | "width" | "selected" | "hovered" | "pinned" | "times" | "members" | "light";
+export type ShaderInput = "color" | "opacity" | "size" | "shape" | "width" | "selected" | "hovered" | "pinned" | "times" | "light";
+
+// @public
+export function shaderMatches(descriptor: Pick<ShaderDescriptor, "id" | "target" | "place" | "places">, filter: ShaderFilter): boolean;
 
 // @public
 export interface ShaderMotion {
@@ -2978,6 +3501,9 @@ export type ShaderOrigin = "element" | "registered" | "pasted";
 
 // @public
 export type ShaderParamAddress = `${"node" | "edge"}.shaders.${string}.${string}`;
+
+// @public
+export function shaderParamAddress(target: "node" | "edge", shader: string, param: string): ShaderParamAddress;
 
 // @public
 export function shaderParamChannel(address: ShaderParamAddress): ChannelDescriptor;
@@ -3026,10 +3552,17 @@ export function shaderParamShape(type: ShaderParamDescriptor["type"]): {
 };
 
 // @public
+export interface ShaderParamTarget {
+    readonly channel: Channel;
+    readonly param: string;
+    readonly shader: string;
+}
+
+// @public
 export type ShaderParamValue = number | string | boolean | ShaderClockBinding;
 
 // @public
-export type ShaderPlace = "paint" | "replace" | "over" | "around" | "behind" | "along" | "group";
+export type ShaderPlace = "paint" | "replace" | "over" | "around" | "behind" | "along";
 
 // @public
 export function shaderPlaceUsesReach(place: ShaderPlace): boolean;
@@ -3047,7 +3580,7 @@ export interface ShaderProblem {
 }
 
 // @public
-export type ShaderProblemCode = "shader.header-missing" | "shader.header-json" | "shader.header-key" | "shader.id-invalid" | "shader.id-taken" | "shader.param-invalid" | "shader.too-many-params" | "shader.too-large" | "shader.too-many" | "shader.not-ascii" | "shader.preprocessor" | "shader.reserved" | "shader.loop-unbounded" | "shader.loop-too-long" | "shader.too-costly" | "shader.too-deep" | "shader.texture-unsupported" | "shader.entry-missing" | "shader.entry-signature" | "shader.compile" | "shader.over-budget" | "shader.webgpu-unsupported" | "shader.unknown" | "shader.target-mismatch" | "shader.place-unsupported" | "shader.uses-not-a-list" | "shader.min-size-place" | "shader.held" | "shader.quarantined" | "shader.flashing" | "shader.guard-off" | "shader.still" | "shader.program-cap" | "shader.param-unused" | "shader.stack-cap" | "shader.group-cap" | "shader.apply-target" | "shader.no-data" | "shader.no-canvas" | "shader.not-saved" | "shader.not-loaded" | "shader.not-copyable" | "shader.revoked" | (string & {});
+export type ShaderProblemCode = "shader.header-missing" | "shader.header-json" | "shader.header-key" | "shader.id-invalid" | "shader.id-taken" | "shader.param-invalid" | "shader.too-many-params" | "shader.too-large" | "shader.too-many" | "shader.not-ascii" | "shader.preprocessor" | "shader.reserved" | "shader.loop-unbounded" | "shader.loop-too-long" | "shader.too-costly" | "shader.too-deep" | "shader.texture-unsupported" | "shader.entry-missing" | "shader.entry-signature" | "shader.compile" | "shader.over-budget" | "shader.webgpu-unsupported" | "shader.unknown" | "shader.target-mismatch" | "shader.place-unsupported" | "shader.uses-not-a-list" | "shader.min-size-place" | "shader.held" | "shader.quarantined" | "shader.flashing" | "shader.guard-off" | "shader.still" | "shader.program-cap" | "shader.param-unused" | "shader.stack-cap" | "shader.apply-target" | "shader.no-data" | "shader.no-canvas" | "shader.not-saved" | "shader.not-loaded" | "shader.not-copyable" | "shader.revoked" | (string & {});
 
 // @public
 export interface ShaderRegistration {
@@ -3070,7 +3603,7 @@ export type ShaderRequirement = "webgl2";
 export type ShaderSource = string | (() => Promise<string>);
 
 // @public
-export type ShaderTarget = "node" | "edge" | "group" | "background";
+export type ShaderTarget = "node" | "edge" | "background";
 
 // @public
 export function shaderTemplate(place: ShaderTemplatePlace): ShaderText;
@@ -3124,7 +3657,6 @@ export type ShaderTextResult = {
 
 // @public
 export interface ShaderUse {
-    readonly groupBy?: string;
     readonly off?: true;
     readonly params?: Readonly<Record<string, ShaderParamValue>>;
     readonly place?: ShaderPlace;
@@ -3133,6 +3665,24 @@ export interface ShaderUse {
 
 // @public
 export type ShaderWebGpu = "translate" | "native" | "none";
+
+// @public
+export interface ShapeTextItem {
+    // (undocumented)
+    readonly look?: ShapeTextLook;
+    // (undocumented)
+    readonly text: string;
+    readonly x?: number;
+    readonly y?: number;
+}
+
+// @public
+export interface ShapeTextLook {
+    color?: string;
+    font?: string;
+    rotation?: number;
+    size?: number;
+}
 
 // @public
 export interface SourceCatalogEntry extends SourceInfo {
@@ -3170,6 +3720,16 @@ export type StaticStyle = Partial<Record<Channel, ChannelValue>>;
 export type StepReference = Scope | "hovered-or-selected" | "so-far";
 
 // @public
+export interface StripeData extends DataListCommon {
+    readonly empty?: "none" | "band";
+    readonly emptyColor?: string;
+    readonly whole?: "total" | {
+        readonly max: number;
+        readonly track?: string;
+    };
+}
+
+// @public
 export interface StructureValue {
     readonly path: Path;
     readonly plainName: string;
@@ -3179,10 +3739,14 @@ export interface StructureValue {
 }
 
 // @public
+export const STYLE_FAMILIES: readonly StyleFamilyDescriptor[];
+
+// @public
 export const STYLE_PATCH_ACTIONS: readonly ["add", "update", "remove", "move", "removeBySource", "highlight", "mark", "resolveToStatic", "addRow", "writeRow", "addFolder", "renameRow", "moveRow", "pinRow", "lockRow", "hideRow", "deleteRow", "duplicateRow", "addDefaultRows", "savePalette", "removeSavedPalette"];
 
 // @public
 export interface StyleDocument {
+    fonts?: readonly StyleDocumentFont[];
     ids?: readonly (LayerId | undefined)[];
     labelLooks?: readonly LabelLookDescriptor[];
     layers: readonly LayerSpec[];
@@ -3211,10 +3775,56 @@ export type StyleDocumentRow = ({
 };
 
 // @public
+export function styleFamily(id: StyleFamilyId): StyleFamilyDescriptor | undefined;
+
+// @public
+export interface StyleFamilyBase<Target extends string, Name extends string> {
+    readonly field?: string;
+    // (undocumented)
+    readonly id: StyleFamilyId;
+    readonly members: readonly StyleFamilyMember<Name>[];
+    readonly plainName: string;
+    readonly shared: readonly Name[];
+    readonly target: Target;
+}
+
+// @public
+export type StyleFamilyDescriptor = ChannelStyleFamily | FieldStyleFamily;
+
+// @public
+export type StyleFamilyId = "node.shape" | "node.fill" | "edge.line" | "label.look" | "graph.background";
+
+// @public
+export interface StyleFamilyMember<Name extends string = string> {
+    readonly id: string;
+    readonly keeps?: readonly Name[];
+    readonly owns: readonly Name[];
+    readonly place?: ShaderPlace;
+    readonly plainName: string;
+    readonly shader?: string;
+    readonly value?: string;
+}
+
+// @public
 export interface SuggestedName {
     readonly id: string;
     readonly label: string;
 }
+
+// @public
+export function supersedingValue(channel: Channel, read: (other: Channel) => unknown): string | undefined;
+
+// @public
+export type TableAlign = "left" | "right" | "center";
+
+// @public
+export type TableVAlign = "top" | "bottom" | "middle";
+
+// @public
+export function textFieldOf(channel: Channel): {
+    readonly into: Channel;
+    readonly field: LabelFieldName;
+} | undefined;
 
 // @public
 export type TextMatchMode = "substring" | "exact" | "starts-with" | "ends-with" | "regex";
@@ -3324,6 +3934,12 @@ export interface UnservedLayout {
     reason: string;
 }
 
+// @public
+export const UNSET_LIST_ITEM = "auto";
+
+// @public
+export function valueDrawn(channel: Channel, value: string, read: (other: Channel) => unknown, dimension: DrawnView): DrawnResult<ChannelCondition>;
+
 // @beta
 export type ValueKind = "number" | "time" | "ordered" | "category" | "tags" | "flag" | "text";
 
@@ -3340,6 +3956,12 @@ export const WAIVER_HORIZON_DAYS = 400;
 export const WAIVER_OWNER_UNASSIGNED = "unassigned -- no person has taken this yet";
 
 // @public
+export interface WalkPath {
+    readonly on?: "edge" | "node";
+    readonly path: Path;
+}
+
+// @public
 export const WITHDRAWN_CAPABILITIES: readonly WithdrawnCapability[];
 
 // @public
@@ -3351,7 +3973,10 @@ export interface WithdrawnCapability {
 }
 
 // @public
-export function writeChannelList(channel: Channel, items: readonly (string | number)[]): string;
+export function writeChannelItems<C extends ItemChannel>(channel: C, items: readonly ChannelItemTypes[C][], from?: unknown): string;
+
+// @public
+export function writeChannelList(channel: Channel, items: readonly PlacedListItem[]): string;
 
 // (No @packageDocumentation comment for this package)
 

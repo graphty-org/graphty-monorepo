@@ -235,9 +235,10 @@ describe("accessible names in the workspace", () => {
             .getAllByRole("row")
             .find((row) => row.querySelector("[data-group-name]")?.textContent.startsWith("company") === true);
         assert.isDefined(company, "a row for company");
-        // Its name cell reads the group then its count, with no space before the comma.
-        const cell = company?.querySelector<HTMLElement>("[data-group-name]");
-        assert.match(cell?.textContent ?? "", /^company, \d+ nodes?/);
+        // Its name cell reads the group then its count, with no space before the comma: what a screen reader
+        // hears, so the drawn name (aria-hidden, the same name again) is left out.
+        const heard = company?.querySelector<HTMLElement>("[data-group-name] > :not([aria-hidden])");
+        assert.match(heard?.textContent ?? "", /^company, \d+ nodes?/);
         await tooltipIsName(within(company).getByRole("button", { name: "kind company actions" }));
     });
 

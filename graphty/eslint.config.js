@@ -1,7 +1,7 @@
 // graphty (React app) ESLint configuration
 // Extends root config, adds React-specific rules
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import rootConfig from "../eslint.config.js";
 import reactPlugin from "eslint-plugin-react";
@@ -17,6 +17,7 @@ import noSpecialLayers from "./eslint-rules/no-special-layers.js";
 import screenStateDeclared, { readBaselineFile, readKindsFile } from "./eslint-rules/screen-state-declared.js";
 import noValueFreePills from "./eslint-rules/no-value-free-pills.js";
 import styleSidebarControls from "./eslint-rules/style-sidebar-controls.js";
+import stylePanelInputs from "./eslint-rules/style-panel-inputs.js";
 
 // The graphty app is only HTML around graphty-element (CLAUDE.md, "Architectural Principles"):
 // it reaches graph functionality through graphty-element's published entry points and nothing
@@ -27,6 +28,14 @@ const ELEMENT_EXPORTS = Object.keys(
 )
     .filter((key) => key !== ".")
     .map((key) => key.slice(2).replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`));
+// The Mantine components compact-mantine's theme styles: each key of its theme files' component extensions
+// (`    Button: Button.extend({`). The Style panel counts these as compact-mantine's (owner, 2026-11-24), so a
+// component the theme starts styling is allowed there without an edit.
+const CM_THEME = new URL("../compact-mantine/src/theme/components/", import.meta.url);
+const CM_THEMED = readdirSync(CM_THEME)
+    .filter((file) => file.endsWith(".ts") && file !== "index.ts")
+    .flatMap((file) => [...readFileSync(new URL(file, CM_THEME), "utf8").matchAll(/^ {4}([A-Z]\w*): /gm)])
+    .map((match) => match[1]);
 /** The app's own lint rules: one object, because ESLint refuses a plugin name defined twice. */
 const graphtyPlugin = {
     rules: {
@@ -35,6 +44,7 @@ const graphtyPlugin = {
         "no-value-free-pills": noValueFreePills,
         "screen-state-declared": screenStateDeclared,
         "style-sidebar-controls": styleSidebarControls,
+        "style-panel-inputs": stylePanelInputs,
     },
 };
 
@@ -260,7 +270,7 @@ export default tseslint.config(
     // src/workspace/style/approved-controls.json. Inside the files it checks, what sits in a pop-over's
     // panel, a menu's list, a dialog or a tooltip's label is not in the sidebar and is left alone.
     {
-        files: ["src/workspace/style/**/*.tsx"],
+        files: ["src/workspace/style/**/*.tsx", "src/workspace/inspector/GraphSettingsV2*.tsx"],
         ignores: [
             "**/__tests__/**",
             "**/*.stories.tsx",
@@ -277,9 +287,56 @@ export default tseslint.config(
             "src/workspace/style/ShaderGallery.tsx",
             "src/workspace/style/ShaderParamRows.tsx",
             "src/workspace/style/ShaderParams.tsx",
+            "src/workspace/style/v2/ThingPopover.tsx",
         ],
         plugins: { graphty: graphtyPlugin },
         rules: { "graphty/style-sidebar-controls": "error" },
+    },
+
+    // ============================================
+    // THE STYLE PANEL'S INPUTS ARE COMPACT-MANTINE'S (owner, 2026-11-24)
+    // ============================================
+    // eslint-rules/style-panel-inputs.js. The files: Style panel v2, its Graph settings, and every shared app file
+    // they draw an input from. No file is exempt. A Mantine component compact-mantine's theme styles counts as
+    // compact-mantine's (`themed`, read from the theme; owner, 2026-11-24); `gaps` names the unthemed Mantine inputs
+    // compact-mantine has no component for yet, each waiting on the owner (design/ui/style-panel-v2/design.md,
+    // "Only compact-mantine components").
+    {
+        files: [
+            "src/workspace/style/v2/**/*.tsx",
+            "src/workspace/inspector/GraphSettingsV2.tsx",
+            "src/workspace/style/BindingPopover.tsx",
+            "src/workspace/style/ImageField.tsx",
+            "src/workspace/style/ModelsPopover.tsx",
+            "src/workspace/style/PropertyRow.tsx",
+            "src/workspace/style/ShaderGallery.tsx",
+            "src/workspace/style/ShaderParams.tsx",
+            "src/workspace/style/ValueField.tsx",
+            "src/workspace/style/parts/GradientRow.tsx",
+            "src/workspace/style/parts/ValueListbox.tsx",
+            "src/workspace/style/parts/FindSetting.tsx",
+            "src/workspace/style/parts/PartPage.tsx",
+            "src/workspace/style/Section.tsx",
+            "src/workspace/style/ShaderRow.tsx",
+            "src/workspace/style/ShaderEditorDialog.tsx",
+            "src/workspace/style/ModelSettings.tsx",
+            "src/workspace/style/CustomModelDialog.tsx",
+            "src/workspace/settings/ShaderSettings.tsx",
+            "src/workspace/inspector/BackgroundImage.tsx",
+        ],
+        ignores: ["**/__tests__/**", "**/*.stories.tsx"],
+        plugins: { graphty: graphtyPlugin },
+        rules: {
+            "graphty/style-panel-inputs": [
+                "error",
+                {
+                    themed: CM_THEMED,
+                    gaps: {
+                        UnstyledButton: "a picture tile (models, shaders); compact-mantine has no tile button",
+                    },
+                },
+            ],
+        },
     },
 
     // ============================================

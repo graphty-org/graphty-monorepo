@@ -5,9 +5,7 @@ import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import type { PasteInit } from "./ShaderEditorDialog";
 
 /** The dialog's own chunk: nothing about shaders is loaded before the menu item is used. */
-const ShaderEditorDialog = lazy(() =>
-    import("./ShaderEditorDialog").then((module) => ({ default: module.ShaderEditorDialog })),
-);
+const ShaderEditorDialog = lazy(() => import("./dialogs").then((module) => ({ default: module.ShaderEditorDialog })));
 
 /** The menu opens the dialog with nothing to start from. */
 const MENU_INIT: PasteInit = {};

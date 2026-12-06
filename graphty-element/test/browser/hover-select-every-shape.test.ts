@@ -475,18 +475,18 @@ describe("hover follows what is under the pointer", () => {
 
         for (const view of VIEWS) {
             (known(`${view} halo`) === undefined ? it : it.fails)(
-                `does not hover a node from its halo, which no click selects, ${path} path, ${view} view`,
+                `does not hover a node from its outer ring, which no click selects, ${path} path, ${view} view`,
                 async () => {
                     const element = await twoApart(path, view, {
-                        "node.haloColor": "#FF0000",
-                        "node.haloOpacity": 1,
-                        "node.haloScale": 1.5,
+                        "node.outerBorderColor": "#FF0000",
+                        "node.outerBorderOpacity": 1,
+                        "node.outerBorderWidth": 0.25,
                     });
                     try {
                         const a = centerOf(element, "a");
                         const { row, scale } = await rowAt(element, a.y);
                         const background = row[0];
-                        // Walk right from a's center to the end of everything drawn for a: its body, then its halo.
+                        // Walk right from a's center to the end of everything drawn for a: its body, then its ring.
                         let x = Math.round(a.x * scale);
                         while (x + 1 < row.length && isDrawn(row[x + 1], background)) {
                             x++;
@@ -498,7 +498,7 @@ describe("hover follows what is under the pointer", () => {
                         assert.strictEqual(
                             hover,
                             under?.kind === "node" ? under.id : null,
-                            "hover and elementAt agree at the outer edge of the halo",
+                            "hover and elementAt agree at the outer edge of the ring",
                         );
                         assert.deepEqual(
                             await clicked(element, point),

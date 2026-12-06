@@ -65,7 +65,9 @@ export const SETTING_FACTORS = {
     outer: ["none", "abut", "gap"],
     plate: ["none", "underlay", "overlay"],
     shadow: ["none", "offset"],
-    effect: ["none", "halo", "outline"],
+    // The node halo and the node outline effect are gone (the selection draws a ring, node.outerBorder*); their
+    // measurements stay for a future effect drawn round the node.
+    effect: ["none"] as readonly ("none" | "halo" | "outline")[],
     sizeSpace: ["scene", "pivot", "screen"],
     extents: ["uniform", "wide"],
     label: ["none", "bottom"],
@@ -997,7 +999,6 @@ export interface DrawnNode<M extends DrawnMesh> {
     outerBorder: M | null;
     underlay: M | null;
     overlay: M | null;
-    halo: M | null;
     shadow: M[];
     decorations: M[];
 }
@@ -1017,7 +1018,6 @@ export function drawnMeshes<M extends DrawnMesh>(node: DrawnNode<M>): M[] {
         node.outerBorder,
         node.underlay,
         node.overlay,
-        node.halo,
         ...node.shadow,
         ...node.decorations,
         ...(ring as M[]),

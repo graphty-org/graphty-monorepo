@@ -1,9 +1,10 @@
 import { type QuickAction, QuickActions } from "@graphty/compact-mantine";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 
 import { GLYPHS, VALUE_GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
+import { PickerNamesOnly } from "./pickerNames";
 import { type DataChoice, propose, type Target } from "./row";
 import { useStyleVersion } from "./useStyleVersion";
 import {
@@ -28,8 +29,13 @@ interface ValuePickerProps {
     channel?: EncodeKey;
     /** Paths this line reads, listed first under "In use"; a value other lines read is listed under "Used elsewhere". */
     inUse?: readonly string[];
-    /** Called with the reader's pick. */
-    onPick?: (choice: DataChoice) => void;
+    /** Called with the reader's pick, and the path of the value picked. */
+    onPick?: (choice: DataChoice, path: string) => void;
+    /**
+     * Why a value cannot be picked, by its path, or undefined when it can: in place of the channel's own refusals, for a
+     * pick that goes somewhere other than a channel (a data row's entries).
+     */
+    refusal?: (path: string) => string | undefined;
     /** Called by Escape. */
     onClose?: () => void;
     /** A first choice that keeps the field's own value ("Fixed size"), named by this. */
@@ -38,6 +44,12 @@ interface ValuePickerProps {
     onFixed?: () => void;
     /** Whether `fixedLabel` is what the line holds now (typed words): the list opens marking it. */
     fixedInForce?: boolean;
+    /** A second choice after `fixedLabel`: text built from words and values ("Formatted string"). */
+    formattedLabel?: string;
+    /** Called when the reader picks `formattedLabel`. */
+    onFormatted?: () => void;
+    /** Whether `formattedLabel` is what the line holds now: the list opens marking it. */
+    formattedInForce?: boolean;
     /**
      * Several layers edited together: a first choice, "Layer", that gives each of them its own
      * value in list order. `count` is how many layers it reaches.
@@ -53,6 +65,8 @@ const TEXT_CHANNEL = /\.(label|tooltip|arrowHeadText|arrowTailText)$/;
 
 /** The key of the `fixedLabel` row; entry keys are the values' paths. */
 const FIXED = "fixed";
+/** The key of the `formattedLabel` row. */
+const FORMATTED = "formatted";
 /** The key of the "Layer" row. */
 const LAYER = "layer";
 /** The key of the closing row that folds what the property cannot take. */
@@ -123,24 +137,35 @@ interface SortedRows {
  * @param session - the element's session.
  * @param entries - the entries.
  * @param channel - the property the pick goes on, if any.
+ * @param namesOnly - whether rows drop their facts (Style panel v2).
+ * @param refusal - a caller's own refusals, by path, in place of the channel's.
  * @returns the rows.
  */
-function sortRows(session: GraphSession, entries: readonly Entry[], channel: EncodeKey | undefined): SortedRows {
+function sortRows(
+    session: GraphSession,
+    entries: readonly Entry[],
+    channel: EncodeKey | undefined,
+    namesOnly: boolean,
+    refusal?: (path: string) => string | undefined,
+): SortedRows {
     const sorted: SortedRows = { fits: [], used: [], elsewhere: [], refused: [] };
     for (const entry of entries) {
-        const proposal = channel === undefined ? null : propose(session, entry.choice, channel);
+        // A caller's own refusals replace the channel's.
+        const proposal =
+            refusal !== undefined || channel === undefined ? null : propose(session, entry.choice, channel);
+        const why = refusal === undefined ? refusedWords(proposal) : refusal(entry.key);
         const row = {
             value: entry.key,
             label: entry.name,
             icon: entry.icon,
-            description: entry.fact,
+            description: namesOnly ? undefined : entry.fact,
             keywords: [entry.technicalName],
         };
-        if (proposal !== null && !proposal.ok) {
+        if (why !== undefined) {
             sorted.refused.push({
                 ...row,
                 section: "Does not fit",
-                description: refusalWords(proposal.refusal),
+                description: why,
                 disabled: true,
             });
         } else if (entry.inUse) {
@@ -152,6 +177,15 @@ function sortRows(session: GraphSession, entries: readonly Entry[], channel: Enc
         }
     }
     return sorted;
+}
+
+/**
+ * Why the channel refuses a value, or undefined when it takes it (or nothing was asked).
+ * @param proposal - graphty-element's answer, or null.
+ * @returns the words.
+ */
+function refusedWords(proposal: ReturnType<typeof propose> | null): string | undefined {
+    return proposal === null || proposal.ok ? undefined : refusalWords(proposal.refusal);
 }
 
 /**
@@ -314,7 +348,11 @@ function foldWhy(refused: readonly QuickAction[]): string {
  * @param props.fixedLabel - a first choice that keeps the field's own value
  * @param props.onFixed - called when the reader picks it
  * @param props.fixedInForce - whether the line holds typed words, so the fixed row is marked
+ * @param props.formattedLabel - a second choice after the fixed one: text built from words and values
+ * @param props.onFormatted - called when the reader picks it
+ * @param props.formattedInForce - whether the line holds a formatted string, so its row is marked
  * @param props.byLayer - several layers: the "Layer" choice
+ * @param props.refusal - why a value cannot be picked, by path, in place of the channel's refusals
  * @returns The picker, or nothing before the element has come up
  */
 export function ValuePicker({
@@ -327,23 +365,29 @@ export function ValuePicker({
     fixedLabel,
     onFixed,
     fixedInForce = false,
+    formattedLabel,
+    onFormatted,
+    formattedInForce = false,
     byLayer,
+    refusal,
 }: Readonly<ValuePickerProps>): React.JSX.Element | null {
     const { session, element } = useWorkspace();
     useStyleVersion(session, element);
     const [unfolded, setUnfolded] = useState(false);
     const [query, setQuery] = useState("");
+    const namesOnly = useContext(PickerNamesOnly);
     if (session === null) {
         return null;
     }
 
     const entries = entriesOf(session, target, inUse, channel === undefined || TEXT_CHANNEL.test(channel));
-    const { fits, used, elsewhere, refused } = sortRows(session, entries, channel);
-    const fold = channel === undefined ? [] : foldRows(refused, unfolded);
+    const { fits, used, elsewhere, refused } = sortRows(session, entries, channel, namesOnly, refusal);
+    const fold = channel === undefined && refusal === undefined ? [] : foldRows(refused, unfolded);
 
     // The list opens on the value in force (the one this line reads, or its typed words), as a
     // select opens on its value.
-    const inForce = inUse.find((path) => used.some((row) => row.value === path)) ?? (fixedInForce ? FIXED : undefined);
+    const ownInForce = formattedInForce ? FORMATTED : undefined;
+    const inForce = inUse.find((path) => used.some((row) => row.value === path)) ?? (fixedInForce ? FIXED : ownInForce);
 
     return (
         // Tab leaves the list (taking the attribute typed toward, see tabTakes): it closes, as a
@@ -376,6 +420,7 @@ export function ValuePicker({
                 actions={prefixFirst(
                     [
                         ...(fixedLabel === undefined ? [] : [{ value: FIXED, label: fixedLabel }]),
+                        ...(formattedLabel === undefined ? [] : [{ value: FORMATTED, label: formattedLabel }]),
                         ...layerRows(byLayer),
                         ...used,
                         ...elsewhere,
@@ -392,6 +437,10 @@ export function ValuePicker({
                         onFixed?.();
                         return;
                     }
+                    if (key === FORMATTED) {
+                        onFormatted?.();
+                        return;
+                    }
                     if (key === LAYER) {
                         byLayer?.onPick();
                         return;
@@ -402,7 +451,7 @@ export function ValuePicker({
                     }
                     const entry = entries.find((e) => e.key === key);
                     if (entry !== undefined) {
-                        onPick?.(entry.choice);
+                        onPick?.(entry.choice, entry.key);
                     }
                 }}
                 onClose={onClose}

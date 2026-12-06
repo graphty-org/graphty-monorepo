@@ -10,7 +10,7 @@ import type { Channel } from "@graphty/graphty-element/catalog";
 export const SEARCH_ALIASES: Readonly<Partial<Record<Channel, readonly string[]>>> = {
     "node.color": ["paint", "background", "fill color"],
     "edge.color": ["stroke", "line color", "paint"],
-    "node.borderColor": ["stroke", "line color", "outline color"],
+    "node.borderColor": ["stroke", "line color"],
     "node.borderWidth": ["stroke width", "pen width", "line width"],
     "edge.width": ["stroke width", "pen width", "line width"],
     "node.borderStyle": ["stroke style", "dash"],
@@ -34,4 +34,9 @@ export const SEARCH_ALIASES: Readonly<Partial<Record<Channel, readonly string[]>
     "node.visible": ["hide", "display"],
     "edge.visible": ["hide", "display"],
     "node.gradientColors": ["gradient stops"],
+    // The halo was a ring drawn wider (E305, E496); a selection is marked with a ring (ia-design section 6).
+    "node.outerBorderColor": ["ring", "rings", "halo", "highlight", "selection"],
+    // Every band along an edge's line is its Outline (ia-design 2, E677): the casing beneath it, the wash over it.
+    "edge.outlineColor": ["band", "casing", "underlay"],
+    "edge.overlayColor": ["overlay"],
 };

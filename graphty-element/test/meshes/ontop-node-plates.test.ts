@@ -27,8 +27,8 @@ function build(shape: Record<string, unknown>, is2D: boolean, styleId: string): 
     const options = { styleId, is2D, size: 1 };
     const createOptions = { shape: { type: "box" as const, size: 1, ...shape } };
     const fill = NodeMesh.create(cache, options, createOptions, scene);
-    const overlay = NodeMesh.createHalo(cache, options, createOptions, plate, "overlay", fill, scene);
-    const underlay = NodeMesh.createHalo(cache, options, createOptions, plate, "underlay", fill, scene);
+    const overlay = NodeMesh.createPlate(cache, options, createOptions, plate, "overlay", fill, scene);
+    const underlay = NodeMesh.createPlate(cache, options, createOptions, plate, "underlay", fill, scene);
     const [shadow] = NodeMesh.createShadow(cache, options, createOptions, { opacity: 1, offsetX: 0.1 }, fill, scene);
     assert.isNotNull(overlay);
     assert.isNotNull(underlay);

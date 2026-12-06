@@ -8,8 +8,9 @@ import { useKeptEntry } from "../state/useKeptEntry";
  * @param keptAs - the key they are kept under.
  * @param words - the words the field writes to, which a commit of the same words leaves alone.
  * @param write - writes new words.
- * @returns the kept words (undefined: none), what keeps them as they are typed, and what writes
- *     them (empty or unchanged words write nothing) and drops the kept ones.
+ * @returns the kept words (undefined: none), what keeps them as they are typed (from an input's change
+ *     event, or from a field that hands its words), and what writes them (empty or unchanged words write
+ *     nothing) and drops the kept ones.
  */
 export function useTypedWords(
     keptAs: string,
@@ -18,6 +19,7 @@ export function useTypedWords(
 ): {
     readonly kept: string | undefined;
     readonly onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+    readonly onWords: (words: string | number) => void;
     readonly commit: (next: string) => void;
 } {
     const [kept, keep] = useKeptEntry("textDrafts", keptAs);
@@ -25,6 +27,9 @@ export function useTypedWords(
         kept: kept?.words,
         onChange: (event) => {
             keep({ words: event.currentTarget.value });
+        },
+        onWords: (typed) => {
+            keep({ words: String(typed) });
         },
         commit: (next) => {
             keep(undefined);

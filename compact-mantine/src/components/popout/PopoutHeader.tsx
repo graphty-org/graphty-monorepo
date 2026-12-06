@@ -1,8 +1,12 @@
-import { ActionIcon, Box, CloseButton, Tabs, VisuallyHidden } from "@mantine/core";
+import { ActionIcon, Box, CloseButton, Menu, Tabs, Tooltip, VisuallyHidden } from "@mantine/core";
 import type { JSX } from "react";
 
 import { useLabels } from "../../i18n";
-import type { PopoutHeaderProps } from "../../types/popout";
+import { UiGlyph } from "../../icons";
+import { compactMenuMiddlewares } from "../../theme/styles/overlays";
+import type { PopoutHeaderMore, PopoutHeaderProps } from "../../types/popout";
+import { type Direction, useDirection } from "../../utils/rtl";
+import { resolvePlacement } from "./utils/position";
 
 // Accessibility: the tab strip is the APG "Tabs" pattern, built by Mantine's
 // Tabs: a tablist whose tabs carry aria-selected and aria-controls, with arrow
@@ -17,6 +21,109 @@ import type { PopoutHeaderProps } from "../../types/popout";
 // button 8px from the top and the end. The CSS is cm-popout-* in
 // src/theme/css/overlays.css.ts.
 
+/** The gap between "..." and its menu, and between the pop-over and a menu beside it, in px. */
+const MENU_GAP = 4;
+
+/**
+ * Where the "..." menu may open: below its button, else above, else beside the pop-over -- the
+ * start side, then the end side, as a group pop-over placed "beside" does (chooseBesideSide) --
+ * so a long menu opens whole rather than scrolling. Only the main axis is tested: the shift
+ * middleware slides a beside menu up or down into the window. Mantine passes a non-boolean flip
+ * straight to floating-ui.
+ * @param direction - the reading direction, which decides which side is the start
+ * @returns the menu's middlewares
+ */
+function moreMenuMiddlewares(direction: Direction): typeof compactMenuMiddlewares {
+    const flip = {
+        crossAxis: false,
+        fallbackPlacements: [
+            "top-start",
+            `${resolvePlacement("start", direction)}-start`,
+            `${resolvePlacement("end", direction)}-start`,
+        ],
+    };
+    return { ...compactMenuMiddlewares, flip: flip as unknown as boolean };
+}
+
+/**
+ * The menu's distance from "...": the usual gap above or below it, and beside the pop-over the gap
+ * from the pop-over's own edge, so the menu never covers the pop-over. Floating-ui's offset may be
+ * derived from the placement it is trying, which Mantine passes straight through.
+ * @param state - floating-ui's middleware state
+ * @param state.placement - the placement being tried
+ * @param state.elements - the button the menu opens from
+ * @param state.elements.reference - the button
+ * @returns the main-axis offset, in px
+ */
+function moreMenuOffset(state: { placement: string; elements: { reference: unknown } }): number {
+    const { reference } = state.elements;
+    const panel = reference instanceof Element ? reference.closest(".cm-popout") : null;
+    if (!(reference instanceof Element) || panel === null) {
+        return MENU_GAP;
+    }
+    const button = reference.getBoundingClientRect();
+    const edge = panel.getBoundingClientRect();
+    if (state.placement.startsWith("left")) {
+        return button.left - edge.left + MENU_GAP;
+    }
+    if (state.placement.startsWith("right")) {
+        return edge.right - button.right + MENU_GAP;
+    }
+    return MENU_GAP;
+}
+
+/**
+ * The header's "..." button: a ghost icon button with a tooltip, drawn in the brand color while
+ * something it leads to is set and it is not open. With entries it opens a menu of them; without,
+ * it calls its own click.
+ * @param props - Component props
+ * @param props.more - What the button is called, its set state, and its menu or click
+ * @returns The button, with its menu when it has one
+ */
+function MoreButton({ more }: Readonly<{ more: PopoutHeaderMore }>): JSX.Element {
+    const direction = useDirection();
+    const glyph = <UiGlyph name={more.glyph ?? "more"} size={12} />;
+    const look = {
+        variant: "subtle",
+        className: "cm-popout-more",
+        "aria-label": more.label,
+        "data-set": more.set === true ? "" : undefined,
+    } as const;
+    if (more.children === undefined) {
+        return (
+            <Tooltip label={more.label}>
+                <ActionIcon
+                    {...look}
+                    aria-haspopup="dialog"
+                    aria-expanded={more.expanded ?? false}
+                    onClick={more.onClick}
+                >
+                    {glyph}
+                </ActionIcon>
+            </Tooltip>
+        );
+    }
+    // The tooltip wraps Menu.Target (not the reverse), or the target's click never opens the menu.
+    // A pick in the menu is not a click on the panel: React carries it out of the menu's portal to
+    // the panel, whose click closes what the panel opened -- the group the pick just reopened.
+    return (
+        <Menu middlewares={moreMenuMiddlewares(direction)} offset={moreMenuOffset as unknown as number}>
+            <Tooltip label={more.label}>
+                <Menu.Target>
+                    <ActionIcon {...look}>{glyph}</ActionIcon>
+                </Menu.Target>
+            </Tooltip>
+            <Menu.Dropdown
+                onClick={(event) => {
+                    event.stopPropagation();
+                }}
+            >
+                {more.children}
+            </Menu.Dropdown>
+        </Menu>
+    );
+}
+
 /**
  * The bar across the top of a pop-out panel: its title or tab strip, any action
  * buttons, and the close button.
@@ -29,6 +136,7 @@ import type { PopoutHeaderProps } from "../../types/popout";
  * @param props.onClose - Called when the close button is activated
  * @param props.dragTriggerProps - Props that make the bar a drag handle
  * @param props.actions - Optional action buttons, shown before the close button
+ * @param props.more - Optional "..." button, shown after the actions
  * @param props.closeLabel - The close button's accessible name
  * @param props.activeTab - Currently selected tab
  * @param props.onTabChange - Called when a different tab is selected, with its id first
@@ -41,6 +149,7 @@ export function PopoutHeader({
     onClose,
     dragTriggerProps = {},
     actions = [],
+    more,
     closeLabel,
     activeTab,
     onTabChange,
@@ -65,7 +174,9 @@ export function PopoutHeader({
                 <>
                     {/* A tab strip is not a title, so the panel is named by a
                         hidden one rather than by whichever tab is selected. */}
-                    <VisuallyHidden id={titleId}>{config.tabs[0]?.label ?? labels.settings}</VisuallyHidden>
+                    <VisuallyHidden id={titleId}>
+                        {config.title ?? config.tabs[0]?.label ?? labels.settings}
+                    </VisuallyHidden>
                     <Tabs
                         id={tabsId}
                         variant="pills"
@@ -91,13 +202,14 @@ export function PopoutHeader({
                 </>
             )}
 
-            {actions.length > 0 ? (
+            {actions.length > 0 || more !== undefined ? (
                 <div className="cm-popout-actions">
                     {actions.map((action) => (
                         <ActionIcon key={action.id} variant="subtle" onClick={action.onClick} aria-label={action.label}>
                             {action.icon}
                         </ActionIcon>
                     ))}
+                    {more === undefined ? null : <MoreButton more={more} />}
                 </div>
             ) : null}
 

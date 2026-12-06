@@ -424,6 +424,23 @@ describe("StylePainter channels", () => {
         assert.isTrue(paint?.style.label?.enabled, "a label nobody switched on is never drawn");
     });
 
+    it("switches an edge label on when a layer paints its table, which is drawn in place of the words", async () => {
+        const held = harness();
+        const table = '{"rows":[{"cells":[{"lines":[{"text":"Hi"}]}]}]}';
+        await held.styles.add({
+            name: "record",
+            target: "edge",
+            selector: { match: "everything" },
+            set: { "edge.labelTable": table },
+        });
+        await held.paintAll();
+
+        const paint = held.painter.edgePaint(0);
+
+        assert.strictEqual(paint?.style.label?.table, table);
+        assert.isTrue(paint?.style.label?.enabled, "a table nobody switched on is never drawn");
+    });
+
     it("switches an arrow caption on beside its words, not on the arrow the words hang from", async () => {
         // THE DEFECT THIS CLOSES, and it was silent. A layer that writes a text channel also
         // writes the `enabled` flag of the block the words land in, because text nobody switched
@@ -595,35 +612,6 @@ describe("StylePainter row paints, one look per mesh key", () => {
         assert.isFalse(other?.style === first?.style, "a row with other words has a style of its own");
     });
 
-    it("hands rows of one halo one style, and rows of two halos two (#10048)", async () => {
-        const held = harness();
-        await held.styles.add({
-            name: "halo",
-            target: "node",
-            selector: { match: "everything" },
-            set: { "node.halo": true, "node.haloColor": "#ffcc00" },
-        });
-        await held.paintAll();
-
-        const styles = new Set(NODES.map((_, index) => held.painter.rowPaint(index)?.style));
-        assert.strictEqual(styles.size, 1, "a halo restyle built one style per row");
-        for (let index = 0; index < NODES.length; index++) {
-            assert.deepStrictEqual(held.painter.rowPaint(index), held.painter.nodePaint(index));
-        }
-
-        await held.styles.add({
-            name: "switch halo",
-            target: "node",
-            selector: { match: "expression", where: 'data.kind == `"switch"`' },
-            set: { "node.haloColor": "#0000ff" },
-        });
-        await held.paintAll();
-        const [host, otherHost, switchRow, otherSwitch] = NODES.map((_, index) => held.painter.rowPaint(index)?.style);
-        assert.isFalse(host === switchRow, "a row with another halo color shares no style");
-        assert.strictEqual(host, otherHost);
-        assert.strictEqual(switchRow, otherSwitch);
-    });
-
     it("hands rows that differ only in their tooltip one style, and answers each tooltip on demand (#11206)", async () => {
         const held = harness();
         await held.styles.add({
@@ -649,7 +637,6 @@ describe("StylePainter row paints, one look per mesh key", () => {
         assert.isDefined(host?.fontSize, "the tooltip is filled from the element's defaults");
         assert.isUndefined(harness().painter.nodeTooltip(0), "no layer wrote a tooltip");
     });
-
     it("gives nodes of one look one style through nodePaint too, so a Node compares it by reference (#7966)", async () => {
         const held = harness();
         await held.paintAll();

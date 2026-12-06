@@ -1,6 +1,6 @@
 {
     "site": "canary",
-    "features": ["file-styles"],
+    "features": ["file-styles", "style-panel-v2"],
     "datasets": "https://canary.graphty.app/data/graph-samples/v1/",
     "sentryEnvironment": "canary",
     "analytics": {

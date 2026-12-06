@@ -1,7 +1,8 @@
+import { ColorInputAddProvider } from "@graphty/compact-mantine";
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import { GraphtyLogger } from "@graphty/graphty-element/logging";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { VisuallyHidden } from "@mantine/core";
+import { Menu, VisuallyHidden } from "@mantine/core";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -125,6 +126,23 @@ export function Workspace({
     const value = useMemo(
         () => makeWorkspaceValue(store, registry, element.session, element.element),
         [store, registry, element],
+    );
+    // Every color picker's "+" (Figma's color picker header): what a color leads on to, reached
+    // from the picker rather than a menu of the graph. Saved styles and gradients: issues to follow.
+    const colorAdd = useMemo(
+        () => ({
+            label: "Add",
+            children: (
+                <Menu.Item
+                    onClick={() => {
+                        store.set({ dialog: "shader-editor" });
+                    }}
+                >
+                    New shader...
+                </Menu.Item>
+            ),
+        }),
+        [store],
     );
     useCommandKeys(value);
     // Anonymous usage counts from the project's element and the panels (lib/analytics.ts).
@@ -469,38 +487,40 @@ export function Workspace({
 
     return (
         <WorkspaceContext.Provider value={value}>
-            {projectOpen && Frame !== null ? <Frame onElementReady={onElementReady} /> : null}
-            {projectOpen || checking ? null : <StartScreen />}
-            {/* A failed open lands on the start screen with its reason: the one notice slot, there too. */}
-            {projectOpen || checking ? null : <NoticeSlot returnFocus={firstDoor} />}
-            <HelpDialogs />
-            <ExportDialog />
-            <ScoreDialog />
-            <ShaderEditorHost />
-            <CustomModelHost />
-            <SettingsDialog />
-            <ReportDialog />
-            {/* One corner for the usage data question (on whatever page a first visit lands, until it
+            <ColorInputAddProvider value={colorAdd}>
+                {projectOpen && Frame !== null ? <Frame onElementReady={onElementReady} /> : null}
+                {projectOpen || checking ? null : <StartScreen />}
+                {/* A failed open lands on the start screen with its reason: the one notice slot, there too. */}
+                {projectOpen || checking ? null : <NoticeSlot returnFocus={firstDoor} />}
+                <HelpDialogs />
+                <ExportDialog />
+                <ScoreDialog />
+                <ShaderEditorHost />
+                <CustomModelHost />
+                <SettingsDialog />
+                <ReportDialog />
+                {/* One corner for the usage data question (on whatever page a first visit lands, until it
                 is answered) and a short survey, only while usage data is shared (usage-analytics.md
                 section 4.4): stacked, so neither covers or hides the other. Where the page sends PostHog
                 nothing (a site with no PostHog ids, or off the site's own host), the
                 question alone, with no survey, in a plain wrapper that draws nothing: the card keeps
                 its place in the tree when site.json switches PostHog on, so it is not remounted and
                 keeps its answer line and focus. */}
-            <div className={usageAnalytics ? "ws-usage-corner" : undefined}>
-                <UsageDataCard returnFocus={projectOpen ? undefined : firstDoor} />
-                {usageAnalytics ? <SurveyCard /> : null}
-            </div>
-            <ProjectDialogs />
-            <DraftOpenDialog />
-            {/* The one status line, outside the start screen, the frame and every surface the Data
+                <div className={usageAnalytics ? "ws-usage-corner" : undefined}>
+                    <UsageDataCard returnFocus={projectOpen ? undefined : firstDoor} />
+                    {usageAnalytics ? <SurveyCard /> : null}
+                </div>
+                <ProjectDialogs />
+                <DraftOpenDialog />
+                {/* The one status line, outside the start screen, the frame and every surface the Data
                 page hides, so it is on the page, empty, before anything is written to it and a
                 message is spoken once, politely, as it happens. Each write puts in a new text node,
                 so the same words written again are spoken again. */}
-            <VisuallyHidden role="status" aria-live="polite">
-                <span key={announced}>{announcement}</span>
-            </VisuallyHidden>
-            <SamplesDialog />
+                <VisuallyHidden role="status" aria-live="polite">
+                    <span key={announced}>{announcement}</span>
+                </VisuallyHidden>
+                <SamplesDialog />
+            </ColorInputAddProvider>
         </WorkspaceContext.Provider>
     );
 }

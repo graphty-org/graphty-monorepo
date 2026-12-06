@@ -156,7 +156,8 @@ async function policeAlone(): Promise<{ session: GraphSession; tab: HTMLElement;
         "node.model": (await each.assets.add(police)).id,
     }));
     const chip = await within(tab).findByRole("button", { name: CHIP });
-    assert.equal(chip.textContent, "Parts");
+    // An icon button named by its tooltip, no words beside it (layout rule 10, owner 2026-12-03).
+    assert.equal(chip.textContent.trim(), "");
     assert.isNotNull(within(tab).getByRole("combobox", { name: "Node shape, police" }));
     return { session, tab, chip };
 }

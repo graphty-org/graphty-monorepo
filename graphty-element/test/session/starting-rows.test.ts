@@ -137,7 +137,7 @@ describe("the starting rows", () => {
         assert.deepStrictEqual(session.styles.tree(), [], "one undo takes the setting and its rows back");
     });
 
-    it("Selected follows the selection with no step, and draws a halo and a band with no glow", async () => {
+    it("Selected follows the selection with no step, and draws a ring outside the border and a band with no glow", async () => {
         const session = await lesMis();
         await session.config.set({ startingRows: true });
         const node = part(session, "Selected", "node");
@@ -149,24 +149,67 @@ describe("the starting rows", () => {
         await session.selection.apply({ ids: ["Valjean"] });
         await session.styles.settled();
         assert.strictEqual(session.styles.counts(node).matched, 1);
-        assert.strictEqual(session.styles.counts(node).painted["node.haloColor"], 1);
+        assert.strictEqual(session.styles.counts(node).painted["node.outerBorderColor"], 1);
         assert.deepStrictEqual(session.styles.get(node)?.set, {
-            "node.haloColor": "#A67C00",
-            "node.haloScale": 1.45,
-            "node.haloOpacity": 1,
+            "node.outerBorderColor": "#A67C00",
+            "node.outerBorderWidth": 0.225,
+            "node.outerBorderOpacity": 1,
         });
 
         await session.selection.apply({ scope: { define: { kind: "path", nodes: ["Valjean", "Javert"] } } });
         await session.styles.settled();
         assert.isAbove(session.selection.edges.length, 0);
         assert.strictEqual(session.styles.counts(edge).matched, session.selection.edges.length);
-        assert.strictEqual(session.styles.counts(edge).painted["edge.bandColor"], session.selection.edges.length);
+        assert.strictEqual(session.styles.counts(edge).painted["edge.outlineColor"], session.selection.edges.length);
 
         session.selection.clear();
         await session.styles.settled();
         assert.strictEqual(session.styles.counts(node).matched, 0, "deselecting leaves Selected matching nothing");
         assert.strictEqual(session.styles.counts(edge).matched, 0);
         assert.strictEqual(session.history.steps.length, steps, "the selection is view state, never a step");
+    });
+
+    it("a node keeps the border a lower row gives it while it is selected", async () => {
+        const session = await lesMis();
+        await session.config.set({ startingRows: true });
+        await session.styles.add({
+            name: "Data border",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.borderColor": "#E00000", "node.borderWidth": 0.1 },
+        });
+        await session.selection.apply({ ids: ["Valjean"] });
+        await session.styles.settled();
+
+        const { merged } = session.styles.explain({ node: "Valjean" });
+        assert.strictEqual(merged["node.borderColor"]?.hex.toUpperCase(), "#E00000", "the data border stays");
+        assert.strictEqual(merged["node.borderWidth"], 0.1);
+        assert.strictEqual(merged["node.outerBorderColor"]?.hex.toUpperCase(), "#A67C00", "the ring sits outside it");
+        session.dispose();
+    });
+
+    it("the Selected ring stands in for an imported outer ring while the node is selected", async () => {
+        const session = await lesMis();
+        await session.config.set({ startingRows: true });
+        // graph-io writes a Cytoscape outline-* ring to node.outerBorder*, the slot Selected draws in.
+        await session.styles.add({
+            name: "Imported ring",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.outerBorderColor": "#E00000", "node.outerBorderWidth": 0.1 },
+        });
+        await session.selection.apply({ ids: ["Valjean"] });
+        await session.styles.settled();
+        let { merged } = session.styles.explain({ node: "Valjean" });
+        assert.strictEqual(merged["node.outerBorderColor"]?.hex.toUpperCase(), "#A67C00", "Selected wins");
+        assert.strictEqual(merged["node.outerBorderWidth"], 0.225);
+
+        session.selection.clear();
+        await session.styles.settled();
+        ({ merged } = session.styles.explain({ node: "Valjean" }));
+        assert.strictEqual(merged["node.outerBorderColor"]?.hex.toUpperCase(), "#E00000", "the import's ring is back");
+        assert.strictEqual(merged["node.outerBorderWidth"], 0.1);
+        session.dispose();
     });
 
     it("Hovered follows the node under the pointer", async () => {

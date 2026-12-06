@@ -12,6 +12,7 @@ import {
     PER_VALUE_CONTROLS,
     publishedGraphSettings,
 } from "../coverage";
+import { TEXT_THINGS } from "../v2/labelRubric";
 import { isPercent, sectionsFor, takesBinding, valueFieldKind } from "../words";
 
 /**
@@ -57,8 +58,15 @@ const ALL_SECTIONS = [...sectionsFor("node"), ...sectionsFor("edge")];
 /** Every channel a section of the Style tab draws as a line, the experiments' included. */
 const DRAWN = new Set<string>(ALL_SECTIONS.flatMap((section) => section.channels));
 
-/** Every channel the Style tab sets: its lines, and what a line sets from inside (Model settings). */
-const PLACED = new Set<string>([...DRAWN, ...ALL_SECTIONS.flatMap((section) => section.inner ?? [])]);
+/**
+ * Every channel the Style tab sets: its lines, what a line sets from inside (Model settings), and the label lists
+ * whose further labels are Text rows of their own beside the Label (Style panel v2, labelEntries.ts).
+ */
+const PLACED = new Set<string>([
+    ...DRAWN,
+    ...ALL_SECTIONS.flatMap((section) => section.inner ?? []),
+    ...Object.values(TEXT_THINGS).flatMap((things) => Object.values(things).flatMap((thing) => thing.list ?? [])),
+]);
 
 describe("every style has a home", () => {
     it("gives every channel graphty-element publishes a control or a reason", () => {

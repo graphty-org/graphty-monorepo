@@ -77,6 +77,7 @@ export type Binding = {
 } | {
     template: readonly string[];
     format?: BindingNumberFormat;
+    values?: Readonly<Record<string, TemplateValue>>;
 } | {
     by: Path;
     combine?: CombineMode;
@@ -109,9 +110,23 @@ export type Binding = {
 
 // @public
 export interface BindingNumberFormat {
+    currency?: string;
+    date?: {
+        style: "absolute";
+        dateStyle?: "short" | "medium" | "long";
+        timeStyle?: "short" | "medium";
+    } | {
+        style: "relative";
+    };
     locale?: string;
     maximumFractionDigits?: number;
     maximumSignificantDigits?: number;
+    minimumFractionDigits?: number;
+    notation?: "standard" | "compact" | "scientific";
+    prefix?: string;
+    signDisplay?: "auto" | "always" | "exceptZero" | "never";
+    style?: "decimal" | "percent" | "currency";
+    suffix?: string;
     useGrouping?: boolean;
 }
 
@@ -142,10 +157,10 @@ export const BLUES_COLORS: readonly ["#f7fbff", "#deebf7", "#c6dbef", "#9ecae1",
 export const CARBON_COLORS: readonly ["#6929C4", "#1192E8", "#005D5D", "#9F1853", "#FA4D56"];
 
 // @public
-export type Channel = "node.color" | "node.size" | "node.sizeMode" | "node.sizeSpace" | "node.shape" | "node.label" | "node.labelStyle" | "node.labelColor" | "node.labelSize" | "node.labelLetterSize" | "node.labelFont" | "node.labelWeight" | "node.labelItalic" | "node.labelUnderline" | "node.labelWrapWidth" | "node.labelWrapTrailingSpace" | "node.labelWrapSkipEndSpace" | "node.labelWrapUnkerned" | "node.labelWrapEllipsis" | "node.labelWrapAnywhere" | "node.labelWrapSpaceCount" | "node.labelMaxLines" | "node.labelMaxLinesEllipsis" | "node.labelRunAlign" | "node.labelMinScreenSize" | "node.labelOnTop" | "node.labelDeclutter" | "node.labelMinNodeScreenSize" | "node.labelTextAlign" | "node.labelLocation" | "node.labelRotation" | "node.labelBackground" | "node.labelOutline" | "node.labelOutlineWidth" | "node.labelBorder" | "node.labelBorderWidth" | "node.labelOpacity" | "node.labelBackgroundOpacity" | "node.labelOutlineOpacity" | "node.labelBorderOpacity" | "node.labelPadding" | "node.labelCornerRadius" | "node.labelLineHeight" | "node.labelLineBox" | "node.labelBorderAlign" | "node.labelBorderStyle" | "node.labelBackgroundShape" | "node.labelImage" | "node.labelImageWidth" | "node.labelImageHeight" | "node.labelImageOffsetX" | "node.labelImageOffsetY" | "node.labelOffsetX" | "node.labelOffsetY" | "node.labelShiftX" | "node.labelShiftY" | "node.labelShiftOf" | "node.labelGapOf" | "node.labelBox" | "node.tooltip" | "node.tooltipStyle" | "node.opacity" | "node.outline" | "node.outlineWidth" | "node.glow" | "node.glowStrength" | "node.halo" | "node.haloColor" | "node.haloScale" | "node.haloOpacity" | "node.wireframe" | "node.meshDetail" | "node.flat" | "node.unlit" | "node.marker" | "node.width" | "node.height" | "node.depth" | "node.relativeExtents" | "node.planar" | "node.zIndex" | "node.drawOrder" | "node.onTop" | "node.borderColor" | "node.borderWidth" | "node.borderScreenWidth" | "node.borderOpacity" | "node.borderStyle" | "node.borderPosition" | "node.borderWaveAmplitude" | "node.borderWavePeriod" | "node.outerBorderColor" | "node.outerBorderWidth" | "node.outerBorderOpacity" | "node.outerBorderStyle" | "node.outerBorderOffset" | "node.outerBorderCount" | "node.raisedBorderWidth" | "node.raisedBorderLightColor" | "node.raisedBorderDarkColor" | "node.shadowColor" | "node.shadowOpacity" | "node.shadowBlur" | "node.shadowOffsetX" | "node.shadowOffsetY" | "node.underlayColor" | "node.underlayOpacity" | "node.underlayPadding" | "node.underlayShape" | "node.underlayCornerRadius" | "node.overlayColor" | "node.overlayOpacity" | "node.overlayPadding" | "node.overlayShape" | "node.overlayCornerRadius" | "node.cornerRadius" | "node.exactCornerRadius" | "node.cornerFraction" | "node.shapePoints" | "node.shapeStretchPoints" | "node.shapeRotation" | "node.shapeParts" | "node.shapeLines" | "node.shapeTexts" | "node.labelTable" | "node.shapeLineWidth" | "node.shapeLineHaloColor" | "node.shapeLineHaloWidth" | "node.labelFit" | "node.labelPaddingX" | "node.labelPaddingY" | "node.labelFitSquare" | "node.labelFitQuantum" | "node.labelFitImage" | "node.labelFitImagePadding" | "node.imageAspect" | "node.gradientColor" | "node.gradientDirection" | "node.gradientColors" | "node.gradientStops" | "node.gradientKind" | "node.gradientCenterX" | "node.gradientCenterY" | "node.gradientRadius" | "node.image" | "node.imageFallback" | "node.imageFit" | "node.imageWidth" | "node.imageHeight" | "node.imagePixelSize" | "node.imagePositionX" | "node.imagePositionY" | "node.imageOffsetX" | "node.imageOffsetY" | "node.imageRepeat" | "node.imageClip" | "node.imageSmoothing" | "node.imageAutoSize" | "node.imageOpacity" | "node.glyph" | "node.glyphFont" | "node.glyphSize" | "node.glyphWeight" | "node.glyphColor" | "node.pieColors" | "node.pieSizes" | "node.pieOpacities" | "node.pieRadius" | "node.pieHole" | "node.pieRotation" | "node.pieFitBox" | "node.pieOffsetX" | "node.pieOffsetY" | "node.stripeColors" | "node.stripeSizes" | "node.stripeOpacities" | "node.stripeDirection" | "node.stripeSize" | "node.stripeFrame" | "node.chartKind" | "node.chartPlace" | "node.chartValues" | "node.chartColors" | "node.chartMin" | "node.chartMax" | "node.chartHorizontal" | "node.chartSize" | "node.chartWidth" | "node.chartHeight" | "node.chartOffsetX" | "node.chartOffsetY" | "node.chartMargin" | "node.chartGap" | "node.chartLineWidth" | "node.chartBorderColor" | "node.chartBorderWidth" | "node.chartBackgroundColor" | "node.chartBackgroundOpacity" | "node.model" | "node.modelSourceUp" | "node.modelTurn" | "node.modelTint" | "node.modelDoubleSided" | "node.modelAnimation" | "node.modelAnimationSpeed" | "node.modelAnimationOffset" | "node.modelFit" | "node.modelCenter" | "node.texture" | "node.groupPadding" | "node.groupPaddingRatio" | "node.groupPaddingOf" | "node.groupMinWidth" | "node.groupMinHeight" | "node.groupMinWidthBiasLeft" | "node.groupMinHeightBiasTop" | "node.groupIncludeLabels" | "edge.color" | "edge.colorFrom" | "edge.width" | "edge.minScreenWidth" | "edge.drawOrder" | "edge.fadeStart" | "edge.fadeEnd" | "edge.fadeOpacity" | "edge.blending" | "edge.opacity" | "edge.bandColor" | "edge.bandWidth" | "edge.bandOpacity" | "edge.outlineColor" | "edge.outlineWidth" | "edge.outlineOpacity" | "edge.outlineStyle" | "edge.underlayColor" | "edge.underlayOpacity" | "edge.underlayPadding" | "edge.overlayColor" | "edge.overlayOpacity" | "edge.overlayPadding" | "edge.gradientColors" | "edge.gradientStops" | "edge.gradientKind" | "edge.strandColors" | "edge.strandSpacing" | "edge.style" | "edge.patternCount" | "edge.waveAmplitude" | "edge.wavePeriod" | "edge.dashLength" | "edge.dashGap" | "edge.dashArray" | "edge.curvature" | "edge.bends" | "edge.fanSpacing" | "edge.fanned" | "edge.bendCurve" | "edge.arcRadius" | "edge.supportModel" | "edge.supportSpringLength" | "edge.supportSpringConstant" | "edge.supportRepulsion" | "edge.supportCentralGravity" | "edge.supportUnit" | "edge.supportScale" | "edge.route" | "edge.arcHeight" | "edge.nodeGap" | "edge.sourceNodeGap" | "edge.targetNodeGap" | "edge.sourcePort" | "edge.targetPort" | "edge.arrowHead" | "edge.arrowHeadSize" | "edge.arrowHeadWidth" | "edge.arrowHeadSide" | "edge.arrowHeadOutlineWidth" | "edge.arrowHeadPosition" | "edge.arrowHeadGap" | "edge.arrowHeadStack" | "edge.arrowHeadColor" | "edge.arrowHeadFillColor" | "edge.arrowHeadOpacity" | "edge.arrowHeadImage" | "edge.arrowHeadText" | "edge.arrowHeadTextStyle" | "edge.arrowHeadTextSize" | "edge.arrowHeadTextLetterSize" | "edge.arrowHeadTextFont" | "edge.arrowHeadTextColor" | "edge.arrowHeadTextWeight" | "edge.arrowHeadTextOpacity" | "edge.arrowHeadTextDistance" | "edge.arrowHeadTextRotation" | "edge.arrowHeadTextOffsetX" | "edge.arrowHeadTextOffsetY" | "edge.arrowTail" | "edge.arrowTailSize" | "edge.arrowTailWidth" | "edge.arrowTailSide" | "edge.arrowTailOutlineWidth" | "edge.arrowTailPosition" | "edge.arrowTailGap" | "edge.arrowTailStack" | "edge.arrowTailColor" | "edge.arrowTailFillColor" | "edge.arrowTailOpacity" | "edge.arrowTailImage" | "edge.arrowTailText" | "edge.arrowTailTextStyle" | "edge.arrowTailTextSize" | "edge.arrowTailTextLetterSize" | "edge.arrowTailTextFont" | "edge.arrowTailTextColor" | "edge.arrowTailTextWeight" | "edge.arrowTailTextOpacity" | "edge.arrowTailTextDistance" | "edge.arrowTailTextRotation" | "edge.arrowTailTextOffsetX" | "edge.arrowTailTextOffsetY" | "edge.arrowMiddleHead" | "edge.arrowMiddleHeadSize" | "edge.arrowMiddleHeadWidth" | "edge.arrowMiddleHeadSide" | "edge.arrowMiddleHeadOutlineWidth" | "edge.arrowMiddleHeadPosition" | "edge.arrowMiddleHeadColor" | "edge.arrowMiddleHeadFillColor" | "edge.arrowMiddleHeadOpacity" | "edge.arrowMiddleHeadImage" | "edge.arrowMiddleTail" | "edge.arrowMiddleTailSize" | "edge.arrowMiddleTailWidth" | "edge.arrowMiddleTailSide" | "edge.arrowMiddleTailOutlineWidth" | "edge.arrowMiddleTailPosition" | "edge.arrowMiddleTailColor" | "edge.arrowMiddleTailFillColor" | "edge.arrowMiddleTailOpacity" | "edge.arrowMiddleTailImage" | "edge.animationSpeed" | "edge.label" | "edge.labelStyle" | "edge.tooltip" | "edge.tooltipStyle" | "edge.labelColor" | "edge.labelSize" | "edge.labelLetterSize" | "edge.labelFont" | "edge.labelWeight" | "edge.labelItalic" | "edge.labelUnderline" | "node.visible" | "node.tooltipSize" | "node.tooltipColor" | "node.tooltipBackground" | "edge.visible" | "edge.labelBackground" | "edge.tooltipSize" | "edge.tooltipColor" | "edge.tooltipBackground" | "edge.arrowHeadTextBackground" | "edge.arrowTailTextBackground" | "node.shaders" | "edge.shaders" | "edge.taper" | "edge.taperSource" | "edge.lift" | "edge.labelWrapWidth" | "edge.labelWrapTrailingSpace" | "edge.labelWrapSkipEndSpace" | "edge.labelWrapUnkerned" | "edge.labelWrapEllipsis" | "edge.labelWrapAnywhere" | "edge.labelWrapSpaceCount" | "edge.labelMaxLines" | "edge.labelMaxLinesEllipsis" | "edge.labelRunAlign" | "edge.labelMinScreenSize" | "edge.labelOnTop" | "edge.labelTextAlign" | "edge.labelLocation" | "edge.labelRotation" | "edge.labelOutline" | "edge.labelOutlineWidth" | "edge.labelBorder" | "edge.labelBorderWidth" | "edge.labelOpacity" | "edge.labelBackgroundOpacity" | "edge.labelOutlineOpacity" | "edge.labelBorderOpacity" | "edge.labelPadding" | "edge.labelTable" | "edge.labelCornerRadius" | "edge.labelLineHeight" | "edge.labelLineBox" | "edge.labelBorderAlign" | "edge.labelBorderStyle" | "edge.labelBackgroundShape" | "edge.labelImage" | "edge.labelImageWidth" | "edge.labelImageHeight" | "edge.labelImageOffsetX" | "edge.labelImageOffsetY" | "edge.labelOffsetX" | "edge.labelOffsetY" | "edge.labelShiftX" | "edge.labelShiftY" | "edge.labelShiftOf" | "edge.labelGapOf" | "edge.labelBox" | "node.xlabel" | "node.xlabelStyle" | "node.xlabelLocation" | "node.xlabelOffsetX" | "node.xlabelOffsetY" | "node.xlabelTextAlign" | "node.xlabelColor" | "node.xlabelFont" | "node.xlabelWeight" | "node.xlabelItalic" | "edge.xlabel" | "edge.xlabelStyle" | "edge.xlabelLocation" | "edge.xlabelOffsetX" | "edge.xlabelOffsetY";
+export type Channel = "node.color" | "node.size" | "node.sizeMode" | "node.sizeSpace" | "node.shape" | "node.label" | "node.labelStyle" | "node.labelColor" | "node.labelSize" | "node.labelLetterSize" | "node.labelFont" | "node.labelWeight" | "node.labelItalic" | "node.labelUnderline" | "node.labelWrapWidth" | "node.labelWrapTrailingSpace" | "node.labelWrapSkipEndSpace" | "node.labelWrapUnkerned" | "node.labelWrapEllipsis" | "node.labelWrapAnywhere" | "node.labelWrapSpaceCount" | "node.labelMaxLines" | "node.labelMaxLinesEllipsis" | "node.labelRunAlign" | "node.labelMinScreenSize" | "node.labelOnTop" | "node.labelDeclutter" | "node.labelMinNodeScreenSize" | "node.labelTextAlign" | "node.labelLocation" | "node.labelRotation" | "node.labelBackground" | "node.labelOutline" | "node.labelOutlineWidth" | "node.labelBorder" | "node.labelBorderWidth" | "node.labelOpacity" | "node.labelBackgroundOpacity" | "node.labelOutlineOpacity" | "node.labelBorderOpacity" | "node.labelPadding" | "node.labelCornerRadius" | "node.labelLineHeight" | "node.labelLineBox" | "node.labelBorderAlign" | "node.labelBorderStyle" | "node.labelBackgroundShape" | "node.labelImage" | "node.labelImageWidth" | "node.labelImageHeight" | "node.labelImageOffsetX" | "node.labelImageOffsetY" | "node.labelOffsetX" | "node.labelOffsetY" | "node.labelShiftX" | "node.labelShiftY" | "node.labelShiftOf" | "node.labelGapOf" | "node.labelBox" | "node.tooltip" | "node.tooltipStyle" | "node.opacity" | "node.glow" | "node.glowStrength" | "node.wireframe" | "node.meshDetail" | "node.flat" | "node.unlit" | "node.width" | "node.height" | "node.depth" | "node.relativeExtents" | "node.planar" | "node.zIndex" | "node.drawOrder" | "node.onTop" | "node.borderColor" | "node.borderWidth" | "node.borderScreenWidth" | "node.borderOpacity" | "node.borderStyle" | "node.borderPosition" | "node.borderWaveAmplitude" | "node.borderWavePeriod" | "node.outerBorderColor" | "node.outerBorderWidth" | "node.outerBorderOpacity" | "node.outerBorderStyle" | "node.outerBorderOffset" | "node.outerBorderCount" | "node.raisedBorderWidth" | "node.raisedBorderLightColor" | "node.raisedBorderDarkColor" | "node.shadowColor" | "node.shadowOpacity" | "node.shadowBlur" | "node.shadowOffsetX" | "node.shadowOffsetY" | "node.underlayColor" | "node.underlayOpacity" | "node.underlayPadding" | "node.underlayShape" | "node.underlayCornerRadius" | "node.overlayColor" | "node.overlayOpacity" | "node.overlayPadding" | "node.overlayShape" | "node.overlayCornerRadius" | "node.cornerRadius" | "node.exactCornerRadius" | "node.cornerFraction" | "node.shapePoints" | "node.shapeStretchPoints" | "node.shapeRotation" | "node.shapeParts" | "node.shapeLines" | "node.shapeTexts" | "node.labelTable" | "node.shapeLineWidth" | "node.shapeLineHaloColor" | "node.shapeLineHaloWidth" | "node.labelFit" | "node.labelPaddingX" | "node.labelPaddingY" | "node.labelFitSquare" | "node.labelFitQuantum" | "node.labelFitImage" | "node.labelFitImagePadding" | "node.imageAspect" | "node.gradientColor" | "node.gradientDirection" | "node.gradientColors" | "node.gradientStops" | "node.gradientKind" | "node.gradientCenterX" | "node.gradientCenterY" | "node.gradientRadius" | "node.image" | "node.imageFallback" | "node.imageFit" | "node.imageWidth" | "node.imageHeight" | "node.imagePixelSize" | "node.imagePositionX" | "node.imagePositionY" | "node.imageOffsetX" | "node.imageOffsetY" | "node.imageRepeat" | "node.imageClip" | "node.imageSmoothing" | "node.imageAutoSize" | "node.imageOpacity" | "node.glyph" | "node.glyphFont" | "node.glyphSize" | "node.glyphWeight" | "node.glyphColor" | "node.pieColors" | "node.pieSizes" | "node.pieOpacities" | "node.pieRadius" | "node.pieHole" | "node.pieRotation" | "node.pieFitBox" | "node.pieOffsetX" | "node.pieOffsetY" | "node.stripeColors" | "node.stripeSizes" | "node.stripeOpacities" | "node.stripeDirection" | "node.stripeSize" | "node.stripeFrame" | "node.chartKind" | "node.chartPlace" | "node.chartValues" | "node.chartColors" | "node.chartMin" | "node.chartMax" | "node.chartHorizontal" | "node.chartSize" | "node.chartWidth" | "node.chartHeight" | "node.chartOffsetX" | "node.chartOffsetY" | "node.chartMargin" | "node.chartGap" | "node.chartLineWidth" | "node.chartBorderColor" | "node.chartBorderWidth" | "node.chartBackgroundColor" | "node.chartBackgroundOpacity" | "node.model" | "node.modelSourceUp" | "node.modelTurn" | "node.modelTint" | "node.modelDoubleSided" | "node.modelAnimation" | "node.modelAnimationSpeed" | "node.modelAnimationOffset" | "node.modelFit" | "node.modelCenter" | "node.texture" | "node.groupPadding" | "node.groupPaddingRatio" | "node.groupPaddingOf" | "node.groupMinWidth" | "node.groupMinHeight" | "node.groupMinWidthBiasLeft" | "node.groupMinHeightBiasTop" | "node.groupIncludeLabels" | "edge.color" | "edge.colorFrom" | "edge.width" | "edge.minScreenWidth" | "edge.drawOrder" | "edge.fadeStart" | "edge.fadeEnd" | "edge.fadeOpacity" | "edge.blending" | "edge.opacity" | "edge.outlineColor" | "edge.outlineWidth" | "edge.outlineScale" | "edge.outlineOpacity" | "edge.outlineStyle" | "edge.overlayColor" | "edge.overlayOpacity" | "edge.overlayPadding" | "edge.gradientColors" | "edge.gradientStops" | "edge.gradientKind" | "edge.strandColors" | "edge.strandSpacing" | "edge.style" | "edge.patternCount" | "edge.waveAmplitude" | "edge.wavePeriod" | "edge.dashLength" | "edge.dashGap" | "edge.dashArray" | "edge.curvature" | "edge.bends" | "edge.fanSpacing" | "edge.fanned" | "edge.bendCurve" | "edge.arcRadius" | "edge.supportModel" | "edge.supportSpringLength" | "edge.supportSpringConstant" | "edge.supportRepulsion" | "edge.supportCentralGravity" | "edge.supportUnit" | "edge.supportScale" | "edge.route" | "edge.bundleStrength" | "edge.bundleIterations" | "edge.arcHeight" | "edge.nodeGap" | "edge.sourceNodeGap" | "edge.targetNodeGap" | "edge.sourcePort" | "edge.targetPort" | "edge.arrowHead" | "edge.arrowHeadSize" | "edge.arrowHeadWidth" | "edge.arrowHeadSide" | "edge.arrowHeadOutlineWidth" | "edge.arrowHeadPosition" | "edge.arrowHeadGap" | "edge.arrowHeadStack" | "edge.arrowHeadColor" | "edge.arrowHeadFillColor" | "edge.arrowHeadOpacity" | "edge.arrowHeadImage" | "edge.arrowHeadText" | "edge.arrowHeadTextStyle" | "edge.arrowHeadTextSize" | "edge.arrowHeadTextLetterSize" | "edge.arrowHeadTextFont" | "edge.arrowHeadTextColor" | "edge.arrowHeadTextWeight" | "edge.arrowHeadTextOpacity" | "edge.arrowHeadTextDistance" | "edge.arrowHeadTextRotation" | "edge.arrowHeadTextOffsetX" | "edge.arrowHeadTextOffsetY" | "edge.arrowTail" | "edge.arrowTailSize" | "edge.arrowTailWidth" | "edge.arrowTailSide" | "edge.arrowTailOutlineWidth" | "edge.arrowTailPosition" | "edge.arrowTailGap" | "edge.arrowTailStack" | "edge.arrowTailColor" | "edge.arrowTailFillColor" | "edge.arrowTailOpacity" | "edge.arrowTailImage" | "edge.arrowTailText" | "edge.arrowTailTextStyle" | "edge.arrowTailTextSize" | "edge.arrowTailTextLetterSize" | "edge.arrowTailTextFont" | "edge.arrowTailTextColor" | "edge.arrowTailTextWeight" | "edge.arrowTailTextOpacity" | "edge.arrowTailTextDistance" | "edge.arrowTailTextRotation" | "edge.arrowTailTextOffsetX" | "edge.arrowTailTextOffsetY" | "edge.arrowMiddleHead" | "edge.arrowMiddleHeadSize" | "edge.arrowMiddleHeadWidth" | "edge.arrowMiddleHeadSide" | "edge.arrowMiddleHeadOutlineWidth" | "edge.arrowMiddleHeadPosition" | "edge.arrowMiddleHeadColor" | "edge.arrowMiddleHeadFillColor" | "edge.arrowMiddleHeadOpacity" | "edge.arrowMiddleHeadImage" | "edge.arrowMiddleTail" | "edge.arrowMiddleTailSize" | "edge.arrowMiddleTailWidth" | "edge.arrowMiddleTailSide" | "edge.arrowMiddleTailOutlineWidth" | "edge.arrowMiddleTailPosition" | "edge.arrowMiddleTailColor" | "edge.arrowMiddleTailFillColor" | "edge.arrowMiddleTailOpacity" | "edge.arrowMiddleTailImage" | "edge.animationSpeed" | "edge.label" | "edge.labelStyle" | "edge.tooltip" | "edge.tooltipStyle" | "edge.labelColor" | "edge.labelSize" | "edge.labelLetterSize" | "edge.labelFont" | "edge.labelWeight" | "edge.labelItalic" | "edge.labelUnderline" | "node.visible" | "node.tooltipSize" | "node.tooltipColor" | "node.tooltipBackground" | "edge.visible" | "edge.labelBackground" | "edge.tooltipSize" | "edge.tooltipColor" | "edge.tooltipBackground" | "edge.arrowHeadTextBackground" | "edge.arrowTailTextBackground" | "node.shaders" | "edge.shaders" | "node.labels" | "edge.labels" | "node.pieData" | "node.stripeData" | "node.chartData" | "node.recordData" | "edge.taper" | "edge.taperSource" | "edge.lift" | "edge.labelWrapWidth" | "edge.labelWrapTrailingSpace" | "edge.labelWrapSkipEndSpace" | "edge.labelWrapUnkerned" | "edge.labelWrapEllipsis" | "edge.labelWrapAnywhere" | "edge.labelWrapSpaceCount" | "edge.labelMaxLines" | "edge.labelMaxLinesEllipsis" | "edge.labelRunAlign" | "edge.labelMinScreenSize" | "edge.labelOnTop" | "edge.labelTextAlign" | "edge.labelLocation" | "edge.labelRotation" | "edge.labelOutline" | "edge.labelOutlineWidth" | "edge.labelBorder" | "edge.labelBorderWidth" | "edge.labelOpacity" | "edge.labelBackgroundOpacity" | "edge.labelOutlineOpacity" | "edge.labelBorderOpacity" | "edge.labelPadding" | "edge.labelTable" | "edge.labelCornerRadius" | "edge.labelLineHeight" | "edge.labelLineBox" | "edge.labelBorderAlign" | "edge.labelBorderStyle" | "edge.labelBackgroundShape" | "edge.labelImage" | "edge.labelImageWidth" | "edge.labelImageHeight" | "edge.labelImageOffsetX" | "edge.labelImageOffsetY" | "edge.labelOffsetX" | "edge.labelOffsetY" | "edge.labelShiftX" | "edge.labelShiftY" | "edge.labelShiftOf" | "edge.labelGapOf" | "edge.labelBox" | "node.xlabel" | "node.xlabelStyle" | "node.xlabelLocation" | "node.xlabelOffsetX" | "node.xlabelOffsetY" | "node.xlabelTextAlign" | "node.xlabelColor" | "node.xlabelFont" | "node.xlabelWeight" | "node.xlabelItalic" | "edge.xlabel" | "edge.xlabelStyle" | "edge.xlabelLocation" | "edge.xlabelOffsetX" | "edge.xlabelOffsetY";
 
 // @public
-export type ChannelValue = string | number | boolean | LabelStyle | Rgba | readonly ShaderUse[];
+export type ChannelValue = string | number | boolean | LabelStyle | Rgba | readonly ShaderUse[] | readonly LabelEntry[] | PieData | StripeData | ChartData | RecordData;
 
 // @public
 export function colorDifference(hex1: string, hex2: string): number;
@@ -157,13 +172,19 @@ export type ColorScheme = "light" | "dark" | "auto";
 export function colorToHex(s: string): string | undefined;
 
 // @public
-export type CombineMode = "replace" | "multiply" | "add";
+export type CombineMode = "replace" | "multiply" | "add" | "subtract" | "divide";
 
 // @public
 export const DEFAULT_BACKGROUND_COLOR = "#F5F5F5";
 
 // @public
 export const DEFAULT_DARK_BACKGROUND_COLOR = "#121212";
+
+// @public
+export const DEFAULT_FRAMING_EXTENT: FramingExtent;
+
+// @public
+export const DEFAULT_LABEL_TEXT: (typeof LABEL_TEXT_VALUES)[number];
 
 // @public
 export const DEFAULT_LIGHTING: Lighting;
@@ -525,6 +546,7 @@ export const EdgeStyle: z.ZodObject<{
                 words: "words";
                 "words-at-side": "words-at-side";
                 "target-width": "target-width";
+                "words-in-target": "words-in-target";
             }>>;
             sizeMode: z.ZodOptional<z.ZodEnum<{
                 world: "world";
@@ -537,6 +559,7 @@ export const EdgeStyle: z.ZodObject<{
             onTop: z.ZodOptional<z.ZodBoolean>;
             pickable: z.ZodOptional<z.ZodBoolean>;
             textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+            textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
             textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -834,6 +857,7 @@ export const EdgeStyle: z.ZodObject<{
                 words: "words";
                 "words-at-side": "words-at-side";
                 "target-width": "target-width";
+                "words-in-target": "words-in-target";
             }>>;
             sizeMode: z.ZodOptional<z.ZodEnum<{
                 world: "world";
@@ -846,6 +870,7 @@ export const EdgeStyle: z.ZodObject<{
             onTop: z.ZodOptional<z.ZodBoolean>;
             pickable: z.ZodOptional<z.ZodBoolean>;
             textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+            textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
             textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -1074,6 +1099,7 @@ export const EdgeStyle: z.ZodObject<{
         outline: z.ZodOptional<z.ZodObject<{
             color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
             width: z.ZodOptional<z.ZodNumber>;
+            scale: z.ZodOptional<z.ZodNumber>;
             opacity: z.ZodOptional<z.ZodNumber>;
             type: z.ZodOptional<z.ZodEnum<{
                 solid: "solid";
@@ -1081,11 +1107,6 @@ export const EdgeStyle: z.ZodObject<{
                 dash: "dash";
                 "dash-dot": "dash-dot";
             }>>;
-        }, z.core.$strict>>;
-        underlay: z.ZodOptional<z.ZodObject<{
-            color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
-            opacity: z.ZodOptional<z.ZodNumber>;
-            padding: z.ZodOptional<z.ZodNumber>;
         }, z.core.$strict>>;
         overlay: z.ZodOptional<z.ZodObject<{
             color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
@@ -1137,7 +1158,10 @@ export const EdgeStyle: z.ZodObject<{
             arc: "arc";
             straight: "straight";
             "great-circle": "great-circle";
+            bundled: "bundled";
         }>>;
+        bundleStrength: z.ZodOptional<z.ZodNumber>;
+        bundleIterations: z.ZodOptional<z.ZodNumber>;
         arcHeight: z.ZodOptional<z.ZodNumber>;
         nodeGap: z.ZodOptional<z.ZodNumber>;
         sourceNodeGap: z.ZodOptional<z.ZodNumber>;
@@ -1309,6 +1333,7 @@ export const EdgeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -1321,6 +1346,7 @@ export const EdgeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -1563,6 +1589,7 @@ export const EdgeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -1575,6 +1602,7 @@ export const EdgeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -1817,6 +1845,7 @@ export const EdgeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -1829,6 +1858,7 @@ export const EdgeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -1907,11 +1937,6 @@ export const EdgeStyle: z.ZodObject<{
         }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
-    band: z.ZodOptional<z.ZodObject<{
-        color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
-        scale: z.ZodOptional<z.ZodNumber>;
-        opacity: z.ZodOptional<z.ZodNumber>;
-    }, z.core.$strict>>;
     visible: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strict>;
 
@@ -1921,6 +1946,8 @@ export type EdgeStyleConfig = z.infer<typeof EdgeStyle>;
 // @public
 export type Encoding = Partial<Record<Channel, Binding>> & {
     [address: ShaderParamAddress]: Binding;
+    [address: ListItemAddress]: Binding;
+    [address: LabelFieldAddress]: Binding;
 };
 
 // @public @deprecated
@@ -1931,6 +1958,12 @@ export type FilterDirection = SelectionDirection;
 
 // @public
 export const FLAT_NODE_SHAPES: readonly z.infer<typeof NodeShapes>[];
+
+// @public
+export const FRAMING_EXTENT_VALUES: readonly ["drawn", "centers"];
+
+// @public
+export type FramingExtent = (typeof FRAMING_EXTENT_VALUES)[number];
 
 // @public
 export interface GlobeLook {
@@ -2034,6 +2067,9 @@ export type ItemKey = {
 export const KELLY_COLORS: readonly ["#F3C300", "#875692", "#F38400", "#A1CAF1", "#BE0032", "#C2B280", "#008856", "#E68FAC", "#0067A5", "#F99379", "#604E97", "#F6A600", "#B3446C", "#DCD300", "#882D17", "#8DB600", "#654522", "#E25822", "#2B3D26"];
 
 // @public
+export const LABEL_TEXT_VALUES: readonly ["canvas", "glyphs"];
+
+// @public
 export interface LabelStyle {
     animation?: LabelAnimation;
     animationSpeed?: number;
@@ -2047,7 +2083,7 @@ export interface LabelStyle {
     borderOpacity?: number;
     borderStyle?: "solid" | "double";
     borderWidth?: number;
-    box?: "words" | "words-at-side" | "target-width";
+    box?: "words" | "words-at-side" | "target-width" | "words-in-target";
     boxPadding?: number;
     closeButton?: boolean;
     color?: string;
@@ -2124,6 +2160,7 @@ export interface LabelStyle {
     sizeMode?: LabelSizeMode;
     sizePx?: number;
     smartOverflow?: boolean;
+    strikethrough?: boolean;
     textAlign?: LabelTextAlign;
     underline?: boolean;
     weight?: number | "normal" | "bold";
@@ -2138,6 +2175,24 @@ export interface LabelStyle {
 
 // @public
 export function labelTemplateLine(row: LabelTemplateRow): string;
+
+// @public
+export type LabelTemplatePart = {
+    readonly text: string;
+} | {
+    readonly path: Path;
+    readonly op?: "count" | "rank";
+    readonly format?: BindingNumberFormat;
+    readonly missing?: "drop" | "skip" | {
+        readonly text: string;
+    };
+};
+
+// @public
+export interface LabelTemplateParts {
+    readonly bold: boolean;
+    readonly parts: readonly LabelTemplatePart[];
+}
 
 // @public
 export interface LabelTemplateRow {
@@ -2281,41 +2336,12 @@ export const NodeShapes: z.ZodEnum<{
     vee: "vee";
     cross: "cross";
     star: "star";
-    sphere: "sphere";
-    cylinder: "cylinder";
-    cone: "cone";
-    capsule: "capsule";
-    torus: "torus";
-    "torus-knot": "torus-knot";
-    tetrahedron: "tetrahedron";
-    octahedron: "octahedron";
-    dodecahedron: "dodecahedron";
-    icosahedron: "icosahedron";
-    rhombicuboctahedron: "rhombicuboctahedron";
-    triangular_prism: "triangular_prism";
-    pentagonal_prism: "pentagonal_prism";
-    hexagonal_prism: "hexagonal_prism";
-    square_pyramid: "square_pyramid";
-    pentagonal_pyramid: "pentagonal_pyramid";
-    triangular_dipyramid: "triangular_dipyramid";
-    pentagonal_dipyramid: "pentagonal_dipyramid";
-    elongated_square_dipyramid: "elongated_square_dipyramid";
-    elongated_pentagonal_dipyramid: "elongated_pentagonal_dipyramid";
-    elongated_pentagonal_cupola: "elongated_pentagonal_cupola";
-    goldberg: "goldberg";
-    icosphere: "icosphere";
-    geodesic: "geodesic";
-    "round-rectangle": "round-rectangle";
-    "top-round-rectangle": "top-round-rectangle";
-    "bottom-round-rectangle": "bottom-round-rectangle";
-    ellipse: "ellipse";
     triangle: "triangle";
     pentagon: "pentagon";
     hexagon: "hexagon";
     octagon: "octagon";
     parallelogram: "parallelogram";
     trapezoid: "trapezoid";
-    polygon: "polygon";
     house: "house";
     man: "man";
     woman: "woman";
@@ -2324,7 +2350,36 @@ export const NodeShapes: z.ZodEnum<{
     "round-pentagon": "round-pentagon";
     "round-hexagon": "round-hexagon";
     "round-octagon": "round-octagon";
+    polygon: "polygon";
     "round-polygon": "round-polygon";
+    "round-rectangle": "round-rectangle";
+    "top-round-rectangle": "top-round-rectangle";
+    "bottom-round-rectangle": "bottom-round-rectangle";
+    sphere: "sphere";
+    ellipse: "ellipse";
+    icosphere: "icosphere";
+    geodesic: "geodesic";
+    goldberg: "goldberg";
+    torus: "torus";
+    "torus-knot": "torus-knot";
+    dodecahedron: "dodecahedron";
+    icosahedron: "icosahedron";
+    rhombicuboctahedron: "rhombicuboctahedron";
+    capsule: "capsule";
+    cylinder: "cylinder";
+    triangular_prism: "triangular_prism";
+    pentagonal_prism: "pentagonal_prism";
+    hexagonal_prism: "hexagonal_prism";
+    cone: "cone";
+    tetrahedron: "tetrahedron";
+    square_pyramid: "square_pyramid";
+    pentagonal_pyramid: "pentagonal_pyramid";
+    elongated_pentagonal_cupola: "elongated_pentagonal_cupola";
+    octahedron: "octahedron";
+    triangular_dipyramid: "triangular_dipyramid";
+    pentagonal_dipyramid: "pentagonal_dipyramid";
+    elongated_square_dipyramid: "elongated_square_dipyramid";
+    elongated_pentagonal_dipyramid: "elongated_pentagonal_dipyramid";
     barrel: "barrel";
     database: "database";
 }>;
@@ -2362,41 +2417,12 @@ export const NodeStyle: z.ZodObject<{
             vee: "vee";
             cross: "cross";
             star: "star";
-            sphere: "sphere";
-            cylinder: "cylinder";
-            cone: "cone";
-            capsule: "capsule";
-            torus: "torus";
-            "torus-knot": "torus-knot";
-            tetrahedron: "tetrahedron";
-            octahedron: "octahedron";
-            dodecahedron: "dodecahedron";
-            icosahedron: "icosahedron";
-            rhombicuboctahedron: "rhombicuboctahedron";
-            triangular_prism: "triangular_prism";
-            pentagonal_prism: "pentagonal_prism";
-            hexagonal_prism: "hexagonal_prism";
-            square_pyramid: "square_pyramid";
-            pentagonal_pyramid: "pentagonal_pyramid";
-            triangular_dipyramid: "triangular_dipyramid";
-            pentagonal_dipyramid: "pentagonal_dipyramid";
-            elongated_square_dipyramid: "elongated_square_dipyramid";
-            elongated_pentagonal_dipyramid: "elongated_pentagonal_dipyramid";
-            elongated_pentagonal_cupola: "elongated_pentagonal_cupola";
-            goldberg: "goldberg";
-            icosphere: "icosphere";
-            geodesic: "geodesic";
-            "round-rectangle": "round-rectangle";
-            "top-round-rectangle": "top-round-rectangle";
-            "bottom-round-rectangle": "bottom-round-rectangle";
-            ellipse: "ellipse";
             triangle: "triangle";
             pentagon: "pentagon";
             hexagon: "hexagon";
             octagon: "octagon";
             parallelogram: "parallelogram";
             trapezoid: "trapezoid";
-            polygon: "polygon";
             house: "house";
             man: "man";
             woman: "woman";
@@ -2405,7 +2431,36 @@ export const NodeStyle: z.ZodObject<{
             "round-pentagon": "round-pentagon";
             "round-hexagon": "round-hexagon";
             "round-octagon": "round-octagon";
+            polygon: "polygon";
             "round-polygon": "round-polygon";
+            "round-rectangle": "round-rectangle";
+            "top-round-rectangle": "top-round-rectangle";
+            "bottom-round-rectangle": "bottom-round-rectangle";
+            sphere: "sphere";
+            ellipse: "ellipse";
+            icosphere: "icosphere";
+            geodesic: "geodesic";
+            goldberg: "goldberg";
+            torus: "torus";
+            "torus-knot": "torus-knot";
+            dodecahedron: "dodecahedron";
+            icosahedron: "icosahedron";
+            rhombicuboctahedron: "rhombicuboctahedron";
+            capsule: "capsule";
+            cylinder: "cylinder";
+            triangular_prism: "triangular_prism";
+            pentagonal_prism: "pentagonal_prism";
+            hexagonal_prism: "hexagonal_prism";
+            cone: "cone";
+            tetrahedron: "tetrahedron";
+            square_pyramid: "square_pyramid";
+            pentagonal_pyramid: "pentagonal_pyramid";
+            elongated_pentagonal_cupola: "elongated_pentagonal_cupola";
+            octahedron: "octahedron";
+            triangular_dipyramid: "triangular_dipyramid";
+            pentagonal_dipyramid: "pentagonal_dipyramid";
+            elongated_square_dipyramid: "elongated_square_dipyramid";
+            elongated_pentagonal_dipyramid: "elongated_pentagonal_dipyramid";
             barrel: "barrel";
             database: "database";
         }>>;
@@ -2458,8 +2513,8 @@ export const NodeStyle: z.ZodObject<{
         modelAnimationOffset: z.ZodOptional<z.ZodNumber>;
         modelDoubleSided: z.ZodOptional<z.ZodUnion<readonly [z.ZodBoolean, z.ZodLiteral<"file">]>>;
         modelFit: z.ZodOptional<z.ZodEnum<{
-            contain: "contain";
             stretch: "stretch";
+            contain: "contain";
         }>>;
         modelCenter: z.ZodOptional<z.ZodEnum<{
             bounds: "bounds";
@@ -2486,23 +2541,12 @@ export const NodeStyle: z.ZodObject<{
             radius: z.ZodOptional<z.ZodNumber>;
             opacity: z.ZodOptional<z.ZodNumber>;
         }, z.core.$strict>], "colorType">, z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>]>>;
-        icon: z.ZodOptional<z.ZodString>;
         image: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
     effect: z.ZodOptional<z.ZodObject<{
         glow: z.ZodOptional<z.ZodObject<{
             color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
             strength: z.ZodOptional<z.ZodNumber>;
-        }, z.core.$strict>>;
-        outline: z.ZodOptional<z.ZodObject<{
-            color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
-            width: z.ZodOptional<z.ZodNumber>;
-        }, z.core.$strict>>;
-        halo: z.ZodOptional<z.ZodObject<{
-            enabled: z.ZodOptional<z.ZodBoolean>;
-            color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
-            scale: z.ZodOptional<z.ZodNumber>;
-            opacity: z.ZodOptional<z.ZodNumber>;
         }, z.core.$strict>>;
         wireframe: z.ZodOptional<z.ZodBoolean>;
         flatShaded: z.ZodOptional<z.ZodBoolean>;
@@ -2580,41 +2624,12 @@ export const NodeStyle: z.ZodObject<{
             vee: "vee";
             cross: "cross";
             star: "star";
-            sphere: "sphere";
-            cylinder: "cylinder";
-            cone: "cone";
-            capsule: "capsule";
-            torus: "torus";
-            "torus-knot": "torus-knot";
-            tetrahedron: "tetrahedron";
-            octahedron: "octahedron";
-            dodecahedron: "dodecahedron";
-            icosahedron: "icosahedron";
-            rhombicuboctahedron: "rhombicuboctahedron";
-            triangular_prism: "triangular_prism";
-            pentagonal_prism: "pentagonal_prism";
-            hexagonal_prism: "hexagonal_prism";
-            square_pyramid: "square_pyramid";
-            pentagonal_pyramid: "pentagonal_pyramid";
-            triangular_dipyramid: "triangular_dipyramid";
-            pentagonal_dipyramid: "pentagonal_dipyramid";
-            elongated_square_dipyramid: "elongated_square_dipyramid";
-            elongated_pentagonal_dipyramid: "elongated_pentagonal_dipyramid";
-            elongated_pentagonal_cupola: "elongated_pentagonal_cupola";
-            goldberg: "goldberg";
-            icosphere: "icosphere";
-            geodesic: "geodesic";
-            "round-rectangle": "round-rectangle";
-            "top-round-rectangle": "top-round-rectangle";
-            "bottom-round-rectangle": "bottom-round-rectangle";
-            ellipse: "ellipse";
             triangle: "triangle";
             pentagon: "pentagon";
             hexagon: "hexagon";
             octagon: "octagon";
             parallelogram: "parallelogram";
             trapezoid: "trapezoid";
-            polygon: "polygon";
             house: "house";
             man: "man";
             woman: "woman";
@@ -2623,7 +2638,36 @@ export const NodeStyle: z.ZodObject<{
             "round-pentagon": "round-pentagon";
             "round-hexagon": "round-hexagon";
             "round-octagon": "round-octagon";
+            polygon: "polygon";
             "round-polygon": "round-polygon";
+            "round-rectangle": "round-rectangle";
+            "top-round-rectangle": "top-round-rectangle";
+            "bottom-round-rectangle": "bottom-round-rectangle";
+            sphere: "sphere";
+            ellipse: "ellipse";
+            icosphere: "icosphere";
+            geodesic: "geodesic";
+            goldberg: "goldberg";
+            torus: "torus";
+            "torus-knot": "torus-knot";
+            dodecahedron: "dodecahedron";
+            icosahedron: "icosahedron";
+            rhombicuboctahedron: "rhombicuboctahedron";
+            capsule: "capsule";
+            cylinder: "cylinder";
+            triangular_prism: "triangular_prism";
+            pentagonal_prism: "pentagonal_prism";
+            hexagonal_prism: "hexagonal_prism";
+            cone: "cone";
+            tetrahedron: "tetrahedron";
+            square_pyramid: "square_pyramid";
+            pentagonal_pyramid: "pentagonal_pyramid";
+            elongated_pentagonal_cupola: "elongated_pentagonal_cupola";
+            octahedron: "octahedron";
+            triangular_dipyramid: "triangular_dipyramid";
+            pentagonal_dipyramid: "pentagonal_dipyramid";
+            elongated_square_dipyramid: "elongated_square_dipyramid";
+            elongated_pentagonal_dipyramid: "elongated_pentagonal_dipyramid";
             barrel: "barrel";
             database: "database";
         }>>;
@@ -2641,41 +2685,12 @@ export const NodeStyle: z.ZodObject<{
             vee: "vee";
             cross: "cross";
             star: "star";
-            sphere: "sphere";
-            cylinder: "cylinder";
-            cone: "cone";
-            capsule: "capsule";
-            torus: "torus";
-            "torus-knot": "torus-knot";
-            tetrahedron: "tetrahedron";
-            octahedron: "octahedron";
-            dodecahedron: "dodecahedron";
-            icosahedron: "icosahedron";
-            rhombicuboctahedron: "rhombicuboctahedron";
-            triangular_prism: "triangular_prism";
-            pentagonal_prism: "pentagonal_prism";
-            hexagonal_prism: "hexagonal_prism";
-            square_pyramid: "square_pyramid";
-            pentagonal_pyramid: "pentagonal_pyramid";
-            triangular_dipyramid: "triangular_dipyramid";
-            pentagonal_dipyramid: "pentagonal_dipyramid";
-            elongated_square_dipyramid: "elongated_square_dipyramid";
-            elongated_pentagonal_dipyramid: "elongated_pentagonal_dipyramid";
-            elongated_pentagonal_cupola: "elongated_pentagonal_cupola";
-            goldberg: "goldberg";
-            icosphere: "icosphere";
-            geodesic: "geodesic";
-            "round-rectangle": "round-rectangle";
-            "top-round-rectangle": "top-round-rectangle";
-            "bottom-round-rectangle": "bottom-round-rectangle";
-            ellipse: "ellipse";
             triangle: "triangle";
             pentagon: "pentagon";
             hexagon: "hexagon";
             octagon: "octagon";
             parallelogram: "parallelogram";
             trapezoid: "trapezoid";
-            polygon: "polygon";
             house: "house";
             man: "man";
             woman: "woman";
@@ -2684,7 +2699,36 @@ export const NodeStyle: z.ZodObject<{
             "round-pentagon": "round-pentagon";
             "round-hexagon": "round-hexagon";
             "round-octagon": "round-octagon";
+            polygon: "polygon";
             "round-polygon": "round-polygon";
+            "round-rectangle": "round-rectangle";
+            "top-round-rectangle": "top-round-rectangle";
+            "bottom-round-rectangle": "bottom-round-rectangle";
+            sphere: "sphere";
+            ellipse: "ellipse";
+            icosphere: "icosphere";
+            geodesic: "geodesic";
+            goldberg: "goldberg";
+            torus: "torus";
+            "torus-knot": "torus-knot";
+            dodecahedron: "dodecahedron";
+            icosahedron: "icosahedron";
+            rhombicuboctahedron: "rhombicuboctahedron";
+            capsule: "capsule";
+            cylinder: "cylinder";
+            triangular_prism: "triangular_prism";
+            pentagonal_prism: "pentagonal_prism";
+            hexagonal_prism: "hexagonal_prism";
+            cone: "cone";
+            tetrahedron: "tetrahedron";
+            square_pyramid: "square_pyramid";
+            pentagonal_pyramid: "pentagonal_pyramid";
+            elongated_pentagonal_cupola: "elongated_pentagonal_cupola";
+            octahedron: "octahedron";
+            triangular_dipyramid: "triangular_dipyramid";
+            pentagonal_dipyramid: "pentagonal_dipyramid";
+            elongated_square_dipyramid: "elongated_square_dipyramid";
+            elongated_pentagonal_dipyramid: "elongated_pentagonal_dipyramid";
             barrel: "barrel";
             database: "database";
         }>>;
@@ -2962,6 +3006,7 @@ export const NodeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -2974,6 +3019,7 @@ export const NodeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -3216,6 +3262,7 @@ export const NodeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -3228,6 +3275,7 @@ export const NodeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -3470,6 +3518,7 @@ export const NodeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -3482,6 +3531,7 @@ export const NodeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -3588,6 +3638,12 @@ export interface PaletteToSave {
     readonly name: string;
     readonly positions?: readonly number[];
 }
+
+// @public
+export function parseLabelTemplate(binding: {
+    readonly template: readonly string[];
+    readonly values?: Readonly<Record<string, TemplateValue>>;
+}): LabelTemplateParts[];
 
 // @public
 export const PASTEL_COLORS: readonly ["#FFD699", "#A8D8F0", "#66C9B2", "#FFF099", "#669DD6", "#FF9980", "#EBB8D2", "#CCCCCC"];
@@ -3825,6 +3881,7 @@ export const RichTextStyle: z.ZodObject<{
         words: "words";
         "words-at-side": "words-at-side";
         "target-width": "target-width";
+        "words-in-target": "words-in-target";
     }>>;
     sizeMode: z.ZodOptional<z.ZodEnum<{
         world: "world";
@@ -3837,6 +3894,7 @@ export const RichTextStyle: z.ZodObject<{
     onTop: z.ZodOptional<z.ZodBoolean>;
     pickable: z.ZodOptional<z.ZodBoolean>;
     textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+    textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
     textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
     textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -4264,7 +4322,6 @@ export type ShaderText = string;
 
 // @public
 export interface ShaderUse {
-    readonly groupBy?: string;
     readonly off?: true;
     readonly params?: Readonly<Record<string, ShaderParamValue>>;
     readonly place?: ShaderPlace;
@@ -4297,6 +4354,7 @@ export type StaticStyle = Partial<Record<Channel, ChannelValue>>;
 
 // @public
 export interface StyleDocument {
+    fonts?: readonly StyleDocumentFont[];
     ids?: readonly (LayerId | undefined)[];
     labelLooks?: readonly LabelLookDescriptor[];
     layers: readonly LayerSpec[];
@@ -4310,6 +4368,17 @@ export interface StyleDocument {
     tree?: readonly StyleDocumentRow[];
     version: 1;
 }
+
+// @public
+export type TemplateValue = {
+    readonly path: Path;
+    readonly format?: BindingNumberFormat;
+    readonly missing?: "drop" | "skip" | {
+        readonly text: string;
+    };
+} | {
+    readonly text: string;
+};
 
 // @public
 export interface ThemeDescriptor {
@@ -4335,6 +4404,12 @@ export type ViewMode = (typeof VIEW_MODE_VALUES)[number];
 
 // @public
 export const VIRIDIS_COLORS: readonly ["#440154", "#482878", "#3e4989", "#31688e", "#26828e", "#1f9e89", "#35b779", "#6ece58", "#b5de2b", "#fde724"];
+
+// @public
+export function writeLabelTemplate(lines: readonly LabelTemplateParts[]): {
+    template: string[];
+    values?: Record<string, TemplateValue>;
+};
 
 // @public
 export const YLORBR_COLORS: readonly ["#ef7818", "#d85a09", "#b84203", "#8e3104", "#662506"];

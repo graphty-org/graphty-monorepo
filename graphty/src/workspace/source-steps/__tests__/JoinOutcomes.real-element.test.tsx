@@ -634,7 +634,7 @@ describe("a join card's ways to join (source-steps)", () => {
             assert.lengthOf(joinsOf(session), 2);
         });
         assert.deepStrictEqual(joinLines(modal), ["accounts + identifiers + watch"], "one card");
-        const ring = (id: string): number => session.styles.explain({ node: id }).merged["node.haloScale"] ?? 0;
+        const ring = (id: string): number => session.styles.explain({ node: id }).merged["node.outerBorderWidth"] ?? 0;
         // Styled draws the graph's own style only, with no rings to key (#11630).
         await userEvent.click(page.elementLocator(modal).getByText("Card colors", { exact: true }));
         await waitFor(() => {

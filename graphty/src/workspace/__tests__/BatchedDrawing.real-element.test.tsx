@@ -1,8 +1,7 @@
 /**
- * The Cosmograph-inspired rendering behind its experiment (issue #3247), on the real element: with
- * it off the workspace draws with the objects render path and the Style tab's Line section offers no
- * fade or blending; with it on the element draws batched and a reader adds Blending from Line's "+"
- * and turns it off, which the layer then holds.
+ * The app's batched drawing (issue #3247), on the real element: the workspace draws every graph with
+ * the batched render path and raised limits, and a reader adds Blending from Line's "+" and turns it
+ * off, which the layer then holds.
  */
 
 import "@graphty/graphty-element";
@@ -13,7 +12,6 @@ import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../public/samples/les-miserables.gml?raw";
 import { withoutFeatures } from "../../test/features";
-import { siteFeatures } from "../../test/siteFeatures";
 import { render, screen, waitFor, within } from "../../test/test-utils";
 import { createWorkspaceStore } from "../state/store";
 import { showKind } from "../style/__tests__/kindTab";
@@ -88,21 +86,8 @@ function element(): HTMLElementTagNameMap["graphty-element"] {
 // The file-styles experiment draws the edge tab by part, where blending is on Line's settings page.
 withoutFeatures(["file-styles"]);
 
-describe("the cosmograph experiment's switch in the app", () => {
-    it("draws with objects and offers no fade or blending with the experiment off", async () => {
-        await siteFeatures([]);
-        await openEdgeStyle();
-        assert.strictEqual(element().renderPath, "objects");
-        assert.deepStrictEqual(element().limits, {}, "the app raises no limits with the experiment off");
-        const offered = await lineMenu();
-        assert.include(offered, "Width", "Line's own properties are offered");
-        for (const word of ["Fade end", "Blending"]) {
-            assert.notInclude(offered, word);
-        }
-    });
-
-    it("draws batched, and a reader turns blending off from Line's '+', with the experiment on", async () => {
-        await siteFeatures(["cosmograph"]);
+describe("the app's batched drawing", () => {
+    it("draws batched, and a reader turns blending off from Line's '+'", async () => {
         const session = await openEdgeStyle();
         await waitFor(() => {
             assert.strictEqual(element().renderPath, "batched");
@@ -129,8 +114,7 @@ describe("the cosmograph experiment's switch in the app", () => {
         });
     });
 
-    it("raises the element's limits so a million nodes and edges may draw, with the experiment on", async () => {
-        await siteFeatures(["cosmograph"]);
+    it("raises the element's limits so a million nodes and edges may draw", async () => {
         await page.viewport(1440, 900);
         render(<Workspace store={createWorkspaceStore({ project: { name: "Untitled", id: 1 } })} />);
         const session = await waitFor(() => {

@@ -77,6 +77,8 @@ export interface RowMeasure {
     readonly shapeType?: string | undefined;
     /** A flat shape's outline in units of its box's half size, or null (`surfaceReach`). */
     readonly reachOutline: readonly (readonly [x: number, y: number])[] | null;
+    /** How far past its fill a line leaving it in a unit direction stops, at its border's outer edge. */
+    borderReachAlong(dir: Readonly<{ x: number; y: number; z: number }>): number;
 }
 
 /** What {@link RowTable.extentOf} reads. */

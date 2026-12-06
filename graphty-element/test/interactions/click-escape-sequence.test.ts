@@ -15,7 +15,7 @@ import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { attachKeymap } from "../../src/session/keymap";
 import { drawnFrames } from "../helpers/drawn-frames";
-import { click, holdKey, nodePoint, releaseKey } from "../helpers/real-input";
+import { click, nodePoint, tapKey } from "../helpers/real-input";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -72,8 +72,7 @@ describe("a run of clicks with Escape between", () => {
             assert.deepEqual([...element.session.selection.nodes].map(String), [id], `the click selected ${id}`);
 
             // Escape at once, while the camera is still on its way to the clicked node.
-            await holdKey("Escape");
-            await releaseKey("Escape");
+            await tapKey("Escape");
             await element.waitForStableFrame();
             assert.lengthOf(element.session.selection.nodes, 0, "Escape cleared the selection");
             const at = nodePoint(element, id);

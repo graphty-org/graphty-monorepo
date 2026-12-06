@@ -824,6 +824,8 @@ export interface MovedEndpoints {
  * @param merged - The nodes merged away.
  * @param moved - Their edges' records, with each end already on the kept node.
  * @param endpoints - The keys `moved` names its ends by.
+ * @param ids - Each moved edge's own id, by position in `moved`: an edge keeps its id, so the loads
+ * that supplied it and a run's edge values still find it (issue #11680).
  * @returns The command.
  */
 export function mergeNodesCommand(
@@ -832,6 +834,7 @@ export function mergeNodesCommand(
     merged: readonly NodeId[],
     moved: readonly RecordInput[],
     endpoints: MovedEndpoints,
+    ids: readonly EdgeId[],
 ): BatchCommand {
     const steps: DataApplyCommand[] = [];
     if (values !== undefined && Object.keys(values).length > 0) {
@@ -845,7 +848,13 @@ export function mergeNodesCommand(
     if (moved.length > 0) {
         steps.push({
             op: "data.apply",
-            mutation: { kind: "add-edges", records: moved, source: endpoints.source, target: endpoints.target },
+            mutation: {
+                kind: "add-edges",
+                records: moved,
+                source: endpoints.source,
+                target: endpoints.target,
+                ids,
+            },
         });
     }
 

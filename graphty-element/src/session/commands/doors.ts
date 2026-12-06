@@ -186,7 +186,10 @@ function removes(kind: "remove-nodes" | "remove-edges", ids: readonly string[]):
 /** The command emptying the graph. */
 const CLEAR: SessionCommand = { op: "data.apply", mutation: { kind: "clear" } };
 
-/** What merging merge-b into merge-a, with one edge between them, dispatches inside its batch. */
+/**
+ * What merging merge-b into merge-a, with one edge between them, dispatches inside its batch: the
+ * moved edge keeps its id.
+ */
 const MERGE_STEPS: readonly SessionCommand[] = [
     updateRow("node", "merge-a", { weight: 3 }),
     removes("remove-nodes", ["merge-b"]),
@@ -197,6 +200,7 @@ const MERGE_STEPS: readonly SessionCommand[] = [
             records: [{ source: "merge-a", target: "merge-a" }],
             source: "source",
             target: "target",
+            ids: ["0"],
         },
     },
 ];

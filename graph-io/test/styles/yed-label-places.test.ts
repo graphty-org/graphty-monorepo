@@ -151,6 +151,22 @@ describe("yEd GraphML label places", () => {
         expect(nodes("labelTextAlign")).toEqual([null, "right", null, null]);
     });
 
+    it("holds a header band to its node's width by its policy when the file stores no label box", async () => {
+        const nodes = await nodesOf(
+            "graphml",
+            `<graphml xmlns="http://graphml.graphdrawing.org/xmlns" xmlns:y="http://www.yworks.com/xml/graphml">` +
+                `<key for="node" id="d0" yfiles.type="nodegraphics"/><graph edgedefault="directed">` +
+                `<node id="n0"><data key="d0"><y:ShapeNode><y:Geometry height="30" width="50" x="0" y="0"/>` +
+                `<y:NodeLabel modelName="internal" modelPosition="t" autoSizePolicy="node_width" alignment="right">a</y:NodeLabel>` +
+                `</y:ShapeNode></data></node>` +
+                `<node id="n1"><data key="d0"><y:ShapeNode><y:Geometry height="30" width="50" x="0" y="0"/>` +
+                `<y:NodeLabel modelName="internal" modelPosition="t">a</y:NodeLabel></y:ShapeNode></data></node>` +
+                `</graph></graphml>`,
+        );
+        expect(nodes("labelBox")).toEqual(["target-width", null]);
+        expect(nodes("labelTextAlign")).toEqual(["right", null]);
+    });
+
     it("reads a label sized to its node's width by the inset it stores down the node, not across it", async () => {
         const nodes = await nodesOf(
             "graphml",

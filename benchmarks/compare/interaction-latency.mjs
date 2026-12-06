@@ -45,7 +45,7 @@ import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { hsv, near } from "./look-color.mjs";
+import { hsv, interleave, near } from "./look-color.mjs";
 import { zoomUntilFound } from "./zoom-until.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -591,12 +591,7 @@ const PROBE = () => {
                 }
             }
             for (const l of lists) l.sort((x, y) => y.c - x.c);
-            // concat, never push(...rest): 100k edges seen from the side leave over 100k points beside edges, too many
-            // arguments for one call (RangeError: Maximum call stack size exceeded).
-            const cands = lists[0]
-                .flatMap((p, i) => [p, lists[1][i]])
-                .filter(Boolean)
-                .concat(lists[1].slice(lists[0].length));
+            const cands = interleave(lists[0], lists[1]);
             return { cands, rect: r };
         },
     };
@@ -696,7 +691,7 @@ async function launch(viewport, dpr = 1) {
         deviceScaleFactor: dpr,
         acceptDownloads: true,
     });
-    await ctx.addInitScript({ content: `${hsv}\n${near}\n(${PROBE})();` });
+    await ctx.addInitScript({ content: `${hsv}\n${near}\n${interleave}\n(${PROBE})();` });
     const page = ctx.pages()[0] ?? (await ctx.newPage());
     page.setDefaultTimeout(600000);
     const errors = [];
@@ -4046,12 +4041,12 @@ const TREE_COUNT = `document.querySelectorAll('[role=tree][aria-label="Style lay
 const TABLE = `document.querySelector('section[aria-label="Table"]')`;
 const TABLE_FIRST_ROW = `[...(${TABLE}?.querySelectorAll('[role=grid] [role=row]') ?? [])].slice(1, 6).map((r) => r.textContent).join('|')`;
 
+/** Sets the app's Focus selected box, in the Views place's Cameras section, then goes back to the Graph place. */
 async function setFocusSelected(page, on) {
-    await page.getByRole("button", { name: /^Camera\b/ }).click();
-    const item = page.getByRole("menuitemcheckbox", { name: "Focus selected" });
-    const checked = (await item.getAttribute("aria-checked")) === "true";
-    if (checked !== on) await item.click();
-    else await page.keyboard.press("Escape");
+    const rail = page.getByRole("toolbar", { name: "Places" });
+    await rail.getByRole("button", { name: "Views", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Focus selected" }).setChecked(on);
+    await rail.getByRole("button", { name: "Graph", exact: true }).click();
     await frames(page, 5);
 }
 

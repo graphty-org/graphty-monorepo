@@ -20,6 +20,15 @@ import { Graph } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
 import type { Node } from "../../src/Node";
 
+/**
+ * The nodes built so far, building none: under "batched" reading `getNodes()` would build every row a `Node`.
+ * @param graph - The graph.
+ * @returns They.
+ */
+function built(graph: Graph): Node[] {
+    return [...dataManagerInternals.builtNodes(graph.getDataManager())];
+}
+
 const COUNT = 10_000;
 const SIDE = Math.ceil(Math.sqrt(COUNT));
 const NODES = Array.from({ length: COUNT }, (_unused, index) => ({
@@ -41,8 +50,10 @@ afterEach(() => {
     }
 });
 
-// The "objects" path: under "batched" a row's label is built when the batch's row builds end, out of the clock's sight.
-describe("turning labels on for nodes drawn as objects", () => {
+// Both render paths: under "batched" a row's label was built when the batch's row builds ended, out of the clock's
+// sight, so one frame built every label (0.5 s at 1,000 nodes in the graphty app), and a row has no `Node` to rank
+// by view until its label builds one.
+describe.each(["objects", "batched"] as const)("turning labels on for nodes drawn %s", (path) => {
     it("builds the labels over several frames after a cheap color pass", async () => {
         const container = document.createElement("div");
         container.style.width = "480px";
@@ -54,7 +65,7 @@ describe("turning labels on for nodes drawn as objects", () => {
             container.remove();
         });
         await graph.init();
-        graph.setRenderPath("objects");
+        graph.setRenderPath(path);
         await graph.addNodes(NODES);
         await graph.setLayout("fixed", { dim: 3 });
         await graph.waitForStableFrame();
@@ -69,7 +80,7 @@ describe("turning labels on for nodes drawn as objects", () => {
         });
         await graph.waitForPainted();
 
-        const labeled = (): number => graph.getNodes().filter((node) => node.label !== undefined).length;
+        const labeled = (): number => built(graph).filter((node) => node.label !== undefined).length;
         const perFrame: number[] = [];
         let before = labeled();
         const observer = graph.scene.onAfterRenderObservable.add(() => {
@@ -109,7 +120,7 @@ describe("turning labels on for nodes drawn as objects", () => {
             container.remove();
         });
         await graph.init();
-        graph.setRenderPath("objects");
+        graph.setRenderPath(path);
         await graph.addNodes(NODES);
         await graph.setLayout("fixed", { dim: 3 });
         await graph.waitForStableFrame();
@@ -118,8 +129,8 @@ describe("turning labels on for nodes drawn as objects", () => {
         await graph.zoomToNodes([target]);
         await graph.waitForStableFrame();
 
-        const labeled = (): number => graph.getNodes().filter((node) => node.label !== undefined).length;
-        const targetLabeled = (): boolean => graph.getNodes().find((node) => node.id === target)?.label !== undefined;
+        const labeled = (): number => built(graph).filter((node) => node.label !== undefined).length;
+        const targetLabeled = (): boolean => built(graph).find((node) => node.id === target)?.label !== undefined;
         const perFrame: number[] = [];
         let framesBeforeTarget = -1;
         const observer = graph.scene.onAfterRenderObservable.add(() => {
@@ -155,83 +166,43 @@ describe("turning labels on for nodes drawn as objects", () => {
     });
 });
 
-/**
- * Turn labels on for a graph on the "batched" path, zoomed in on a node in the middle of the rows, and count what the
- * first frame that builds labels builds.
- * @param count - How many nodes.
- * @returns The labels built on that frame, and whether the zoomed-in node's label is one of them.
- */
-async function firstBatchedLabelFrame(count: number): Promise<{ built: number; target: boolean; frames: number[] }> {
-    const side = Math.ceil(Math.sqrt(count));
-    const container = document.createElement("div");
-    container.style.width = "480px";
-    container.style.height = "320px";
-    document.body.appendChild(container);
-    const graph = new Graph(container);
-    cleanups.push(() => {
-        graph.dispose();
-        container.remove();
-    });
-    await graph.init();
-    graph.setRenderPath("batched");
-    await graph.addNodes(
-        Array.from({ length: count }, (_unused, index) => ({
-            id: `n${String(index)}`,
-            position: { x: (index % side) * 2, y: Math.floor(index / side) * 2, z: 0 },
-        })),
-    );
-    await graph.setLayout("fixed", { dim: 3 });
-    await graph.waitForStableFrame();
-    const manager = graph.getDataManager();
-    assert.strictEqual(dataManagerInternals.nodesBuilt(manager), 0, "every row is drawn with no Node");
-    const target = `n${String(Math.floor(count / 2 + side / 2))}`;
-    await graph.zoomToNodes([target]);
-    await graph.waitForStableFrame();
+// Labels kept off the nodes and edges they cover (`labels.avoidNodesAndEdges`, on in the graphty app) are placed
+// against every node and edge on screen. Read through the graph's node and edge maps, that built a `Node` (with its
+// label) for every batched row, and an `Edge` for every edge, in one frame: 0.7 s at 1,000 rows and 2 s at 5,000 the
+// first time labels were turned on. Counted: the Nodes built to label one row.
+describe("labels avoiding nodes and edges, on nodes drawn batched", () => {
+    it("builds no Node for a row it does not label", async () => {
+        const container = document.createElement("div");
+        container.style.width = "480px";
+        container.style.height = "320px";
+        document.body.appendChild(container);
+        const graph = new Graph(container);
+        cleanups.push(() => {
+            graph.dispose();
+            container.remove();
+        });
+        await graph.init();
+        graph.setRenderPath("batched");
+        graph.setLayoutBehavior({ labels: { declutter: false, avoidNodesAndEdges: true } });
+        const few = NODES.slice(0, 1000);
+        await graph.addNodes(few);
+        await graph.addEdges(few.slice(1).map((node, at) => ({ src: few[at].id, dst: node.id })));
+        await graph.setLayout("fixed", { dim: 3 });
+        await graph.waitForStableFrame();
+        const manager = graph.getDataManager();
+        assert.strictEqual(dataManagerInternals.nodesBuilt(manager), 0, "every row is drawn with no Node");
 
-    // Read from the built nodes only: listing every node would build a Node for each row.
-    const labeled = (): Node[] =>
-        [...dataManagerInternals.builtNodes(manager)].filter((node) => node.label !== undefined);
-    const frames: number[] = [];
-    let first: { built: number; target: boolean } | null = null;
-    const engine = graph.scene.getEngine();
-    const observer = engine.onEndFrameObservable.add(() => {
-        const now = labeled();
-        if (now.length > 0) {
-            frames.push(now.length);
-        }
-        if (first === null && now.length > 0) {
-            first = { built: now.length, target: now.some((node) => node.id === target) };
-        }
-    });
-
-    try {
-        // Each node's own text, as the graphty app's Label binding reads a column: one look per node.
         await graph.getSession().styles.add({
-            name: "labels",
+            name: "one label",
             target: "node",
-            selector: { match: "everything" },
-            encode: { "node.label": { by: "data.id", scale: "passthrough" } },
-        } as never);
+            selector: { match: "ids", nodes: ["n0"] },
+            set: { "node.label": "label" },
+        });
         await graph.waitForPainted();
         await graph.waitForStableFrame();
-    } finally {
-        engine.onEndFrameObservable.remove(observer);
-    }
 
-    assert.strictEqual(labeled().length, count, "every node has its label in the end");
-    assert.isNotNull(first, "some frame built labels");
-    return { ...(first as unknown as { built: number; target: boolean }), frames };
-}
-
-// Issue #10557: at 50,000 nodes on "batched" the label of the node a reader zoomed in on came seconds after the click,
-// after the rows before it, 1,563 labels a frame. The nodes in view now go first there too, and the first frame builds
-// only those, however large the graph.
-describe("turning labels on for nodes drawn by batches", () => {
-    it("builds the zoomed-in node's label on the first frame, which builds as many labels at 2,500 nodes as at 10,000", async () => {
-        const small = await firstBatchedLabelFrame(2500);
-        const large = await firstBatchedLabelFrame(10_000);
-        const said = `first frame at 2,500: ${JSON.stringify(small)}; at 10,000: ${JSON.stringify(large)}`;
-        assert.isTrue(small.target && large.target, `the zoomed-in node's label is on the first frame. ${said}`);
-        assert.strictEqual(large.built, small.built, `labels the first frame builds. ${said}`);
+        assert.strictEqual(built(graph).find((node) => node.id === "n0")?.label !== undefined, true, "n0 is labeled");
+        assert.isAtMost(dataManagerInternals.nodesBuilt(manager), 1, "Nodes built to label one row");
+        assert.strictEqual(dataManagerInternals.edgesBuilt(manager), 0, "Edges built to label one row");
     });
 });

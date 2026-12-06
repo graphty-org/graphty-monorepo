@@ -36,7 +36,6 @@ import { hoverUnderStillPointer } from "../NodeBehavior";
 import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import type { NodeMoves } from "../render/NodeMoveLog";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
-import { rowScanOf } from "../render/PickService";
 import type { RowTable } from "../render/RowTable";
 import { SceneSourceMeshes } from "../render/sceneSourceMeshes";
 import { sceneWrites } from "../render/sceneWrites";
@@ -2653,8 +2652,8 @@ export class UpdateManager implements Manager {
      * paints a node in microseconds, and turning labels on builds each node a label in about half a millisecond, so
      * the size a color pass set built 10,000 labels in one 7 s task. So a batch that rebuilds no mesh looks at the
      * clock every {@link NODE_PAINT_BATCH} nodes once it has painted `least`, and leaves the rest waiting at the
-     * deadline. One that rebuilds a mesh paints every node it took: their meshes are already torn down, together.
-     * So does every batch on the `"batched"` path (see below).
+     * deadline, on either render path. One that rebuilds a mesh paints every node it took: their meshes are already
+     * torn down, together.
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
      * @param size - The most nodes the batch takes.
@@ -2682,11 +2681,11 @@ export class UpdateManager implements Manager {
 
         // one teardown for the whole batch, before any of it is painted (see `paintNodes`)
         const rebuilt = releaseRebuiltMeshes(existing);
-        // Not under "batched": a row built there is painted when `buildRowsTogether` ends, after the loop, so the
-        // clock in it sees none of that paint, and stopping early only split a label build into more batches,
-        // each walking the scene's textures once (batched-label-restyle-scene-scans.test.ts).
+        // Under "batched" too: a row built there is painted after each chunk (`paintBuiltSoFar`), not when
+        // `buildRowsTogether` ends, so the clock sees its paint. Painted at the end, turning labels on built every
+        // row's label in one task: 0.5 s at 1,000 nodes and 0.8-1.1 s at 5,000, against 0.1 and 0.15 s on objects.
         const batches = this.graphContext.getNodeBatches?.() ?? null;
-        const stops = rebuilt.length === 0 && batches === null;
+        const stops = rebuilt.length === 0;
         const recoloredBefore = batches?.recolored ?? 0;
         let taken = 0;
         let resized: ReadonlySet<Node> = new Set();
@@ -2700,6 +2699,7 @@ export class UpdateManager implements Manager {
                     taken = end;
                     this.notePaintedRows(chunk);
                     this.paintTakenNodes(painter, rows, chunk, painted);
+                    dataManagerInternals.paintBuiltSoFar(this.dataManager);
                 }
 
                 // A recolor of rows drawn with no `Node` is one color write a row (`NodeBatches.recolor`), and the
@@ -2960,22 +2960,26 @@ export class UpdateManager implements Manager {
      * or moves its instance to another source keeps its row's turn. Which of two nodes at one depth draws over the
      * other follows the order their sources were made and their instances joined them, and the view is read from
      * wherever the nodes stand when the repaint starts, which on a load is before the layout has placed them or after,
-     * by the frame. Promoting those drew one file two ways on two loads (issue #11384). On the `"batched"` path a row
-     * drawn with no `Node` is placed from the row table and goes first while it keeps its batch's source.
+     * by the frame. Promoting those drew one file two ways on two loads (issue #11384).
      * ponytail: the view is read once, when the repaint starts; a camera moved mid-repaint does not reorder it again.
      * @param painter - Where the paint is read from.
      * @param rows - Every node, by index.
      * @param least - How many nodes a frame paints whatever the clock says.
+     * @returns True when it put any node first.
      */
-    private paintInViewFirst(painter: StylePainter, rows: Pick<ReadonlyMap<number, Node>, "get">, least: number): void {
+    private paintInViewFirst(
+        painter: StylePainter,
+        rows: Pick<ReadonlyMap<number, Node>, "get">,
+        least: number,
+    ): boolean {
         const waiting = painter.pendingNodeCount;
-        const scene = this.graphContext.getScene();
-        const camera = scene.activeCamera;
+        const camera = this.graphContext.getScene().activeCamera;
+        // Under "batched" a row with no `Node` is read from the row table, and goes first only while its paint keeps
+        // the look its batch draws it with (`NodeBatches.keepsLook`), as a `Node` must keep its mesh.
         const batches = this.graphContext.getNodeBatches?.() ?? null;
-        // Under "batched" a row drawn with no `Node` is read from the row table's scan instead.
-        const scan = batches === null ? undefined : rowScanOf(scene);
-        if (this.inViewFirst || waiting <= least || !camera || (batches !== null && scan === undefined)) {
-            return;
+        const table = batches === null ? null : (this.graphContext.getRowTable?.() ?? null);
+        if (this.inViewFirst || waiting <= least || !camera || (batches !== null && table === null)) {
+            return false;
         }
         this.inViewFirst = true;
         const planes = Frustum.GetPlanes(camera.getViewMatrix().multiply(camera.getProjectionMatrix()));
@@ -2992,82 +2996,53 @@ export class UpdateManager implements Manager {
         // of every node in view to rank them took 130-270 ms of the first frame when a label read from each node's
         // name made every node a look of its own (issue #11462). The nearest are checked, nearest first, until a
         // batch's worth keep their mesh (or twice that many were checked); the rest keep their row's turn.
-        const near: { row: number; distance: number }[] = [];
-        const inView = this.inViewAt(rows, planes, scan);
+        const near: { row: number; node: Node | undefined; distance: number }[] = [];
         for (const row of painter.peekNodes(waiting)) {
-            const at = inView(row);
-            if (at !== undefined) {
-                near.push({ row, distance: offAxis(at) });
+            const node = rows.get(row);
+            const at = UpdateManager.inViewAt(row, node, table, planes);
+            if (at !== null) {
+                near.push({ row, node, distance: offAxis(at) });
             }
         }
         near.sort((a, b) => a.distance - b.distance);
         const first = new Map<number, number>();
         for (let at = 0; at < near.length && first.size < least && at < 2 * least; at++) {
-            const { row, distance } = near[at];
-            if (this.keepsMeshInView(painter, rows, row)) {
+            const { row, node, distance } = near[at];
+            const paint = this.paintOf(painter, row);
+            const keeps =
+                paint !== null &&
+                (node === undefined ? batches?.keepsLook(row, paint) === true : nodeKeepsMeshFor(node, paint));
+            if (keeps) {
                 first.set(row, distance);
             }
         }
-        this.promotedInView = first.size;
         painter.promoteNodes((row) => first.get(row) ?? Number.POSITIVE_INFINITY);
+        return first.size > 0;
     }
 
     /**
-     * Where a row is drawn while it is in the camera's view ({@link paintInViewFirst}).
-     * @param rows - Every node, by index.
-     * @param planes - The view's frustum.
-     * @param scan - The row table's scan, for a row drawn with no `Node` on the `"batched"` path.
-     * @returns For a row, its world position while in view, or undefined; one vector reused across rows.
+     * Where a waiting row is drawn, when the camera sees it: its `Node`'s place, or under "batched" its row's.
+     * @param row - The node row.
+     * @param node - Its `Node`, if it has one.
+     * @param table - The row table, under "batched".
+     * @param planes - The camera's frustum.
+     * @returns The place, or null when it is out of view.
      */
-    private inViewAt(
-        rows: Pick<ReadonlyMap<number, Node>, "get">,
+    private static inViewAt(
+        row: number,
+        node: Node | undefined,
+        table: RowTable | null,
         planes: Plane[],
-        scan: ReturnType<typeof rowScanOf>,
-    ): (row: number) => Vector3 | undefined {
-        const root = scan?.rootMatrix();
-        // read once: each read of the table brings it up to date
-        const bounds = scan?.bounds();
-        const center = new Vector3();
-        return (row) => {
-            const node = rows.get(row);
-            if (node !== undefined) {
-                return node.isDrawnInFrustum(planes) ? node.drawnWorldPosition : undefined;
-            }
-            const at = row * 4;
-            if (bounds === undefined || root === undefined || (bounds[at + 3] ?? 0) <= 0) {
-                return undefined;
-            }
-            // A batched row: in view when its center is (issue #10557: at 50,000 nodes turning labels on built the
-            // label of the node a reader zoomed in on seconds after the click, in row order).
-            Vector3.TransformCoordinatesFromFloatsToRef(bounds[at], bounds[at + 1], bounds[at + 2], root, center);
-            return Frustum.IsPointInFrustum(center, planes) ? center : undefined;
-        };
-    }
-
-    /**
-     * Whether a waiting node's paint keeps what draws it now, so it may go ahead of its row's turn
-     * ({@link paintInViewFirst}). A batched row keeps its place among its batch's rows only while it keeps its source:
-     * `NodeBatch.put` orders a batch by source and row, not by when a row was painted.
-     * @param painter - Where the paint is read from.
-     * @param rows - Every node, by index.
-     * @param row - The node's row.
-     * @returns True when it does.
-     */
-    private keepsMeshInView(painter: StylePainter, rows: Pick<ReadonlyMap<number, Node>, "get">, row: number): boolean {
-        const paint = this.paintOf(painter, row);
-        if (paint === null) {
-            return false;
-        }
-        const node = rows.get(row);
+    ): Readonly<Vector3> | null {
         if (node !== undefined) {
-            return nodeKeepsMeshFor(node, paint);
+            return node.isDrawnInFrustum(planes) ? node.drawnWorldPosition : null;
         }
-        const batches = this.graphContext.getNodeBatches?.() ?? null;
-        return batches !== null && batches.keepsLook(row, paint) && !batches.recolors(row, paint);
+        if (table === null || row >= table.rows || table.isHidden(row)) {
+            return null;
+        }
+        const at = table.centerOf(row);
+        return Frustum.IsPointInFrustum(at, planes) ? at : null;
     }
-
-    /** How many waiting nodes {@link paintInViewFirst} moved to the front when it last ranked a repaint. */
-    private promotedInView = 0;
 
     /**
      * The paints one {@link syncStyles} call read, by row; null outside one. A row's paint is read up to three
@@ -3156,29 +3131,19 @@ export class UpdateManager implements Manager {
         const least = minimumWorkPerFrame()
             ? MINIMUM_PAINT_BATCH
             : Math.max(NODE_PAINT_BATCH, Math.ceil(nodes / REPAINT_FRAMES));
-        const ranked = this.inViewFirst;
-        this.paintInViewFirst(painter, rows, least);
         // The frame that just put the nodes in view first paints only the nearest few whatever the clock says, so the
         // node a reader looks at is drawn on it: a batch's worth of labels (313 at 10,000 nodes, about 0.4 ms each)
-        // held that frame back by more than 100 ms (issue #11462). The frames after paint their share as before.
-        const floor = !ranked && this.inViewFirst ? Math.min(least, FIRST_VIEW_PAINT) : least;
+        // held that frame back by more than 100 ms (issue #11462). The frames after paint their share as before. A
+        // frame that put none first (a load's rows no batch draws yet, a new size) paints its share too: cut to the
+        // few, it only added a frame to the repaint.
+        const floor = this.paintInViewFirst(painter, rows, least) ? Math.min(least, FIRST_VIEW_PAINT) : least;
         const { resized, rebuilt } = disposeLabelsTogether(() => {
             const start = performance.now();
             const {
                 painted: batch,
                 taken,
                 ...painted
-            } = this.paintNodeBatch(
-                painter,
-                rows,
-                // A batch on the "batched" path paints every row it takes (see `paintNodeBatch`), so the frame that
-                // first paints the nodes in view takes only those.
-                floor < least && this.promotedInView > 0 && (this.graphContext.getNodeBatches?.() ?? null) !== null
-                    ? floor
-                    : this.nodeBatchSize(deadline - start, nodes),
-                floor,
-                deadline,
-            );
+            } = this.paintNodeBatch(painter, rows, this.nodeBatchSize(deadline - start, nodes), floor, deadline);
             if (painter.nodesFromBuildsOnly) {
                 for (const [node] of batch) {
                     this.builtNodesPainted.add(node);

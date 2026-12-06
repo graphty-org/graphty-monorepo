@@ -2515,6 +2515,8 @@ class Node_2 implements ModelUser {
     // @internal
     drawShrunk(scale: number, whole: number): void;
     // @internal
+    edgeEndsMeasured: boolean;
+    // @internal
     framingBounds(): {
         min: Vector3;
         max: Vector3;
@@ -2598,7 +2600,7 @@ class Node_2 implements ModelUser {
     resampleLabel(): void;
     get roundRadius(): number | null;
     // @internal
-    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean): {
+    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean, borderReach?: number): {
         source: Mesh;
         matrix: ArrayLike<number>;
     } | null;

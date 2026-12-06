@@ -2,9 +2,10 @@
  * Freeze benchmarks (design section 15.5 item 1): `fromEdgeArrays` with identity ids at
  * 10k nodes / 100k edges and 100k nodes / 1M edges, directed and undirected, from typed arrays;
  * the same graphs through the builder (`addAnonymousNodes` + `addEdges` + `freeze`), with
- * `duplicateEdges: "sum"`, with `weightDtype: "f64"`, and a compacting re-freeze after 10% edge
- * removals. Times are the freeze alone unless the name says otherwise; the section 15.4 targets are
- * 25-30 ms directed and 45-55 ms undirected for the 1M-edge graph.
+ * `duplicateEdges: "sum"`, with `weightDtype: "f64"`, a compacting re-freeze after 10% edge
+ * removals, and a re-freeze after an appended 8% slice (one pause of a paced load). Times are the
+ * freeze alone unless the name says otherwise; the section 15.4 targets are 25-30 ms directed and
+ * 45-55 ms undirected for the 1M-edge graph.
  */
 
 import { GraphBuilder } from "../src/builder/graph-builder.js";
@@ -128,6 +129,29 @@ export function runFreezeBenchmarks(): BenchResult[] {
                 { items: edgeCount, unit: "edges" },
             ),
         );
+        for (const directed of [true, false]) {
+            // One pause of a paced load: the last 8% of the edges appended to a frozen builder.
+            const slice = Math.floor(edgeCount * 0.08);
+            const kept = edgeCount - slice;
+            results.push(
+                bench(
+                    "freeze",
+                    `re-freeze ${label} ${directed ? "directed" : "undirected"} after appending 8% of the edges`,
+                    {
+                        setup: () => {
+                            const builder = new GraphBuilder({ directed });
+                            builder.addAnonymousNodes(nodeCount);
+                            builder.addEdges(edges.src.subarray(0, kept), edges.dst.subarray(0, kept));
+                            builder.freeze();
+                            builder.addEdges(edges.src.subarray(kept), edges.dst.subarray(kept));
+                            return builder;
+                        },
+                        run: (builder) => builder.freeze(),
+                    },
+                    { items: slice, unit: "edges" },
+                ),
+            );
+        }
     }
     return results;
 }

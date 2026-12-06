@@ -389,6 +389,11 @@ describe("the Style tab's sections", () => {
             throw new Error("no Everything edge layer");
         }
         await session.styles.update(everything.id, { set: { ...everything.set, "edge.style": "dash" } });
+        // Everything sets no pattern of its own, so its Pattern line arrives with this write: wait for
+        // it before locating the section, whose locator is built from the text it holds now.
+        await waitFor(() => {
+            assert.isNotNull(section("edge", "line").querySelector('[data-line="edge.style"]'));
+        });
         // The count is a setting of Line's settings page: its "+" adds it, waiting for a value.
         await userEvent.click(page.elementLocator(section("edge", "line")).getByRole("button", { name: "Edge line settings", exact: true }));
         const settings = await screen.findByRole("dialog", { name: "Edge line" });
@@ -547,7 +552,8 @@ describe("the Style tab's sections", () => {
     it("shows an added property at the one value beneath, or the element's start over values that vary, writing nothing", async () => {
         const { session, degree } = await openScene({ degree: true });
         assert.isDefined(degree);
-        // Shape over Everything's one shape: the same shape, so nothing changes on the canvas.
+        // Shape over the one shape beneath (Everything sets none, so the element's default): the same
+        // shape, so nothing changes on the canvas.
         await openStyle("Key people");
         await userEvent.click(
             page
@@ -555,7 +561,8 @@ describe("the Style tab's sections", () => {
                 .getByRole("button", { name: "Add to node shape", exact: true }),
         );
         await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
-        const beneath = String(written(session, "Everything", "node.shape"));
+        const beneath = (written(session, "Everything", "node.shape") ??
+            session.styles.defaultValue("node.shape")) as string;
         await waitFor(() => {
             const line = section("node", "shape").querySelector<HTMLElement>('[data-line="node.shape"]');
             assert.isNotNull(line);

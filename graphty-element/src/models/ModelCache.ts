@@ -30,6 +30,7 @@ import type { GraphContext } from "../managers/GraphContext";
 import type { AssetRecord, AssetsApiInternal, ModelSummary } from "../session/assets/AssetsApi";
 import type { NetworkApiInternal } from "../session/network";
 import type { CodedFact } from "../session/shared";
+import { CHANNEL_DESCRIPTORS } from "../session/styles/channels";
 import type { SessionStylesApi } from "../session/styles/StylesApi";
 import type { ModelChange, ModelState, SessionEventMap } from "../session/types";
 import type { TemplateAnimation } from "./animateTemplate";
@@ -509,14 +510,21 @@ export class ModelCache {
     }
 
     /**
-     * The layers a reader added that color nodes, for `W_MODEL_COLOR_IGNORED`.
+     * The layers that color nodes, for `W_MODEL_COLOR_IGNORED`. A layer that sets the channel's own
+     * default colors nothing, as a node drawn in that color counts as uncolored (`Node.modelDrawn`):
+     * a new project's default look sets it on every node and is no cause of the warning.
      * @returns Their ids.
      */
     private colorLayers(): LayerId[] {
+        const plain = String(CHANNEL_DESCRIPTORS["node.color"].default ?? "").toLowerCase();
         return this.session.styles
             .list()
             .filter((layer) => layer.target === "node" && !layer.locked && layer.enabled)
-            .filter((layer) => layer.set?.["node.color"] !== undefined || layer.encode?.["node.color"] !== undefined)
+            .filter((layer) => {
+                const set = layer.set?.["node.color"];
+                const colors = typeof set === "string" ? set.toLowerCase() !== plain : set !== undefined;
+                return colors || layer.encode?.["node.color"] !== undefined;
+            })
             .map((layer) => layer.id);
     }
 

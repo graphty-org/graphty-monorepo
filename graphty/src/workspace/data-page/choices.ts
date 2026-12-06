@@ -402,8 +402,7 @@ function carryTable(draft: LoadDraft, table: DraftTable, read: TableMapping, sta
 export function carriedChoices(draft: LoadDraft, carried: LoadedChoices): PageChoices {
     let choices: PageChoices = {
         ...initialChoices(),
-        // A load that named no unmatched choice was read with the element's default, which makes the node.
-        unmatched: carried.unmatched ?? "add",
+        unmatched: carried.unmatched,
         ...(carried.directed === undefined ? {} : { directed: carried.directed }),
         ...(carried.styles === undefined ? {} : { styles: carried.styles }),
     };

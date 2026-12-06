@@ -122,6 +122,9 @@ export function oracleFormatOptions(meta: Record<string, unknown>, format: strin
     ) {
         return { importOptions: { sigmaSettings: meta.settings } };
     }
+    if (format === "cx2" && meta.program === "Cytoscape Web") {
+        return { program: "cytoscape-web" };
+    }
     return format === "gexf" && typeof preview === "object" && preview !== null ? { gephiPreview: preview } : {};
 }
 

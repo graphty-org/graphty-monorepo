@@ -230,15 +230,30 @@ describe("the start page's files from other programs", () => {
             const nodes = file.ids;
             const edges = [...session.data.edges()].map((edge) => edge.id);
 
-            // every node in the file's shape, every edge in its line style
+            // every node in the file's shape, every edge in its line style; a channel no row sets is
+            // drawn with its default
             assert.deepEqual(
-                counts(nodes.map((id) => session.styles.explain({ node: id }).merged["node.shape"])),
+                counts(
+                    nodes.map(
+                        (id) =>
+                            session.styles.explain({ node: id }).merged["node.shape"] ??
+                            session.styles.defaultValue("node.shape"),
+                    ),
+                ),
                 counts(file.node("shape")),
                 `${sample.program} shapes`,
             );
             const line: Readonly<Record<string, string>> = { solid: "solid", dash: "dashed", dot: "dotted" };
             assert.deepEqual(
-                counts(edges.map((id) => line[String(session.styles.explain({ edge: id }).merged["edge.style"])])),
+                counts(
+                    edges.map(
+                        (id) =>
+                            line[
+                                (session.styles.explain({ edge: id }).merged["edge.style"] ??
+                                    session.styles.defaultValue("edge.style", id)) as string
+                            ],
+                    ),
+                ),
                 counts(file.edge("lineStyle").map((style) => LINE_CLASS[String(style)])),
                 `${sample.program} line styles`,
             );

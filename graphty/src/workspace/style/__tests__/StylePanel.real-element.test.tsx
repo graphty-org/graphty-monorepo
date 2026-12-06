@@ -485,7 +485,11 @@ describe("the Style tab's rows on the real element", () => {
             assert.equal(size !== undefined && "by" in size ? size.by : undefined, session.results.path(runId));
             assert.deepEqual(size !== undefined && "by" in size ? size.range : undefined, [1, 3]);
         });
-        assert.lengthOf(readerLayers(session), 1, "the bind edited the PageRank row; no new row");
+        assert.lengthOf(
+            readerLayers(session).filter((l) => l.name !== "Everything"),
+            1,
+            "the bind edited the PageRank row; no new row beside the default look",
+        );
     });
 
     it("sizes Everything by a run's result on Everything itself, and Stop varying fixes it again", async () => {

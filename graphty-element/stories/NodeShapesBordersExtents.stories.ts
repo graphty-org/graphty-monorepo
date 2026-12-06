@@ -256,8 +256,8 @@ export const WidthAndHeight: Story = {
         await assertGraphLoaded(scene, { nodes: EXTENT_NODES.length, edges: EXTENT_NODES.length - 1 });
 
         const square = scene.nodes.filter((node) => {
-            const mesh = scene.graph.getNode(node.id)?.drawnPickMesh;
-            const extent = mesh?.getBoundingInfo().boundingBox.extendSize;
+            // drawnBoundingInfo, not drawnPickMesh: a row a batch draws (a bordered flat shape) has no mesh of its own
+            const extent = scene.graph.getNode(node.id)?.drawnBoundingInfo.boundingBox.extendSize;
 
             return extent === undefined || Math.abs(extent.x - extent.y) < 1e-6;
         });
@@ -268,6 +268,8 @@ export const WidthAndHeight: Story = {
         );
     },
     args: {
+        // the flat shapes (rectangle, round-rectangle, ...) are the file-styles experiment's, drawn only with it on
+        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: { "node.color": "#68D391", "node.borderWidth": 0.05, "node.borderColor": "#22543D" },
@@ -315,6 +317,8 @@ export const RelativeExtentsIn3D: Story = {
         );
     },
     args: {
+        // the flat shapes (rectangle, round-rectangle, ...) are the file-styles experiment's, drawn only with it on
+        features: ["file-styles"],
         setup: storySetup({
             viewMode: "3d",
             node: { "node.color": "#63B3ED", "node.relativeExtents": true },
@@ -381,6 +385,8 @@ export const LabelFit: Story = {
         );
     },
     args: {
+        // the flat shapes (rectangle, round-rectangle, ...) are the file-styles experiment's, drawn only with it on
+        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: {

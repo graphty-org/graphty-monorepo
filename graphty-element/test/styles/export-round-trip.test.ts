@@ -23,6 +23,7 @@ import { type ExportResult, exportSession } from "../../src/data/export";
 import { GraphtyError } from "../../src/errors";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
+import { floorLayerIds } from "../../src/session/styles/defaultLook";
 import type { ExplainTarget } from "../../src/session/styles/explain";
 import { loadedLayers } from "../helpers/loaded-layers";
 
@@ -692,13 +693,8 @@ async function roundTrip(source: GraphSession, writer: (typeof WRITERS)[number],
 
     if (!writer.rules) {
         // A format with no style slots and no block: every channel a layer draws is named as not
-        // written. The element's own base layers are not: loading the file draws them again.
-        const base = new Set(
-            source.styles
-                .list()
-                .filter((layer) => layer.source.by === "element" && layer.source.reason === "default")
-                .map((layer) => layer.id),
-        );
+        // written. The floor (the base look) is not: loading the file draws it again.
+        const base = floorLayerIds(source.styles.list());
         const drawnBy = (target: ExplainTarget): string[] =>
             source.styles
                 .explain(target)

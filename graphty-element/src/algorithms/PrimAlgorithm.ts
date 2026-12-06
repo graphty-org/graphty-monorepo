@@ -2,30 +2,18 @@
  * @file Prim's Minimum Spanning Tree Algorithm wrapper
  *
  * This algorithm finds the minimum spanning tree of an undirected graph using Prim's
- * algorithm. It returns an edge set: every edge says whether it is in the tree, and the run
- * publishes what the tree costs in total.
+ * algorithm (the maximum one over a strength; see `SpanningTreeAlgorithm`). It returns an edge set:
+ * every edge says whether it is in the tree, and the run publishes what the tree weighs in total.
  *
  * Unlike Kruskal's which processes edges globally, Prim's grows the tree
  * from a starting node, which can be optionally configured.
  */
 
-import { INVALID_INDEX } from "@graphty/graph-format";
 import { z } from "zod";
 
-import type { EdgeId } from "../catalog/types";
 import { defineOptions, type OptionsSchema as ZodOptionsSchema } from "../config";
-import type { ResultElementValues } from "../session/results";
-import { caveat } from "../session/runs/caveatFacts";
 import { Algorithm } from "./Algorithm";
-import { scopeEdges, type ScopeInputDeclaration } from "./input/ScopedInput";
-import {
-    type AlgorithmOutput,
-    type AlgorithmRunContext,
-    DeclaredAlgorithm,
-    declaredCaveats,
-    forEachChunked,
-    setFieldSpecs,
-} from "./results";
+import { type GrownTree, SpanningTreeAlgorithm, type TreeWeights } from "./SpanningTreeAlgorithm";
 import type { OptionsSchema } from "./types/OptionSchema";
 
 /**
@@ -55,13 +43,9 @@ interface PrimOptions extends Record<string, unknown> {
  * Computes the minimum spanning tree of an undirected graph by growing
  * the tree from a starting node.
  */
-export class PrimAlgorithm extends DeclaredAlgorithm<PrimOptions> {
+export class PrimAlgorithm extends SpanningTreeAlgorithm<PrimOptions> {
     static readonly namespace: string = "graphty";
     static readonly type: string = "prim";
-    /** The weight this algorithm reads; see `Algorithm.weightMeaning`. */
-    static readonly weightMeaning = "distance" as const;
-    /** Spans the run's scope: the edge list and the graph both come from the input. */
-    static readonly scopeInput: ScopeInputDeclaration = "subgraph";
 
     static readonly zodOptionsSchema: ZodOptionsSchema = primOptionsSchema;
 
@@ -93,22 +77,11 @@ export class PrimAlgorithm extends DeclaredAlgorithm<PrimOptions> {
     }
 
     /**
-     * Find the cheapest set of edges that still joins every node.
-     *
-     * A spanning tree is a set of edges, so the result is shaped as one: every edge says whether
-     * it is in the network, the element counts how many are, and the run publishes the one number
-     * the answer is actually read for -- what the network costs in total.
-     * @param context - What the element gave the run.
-     * @returns The edge set, or null when there are no edges to choose from.
+     * Grow the tree outwards from the start node, always taking the cheapest edge out of it.
+     * @param weights - The per-arc weights to grow over, from the snapshot's own.
+     * @returns The tree.
      */
-    async compute(context: AlgorithmRunContext): Promise<AlgorithmOutput | null> {
-        // The declared edges of the run's input: its scope's, or every edge of the graph.
-        const graphEdges = scopeEdges(this.input("undirected"));
-
-        if (graphEdges.length === 0) {
-            return null;
-        }
-
+    protected async grow(weights: TreeWeights): Promise<GrownTree> {
         // Get startNode from legacy options, schema options, or use undefined (algorithm will pick first node)
         // Legacy configure() takes precedence for backward compatibility
         const startNode = this.legacyOptions?.startNode ?? this._schemaOptions.startNode ?? undefined;
@@ -120,33 +93,11 @@ export class PrimAlgorithm extends DeclaredAlgorithm<PrimOptions> {
            tree, so this is the CPU port's decision. */
         const { snapshot, edgeRemap, run } = this.accelerated("primMST", "undirected");
         const start = startNode === undefined ? undefined : this.nodeIndex(snapshot, "startNode", startNode);
-
-        context.report({ phase: "choosing-edges", total: null });
-        const { value: tree, precision } = await run((dispatch, s) => dispatch.primMST(s, { start, forest: true }));
-
-        // Read the remap from the edge the reader declared to the edge the tree chose, which is
-        // what flags BOTH halves of a merged reciprocal pair and every edge of a parallel group.
-        const chosen = new Set<number>(tree.edges);
-
-        const edges: ResultElementValues<EdgeId>[] = [];
-        await forEachChunked(context, "marking-the-network", graphEdges, (edge) => {
-            const merged = edgeRemap === null ? edge.row : (edgeRemap[edge.row] ?? INVALID_INDEX);
-            edges.push({ id: edge.id, values: { in: chosen.has(merged) } });
-        });
-
-        return {
-            shape: "edge-set",
-            fields: setFieldSpecs("edge", { name: "totalWeight", type: "number" }),
-            edges,
-            graph: { totalWeight: tree.totalWeight },
-            caveats: declaredCaveats({
-                method: "prim",
-                direction: "undirected",
-                ...this.weightCaveats(),
-                precision,
-                facts: [caveat("tree.edge-count", { edges: tree.edges.length })],
-            }),
-        };
+        const override = weights(snapshot.weights);
+        const { value, precision } = await run((dispatch, s) =>
+            dispatch.primMST(s, { start, forest: true, weights: override }),
+        );
+        return { edges: value.edges, totalWeight: value.totalWeight, edgeRemap, precision };
     }
 }
 

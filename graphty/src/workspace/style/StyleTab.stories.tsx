@@ -157,7 +157,10 @@ export const ColorPopover: Story = styleStory(async (canvasElement) => {
  * opened from the button that is Shape's value.
  */
 export const ShapePopover: Story = styleStory(async (canvasElement) => {
-    await userEvent.click(tab(canvasElement).getByRole("button", { name: /^Node shape(,|$)/ }));
+    // Everything sets no shape (a new project's look names no built-in), so Shape's "+" adds the line.
+    await userEvent.click(await tab(canvasElement).findByRole("button", { name: "Add to node shape" }));
+    await userEvent.click(await body().findByRole("menuitem", { name: "Shape" }));
+    await userEvent.click(await tab(canvasElement).findByRole("button", { name: /^Node shape(,|$)/ }));
 });
 
 /** The bind icon opens the From data list: attributes, a refused one last (`#/style-pickers/bind-prop`). */

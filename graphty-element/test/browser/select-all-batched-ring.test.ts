@@ -17,7 +17,7 @@ import { operationQueueOf } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
 import { dispatcherOf } from "../../src/session/GraphSession";
 import { attachKeymap } from "../../src/session/keymap";
-import { holdKey, releaseKey } from "../helpers/real-input";
+import { tapKey } from "../helpers/real-input";
 
 /** Rows on a grid, far enough apart that no two rings touch. */
 const SIDE = 8;
@@ -161,8 +161,7 @@ describe("Escape after a select all on the batched render path", () => {
         const manager = element.graph.getDataManager();
         const before = dataManagerInternals.nodesLive(manager);
 
-        await holdKey("Escape");
-        await releaseKey("Escape");
+        await tapKey("Escape");
         await settle(element);
 
         assert.strictEqual(element.session.selection.nodes.length, 0, "Escape cleared the selection");

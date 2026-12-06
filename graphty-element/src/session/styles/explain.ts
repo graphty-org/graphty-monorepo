@@ -1732,6 +1732,17 @@ export const countCounters = {
 export const countGrouping = { enabled: true };
 
 /**
+ * The channels a layer's counts read ({@link styleCounts}): its own, the shader list and the
+ * captions' arrows they depend on, and the shape. Another layer of its kind changes its counts
+ * only through a binding on one of these.
+ * @param layer - The layer.
+ * @returns The channels.
+ */
+export function countedChannels(layer: Layer): ReadonlySet<Channel> {
+    return countReads(layer.target, zeroPerChannel(layer)).all;
+}
+
+/**
  * The channels a count of one layer reads off a walk.
  * @param target - Nodes or edges.
  * @param painted - The channels the layer paints.
@@ -1959,11 +1970,20 @@ export function styleCounts(
     // ONLY THE LAYERS THAT CAN TAKE A CHANNEL FROM IT. A layer that writes none of the channels
     // this count reads cannot change it, so the walk leaves it out.
     const { all, byValue } = countReads(layer.target, painted);
-    const relevant = stack.filter(
-        ({ entry, bindings }) =>
-            entry.layer.target === layer.target &&
-            (entry.layer.id === layerId || bindings.some(({ channel }) => all.has(channel))),
-    );
+    // Of those, only the bindings on a channel the count reads: a label another layer reads from
+    // each node's name paints nothing a count of colors reads (issue #11639), and the counts are
+    // kept by what these read (`countShapeOf` in StylesApi.ts).
+    const relevant = stack
+        .filter(
+            ({ entry, bindings }) =>
+                entry.layer.target === layer.target &&
+                (entry.layer.id === layerId || bindings.some(({ channel }) => all.has(channel))),
+        )
+        .map(({ entry, bindings }) =>
+            entry.layer.id === layerId
+                ? { entry, bindings }
+                : { entry, bindings: bindings.filter(({ channel }) => all.has(channel)) },
+        );
     // WALKED ONCE PER LOOK. What an element is painted on the channels counted here depends only
     // on which of those layers apply to it and, for a binding that reads data, on whether it paints
     // the element at all (a value missing or hidden paints nothing and lets a layer below win), so

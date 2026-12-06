@@ -1545,7 +1545,6 @@ export class Graph implements GraphContext {
      * How the canvas multisamples: the constructor's `antialias`, or what {@link Graph.setAntialias}
      * changed it to. WebGPU, when it opens, is built the same way.
      * @returns The setting.
-     * @experimental cosmograph
      */
     get antialias(): Antialias {
         const above = this.#atRestAboveEdges;
@@ -1582,7 +1581,6 @@ export class Graph implements GraphContext {
      * {@link Graph.antialias} reads changes nothing.
      * @param value - The setting.
      * @returns Whether it was changed (or already was the setting).
-     * @experimental cosmograph
      */
     setAntialias(value: Antialias): boolean {
         // Writing back what `antialias` reads changes nothing: past `atRestAboveEdges` it reads "at-rest" while the

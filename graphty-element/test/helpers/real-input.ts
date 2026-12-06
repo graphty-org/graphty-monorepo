@@ -596,6 +596,18 @@ export async function releaseKey(key: string): Promise<void> {
 }
 
 /**
+ * Press and release a key, on whatever has focus: one quick tap, through `userEvent`.
+ * Press and release go in one call, not as `holdKey` then `releaseKey`: each call is a message relayed
+ * from the test page through the vitest server to the browser, and a stall of that relay between two
+ * calls left the key held for a second, so a camera key moved at its held speed all that time instead
+ * of one tap's step (issue #11688). In one call the server sends both back to back.
+ * @param key - The key, as `KeyboardEvent.key` names it ("w", "Escape", "=").
+ */
+export async function tapKey(key: string): Promise<void> {
+    await userEvent.keyboard(`{${key}}`);
+}
+
+/**
  * Release every key still held, so a key a test left down does not carry into the next test.
  * Call it from `afterEach`.
  */

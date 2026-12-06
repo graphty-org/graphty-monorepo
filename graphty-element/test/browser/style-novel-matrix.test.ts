@@ -474,7 +474,7 @@ function nodeOf(m: Mounted, id: string): NodeFields | undefined {
  */
 function hasOwnMesh(node: NodeFields): boolean {
     const anchor = node.teardownMesh;
-    // a batched row with a label hangs it from an invisible mesh with no geometry, which is not the node's own
+    // a batched row hangs its label from an anchor that is not a mesh (LabelAnchor); an invisible empty mesh is not its own either
     return anchor instanceof AbstractMesh && (anchor.isVisible || anchor.getTotalVertices() > 0);
 }
 

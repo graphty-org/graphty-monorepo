@@ -387,11 +387,11 @@ describe("Find a setting", () => {
         });
     });
 
-    it("with the cosmograph experiment off, Find a setting finds no fade or blending", async () => {
+    it("Find a setting finds the long-edge fade and blending", async () => {
         await openProject([every("Key", "edge", { "edge.color": "#ff0000" })]);
         const tab = await openStyle("Key", "edge");
         const results = await find(tab, "blending");
-        assert.lengthOf(found(results), 0, "no setting matches, and no words say so");
+        assert.include(found(results), "edge.blending");
     });
 
     it("words typed straight after slash all land in Find a setting", async () => {

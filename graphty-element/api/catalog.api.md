@@ -1005,7 +1005,7 @@ export interface FeatureDescriptor {
 }
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references" | "style-panel-v2";
+export type FeatureId = "data-management" | "location-map" | "file-styles" | "source-steps" | "source-references" | "style-panel-v2";
 
 // @public
 export const FEATURES: readonly FeatureDescriptor[];

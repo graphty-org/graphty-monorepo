@@ -704,8 +704,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
 };
 
 /**
- * One kind's parts without the properties an experiment that is off keeps out (see
- * `experimentChannelsOff` in ../words): an item left with none is dropped.
+ * One kind's parts without some properties: an item left with none is dropped.
  * @param side - nodes or edges.
  * @param off - the properties to leave out.
  * @returns the parts.

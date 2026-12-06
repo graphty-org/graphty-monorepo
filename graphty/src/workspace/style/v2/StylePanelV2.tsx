@@ -16,13 +16,12 @@ import {
 import { Divider } from "@mantine/core";
 import React, { useRef, useState } from "react";
 
-import { cosmographOn } from "../../features";
 import { GLYPHS, THING_GLYPHS } from "../../glyphs";
 import { useWorkspace, useWorkspaceState } from "../../state/WorkspaceContext";
 import type { FoundHome } from "../parts/find";
 import { FindSettingBox, FindSettingResults } from "../parts/FindSetting";
 import { ChannelLine } from "../parts/PartPage";
-import { itemChannels, partsFor, type PartSpec } from "../parts/parts";
+import { itemChannels, PARTS, type PartSpec } from "../parts/parts";
 import { useFindKey } from "../parts/useFindKey";
 import { PickerNamesOnly } from "../pickerNames";
 import type { RowContext } from "../PropertyRow";
@@ -31,7 +30,7 @@ import { ScrubSlots } from "../scrubSlots";
 import { AddButton, type AddOption } from "../Section";
 import { useShaderList } from "../shaderList";
 import { focusLineNext } from "../useFocusLine";
-import { channelWord, experimentChannelsOff, failureWords } from "../words";
+import { channelWord, failureWords } from "../words";
 import { dataChannelOf } from "./dataEntries";
 import { channelHidden, shaderHidden } from "./drawn";
 import { replaceUse } from "./families";
@@ -72,13 +71,12 @@ const FIND_WORDS: Partial<Readonly<Record<Channel, readonly string[]>>> = {
 };
 
 /**
- * Every channel the kind's parts offer here (an experiment that is off keeps its own out).
+ * Every channel the kind's parts offer here.
  * @param ctx - the row and kind.
  * @returns the channels.
  */
 function kindChannels(ctx: RowContext): ReadonlySet<Channel> {
-    const off = experimentChannelsOff({ cosmograph: cosmographOn(ctx.session) });
-    return new Set(partsFor(ctx.side, off).flatMap((part) => part.items.flatMap((item) => itemChannels(item))));
+    return new Set(PARTS[ctx.side].flatMap((part) => part.items.flatMap((item) => itemChannels(item))));
 }
 
 /**
@@ -104,9 +102,8 @@ function thingChannels(
             each.groups.flat().flatMap((other) => (other === thing ? [] : (other.own ?? []))),
         ),
     );
-    const off = experimentChannelsOff({ cosmograph: cosmographOn(ctx.session) });
     const source =
-        thing.from === undefined ? part : (partsFor(ctx.side, off).find((each) => each.id === thing.from) ?? part);
+        thing.from === undefined ? part : (PARTS[ctx.side].find((each) => each.id === thing.from) ?? part);
     const offered = new Set(source.items.flatMap((item) => itemChannels(item)));
     const items = source.items.filter((item) => thing.items.includes(item.id)).flatMap((item) => itemChannels(item));
     // A channel another thing owns (Fit to label is the Size row's, not the Label's) is that thing's alone.
@@ -816,7 +813,7 @@ export function StylePanelV2({ ctx: row }: Readonly<{ ctx: RowContext }>): React
     const ctx: RowContext = { ...row, pickers: "listbox", listSections: sectionsOf, namesOnly: true, withNeeds: true };
     // The owner removed Order and groups from the panel (E420, E422): its part draws no section and Find a
     // setting finds none of its settings. graphty-element still draws them from an imported file.
-    const parts = partsFor(ctx.side, experimentChannelsOff({ cosmograph: cosmographOn(ctx.session) })).filter(
+    const parts = PARTS[ctx.side].filter(
         (part) => part.id !== "order",
     );
     const sections = SECTIONS[ctx.side].flatMap((section) => {

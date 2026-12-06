@@ -1430,7 +1430,7 @@ export type ExportFlattenReason = (typeof EXPORT_FLATTEN_REASONS)[number];
 export type ExportStyleLossCode = (typeof EXPORT_STYLE_LOSS_CODES)[number];
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references" | "style-panel-v2";
+export type FeatureId = "data-management" | "location-map" | "file-styles" | "source-steps" | "source-references" | "style-panel-v2";
 
 // @public
 export interface FieldBand {

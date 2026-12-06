@@ -13,12 +13,11 @@ import type { Channel } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React, { useRef, useState } from "react";
 
-import { cosmographOn } from "../../features";
 import { findTreeRow } from "../../graph-place/rows";
 import { LabelSection } from "../LabelSection";
 import type { RowContext } from "../PropertyRow";
 import { Section } from "../Section";
-import { experimentChannelsOff, optionTileWord, type SectionSpec } from "../words";
+import { optionTileWord, type SectionSpec } from "../words";
 import { itemWord, partWord } from "./find";
 import { FindSettingBox, FindSettingResults } from "./FindSetting";
 import { PartPage } from "./PartPage";
@@ -101,14 +100,7 @@ export function PartsPanel({ ctx: row }: Readonly<{ ctx: RowContext }>): React.J
     const box = useRef<HTMLInputElement>(null);
     const ctx: RowContext = { ...row, pickers: "listbox" };
     // The label lists are Style panel v2's further-label rows (v2/labelEntries.ts): this panel has no line for them.
-    const parts = partsFor(
-        ctx.side,
-        new Set<Channel>([
-            ...experimentChannelsOff({ cosmograph: cosmographOn(ctx.session) }),
-            "node.labels",
-            "edge.labels",
-        ]),
-    );
+    const parts = partsFor(ctx.side, new Set<Channel>(["node.labels", "edge.labels"]));
     const writes = writesOf(ctx.session, ctx);
     const written = (channel: Channel): boolean => writes.has(channel) || (ctx.many?.count(channel) ?? 0) > 0;
     const onKeyDown = useFindKey(box);

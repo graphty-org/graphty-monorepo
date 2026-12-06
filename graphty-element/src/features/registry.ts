@@ -12,7 +12,6 @@
 export type FeatureId =
     | "data-management"
     | "location-map"
-    | "cosmograph"
     | "file-styles"
     | "source-steps"
     | "source-references"
@@ -32,9 +31,6 @@ export interface FeatureDescriptor {
 
 /** Every experiment this build can switch on. */
 export const FEATURES: readonly FeatureDescriptor[] = Object.freeze([
-    // The graphty app's use of batched drawing and the long-edge fade and blending options;
-    // graphty-element's `renderPath`, edge styles and layout options are not gated.
-    { id: "cosmograph", plainName: "Cosmograph-inspired rendering", issue: 3247, since: "2026-11-06" },
     // Reading and writing the styles other programs write into graph files, and every style channel
     // and value added to draw them.
     { id: "file-styles", plainName: "File styles", issue: 706, since: "2026-11-06" },
@@ -58,4 +54,5 @@ export const GRADUATED_FEATURES: readonly string[] = Object.freeze([
     "node-models",
     "assistant",
     "save-files-v2",
+    "cosmograph",
 ]);

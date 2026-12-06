@@ -26,12 +26,10 @@ import type {
     TransactionScope,
 } from "@graphty/graphty-element/session";
 
-import { cosmographOn } from "../../features";
 import { shownChannel } from "../offered";
 import type { RowContext } from "../PropertyRow";
 import { lineIn, needsFor, startFor, writeIn } from "../row";
 import { placeOf } from "../shaderSlots";
-import { experimentChannelsOff } from "../words";
 import { firstColors } from "./lists";
 
 /** The family each thing's row draws, by kind and thing id. */
@@ -120,13 +118,12 @@ export function replaceUse(ctx: RowContext): ShaderUse | undefined {
 }
 
 /**
- * A family's members as the strip lists them, every one, those an experiment has off disabled.
+ * A family's members as the strip lists them, every one.
  * @param ctx - the row.
  * @param family - the family.
  * @returns the members, in the element's order.
  */
 export function membersOf(ctx: RowContext, family: ChannelStyleFamily): readonly MemberChoice[] {
-    const off = experimentChannelsOff({ cosmograph: cosmographOn(ctx.session) });
     return family.members.flatMap((member): MemberChoice[] => {
         const { owns } = member;
         const keeps = member.keeps ?? [];
@@ -156,7 +153,7 @@ export function membersOf(ctx: RowContext, family: ChannelStyleFamily): readonly
                 name: member.plainName,
                 owns,
                 keeps,
-                disabled: owns.some((channel) => off.has(channel)),
+                disabled: false,
                 pick,
             },
         ];

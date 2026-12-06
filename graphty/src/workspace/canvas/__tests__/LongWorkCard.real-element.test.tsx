@@ -17,11 +17,8 @@ import { findValuePicker, render, screen, waitFor, within } from "../../../test/
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
-// The Style panel as the app shows it with file styles off (see Labels.real-element.test.tsx). The
-// Cosmograph experiment draws on the batched render path, which draws 10,000 labels in well under
-// the card's delay, so it rightly shows no card there: this file pins the objects path, where they
-// take seconds.
-withoutFeatures(["file-styles", "cosmograph"]);
+// The Style panel as the app shows it with file styles off (see Labels.real-element.test.tsx).
+withoutFeatures(["file-styles"]);
 
 /**
  * Renders the workspace on the Everything row with `count` nodes loaded.
@@ -39,6 +36,13 @@ async function openWith(count: number): Promise<GraphSession> {
     if (session === undefined) {
         throw new Error("the element never came up");
     }
+    // The app draws batched, which draws 10,000 labels in well under the card's delay, so it rightly
+    // shows no card there. The objects path, where they take seconds, is what a WebGL1 device draws.
+    const element = document.querySelector("graphty-element");
+    if (element === null) {
+        throw new Error("no element");
+    }
+    element.renderPath = "objects";
     await session.data.addNodes(
         Array.from({ length: count }, (_unused, i) => ({ id: `n${String(i)}`, name: `N${String(i)}` })),
     );

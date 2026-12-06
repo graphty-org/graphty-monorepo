@@ -151,6 +151,13 @@ export interface ToolDefaults {
      */
     readonly layoutNodeGap?: ToolDefaultValue<number>;
     /**
+     * The largest zoom the program's fit-to-content framing uses, in CSS px per one of `units`: yEd's Fit Content
+     * never zooms past 100 percent, so a small drawing fills only part of its canvas. Not a graph default: it says
+     * how the program frames a drawing, so no rule carries it. Absent for a program that enlarges a fit as far as the
+     * canvas allows.
+     */
+    readonly fitMaxZoom?: ToolDefaultValue<number>;
+    /**
      * Whether the program's own layout of a file that stores no positions lays each connected component out on its
      * own and sets the components in rows, largest first, rather than letting them drift apart. Absent for a program
      * whose layout runs over the whole graph at once.
@@ -759,6 +766,12 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 tool: "yed",
                 version: "yEd / yFiles for Java 2.19",
                 units: "px",
+                fitMaxZoom: v(
+                    1,
+                    "measured in yEd's own drawings (graph-io/test/fidelity/oracles/gml-visualgraph-tree30.png, " +
+                        "gml-jgrapht-grid-territorio.png: Fit Content draws them at 100 percent, 820 of 1200 px and " +
+                        "310 of 900 px across)",
+                ),
                 roundedCornerRadius: cornerCap("yed"),
                 arrowhead: YED_ARROWHEAD,
                 // dashed is butt-capped `6w,2w`; dotted `0,4w` round-capped, a dot as long as the line is wide

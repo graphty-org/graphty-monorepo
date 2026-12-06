@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import { near } from "../benchmarks/compare/look-color.mjs";
+import { zoomUntilFound } from "../benchmarks/compare/zoom-until.mjs";
 
 import {
     band,
@@ -366,6 +367,42 @@ describe("health dashboard rows", () => {
             0,
         );
         assert.equal(near(box(tinted.map(([r, g, b]) => [b, g, r])), [255, 0, 0]), 0);
+    });
+});
+
+describe("zoomUntilFound", () => {
+    // At 50k-100k nodes no stretch of an edge is clear of nodes at the framed zoom, so the edge cases zoom in until
+    // one is (issue #11312).
+    it("zooms in until the search finds a target, and no further", async () => {
+        let zooms = 0;
+        let finds = 0;
+        const find = async () => (++finds > 3 ? ["e1"] : []);
+        const r = await zoomUntilFound(find, async () => zooms++, 20);
+        assert.deepEqual(r, { found: ["e1"], ticks: 3 });
+        assert.equal(zooms, 3);
+        assert.equal(finds, 4);
+    });
+
+    it("never zooms when the framed view already has a target, and gives up after the last tick", async () => {
+        let zooms = 0;
+        assert.deepEqual(
+            await zoomUntilFound(
+                async () => ["e1"],
+                async () => zooms++,
+                20,
+            ),
+            { found: ["e1"], ticks: 0 },
+        );
+        assert.equal(zooms, 0);
+        assert.deepEqual(
+            await zoomUntilFound(
+                async () => [],
+                async () => zooms++,
+                5,
+            ),
+            { found: [], ticks: 5 },
+        );
+        assert.equal(zooms, 5);
     });
 });
 

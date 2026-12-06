@@ -1471,12 +1471,13 @@ export class DataManager implements Manager {
     }
 
     /**
-     * The undirected view of a snapshot when one was already derived, without deriving one.
+     * The undirected view of a snapshot if one was derived, deriving none.
      * @param snapshot - a snapshot this manager produced
-     * @returns the derived graph, or undefined
+     * @returns the derived graph, or undefined when none was derived
+     * @internal
      */
-    undirectedIfDerived(snapshot: GraphSnapshot): DerivedGraph | undefined {
-        return this.store.undirectedIfDerived(snapshot);
+    peekUndirected(snapshot: GraphSnapshot): DerivedGraph | undefined {
+        return this.store.peekUndirected(snapshot);
     }
 
     /**

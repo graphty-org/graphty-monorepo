@@ -213,8 +213,9 @@ function* framedBoxes(
 
 /**
  * A row drawn with no `Node`, boxed in the transform the batches draw in: the one box zoom-to-fit, the camera views
- * and picking all measure such a row by. A batched row is never turned and carries no border, so its box is its half
- * extents about its source's box center, which a shape not centered on its origin holds off its place.
+ * and picking all measure such a row by. A batched row is never turned, so its box is its half extents about its
+ * source's box center, which a shape not centered on its origin holds off its place, grown by its border as
+ * `Node.framingBounds` grows a node's.
  * @param table - The row table.
  * @param row - The row.
  * @param off - Where its source's box is centered about its place, unscaled; the place itself when not given.
@@ -226,13 +227,17 @@ export function columnRowBox(
     off: Readonly<{ x: number; y: number; z: number }> | undefined,
 ): { place: Vector3; center: Vector3; half: Vector3 } {
     const place = columnCenter(table, row);
-    const { half, scale } = table.extentOf(row);
+    const { half, scale, border } = table.extentOf(row);
     const center = place.clone();
     if (off !== undefined) {
         center.addInPlaceFromFloats(off.x * scale, off.y * scale, off.z * scale);
     }
 
-    return { place, center, half: new Vector3(half.x, half.y, half.z) };
+    return {
+        place,
+        center,
+        half: new Vector3(Math.fround(half.x + border), Math.fround(half.y + border), Math.fround(half.z + border)),
+    };
 }
 
 /**
@@ -4538,6 +4543,7 @@ export class UpdateManager implements Manager {
         this.camera.setFitInsets(camera.fitInsets);
         this.camera.setFitBounds(camera.fitBounds);
         this.camera.setFitPadding(this.framing?.padding);
+        this.camera.setFitMaxZoom(this.fitMaxZoom());
         if (this.fitIsStale()) {
             // An input the last fit read changed before its picture was final: owe it again.
             this.fitRead = null;
@@ -5153,6 +5159,21 @@ export class UpdateManager implements Manager {
             const { min, max } = transitions.framing(box);
             this.camera.zoomToBoundingBox(new Vector3(min.x, min.y, min.z), new Vector3(max.x, max.y, max.z));
         }
+    }
+
+    /**
+     * The largest zoom the project setting `framing.maxZoom` allows, in CSS pixels per world unit: per position unit
+     * over the scale `graph-root` draws positions at (an XR gesture scales it).
+     * @returns The zoom, or undefined for no limit.
+     */
+    private fitMaxZoom(): number | undefined {
+        const zoom = this.framing?.maxZoom;
+        if (zoom === undefined) {
+            return undefined;
+        }
+
+        const scale = this.graphContext.getScene().getTransformNodeByName("graph-root")?.scaling.x ?? 1;
+        return zoom / (Math.abs(scale) || 1);
     }
 
     /**

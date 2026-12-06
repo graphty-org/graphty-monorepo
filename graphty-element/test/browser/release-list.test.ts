@@ -61,7 +61,7 @@ describe("the release list", () => {
         const data = graph.getDataManager();
 
         const previous = data.getSnapshot();
-        // Derived before the freeze, as an accelerator's layout derives the copy it uploads.
+        // Derived before the freeze, as a layout derives the copy it hands the accelerator.
         const previousUndirected = data.undirected(previous).snapshot;
         assert.notStrictEqual(previousUndirected, previous, "a directed graph has a distinct undirected copy");
 
@@ -80,21 +80,22 @@ describe("the release list", () => {
         assert.notInclude(released, next, "the snapshot the graph is now showing is NOT released");
     });
 
-    it("derives no undirected copy of a superseded snapshot just to release it (issue #11665)", async () => {
+    it("derives no undirected copy to release when nothing derived one", async () => {
+        // A copy derived for the release is one no accelerator was handed, and deriving it walks
+        // every edge: each pause of a paced million-edge load paid for one (issue #11665).
         const { graph, fake } = await graphWithFake(["a", "b", "c"]);
         const data = graph.getDataManager();
-        const previous = data.getSnapshot();
+        data.getSnapshot();
         const derived = storeCounters.undirectedDerivations;
 
-        await graph.addNodes([{ id: "d" }]);
-        assert.notStrictEqual(data.getSnapshot(), previous, "adding a node froze a new snapshot");
+        const freezes = 5;
+        for (let step = 0; step < freezes; step++) {
+            await graph.addNodes([{ id: `n${String(step)}` }]);
+            data.getSnapshot();
+        }
 
-        assert.include(fake.calls.release, previous, "the superseded snapshot was released");
-        assert.strictEqual(
-            storeCounters.undirectedDerivations,
-            derived,
-            "a copy no accelerator was handed is not symmetrized from the whole edge list on each freeze",
-        );
+        assert.strictEqual(storeCounters.undirectedDerivations, derived, "five freezes derived no undirected copy");
+        assert.strictEqual(fake.calls.release.length, freezes, "each freeze released the snapshot it replaced");
     });
 
     it("leaves an accelerator that implements no release alone", async () => {

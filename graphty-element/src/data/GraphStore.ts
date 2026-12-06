@@ -2938,11 +2938,12 @@ export class GraphStore {
     }
 
     /**
-     * The undirected view of a snapshot when {@link undirected} already derived it, without deriving one.
+     * The undirected view of a snapshot if one was derived, deriving none: what an accelerator can
+     * have been handed, and so all there is to release.
      * @param s - a snapshot this store produced
      * @returns the cached DerivedGraph, or undefined when none was derived
      */
-    undirectedIfDerived(s: GraphSnapshot): DerivedGraph | undefined {
+    peekUndirected(s: GraphSnapshot): DerivedGraph | undefined {
         return this.undirectedCache.get(s);
     }
 

@@ -63,6 +63,9 @@ export type IssueId = string; // eslint-disable-line sonarjs/redundant-type-alia
  *   Read once the location map has loaded the gazetteer.
  * - `location-ambiguous`: place names more than one place matches even after narrowing, so the
  *   most populous was taken; `count` is the rows, `params.examples` a few names.
+ * - `location-unplaced`: nodes whose coordinates are blank, unreadable or out of range, so they
+ *   have no place on the map; `count` is the nodes, `params.ids` their ids, `params.columns` the
+ *   location column or the latitude and longitude columns. `column` is set for one location column.
  *
  * OPEN UNION: codes may be added in a minor release; handle unknown codes.
  * @since 3.30.0
@@ -81,7 +84,8 @@ export type IssueCode =
     | "mixed-type"
     | "could-be-yes-no"
     | "location-unmatched"
-    | "location-ambiguous";
+    | "location-ambiguous"
+    | "location-unplaced";
 
 /**
  * A fix `data.fix` can apply to an issue that lists it.
@@ -307,7 +311,7 @@ export interface IssueInput {
     readonly edges: readonly EdgeRecord[];
     readonly directed: boolean;
     readonly state: IssueState;
-    /** The node location column of place names, and its rows the gazetteer could not place. */
+    /** The node location columns, and their rows with no place on the map. */
     readonly places?: PlaceRows | null;
     /**
      * The steps merging each node into another, read from the graph when the fix runs, the other
@@ -317,18 +321,21 @@ export interface IssueInput {
     readonly mergeNodes?: (into: ReadonlyMap<NodeId, NodeId>) => readonly SessionCommand[];
 }
 
-/** A node column of place names read through the gazetteer: its unmatched and ambiguous rows. */
-interface PlaceRows {
-    readonly column: string;
+/** The node location columns and the rows of `nodes` with no place on the map. */
+export interface PlaceRows {
+    /** The location column, or the latitude and longitude columns. */
+    readonly columns: readonly string[];
     /** Rows of `nodes` whose name no place matches. */
     readonly unmatched: readonly number[];
     /** Rows of `nodes` whose name several places match. */
     readonly ambiguous: readonly number[];
+    /** Rows of `nodes` whose coordinates are blank, unreadable or out of range. */
+    readonly unplaced: readonly number[];
 }
 
 /**
- * The issues of the location column of place names: names nothing matched, and names several
- * places matched. Neither has a fix; the reader edits the names or narrows them.
+ * The issues of the location columns: place names nothing matched, place names several places
+ * matched, and coordinates that give no point. None has a fix; the reader edits the values.
  * @param input - The records and the place rows.
  * @returns The issues found.
  */
@@ -338,17 +345,18 @@ function placeIssues(input: IssueInput): FoundIssue[] {
         return [];
     }
 
-    const ref = Object.freeze({ kind: "node" as const, name: places.column });
+    const [column] = places.columns;
+    const ref = Object.freeze({ kind: "node" as const, name: column });
     const found: FoundIssue[] = [];
     const add = (code: IssueCode, rows: readonly number[]): void => {
         if (rows.length === 0) {
             return;
         }
 
-        const examples = [...new Set(rows.map((row) => nodes[row]?.[places.column]))].slice(0, EXAMPLES);
+        const examples = [...new Set(rows.map((row) => nodes[row]?.[column]))].slice(0, EXAMPLES);
         found.push({
             issue: {
-                id: `${code}:node:${places.column}`,
+                id: `${code}:node:${column}`,
                 code,
                 column: ref,
                 count: rows.length,
@@ -360,6 +368,22 @@ function placeIssues(input: IssueInput): FoundIssue[] {
     };
     add("location-unmatched", places.unmatched);
     add("location-ambiguous", places.ambiguous);
+    if (places.unplaced.length > 0) {
+        const ids = places.unplaced.map((row) => nodes[row].id);
+        found.push({
+            issue: {
+                id: `location-unplaced:node:${places.columns.join("+")}`,
+                code: "location-unplaced",
+                ...(places.columns.length === 1 ? { column: ref } : {}),
+                count: ids.length,
+                params: { ids, columns: places.columns },
+                fixes: [],
+            },
+            affected: { kind: "node", ids },
+            plan: () => ({ steps: [], state, result: { nodes: 0, edges: 0 } }),
+        });
+    }
+
     return found;
 }
 

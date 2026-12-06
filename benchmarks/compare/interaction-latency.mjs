@@ -3930,7 +3930,7 @@ const GRAPHS = {
         open: (page) => openFile(page, join(FILES, "staff-50k.graphml")),
     },
     ...Object.fromEntries(
-        [1000, 10000, 50000, 100000].map((n) => [
+        [1000, 5000, 10000, 50000, 100000].map((n) => [
             `gen-${K(n)}`,
             { label: `generated ${K(n)} (file)`, open: (page, dir) => openFile(page, genFile(n, dir)), time: true },
         ]),

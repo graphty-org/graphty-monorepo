@@ -117,6 +117,48 @@ describe.each(["batched", "objects"] as const)("internal walks on %s", (path) =>
         }
     });
 
+    it("the view log leaves a hidden node out of the drawn count (issue #10875)", async () => {
+        await GraphtyLogger.configure({ enabled: true, level: LogLevel.INFO });
+        const logged = new Promise<LogRecord>((resolve) => {
+            GraphtyLogger.addSink({
+                name: SINK,
+                write: (record) => {
+                    if (record.message === "drawn after return") {
+                        resolve(record);
+                    }
+                },
+            });
+        });
+
+        const el = await element(path);
+        await el.graph.setLayout("fixed", { dim: 3 });
+        await el.session.data.addNodes(NODES);
+        // The visibility filter: on batched it marks the rows hidden in the row table and leaves them in their batch.
+        const shown = NODES.map(({ id }) => id).filter((id) => !MEMBERS.includes(id));
+        await el.session.visibility.set({ kind: "member", of: { nodes: shown } });
+        await el.waitForSettled();
+        await el.waitForStableFrame();
+
+        const lost = new Promise<void>((resolve) => {
+            el.addEventListener(
+                "render-lost",
+                () => {
+                    resolve();
+                },
+                { once: true },
+            );
+        });
+        const extension = contextOf(el.graph).getExtension("WEBGL_lose_context");
+        assert.isNotNull(extension);
+        extension.loseContext();
+        await lost;
+        await el.restartRenderer();
+        const drawn = await logged;
+
+        assert.strictEqual(drawn.data?.nodes, COUNT);
+        assert.strictEqual(drawn.data?.nodesDrawn, COUNT - MEMBERS.length, "a hidden node is not drawn");
+    });
+
     it.for([
         ["ngraph", "before"],
         ["d3", "before"],

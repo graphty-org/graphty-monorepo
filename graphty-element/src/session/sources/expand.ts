@@ -16,7 +16,7 @@ import { columnsMapping, sourceGraph, toRecords } from "../../data/graph-io-impo
 import { GraphtyError } from "../../errors/GraphtyError";
 import type { SourceCollapseCommand, SourceExpandCommand } from "../commands/source-expand";
 import type { CodedFact, CodedFactParam } from "../shared";
-import { originOf as originOfEndpoint, resolve as storedCredential } from "./credentialLookup";
+import { originOf, resolve as storedCredential } from "./credentialLookup";
 import { notYetRun, toGraphtyError } from "./errors";
 import type { RunningExpansion, SourceHost } from "./host";
 import { isSourceFactKey, sourceFactKeys, sourceFactsOf, sourceLoadsOf } from "./ids";
@@ -105,15 +105,6 @@ export function factParams(details: unknown): Record<string, CodedFactParam> {
     }
 
     return params;
-}
-
-/**
- * The origin of a recorded endpoint.
- * @param endpoint - origin and path, or null
- * @returns the origin, or "" when there is none
- */
-function originOf(endpoint: string | null): string {
-    return endpoint === null ? "" : originOfEndpoint(endpoint);
 }
 
 /**
@@ -339,34 +330,10 @@ async function expandGroup(
     options: ExpandOptions,
 ): Promise<Added> {
     host.emit("source:expand-start", { seeds });
-    // A capped expansion of one node continues from where it stopped.
-    const facts = seeds.length === 1 ? sourceFactsOf(host.node(seeds[0])) : {};
-    const cursor = facts.expansion === "partial" ? (facts.next as SourceCursor | null | undefined) : undefined;
-    const credential =
-        options.credential ?? (await storedCredential(host.owner, load.source, originOf(load.endpoint), load.config));
-
-    let fetched: ImportGraphResult;
+    // Whatever throws after the start, the credential lookup included, ends it with a failure.
+    let added: Added;
     try {
-        fetched = await expandFromSource(
-            load.source,
-            {
-                params: load.config,
-                ids: seeds,
-                ...definedOnly({
-                    depth: options.depth,
-                    direction: options.direction,
-                    limit: options.limit,
-                    relationshipTypes: options.relationshipTypes,
-                }),
-            },
-            definedOnly({
-                endpoint: load.endpoint ?? undefined,
-                credential,
-                cursor: cursor ?? undefined,
-                signal: options.signal,
-                fetch: options.fetch,
-            }),
-        );
+        added = await fetchAndMerge(host, load, seeds, options);
     } catch (error) {
         const thrown = toGraphtyError(error);
         const coded = thrown instanceof GraphtyError ? thrown : null;
@@ -377,6 +344,58 @@ async function expandGroup(
         throw thrown;
     }
 
+    host.emit("source:expanded", {
+        code: "I_SOURCE_EXPANDED",
+        params: { seeds: seeds.map(String), added: [added.nodes, added.edges], partial: added.partial },
+    });
+    return added;
+}
+
+/**
+ * Fetch one group of seeds from its source and merge what arrives as one step.
+ * @param host - the session pieces
+ * @param load - the load they came from
+ * @param seeds - the seeds
+ * @param options - the options
+ * @returns what the expansion added
+ */
+async function fetchAndMerge(
+    host: SourceHost,
+    load: SourceLoadRecord,
+    seeds: readonly NodeId[],
+    options: ExpandOptions,
+): Promise<Added> {
+    // A capped expansion of one node continues from where it stopped.
+    const facts = seeds.length === 1 ? sourceFactsOf(host.node(seeds[0])) : {};
+    const cursor = facts.expansion === "partial" ? (facts.next as SourceCursor | null | undefined) : undefined;
+    // No recorded endpoint means no origin to look a credential up by, as at load.
+    const credential =
+        options.credential ??
+        (load.endpoint === null
+            ? undefined
+            : await storedCredential(host.owner, load.source, originOf(load.endpoint), load.config));
+
+    const fetched: ImportGraphResult = await expandFromSource(
+        load.source,
+        {
+            params: load.config,
+            ids: seeds,
+            ...definedOnly({
+                depth: options.depth,
+                direction: options.direction,
+                limit: options.limit,
+                relationshipTypes: options.relationshipTypes,
+            }),
+        },
+        definedOnly({
+            endpoint: load.endpoint ?? undefined,
+            credential,
+            cursor: cursor ?? undefined,
+            signal: options.signal,
+            fetch: options.fetch,
+        }),
+    );
+
     const next = fetched.report.source?.next ?? null;
     const expansion = host.ledger.addExpansion(load.key, {
         ids: seeds,
@@ -386,12 +405,7 @@ async function expandGroup(
     const command = mergeCommand(host, fetched, expansion.key, seeds, next, options.layout ?? "continue");
     const before = host.edges().length;
     await host.dispatch(command);
-    const added = { nodes: command.nodes.length, edges: host.edges().length - before, partial: next !== null };
-    host.emit("source:expanded", {
-        code: "I_SOURCE_EXPANDED",
-        params: { seeds: seeds.map(String), added: [added.nodes, added.edges], partial: added.partial },
-    });
-    return added;
+    return { nodes: command.nodes.length, edges: host.edges().length - before, partial: next !== null };
 }
 
 /**

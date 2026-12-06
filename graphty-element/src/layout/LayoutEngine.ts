@@ -40,6 +40,41 @@ export interface EdgeRow {
 }
 
 /**
+ * How far a node reaches, for `nodeGap`: its radius (`Node.layoutRadius`), and its drawn half extents when it is not
+ * round (null for a sphere).
+ */
+export interface RowExtent {
+    readonly radius: number;
+    readonly half: Readonly<{ x: number; y: number; z: number }> | null;
+}
+
+/** Where a row drawn with no `Node` finds its row, and the element's array its body publishes into. */
+export interface D3RowSource {
+    getSnapshot(): GraphSnapshot;
+    readonly positions: ElementPositions;
+    /** How far a node's row reaches as the row table measured it; null for no row, or before it is measured. */
+    extentOf?(id: NodeIdType): RowExtent | null;
+}
+
+/**
+ * How an engine takes rows stored with no `Node` or `Edge` (renderPath "batched") as bodies of its
+ * own: see `LayoutEngine.rowTaker`.
+ * @internal
+ */
+export interface RowBodies {
+    /** Give each of these rows a body, reading its place and size from `source`. */
+    addRows(ids: readonly NodeIdType[], source: D3RowSource): void;
+    /** Drop the bodies of these rows. */
+    removeRows(ids: Iterable<NodeIdType>): void;
+    /** Link the bodies of these edge rows. */
+    addEdgeRows(rows: readonly EdgeRow[]): void;
+    /** Drop the links of these edge rows, by edge id. */
+    removeEdgeRows(keys: Iterable<string>): void;
+    /** Carry an edge row's link over to the `Edge` built for it; false when the row has none. */
+    adoptEdgeRow(key: string, e: Edge): boolean;
+}
+
+/**
  * A point in the graph's scene, in scene units: where a layout puts a node, or one end of an edge.
  */
 export interface Position {
@@ -382,6 +417,8 @@ export const layoutEngineInternals = {} as {
      * the whole graph's view when the whole graph was chosen by name. See `LayoutEngine.workingGraph`.
      */
     setWorkingSource(engine: LayoutEngine, source: () => WorkingView | null): void;
+    /** See `LayoutEngine.rowTaker`; null for no engine. */
+    rowTaker(engine: LayoutEngine | null | undefined): RowBodies | null;
     /** Whether the engine lays out this node: always, unless its working graph hides it. */
     takesNode(engine: LayoutEngine, n: Node): boolean;
     /** Whether the engine lays out this edge: always, unless its working graph hides it or an end. */
@@ -410,6 +447,12 @@ export const layoutEngineInternals = {} as {
     rest(engine: LayoutEngine, resting: boolean): void;
     /** How many doubles the engine's publish scratch holds. */
     scratchHeld(engine: LayoutEngine): number;
+    /**
+     * Take one step unseen: whatever the engine publishes from inside its own `step()` leaves every
+     * placed row where it is, so the element alone decides when a reduced-motion run is drawn (issue
+     * #11628). A row with no coordinate yet is still placed.
+     */
+    stepUnseen(engine: LayoutEngine): void;
 };
 
 /**
@@ -602,6 +645,14 @@ export abstract class LayoutEngine {
             }
         };
         layoutEngineInternals.scratchHeld = (engine) => engine.scratchRows.length + engine.scratchCoords.length;
+        layoutEngineInternals.stepUnseen = (engine) => {
+            engine.#unseen = true;
+            try {
+                engine.step();
+            } finally {
+                engine.#unseen = false;
+            }
+        };
         // An edge the working graph hides is drawn and, by design, never held.
         layoutEngineInternals.edgeProblems = (engine, drawn) =>
             engine.edgeProblems(
@@ -633,6 +684,7 @@ export abstract class LayoutEngine {
         layoutEngineInternals.setWorkingSource = (engine, source) => {
             engine.workingSource = source;
         };
+        layoutEngineInternals.rowTaker = (engine) => engine?.rowTaker ?? null;
         layoutEngineInternals.takesNode = (engine, n) => engine.takesNode(n);
         layoutEngineInternals.takesEdge = (engine, e) => engine.takesEdge(e);
         layoutEngineInternals.positionOf = (engine, n) => {
@@ -755,6 +807,9 @@ export abstract class LayoutEngine {
     private scratchCoords = new Float64Array(0);
     /** Whether the element has stopped stepping this engine; see `layoutEngineInternals.rest`. */
     private resting = false;
+
+    /** Set while the element steps the engine unseen; see `layoutEngineInternals.stepUnseen`. */
+    #unseen = false;
 
     /**
      * The box the last {@link LayoutEngine.publishColumn} left the rows it was handed in: min x, y, z
@@ -895,6 +950,27 @@ export abstract class LayoutEngine {
      * @internal
      */
     get spacesBySize(): boolean {
+        return false;
+    }
+
+    /**
+     * How this engine takes rows stored with no `Node` or `Edge` as bodies of its own, or null when
+     * it lays out only what it is handed as `Node`s and `Edge`s, or reads every row from the snapshot.
+     * The element reaches it through `layoutEngineInternals.rowTaker`.
+     * @returns The hand-over, or null.
+     * @internal
+     */
+    protected get rowTaker(): RowBodies | null {
+        return null;
+    }
+
+    /**
+     * Whether a 2D/3D switch starts this engine from the element's arrangement (see
+     * {@link LayoutEngine.loadArrangement}) instead of placing its bodies from the seed.
+     * @returns True when it does.
+     * @internal
+     */
+    get startsFromArrangement(): boolean {
         return false;
     }
 
@@ -1231,6 +1307,10 @@ export abstract class LayoutEngine {
             return placed ? "kept" : "hidden";
         }
 
+        if (placed && this.#unseen) {
+            return "kept";
+        }
+
         return null;
     }
 
@@ -1453,7 +1533,8 @@ export abstract class LayoutEngine {
         // drawn somewhere; from then on it stays where that put it.
         if (
             intent === "layout" &&
-            (positions.isPinned(index) || ((this.isHeld(index) || this.hidesRow(index)) && positions.isPlaced(index)))
+            (positions.isPinned(index) ||
+                ((this.isHeld(index) || this.hidesRow(index) || this.#unseen) && positions.isPlaced(index)))
         ) {
             return false;
         }
@@ -2915,6 +2996,29 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         this.keepArrangement();
         super.loadArrangement();
         this.#adoptRows();
+        this.holdArray();
+    }
+
+    /**
+     * The array's `changes` when this engine last held every row as the array has it: after it published its whole
+     * answer, or took the array's. A row the array logs no change of since holds what the engine holds, so a write
+     * of a few rows is taken by those rows alone (see `LayoutManager.loadArrangement`). -1 before either.
+     * @returns The count.
+     * @internal
+     */
+    get heldAt(): number {
+        return this.#heldAt;
+    }
+
+    #heldAt = -1;
+
+    /**
+     * Note that this engine now holds every row as the array has it, after the element handed it the rows changed
+     * since {@link StaticLayoutEngine.heldAt}.
+     * @internal
+     */
+    holdArray(): void {
+        this.#heldAt = layoutEngineInternals.positions(this).changes;
     }
 
     /**
@@ -3232,6 +3336,7 @@ export abstract class StaticLayoutEngine extends LayoutEngine {
         // One still waiting for an asynchronous answer is published every frame, so it keeps it.
         try {
             this.#publishComputed();
+            this.holdArray();
         } finally {
             if (this.isSettled) {
                 this.releasePublishScratch();

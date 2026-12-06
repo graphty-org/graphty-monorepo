@@ -365,9 +365,10 @@ const SHARED_FILES = [
 
 /**
  * The jobs a round starts, from the free-queue scan's cache and the live queue. Claude judges the groups in the scan;
- * this enforces them: issues no longer in the queue drop out, and jobs that share a (non-shared) file or a family label
- * merge, up to four issues, each job led by its issue earliest in the queue, in the queue's order. A scan job of more
- * than four splits into consecutive jobs in queue order. A top-10 issue the scan put nowhere becomes its own job marked
+ * this enforces them: issues no longer in the queue drop out, and jobs that share a family label merge, up to four
+ * issues, each job led by its issue earliest in the queue, in the queue's order. Jobs that only share a (non-shared)
+ * file stay apart: that is a collision, not a group (#11475), so the later one waits on the earlier (`after`, marked
+ * by markOverlaps). A scan job of more than four splits into consecutive jobs in queue order. A top-10 issue the scan put nowhere becomes its own job marked
  * `unscanned`, and `rescan` names those issues so the round starts the scan again without waiting for it.
  * @param cache the parsed free-queue.json, or null when missing
  * @param q the queue, from queue()
@@ -407,9 +408,7 @@ export function jobs(cache, q, now) {
     for (const j of cleaned) {
         const fam = families(j);
         const into = merged.find(
-            (m) =>
-                m.issues.length + j.issues.length <= MAX_JOB &&
-                (m.files.some((f) => j.files.includes(f)) || families(m).some((f) => fam.includes(f))),
+            (m) => m.issues.length + j.issues.length <= MAX_JOB && families(m).some((f) => fam.includes(f)),
         );
         if (!into) {
             merged.push(j);
@@ -429,8 +428,35 @@ export function jobs(cache, q, now) {
     for (const n of rescan) {
         out.push({ lead: n, priority: byNumber.get(n).priority, issues: [n], files: [], why: "", unscanned: true });
     }
-    return { jobs: out.sort((a, b) => pos.get(a.lead) - pos.get(b.lead)), rescan };
+    return { jobs: markOverlaps(out.sort((a, b) => pos.get(a.lead) - pos.get(b.lead))), rescan };
 }
+
+/**
+ * Marks each job that shares a non-shared file with an earlier job as waiting on it: `after` the earlier job's lead
+ * and `shares` the file. Sharing a file is a collision (issue-round step 4), never a reason to group (#11475).
+ * @param list jobs in start order, each `{ lead, files }`
+ * @returns the same list
+ */
+export function markOverlaps(list) {
+    list.forEach((j, k) => {
+        const own = (j.files ?? []).filter((f) => !SHARED_FILES.some((r) => r.test(f)));
+        for (const e of list.slice(0, k)) {
+            const shares = own.find((f) => (e.files ?? []).includes(f));
+            if (shares) {
+                Object.assign(j, { after: e.lead, shares });
+                break;
+            }
+        }
+    });
+    return list;
+}
+
+/**
+ * The note of a job markOverlaps marked.
+ * @param j the job
+ * @returns `; waits on #a (shares <file>)`, or "" for a job that waits on none
+ */
+export const afterNote = (j) => (j.after ? `; waits on #${j.after} (shares ${j.shares})` : "");
 
 /**
  * The `taken` marker for a job's issues; refuses a job with no files, which step 4's collision check needs.
@@ -628,6 +654,22 @@ const workingIn = (c, f) => {
     return null;
 };
 
+// The newest of the claim's marker, its branch's head commit and a change in its worktree, in ms.
+const activityAt = (c, f) =>
+    Math.max(c.at || 0, c.branch ? f.branchCommitAt(c.branch) : 0, c.worktree ? f.worktreeChangedAt(c.worktree) : 0);
+
+// The claim's own work going on now: activity in the last 60 minutes, a test-slot ticket or uncommitted edits in its
+// worktree, or its subagent's transcript written in the last 30 minutes; null when none.
+const ownWork = (c, f, now) => {
+    const at = activityAt(c, f);
+    if (now - at < CLAIM_ACTIVE_MS) return { live: true, why: `active ${Math.round((now - at) / MIN)} min ago`, at };
+    const working = c.worktree && workingIn(c, f);
+    if (working) return { live: true, why: working, at };
+    if (c.session && c.branch && now - f.transcriptAt(c.session, c.branch) < TRANSCRIPT_MS)
+        return { live: true, why: "its subagent is writing", at };
+    return null;
+};
+
 /**
  * Whether a claim is live. Live when ANY holds: an open pull request on its branch (claimsCommand leaves out one red or
  * conflicting with no head commit for 6 hours, stalledPr: with no other evidence that claim is stranded, kept and
@@ -645,24 +687,20 @@ const workingIn = (c, f) => {
  */
 export function judgeClaim(c, f, now) {
     const held = heldNow(c, f, now);
+    // Work naming the issue holds only the issue; the claim's own work going on now holds its branch too (#11413:
+    // fix-red jobs were offered on pull requests their sessions had pushed to minutes before, or were editing).
+    if (held?.byWork && c.kind !== "released") return ownWork(c, f, now) ?? held;
     if (held) return held;
     // Named only by a pull request red or conflicting with no head commit for 6 hours (#9136): not live work, but never
     // released either, or a second job would start on an issue an open pull request still names: it is stranded.
     const stale = f.stalledBy?.(c.n);
     if (c.kind === "released" && !stale)
         return { live: false, why: "released, label left on", at: c.at, labelOnly: true };
-    const at = Math.max(
-        c.at || 0,
-        c.branch ? f.branchCommitAt(c.branch) : 0,
-        c.worktree ? f.worktreeChangedAt(c.worktree) : 0,
-    );
+    const own = ownWork(c, f, now);
+    if (own) return own;
+    const at = activityAt(c, f);
     const ago = `${Math.round((now - at) / MIN)} min`;
-    if (now - at < CLAIM_ACTIVE_MS) return { live: true, why: `active ${ago} ago`, at };
     if (c.branch && f.openPrBranches.has(c.branch)) return { live: true, why: "open pull request", at, byWork: true };
-    const working = c.worktree && workingIn(c, f);
-    if (working) return { live: true, why: working, at };
-    if (c.session && c.branch && now - f.transcriptAt(c.session, c.branch) < TRANSCRIPT_MS)
-        return { live: true, why: "its subagent is writing", at };
     if (c.session && c.session !== f.roundSession && now - at < OTHER_SESSION_MS && f.sessionAlive(c.session))
         return { live: true, why: "its session is alive", at };
     const commits = c.branch || c.worktree ? f.commitsAhead(c.branch, c.worktree) : 0;
@@ -1148,7 +1186,9 @@ function jobsCommand(result, rest) {
     const lines = result.jobs.map((j) => {
         if (j.unscanned) return `job ${hashes(j.issues)} ${j.priority} unscanned -- not in the free-queue scan`;
         const why = j.why || "no reason given";
-        return ascii(`job ${hashes(j.issues)} ${j.priority} -- ${why}; files ${j.files.join(" ") || "none named"}`);
+        return ascii(
+            `job ${hashes(j.issues)} ${j.priority} -- ${why}; files ${j.files.join(" ") || "none named"}${afterNote(j)}`,
+        );
     });
     const issues = result.jobs.reduce((t, j) => t + j.issues.length, 0);
     const grouped = result.jobs.filter((j) => j.issues.length > 1).length;

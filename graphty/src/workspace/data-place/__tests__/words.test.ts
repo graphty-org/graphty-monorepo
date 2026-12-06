@@ -240,6 +240,10 @@ describe("a Sources entry's count words", () => {
         assert.equal(countWords(load({ nodes: 4, edges: 0 }, { total: 12 })), "4 of 12 nodes, 0 edges");
         assert.equal(countWords(load({ nodes: 60, edges: 0 }, { total: 60 })), "60 nodes, 0 edges", "nothing partial");
     });
+
+    it("marks a load an expansion's limit cut short as capped", () => {
+        assert.equal(countWords(load({ nodes: 23, edges: 22 }, { capped: 1 })), "23 nodes, 22 edges, capped");
+    });
 });
 
 describe("what uses a result", () => {

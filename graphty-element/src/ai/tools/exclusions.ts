@@ -99,6 +99,7 @@ const CAMERA_VERBS: Readonly<Record<string, readonly string[]>> = {
         "setCameraZoom",
         "setCameraPan",
         "zoomStep",
+        "cameraStep",
         "setCameraMode",
         // The camera action applies a saved view's camera by name; view.restore brings back the
         // rest it keeps too, a write.
@@ -688,7 +689,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
         kind: BY_DESIGN,
     },
     { root: "TimeApi", members: ["series"], reason: "raw-data", kind: BY_DESIGN },
-    { root: "TimeApi", members: ["parse"], reason: "mechanism", kind: BY_DESIGN },
+    { root: "TimeApi", members: ["parse", "parseSpan", "calendarOf"], reason: "mechanism", kind: BY_DESIGN },
     { root: "SessionShaders", members: ["approve"], reason: "reader-trust", kind: BY_DESIGN },
     { root: "SessionShaders", members: ["thumbnail"], reason: "raw-data", kind: BY_DESIGN },
     { root: "SessionShaders", members: ["describe"], reason: "covered-by", by: "shaders.list", kind: BY_DESIGN },
@@ -1292,6 +1293,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "init",
             "dispose",
             "loadArrangement",
+            "tookRowsOnly",
             "step",
             "stepBatch",
             "takeFrameHold",

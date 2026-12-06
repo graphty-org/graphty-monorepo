@@ -201,6 +201,21 @@ async function mouseEvent(
 }
 
 /**
+ * Stamps for the events of one quick gesture, the first now and each next one a millisecond later, in the
+ * protocol's seconds since the epoch. Left out, the browser stamps each event when its message arrives, and
+ * the press and release of a click are two messages relayed separately from the test page through the
+ * vitest server: a stall of that relay between them put 300 ms and more between the stamps, and the element,
+ * which tells a click from a long press by the stamps (NodeBehavior.ts pointerEventTime), selected nothing
+ * (issue #11471). Stamped here, a gesture sent as a quick one is a quick one however late its messages land.
+ * @returns The stamp for the next event of the gesture.
+ */
+function gestureClock(): () => number {
+    const start = Date.now();
+    let step = 0;
+    return () => (start + step++) / 1000;
+}
+
+/**
  * Move a pen hovering over the screen, its tip not touching it.
  * @param element - The element the point is on.
  * @param point - Where to.
@@ -216,9 +231,10 @@ export async function penHover(element: Element, point: Point): Promise<void> {
  */
 export async function penTap(element: Element, point: Point): Promise<void> {
     await penHover(element, point);
+    const at = gestureClock();
     await Promise.all([
-        mouseEvent("mousePressed", element, point, 1, undefined, undefined, "left", 1, "pen"),
-        mouseEvent("mouseReleased", element, point, 0, undefined, undefined, "left", 1, "pen"),
+        mouseEvent("mousePressed", element, point, 1, undefined, at(), "left", 1, "pen"),
+        mouseEvent("mouseReleased", element, point, 0, undefined, at(), "left", 1, "pen"),
     ]);
 }
 
@@ -248,10 +264,11 @@ export async function click(
     // Press and release sent together, not one awaited after the other: the element counts a
     // press held over 300 ms as no click (Graph.ts CLICK_MAX_DURATION_MS), and on a loaded machine
     // the round trip between two awaited sends alone can take that long. The protocol delivers
-    // them in order.
+    // them in order, each stamped as part of one quick click (gestureClock).
+    const at = gestureClock();
     await Promise.all([
-        mouseEvent("mousePressed", element, point, 1, modifiers, undefined, button),
-        mouseEvent("mouseReleased", element, point, 0, modifiers, undefined, button),
+        mouseEvent("mousePressed", element, point, 1, modifiers, at(), button),
+        mouseEvent("mouseReleased", element, point, 0, modifiers, at(), button),
     ]);
 }
 
@@ -265,10 +282,11 @@ export async function click(
  */
 export async function shakyClick(element: Element, point: Point, shaken: Point): Promise<void> {
     await mouseEvent("mouseMoved", element, point, 0);
+    const at = gestureClock();
     await Promise.all([
-        mouseEvent("mousePressed", element, point, 1),
-        mouseEvent("mouseMoved", element, shaken, 1),
-        mouseEvent("mouseReleased", element, shaken, 0),
+        mouseEvent("mousePressed", element, point, 1, undefined, at()),
+        mouseEvent("mouseMoved", element, shaken, 1, undefined, at()),
+        mouseEvent("mouseReleased", element, shaken, 0, undefined, at()),
     ]);
 }
 
@@ -287,14 +305,15 @@ export async function rightClick(element: Element, point: Point): Promise<void> 
  * events are sent together, as a mouse sends them; the protocol delivers them in order.
  * @param element - The element the point is on.
  * @param point - Where.
+ * @param shaken - Where the last release lands, when the hand drifted; the point by default.
  */
-export async function doubleClick(element: Element, point: Point): Promise<void> {
+export async function doubleClick(element: Element, point: Point, shaken = point): Promise<void> {
     await mouseEvent("mouseMoved", element, point, 0);
     await Promise.all([
         mouseEvent("mousePressed", element, point, 1, undefined, undefined, "left", 1),
         mouseEvent("mouseReleased", element, point, 0, undefined, undefined, "left", 1),
         mouseEvent("mousePressed", element, point, 1, undefined, undefined, "left", 2),
-        mouseEvent("mouseReleased", element, point, 0, undefined, undefined, "left", 2),
+        mouseEvent("mouseReleased", element, shaken, 0, undefined, undefined, "left", 2),
     ]);
 }
 

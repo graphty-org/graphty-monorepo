@@ -981,6 +981,11 @@ describe("batchableOf", () => {
         ["a solid's border, which turns with the camera", { shape: { type: "box" }, border: { width: 1 } }, false],
         ["a border in screen pixels", { shape: { type: "ellipse" }, border: { width: 1, screenWidth: 2 } }, false],
         ["a dashed border", { shape: { type: "ellipse" }, border: { width: 1, style: "dashed" } }, false],
+        [
+            "a database's border, which draws its rim as a decoration",
+            { shape: { type: "database" }, border: { width: 1 } },
+            false,
+        ],
         ["a style option added later", { laterOption: true }, false],
     ])("%s", (_name, over, batchable) => {
         assert.equal(batchableOf({ style: style(over) }, plain), batchable);

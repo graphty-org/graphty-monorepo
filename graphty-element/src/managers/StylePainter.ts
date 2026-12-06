@@ -130,15 +130,20 @@ const BATCHABLE_STYLE_KEYS: ReadonlySet<string> = new Set([
 /**
  * Whether a batch draws a style's border: a second batch of the border's source over the row's place
  * (`NodeBatches.syncBorder`). Only a flat shape's: a solid's ring turns to face the camera in 3D. Not one drawn in
- * screen pixels, nor a dashed, dotted or dash-dot one, whose ring a `Node` rebuilds as the zoom changes.
+ * screen pixels, nor a dashed, dotted or dash-dot one, whose ring a `Node` rebuilds as the zoom changes. Nor a
+ * database's, whose border also draws a rim across its face as a decoration only a `Node` builds.
  * @param style - The style.
  * @returns True when it has no border, or one a batch draws.
  */
 function batchableBorder(style: NodeStyleConfig): boolean {
     const { border } = style;
+    const shape = style.shape?.type ?? "";
     return (
         border === undefined ||
-        (isFlatShape(style.shape?.type ?? "") && border.screenWidth === undefined && !isPatternedBorder(border.style))
+        (isFlatShape(shape) &&
+            shape !== "database" &&
+            border.screenWidth === undefined &&
+            !isPatternedBorder(border.style))
     );
 }
 

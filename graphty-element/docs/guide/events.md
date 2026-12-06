@@ -58,9 +58,6 @@ when data arrives should skip those, or it starts the work again on every undo. 
 `code` on `operation-canceled` says why the operation stopped: `"queue-cleared"` or
 `"canceled"`. Write the words you show from it.
 
-There is no edge-click event. Edge meshes are not pickable, so nothing could emit one; it returns,
-with a serializable detail, when edge picking lands.
-
 ### The two load events count different things, and say so in their field names
 
 `data-loading-progress` counts RECORDS: how many node and edge records the source has handed over
@@ -208,6 +205,17 @@ words when a style layer gave it one (`edge.tooltip`):
 element.addEventListener("graphty-edge-hover", (e) => {
     const { edgeId, tooltip } = e.detail;
     console.log("Over edge:", edgeId, tooltip ?? "(no tooltip)");
+});
+```
+
+A click on an edge selects it, then `graphty-edge-click` carries the edge's id, its two ends, the
+pointer button and the modifier keys. Read the rest of the edge's data from the session:
+
+```javascript
+element.addEventListener("graphty-edge-click", (e) => {
+    const { edgeId, source, target, button, modifiers } = e.detail;
+    console.log("Clicked edge:", edgeId, source, "->", target, button, modifiers.shift);
+    console.log("Its data:", element.session.data.edge(edgeId));
 });
 ```
 

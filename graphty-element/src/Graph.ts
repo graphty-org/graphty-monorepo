@@ -58,6 +58,7 @@ interface ClickModifiers {
     button?: number;
     shiftKey?: boolean;
     ctrlKey?: boolean;
+    altKey?: boolean;
     metaKey?: boolean;
 }
 
@@ -6982,6 +6983,19 @@ export class Graph implements GraphContext {
             }
             this.session.selection.applyNow({ edges: [edgeId] }, op, "user");
         }
+        const ends = this.session.data.edge(edgeId);
+        this.eventManager.emitEdgeEvent("edge-click", {
+            edgeId,
+            source: ends?.source,
+            target: ends?.target,
+            button: event.button ?? 0,
+            modifiers: {
+                shift: event.shiftKey === true,
+                ctrl: event.ctrlKey === true,
+                alt: event.altKey === true,
+                meta: event.metaKey === true,
+            },
+        });
         this.session.elementClick({ edge: edgeId });
     }
 

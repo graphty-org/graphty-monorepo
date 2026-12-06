@@ -5382,8 +5382,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * layer prepares the others' bindings again), and the layers of the row it is read over.
      * @param below - The row it reads beneath, if any.
      * @param over - The row it reads over, if any.
-     * @returns The key, or null while a layer waits for its repaint (it reads its last paint) or
-     *     a row is unknown, when the agreement is kept under the whole stack instead.
+     * @returns The key, or null while a branches view or a view change is pending or a row is
+     *     unknown, when the agreement is kept under the whole stack instead.
      */
     const agreementStackKey = (below: StyleRowId | undefined, over: StyleRowId | undefined): string | null => {
         if (branchesShown !== null || viewPending !== 0) {
@@ -5398,13 +5398,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             return null;
         }
         const entries = [...read, ...parts.flatMap((layer) => byId().get(layer.id) ?? [])];
-        const waiting = (entry: CompiledLayer): boolean => {
-            const own = byId().get(entry.layer.id);
-            return own !== undefined && !repainted.has(own);
-        };
-        if (entries.some((entry) => waiting(entry))) {
-            return null;
-        }
+        // A layer waiting for its repaint is spelled by the bindings it reads now, as one painted
+        // is: the walk reads exactly those, so the answer read while its pass runs is kept for when
+        // the pass lands, rather than walked again for the same bindings (issue #11696).
         return JSON.stringify(
             entries.map((entry) => [
                 identityOf(entry),

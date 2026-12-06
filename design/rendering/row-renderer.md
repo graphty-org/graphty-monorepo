@@ -1814,7 +1814,7 @@ object per element. Stages 26 to 28 remove that reason.
   `objectEdges` all 1,000,000, so a million nodes and a million edges load and each may draw as an object of its own.
   With the experiment off the app writes no `limits` and the element's defaults stand. The start page's
   `fitsInBrowser` and `isLarge` still run on `DEFAULT_LIMITS`: they are called before an element exists, so they
-  have no session to read raised limits from. `CosmographFlag.real-element.test.tsx` loads 100,001 nodes and 100,000
+  have no session to read raised limits from. `BatchedDrawing.real-element.test.tsx` loads 100,001 nodes and 100,000
   edges into the workspace with the experiment on and reads every row drawn from `rowCounts`.
 
 ## 9. Edge-case rulings (input -> expected result)

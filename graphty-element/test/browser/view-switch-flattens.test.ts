@@ -32,8 +32,8 @@ const REACH = 1;
  */
 const SIZE_RATIO = 2;
 
-/** The limits the graphty app sets under its Cosmograph-inspired experiment, where #9279 was seen. */
-const COSMOGRAPH_LIMITS = {
+/** The limits the graphty app sets on its batched path, where #9279 was seen. */
+const APP_LIMITS = {
     renderCeiling: 1_000_000,
     edgesDrawn: 1_000_000,
     objectRows: 1_000_000,
@@ -66,7 +66,7 @@ describe.each([
         element.renderer = "webgl";
         element.renderPath = path;
         if (limits) {
-            element.limits = COSMOGRAPH_LIMITS;
+            element.limits = APP_LIMITS;
         }
         element.style.display = "block";
         element.style.width = "400px";

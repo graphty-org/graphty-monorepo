@@ -14,7 +14,6 @@ import type { GraphSession, Layer, LayerGroup, ValueGroup } from "@graphty/graph
 import { ActionIcon, Box, Button, Group, Menu, Stack, Text, TextInput, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
-import { cosmographOn } from "../features";
 import { GLYPHS } from "../glyphs";
 import { count as countOf } from "../inspector/words";
 import { useKeptEntry } from "../state/useKeptEntry";
@@ -1482,7 +1481,7 @@ export function GroupDetail({
 
     // Every property the Style tab draws that can vary, by section, for "+ Set another property".
     // A picture does not vary by a value yet (node-models design 13.7), so Fill offers no Picture here.
-    const offered = sectionsFor(target, { cosmograph: cosmographOn(session) }).map((section) => ({
+    const offered = sectionsFor(target).map((section) => ({
         title: section.title,
         items: section.channels.flatMap((channel) => {
             if (channel === "node.texture") {

@@ -113,4 +113,40 @@ describe("a switch between 2D and 3D on the objects path", () => {
             );
         }
     });
+
+    it("draws edges switched to 2D before their first paint in 2D's batch", async () => {
+        // An edge is built from its first paint (issue #10725): one the switch reached before that paint was
+        // built there in the old dimension, and its 3D line then drew under the 2D camera, filling the graph.
+        const element = document.createElement("graphty-element");
+        element.renderPath = "objects";
+        element.style.display = "block";
+        element.style.width = "400px";
+        element.style.height = "300px";
+        document.body.appendChild(element);
+        cleanups.push(() => {
+            element.remove();
+        });
+        await element.updateComplete;
+        await element.setViewMode("3d");
+        await element.graph.setLayout("fixed", { dim: 3 });
+        await element.session.data.addNodes(IDS.map((id, i) => ({ id, position: { x: i * 3 - 15, y: i % 3, z: 0 } })));
+        await element.session.data.addEdges(IDS.slice(1).map((id, i) => ({ source: IDS[i], target: id })));
+        const unpainted = [...edgesOf(element).values()].filter((edge) => edge.builtMesh === undefined).length;
+        await element.setViewMode("2d");
+        await element.graph.setLayout("fixed", { dim: 2 });
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+        assert.isAbove(unpainted, 0, "the switch reached edges not painted yet");
+
+        const fresh = edgesOf(await mounted("2d"));
+        for (const [source, edge] of edgesOf(element)) {
+            const other = fresh.get(source);
+            assert.isDefined(other);
+            assert.strictEqual(
+                edgeInternals.drawn(edge).lineBatch?.mesh.name,
+                edgeInternals.drawn(other).lineBatch?.mesh.name,
+                `the edge from ${source} is drawn in 2D's batch`,
+            );
+        }
+    });
 });

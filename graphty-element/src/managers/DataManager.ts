@@ -300,8 +300,10 @@ function collectDoomed(nodes: Iterable<Node>, edges: Iterable<Edge>, doomed: Set
         // A line drawn as a slot in a shared batch (instanced, or one plain mesh on a software
         // renderer) points `edge.mesh` at the batch, which still draws every other edge in it: the batch disposes itself with its last slot. Arrowheads
         // are always such slots (ArrowCap), so they own no mesh here.
-        if (!(edge.mesh instanceof AbstractMesh && (edge.mesh.hasThinInstances || isEdgeLineBatchMesh(edge.mesh)))) {
-            add(edge.mesh);
+        // An edge that has drawn nothing yet has no line to collect, and reading `mesh` would build one.
+        const mesh = edge.builtMesh;
+        if (!(mesh instanceof AbstractMesh && (mesh.hasThinInstances || isEdgeLineBatchMesh(mesh)))) {
+            add(mesh);
         }
     }
 }
@@ -1455,6 +1457,16 @@ export class DataManager implements Manager {
      */
     undirected(snapshot: GraphSnapshot): DerivedGraph {
         return this.store.undirected(snapshot);
+    }
+
+    /**
+     * The undirected view of a snapshot if one was derived, deriving none.
+     * @param snapshot - a snapshot this manager produced
+     * @returns the derived graph, or undefined when none was derived
+     * @internal
+     */
+    peekUndirected(snapshot: GraphSnapshot): DerivedGraph | undefined {
+        return this.store.peekUndirected(snapshot);
     }
 
     /**

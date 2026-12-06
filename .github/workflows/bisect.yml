@@ -10,10 +10,14 @@
 # macOS) is called for one point a round, with a concurrency group per point; the T4 only after the local NVIDIA card (`after_local_card`) and never past 4 paid
 # hours a bisect. The answer -- the culprit merge, or why no merge is named -- is the last round's job summary and
 # its `bisect-answer` artifact; the pipeline round opens the revert.
+#
+# A restart check (`restart_issue` set, dispatched by tools/release-due.mjs, #3454) is one confirm round on the restart
+# commit, with the red run's failing CI tests in `state`: its judge restarts the full run (release.yml mode restart)
+# when they pass, and lists those that still fail on the red issue instead.
 name: Bisect
 # the lane in the run name: tools/llm-spend.mjs and the health dashboard count an llm-lane bisect's points as paid LLM runs;
 # the range's green commit too: tools/full-run.mjs (bisectRunName) dispatches no second paid llm bisect from it (#8314)
-run-name: Bisect (${{ inputs.lane }} lane) from ${{ inputs.good }}
+run-name: ${{ inputs.restart_issue && format('Restart check for #{0} on {1}', inputs.restart_issue, inputs.bad) || format('Bisect ({0} lane) from {1}', inputs.lane, inputs.good) }}
 on:
     workflow_dispatch:
         inputs:
@@ -53,7 +57,11 @@ on:
                 type: string
                 default: ""
             state:
-                description: "set only by a round from before state_run: the bisect's state for its next round"
+                description: "set only by a round from before state_run, or a restart check: the bisect's state for its next round"
+                type: string
+                default: ""
+            restart_issue:
+                description: "set only by tools/release-due.mjs: a restart check for this red issue, not a bisect"
                 type: string
                 default: ""
 permissions: { contents: read }
@@ -323,7 +331,7 @@ jobs:
         if: ${{ always() && needs.plan.result == 'success' }}
         runs-on: ubuntu-24.04
         timeout-minutes: 10
-        permissions: { contents: read, actions: write } # dispatches the next round
+        permissions: { contents: read, actions: write, issues: write } # dispatches the next round or the restart; a restart check's comment
         steps:
             - uses: actions/checkout@v7
               with: { sparse-checkout: tools }
@@ -342,9 +350,15 @@ jobs:
                   mkdir -p results
                   # ponytail: wall time from the plan, queueing included, so the T4 cap errs on the safe side
                   echo "{\"sha\":\"$SHA\",\"status\":\"$STATUS\",\"minutes\":$(( ($(date +%s) - STARTED) / 60 + 1 ))}" > results/lane.json
+            - name: Restart the full run when the red run's tests pass
+              if: ${{ inputs.restart_issue != '' }}
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ISSUE: ${{ inputs.restart_issue }}
+              run: mkdir -p results && node tools/release-due.mjs check-result --state state/state.json --results results
             - name: Judge
               id: judge
-              if: ${{ needs.plan.outputs.done != 'true' }}
+              if: ${{ needs.plan.outputs.done != 'true' && inputs.restart_issue == '' }}
               run: mkdir -p results && node tools/bisect-ci.mjs judge --state state/state.json --results results --out next.json
             - uses: actions/upload-artifact@v7
               if: ${{ needs.plan.outputs.done != 'true' && steps.judge.outputs.done == 'false' }}

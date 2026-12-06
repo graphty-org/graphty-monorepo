@@ -444,3 +444,29 @@ describe("styleBudgetFor", () => {
         assert.strictEqual(styleBudgetFor(16, false), 16, "a shown frame keeps its 16 ms");
     });
 });
+
+// Issue #10721: a wait for the final picture also waits for the GPU to finish the frame that drew it, and a wait it
+// held timed out saying "the picture is final". The reason names the fence.
+describe("what the GPU owes a wait for the final picture", () => {
+    let graph: Graph;
+
+    beforeEach(async () => {
+        graph = await createTestGraph();
+    });
+
+    afterEach(() => {
+        cleanupTestGraph(graph);
+    });
+
+    it("names the unfinished frame until its fence signals, and nothing once it has", () => {
+        const updateManager = graph.getUpdateManager();
+        let finished = false;
+        updateManager.gpuFrames = { fenced: () => 4, finished: () => finished };
+        // The finished picture was drawn after three fenced frames: its own fence is the fourth.
+        Object.assign(updateManager, { finishedFrameFencedAfter: 3 });
+
+        assert.strictEqual(updateManager.whatTheGpuOwes(), "the GPU has not finished drawing the final frame");
+        finished = true;
+        assert.isNull(updateManager.whatTheGpuOwes());
+    });
+});

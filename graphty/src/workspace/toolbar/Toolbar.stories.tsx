@@ -178,7 +178,7 @@ export const CameraMenu2D: Story = {
     },
 };
 
-/** The Camera menu in 3D: the starting cameras, Fit, Fit selection, Auto-rotate and Focus selected, each with its key. */
+/** The Camera menu in 3D: the starting cameras, Fit, Fit selection and Auto-rotate, each with its key. */
 export const CameraMenu3D: Story = {
     args: { initialState: OPEN },
     play: async ({ canvasElement }) => {

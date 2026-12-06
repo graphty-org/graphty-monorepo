@@ -40,7 +40,7 @@ import { fitToScreen, type LabelPlacement, type PlacementBounds } from "./labelS
 import { type LabelTable, layoutLabelTable, readLabelTable, roundedBoxOutline, type TableDrawing } from "./labelTable";
 import { LabelTexture } from "./LabelTexture";
 import { fitTexturesToScreen, noteUploadOwed } from "./labelTextureFit";
-import { labelBoxOf } from "./NodeShapeGeometry";
+import { LabelAnchor, labelBoxOf } from "./NodeShapeGeometry";
 import { drawablePicture } from "./pictureSize";
 import { type ContentArea as PointerContentArea, type PointerDirection, PointerRenderer } from "./PointerRenderer";
 import { RichTextAnimator } from "./RichTextAnimator";
@@ -280,7 +280,7 @@ interface InternalBadgeProperties {
 
 // Additional runtime properties that can be passed to RichTextLabel
 interface RuntimeProperties {
-    attachTo?: AbstractMesh | Vector3;
+    attachTo?: AbstractMesh | LabelAnchor | Vector3;
     /**
      * Draw over the whole graph instead of sorting by depth with it. A tooltip sets this; an
      * ordinary label does not, so in 3D a node or an edge nearer the camera passes in front of it
@@ -379,7 +379,7 @@ type ResolvedRichTextLabelOptions = RequiredExceptOptional<
     badge: BadgeType;
     icon: string | undefined;
     progress: number | undefined;
-    attachTo: AbstractMesh | Vector3 | undefined;
+    attachTo: AbstractMesh | LabelAnchor | Vector3 | undefined;
     _badgeType: BadgeType;
     _smartSizing: boolean | undefined;
     _paddingRatio: number | undefined;
@@ -1774,7 +1774,7 @@ export class RichTextLabel {
     private spanTarget(target: RichTextLabelOptions["attachTo"], bounds: { min: Vector3; max: Vector3 }): void {
         const { mesh } = this;
         const planeHeight = this.lineHeightInWorld() * this.heightInLines;
-        const spans = this.options.box === "target-width" && target instanceof AbstractMesh;
+        const spans = this.options.box === "target-width" && target instanceof TransformNode;
         if (!spans || mesh === null || planeHeight <= 0) {
             return;
         }
@@ -2792,7 +2792,7 @@ export class RichTextLabel {
      * @returns Where the label goes: in front of the target when it is over it, else where it is.
      */
     private hungOverTarget(
-        target: AbstractMesh,
+        target: TransformNode,
         newPos: Vector3,
         bounds: { min: Vector3; max: Vector3 },
         size: { width: number; height: number },
@@ -2821,10 +2821,12 @@ export class RichTextLabel {
             this.dropPivot();
             return { min: target.clone(), max: target.clone() };
         }
-        if (target && "getBoundingInfo" in target && target instanceof AbstractMesh) {
+        // a batched row's anchor is boxed as the mesh the row is drawn from
+        const boxed = target instanceof LabelAnchor ? target.box() : target;
+        if (boxed instanceof AbstractMesh) {
             // a turned node shape keeps its label beside its unturned box
-            const own = labelBoxOf(target instanceof InstancedMesh ? target.sourceMesh : (target as Mesh));
-            const { boundingBox } = target.getBoundingInfo();
+            const own = labelBoxOf(boxed instanceof InstancedMesh ? boxed.sourceMesh : (boxed as Mesh));
+            const { boundingBox } = boxed.getBoundingInfo();
             return this.ringBounds(own ?? { min: boundingBox.minimum, max: boundingBox.maximum });
         }
         return null;
@@ -2913,7 +2915,7 @@ export class RichTextLabel {
             newPos.y -= move.y / ((undo?.y ?? 1) || 1);
         }
 
-        if (moved && !inFront && target instanceof AbstractMesh && stretch === null) {
+        if (moved && !inFront && target instanceof TransformNode && stretch === null) {
             newPos = this.hungOverTarget(target, newPos, bounds, { width: labelWidth, height: labelHeight });
         }
 
@@ -3034,7 +3036,7 @@ export class RichTextLabel {
      * @param target - The mesh the label belongs to.
      * @returns The target's stretch, or null when it is drawn at its own size.
      */
-    private undoStretchOf(target: AbstractMesh): Vector3 | null {
+    private undoStretchOf(target: TransformNode): Vector3 | null {
         const scaled = target.scaling;
         const stretch = scaled.equals(Vector3.OneReadOnly) ? null : scaled;
         if (stretch !== null || this.undoesStretch) {
@@ -3071,7 +3073,7 @@ export class RichTextLabel {
     ): boolean {
         if (
             (inside === null && !center) ||
-            !(target instanceof AbstractMesh) ||
+            !(target instanceof TransformNode) ||
             (this.scene.metadata as GraphSceneMetadata | null)?.twoD === true
         ) {
             return false;
@@ -3106,7 +3108,7 @@ export class RichTextLabel {
      * @param center - The mesh's bounds when the label sits at its center, otherwise null.
      * @returns The origin of the frame the label is now positioned in.
      */
-    private parentTo(target: AbstractMesh, center: { min: Vector3; max: Vector3 } | null): Vector3 {
+    private parentTo(target: TransformNode, center: { min: Vector3; max: Vector3 } | null): Vector3 {
         const mesh = this.mesh as Mesh;
         if (center === null) {
             this.dropPivot();
@@ -3241,7 +3243,7 @@ export class RichTextLabel {
      * @param to - The mesh that replaced it.
      * @internal
      */
-    public retarget(from: AbstractMesh | TransformNode, to: AbstractMesh): void {
+    public retarget(from: TransformNode, to: AbstractMesh | LabelAnchor): void {
         if (this.options.attachTo === from) {
             this.options.attachTo = to;
         }
@@ -3253,7 +3255,11 @@ export class RichTextLabel {
      * @param position - The attachment position relative to the target
      * @param offset - Distance offset from the target
      */
-    public attachTo(target: AbstractMesh | Vector3, position: AttachPosition = "top", offset = 0.5): void {
+    public attachTo(
+        target: AbstractMesh | LabelAnchor | Vector3,
+        position: AttachPosition = "top",
+        offset = 0.5,
+    ): void {
         this.options.attachTo = target;
         this.options.attachPosition = position;
         this.options.attachOffset = offset;
@@ -3416,7 +3422,19 @@ export class RichTextLabel {
 
         const minTarget = this.options.minNodeScreenSize ?? 0;
         const target = this.options.attachTo;
-        if (minTarget <= 0 || !(target instanceof AbstractMesh)) {
+        if (minTarget <= 0) {
+            return false;
+        }
+
+        if (target instanceof LabelAnchor) {
+            // the row's source box, at the anchor's place and scale
+            const { extendSize } = target.box().getBoundingInfo().boundingBox;
+            const scale = target.absoluteScaling;
+            const across = 2 * Math.min(Math.abs(extendSize.x * scale.x), Math.abs(extendSize.y * scale.y));
+            return across * pixelsPerUnit(camera, target.getAbsolutePosition()) < minTarget;
+        }
+
+        if (!(target instanceof AbstractMesh)) {
             return false;
         }
 

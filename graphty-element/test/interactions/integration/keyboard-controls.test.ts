@@ -15,7 +15,7 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../../index.js";
 import { drawnFrames } from "../../helpers/drawn-frames";
-import { click, holdKey, releaseHeldKeys, releaseKey } from "../../helpers/real-input";
+import { click, holdKey, releaseHeldKeys, releaseKey, tapKey } from "../../helpers/real-input";
 import { applied, camera, EMPTY, mounted, onCleanup } from "../helpers/mounted-element";
 
 /** More frames than the 8 a single key press owes, so a camera still moving after them is held. */
@@ -127,8 +127,7 @@ describe("a quick tap of a zoom key (W in 3d, = in 2d)", () => {
         const element = await focused("3d");
         const before = logDistance(element);
 
-        await holdKey("w");
-        await releaseKey("w");
+        await tapKey("w");
         await element.waitForStableFrame();
 
         // 8 frames of keyboardZoomSpeed (0.015): 0.985 ** 8 = 0.886, where one frame is 0.985.
@@ -139,8 +138,7 @@ describe("a quick tap of a zoom key (W in 3d, = in 2d)", () => {
         const element = await focused("2d");
         const before = logDistance(element);
 
-        await holdKey("=");
-        await releaseKey("=");
+        await tapKey("=");
         await element.waitForStableFrame();
 
         // 8 frames of zoomFactorPerFrame (0.02) with the coast they give: about 0.16, where one

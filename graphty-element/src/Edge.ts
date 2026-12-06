@@ -2166,6 +2166,21 @@ export class Edge {
     }
 
     /**
+     * Tell this edge's ends it was placed or cut at their outlines, so a later resize of either measures its ends
+     * again ({@link Node.edgeEndsMeasured}). An end this edge has not read a `Node` for (a row under "batched") is
+     * left unmarked rather than built.
+     */
+    #noteEndsMeasured(): void {
+        if (this.#srcNode !== undefined) {
+            this.#srcNode.edgeEndsMeasured = true;
+        }
+
+        if (this.#dstNode !== undefined) {
+            this.#dstNode.edgeEndsMeasured = true;
+        }
+    }
+
+    /**
      * Invalidates the position cache, forcing the edge to be recalculated on the next update.
      * Call this when a connected node's size changes (e.g., due to selection).
      */
@@ -2355,6 +2370,10 @@ export class Edge {
         this.setTextsDrawn(true);
 
         // Cache positions for next frame
+        if (this._lastSrcPos === null || this._lastDstPos === null) {
+            this.#noteEndsMeasured();
+        }
+
         this._lastSrcPos = this._lastSrcPos?.copyFrom(srcPos) ?? srcPos.clone();
         this._lastDstPos = this._lastDstPos?.copyFrom(dstPos) ?? dstPos.clone();
         this.endsMoving = false;

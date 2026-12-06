@@ -4,8 +4,8 @@
 // communities, colored by Louvain so each clump gets its own color. 3,000 nodes, because the layout
 // must visibly take shape and finish in the take (owner, 2026-11-20: a big hairball that "never takes
 // a shape" and a cut away before it finishes is worse than no layout shot): at 20,000 nodes it took
-// 44 min to settle. Built on round 1's ch7 big.js (git 289685c649). The cosmograph and file-styles
-// experiments are off, as for the other big-graph clips.
+// 44 min to settle. Built on round 1's ch7 big.js (git 289685c649). The file-styles
+// experiment is off, as for the other big-graph clips.
 import { analyze } from "../r2-1-fraud-ring/bank.js";
 import { hideLegend } from "../r2-5b-and-more/more.js";
 import { canvasColor, everythingSize } from "./intro.js";
@@ -37,7 +37,7 @@ const webGpuChip = (page) => page.getByRole("contentinfo", { name: "Status" }).g
 export default {
     id: "gpu-resolve",
     chapter: 8,
-    featuresOff: ["file-styles", "cosmograph"],
+    featuresOff: ["file-styles"],
     caption: "3,000 nodes settle into their groups",
     async setup(h) {
         const { page } = h;

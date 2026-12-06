@@ -7,8 +7,8 @@
  * elementAt, session.selection). Separate from the dry run because it reads the element in the page
  * while it walks, which a dry-run route may not.
  *
- *   node graphty/acceptance/canvas-uat.mjs                          graphty-element's default render path
- *   node graphty/acceptance/canvas-uat.mjs --features cosmograph    the batched render path
+ *   node graphty/acceptance/canvas-uat.mjs                          every scenario
+ *   node graphty/acceptance/canvas-uat.mjs --features file-styles   the app opened with these experiments on
  *     --dist <dir>       the build to walk (default graphty/dist)
  *     --only <a,b>       scenarios whose id starts with one of these
  *     --report <file>    where the results go (default tmp/canvas-uat[-<features>]/report.json);
@@ -406,10 +406,10 @@ async function walk(chromium, origin, scenario) {
             }
         }
         if (errors.length) failed.push(`the page threw: ${errors.join("; ")}`);
-        // the app draws with the batched path exactly when the cosmograph experiment is on
+        // the app draws every graph with the batched path
         result.renderPath = await b.page.evaluate(() => document.querySelector("graphty-element").renderPath);
-        const path = args.features.split(",").includes("cosmograph") ? "batched" : "objects";
-        if (result.renderPath !== path) failed.push(`drawn with the ${result.renderPath} render path, not ${path}`);
+        if (result.renderPath !== "batched")
+            failed.push(`drawn with the ${result.renderPath} render path, not batched`);
         result.result = failed.length ? "fail" : "pass";
         result.reason = failed.join(" | ") || null;
     } catch (err) {

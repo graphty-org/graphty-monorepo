@@ -212,6 +212,11 @@ export const SECTIONS: Readonly<Record<Kind, readonly SectionSpec[]>> = {
                 "edge.bandColor",
                 "edge.bandWidth",
                 "edge.bandOpacity",
+                // The long-edge fade and blending (issue #3247).
+                "edge.fadeEnd",
+                "edge.fadeStart",
+                "edge.fadeOpacity",
+                "edge.blending",
             ],
         },
         {
@@ -232,19 +237,6 @@ export const SECTIONS: Readonly<Record<Kind, readonly SectionSpec[]>> = {
     ],
 };
 
-/** The Line properties the `cosmograph` experiment adds (issue #3247): the long-edge fade and blending. */
-const COSMOGRAPH_LINE_CHANNELS: readonly Channel[] = [
-    "edge.fadeEnd",
-    "edge.fadeStart",
-    "edge.fadeOpacity",
-    "edge.blending",
-];
-
-/** The edge sections with the `cosmograph` experiment on: Line ends with its fade and blending. */
-const COSMOGRAPH_EDGE_SECTIONS: readonly SectionSpec[] = SECTIONS.edge.map((section) =>
-    section.id === "line" ? { ...section, channels: [...section.channels, ...COSMOGRAPH_LINE_CHANNELS] } : section,
-);
-
 /**
  * The node sections the Style tab draws (issue #3396): Shape holds a model in place of a built-in
  * shape, with its settings, and Fill's "+" offers Picture.
@@ -256,33 +248,13 @@ const NODE_MODELS_SECTIONS: readonly SectionSpec[] = SECTIONS.node.map((section)
     return section.id === "fill" ? { ...section, channels: [...section.channels, "node.texture"] } : section;
 });
 
-/** The experiments that change which properties the Style tab's sections hold. */
-export interface SectionFlags {
-    /** The `cosmograph` experiment: Line's long-edge fade and blending. */
-    readonly cosmograph: boolean;
-}
-
 /**
- * The properties an experiment that is off keeps out of the Style tab: with `cosmograph` off, Line's
- * fade and blending.
- * @param flags - which experiments are on.
- * @returns the properties to leave out.
- */
-export function experimentChannelsOff(flags: SectionFlags): ReadonlySet<Channel> {
-    return new Set<Channel>(flags.cosmograph ? [] : COSMOGRAPH_LINE_CHANNELS);
-}
-
-/**
- * A group's sections, with what the experiments switched on add.
+ * A group's sections.
  * @param kind - nodes or edges.
- * @param flags - which experiments are on.
  * @returns the sections, in their fixed order.
  */
-export function sectionsFor(kind: Kind, flags: SectionFlags): readonly SectionSpec[] {
-    if (kind === "edge") {
-        return flags.cosmograph ? COSMOGRAPH_EDGE_SECTIONS : SECTIONS.edge;
-    }
-    return NODE_MODELS_SECTIONS;
+export function sectionsFor(kind: Kind): readonly SectionSpec[] {
+    return kind === "edge" ? SECTIONS.edge : NODE_MODELS_SECTIONS;
 }
 
 /**
@@ -561,6 +533,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.labelShiftY": "Label shift y",
     "node.labelShiftOf": "Label shift of",
     "node.labelGapOf": "Label gap of",
+    "node.labelTurnFirst": "Label turn first",
     "node.labelBox": "Label box",
     "node.labelMinNodeScreenSize": "Label min node screen size",
     "node.labelTextAlign": "Label text align",
@@ -792,6 +765,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.labelShiftY": "Label shift y",
     "edge.labelShiftOf": "Label shift of",
     "edge.labelGapOf": "Label gap of",
+    "edge.labelTurnFirst": "Label turn first",
     "edge.labelBox": "Label box",
     "node.groupPadding": "Group padding",
     "node.groupPaddingRatio": "Group padding ratio",

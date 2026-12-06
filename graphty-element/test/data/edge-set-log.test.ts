@@ -45,4 +45,15 @@ describe("EdgeSetLog", () => {
         assert.isNull(log.since(0, 5000));
         assert.deepEqual(log.since(4999, 5000), [[4999, 5000]]);
     });
+
+    it("keeps about as many changes as the edge set holds edges, so a reader behind by a paced slice follows it", () => {
+        const log = new EdgeSetLog();
+        // a load of 100,000 edges, one change per edge, the edge set growing with it (issue #11656)
+        for (let version = 0; version < 100_000; version++) {
+            log.record(version, version + 1, [version, version + 1], version + 1);
+        }
+
+        assert.lengthOf(log.since(60_000, 100_000) ?? [], 40_000, "the edges written since a frame a slice ago");
+        assert.isNull(log.since(0, 100_000), "the whole load reads as a whole");
+    });
 });

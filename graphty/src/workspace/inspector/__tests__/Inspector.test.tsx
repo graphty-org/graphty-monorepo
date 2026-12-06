@@ -19,6 +19,7 @@ import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { makeWorkspaceValue, WorkspaceContext } from "../../state/WorkspaceContext";
 import { Inspector } from "../Inspector";
+import { formatNumber } from "../words";
 
 /** Two rings of six joined by one bridge; each node labeled, each edge weighted by `shared`. */
 const NODES = Array.from({ length: 12 }, (_, i) => ({ id: `n${String(i)}`, label: `Node ${String(i)}` }));
@@ -119,6 +120,16 @@ describe("the inspector", () => {
         const overviewSection = screen.getByRole("group", { name: "Overview" });
         assert.isNotNull(within(overviewSection).getByRole("group", { name: "Nodes showing" }));
         assert.isNull(within(overviewSection).queryByRole("group", { name: "Nodes" }));
+        // The Overview measures what is showing (#11398): the element's visible density and components.
+        const shown = on.data.statistics({ scope: "visible" });
+        assert.include(
+            within(overviewSection).getByRole("group", { name: "Density" }).textContent,
+            formatNumber(shown.density),
+        );
+        assert.include(
+            within(overviewSection).getByRole("group", { name: "Components" }).textContent,
+            String(shown.components.count),
+        );
         const fullGraph = screen.getByRole("group", { name: "Full graph" });
         assert.equal(fullGraph.getAttribute("data-testid"), "control-section");
         assert.isNotNull(within(fullGraph).getByRole("heading", { name: /Full graph/ }));

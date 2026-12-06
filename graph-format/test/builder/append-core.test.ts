@@ -3,9 +3,11 @@
  * freeze after an added edge or node extends the last core instead of re-sorting a million edges.
  */
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { appendIntoCore, type SortInput, sortIntoCore, type SortResult } from "../../src/builder/counting-sort.js";
+import { appendIntoCore } from "../../src/builder/append-core.js";
+import * as sorting from "../../src/builder/counting-sort.js";
+import { type SortInput, sortIntoCore, type SortResult } from "../../src/builder/counting-sort.js";
 import { GraphBuilder } from "../../src/builder/graph-builder.js";
 import { assertInvariants } from "../helpers/invariants.js";
 
@@ -50,7 +52,7 @@ const arbCase = fc
         nodes: fc.integer({ min: 1, max: 30 }),
         grow: fc.integer({ min: 0, max: 4 }),
         edges: fc.integer({ min: 16, max: 120 }),
-        extra: fc.integer({ min: 0, max: 6 }),
+        extra: fc.integer({ min: 0, max: 160 }),
         weighted: fc.boolean(),
         directed: fc.boolean(),
         arena: fc.boolean(),
@@ -86,8 +88,8 @@ describe("appendIntoCore", () => {
                 const after = input(graph, spec.directed);
                 const appended = appendIntoCore(before, spec.nodes, spec.edges, after, spec.arena);
                 const full = sortIntoCore(after, spec.arena);
-                // Above its share of the sorted edges it leaves the sort to a full one.
-                if (spec.extra > Math.max(1, spec.edges / 16)) {
+                // Past as many edges as were sorted it leaves the sort to a full one.
+                if (spec.extra > Math.max(1, spec.edges)) {
                     expect(appended).toBeNull();
                     return;
                 }
@@ -125,6 +127,66 @@ describe("appendIntoCore", () => {
             expect(extended.flags).toEqual(sorted.flags);
             expect(extended.colIdx.buffer).not.toBe(first.colIdx.buffer);
         }
+    });
+
+    it("sorts only the appended edges: a paced load's freeze costs the slice, not the graph", () => {
+        for (const directed of [true, false]) {
+            const builder = new GraphBuilder({ directed, weighted: true });
+            builder.addAnonymousNodes(500);
+            let state = 7;
+            const next = (): number => {
+                state = (state * 1664525 + 1013904223) >>> 0;
+                return state % 500;
+            };
+            const addSlice = (into: GraphBuilder, count: number): void => {
+                for (let e = 0; e < count; e++) {
+                    into.addEdgeByIndex(next(), next(), 1 + (e % 4));
+                }
+            };
+            addSlice(builder, 4000);
+            builder.freeze();
+            // Slices of about 8% of the graph, then larger and smaller ones; each sorts exactly its own edges.
+            for (const count of [320, 350, 2000, 1, 4400]) {
+                const sort = vi.spyOn(sorting, "sortIntoCore");
+                addSlice(builder, count);
+                const snapshot = builder.freeze();
+                const sorted = sort.mock.calls.map(([input]) => input.edgeCount);
+                sort.mockRestore();
+                expect(sorted, `the freeze after ${count} appended edges`).toEqual([count]);
+                assertInvariants(snapshot);
+            }
+            const appended = builder.freeze({ label: "kept" });
+            const replay = new GraphBuilder({ directed, weighted: true });
+            replay.addAnonymousNodes(500);
+            state = 7;
+            for (const count of [4000, 320, 350, 2000, 1, 4400]) {
+                addSlice(replay, count);
+            }
+            const full = replay.freeze();
+            expect([...appended.rowPtr]).toEqual([...full.rowPtr]);
+            expect([...appended.colIdx]).toEqual([...full.colIdx]);
+            expect([...appended.arcToEdge]).toEqual([...full.arcToEdge]);
+            expect([...appended.edgeToArc]).toEqual([...full.edgeToArc]);
+            expect([...(appended.weights ?? [])]).toEqual([...(full.weights ?? [])]);
+            expect(appended.flags).toEqual(full.flags);
+        }
+    });
+
+    it("leaves more appended edges than were sorted to one full sort", () => {
+        const builder = new GraphBuilder({ directed: true });
+        builder.addAnonymousNodes(50);
+        for (let e = 0; e < 40; e++) {
+            builder.addEdgeByIndex(e % 50, (e * 7) % 50);
+        }
+        builder.freeze();
+        for (let e = 0; e < 41; e++) {
+            builder.addEdgeByIndex((e * 3) % 50, (e * 11) % 50);
+        }
+        const sort = vi.spyOn(sorting, "sortIntoCore");
+        assertInvariants(builder.freeze());
+        const sorted = sort.mock.calls.map(([input]) => input.edgeCount);
+        sort.mockRestore();
+        expect(sorted).toEqual([81]);
     });
 
     it("throws E_INVALID_WEIGHT for an appended NaN weight, as the full sort does", () => {

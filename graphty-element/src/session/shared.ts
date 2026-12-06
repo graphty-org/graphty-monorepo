@@ -94,9 +94,24 @@ export interface ProgressChange {
      * `"asset"` is a model or picture being read by `session.assets` (`AddAssetOptions.onProgress`),
      * counted in bytes.
      *
+     * `"dimension"` is a switch between 2D and 3D rebuilding every node and edge, and `"layout"` a
+     * change of layout placing every node again (undo and redo of either included). Each is sent
+     * only on a graph large enough for the work to keep the page busy for a noticeable time (50,000
+     * nodes and edges together), as one change before the work starts and one `phase: "end"` change,
+     * with its `outcome`, once the first frame showing the result is drawn. Neither counts its work:
+     * `completed` is 0 and `total` and `fraction` are null. The element lets the page present one
+     * frame between the first change and the work, so a progress indicator shown on the first
+     * change is on screen while the work runs, even when the work keeps the main thread throughout.
+     *
+     * `"paint"` is a change of look (a style edit, labels turned on, a run's style) that takes the
+     * renderer more than one frame to draw, counted in nodes and edges drawn in their new look. A
+     * repaint drawn in one frame sends nothing; one that spans frames sends a change on each frame
+     * that leaves some still to draw, and an end once every one is drawn. Its `total` may grow
+     * while it runs, when another change of look arrives before it finishes.
+     *
      * OPEN UNION: later releases add tasks. Show a generic bar for one you do not know.
      */
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "dimension" | "layout" | "paint";
     /** The run, when `task` is `"run"`. */
     readonly run?: RunId;
     /** Whether the work is still going, or has stopped. */
@@ -104,7 +119,7 @@ export interface ProgressChange {
     /**
      * How many units are done. For a load, the records read so far (nodes and edges); for a
      * prepare, the rows read so far, counted while a CSV file is read; for a run,
-     * whatever unit the algorithm counts in.
+     * whatever unit the algorithm counts in; for a paint, the nodes and edges drawn in their new look.
      */
     readonly completed: number;
     /** How many units there are in all, or null when that is not known in advance. */
@@ -126,7 +141,8 @@ export interface ProgressChange {
         readonly url?: string;
     };
     /**
-     * How a load or a prepare stopped, on its `phase: "end"` change only.
+     * How a load, a prepare, a 2D/3D switch or a change of layout stopped, on its `phase: "end"`
+     * change only.
      *
      * OPEN UNION: later releases may add outcomes.
      */

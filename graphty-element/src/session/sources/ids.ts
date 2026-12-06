@@ -71,6 +71,17 @@ export function isSourceFactKey(key: string): boolean {
 }
 
 /**
+ * Whether a record entry is one of its columns: neither a `_source.` fact nor the `position`
+ * object (`{ x, y, z }`) an importer gives a node the file placed, which is no cell (issue #11458).
+ * @param key - the key
+ * @param value - its value
+ * @returns true for a column
+ */
+export function isColumnEntry(key: string, value: unknown): boolean {
+    return !isSourceFactKey(key) && (typeof value !== "object" || value === null || Array.isArray(value));
+}
+
+/**
  * A record's `_source.` facts, by their short names (`loads`, `expansion`, ...).
  * @param record - a node or edge record
  * @returns the facts, a fresh object

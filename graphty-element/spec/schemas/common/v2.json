@@ -727,7 +727,7 @@
                         "properties": {
                             "kind": true,
                             "state": {
-                                "enum": ["selected", "hovered", "ghosted", "outsideWindow", "pinned"]
+                                "enum": ["selected", "hovered", "ghosted", "outsideWindow", "pinned", "peeked"]
                             }
                         },
                         "required": ["state"],
@@ -1968,6 +1968,23 @@
                         "type": "string",
                         "minLength": 1
                     }
+                },
+                "defaults": {
+                    "type": "object",
+                    "description": "The model's settings (assets.setDefaults): its channel values, as a layer's set holds them, and the pictures it is drawn without.",
+                    "required": ["style", "hiddenTextures"],
+                    "properties": {
+                        "style": {
+                            "type": "object"
+                        },
+                        "hiddenTextures": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "additionalProperties": false
                 },
                 "files": {
                     "type": "array",

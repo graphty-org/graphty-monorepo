@@ -2,9 +2,13 @@
 // judged against the run before it on the same tier and machine, a slowdown only when the median and the 95th
 // percentile both rose past the factor and one frame, and the 150 and 300 ms bands.
 import assert from "node:assert/strict";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { near } from "../benchmarks/compare/look-color.mjs";
+import { interleave, near } from "../benchmarks/compare/look-color.mjs";
+import { zoomUntilFound } from "../benchmarks/compare/zoom-until.mjs";
 
 import {
     band,
@@ -19,6 +23,8 @@ import {
     latencyRows,
     METHOD,
     overBudget,
+    STUDY_FILES,
+    studyFiles,
     THRESHOLD,
     toHistory,
     whereOf,
@@ -300,6 +306,22 @@ describe("interaction-latency", () => {
     });
 });
 
+describe("edge-target merge", () => {
+    it("takes the two lists in turn, then the rest of the longer", () => {
+        assert.deepEqual(interleave([1, 2], ["a", "b", "c", "d"]), [1, "a", 2, "b", "c", "d"]);
+        assert.deepEqual(interleave([1, 2, 3], ["a"]), [1, "a", 2, 3]);
+    });
+
+    // Issue #11315: a 100k-node graph seen from the side leaves over 100k points beside its edges, and spreading them
+    // into one push() overflowed the stack on every later set-up of the page.
+    it("merges more points than one call can take as arguments", () => {
+        const beside = Array.from({ length: 300000 }, (_, i) => i);
+        const merged = interleave([-1], beside);
+        assert.equal(merged.length, 300001);
+        assert.deepEqual(merged.slice(0, 3), [-1, 0, 1]);
+    });
+});
+
 describe("health dashboard rows", () => {
     it("gives each input its slowest measured cell's 95th percentile, named by tier and input", () => {
         const line = (cell, p95Ms, medianMs = p95Ms) => ({ tier: "full", method: 2, cell, p95Ms, medianMs });
@@ -361,5 +383,70 @@ describe("health dashboard rows", () => {
             0,
         );
         assert.equal(near(box(tinted.map(([r, g, b]) => [b, g, r])), [255, 0, 0]), 0);
+    });
+});
+
+describe("zoomUntilFound", () => {
+    // At 50k-100k nodes no stretch of an edge is clear of nodes at the framed zoom, so the edge cases zoom in until
+    // one is (issue #11312).
+    it("zooms in until the search finds a target, and no further", async () => {
+        let zooms = 0;
+        let finds = 0;
+        const find = async () => (++finds > 3 ? ["e1"] : []);
+        const r = await zoomUntilFound(find, async () => zooms++, 20);
+        assert.deepEqual(r, { found: ["e1"], ticks: 3 });
+        assert.equal(zooms, 3);
+        assert.equal(finds, 4);
+    });
+
+    it("never zooms when the framed view already has a target, and gives up after the last tick", async () => {
+        let zooms = 0;
+        assert.deepEqual(
+            await zoomUntilFound(
+                async () => ["e1"],
+                async () => zooms++,
+                20,
+            ),
+            { found: ["e1"], ticks: 0 },
+        );
+        assert.equal(zooms, 0);
+        assert.deepEqual(
+            await zoomUntilFound(
+                async () => [],
+                async () => zooms++,
+                5,
+            ),
+            { found: [], ticks: 5 },
+        );
+        assert.equal(zooms, 5);
+    });
+});
+
+describe("studyFiles", () => {
+    it("writes the seeded 50k files when missing, and leaves them alone when present", () => {
+        const dir = mkdtempSync(join(tmpdir(), "study-files-"));
+        try {
+            copyFileSync(
+                new URL("../design/ui/studio/tool/files/big-50k.py", import.meta.url),
+                join(dir, "big-50k.py"),
+            );
+            assert.deepEqual(studyFiles(dir), STUDY_FILES);
+            for (const f of STUDY_FILES) assert.ok(existsSync(join(dir, f)), f);
+            const first = readFileSync(join(dir, "staff-50k.graphml"), "utf8");
+            assert.match(first, /<node id="n49999">/);
+            assert.deepEqual(studyFiles(dir), []);
+            assert.equal(readFileSync(join(dir, "staff-50k.graphml"), "utf8"), first);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it("refuses with the command to run when the files cannot be written", () => {
+        const dir = mkdtempSync(join(tmpdir(), "study-files-"));
+        try {
+            assert.throws(() => studyFiles(dir), /run python3 big-50k\.py/);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

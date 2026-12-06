@@ -534,7 +534,9 @@ describe("a city on the globe", () => {
     });
 
     // An arrow turned the camera about the globe's center by a fixed angle: at street level that
-    // swept it hundreds of kilometers a frame and down inside the globe.
+    // swept it hundreds of kilometers a frame and down inside the globe. A key turns the view every
+    // frame it is held, and the driver's keyup can come many frames after its keydown on a busy
+    // machine, so the step is judged frame by frame, not by where one press ends up (#11240).
     it("turns by a step the view can follow with the arrow keys at the closest zoom, never inside", async () => {
         const element = await mounted("3d", { mapDimension: "3d", nodeScale: "screen" }, CITY);
         const frame = element.mapFrame;
@@ -543,26 +545,41 @@ describe("a city on the globe", () => {
         const height = eyeRadius(element) - radius;
         await click(element, { x: 6, y: 6 });
         await applied(element);
+        const scene = element.graph.getScene();
         for (const key of ["{ArrowLeft}", "{ArrowUp}"]) {
-            const before = onSphere(element, CENTER, radius);
+            const start = onSphere(element, CENTER, radius);
+            assert.isNotNull(start);
+            let last: { x: number; y: number; z: number } | null = start;
+            let widest = 0;
+            let lowest = Infinity;
+            const watching = scene.onAfterRenderObservable.add(() => {
+                const ground = onSphere(element, CENTER, radius);
+                if (ground !== null && last !== null) {
+                    widest = Math.max(widest, Math.hypot(ground.x - last.x, ground.y - last.y, ground.z - last.z));
+                }
+                last = ground;
+                lowest = Math.min(lowest, eyeRadius(element));
+            });
             await userEvent.keyboard(key);
             await applied(element);
             for (;;) {
-                const last = element.graph.getScene().activeCamera?.globalPosition.clone();
-                await drawnFrames(element.graph.getScene(), 1);
-                if (last?.equals(element.graph.getScene().activeCamera?.globalPosition ?? Vector3.Zero())) {
+                const eye = scene.activeCamera?.globalPosition.clone();
+                await drawnFrames(scene, 1);
+                if (eye?.equals(scene.activeCamera?.globalPosition ?? Vector3.Zero())) {
                     break;
                 }
             }
+            scene.onAfterRenderObservable.remove(watching);
             const after = onSphere(element, CENTER, radius);
-            assert.isNotNull(before);
             assert.isNotNull(after);
-            if (before !== null && after !== null) {
-                const moved = Math.hypot(before.x - after.x, before.y - after.y, before.z - after.z);
+            if (start !== null && after !== null) {
+                const moved = Math.hypot(start.x - after.x, start.y - after.y, start.z - after.z);
                 assert.isAbove(moved, 0, `${key} turned the view`);
-                assert.isBelow(moved, height * 2, `${key} moved the ground by less than the view is wide`);
             }
-            assert.isAtLeast(eyeRadius(element), radius, `${key} kept the camera outside the globe`);
+            // A frame turns the camera keyboardRotationSpeed (0.02) of its height: the ground moves
+            // a fiftieth of the view's width, which the eye follows.
+            assert.isBelow(widest, height * 0.1, `${key} moved the ground by a small part of the view a frame`);
+            assert.isAtLeast(lowest, radius, `${key} kept the camera outside the globe`);
         }
     });
 });

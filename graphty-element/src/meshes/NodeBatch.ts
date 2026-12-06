@@ -26,6 +26,7 @@ import { batchUploadFrames } from "./FrameRoster";
 import { handOverTogether } from "./handOverTogether";
 import { blendsRows, sourceDrawOrder, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
+import { batchLookOf, boundingRadiusOf, halfExtentsOf, repaintEffect, roundRadiusOf } from "./nodeMeasures";
 import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
 import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
 import type { Point2 } from "./shapeOutlines";
@@ -745,9 +746,6 @@ function drawSpan(first: Mesh, sources: Mesh[]): [Mesh, Mesh] {
 /** A view in which nothing keeps a row out of a batch: what a plain paint is drawn in. */
 const UNLIT_VIEW: BatchView = { flatOutline: false, sizeSpace: "scene" };
 
-/** The shapes a row can be round from every side as, as `Node` keeps them. */
-const ROUND_TYPES: ReadonlySet<string> = new Set(["sphere", "icosphere"]);
-
 /** Each source mesh's reach outline ({@link ColumnRow.reachOutline}): every row of a look shares it. */
 const REACH_OUTLINES = new WeakMap<Mesh, Point2[] | null>();
 
@@ -880,8 +878,7 @@ export class ColumnRow implements RowMeasure {
      * @returns The look, as a key.
      */
     get batchLook(): string {
-        const { style } = this.paint;
-        return JSON.stringify([style.shape?.type, style.shape?.detail, style.texture, style.effect, false]);
+        return batchLookOf(this.paint.style, false);
     }
 
     /**
@@ -906,17 +903,8 @@ export class ColumnRow implements RowMeasure {
      * @returns The radius, or null when the row is not round.
      */
     get roundRadius(): number | null {
-        if (!ROUND_TYPES.has(this.paint.style.shape?.type ?? "")) {
-            return null;
-        }
-
-        const { extendSize, center } = this.paintedSourceMesh.getBoundingInfo().boundingBox;
-        const radius = extendSize.x;
-        const tolerance = radius * 0.01;
-        const off = (a: number, b: number): boolean => Math.abs(a - b) > tolerance;
-        return radius <= 0 || off(extendSize.y, radius) || off(extendSize.z, radius) || center.length() > tolerance
-            ? null
-            : radius;
+        const { boundingBox } = this.paintedSourceMesh.getBoundingInfo();
+        return roundRadiusOf(this.paint.style.shape?.type, boundingBox, Vector3.OneReadOnly);
     }
 
     /**
@@ -932,8 +920,8 @@ export class ColumnRow implements RowMeasure {
      * @returns The half-extents.
      */
     get drawnHalfExtents(): Readonly<{ x: number; y: number; z: number }> {
-        const { x, y, z } = this.paintedSourceMesh.getBoundingInfo().boundingBox.extendSize;
-        return { x, y, z };
+        const { extendSize } = this.paintedSourceMesh.getBoundingInfo().boundingBox;
+        return halfExtentsOf(extendSize, Vector3.OneReadOnly, { x: 0, y: 0, z: 0 });
     }
 
     /**
@@ -991,8 +979,7 @@ export class ColumnRow implements RowMeasure {
      * @returns The radius.
      */
     get drawnBoundingRadius(): number {
-        const { boundingSphere } = this.paintedSourceMesh.getBoundingInfo();
-        return boundingSphere.center.length() + boundingSphere.radius;
+        return boundingRadiusOf(this.paintedSourceMesh.getBoundingInfo().boundingSphere, Vector3.OneReadOnly);
     }
 
     /** The row has no mesh to give up or take back. */
@@ -1688,16 +1675,23 @@ export class NodeBatches {
         this.host.places.measure(row);
         // as `Node.paintFrom` decides it: a new shape or border is a new outline (a star's, not the sphere's it was
         // painted over), even at the same size (#9872), which a `nodeGap` layout spaces by
-        if (
-            measured === undefined ||
-            !sameSize(measured, row) ||
-            !sameDeep(measured.paint.style.shape, paint.style.shape) ||
-            !sameDeep(measured.paint.style.border, paint.style.border)
-        ) {
+        const effect =
+            measured === undefined || !sameSize(measured, row)
+                ? "resize"
+                : repaintEffect(
+                      {
+                          shape: measured.paint.style.shape,
+                          border: measured.paint.style.border,
+                          opacity: measured.paintedOpacity,
+                      },
+                      { shape: paint.style.shape, border: paint.style.border, opacity: row.paintedOpacity },
+                      sameDeep,
+                  );
+        if (effect === "resize") {
             // as `Node` tells the layout when it is resized: nothing else re-reads a row's size
             this.host.resized?.(index);
-        } else if (had !== undefined && had.paintedSourceMesh !== source) {
-            // a translucent source in place of an opaque one keeps the outline: only the edges measure their ends
+        } else if (effect === "edgeEnds" && had !== undefined) {
+            // a translucent paint in place of an opaque one keeps the outline: only the edges measure their ends
             // again, and a settled layout is not woken (#10084, as `Node.edgeEndsChanged`, #9875)
             this.host.edgeEndsChanged?.(index);
         }

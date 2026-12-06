@@ -1823,6 +1823,12 @@ export interface StyleLengths {
      */
     readonly gap?: number;
     /**
+     * The largest zoom the program's fit-to-content framing uses, in CSS px per one of the file's lengths: yEd never
+     * zooms past 100 percent (1), so a small drawing fills only part of its canvas. Absent for a program that enlarges
+     * a fit as far as the canvas allows.
+     */
+    readonly maxZoom?: number;
+    /**
      * Whether the program's own layout of a file that stores no positions sets each connected component apart, in
      * rows, largest first, rather than letting the components drift apart (Cytoscape desktop). Absent when it does not.
      */

@@ -33,11 +33,10 @@ import { canonText } from "../../styles/canon/text.js";
 import { putYedRamp, yedGradientAngle } from "../../styles/canon/yed-gradient.js";
 import {
     YED_INSIDE_INSET,
-    YED_LABEL_BOX_PADDING,
-    YED_LABEL_LINE,
     YED_OUTSIDE_DISTANCE,
     yedLabelBox,
     yedLabelFillsNodeHeight,
+    yedLabelHeight,
     yedLabelWidth,
 } from "../../styles/canon/yed-label.js";
 import { STYLE_ISSUE } from "../../styles/codes.js";
@@ -1179,6 +1178,10 @@ function readLabelGraphics(raw: unknown, writer: GmlWriter, node: boolean, put: 
     }
     if (yedLabel) {
         readYedLabelBox(lg, writer, put, at);
+        // how a label's lines line up with one another (gml-specimen-labels-p2 and edge-labels-p2 `alignment-left`)
+        if (lg.alignment !== undefined) {
+            put("labelTextAlign", canonEnum("textAlign", lg.alignment, writer.spelling, at("labelTextAlign")));
+        }
     }
     // yEd and Cytoscape are Java programs: a Java logical font (Dialog, SansSerif, ...) is drawn in Java's face for it
     readLabelFont(lg, yedLabel || writer.vocabulary === "cytoscape", put, at);
@@ -1219,13 +1222,29 @@ function readLabelPlace(lg: Rec, yed: boolean, put: Put, at: At): void {
         }
         put("labelPosition", place);
     }
-    if (!yed) {
-        return;
+    if (yed) {
+        readYedNodeLabelPlace(lg, place, put, at);
     }
+}
+
+/**
+ * Reads where yEd puts a node label's words in its label box, from the label's `anchor` place and `autoSizePolicy`.
+ * @param lg - the label record
+ * @param anchored - the place its `anchor` names, if any
+ * @param put - receives the values
+ * @param at - the sites
+ */
+function readYedNodeLabelPlace(lg: Rec, anchored: string | null | undefined, put: Put, at: At): void {
+    let place = anchored;
     const policy = scalarText(lg.autoSizePolicy, at("labelPosition"))?.trim();
     if ((place === undefined || place === "center") && yedLabelFillsNodeHeight(policy)) {
         place = "inside-top";
         put("labelPosition", place);
+    } else if ((place === undefined || place === "center") && policy === "none") {
+        // a label sized to nothing, as GML stores no box: yEd hangs its words down from the node's middle
+        // (gml-specimen-labels-p2 `autosize-none`)
+        const text = typeof lg.text === "string" ? lg.text : "";
+        put("labelOffsetY", yedLabelHeight(text, Number(lg.fontSize) || 12) / 2);
     } else if (place?.startsWith("inside-") === true) {
         put("labelOffsetX", sideSign(place, "left", "right") * YED_INSIDE_INSET || null);
         put("labelOffsetY", sideSign(place, "top", "bottom") * YED_INSIDE_INSET || null);
@@ -1867,7 +1886,7 @@ function readOgdfLabelPlace(
 
 /**
  * A yEd GML edge label's model and position, as `putYedEdgeLabel` keys them: a side or center slider with no stored box
- * is at its line's start; a free label's box is not in the file's coordinates, so it is not read.
+ * is at its line's start; a free label is placed by the caller, so it is not read here.
  * @param model - the label's `model`
  * @param position - its `position`
  * @param stored - whether the file stores its box
@@ -1915,11 +1934,18 @@ function readYedLabelPlace(
     const route = [sp ?? ends[0], ...ends.slice(1, -1), tp ?? ends.at(-1) ?? t];
     const text = typeof label.text === "string" ? label.text : "";
     const size = Number(label.fontSize) || 12;
-    const lines = text.split("\n");
     const width = yedLabelWidth(text, size);
     const [x, y] = [Number(label.x), Number(label.y)];
     const stored = label.x !== undefined && label.y !== undefined && Number.isFinite(x) && Number.isFinite(y);
-    const spot = yedLabelSpot(label.model, label.position, stored);
+    const height = yedLabelHeight(text, size);
+    // yEd does not read a free label's stored box from GML: it centers the label where the line leaves its source
+    // (gml-specimen-edge-labels-p2 `free-offset`)
+    const free = label.model === "free";
+    let box: number[] | null = stored ? [x, y, width, height] : null;
+    if (free) {
+        box = [-width / 2, -height / 2, width, height];
+    }
+    const spot = free ? "free" : yedLabelSpot(label.model, label.position, stored);
     if (spot === null) {
         return;
     }
@@ -1931,12 +1957,12 @@ function readYedLabelPlace(
         route,
         {
             spot,
-            stored: stored ? [x, y, width, lines.length * YED_LABEL_LINE * size + YED_LABEL_BOX_PADDING] : null,
-            storedOnPage: true,
+            stored: box,
+            storedOnPage: !free,
             distance: 2,
             width,
             fontSize: size,
-            lines: lines.length,
+            lines: text.split("\n").length,
         },
         put,
     );

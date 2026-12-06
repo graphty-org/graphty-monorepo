@@ -37,6 +37,7 @@ import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import type { NodeMoves } from "../render/NodeMoveLog";
 import { DEFAULT_NODE_SCREEN_REFERENCE, type SizeView, viewSizeScale } from "../render/nodeSizeSpace";
 import type { RowTable } from "../render/RowTable";
+import { SceneSourceMeshes } from "../render/sceneSourceMeshes";
 import { sceneWrites } from "../render/sceneWrites";
 import type { ElementMask } from "../session/scope/index";
 import type { EdgeAgeFade } from "../session/time/ageFade";
@@ -213,8 +214,9 @@ function* framedBoxes(
 
 /**
  * A row drawn with no `Node`, boxed in the transform the batches draw in: the one box zoom-to-fit, the camera views
- * and picking all measure such a row by. A batched row is never turned and carries no border, so its box is its half
- * extents about its source's box center, which a shape not centered on its origin holds off its place.
+ * and picking all measure such a row by. A batched row is never turned, so its box is its half extents about its
+ * source's box center, which a shape not centered on its origin holds off its place, grown by its border as
+ * `Node.framingBounds` grows a node's.
  * @param table - The row table.
  * @param row - The row.
  * @param off - Where its source's box is centered about its place, unscaled; the place itself when not given.
@@ -226,13 +228,17 @@ export function columnRowBox(
     off: Readonly<{ x: number; y: number; z: number }> | undefined,
 ): { place: Vector3; center: Vector3; half: Vector3 } {
     const place = columnCenter(table, row);
-    const { half, scale } = table.extentOf(row);
+    const { half, scale, border } = table.extentOf(row);
     const center = place.clone();
     if (off !== undefined) {
         center.addInPlaceFromFloats(off.x * scale, off.y * scale, off.z * scale);
     }
 
-    return { place, center, half: new Vector3(half.x, half.y, half.z) };
+    return {
+        place,
+        center,
+        half: new Vector3(Math.fround(half.x + border), Math.fround(half.y + border), Math.fround(half.z + border)),
+    };
 }
 
 /**
@@ -943,6 +949,8 @@ export class UpdateManager implements Manager {
     /** Watch the scene for meshes built or taken down; see {@link UpdateManager.watchFrames}. */
     private meshAddedWatcher: Nullable<Observer<AbstractMesh>> = null;
     private meshRemovedWatcher: Nullable<Observer<AbstractMesh>> = null;
+    /** The scene's meshes that are not instances, for {@link UpdateManager.everyDrawnMeshIsReady}. */
+    private sourceMeshes: SceneSourceMeshes | null = null;
 
     /**
      * Creates a new update manager
@@ -1107,6 +1115,8 @@ export class UpdateManager implements Manager {
         scene.onNewMeshAddedObservable.remove(this.meshAddedWatcher);
         scene.onMeshRemovedObservable.remove(this.meshRemovedWatcher);
         scene.onBeforeRenderObservable.remove(this.watchingHeld);
+        this.sourceMeshes?.dispose();
+        this.sourceMeshes = null;
     }
 
     /**
@@ -1166,7 +1176,10 @@ export class UpdateManager implements Manager {
                 this.drawnSelectedNodes.clear();
             }
 
-            this.edgesToMask.push(...changed);
+            // one by one: a pause of a paced load names hundreds of thousands, past what a spread may pass
+            for (const edge of changed) {
+                this.edgesToMask.push(edge);
+            }
         }
 
         this.appliedNodeSet = nodeVersion;
@@ -3280,7 +3293,15 @@ export class UpdateManager implements Manager {
      */
     private remeasureEdgesOf(resized: ReadonlySet<Node>, place = true): void {
         const lines = this.graphContext.getEdgeRowLines?.() ?? null;
+        // On "objects", a node no edge was ever placed or cut at has no edge end to measure again; an edge placed later
+        // is measured then (issue #11647). Under node batches an end may be a row, which keeps no such mark.
+        const marked = (this.graphContext.getNodeBatches?.() ?? null) === null;
         for (const node of resized) {
+            if (marked && !node.edgeEndsMeasured) {
+                this.sceneChanged = true;
+                continue;
+            }
+
             this.remeasureEdgesAt(node.id, place);
             // the curves drawn with no `Edge` on it are cut again at its new outline (`EdgeRowLines.endChanged`)
             if (node.index !== INVALID_INDEX) {
@@ -4031,6 +4052,20 @@ export class UpdateManager implements Manager {
         return ready;
     }
 
+    /**
+     * The scene's meshes that are not instances, kept for the scene the graph draws in now.
+     * @param scene - The scene.
+     * @returns Its meshes that are not instances.
+     */
+    private sourceMeshesOf(scene: Scene): SceneSourceMeshes {
+        if (this.sourceMeshes?.scene !== scene) {
+            this.sourceMeshes?.dispose();
+            this.sourceMeshes = new SceneSourceMeshes(scene);
+        }
+
+        return this.sourceMeshes;
+    }
+
     private everyDrawnMeshIsReady(): boolean {
         const scene = this.graphContext.getScene();
         const layers = scene.effectLayers.filter((layer) => layer.shouldRender());
@@ -4039,11 +4074,12 @@ export class UpdateManager implements Manager {
             return false;
         }
 
-        for (const mesh of scene.meshes) {
+        // Instances are left out: each draws with its source's shader, which is asked here (issue #11358).
+        for (const mesh of this.sourceMeshesOf(scene).current()) {
             // A mesh of layer mask 0 is drawn by no camera: a label plane the label atlas or the glyph draw draws, and
             // an edge pick target's lines. At 10,000 labeled nodes asking those planes cost 22 to 31 ms a walk, twice
             // a frame after every selection, hover and repaint (issue #10728).
-            if (mesh.getClassName() === "InstancedMesh" || !mesh.isEnabled() || mesh.layerMask === 0) {
+            if (!mesh.isEnabled() || mesh.layerMask === 0) {
                 continue;
             }
 
@@ -4527,6 +4563,7 @@ export class UpdateManager implements Manager {
         this.camera.setFitInsets(camera.fitInsets);
         this.camera.setFitBounds(camera.fitBounds);
         this.camera.setFitPadding(this.framing?.padding);
+        this.camera.setFitMaxZoom(this.fitMaxZoom());
         if (this.fitIsStale()) {
             // An input the last fit read changed before its picture was final: owe it again.
             this.fitRead = null;
@@ -5142,6 +5179,21 @@ export class UpdateManager implements Manager {
             const { min, max } = transitions.framing(box);
             this.camera.zoomToBoundingBox(new Vector3(min.x, min.y, min.z), new Vector3(max.x, max.y, max.z));
         }
+    }
+
+    /**
+     * The largest zoom the project setting `framing.maxZoom` allows, in CSS pixels per world unit: per position unit
+     * over the scale `graph-root` draws positions at (an XR gesture scales it).
+     * @returns The zoom, or undefined for no limit.
+     */
+    private fitMaxZoom(): number | undefined {
+        const zoom = this.framing?.maxZoom;
+        if (zoom === undefined) {
+            return undefined;
+        }
+
+        const scale = this.graphContext.getScene().getTransformNodeByName("graph-root")?.scaling.x ?? 1;
+        return zoom / (Math.abs(scale) || 1);
     }
 
     /**
@@ -6238,6 +6290,9 @@ export class UpdateManager implements Manager {
             }
 
             edge.invalidatePositionCache();
+            // cut at its ends' outlines: a later resize of either measures it again (`Node.edgeEndsMeasured`)
+            edge.srcNode.edgeEndsMeasured = true;
+            edge.dstNode.edgeEndsMeasured = true;
             this.trimmedAt.set(edge, ends);
             cut++;
         }

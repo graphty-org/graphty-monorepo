@@ -788,6 +788,16 @@ function tablesOf(command: DataImportCommand): readonly string[] {
     return Object.freeze([...(command.tables ?? (command.source.name === undefined ? [] : [command.source.name]))]);
 }
 
+/**
+ * The fewest records a `data.apply` edge add is written in slices with load progress ({@link Ingest.applyPaced}):
+ * about a third of a second of writing on the "objects" path, well under the 1.5 s past which a reader is owed a
+ * progress bar (issue #11646).
+ */
+const PACED_RECORDS = 20_000;
+
+/** How many records {@link Ingest.applyPaced} writes before it publishes progress and asks for a pause. */
+const PACED_SLICE = 2000;
+
 /** The ordered pairs a batched load stored; see `Ingest.storedPairs`. */
 interface StoredPairs {
     /** The store the edges are in. */
@@ -970,6 +980,136 @@ export class Ingest<K extends KnownEdge> {
     }
 
     /**
+     * Carry out a `data.apply` that adds many edges as a load does: in slices, publishing `task: "load"` progress
+     * after each and giving the page a frame between them ({@link IngestHost.betweenChunks}), so a progress bar moves while
+     * a million records are written. The graph it leaves is the one {@link apply} leaves: one batch, its records in
+     * order, with the same endpoints, repeats and report. It holds the load slot ({@link oneAtATime}) throughout, so
+     * no load starts in its pauses.
+     * @param mutation - The mutation.
+     * @param writer - The command's writer.
+     * @param signal - Fires when the command is canceled; it stops before the next slice.
+     * @returns Settles once every record is written; null when the mutation is not one written this way (too few
+     *   records, not an edge add, no frames to give, or a load already running), and {@link apply} writes it.
+     */
+    applyPaced(mutation: DataMutation, writer: GraphWriter, signal?: AbortSignal): Promise<void> | null {
+        if (
+            mutation.kind !== "add-edges" ||
+            mutation.records.length < PACED_RECORDS ||
+            this.host.betweenChunks === undefined ||
+            this.loading !== null
+        ) {
+            return null;
+        }
+
+        return this.oneAtATime(() => this.addEdgesPaced(mutation, writer, signal));
+    }
+
+    /**
+     * {@link applyPaced}'s write.
+     * @param mutation - The edge add.
+     * @param writer - The command's writer.
+     * @param signal - Fires when the command is canceled.
+     */
+    private async addEdgesPaced(
+        mutation: Extract<DataMutation, { kind: "add-edges" }>,
+        writer: GraphWriter,
+        signal: AbortSignal | undefined,
+    ): Promise<void> {
+        const { records } = mutation;
+        const total = records.length;
+        const change = (
+            phase: ProgressChange["phase"],
+            completed: number,
+            end?: Pick<ProgressChange, "outcome" | "error">,
+        ): ProgressChange => ({ task: "load", phase, completed, total, fraction: completed / total, ...end });
+        let written = 0;
+        this.host.progress?.(change("progress", 0));
+        try {
+            // Each slice is a write of its own beside any load (`outsideLoad`), carrying over what the batch keeps
+            // between records: the endpoints its edges made, and the pair index while it still holds every edge.
+            let made: NodeIdType[] = [];
+            let pairs: StoredPairs | null = null;
+            let rows: { add(edge: Record<string | number, unknown>, at: number): void; end(): void } | null = null;
+            const next = records[Symbol.iterator]();
+            const slice = (write: () => boolean): boolean => {
+                let done = false;
+                this.outsideLoad(() => {
+                    for (const id of made) {
+                        this.loadMadeEndpoints.add(id);
+                    }
+                    this.storedPairs = pairs !== null && pairs.edges === writer.store.reads.edgeCount ? pairs : null;
+                    done = write();
+                    made = [...this.loadMadeEndpoints];
+                    pairs = this.storedPairs;
+                });
+                return done;
+            };
+            let slices = 0;
+            for (;;) {
+                const done = slice(() => {
+                    if (rows === null) {
+                        this.prepareEdges(mutation, writer);
+                        rows = this.beginEdgeRows(records, addEdgesOptions(mutation), writer, mutation.ids);
+                        pairs = this.storedPairs;
+                    }
+
+                    for (let taken = 0; taken < PACED_SLICE; taken++) {
+                        const step = next.next();
+                        if (step.done === true) {
+                            rows.end();
+                            return true;
+                        }
+
+                        rows.add(step.value, written);
+                        written++;
+                    }
+
+                    return false;
+                });
+                if (done) {
+                    break;
+                }
+
+                this.host.progress?.(change("progress", written));
+                slices++;
+                const pause = this.host.betweenChunks?.(slices);
+                if (pause !== undefined) {
+                    await pause;
+                }
+                signal?.throwIfAborted();
+            }
+        } catch (error) {
+            this.host.progress?.(
+                change("end", written, signal?.aborted === true ? { outcome: "canceled" } : { outcome: "failed" }),
+            );
+            throw error;
+        }
+
+        this.host.progress?.(change("end", written, { outcome: "succeeded" }));
+    }
+
+    /**
+     * What an edge add does before its records: take the direction it declares while the graph holds no edges, and
+     * reserve the edge ids it names.
+     * @param mutation - The edge add.
+     * @param writer - The command's writer.
+     */
+    private prepareEdges(mutation: Extract<DataMutation, { kind: "add-edges" }>, writer: GraphWriter): void {
+        // A graph that already holds edges keeps its direction and where it came from; a
+        // declaration that disagrees still reaches applyDeclaredDirection, which logs it.
+        if (
+            mutation.directed !== undefined &&
+            (writer.store.builder.edgeCount === 0 || writer.store.builder.directed !== mutation.directed)
+        ) {
+            const { directed } = mutation;
+            const statedBy = `"directed": ${String(directed)}`;
+            this.applyDeclaredDirection("data.apply", { directed, statedBy, conflictingEdges: 0 }, writer);
+        }
+
+        writer.store.reserveEdgeIds(mutation.reserve ?? []);
+    }
+
+    /**
      * Carry out one `data.apply` mutation.
      * @param mutation - The mutation.
      * @param writer - The command's writer.
@@ -988,18 +1128,7 @@ export class Ingest<K extends KnownEdge> {
                 this.addNodes(mutation.records, mutation.idPath, writer);
                 return;
             case "add-edges":
-                // A graph that already holds edges keeps its direction and where it came from; a
-                // declaration that disagrees still reaches applyDeclaredDirection, which logs it.
-                if (
-                    mutation.directed !== undefined &&
-                    (writer.store.builder.edgeCount === 0 || writer.store.builder.directed !== mutation.directed)
-                ) {
-                    const { directed } = mutation;
-                    const statedBy = `"directed": ${String(directed)}`;
-                    this.applyDeclaredDirection("data.apply", { directed, statedBy, conflictingEdges: 0 }, writer);
-                }
-
-                writer.store.reserveEdgeIds(mutation.reserve ?? []);
+                this.prepareEdges(mutation, writer);
                 this.addEdges(mutation.records, addEdgesOptions(mutation), writer, mutation.ids);
                 return;
             case "set-attributes":
@@ -1692,6 +1821,31 @@ export class Ingest<K extends KnownEdge> {
         writer: GraphWriter,
         ids?: readonly (EdgeId | undefined)[],
     ): void {
+        const rows = this.beginEdgeRows(edges, options, writer, ids);
+        let at = 0;
+        for (const edge of edges) {
+            rows.add(edge, at);
+            at++;
+        }
+
+        rows.end();
+    }
+
+    /**
+     * Start an {@link addEdgeRows} batch: resolve its endpoints and refuse it above the ceiling, then hand back the
+     * write of each record and the batch's end, so a caller may write the records in slices.
+     * @param edges - Array of edge data objects
+     * @param options - the endpoint expressions and the repeat policy for this call
+     * @param writer - the graph primitives to write through
+     * @param ids - the element-assigned ids to give the edges back, by position, when named
+     * @returns The write of one record at its position in `edges`, and the end of the batch.
+     */
+    private beginEdgeRows(
+        edges: readonly Record<string | number, unknown>[],
+        options: AddEdgesOptions | undefined,
+        writer: GraphWriter,
+        ids?: readonly (EdgeId | undefined)[],
+    ): { add(edge: Record<string | number, unknown>, at: number): void; end(): void } {
         this.logger.debug("Adding edges", { count: edges.length });
 
         const { knownFields } = this.host.dataConfig();
@@ -1736,14 +1890,32 @@ export class Ingest<K extends KnownEdge> {
         }
 
         this.host.edgesArriving?.(edges.length);
-        let at = 0;
-        for (const edge of edges) {
-            if (this.addEdgeRecord(edge, batch, writer, batch.ids?.[at])) {
-                legacyWeights++;
-            }
-            at++;
-        }
+        return {
+            add: (edge, at) => {
+                if (this.addEdgeRecord(edge, batch, writer, batch.ids?.[at])) {
+                    legacyWeights++;
+                }
+            },
+            end: () => {
+                this.endEdgeRows(edges, batch, writer, legacyWeights);
+            },
+        };
+    }
 
+    /**
+     * End an {@link addEdgeRows} batch once every record is written.
+     * @param edges - The batch's records.
+     * @param batch - What the batch was resolved to.
+     * @param writer - The graph primitives to write through.
+     * @param legacyWeights - How many weights were read from the legacy `value` key.
+     */
+    private endEdgeRows(
+        edges: readonly Record<string | number, unknown>[],
+        batch: EdgeBatch,
+        writer: GraphWriter,
+        legacyWeights: number,
+    ): void {
+        const { endpoints, policy, recordIdPath, weightPath, tally } = batch;
         if (legacyWeights > 0) {
             // One line per burst, not per edge: this is a deprecation signal, not a per-record
             // warning, and a 50k-edge load would otherwise write 50k of them.

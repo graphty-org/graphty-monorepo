@@ -56468,7 +56468,7 @@
             "edge.route": {
                 "floor": 0.921,
                 "to": 0.917,
-                "reason": "the vis-network reader now spaces this file out at vis-network's density (#11188), and graphty's support point for the dynamic smooth curve 35->34 settles, at vis-network's own positions, elsewhere than vis-network rests it: the mechanism #5708 records as the owner-accepted residue of #4271",
+                "reason": "tracked by #5708: at vis-network's own positions, once the vis-network reader spaces this file at vis-network's density, graphty's support point for the dynamic smooth curve 35->34 rests elsewhere than vis-network's, the owner-accepted residue of #4271",
                 "date": "2026-12-06"
             }
         },

@@ -658,20 +658,30 @@ describe("a run landing keeps the counts of the layers that read no result (issu
         session.dispose();
     });
 
-    it("counts a layer that reads a result again when a re-run moves it", async () => {
-        let offset = 0;
+    it("counts a layer that reads a result again when a re-run moves it, by path or by a measure step", async () => {
+        // Each execution scores a different share of the nodes 1: half, then a quarter, then an eighth.
+        let executions = 0;
         const session = await chain(1000, (context) => {
-            const outcome = scoredAs("value", context);
-            offset += 500;
-            return outcome.then(({ result }) => ({
+            executions++;
+            const share = 1000 / 2 ** executions;
+            return Promise.resolve({
                 result: createRunResult({
                     runId: context.runId,
                     shape: "node-metric",
-                    fields: result?.fields ?? [],
+                    fields: [
+                        {
+                            name: "value",
+                            plainName: "Score",
+                            technicalName: "value",
+                            kind: "node",
+                            type: "number",
+                            path: `results.${context.runId}.value`,
+                        },
+                    ],
                     measured: { nodes: 1000, edges: 0 },
                     nodes: Array.from({ length: 1000 }, (_unused, i) => ({
                         id: `n${String(i)}`,
-                        values: { value: i < offset ? 1 : 0 },
+                        values: { value: i < share ? 1 : 0 },
                     })),
                     caveats: {
                         exact: true,
@@ -683,24 +693,69 @@ describe("a run landing keeps the counts of the layers that read no result (issu
                     },
                     durationMs: 1,
                 }),
-            }));
+            });
         });
         await session.runs.start("pagerank", undefined, { style: false });
         const [run] = session.runs.list();
         assert.isDefined(run);
-        const path = `results.${run.id}.value`;
         await session.styles.add({
             name: "Scored one",
             target: "node",
-            selector: { match: "rule", where: { kind: "range", attribute: path, min: 1, max: 1 } },
+            selector: { match: "rule", where: { kind: "range", attribute: `results.${run.id}.value`, min: 1, max: 1 } },
             set: { "node.size": 3 },
         });
+        // A union rule's measure step reads an algorithm's result by naming the algorithm, never a path.
+        await session.styles.add({
+            name: "Measured",
+            target: "node",
+            selector: {
+                match: "rule",
+                where: {
+                    kind: "union",
+                    side: "nodes",
+                    within: "graph",
+                    branches: [
+                        {
+                            start: "all",
+                            steps: [
+                                {
+                                    op: "keep",
+                                    rule: {
+                                        kind: "measure",
+                                        algorithm: "pagerank",
+                                        field: "value",
+                                        test: { kind: "range", min: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            },
+            set: { "node.opacity": 0.5 },
+        });
         await session.styles.settled();
-        const id = idOf(session, "Scored one");
-        assert.strictEqual(session.styles.counts(id).matched, 500);
-        await run.rerun();
+        const ones = (each: (typeof session.runs.list extends () => readonly (infer R)[] ? R : never) | undefined) =>
+            session.data.nodes().filter((node) => each?.result?.node(node.id)?.value === 1).length;
+        const scored = idOf(session, "Scored one");
+        const measured = idOf(session, "Measured");
+        const before = {
+            scored: session.styles.counts(scored).matched,
+            measured: session.styles.counts(measured).matched,
+        };
+        assert.strictEqual(before.scored, ones(run));
+        // Re-run every PageRank run: the one the path names and the one the measure step started.
+        for (const each of session.runs.list()) {
+            await each.rerun();
+        }
         await session.styles.settled();
-        assert.strictEqual(session.styles.counts(id).matched, 1000, "the re-run's result is counted");
+        const after = {
+            scored: session.styles.counts(scored).matched,
+            measured: session.styles.counts(measured).matched,
+        };
+        assert.strictEqual(after.scored, ones(session.runs.list().find((each) => each.id === run.id)));
+        assert.notStrictEqual(after.scored, before.scored, "the re-run's result is counted");
+        assert.notStrictEqual(after.measured, before.measured, "the measure step's re-run is counted");
         session.dispose();
     });
 });

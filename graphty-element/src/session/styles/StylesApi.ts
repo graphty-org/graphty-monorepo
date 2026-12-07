@@ -2026,6 +2026,13 @@ const DRAWN: Scope = "visible";
 /** A style edit publishes no per-element field: the stack is not a result bag. */
 const NO_FIELDS: readonly FieldDescriptor[] = Object.freeze([]);
 
+/**
+ * What, in a layer spelled as text, can read a run's result: a `results.` path, a set defined
+ * inline, or a union rule, whose `measure` steps read one by naming its algorithm (issue #11798).
+ * A layer's text may be spelled inside another string, its quotes escaped.
+ */
+const RESULT_READERS = /results\.|\\*"define\\*"|\\*"kind\\*":\\*"union\\*"/;
+
 /** The node column holding the reader's pins: a path reading it follows a pin as a state leaf does. */
 const PINNED_PATH = "graphty.pinned";
 
@@ -2719,15 +2726,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const countResultFree = sources.inputRevisionBesidesResults ?? countInput;
     const countResultFreeBesidesPointer = sources.inputRevisionBesidesPointerAndResults ?? countInputBesidesPointer;
     /**
-     * The results landed so far, when what a count reads names a run's result (a `results.` path,
-     * or a set defined inline, whose steps can run an algorithm); null when it names none.
+     * The results landed so far, when what a count reads can read a run's result: a `results.`
+     * path, a set defined inline, or a union rule, whose steps (a `measure`) read an algorithm's
+     * result by naming the algorithm; null when it can read none.
      * @param shapes - What the count reads, spelled as text.
      * @returns The result revision, or null.
      */
     const resultsReadBy = (...shapes: readonly string[]): number | null =>
-        shapes.some((shape) => shape.includes("results.") || shape.includes('"define"'))
-            ? (sources.resultRevision?.() ?? 0)
-            : null;
+        shapes.some((shape) => RESULT_READERS.test(shape)) ? (sources.resultRevision?.() ?? 0) : null;
     const keptCounts = countCache(countResultFree, sources.stateRevision);
     /** {@link keptCounts} across selection, hover and pin changes, for a layer they cannot move ({@link pointerFree}). */
     const keptCountsPointerFree = countCache(countResultFreeBesidesPointer, sources.stateRevisionBesidesPointer);

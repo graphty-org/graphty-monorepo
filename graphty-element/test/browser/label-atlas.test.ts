@@ -271,7 +271,8 @@ describe("the label atlas", () => {
     it("keeps no label's pixels on the CPU, and draws the same labels after it grows", async () => {
         const grown = await labelGrid(200, 3, true, false, true);
         const own = await labelGrid(200, 3, false);
-        assert.strictEqual(grown.shrunk, 200, "every label is shrunk");
+        // A label the atlas holds lets its texture go, its canvas with it (issue #11648).
+        assert.strictEqual(grown.shrunk, 0, "no label the atlas draws keeps a texture");
         assert.strictEqual(grown.copyPixels, 0, "no shrunk copy holds pixels once the atlas has them");
         assert.isAbove(own.copyPixels, 0, "a label drawn on its own plane keeps the copy its texture reads");
         assert.strictEqual(grown.atlas.labels, 200);

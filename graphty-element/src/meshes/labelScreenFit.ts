@@ -1,7 +1,6 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Axis } from "@babylonjs/core/Maths/math.axis.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
@@ -83,7 +82,7 @@ export function mirrored(placement: LabelPlacement, acrossX: boolean, acrossY: b
 /** What one label tells the per-frame fit about itself. Read every frame, so it may change. */
 export interface ScreenFitLabel {
     /** The label's plane. */
-    readonly mesh: Mesh;
+    readonly mesh: TransformNode;
     /** The plane's size in its own coordinates, before any scaling. */
     readonly planeWidth: number;
     readonly planeHeight: number;

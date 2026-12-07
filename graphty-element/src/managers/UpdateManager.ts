@@ -24,6 +24,12 @@ import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
 import { batchUploadFrames } from "../meshes/FrameRoster";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { withoutEyeLine } from "../meshes/labelEyeLine";
+import {
+    isLabelPlaneMesh,
+    type LabelPlane,
+    labelPlaneMeshCount,
+    takeBuiltLabelPlaneMeshes,
+} from "../meshes/LabelPlane";
 import { screenFitFrames } from "../meshes/labelScreenFit";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
 import { prepareOverlayShader } from "../meshes/overlayMaterial";
@@ -318,7 +324,11 @@ function centerOf(node: Node): { min: Vector3; max: Vector3 } {
  * @param labelMesh - The plane, or nothing.
  * @param inside - The hull of the nodes: a label strictly inside it is left out.
  */
-function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, inside: InnerHull | null = null): void {
+function growForLabel(
+    box: FramingBox,
+    labelMesh: LabelPlane | null | undefined,
+    inside: InnerHull | null = null,
+): void {
     if (!labelMesh) {
         return;
     }
@@ -336,7 +346,7 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, insid
  * @param mesh - The mesh.
  * @param inside - The hull of the nodes: a mesh strictly inside it is left out.
  */
-function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = null): void {
+function growForMesh(box: FramingBox, mesh: Mesh | LabelPlane, inside: InnerHull | null = null): void {
     const { minimumWorld, maximumWorld, vectorsWorld } = mesh.getBoundingInfo().boundingBox;
     if (framingWalk.skipInside && boxInsideHull(inside, minimumWorld, maximumWorld)) {
         framingWalk.inside++;
@@ -1086,8 +1096,15 @@ export class UpdateManager implements Manager {
         // counter), so the scene holds the meshes it drew. Moving the counter then made a wait for
         // the final picture start over and wait out two more frames and their fences: about 40 ms
         // of selecting a node at 10k nodes.
-        this.meshAddedWatcher = scene.onNewMeshAddedObservable.add(() => {
-            if (!this.drawnFrameIsFinished) {
+        // A label plane's own mesh, built when its label leaves the label atlas, draws the label the atlas drew: the
+        // view changed, not what is drawn (see labelPlaneMeshCount).
+        this.meshAddedWatcher = scene.onNewMeshAddedObservable.add((mesh) => {
+            if (this.drawnFrameIsFinished) {
+                return;
+            }
+            if (isLabelPlaneMesh(mesh)) {
+                this.pending.viewChanged();
+            } else {
                 this.pending.changed();
             }
         });
@@ -4070,7 +4087,8 @@ export class UpdateManager implements Manager {
         const scene = this.graphContext.getScene();
         const now: ReadyKey = {
             content: this.pending.contentEpoch,
-            meshes: scene.meshes.length,
+            // A label plane's mesh built after a camera move is left out; see labelPlaneMeshCount.
+            meshes: scene.meshes.length - labelPlaneMeshCount(scene),
             layers: scene.effectLayers.length,
         };
         if (sameReadyKey(this.readyAt, now) || (!atDraw && sameReadyKey(this.passReadyAt, now))) {
@@ -6847,9 +6865,15 @@ export class UpdateManager implements Manager {
         const shownBefore = this.lastShownMeshes;
 
         this.lastShownMeshes = shown;
+        const labelMeshes = takeBuiltLabelPlaneMeshes(scene);
         if (shownChanged) {
-            // The frame on screen is no longer the finished one, whoever made the change.
-            this.pending.changed();
+            // The frame on screen is no longer the finished one, whoever made the change. Label planes' meshes that
+            // only draw labels the atlas drew, when they are the whole change, change the view alone.
+            if (onlyMeshesChanged(labelMeshes, meshCount - countBefore, (shown - shownBefore) >>> 0)) {
+                this.pending.viewChanged();
+            } else {
+                this.pending.changed();
+            }
         }
 
         // A SELECTION ONLY SHOWS, HIDES OR BUILDS HALOS, and a thaw for that cost a click at 99,000 nodes about 200 ms:
@@ -7398,6 +7422,30 @@ function shownMeshesChecksum(scene: Scene): number {
     }
 
     return sum;
+}
+
+/**
+ * Whether some meshes just built explain the whole change in a scene's meshes since the last frame: as many came, and
+ * those shown moved {@link shownMeshesChecksum} by what it moved.
+ * @param built - The meshes built.
+ * @param added - How many more meshes the scene holds.
+ * @param moved - What the checksum moved by, 32 bits.
+ * @returns True when they do.
+ */
+function onlyMeshesChanged(built: readonly AbstractMesh[], added: number, moved: number): boolean {
+    if (built.length === 0 || built.length !== added) {
+        return false;
+    }
+    let sum = 0;
+    for (const mesh of built) {
+        if (mesh.isDisposed()) {
+            return false;
+        }
+        if (shownMesh(mesh)) {
+            sum = (sum + meshWeight(mesh)) >>> 0;
+        }
+    }
+    return sum === moved;
 }
 
 /**

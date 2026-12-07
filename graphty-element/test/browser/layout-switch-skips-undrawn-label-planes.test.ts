@@ -19,7 +19,7 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
 import { LabelAtlas } from "../../src/meshes/LabelAtlas";
-import { LabelPlane } from "../../src/meshes/LabelPlane";
+import { labelPlanesOf } from "../../src/meshes/LabelPlane";
 import { renderPathDefault } from "../../src/meshes/NodeBatch";
 import { assertSameFrame, type CanvasFrame, readCanvas } from "../helpers/whole-canvas";
 
@@ -75,7 +75,7 @@ async function switchLabeled(walkPlanes: boolean): Promise<Switched> {
         await readCanvas(graph);
 
         const { scene } = graph;
-        const labelPlanes = scene.transformNodes.filter((node): node is LabelPlane => node instanceof LabelPlane);
+        const labelPlanes = [...(labelPlanesOf(scene) ?? [])];
         assert.strictEqual(labelPlanes.length, NODES, "every node has a label plane");
         assert.strictEqual(LabelAtlas.countsOf(scene).labels, NODES, "every label is drawn by the atlas");
         const planes = new Set<unknown>([...labelPlanes, ...labelPlanes.flatMap((plane) => plane.drawn ?? [])]);

@@ -5,6 +5,7 @@ import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { FrameRoster } from "./FrameRoster";
+import type { LabelPlane } from "./LabelPlane";
 
 /** Where a label hangs relative to what it is attached to. */
 export type LabelPlacement =
@@ -82,7 +83,7 @@ export function mirrored(placement: LabelPlacement, acrossX: boolean, acrossY: b
 /** What one label tells the per-frame fit about itself. Read every frame, so it may change. */
 export interface ScreenFitLabel {
     /** The label's plane. */
-    readonly mesh: TransformNode;
+    readonly mesh: TransformNode | LabelPlane;
     /** The plane's size in its own coordinates, before any scaling. */
     readonly planeWidth: number;
     readonly planeHeight: number;

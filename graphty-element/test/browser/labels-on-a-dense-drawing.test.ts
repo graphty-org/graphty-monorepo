@@ -334,9 +334,8 @@ describe("a node two layers label", () => {
      * @returns How many are drawn.
      */
     function planesOn(graph: Graph, node: Node): number {
-        return graph.scene.transformNodes.filter(
-            (mesh) => mesh.parent === node.mesh && mesh.name.startsWith("richTextPlane_") && mesh.isEnabled(),
-        ).length;
+        return node.mesh.getChildren().filter((child) => child.name.startsWith("richTextPlane_") && child.isEnabled())
+            .length;
     }
 
     it("draws one label, with the upper layer's words", async () => {

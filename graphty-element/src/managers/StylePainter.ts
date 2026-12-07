@@ -275,6 +275,101 @@ const NODE_TOOLTIP_CHANNELS: ReadonlySet<Channel> = new Set(
     }),
 );
 
+/**
+ * A node's word channels (`node.label`, `node.xlabel`): the words land at their style path as they are, and nothing else
+ * in the paint follows from them, so rows that differ only in their words share one look ({@link StylePainter.rowPaint}).
+ * Each with its style path's segments.
+ */
+const NODE_WORDS: ReadonlyMap<Channel, readonly string[]> = new Map(
+    (Object.keys(CHANNEL_DESCRIPTORS) as Channel[])
+        .filter((channel) => {
+            const { accepts, renderable, stylePath } = CHANNEL_DESCRIPTORS[channel];
+            return (
+                channel.startsWith("node.") &&
+                renderable &&
+                accepts === "text" &&
+                stylePath.endsWith(".text") &&
+                !NODE_TOOLTIP_CHANNELS.has(channel)
+            );
+        })
+        .map((channel) => [channel, CHANNEL_DESCRIPTORS[channel].stylePath.split(".")]),
+);
+
+/**
+ * A row's words, where its word channels carry plain values (a string, number or boolean).
+ * @param resolved - Everything the stack painted the row.
+ * @returns Each word channel's style path segments and value.
+ */
+function wordsOf(resolved: ResolvedStyle): [readonly string[], unknown][] {
+    const words: [readonly string[], unknown][] = [];
+    for (const [channel, path] of NODE_WORDS) {
+        const value = (resolved as Record<string, unknown>)[channel];
+        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+            words.push([path, value]);
+        }
+    }
+    return words;
+}
+
+/**
+ * The value a channel puts in a node's look identity: with words apart, a word channel's plain words count only as
+ * being there, since {@link withWords} writes each row's own.
+ * @param channel - The channel.
+ * @param value - Its value.
+ * @param wordsApart - Whether words are apart.
+ * @returns The value to put in the identity.
+ */
+function identityValue(channel: Channel, value: unknown, wordsApart: boolean): unknown {
+    const plain = typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+    return wordsApart && plain && NODE_WORDS.has(channel) ? "" : value;
+}
+
+/**
+ * The value at a path in an object.
+ * @param from - The object.
+ * @param path - The path's segments.
+ * @returns The value, or undefined.
+ */
+function valueAt(from: unknown, path: readonly string[]): unknown {
+    let held = from;
+    for (const key of path) {
+        held = typeof held === "object" && held !== null ? (held as Record<string, unknown>)[key] : undefined;
+    }
+    return held;
+}
+
+/**
+ * A copy of an object with one value written at a path, copying only the objects on the way.
+ * @param from - The object; never written.
+ * @param path - The path's segments.
+ * @param value - The value.
+ * @returns The copy.
+ */
+function copiedWith(from: Record<string, unknown>, path: readonly string[], value: unknown): Record<string, unknown> {
+    const [key, ...rest] = path;
+    const held = from[key];
+    const inner = typeof held === "object" && held !== null ? (held as Record<string, unknown>) : {};
+    return { ...from, [key]: rest.length === 0 ? value : copiedWith(inner, rest, value) };
+}
+
+/**
+ * A look's paint with one row's own words in it: the style shared down to the blocks the words are in (issue #11648:
+ * a labeled row built its whole style, about 500 bytes, and a look of its own, for words alone).
+ * @param paint - The look's paint, built with another row's words.
+ * @param words - This row's words, from {@link wordsOf}.
+ * @returns The paint: the look's own when its words are this row's, so rows with the same words share one style.
+ */
+function withWords(paint: NodePaint, words: readonly [readonly string[], unknown][]): NodePaint {
+    if (words.every(([path, value]) => valueAt(paint.style, path) === value)) {
+        return paint;
+    }
+    let style = paint.style as unknown as Record<string, unknown>;
+    for (const [path, value] of words) {
+        style = copiedWith(style, path, value);
+    }
+    return { ...paint, style: style };
+}
+
 /** The edge style every painted edge is filled out from, parsed once. */
 const EDGE_BASE: EdgeStyleConfig = EdgeStyle.parse(defaultEdgeStyle);
 
@@ -425,7 +520,7 @@ function setAtPath(bag: Record<string, unknown>, path: string, value: unknown): 
         held = made;
     }
 
-    held[segments[segments.length - 1]] = value;
+    held[segments.at(-1)] = value;
 }
 
 /**
@@ -1140,12 +1235,14 @@ function plainToken(channel: string, value: unknown, plainText: boolean): string
  * @param resolved - Everything the stack painted this node.
  * @param meshKey - The key the interner gave this node's geometry.
  * @param plainText - Whether a text channel's words are drawn as plain text.
+ * @param wordsApart - Whether the row's plain words are left out, written on the shared look per row ({@link wordsOf}).
  * @returns The identity, or null when two rows with the same key may be painted differently.
  */
 function nodeIdentity(
     resolved: ResolvedStyle,
     meshKey: number,
     plainText: (channel: Channel) => boolean,
+    wordsApart = false,
 ): string | null {
     let gradient = false;
     let halo = "";
@@ -1165,7 +1262,11 @@ function nodeIdentity(
             // 3.6 s, a third of it building one style per row).
             halo += `|${channel}=${haloToken(resolved[channel])}`;
         } else if (channel !== "node.color" && channel !== "node.opacity" && channel !== "node.visible") {
-            const token = plainToken(channel, resolved[channel], plainText(channel));
+            const token = plainToken(
+                channel,
+                identityValue(channel, resolved[channel], wordsApart),
+                plainText(channel),
+            );
             if (token === null) {
                 return null;
             }
@@ -2127,7 +2228,13 @@ export class StylePainter {
         }
 
         const { resolved, meshKey, tag, make } = this.nodePaintMaker(paint, index);
-        const bare = nodeIdentity(resolved, meshKey, (channel) => paint.plainText("node", index, channel));
+        const words = wordsOf(resolved);
+        const bare = nodeIdentity(
+            resolved,
+            meshKey,
+            (channel) => paint.plainText("node", index, channel),
+            words.length > 0,
+        );
         const shared = bare === null ? null : bare + tag;
         if (shared === null) {
             return make();
@@ -2140,7 +2247,8 @@ export class StylePainter {
         const mesh = paint.meshStyleOf("node", meshKey);
         const known = this.nodeLooks.get(identity);
         if (known !== undefined && known.mesh === mesh) {
-            return known.paint.color === null ? known.paint : sharedColorPaint(known, resolved);
+            const look = known.paint.color === null ? known.paint : sharedColorPaint(known, resolved);
+            return words.length === 0 ? look : withWords(look, words);
         }
 
         if (this.nodeLooks.size >= EDGE_PAINT_CACHE_LIMIT) {

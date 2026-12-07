@@ -84,17 +84,8 @@ export function keepLabelDepth(scene: Scene, twoD: boolean): void {
     scene.setRenderingAutoClearDepthStencil(LABEL_RENDERING_GROUP, twoD, true, false);
 }
 
-/** Each scene's label planes, so a test of the labels under a point need not walk `scene.meshes`. */
-const labelPlanes = new WeakMap<Scene, Set<LabelPlane>>();
-
-/**
- * A scene's label planes, every one made and not yet disposed, pickable or not.
- * @param scene - The scene.
- * @returns The planes, or undefined when the scene has made none.
- */
-export function labelPlanesOf(scene: Scene): ReadonlySet<LabelPlane> | undefined {
-    return labelPlanes.get(scene);
-}
+// A scene's label planes, so a test of the labels under a point need not walk `scene.meshes`.
+export { labelPlanesOf } from "./LabelPlane";
 
 /** The one canvas every label measures its words on; see {@link withMeasuringContext}. */
 let measuringContext: CanvasRenderingContext2D | null | undefined;
@@ -595,11 +586,11 @@ export const labelInternals = {} as {
      * The texture a label plane's words are drawn on, whoever draws the plane: a plane the label atlas draws has no
      * material to find it through (issue #10978). Null for a plane that is not a label's, or a glyph-drawn label.
      */
-    textureOf(plane: TransformNode): DynamicTexture | null;
+    textureOf(plane: TransformNode | LabelPlane): DynamicTexture | null;
 };
 
 /** Each label plane's label, for {@link labelInternals}. */
-const planeLabels = new WeakMap<TransformNode, RichTextLabel>();
+const planeLabels = new WeakMap<TransformNode | LabelPlane, RichTextLabel>();
 
 /**
  * Rich text label with support for formatting, badges, animations, and speech bubble pointers
@@ -2758,13 +2749,6 @@ export class RichTextLabel {
             this.mesh.layerMask = DEFAULT_LAYER_MASK;
         }
         const plane = this.mesh;
-        let planes = labelPlanes.get(this.scene);
-        if (planes === undefined) {
-            planes = new Set();
-            labelPlanes.set(this.scene, planes);
-        }
-
-        planes.add(plane);
         planeLabels.set(plane, this);
         // Babylon's own pick tests meshes: a plane still taking the pointer once its maker has set the label up (a
         // node's own texts let it through, Node.passThrough) gets its mesh, as every plane had one.
@@ -2773,7 +2757,6 @@ export class RichTextLabel {
                 plane.ownMesh();
             }
         });
-        plane.onDisposeObservable.addOnce(() => labelPlanes.get(plane.getScene())?.delete(plane));
         // A label with a close button is told apart from other labels by a click; see labelClose.
         // Every label plane is pickable, as Babylon makes it, so one without a button still
         // stops a click as it always has: a click on it reaches no node behind it. A node's own
@@ -2784,7 +2767,7 @@ export class RichTextLabel {
 
         // A plane switched off (its node hidden) is drawn nowhere, so the atlas lets it go, as it never takes one that
         // starts switched off; switched on again, the label is uploaded again, to the atlas or its own texture (#10689).
-        this.mesh.onEnabledStateChangedObservable.add((enabled) => {
+        this.mesh.onEnabledChanged = (enabled) => {
             if (!enabled) {
                 this.leaveAtlas();
             } else if (this.parked && !this.uploadHeld) {
@@ -2793,7 +2776,7 @@ export class RichTextLabel {
             } else if (this.texture instanceof LabelTexture && this.texture.shrunk && !this.uploadHeld) {
                 this.upload(this.texture);
             }
-        });
+        };
 
         this.mesh.billboardMode = this.billboard();
         // Turned in its own plane, which faces the camera: clockwise on screen is a negative turn about z.

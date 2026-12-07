@@ -8,17 +8,19 @@
  * same graph once a style layer labels every node and the frame is stable. Measured on an RTX 4070 SUPER (heap cap
  * 4,096 MB):
  *
- * | labeled nodes | 2026-12-05 | 2026-12-06 |
- * | --- | --- | --- |
- * | 20,000 | 18,580 bytes a label | 11,118 bytes a label |
- * | 100,000 | 2,056 MB live, 18,557 bytes a label | 1,368 MB live, 10,984 bytes a label |
+ * | labeled nodes | 2026-12-05 | 2026-12-06 | 2026-12-07 |
+ * | --- | --- | --- | --- |
+ * | 20,000 | 18,580 bytes a label | 11,118 bytes a label | 7,814 bytes a label |
+ * | 100,000 | 2,056 MB live, 18,557 bytes a label | 1,368 MB live, 10,984 bytes a label | 1,040 MB live, 7,525 bytes a label |
  *
  * On 2026-12-06 a label's plane stopped being a Babylon mesh (a scene node with a size) and a label the label atlas
- * draws let go of its canvas and texture (issue #11648). What a label still costs: its plane's scene node, the row's
- * `Node` and its anchor, and the `RichTextLabel` with its options and parsed words. The issue's target, 8 KB a label,
- * needs labels with no scene node of their own.
+ * draws let go of its canvas and texture. On 2026-12-07 (issue #11648; 10,789 bytes a label just before) the plane
+ * stopped being a scene node at all: a label the atlas or the glyph draw shows keeps its place in three vectors and a
+ * matrix. Rows whose paints differ only in their words share one look, and nodes whose labels look alike share the copy
+ * of the label block they compare their next paint with. What a label still costs: the row's `Node` and its anchor,
+ * the `RichTextLabel` with its options and parsed words, its place in the label atlas, and the row's paint.
  *
- * Asserted: the heap a label adds stays under 12 KB, and 100,000 labeled nodes load in half the heap; the code before
+ * Asserted: the heap a label adds stays under 8 KB, and 100,000 labeled nodes load in half the heap; the code before
  * issue #11648 fails both. Runs in the `browser-bench` project, which launches Chromium with `--expose-gc` and
  * `--enable-precise-memory-info`:
  *
@@ -36,7 +38,7 @@ import { operationQueueOf } from "../../src/Graph";
 const GPU = ((import.meta.env as Record<string, string | undefined>).GRAPHTY_BROWSER_GPU ?? "") !== "";
 
 /** The most heap a labeled node may add. */
-const BYTES_PER_LABEL = 12 * 1024;
+const BYTES_PER_LABEL = 8 * 1024;
 
 /** The share of the heap cap 100,000 labeled nodes may hold live. */
 const HEAP_SHARE = 0.5;

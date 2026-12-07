@@ -16,7 +16,7 @@
  * these exist to catch.
  */
 
-import { DynamicTexture, type StandardMaterial, type TransformNode } from "@babylonjs/core";
+import { DynamicTexture, type StandardMaterial } from "@babylonjs/core";
 
 import type { LabelPlane } from "../src/meshes/LabelPlane";
 import { labelInternals } from "../src/meshes/RichTextLabel";
@@ -150,7 +150,7 @@ const ABSENT: Omit<LabelGeometry, "id"> = {
  * @returns Everything measurable about the ink, or null when there is no texture to read.
  */
 function measure(
-    plane: TransformNode,
+    plane: LabelPlane,
     only: readonly [number, number, number] | null,
 ): Omit<LabelGeometry, "id" | "drawn" | "offset" | "scale" | "alpha"> | null {
     // A plane the label atlas draws has no material: its texture is the label's own.

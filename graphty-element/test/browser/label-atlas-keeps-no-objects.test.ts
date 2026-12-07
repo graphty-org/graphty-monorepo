@@ -1,10 +1,10 @@
 /**
- * @file A label the label atlas draws keeps no Babylon mesh and no texture of its own (issue #11648).
+ * @file A label the label atlas draws keeps no Babylon mesh, no scene node and no texture of its own (issue #11648).
  *
  * Every label was a plane mesh with its own geometry, and a canvas and a texture the atlas copied from and then kept:
  * about 13 KB of heap a label, more than half of what a labeled node cost, for objects nothing drew. The plane is now
- * a scene node with a size, and the texture is let go once the atlas holds its drawing, so labeling a graph adds no
- * mesh and no texture per label. Counted on the scene's own lists, at two sizes: what labeling adds may not grow with
+ * no scene node at all, only its place and size (a scene node still cost about 2.5 KB a label), and the texture is let
+ * go once the atlas holds its drawing, so labeling a graph adds no mesh, no label scene node and no texture per label. Counted on the scene's own lists, at two sizes: what labeling adds may not grow with
  * the labels. A lost WebGL context empties the atlas, and a label with no texture has nothing Babylon would rebuild, so
  * each one is painted into the atlas again when the context comes back.
  */
@@ -15,7 +15,7 @@ import { afterEach, assert, describe, it } from "vitest";
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { LabelAtlas } from "../../src/meshes/LabelAtlas";
-import { LabelPlane } from "../../src/meshes/LabelPlane";
+import { labelPlanesOf } from "../../src/meshes/LabelPlane";
 import { contextOf } from "../helpers/webgl-context";
 
 afterEach(() => {
@@ -39,6 +39,7 @@ interface Added {
     textures: number;
     planes: number;
     drawnPlanes: number;
+    planeNodes: number;
 }
 
 /**
@@ -80,18 +81,19 @@ async function labelAll(nodes: number): Promise<Added> {
     } as never);
     await settled(element);
 
-    const planes = scene.transformNodes.filter((node) => node instanceof LabelPlane);
+    const planes = [...(labelPlanesOf(scene) ?? [])];
     return {
         element,
         meshes: scene.meshes.length - meshes,
         textures: scene.textures.length - textures,
         planes: planes.length,
         drawnPlanes: planes.filter((plane) => plane.drawn !== null).length,
+        planeNodes: scene.transformNodes.filter((node) => node.name.startsWith("richTextPlane_")).length,
     };
 }
 
 describe("labels the label atlas draws", () => {
-    it("add no mesh and no texture per label", async () => {
+    it("add no mesh, no scene node and no texture per label", async () => {
         const small = await labelAll(200);
         document.body.replaceChildren();
         const large = await labelAll(800);
@@ -100,6 +102,7 @@ describe("labels the label atlas draws", () => {
         assert.strictEqual(large.planes, 800, "every node has a label plane");
         assert.strictEqual(large.drawnPlanes, small.drawnPlanes, "no plane of a node label has a mesh of its own");
         assert.strictEqual(large.meshes, small.meshes, "labeling adds no mesh per label");
+        assert.strictEqual(large.planeNodes, 0, "no plane of a node label is a scene node");
         assert.strictEqual(large.textures, small.textures, "labeling keeps no texture per label");
     });
 

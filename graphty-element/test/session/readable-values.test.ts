@@ -127,6 +127,42 @@ describe("session.data.readableValues()", () => {
         assert.isBelow(entry(after, ".value").completeness ?? 1, 1, "the newcomer has no Connections value");
     });
 
+    // Issue #11770: the list was laid out again on every read, about 30 ms at 50,000 nodes.
+    it("hands back the same list while nothing it describes moves, and a new one when it does", async () => {
+        const session = await lesMisAfterRuns();
+        const first = session.data.readableValues();
+        assert.strictEqual(session.data.readableValues(), first, "kept while nothing moved");
+
+        // A layer that reads a value moves who reads it.
+        const degree = entry(first, ".value");
+        await session.styles.add({
+            name: "Sized",
+            target: "node",
+            selector: { match: "has", path: degree.path },
+            encode: { "node.size": { by: degree.path } },
+        });
+        await session.styles.settled();
+        const read = session.data.readableValues();
+        assert.notStrictEqual(read, first, "a new reader");
+        assert.isDefined(entry(read, ".value").usedBy);
+        assert.strictEqual(session.data.readableValues(), read, "kept again");
+
+        // A re-run publishes a new result under the same run id.
+        const degreeRun = session.runs.list().find((run) => run.algorithm === "degree");
+        assert.isDefined(degreeRun);
+        const { described } = describeRunCounters;
+        await degreeRun.rerun();
+        const rerun = session.data.readableValues();
+        assert.notStrictEqual(rerun, read, "a new result");
+        assert.strictEqual(describeRunCounters.described - described, 1, "the new result is described");
+
+        // A data edit moves the columns.
+        await session.data.addNodes([{ id: "newcomer", name: "newcomer" }]);
+        const edited = session.data.readableValues();
+        assert.notStrictEqual(edited, rerun, "the data moved");
+        assert.isBelow(entry(edited, ".value").completeness ?? 1, 1, "the newcomer has no Connections value");
+    });
+
     it("lists the data columns and the run results with their path, kind and facts", async () => {
         const session = await lesMisAfterRuns();
         const values = session.data.readableValues();

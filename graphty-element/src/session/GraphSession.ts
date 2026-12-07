@@ -3541,6 +3541,7 @@ function repaintAgainstCurrentData(
     repaintMoved: RepaintEngine["repaintMoved"];
     encoding: RepaintEngine["encoding"];
     encodingRevision: RepaintEngine["encodingRevision"];
+    prepare: RepaintEngine["prepare"];
     idle: RepaintEngine["idle"];
     invalidate: () => void;
 } {
@@ -3623,6 +3624,22 @@ function repaintAgainstCurrentData(
         // preparing here rather than in a pass would invent one.
         encoding: (entry) => engine.encoding(entry),
         encodingRevision: () => engine.encodingRevision(),
+        // A layer that has never been painted, prepared for a reading ahead of its pass (issue
+        // #11770): against current data, as the pass would be, so the pass reuses what it
+        // prepares. Declined while the elements wait to be renumbered, which only a pass does.
+        prepare: (entry) => {
+            const graph = readSnapshot();
+            if (indexedBy !== graph) {
+                return engine.encoding(entry);
+            }
+
+            return engine.prepare(entry, () => {
+                if (painted !== graph) {
+                    engine.invalidate();
+                    painted = graph;
+                }
+            });
+        },
         idle: () => engine.idle(),
         invalidate: (): void => {
             engine.invalidate();
@@ -5983,6 +6000,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // A pass that first prepares a layer (the first edges arriving) moves what `encoding`
         // answers and nothing else the kept readings key on (issue #9218).
         encodingRevision: painter.encodingRevision,
+        prepare: painter.prepare,
         // THE SAME QUEUE the runs and the filters take their turn in. A style write that ran
         // beside a load would paint half a graph and then be handed the other half.
         queue,

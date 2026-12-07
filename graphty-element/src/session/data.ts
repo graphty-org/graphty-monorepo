@@ -1321,6 +1321,12 @@ export class SessionData implements SessionDataApi {
     private derived: Derived | null = null;
     /** The statistics of each working graph view read, kept while the view is. */
     private readonly viewStatistics = new WeakMap<WorkingView, GraphStatistics>();
+    /**
+     * The last `readableValues()` list, and everything it was built from (issue #11770): the
+     * graphty app reads it several times a render.
+     */
+    private readableHeld: { readonly from: readonly unknown[]; readonly values: readonly ReadableValue[] } | null =
+        null;
     /** `distances()` answers, by the graph searched and then by how many sources it searched from. */
     private readonly heldDistances = new WeakMap<GraphSnapshot, Map<number, GraphDistances>>();
     /** The columns' figures over what one view shows, and the whole graph's columns they were laid on. */
@@ -8304,23 +8310,44 @@ export class SessionData implements SessionDataApi {
                 runs.push(run);
             }
         }
-
-        return readableValues({
+        const directed = ["directed", "mixed"].includes(this.statistics({ scope: "all" }).directedness);
+        const attributes = this.columns();
+        const element = this.describedColumns().readable;
+        const { styles } = this.writes.readers();
+        // Kept while every input is the same object: the columns and the readable paths are each
+        // kept per revision, and a run's result, the declarations and the style stack are replaced,
+        // never edited, when they change.
+        const from = [
             snapshot,
-            directed: ["directed", "mixed"].includes(this.statistics({ scope: "all" }).directedness),
-            attributes: this.columns(),
-            element: this.describedColumns().readable,
+            directed,
+            attributes,
+            element,
+            declarations,
+            styles,
+            ...runs.flatMap((run) => [run.id, run.result]),
+        ];
+        const held = this.readableHeld;
+        if (held?.from.length === from.length && held.from.every((each, at) => each === from[at])) {
+            return held.values;
+        }
+
+        const values = readableValues({
+            snapshot,
+            directed,
+            attributes,
+            element,
             declarationOf: (column) => declarations.get(declarationKey(column)),
             runs,
             layersReading: (path, on) =>
-                this.writes
-                    .readers()
-                    .styles.filter(
+                styles
+                    .filter(
                         ({ layer, reads }) =>
                             layer.target === on && reads.some((read) => read === path || read.startsWith(`${path}.`)),
                     )
                     .map(({ layer }) => ({ kind: "layer" as const, id: layer.id })),
         });
+        this.readableHeld = { from, values };
+        return values;
     }
 
     /**

@@ -179,6 +179,13 @@ const ARROW_CAPTION_OFFSET = 0.3;
 const DEFAULT_ARC_HEIGHT = { arc: 0.25, "great-circle": 0.1 } as const;
 
 /**
+ * How far along from each end toward its anchor a fanned curve drawn from its nodes' outlines puts its control point
+ * (`Edge.fanAnchor`): 4 (sqrt 2 - 1) / 3, the share Cytoscape desktop bends its anchored edges by, the cubic that
+ * draws a quarter circle. A quadratic through the anchor would be 2 / 3.
+ */
+const FAN_ANCHOR_PULL = (4 * (Math.SQRT2 - 1)) / 3;
+
+/**
  * Counts every time some edge's line starts or stops being pulled ({@link Edge.isPulled}), so a list of the placed
  * edges is built again only when one did (`UpdateManager.placedEdges`).
  * @internal
@@ -4341,9 +4348,9 @@ export class Edge {
         const support = raised ? null : this.supportVia();
         const via = support === null ? null : viaShare(src, dst, support);
         const fan = raised || via !== null ? null : this.fanOf(src, dst);
-        // a fan drawn from the nodes' outlines is a curve through a control point
-        // ponytail: a pulled line draws it as the curve between the centers with the anchored curve's middle, (out + 2
-        // anchor + into) / 4, whose control is twice that less the centers' middle; exact if pulled curves take a route
+        // a fan drawn from the nodes' outlines is a curve bent toward an anchor
+        // ponytail: a pulled line draws it as the curve between the centers with the anchored curve's middle, (out + 3
+        // c1 + 3 c2 + into) / 8, whose control is twice that less the centers' middle; exact if pulled curves take a route
         const anchored = this.fanAnchor(src, dst, fan);
         const fanVia =
             anchored === null
@@ -4351,10 +4358,10 @@ export class Edge {
                 : viaShare(
                       src,
                       dst,
-                      anchored.out
-                          .add(anchored.into)
-                          .addInPlace(anchored.anchor.scale(2))
-                          .scaleInPlace(0.5)
+                      anchored[0]
+                          .add(anchored[3])
+                          .addInPlace(anchored[1].add(anchored[2]).scaleInPlace(3))
+                          .scaleInPlace(0.25)
                           .subtractInPlace(Vector3.Center(src, dst)),
                   );
         // `fanArc` bows to the left of the bundle's first edge; the span's bow is to the left of this one
@@ -5418,18 +5425,7 @@ export class Edge {
         const anchored = this.fanAnchor(src, dst, fan);
         if (anchored !== null) {
             // the anchored curve between the outlines, reached along the lines from the centers it leaves along
-            const { out, anchor, into } = anchored;
-            const curve = bezierThroughControls([
-                out.x,
-                out.y,
-                out.z,
-                anchor.x,
-                anchor.y,
-                anchor.z,
-                into.x,
-                into.y,
-                into.z,
-            ]);
+            const curve = bezierThroughControls(anchored.flatMap((p) => [p.x, p.y, p.z]));
             return [src.x, src.y, src.z, ...curve, dst.x, dst.y, dst.z];
         }
 
@@ -5446,19 +5442,21 @@ export class Edge {
 
     /**
      * A fanned curve drawn from its nodes' outlines (`line.fanFrom` "outlines"), as Cytoscape desktop draws one: the
-     * quadratic curve through an anchor twice the fan's offset off the middle of the line, from where the line from
-     * each center to that anchor leaves its node.
+     * cubic curve bent toward an anchor twice the fan's offset off the middle of the line, from where the line from
+     * each center to that anchor leaves its node, each control point {@link FAN_ANCHOR_PULL} of the way from its end
+     * to the anchor, and an end with an arrowhead ending at the head's back (cx-radiation-bibliography 105 -> 173:
+     * desktop's SVG path is that cubic within 0.13 px, where the quadratic through the anchor bowed 1.9 px further).
      * @param src - The source node's center.
      * @param dst - The target node's center.
      * @param fan - The edge's fan ({@link Edge.fanOf}), or null.
-     * @returns Where the curve leaves the source, its anchor and where it meets the target, or null for a fan drawn
-     *     between the centers, the middle of a bundle or no fan.
+     * @returns The cubic's four control points, from where it leaves the source to where it meets the target, or null
+     *     for a fan drawn between the centers, the middle of a bundle or no fan.
      */
     private fanAnchor(
         src: Vector3,
         dst: Vector3,
         fan: { offset: number; forward: boolean } | null,
-    ): { out: Vector3; anchor: Vector3; into: Vector3 } | null {
+    ): [Vector3, Vector3, Vector3, Vector3] | null {
         if (fan === null || fan.offset === 0 || this.drawnStyle?.line?.fanFrom !== "outlines") {
             return null;
         }
@@ -5473,9 +5471,18 @@ export class Edge {
             mid.y + (dx / length) * 2 * fan.offset,
             mid.z,
         );
-        const out = this.leaveNode(this.endMeasure("source"), src, anchor);
-        const into = this.leaveNode(this.endMeasure("target"), dst, anchor);
-        return { out, anchor, into };
+        // an end with an arrowhead ends the curve at the head's back, on the line from the center to the anchor, and
+        // the head runs straight on from there to the outline
+        const end = (at: "source" | "target", centre: Vector3): Vector3 => {
+            const edge = this.leaveNode(this.endMeasure(at), centre, anchor);
+            const head = 2 * this.capReach(at === "target" ? "head" : "tail");
+            const away = anchor.subtract(edge);
+            const span = away.length();
+            return span > head && head > 0 ? edge.add(away.scaleInPlace(head / span)) : edge;
+        };
+        const out = end("source", src);
+        const into = end("target", dst);
+        return [out, Vector3.Lerp(out, anchor, FAN_ANCHOR_PULL), Vector3.Lerp(into, anchor, FAN_ANCHOR_PULL), into];
     }
 
     /**

@@ -102,7 +102,7 @@ function modelStyleOf(ctx: RowContext): ModelDraft {
  */
 function modelOf(ctx: RowContext, channel: Channel): { line: ReturnType<typeof lineIn>; ref?: string } {
     const line = channel === "node.shape" ? lineIn(ctx, "node.model") : undefined;
-    const ref = line !== undefined && !line.layer.locked && typeof line.value === "string" ? line.value : undefined;
+    const ref = typeof line?.value === "string" ? line.value : undefined;
     return { line, ref };
 }
 
@@ -220,7 +220,7 @@ function shapeLine(args: LineHelpers, state: ShapeState): AssetLine {
         }
         const holder = modelLine?.layer;
         const done = session.transaction(`changing ${name.toLowerCase()}`, async (tx) => {
-            const target = tx.styles.get((own !== undefined && !own.layer.locked ? own : modelLine)?.layer.id ?? "");
+            const target = tx.styles.get((own ?? modelLine)?.layer.id ?? "");
             if (target !== undefined) {
                 await tx.styles.update(target.id, {
                     set: { ...target.set, [channel]: value },
@@ -292,7 +292,7 @@ function shapeLine(args: LineHelpers, state: ShapeState): AssetLine {
             return;
         }
         const holder = modelLine?.layer;
-        const shaped = own !== undefined && !own.layer.locked ? own.layer : undefined;
+        const shaped = own?.layer;
         const done = session.transaction(
             `removing the model from ${holder === undefined ? "the default" : (layerWord(session, holder.id) ?? "the default")}`,
             async (tx) => {
@@ -452,7 +452,7 @@ function pictureLine(args: LineHelpers, state: PictureState): AssetLine {
     const { pictureOpen, setPictureOpen, focusField } = state;
     const name = `Node ${PICTURE_WORD.toLowerCase()}`;
     const own = lineIn(ctx, "node.texture");
-    const ref = own !== undefined && !own.layer.locked && typeof own.value === "string" ? own.value : undefined;
+    const ref = typeof own?.value === "string" ? own.value : undefined;
     const write = (value: string, into: Channel): void => {
         setPictureOpen(false);
         focusField();

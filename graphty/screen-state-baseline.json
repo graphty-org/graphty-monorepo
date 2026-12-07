@@ -37,25 +37,8 @@
             "unreachable"
         ],
         "src/workspace/options/OptionsForm.tsx": ["unread"],
-        "src/workspace/project/NetworkPrompt.tsx": ["waiting"],
-        "src/workspace/project/ProjectDialogs.tsx": ["choices", "discarding"],
-        "src/workspace/project/RecentProjects.tsx": ["mayBeCleared", "missing", "removing"],
-        "src/workspace/project/recent.ts": ["?"],
         "src/workspace/server/NodeMenu.tsx": ["expandWith", "opened"],
         "src/workspace/server/ServerForm.tsx": ["busy", "failed", "failure", "form", "preview"],
-        "src/workspace/start/SampleCard.tsx": ["picture"],
-        "src/workspace/start/SamplesDialog.tsx": ["asking", "configuring", "picked", "text"],
-        "src/workspace/start/StartScreen.tsx": [
-            "asking",
-            "configuring",
-            "field",
-            "past",
-            "reading",
-            "session",
-            "text",
-            "url",
-            "view"
-        ],
         "src/workspace/state/store.ts": ["?"],
         "src/workspace/style/LabelCard.tsx": ["TextInput.defaultValue", "adding", "picking"],
         "src/workspace/style/LabelSettings.tsx": ["TextInput.defaultValue"],
@@ -84,10 +67,6 @@
         "src/workspace/style/parts/GradientRow.tsx": ["opened"],
         "src/workspace/style/parts/PartPage.tsx": ["page", "waiting"],
         "src/workspace/style/parts/PartsPanel.tsx": ["query"],
-        "src/workspace/style/parts/ValueListbox.tsx": ["opened", "query"],
-        "src/workspace/toolbar/WorkspaceToolbar.tsx": ["?"],
-        "src/workspace/toolbar/useViewsChanged.ts": ["?"],
-        "src/workspace/views-place/TourStops.tsx": ["ident"],
-        "src/workspace/views-place/useNamedList.ts": ["open", "preview", "renaming"]
+        "src/workspace/style/parts/ValueListbox.tsx": ["opened", "query"]
     }
 }

@@ -378,9 +378,9 @@ describe("styles.agreement, how several elements look in one read", () => {
                 selector: { match: "everything" },
                 encode: { "node.label": { by: "data.name" } },
             });
-            const before = agreementCounters.keysBuilt;
+            const before = agreementCounters.keys;
             const label = find(styles.agreement("graph", "node.label").channels, "node.label");
-            const keys = agreementCounters.keysBuilt - before;
+            const keys = agreementCounters.keys - before;
             assert.strictEqual(label?.state, "mixed");
             const breakdown = label?.state === "mixed" ? label.breakdown : [];
             assert.strictEqual(breakdown.length, count, "one share per name");

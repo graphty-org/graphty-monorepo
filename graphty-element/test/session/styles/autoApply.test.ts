@@ -127,7 +127,6 @@ function layerOf(id: LayerId, source: LayerSource, extra: Partial<Layer> = {}): 
         name: id,
         kind: "custom",
         source,
-        locked: source.by === "element",
         enabled: true,
         target: "node",
         selector: { match: "everything" },
@@ -697,7 +696,6 @@ describe("what the policy leaves in a real stack", () => {
         const [bottom] = styles.list();
 
         assert.strictEqual(bottom.name, "Default");
-        assert.strictEqual(bottom.locked, false);
     });
 });
 

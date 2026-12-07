@@ -273,7 +273,7 @@ describe("a row's kind", () => {
 
         await session.undo();
         await session.undo();
-        const back = styles.list().filter((layer) => !layer.locked);
+        const back = styles.list();
         assert.deepStrictEqual(
             back.map((layer) => [layer.id, layer.target]),
             [[row.id, "node"]],

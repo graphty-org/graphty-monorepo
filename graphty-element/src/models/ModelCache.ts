@@ -519,7 +519,7 @@ export class ModelCache {
         const plain = String(CHANNEL_DESCRIPTORS["node.color"].default ?? "").toLowerCase();
         return this.session.styles
             .list()
-            .filter((layer) => layer.target === "node" && !layer.locked && layer.enabled)
+            .filter((layer) => layer.target === "node" && layer.enabled)
             .filter((layer) => {
                 const set = layer.set?.["node.color"];
                 const colors = typeof set === "string" ? set.toLowerCase() !== plain : set !== undefined;

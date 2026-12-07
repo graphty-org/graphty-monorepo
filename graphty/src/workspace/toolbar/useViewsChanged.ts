@@ -7,6 +7,7 @@ import { useEffect, useReducer } from "react";
  * @param element - the element, or null.
  */
 export function useViewsChanged(element: GraphtyElement | null): void {
+    // on reload: fresh: read: a redraw count; what it redraws is read from graphty-element again
     const [, redraw] = useReducer((n: number) => n + 1, 0);
     useEffect(() => {
         if (element === null) {

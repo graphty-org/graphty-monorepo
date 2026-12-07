@@ -567,7 +567,9 @@ export interface WorkspaceState {
      * window pop-over, open (`time:window`, as `settings`), with the From and To typed in it
      * (`time:window:from`, `time:window:to`), each for the range it opened on (as `typing`). And
      * the saved report picked in the Export dialog's Report (`export:report:saved`, its name as
-     * `typing`).
+     * `typing`). And the Views place's unfolded camera and tour (`views:cameras:open`,
+     * `views:tours:open`, its name as `typing`), and a tour's folded stops
+     * (`views:tours:<tour>:folded`, their places in the tour as `words`, space separated).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>

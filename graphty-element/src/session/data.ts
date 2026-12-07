@@ -10381,7 +10381,7 @@ function renamedRows(
 function pushLayerRenames(steps: SessionCommand[], styles: readonly CompiledLayer[], rename: ColumnRename): void {
     const { kind, from, name } = rename;
     for (const { layer } of styles) {
-        if (layer.locked || layer.target !== kind) {
+        if (layer.target !== kind) {
             continue;
         }
 

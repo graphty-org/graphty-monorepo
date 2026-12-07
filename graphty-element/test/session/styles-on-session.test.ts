@@ -188,7 +188,6 @@ describe("a new project's default look", () => {
         assert.lengthOf(harness.session.styles.tree(), 1, "one row");
         for (const layer of stack) {
             assert.deepStrictEqual(layer.source, { by: "user" });
-            assert.isFalse(layer.locked);
         }
 
         harness.session.dispose();
@@ -243,17 +242,6 @@ describe("a new project's default look", () => {
         assert.include(ids(), added.id);
         harness.session.dispose();
     });
-
-    it("cannot be counterfeited: only the element mints an element-owned layer", async () => {
-        const harness = harnessOf();
-
-        const code = await codeOf(() =>
-            harness.session.styles.add({ ...hostLayer(), source: { by: "element", reason: "default" } }),
-        );
-
-        assert.strictEqual(code, "E_PROTECTED");
-        harness.session.dispose();
-    });
 });
 
 describe("session.styles", () => {
@@ -267,7 +255,6 @@ describe("session.styles", () => {
         assert.strictEqual(stack.at(-1)?.id, added.id, "list() is BOTTOM first, so the newest is last");
         assert.strictEqual(harness.session.styles.get(added.id)?.name, "Hosts in orange");
         assert.deepStrictEqual(added.source, { by: "user" });
-        assert.isFalse(added.locked);
         harness.session.dispose();
     });
 

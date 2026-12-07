@@ -3802,8 +3802,8 @@ function layerNameOf(rule: StyleRule): string {
 
 /**
  * The kind of layer a rule makes: a mapping or a group is an encoding, and its defaults and
- * per-element copies are custom. A file's defaults are never kind `base`, which only the element's
- * own base layers are: they are the file's styling, drawn like any other layer (issue #7495).
+ * per-element copies are custom. A file's defaults are the file's styling, drawn like any other
+ * layer (issue #7495).
  * @param rule - The rule.
  * @returns The kind.
  */

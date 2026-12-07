@@ -39,14 +39,7 @@ const SAMPLES = [
  * @returns the names of the added layers.
  */
 function addedLayers(session: GraphSession): string[] {
-    return [
-        ...new Set(
-            session.styles
-                .list()
-                .filter((layer) => layer.kind !== "base")
-                .map((layer) => layer.name),
-        ),
-    ];
+    return [...new Set(session.styles.list().map((layer) => layer.name))];
 }
 
 /**

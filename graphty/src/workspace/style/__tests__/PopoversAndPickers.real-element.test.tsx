@@ -130,6 +130,7 @@ describe("the binding popover's rows and readings", () => {
 
         // Recolor the first row through its chip.
         const [first] = dataRows();
+        const firstLabel = first.getAttribute("aria-label");
         await userEvent.click(page.elementLocator(first).getByTestId("compact-color-input-chip"));
         const hex = page.getByTestId("color-picker-value");
         await userEvent.tripleClick(hex);
@@ -139,6 +140,9 @@ describe("the binding popover's rows and readings", () => {
                 session.styles.categories(layer.id, "node.color").find((c) => c.entry !== undefined),
                 "the row wrote its own color",
             );
+            // The row's name reads the new color before a locator is built from it: a locator taken from
+            // the old name never matches again (it hung under load when the repaint came a frame later).
+            assert.notEqual(dataRows()[0].getAttribute("aria-label"), firstLabel, "the row reads its new color");
         });
         // Enter keeps the picker open (Figma); Escape closes it.
         await userEvent.keyboard("{Escape}");

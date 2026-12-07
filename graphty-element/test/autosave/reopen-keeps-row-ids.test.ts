@@ -74,11 +74,7 @@ it("a style document gives back saved ids that are free and mints new ones for t
     assert.include(document.ids ?? [], added.id);
 
     // Every id is taken: the copies get new ones, and the originals keep theirs.
-    const own = (): string[] =>
-        session.styles
-            .list()
-            .filter((layer) => !layer.locked)
-            .map((layer) => layer.id);
+    const own = (): string[] => session.styles.list().map((layer) => layer.id);
     const before = own();
     // Applied as a template of copies, not as a whole look whose base look would replace this one's.
     const { defaultLookInLayers: _whole, ...copies } = document;
@@ -92,10 +88,7 @@ it("a style document gives back saved ids that are free and mints new ones for t
     const other = sessionWithRuns();
     await other.styles.applyTemplate(document);
     assert.deepStrictEqual(
-        other.styles
-            .list()
-            .filter((layer) => !layer.locked)
-            .map((layer) => layer.id),
+        other.styles.list().map((layer) => layer.id),
         document.ids,
     );
 });

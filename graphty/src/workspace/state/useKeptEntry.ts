@@ -17,7 +17,8 @@ type EntryField =
     | "groupLists"
     | "matchesWork"
     | "layoutWork"
-    | "analyzeWork";
+    | "analyzeWork"
+    | "serverWork";
 
 /** What one entry of such a record holds. */
 type EntryOf<F extends EntryField> = WorkspaceState[F][string];

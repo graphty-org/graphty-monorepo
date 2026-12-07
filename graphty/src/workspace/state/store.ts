@@ -38,6 +38,7 @@ import type { ExportDraft } from "../export/choices";
 import type { JoinHow } from "../join/commands";
 import type { NoteView } from "../notes/NotesPlace";
 import type { Verb } from "../selection/model";
+import type { ServerFormState } from "../server/commands";
 import {
     layoutOf,
     MAP_DEPTH_INDEPENDENT_SIZE,
@@ -665,6 +666,20 @@ export interface WorkspaceState {
     readonly serverKind: string | null;
     /** The network source the server form edits (its key); null when the form adds a new one. */
     readonly serverEdit: SourceKey | null;
+    /**
+     * The network data form as the reader left it, by the source it opened on (`form:<serverEdit or
+     * serverKind>`), less the password and API key, which are never kept; and the node Expand rows'
+     * settings (`expand`).
+     */
+    readonly serverWork: Readonly<
+        Record<
+            string,
+            {
+                readonly form?: Omit<ServerFormState, "secret" | "apiKey">;
+                readonly expandWith?: ServerFormState["expandWith"];
+            }
+        >
+    >;
     /** Single-key shortcuts on (WCAG 2.1.4); Settings > Accessibility writes it. */
     readonly singleKeyShortcuts: boolean;
     readonly notice: Notice | null;
@@ -728,7 +743,7 @@ export interface WorkspaceState {
  * graphty-element id, which must still name something after a restore); "this tab: <why>" puts it back after a reload
  * of this tab only; "fresh: <kind>: <why>" starts it from its default, and is allowed only for
  * the kinds of state in fresh-kinds.json (requests, work in flight, notices, readings, derived
- * state, pointer state); "gap #<issue>: <why>" is state the reader made that should come back but
+ * state, pointer state, secrets); "gap #<issue>: <why>" is state the reader made that should come back but
  * does not yet, tracked by that issue (onReload.test.ts lets the number of gaps only go down).
  * Every field is listed once, so a new field does not compile until someone decides. The graph
  * itself, and a filter draft open in it, are graphty-element's and come back through its autosave.
@@ -841,6 +856,7 @@ export const ON_RELOAD = {
     customModelOn: "kept",
     shaderEditorOn: "kept",
     serverEdit: "kept",
+    serverWork: "kept",
     singleKeyShortcuts: "fresh: read: read from this browser's settings at start",
     mapDepthIndependentSize: "fresh: read: read from this browser's settings at start",
     notice: "fresh: notice: a notice",
@@ -1038,6 +1054,7 @@ const INITIAL: WorkspaceState = {
     customModelOn: null,
     shaderEditorOn: null,
     serverEdit: null,
+    serverWork: {},
     singleKeyShortcuts: true,
     notice: null,
     noteDraft: null,

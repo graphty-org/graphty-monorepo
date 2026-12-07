@@ -947,9 +947,10 @@ interface Share {
 /**
  * The share an answer folds into, made when it is the first of its kind.
  *
- * A PLAIN VALUE IS ITS OWN KEY. A label read from each node's name is a different string on every node,
- * and spelling each as a JSON key was most of an agreement over 50,000 labelled nodes (about 60 ms of
- * the click that turns labels on, issue #11695). A value an object holds is still compared by content.
+ * A PLAIN VALUE IS ITS OWN KEY. A label read from each node's name is a different string on every node:
+ * spelling each as a JSON key in a map that also kept the order met made the agreement over 50,000
+ * labeled nodes about twice what it is now, on the click that turns labels on (issue #11695). A value an
+ * object holds is still compared by content.
  * @param tally - The channel's tally.
  * @param layerId - The deciding layer.
  * @param value - The painted value.

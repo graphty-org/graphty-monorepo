@@ -388,6 +388,21 @@ export interface RepaintEngine extends ElementPaint {
      */
     encodingRevision(): number;
     /**
+     * Prepare one layer's bindings now, ahead of the pass that will paint it, and answer what
+     * {@link RepaintEngine.encoding} then answers. The pass that follows reuses them.
+     *
+     * For a layer that has never been painted: until its pass, `encoding` answers nothing, and
+     * every reading of the stack would read it as painting nothing and be read again once the pass
+     * lands (issue #11770). A pass asked for and waiting its turn has not touched the stores yet,
+     * so it does not stop this. Declined -- answering `encoding` unchanged -- while a pass is
+     * running (it owns the stores) or while the stores are not sized to the elements there are now
+     * (a domain settled against the wrong count would be invented, then reused by the pass).
+     * @param entry - The compiled layer, as `styles.compiled()` holds it.
+     * @param before - Called just before preparing, once the engine has agreed to.
+     * @returns Its prepared bindings.
+     */
+    prepare(entry: CompiledLayer, before?: () => void): readonly PreparedBinding[];
+    /**
      * Forget every prepared binding.
      *
      * A binding's domain, its percentile clamp and its category list are properties of the COLUMN
@@ -1494,6 +1509,8 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
 
     /** How many passes have been asked for and not finished: the one running and those behind it. */
     let unfinished = 0;
+    /** Whether a pass is running now, and so owns the stores; one waiting its turn does not. */
+    let passing = false;
 
     /** Who is told what a pass painted, in the order they asked. */
     const painted = new Set<() => void>();
@@ -1829,6 +1846,23 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
         preparedRevision++;
 
         return built;
+    };
+
+    /**
+     * What {@link RepaintEngine.encoding} answers.
+     * @param entry - The compiled layer.
+     * @returns The bindings it was last prepared with.
+     */
+    const encodingOf = (entry: CompiledLayer): readonly PreparedBinding[] => {
+        const layer = lastPreparedFrom.get(entry);
+
+        if (layer === undefined || layer.channels.length === 0) {
+            return NO_PREPARED_BINDINGS;
+        }
+
+        // Built per call rather than kept, because the pass holds the channel and the reader
+        // wants the binding, and a legend is read once a picture rather than once an element.
+        return layer.channels.map((channel) => channel.binding);
     };
 
     /**
@@ -2539,7 +2573,15 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
     const exclusively = async (body: () => Promise<RepaintReport>): Promise<RepaintReport> => {
         unfinished++;
 
-        const mine = inFlight.then(body, body);
+        const run = async (): Promise<RepaintReport> => {
+            passing = true;
+            try {
+                return await body();
+            } finally {
+                passing = false;
+            }
+        };
+        const mine = inFlight.then(run, run);
 
         // Counted down on the chain the next pass waits on, so the caller's promise is `mine`
         // itself. Nothing depends on that any more: a style edit writes the stack when it is
@@ -2913,20 +2955,21 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
             return problems;
         },
 
-        encoding(entry: CompiledLayer): readonly PreparedBinding[] {
-            const layer = lastPreparedFrom.get(entry);
-
-            if (layer === undefined || layer.channels.length === 0) {
-                return NO_PREPARED_BINDINGS;
-            }
-
-            // Built per call rather than kept, because the pass holds the channel and the reader
-            // wants the binding, and a legend is read once a picture rather than once an element.
-            return layer.channels.map((channel) => channel.binding);
-        },
+        encoding: encodingOf,
 
         encodingRevision(): number {
             return preparedRevision;
+        },
+
+        prepare(entry: CompiledLayer, before?: () => void): readonly PreparedBinding[] {
+            const store = stores[entry.layer.target];
+            const count = entry.layer.target === "node" ? sources.nodeCount() : sources.edgeCount();
+            if (!passing && store.count === count) {
+                before?.();
+                prepareLayer(entry);
+            }
+
+            return encodingOf(entry);
         },
 
         invalidate(): void {

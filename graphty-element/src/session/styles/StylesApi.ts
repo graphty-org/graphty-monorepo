@@ -1829,6 +1829,12 @@ export interface StylesSources {
      */
     readonly encodingRevision?: () => number;
     /**
+     * Prepare a layer that has never been painted ahead of its pass, and answer what
+     * {@link StylesSources.encoding} then answers (issue #11770). Absent, such a layer reads as
+     * painting nothing until its pass lands.
+     */
+    readonly prepare?: (entry: CompiledLayer) => readonly PreparedBinding[];
+    /**
      * The dense index of one node, for {@link StylesApi.explain}.
      *
      * Absent, no node id resolves and every explanation refuses with `E_BAD_COMMAND`, which is
@@ -2933,7 +2939,24 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         // stack's readings (counts, agreement, the legend) read what it last painted, never
         // "nothing" -- which would read it as covered by a layer below on every element it matches.
         const steady = branchesShown === null && viewPending === 0 && repainted.has(own);
-        return steady ? prepared : (lastPainted.get(versionsOf(own)) ?? prepared);
+        if (steady) {
+            return prepared;
+        }
+        const last = lastPainted.get(versionsOf(own));
+        if (last !== undefined) {
+            return last;
+        }
+        // A layer never painted (a run's new layer, before its pass) is prepared now, as its pass
+        // will prepare it, rather than read as painting nothing: a reading taken before the pass
+        // would otherwise be thrown away and walked again when it lands (issue #11770).
+        if (branchesShown !== null || viewPending !== 0 || sources.prepare === undefined) {
+            return prepared;
+        }
+        const ahead = sources.prepare(own);
+        if (ahead.length > 0) {
+            lastPainted.set(versionsOf(own), ahead);
+        }
+        return ahead;
     };
 
     /**

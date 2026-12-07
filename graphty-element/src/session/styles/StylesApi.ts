@@ -77,7 +77,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
-import { type GraphSnapshot, maskToIndices } from "@graphty/graph-format";
+import { type GraphSnapshot, maskToIndices, type U32 } from "@graphty/graph-format";
 
 import { normalizeHexAnchor } from "../../catalog/color";
 import { knownPaletteIds } from "../../catalog/palettes";
@@ -2284,6 +2284,12 @@ interface ImportedLayer {
 /** The dense indices of each resolution's bitmaps, built once for the resolution the cache holds. */
 const indicesOfResolution = new WeakMap<Resolution, AgreementElements>();
 
+/** Work done narrowing a scope to the drawn elements, for a test that counts it rather than times it. */
+export const shownCounters = {
+    /** Scopes filtered down to what the working graph draws. */
+    filters: 0,
+};
+
 /**
  * The dense indices a resolution's bitmaps hold.
  * @param resolution - The resolution.
@@ -3098,16 +3104,34 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @returns Its elements, less what a filter hides while the working graph is on.
      */
     const shownElementsOf = (scope: Scope): AgreementElements => {
-        const elements = elementsOf(scope);
         if (sources.workingGraph?.() !== true) {
-            return elements;
+            return elementsOf(scope);
         }
-
-        const { nodes, edges } = drawnSets();
-        return {
-            nodes: [...elements.nodes].filter((index) => nodes.has(index)),
-            edges: [...elements.edges].filter((index) => edges.has(index)),
+        const shown = (): AgreementElements => {
+            shownCounters.filters++;
+            // Both bitmaps at hand: one AND a word, in dense index order as the filter below keeps.
+            const of = sources.resolveScope?.(scope);
+            const drawn = sources.resolveScope?.(DRAWN);
+            const a = of === undefined ? undefined : resolutionBehind(of);
+            const b = drawn === undefined ? undefined : resolutionBehind(drawn);
+            if (a !== undefined && a.graph === b?.graph) {
+                const both = (x: U32, y: U32): U32 => x.map((word, at) => word & (y[at] ?? 0));
+                return {
+                    nodes: maskToIndices(both(a.resolution.nodes, b.resolution.nodes), a.graph.nodeCount),
+                    edges: maskToIndices(both(a.resolution.edges, b.resolution.edges), a.graph.edgeCount),
+                };
+            }
+            const elements = elementsOf(scope);
+            const { nodes, edges } = drawnSets();
+            return {
+                nodes: [...elements.nodes].filter((index) => nodes.has(index)),
+                edges: [...elements.edges].filter((index) => edges.has(index)),
+            };
         };
+        // A panel reads the graph or the selection beneath and over a row, more than once a render: kept
+        // while the reading token stands, the drawn elements of 50,000 nodes are filtered once, not per read
+        // (issue #11798).
+        return typeof scope === "string" ? kept(`shown:${scope}`, shown) : shown();
     };
 
     /**

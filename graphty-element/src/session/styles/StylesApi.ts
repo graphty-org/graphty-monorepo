@@ -1754,8 +1754,6 @@ export interface StylesSources {
     readonly liftDrawn?: () => boolean;
     /** The scales a binding may name. Absent builds a registry holding the built-ins. */
     readonly scales?: ScaleRegistry;
-    /** Whether the file styles experiment is on, which decides the values a binding spreads over; absent reads on. */
-    readonly fileStyles?: () => boolean;
     /**
      * Where a run is looked up, for the two verbs that take one.
      *
@@ -1806,6 +1804,12 @@ export interface StylesSources {
      * between the events that move the rest of the reading token.
      */
     readonly encodingRevision?: () => number;
+    /**
+     * Prepare a layer that has never been painted ahead of its pass, and answer what
+     * {@link StylesSources.encoding} then answers (issue #11770). Absent, such a layer reads as
+     * painting nothing until its pass lands.
+     */
+    readonly prepare?: (entry: CompiledLayer) => readonly PreparedBinding[];
     /**
      * The dense index of one node, for {@link StylesApi.explain}.
      *
@@ -1964,6 +1968,17 @@ export interface StylesSources {
     readonly inputRevisionBesidesExecutions?: () => number;
     /** {@link inputRevisionBesidesPointer} less the executions; see `inputRevisionBesidesExecutions`. */
     readonly inputRevisionBesidesPointerAndExecutions?: () => number;
+    /**
+     * {@link inputRevision} less its moves for a run's execution starting and for every result
+     * landing, read or not; {@link resultRevision} counts the results. Lets `counts` keep the
+     * answer of a layer that reads no run's result when a run lands (issue #11798). Absent,
+     * `inputRevisionBesidesExecutions`.
+     */
+    readonly inputRevisionBesidesResults?: () => number;
+    /** {@link inputRevisionBesidesPointer} less the executions and the results; see `inputRevisionBesidesResults`. */
+    readonly inputRevisionBesidesPointerAndResults?: () => number;
+    /** Moves on every result landing that {@link inputRevisionBesidesResults} leaves out. */
+    readonly resultRevision?: () => number;
     /** Moves on every commit of a set's members, which a `member` selector reads with no input move. */
     readonly setsRevision?: () => number;
     /**
@@ -1986,6 +2001,13 @@ const DRAWN: Scope = "visible";
 
 /** A style edit publishes no per-element field: the stack is not a result bag. */
 const NO_FIELDS: readonly FieldDescriptor[] = Object.freeze([]);
+
+/**
+ * What, in a layer spelled as text, can read a run's result: a `results.` path, a set defined
+ * inline, or a union rule, whose `measure` steps read one by naming its algorithm (issue #11798).
+ * A layer's text may be spelled inside another string, its quotes escaped.
+ */
+const RESULT_READERS = /results\.|\\*"define\\*"|\\*"kind\\*":\\*"union\\*"/;
 
 /** The node column holding the reader's pins: a path reading it follows a pin as a state leaf does. */
 const PINNED_PATH = "graphty.pinned";
@@ -2656,9 +2678,23 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const countInput = sources.inputRevisionBesidesExecutions ?? sources.inputRevision ?? ((): number => 0);
     const countInputBesidesPointer =
         sources.inputRevisionBesidesPointerAndExecutions ?? sources.inputRevisionBesidesPointer;
-    const keptCounts = countCache(countInput, sources.stateRevision);
+    // A count reads a run's result only through a path its layers name, so the caches leave every
+    // result landing out and a count that names a result is keyed on them ({@link resultsReadBy}): a
+    // run landing then keeps the counts of every layer that does not read it (issue #11798).
+    const countResultFree = sources.inputRevisionBesidesResults ?? countInput;
+    const countResultFreeBesidesPointer = sources.inputRevisionBesidesPointerAndResults ?? countInputBesidesPointer;
+    /**
+     * The results landed so far, when what a count reads can read a run's result: a `results.`
+     * path, a set defined inline, or a union rule, whose steps (a `measure`) read an algorithm's
+     * result by naming the algorithm; null when it can read none.
+     * @param shapes - What the count reads, spelled as text.
+     * @returns The result revision, or null.
+     */
+    const resultsReadBy = (...shapes: readonly string[]): number | null =>
+        shapes.some((shape) => RESULT_READERS.test(shape)) ? (sources.resultRevision?.() ?? 0) : null;
+    const keptCounts = countCache(countResultFree, sources.stateRevision);
     /** {@link keptCounts} across selection, hover and pin changes, for a layer they cannot move ({@link pointerFree}). */
-    const keptCountsPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
+    const keptCountsPointerFree = countCache(countResultFreeBesidesPointer, sources.stateRevisionBesidesPointer);
     /**
      * Agreements, kept while nothing they read besides the stack moves; each is kept under the
      * layers it reads too ({@link agreementStackKey}).
@@ -2700,9 +2736,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
     // What a layer selects among the drawn elements, kept as its counts are: what is drawn reads
     // the stack too (a hidden look, the time window's layer between ghost and hide).
-    const keptMembership = countCache(countInput, sources.stateRevision);
+    const keptMembership = countCache(countResultFree, sources.stateRevision);
     /** {@link keptMembership} across selection, hover and pin changes, for a selector that does not follow them. */
-    const keptMembershipPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
+    const keptMembershipPointerFree = countCache(countResultFreeBesidesPointer, sources.stateRevisionBesidesPointer);
 
     /**
      * The stack as it paints: a hidden row's layers read as disabled. A branches view suspends
@@ -2893,8 +2929,35 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         // stack's readings (counts, agreement, the legend) read what it last painted, never
         // "nothing" -- which would read it as covered by a layer below on every element it matches.
         const steady = branchesShown === null && viewPending === 0 && repainted.has(own);
-        return steady ? prepared : (lastPainted.get(versionsOf(own)) ?? prepared);
+        if (steady) {
+            return prepared;
+        }
+        const last = lastPainted.get(versionsOf(own));
+        if (last !== undefined) {
+            return last;
+        }
+        // A layer never painted (a run's new layer, before its pass) is prepared now, as its pass
+        // will prepare it, rather than read as painting nothing: a reading taken before the pass
+        // would otherwise be thrown away and walked again when it lands (issue #11770).
+        if (branchesShown !== null || viewPending !== 0 || sources.prepare === undefined) {
+            return prepared;
+        }
+        const ahead = sources.prepare(own);
+        if (ahead.length > 0) {
+            lastPainted.set(versionsOf(own), ahead);
+        }
+        return ahead;
     };
+
+    /**
+     * Whether {@link encodingOf} answers a layer from its last paint: an edited version not yet
+     * prepared. Its bindings then change when the repaint lands, even where a key spelling them
+     * (a `hidden` set, a paint function) cannot tell the two apart.
+     * @param own - The layer's compiled entry in the stack.
+     * @returns True while it is read from its last paint.
+     */
+    const readsLastPaint = (own: CompiledLayer): boolean =>
+        !repainted.has(own) && (sources.encoding?.(own).length ?? 0) === 0 && lastPainted.has(versionsOf(own));
 
     /**
      * The scale the last paint read each channel of one layer through, for a value-table edit that
@@ -3039,7 +3102,15 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         // each read walked every drawn element through the layer's selector (issue #10227).
         const layer = byId().get(id)?.layer;
         const cache = layer === undefined || followsReader(layer) ? keptMembership : keptMembershipPointerFree;
-        const key = ["amongDrawn", id, sources.workingGraph?.() === true, layer?.target, layer?.selector];
+        const selector = JSON.stringify(layer?.selector ?? null);
+        const key = [
+            "amongDrawn",
+            id,
+            sources.workingGraph?.() === true,
+            layer?.target,
+            layer?.selector,
+            resultsReadBy(selector, drawnShape()),
+        ];
         return cache(JSON.stringify(key), () => walkDrawn(id));
     };
     /**
@@ -4993,7 +5064,6 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             binding: filled,
             column,
             scales,
-            fileStyles: sources.fileStyles?.() !== false,
             asWritten: binding,
             ...(options.bins === undefined ? {} : { bins: options.bins }),
             ...(options.span === undefined ? {} : { span: options.span }),
@@ -5264,8 +5334,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * layer prepares the others' bindings again), and the layers of the row it is read over.
      * @param below - The row it reads beneath, if any.
      * @param over - The row it reads over, if any.
-     * @returns The key, or null while a layer waits for its repaint (it reads its last paint) or
-     *     a row is unknown, when the agreement is kept under the whole stack instead.
+     * @returns The key, or null while a branches view or a view change is pending, a layer is read
+     *     from its last paint or a row is unknown, when the agreement is kept under the whole stack
+     *     instead.
      */
     const agreementStackKey = (below: StyleRowId | undefined, over: StyleRowId | undefined): string | null => {
         if (branchesShown !== null || viewPending !== 0) {
@@ -5280,11 +5351,12 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             return null;
         }
         const entries = [...read, ...parts.flatMap((layer) => byId().get(layer.id) ?? [])];
-        const waiting = (entry: CompiledLayer): boolean => {
-            const own = byId().get(entry.layer.id);
-            return own !== undefined && !repainted.has(own);
-        };
-        if (entries.some((entry) => waiting(entry))) {
+        // A layer read from its last paint (an edit waiting for its repaint, issue #9981) is kept
+        // under the whole stack: the key cannot tell its old bindings from the new ones. A layer
+        // already prepared but waiting for its pass (a run's new layer) is spelled by the bindings
+        // it reads now, the ones the walk reads, so its answer is kept for when the pass lands
+        // (issue #11696).
+        if (entries.some((entry) => readsLastPaint(entry))) {
             return null;
         }
         return JSON.stringify(
@@ -6190,7 +6262,6 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 binding: palette === undefined ? rule : { ...rule, palette },
                 count: options.count,
                 scales,
-                fileStyles: sources.fileStyles?.() !== false,
             });
         },
 
@@ -6269,7 +6340,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             // layer paints a lift at all.
             const lift =
                 byId().get(id)?.layer.target === "edge" && liftPainted() ? (sources.liftDrawn?.() ?? false) : null;
-            const key = JSON.stringify(["counts", id, scope, lift, countShapeOf(id)]);
+            const shape = countShapeOf(id);
+            const key = JSON.stringify(["counts", id, scope, lift, shape, resultsReadBy(shape, drawnShape())]);
             const counts = (pointerFree(id) ? keptCountsPointerFree : keptCounts)(key, () => countsOf(id, scope));
             return stampedWith(counts, countsRevision());
         },

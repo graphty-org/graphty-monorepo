@@ -1036,7 +1036,8 @@ function viewOrder(count: number, ends: NonNullable<CytoscapeElements["ends"]>):
 
 /**
  * Gives each fanned edge its place in desktop's fan as a bend, when the order desktop created the nodes in is known:
- * the fan's side is then desktop's, not graphty's. Desktop measures each pair's fan from the node whose view it made
+ * the fan's side is then desktop's, not graphty's. Without the nodes' centers, as a `fanSlot`: the same side and
+ * distance in fan spacings, the curve then drawn between the centers. Desktop measures each pair's fan from the node whose view it made
  * first, and it makes views newest node first (`DEdgeDetails.getAnchors`: the pair's lower view SUID is its source;
  * `SimpleNetwork.getNodeList` lists the newest node first); the `k`-th fanned edge bows `ceil(k / 2)` fan spacings
  * off the middle of the line, to the right of the fan's direction (y down) for odd `k`, to the left for even.
@@ -1055,25 +1056,30 @@ function fanAnchors(
 ): void {
     const { created, nodeAt, source, target } = ends;
     const spacing = out.fanSpacing?.slice();
-    if (created === undefined || nodeAt === undefined || spacing === undefined) {
+    if (created === undefined || spacing === undefined) {
         return;
     }
+    // the fan's direction: from the node desktop made a view of first, the one created last
+    const sign = (i: number): number => (created.node[source[i]] > created.node[target[i]] ? 1 : -1);
     const bends = out.bends?.slice() ?? new Array<StyleValue | null>(source.length).fill(null);
     const bendCurve = out.bendCurve?.slice() ?? new Array<StyleValue | null>(source.length).fill(null);
+    const unplaced = new Map<number, number>();
     let changed = false;
     for (const [i, k] of place) {
         const [s, t] = [source[i], target[i]];
-        const [ps, pt, f] = [itemAt(nodeAt, s), itemAt(nodeAt, t), spacing[i]];
-        if (ps === null || ps === undefined || pt === null || pt === undefined || typeof f !== "number") {
+        const [ps, pt, f] = [nodeAt && itemAt(nodeAt, s), nodeAt && itemAt(nodeAt, t), spacing[i]];
+        if (typeof f !== "number") {
+            continue;
+        }
+        if (ps === null || ps === undefined || pt === null || pt === undefined) {
+            unplaced.set(i, k * sign(i));
             continue;
         }
         const len = Math.hypot(pt[0] - ps[0], pt[1] - ps[1]);
         if (len === 0) {
             continue;
         }
-        // the fan's direction: from the node desktop made a view of first, the one created last
-        const sign = created.node[s] > created.node[t] ? 1 : -1;
-        const [nx, ny] = [(sign * (pt[0] - ps[0])) / len, (sign * (pt[1] - ps[1])) / len];
+        const [nx, ny] = [(sign(i) * (pt[0] - ps[0])) / len, (sign(i) * (pt[1] - ps[1])) / len];
         const offset = Math.ceil(k / 2) * (k % 2 === 0 ? 1 : -1) * 2 * f;
         const anchor = [(ps[0] + pt[0]) / 2 + offset * ny, (ps[1] + pt[1]) / 2 - offset * nx] as const;
         // desktop's curve runs from where the line from each node's center to the anchor leaves its outline, so its
@@ -1100,7 +1106,43 @@ function fanAnchors(
         out.bendCurve = bendCurve;
         out.fanSpacing = spacing;
     }
+    unplacedFans(out, ends, unplaced);
 }
+
+/**
+ * Gives each fanned edge whose nodes have no centers to place a bend by its place in desktop's fan as a `fanSlot`:
+ * the same side and distance, in fan spacings left of the edge's own direction, drawn from the nodes' outlines where
+ * both are ellipses or boxes, which desktop draws a fan from (cx-repro-unplaced-boxes 8->12 leaves its boxes where the
+ * line to its anchor does), else between the centers.
+ * @param out - the values per property; changed in place
+ * @param ends - the edges' ends and their nodes' shapes
+ * @param unplaced - each such edge's place in its pair's walk, from 1, negative when the fan runs target to source
+ */
+function unplacedFans(
+    out: Partial<Record<string, StyleColumn>>,
+    ends: NonNullable<CytoscapeElements["ends"]>,
+    unplaced: ReadonlyMap<number, number>,
+): void {
+    if (unplaced.size === 0) {
+        return;
+    }
+    const { source, target } = ends;
+    const outlined = (node: number): boolean => OUTLINED.has(String(ends.nodeShape?.[node]));
+    const slot = new Array<StyleValue | null>(source.length).fill(null);
+    const from = new Array<StyleValue | null>(source.length).fill(null);
+    for (const [i, signed] of unplaced) {
+        const k = Math.abs(signed);
+        slot[i] = Math.sign(signed) * Math.ceil(k / 2) * (k % 2 === 0 ? 1 : -1);
+        from[i] = outlined(source[i]) && outlined(target[i]) ? "outlines" : null;
+    }
+    out.fanSlot = slot;
+    if (from.includes("outlines")) {
+        out.fanFrom = from;
+    }
+}
+
+/** The node shapes desktop draws a fanned edge from the outline of, rather than the center. */
+const OUTLINED: ReadonlySet<string> = new Set(["ellipse", "rectangle"]);
 
 /**
  * Where the line from a node's center toward a point leaves the node's outline, when the node is an ellipse (the end

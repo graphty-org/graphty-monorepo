@@ -565,7 +565,9 @@ export interface WorkspaceState {
      * field (`field:<channel>:<field name>`). And the table column being renamed (`dock:rename`,
      * its id as `typing`) with the name typed so far (`dock:rename:words`). And the timeline's Time
      * window pop-over, open (`time:window`, as `settings`), with the From and To typed in it
-     * (`time:window:from`, `time:window:to`), each for the range it opened on (as `typing`).
+     * (`time:window:from`, `time:window:to`), each for the range it opened on (as `typing`). And
+     * the saved report picked in the Export dialog's Report (`export:report:saved`, its name as
+     * `typing`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
@@ -615,6 +617,22 @@ export interface WorkspaceState {
      * open beside the list (null: the list alone).
      */
     readonly layoutWork: Readonly<Record<string, { readonly picked: string | null }>>;
+    /**
+     * The toolbar's Analyze popover as the reader left it (`popover`): the filter typed, the
+     * algorithm whose row is chosen (by key; null: none) with the settings changed for it, and
+     * whether the Shortest path pop-over is open beside the list.
+     */
+    readonly analyzeWork: Readonly<
+        Record<
+            string,
+            {
+                readonly filter: string;
+                readonly chosen: string | null;
+                readonly values: Readonly<Record<string, unknown>>;
+                readonly path: boolean;
+            }
+        >
+    >;
     /**
      * What the reader edited in each layout form and has not applied, by layout row
      * (`<layout id>/<engine>`), with the values the form opened on: a form closed without Apply
@@ -815,6 +833,7 @@ export const ON_RELOAD = {
     groupLists: "kept",
     matchesWork: "kept",
     layoutWork: "kept",
+    analyzeWork: "kept",
     layoutDrafts: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
@@ -1011,6 +1030,7 @@ const INITIAL: WorkspaceState = {
     groupLists: {},
     matchesWork: {},
     layoutWork: {},
+    analyzeWork: {},
     layoutDrafts: {},
     customModelDraft: null,
     customModelOn: null,

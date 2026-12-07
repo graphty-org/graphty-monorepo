@@ -19,7 +19,7 @@ import { STYLE_ISSUE } from "../../styles/codes.js";
 import { valueColumns } from "../../styles/columns.js";
 import type { StyleNotes } from "../../styles/notes.js";
 import { plainCell } from "../../styles/plan/resolve.js";
-import type { StyleDialect, StyleTarget, StyleWorkBudget } from "../../styles/types.js";
+import type { GraphStyle, StyleDialect, StyleTarget, StyleWorkBudget } from "../../styles/types.js";
 import { META_KEY } from "./constants.js";
 import {
     BPMN_ARTIFACTS,
@@ -3128,6 +3128,28 @@ function readNodeGeometry(geometry: unknown, i: number, boxes: Float64Array, put
     return { width, height };
 }
 
+/** The canvas yEd Live 8.5.16 draws a graph saved under its dark theme on (graphml-yfiles-html-ss13-tree). */
+const YED_LIVE_DARK_CANVAS = "#0f0d13";
+
+/**
+ * The graph's background: yEd Live keeps the theme a graph was saved under in the graph's UserTags
+ * (`{"theme":{"name":"dark"}}`) and draws a dark one on its dark canvas. A light theme, or none, keeps the white canvas
+ * of yEd Live's defaults, so it sets nothing.
+ * @param snapshot - the graph
+ * @returns the graph's values
+ */
+function themeBackground(snapshot: GraphSnapshot): GraphStyle {
+    const tags = [...snapshot.graph].find((col) => col.meta.origin?.type?.endsWith("/UserTags") === true)?.meta.name;
+    const json = tags === undefined ? null : treeText(treeChild(plainCell(snapshot.graph.value(tags, 0)), "Json"));
+    let theme: unknown = null;
+    try {
+        theme = json === null ? null : (JSON.parse(json) as { theme?: { name?: unknown } } | null)?.theme?.name;
+    } catch {
+        // tags that are not JSON name no theme
+    }
+    return theme === "dark" ? { background: YED_LIVE_DARK_CANVAS } : {};
+}
+
 /**
  * The yFiles 3 styles of a graph.
  * @param snapshot - the graph
@@ -3162,5 +3184,5 @@ export function readYfiles3Styles(snapshot: GraphSnapshot, notes: StyleNotes, bu
             sample: `references deeper than ${String(MAX_REFERENCE_DEPTH)} or circular (${String(refs.cycles)})`,
         });
     }
-    return { node, edge };
+    return { node, edge, graph: themeBackground(snapshot) };
 }

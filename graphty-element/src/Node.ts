@@ -618,6 +618,35 @@ export function releaseNodeMesh(node: Node): void {
     }
 }
 
+/**
+ * A label block without its words, which a node compares apart ({@link Node.drawnLabelText}): what its label looks like.
+ * @param block - The block, or undefined.
+ * @returns A shallow copy without `text`, or undefined.
+ */
+function lookOf(block: NodeStyleConfig["label"]): NodeStyleConfig["label"] {
+    return block === undefined ? undefined : { ...block, text: undefined };
+}
+
+/** The label look a node last kept, shared by the nodes whose labels look the same; see {@link keptLook}. */
+let lastKeptLook: NodeStyleConfig["label"];
+
+/**
+ * A copy of a label's look for a node to compare its next paint with, shared with the node that kept the same look
+ * before it: labeling a graph in one look kept a deep copy of the label block on every node, about 400 bytes a label
+ * (issue #11648). Nothing writes to it; it is only compared.
+ * @param look - The look, from {@link lookOf}.
+ * @returns The kept copy, or undefined.
+ */
+function keptLook(look: NodeStyleConfig["label"]): NodeStyleConfig["label"] {
+    if (look === undefined) {
+        return undefined;
+    }
+    if (!isEqual(look, lastKeptLook)) {
+        lastKeptLook = cloneDeep(look);
+    }
+    return lastKeptLook;
+}
+
 /** Reads the mesh a node keeps through a 2D/3D switch, or null. */
 let keptOf: (node: Node) => InstancedMesh | null;
 
@@ -2429,6 +2458,7 @@ export class Node implements ModelUser {
      */
     private forgetMeasuredMesh(): void {
         this.roundRadiusMesh = null;
+        this.drawnRadiusMesh = null;
         this.halfExtentsMesh = null;
         // a scale nothing equals, so the next unbatched read measures again
         this.halfExtentsScale.x = Number.NaN;
@@ -3793,7 +3823,6 @@ export class Node implements ModelUser {
         this.setDrawn(null, image);
         if (kept !== null && !kept.isDisposed()) {
             this.forgetMeasuredMesh();
-            this.drawnRadiusMesh = null;
             return NodeMesh.reuse(
                 kept,
                 this.context.getMeshCache(),
@@ -5707,7 +5736,7 @@ export class Node implements ModelUser {
             !rebuild &&
             text === this.drawnLabelText &&
             textIsNode === this.drawnTextIsNode &&
-            isEqual(wanted, this.drawnLabelStyle)
+            isEqual(lookOf(wanted), this.drawnLabelStyle)
         ) {
             return;
         }
@@ -5720,8 +5749,9 @@ export class Node implements ModelUser {
         // CLONED rather than held. The block belongs to a `NodePaint` that
         // `StylePainter.nodePaint` builds fresh on every call, and a comparison against a
         // reference somebody else can still write to is a comparison that silently starts
-        // passing. Paid only when the label actually changes.
-        this.drawnLabelStyle = wanted === undefined ? undefined : cloneDeep(wanted);
+        // passing. Paid only when the label actually changes, and kept once for every node whose
+        // label has the same look (keptLook).
+        this.drawnLabelStyle = keptLook(lookOf(wanted));
     }
 
     /**
@@ -5962,6 +5992,8 @@ export class Node implements ModelUser {
         Node.moveOnto(held, anchor);
         held.dispose();
         this.#anchor = anchor;
+        // The caches still name the old anchor, and would keep it alive (issue #11648).
+        this.forgetMeasuredMesh();
         notePickRow(this);
         return anchor;
     }

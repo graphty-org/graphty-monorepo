@@ -22,8 +22,8 @@ import type {
     RuleTestKind,
     ValueKind,
 } from "../catalog/types";
-import { describeRows } from "./attributes";
-import { elementIdsOf } from "./results/RunResult";
+import { describeColumn } from "./attributes";
+import { resultFieldColumn } from "./results/RunResult";
 import { fieldMeasurement } from "./results/types";
 import type { Run } from "./runs/types";
 import { CHANNEL_DESCRIPTORS } from "./styles/channels";
@@ -217,17 +217,16 @@ function describeRun(
             continue;
         }
 
-        const total = half === "node" ? nodes : edges;
-        const rows: Readonly<Record<string, unknown>>[] = elementIdsOf(result, half).map(
-            (id) => (half === "node" ? result.node(id) : result.edge(String(id))) ?? {},
-        );
-        while (rows.length < total) {
-            rows.push({});
-        }
-
-        const columns = describeRows(rows, half, []);
+        // Each field read straight from its column: a record per element was most of the cost
+        // (issue #11798).
         for (const field of fields) {
-            const column = columns.find((each) => each.name === field.name);
+            const values = resultFieldColumn(result, half, field.name);
+            const column = describeColumn(
+                field.name,
+                half,
+                Math.max(values.length, half === "node" ? nodes : edges),
+                (at) => (at < values.length ? values.at(at) : undefined),
+            );
             if (column === undefined) {
                 continue;
             }

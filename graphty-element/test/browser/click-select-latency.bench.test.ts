@@ -37,10 +37,7 @@ import yedLive from "../../../graph-io/test/corpus/programs/cheind__autoregressi
 import type { Graphty } from "../../index.js";
 import { dataManagerInternals } from "../../src/managers/DataManager";
 import { pickWork } from "../../src/render/PickService";
-import { fileStylesOn } from "../helpers/file-styles-on";
 import { click, hover } from "../helpers/real-input";
-
-fileStylesOn();
 
 const GPU = ((import.meta.env as Record<string, string | undefined>).GRAPHTY_BROWSER_GPU ?? "") !== "";
 const SIZES = GPU ? [1_000, 10_000, 99_000] : [1_000, 10_000];

@@ -80,8 +80,6 @@ export const ShapesIn2D: Story = {
         await assertShapeVariety(scene, TOOL_SHAPES.length);
     },
     args: {
-        // the shapes the file-styles experiment adds (rectangle, round-rectangle, ...) are drawn only with it on
-        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: { "node.color": "#5A67D8", "node.labelStyle": { sizePx: 20, color: "#000000" } },
@@ -162,8 +160,6 @@ export const PajekShapesAndMidLineArrows: Story = {
         );
     },
     args: {
-        // Pajek's shapes and mid-line arrowheads are the file-styles experiment's, drawn only with it on
-        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: {
@@ -272,8 +268,6 @@ export const WidthAndHeight: Story = {
         );
     },
     args: {
-        // the flat shapes (rectangle, round-rectangle, ...) are the file-styles experiment's, drawn only with it on
-        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: { "node.color": "#68D391", "node.borderWidth": 0.05, "node.borderColor": "#22543D" },
@@ -321,8 +315,6 @@ export const RelativeExtentsIn3D: Story = {
         );
     },
     args: {
-        // the flat shapes (rectangle, round-rectangle, ...) are the file-styles experiment's, drawn only with it on
-        features: ["file-styles"],
         setup: storySetup({
             viewMode: "3d",
             node: { "node.color": "#63B3ED", "node.relativeExtents": true },
@@ -389,8 +381,6 @@ export const LabelFit: Story = {
         );
     },
     args: {
-        // the flat shapes (rectangle, round-rectangle, ...) are the file-styles experiment's, drawn only with it on
-        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: {

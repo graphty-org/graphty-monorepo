@@ -33,6 +33,7 @@ import type { AnnotationMeshMetadata } from "../../src/meshes/AnnotationMeshes";
 import type { ArrowCap, ArrowCapBatch } from "../../src/meshes/ArrowCapBatch";
 import { JOIN_FLOATS_PER_PIECE } from "../../src/meshes/edgeJoinShader";
 import { type EdgeLineBatch, type EdgeLineMeta, patternSpacing } from "../../src/meshes/EdgeLineBatch";
+import type { LabelPlane } from "../../src/meshes/LabelPlane";
 import { readLabelTable } from "../../src/meshes/labelTable";
 import { pointLists } from "../../src/meshes/nodeDecoration";
 import type { NodeDecorationPiece } from "../../src/meshes/NodeDecorationMesh";
@@ -141,7 +142,7 @@ export class Projector {
      * @param mesh - the mesh, or a batched node's body
      * @returns the screen box
      */
-    box(mesh: Placed): ScreenBox {
+    box(mesh: Placed | LabelPlane): ScreenBox {
         const world = mesh.computeWorldMatrix(true);
         const { minimum: a, maximum: b } = mesh.getBoundingInfo().boundingBox;
         const out: ScreenBox = {

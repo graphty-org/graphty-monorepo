@@ -2059,6 +2059,12 @@ describe("idle", () => {
 });
 
 describe("pipeline jobs", () => {
+    // a trusted `fix attempt` marker on a branch, as markersOf stores it
+    const attempt = (branch, at) => ({
+        kind: "fix attempt",
+        at,
+        text: `pipeline-round: fix attempt ${branch} abc1234 -- x`,
+    });
     const pr = (number, extra = {}) => ({
         number,
         branch: `fix/${number}-x`,
@@ -2087,7 +2093,7 @@ describe("pipeline jobs", () => {
             pr(9100 + k, k % 3 ? { mergeable: "CONFLICTING", checks: "SUCCESS" } : {}),
         );
         prs.push(pr(9200, { author: "apowers313" }), pr(9201, { branch: "revert/9201" }));
-        prs.push(pr(9202, { markers: [{ kind: "fix attempt", at: NOW - HOUR }] }));
+        prs.push(pr(9202, { markers: [attempt("fix/9202-x", NOW - HOUR)] }));
         prs.push(pr(9203, { markers: [{ kind: "inherited", at: NOW - 9 * HOUR }] }));
         prs.push(pr(9204, { priority: "high" }));
         const r = ledgerJobs(withPrs(prs), q([1, "medium"]), NOW, { claims: [] });
@@ -2222,7 +2228,7 @@ describe("pipeline jobs", () => {
     });
 
     it("offers nothing for a live fix attempt, a live claim, an inherited break, the owner's, a fresh head or a green one", () => {
-        const recent = { kind: "fix attempt", at: NOW - HOUR };
+        const recent = attempt("fix/9002-x", NOW - HOUR);
         const prs = [
             pr(9002, { markers: [recent] }),
             pr(9003),
@@ -2241,16 +2247,35 @@ describe("pipeline jobs", () => {
         const old = ledgerJobs(
             withPrs([
                 pr(9009, {
-                    markers: [
-                        { kind: "fix attempt", at: NOW - 8 * HOUR },
-                        { kind: "fix attempt", at: NOW - 7 * HOUR },
-                    ],
+                    markers: [attempt("fix/9009-x", NOW - 8 * HOUR), attempt("fix/9009-x", NOW - 7 * HOUR)],
                 }),
             ]),
             [],
             NOW,
         );
         assert.match(jobLines(old)[0], /2 fix attempts: close it, branch kept$/);
+    });
+
+    it("counts only the fix attempts naming the pull request's own branch (#11791)", () => {
+        // 2026-12-07: #11773 (fix/10913-drop-protected-layers) was offered as "3 fix attempts: close it"; every attempt
+        // on its issue #10913 named fix/10913-default-look-names-no-built-ins, whose pull request #11284 had merged
+        const earlier = [
+            attempt("fix/10913-default-look-names-no-built-ins", NOW - 3 * HOUR),
+            attempt("fix/10913-default-look-names-no-built-ins", NOW - 2 * HOUR),
+            attempt("fix/10913-default-look-names-no-built-ins", NOW - HOUR),
+        ];
+        const r = ledgerJobs(
+            withPrs([pr(11773, { branch: "fix/10913-drop-protected-layers", markers: earlier })]),
+            [],
+            NOW,
+        );
+        const red = r.jobs.filter((j) => j.kind === "fix-red");
+        assert.deepEqual(
+            red.map((j) => [j.pr, j.attempts]),
+            [[11773, 0]],
+            "offered, the other branch's recent attempts neither hold it nor count",
+        );
+        assert.doesNotMatch(jobLines(r)[0], /close it/);
     });
 
     it("holds a pull request red on an inherited break while its cause is open, then offers it (#11538)", () => {

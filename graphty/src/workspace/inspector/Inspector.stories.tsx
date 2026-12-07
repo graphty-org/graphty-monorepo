@@ -13,6 +13,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { userEvent, within } from "storybook/test";
 
 import { freshStore, storeOf } from "../../stories/freshStore";
+import { paintSettled } from "../../stories/paintSettled";
 import { fixWallClock } from "../../test/fixedWallClock";
 import { createRegistry } from "../commands/registry";
 import { REGISTRATIONS } from "../registrations";
@@ -114,7 +115,16 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** A new project, nothing loaded: the Overview says so (`#/inspector-nothing-selected/empty-graph`). */
-export const NothingSelectedEmptyGraph: Story = { args: { initialState: OPEN } };
+export const NothingSelectedEmptyGraph: Story = {
+    args: { initialState: OPEN },
+    // An empty graph's stable frame comes at once, before the element's WebGPU probe has answered,
+    // so the status bar's WebGPU chip arrived before one shot and after the other (#11771). Wait
+    // for the chip, then draw the page afresh as a whole.
+    play: async ({ canvasElement }) => {
+        await within(canvasElement.ownerDocument.body).findByTestId("webgpu-chip");
+        await paintSettled(canvasElement.ownerDocument);
+    },
+};
 
 /** Nothing selected: the graph's Overview (`#/inspector-nothing-selected/overview`). */
 export const NothingSelectedOverview: Story = {

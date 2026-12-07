@@ -602,7 +602,7 @@
             "edge.present": 1,
             "edge.extra": 1,
             "edge.route": 0.995,
-            "edge.curve": 0.995,
+            "edge.curve": 1,
             "edge.color": 1,
             "edge.width": 1,
             "edge.opacity": 1,

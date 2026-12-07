@@ -418,6 +418,22 @@ const LineStyle = z.strictObject({
      */
     fanSpacing: z.number().min(0).optional(),
     /**
+     * Where a fanned curved edge sits in its bundle of edges between the same two nodes: this many
+     * fan spacings (`fanSpacing`) to the left of its own direction, source to target, at its middle
+     * (negative: to the right). Unset, the bundle spreads its curved edges to alternate sides of its
+     * first edge's direction. A file's fan (Cytoscape desktop's, which picks each edge's side by the
+     * order it created the nodes in) arrives here through its style layer.
+     */
+    fanSlot: z.number().optional(),
+    /**
+     * Where a fanned curved edge's bow is measured from: unset or "centers", a curve between the two
+     * node centers whose middle is the fan's offset off the line; "outlines", a curve through an
+     * anchor twice that offset off the middle of the line, from where the lines to the anchor leave
+     * the two nodes, so close or wide nodes bow it further (as Cytoscape desktop draws its fans). A
+     * file's rule arrives here through its style layer.
+     */
+    fanFrom: z.enum(["centers", "outlines"]).optional(),
+    /**
      * Whether a curved edge is spread apart from the other curved edges joining the same two nodes
      * (unset or true, as Cytoscape fans a bundle), or drawn as its own curve, bowing to the left of
      * its direction whatever its siblings are (false, as Gephi draws every curved edge: two edges

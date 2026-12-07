@@ -1051,6 +1051,9 @@ function channelPlans(
         ["bends", [id("edge.bends")]],
         // Drawn in the scene's units, in proportion to the nodes it spaces the edges by.
         ["fanSpacing", [length("edge.fanSpacing", factors.node * SCENE_PER_UNIT.node)]],
+        // in fan spacings: no unit to convert
+        ["fanSlot", [id("edge.fanSlot")]],
+        ["fanFrom", [table("edge.fanFrom", FAN_FROM)]],
         ["fanned", [id("edge.fanned")]],
         ["bendCurve", [table("edge.bendCurve", BEND_CURVES)]],
         // a multiple of the distance between the nodes: no unit to convert
@@ -1153,6 +1156,12 @@ const BEND_CURVES: ReadonlyMap<string, string> = new Map([
     ["midpoints-headroom", "midpoints-headroom"],
     ["bezier", "bezier"],
     ["arc", "arc"],
+]);
+
+/** Where the element measures a fan's bow from, for each neutral one. */
+const FAN_FROM: ReadonlyMap<string, string> = new Map([
+    ["centers", "centers"],
+    ["outlines", "outlines"],
 ]);
 
 /** The element's support force law for each neutral one. */

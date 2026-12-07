@@ -620,3 +620,142 @@ describe("a reading taken before a run's layer is repainted is kept (issue #1177
         session.dispose();
     });
 });
+
+describe("a run landing keeps the counts of the layers that read no result (issue #11798)", () => {
+    /**
+     * The walks and selector tests one read of each layer's counts costs.
+     * @param session - The session.
+     * @returns The work by layer name.
+     */
+    const workByLayer = (session: GraphSession): Record<string, number> =>
+        Object.fromEntries(
+            session.styles.list().map((layer) => {
+                const before = countCounters.walks + countCounters.ownTests + drawnCounters.walks;
+                session.styles.counts(layer.id);
+                return [layer.name, countCounters.walks + countCounters.ownTests + drawnCounters.walks - before];
+            }),
+        );
+
+    it("walks only the layers the run's result reaches", async () => {
+        const session = await chain(2000, (context) => scoredAs("value", context));
+        readAll(session);
+        readAll(session);
+        await session.runs.start("pagerank");
+        await session.styles.settled();
+        const work = workByLayer(session);
+        const run = session.styles.list().find((layer) => layer.source.by === "run");
+        assert.isDefined(run);
+        // Before the fix every layer was counted again: the time window's layer walked 2,000 nodes. The run's
+        // layer paints over the color of the first kind's layer, so that one is counted again.
+        assert.deepInclude(work, { [ARROWS.name]: 0, [WINDOW.name]: 0 });
+        assert.isAbove(work[KIND_ONE.name], 0, "the run's layer paints over its color");
+        assert.isAbove(work[run.name], 0, "the run's own layer reads the result");
+        assert.deepEqual(
+            Object.values(workByLayer(session)).filter((walks) => walks > 0),
+            [],
+            "a second read walks nothing",
+        );
+        session.dispose();
+    });
+
+    it("counts a layer that reads a result again when a re-run moves it, by path or by a measure step", async () => {
+        // Each execution scores a different share of the nodes 1: half, then a quarter, then an eighth.
+        let executions = 0;
+        const session = await chain(1000, (context) => {
+            executions++;
+            const share = 1000 / 2 ** executions;
+            return Promise.resolve({
+                result: createRunResult({
+                    runId: context.runId,
+                    shape: "node-metric",
+                    fields: [
+                        {
+                            name: "value",
+                            plainName: "Score",
+                            technicalName: "value",
+                            kind: "node",
+                            type: "number",
+                            path: `results.${context.runId}.value`,
+                        },
+                    ],
+                    measured: { nodes: 1000, edges: 0 },
+                    nodes: Array.from({ length: 1000 }, (_unused, i) => ({
+                        id: `n${String(i)}`,
+                        values: { value: i < share ? 1 : 0 },
+                    })),
+                    caveats: {
+                        exact: true,
+                        direction: "as-loaded",
+                        precision: "f64",
+                        method: "t",
+                        facts: [],
+                        notes: [],
+                    },
+                    durationMs: 1,
+                }),
+            });
+        });
+        await session.runs.start("pagerank", undefined, { style: false });
+        const [run] = session.runs.list();
+        assert.isDefined(run);
+        await session.styles.add({
+            name: "Scored one",
+            target: "node",
+            selector: { match: "rule", where: { kind: "range", attribute: `results.${run.id}.value`, min: 1, max: 1 } },
+            set: { "node.size": 3 },
+        });
+        // A union rule's measure step reads an algorithm's result by naming the algorithm, never a path.
+        await session.styles.add({
+            name: "Measured",
+            target: "node",
+            selector: {
+                match: "rule",
+                where: {
+                    kind: "union",
+                    side: "nodes",
+                    within: "graph",
+                    branches: [
+                        {
+                            start: "all",
+                            steps: [
+                                {
+                                    op: "keep",
+                                    rule: {
+                                        kind: "measure",
+                                        algorithm: "pagerank",
+                                        field: "value",
+                                        test: { kind: "range", min: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            },
+            set: { "node.opacity": 0.5 },
+        });
+        await session.styles.settled();
+        const ones = (each: (typeof session.runs.list extends () => readonly (infer R)[] ? R : never) | undefined) =>
+            session.data.nodes().filter((node) => each?.result?.node(node.id)?.value === 1).length;
+        const scored = idOf(session, "Scored one");
+        const measured = idOf(session, "Measured");
+        const before = {
+            scored: session.styles.counts(scored).matched,
+            measured: session.styles.counts(measured).matched,
+        };
+        assert.strictEqual(before.scored, ones(run));
+        // Re-run every PageRank run: the one the path names and the one the measure step started.
+        for (const each of session.runs.list()) {
+            await each.rerun();
+        }
+        await session.styles.settled();
+        const after = {
+            scored: session.styles.counts(scored).matched,
+            measured: session.styles.counts(measured).matched,
+        };
+        assert.strictEqual(after.scored, ones(session.runs.list().find((each) => each.id === run.id)));
+        assert.notStrictEqual(after.scored, before.scored, "the re-run's result is counted");
+        assert.notStrictEqual(after.measured, before.measured, "the measure step's re-run is counted");
+        session.dispose();
+    });
+});

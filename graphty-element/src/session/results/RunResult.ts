@@ -1514,6 +1514,27 @@ class Result implements RunResult {
     }
 
     /**
+     * How many elements one half publishes values for: the positions {@link fieldAtPosition} reads.
+     * @param half - Nodes or edges.
+     * @returns The count.
+     */
+    elementCount(half: "node" | "edge"): number {
+        return (half === "node" ? this.#nodes : this.#edges).length;
+    }
+
+    /**
+     * One field's value at a position of the result's own order, read from its column without
+     * finding the element by id or building its record.
+     * @param half - Nodes or edges.
+     * @param position - The position, below {@link elementCount}.
+     * @param field - The field.
+     * @returns The value, or undefined when the element carries none.
+     */
+    fieldAtPosition(half: "node" | "edge", position: number, field: string): unknown {
+        return valueAt(half === "node" ? this.#nodes : this.#edges, field, position);
+    }
+
+    /**
      * The ids of the elements one half publishes values for, in the result's own order.
      * @param half - Nodes or edges.
      * @returns The ids.
@@ -1743,6 +1764,27 @@ export function retentionOf(result: RunResult): { readonly bytes: number; readon
  */
 export function elementIdsOf(result: RunResult, half: "node" | "edge"): readonly NodeId[] {
     return result instanceof Result ? result.elementIds(half) : [];
+}
+
+/**
+ * One field of one half of a result, read by position in the result's own order: how many
+ * elements it holds and each one's value, with no record built per element. A result this module
+ * did not build holds none it can read this way.
+ * @param result - The result.
+ * @param half - Nodes or edges.
+ * @param field - The field.
+ * @returns The count, and the value at a position.
+ */
+export function resultFieldColumn(
+    result: RunResult,
+    half: "node" | "edge",
+    field: string,
+): { readonly length: number; readonly at: (position: number) => unknown } {
+    if (!(result instanceof Result)) {
+        return { length: 0, at: (): undefined => undefined };
+    }
+
+    return { length: result.elementCount(half), at: (position) => result.fieldAtPosition(half, position, field) };
 }
 
 /**

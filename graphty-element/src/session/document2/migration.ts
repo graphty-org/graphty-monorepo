@@ -700,6 +700,7 @@ function migrateStyle(
             ...(results.size === 0 ? {} : { dependencies: { results: [...results] } }),
         }),
         layers,
+        ...(style.defaultLookInLayers === true ? { defaultLookInLayers: true } : {}),
         ...(palettes.length === 0 ? {} : { palettes }),
         ...(labelLooks.length === 0 ? {} : { labelLooks }),
         ...(shaders.length === 0 ? {} : { shaders }),

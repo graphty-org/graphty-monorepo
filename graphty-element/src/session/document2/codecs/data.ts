@@ -2213,7 +2213,8 @@ function loadOf(record: JsonObject, key: string, added: { nodes: number; edges: 
         tables: [label],
         added,
         counts: added,
-        choices: settings,
+        // A file that names no unmatched choice was read with the default.
+        choices: { ...settings, unmatched: settings.unmatched === "leave-out" ? "leave-out" : "add" },
     };
 }
 

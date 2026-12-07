@@ -4,6 +4,14 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { sceneWrites } from "./sceneWrites";
 
 /**
+ * Counts every reorder of a scene's `meshes` in place, which adds, removes, shows and hides nothing: Babylon draws a
+ * source's instances in the order the candidate list holds them, so a kept list would draw a translucent look's
+ * nodes in the order they had before the reorder (`drawInRowOrder`'s back-to-front sort, issue #11757).
+ * ponytail: one count for every scene, as `sceneWrites` is.
+ */
+export const meshListReorders = { count: 0 };
+
+/**
  * Make Babylon's list of what may be drawn skip the meshes that are switched off (#6040).
  *
  * An unfrozen frame walks the candidate list twice -- once before the draw and once to choose
@@ -35,7 +43,7 @@ export function drawOnlyEnabledMeshes(scene: Scene): void {
     const data: AbstractMesh[] = [];
     const candidates = { data, length: 0 };
     // The list is kept until a mesh is added or removed, or one is shown, hidden, switched or given a layer mask
-    // (`sceneWrites`): an unfrozen frame asks for it twice and a freeze once more, and each walk of 200,000 meshes (a
+    // (`sceneWrites`), or the list is reordered (`meshListReorders`): an unfrozen frame asks for it twice and a freeze once more, and each walk of 200,000 meshes (a
     // label plane and an anchor a labeled row) was about 20 ms of every frame after a camera move (issue #11667).
     // Counted where the scene's list changes: Babylon tells its observers of an added mesh only later (SetImmediate).
     let added = 0;
@@ -51,14 +59,21 @@ export function drawOnlyEnabledMeshes(scene: Scene): void {
     };
     let listedAdded = -1;
     let listedWrites = -1;
+    let listedReorders = -1;
     let listedFrom: AbstractMesh[] | null = null;
     scene.getActiveMeshCandidates = (): typeof candidates => {
         const { meshes } = scene;
-        if (listedAdded === added && listedWrites === sceneWrites.count && listedFrom === meshes) {
+        if (
+            listedAdded === added &&
+            listedWrites === sceneWrites.count &&
+            listedReorders === meshListReorders.count &&
+            listedFrom === meshes
+        ) {
             return candidates;
         }
         listedAdded = added;
         listedWrites = sceneWrites.count;
+        listedReorders = meshListReorders.count;
         listedFrom = meshes;
         let count = 0;
         for (const mesh of meshes) {

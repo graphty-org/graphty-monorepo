@@ -2103,7 +2103,7 @@ function runsNotRunAsVersion1(
 }
 
 /**
- * Delete every row of the style tree, folders with their layers; the element's own layers stay.
+ * Delete every row of the style tree, folders with their layers.
  * @param tx - The transaction.
  */
 export async function clearStyleRows(tx: TransactionScope): Promise<void> {

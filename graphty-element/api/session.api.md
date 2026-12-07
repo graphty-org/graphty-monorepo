@@ -4097,6 +4097,7 @@ export interface LoadDraft {
 // @public
 export interface LoadedChoices extends LoadChoices {
     readonly mapping?: ByTableMapping;
+    readonly unmatched: "add" | "leave-out";
 }
 
 // @public
@@ -9352,6 +9353,7 @@ export interface StyleCounts {
 
 // @public
 export interface StyleDocument {
+    defaultLookInLayers?: true;
     ids?: readonly (LayerId | undefined)[];
     labelLooks?: readonly LabelLookDescriptor[];
     layers: readonly LayerSpec[];

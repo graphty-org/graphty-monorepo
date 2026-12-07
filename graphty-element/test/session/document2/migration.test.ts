@@ -322,7 +322,7 @@ describe("a version 1 project file, migrated", () => {
         // and the one reading a run (no recipe step makes a project's runs), move to view.
         assert.deepStrictEqual(
             (style.layers as JsonObject[]).map((layer) => layer.name),
-            ["Dept 1"],
+            ["Everything", "Everything", "Dept 1"],
         );
         assert.deepStrictEqual(
             (style.valueLabels as JsonObject[]).map((label) => label.path),
@@ -332,7 +332,8 @@ describe("a version 1 project file, migrated", () => {
         assert.strictEqual(connections.name, "Connections");
         assert.deepStrictEqual(picked.selector, { match: "ids", nodes: [{ space, key: "a" }] });
         assert.notProperty(picked, "after");
-        assert.deepStrictEqual(view.order, [connections.id, (style.layers as JsonObject[])[0].id, picked.id]);
+        const [everything, everythingEdge, dept] = style.layers as JsonObject[];
+        assert.deepStrictEqual(view.order, [everything.id, everythingEdge.id, connections.id, dept.id, picked.id]);
 
         // Every set is in the view, by a set_<ULID> id; every run is a view run record; no recipe.
         assert.deepStrictEqual(
@@ -580,10 +581,10 @@ describe("a version 1 document of one kind, migrated", () => {
         assert.isDefined(v2);
         assert.deepStrictEqual(invalid(v2), []);
         const section = (v2.sections as Record<string, JsonObject>).style;
-        assert.lengthOf(section.layers as unknown[], 2);
+        assert.lengthOf(section.layers as unknown[], 4, "the default look's two parts, and two more");
         assert.deepInclude(problems, {
             code: "W_ELEMENT_NAMING_LEFT_OUT",
-            params: { section: "style", pointer: "/layers/2" },
+            params: { section: "style", pointer: "/layers/4" },
         });
 
         // The same style met as a version 1 section inside a version 2 file is upgraded to the same bytes.

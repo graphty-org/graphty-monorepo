@@ -12,6 +12,7 @@ import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
 import { selectorRule } from "../../src/session/styles";
 import { lesMiserables } from "../helpers/les-miserables";
+import { withoutDefaultLook } from "../helpers/withoutDefaultLook";
 
 /** The Les Miserables network, read once: the snapshot is frozen, so every test can share it. */
 const LES_MISERABLES = await lesMiserables();
@@ -106,7 +107,7 @@ async function lesMis(): Promise<GraphSession> {
             }
         }
     };
-    const session = createGraphSession({ runs: { execute } });
+    const session = await withoutDefaultLook(createGraphSession({ runs: { execute } }));
     const sample = LES_MISERABLES;
     const ids = sample.ids ?? [];
     await session.data.addNodes(ids.map((id) => ({ id })));

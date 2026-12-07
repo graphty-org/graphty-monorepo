@@ -839,9 +839,6 @@ function checkStepEnums(step: Loose): void {
     }
 }
 
-/** The states a `state` leaf reads. */
-const STATE_NAMES: ReadonlySet<string> = new Set(ELEMENT_STATES);
-
 /**
  * Check one rule tree node, all the way down.
  * @param value - The candidate node.
@@ -931,8 +928,8 @@ function checkTree(value: unknown, walker: Walker): void {
         case "state":
             known(["state"]);
 
-            if (!STATE_NAMES.has(value.state as string)) {
-                throw bad(`A "state" leaf reads one of ${[...STATE_NAMES].join(", ")}.`, { state: value.state });
+            if (!(ELEMENT_STATES as readonly unknown[]).includes(value.state)) {
+                throw bad(`A "state" leaf reads one of ${ELEMENT_STATES.join(", ")}.`, { state: value.state });
             }
 
             return;

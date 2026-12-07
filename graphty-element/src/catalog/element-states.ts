@@ -22,7 +22,7 @@ export interface ElementStateDescriptor {
  * ```
  * @since 3.40.0
  */
-export const ELEMENT_STATE_DESCRIPTORS: readonly ElementStateDescriptor[] = Object.freeze([
+export const ELEMENT_STATE_DESCRIPTORS: readonly ElementStateDescriptor[] = [
     { state: "selected", sides: ["node", "edge"] },
     { state: "hovered", sides: ["node"] },
     { state: "ghosted", sides: ["node", "edge"] },
@@ -30,7 +30,7 @@ export const ELEMENT_STATE_DESCRIPTORS: readonly ElementStateDescriptor[] = Obje
     { state: "outsideWindow", sides: ["node", "edge"] },
     { state: "pinned", sides: ["node"] },
     { state: "peeked", sides: ["node", "edge"] },
-]);
+];
 
 /** Every element state's name, for a check or a refusal that lists what was allowed. */
 export const ELEMENT_STATES: readonly ElementState[] = ELEMENT_STATE_DESCRIPTORS.map((each) => each.state);

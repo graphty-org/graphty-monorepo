@@ -266,7 +266,7 @@ type LabelBorderAlignValue = "outside" | "center";
 type LabelBorderStyleValue = "solid" | "double";
 
 /** The shape of the panel behind a label's words (`labelBackgroundShape`). */
-type LabelBackgroundShapeValue = "rectangle" | "circle";
+type LabelBackgroundShapeValue = "rectangle" | "circle" | "pill" | "hexagon";
 
 /**
  * What a label's shifts are fractions of (`labelShiftOf`), or what a label outside its node is placed against it by
@@ -1988,7 +1988,9 @@ function labelFieldChannels<Target extends "node" | "edge">(
             caveat:
                 'The shape of the panel behind the label\'s words and its border: "rectangle" (rounded by Corner ' +
                 'Radius), or "circle", a disc as wide as the panel is tall, or as tall as it is wide, whichever is ' +
-                'less, centered on it. Unset, "rectangle".',
+                'less, centered on it; "pill", half circles at its ends; "hexagon", ends that come to a point. A pill\'s or ' +
+                "a hexagon's ends reach past the words by half the panel's height on each side, as yFiles draws its " +
+                'PILL and HEXAGON label shapes. Unset, "rectangle".',
         }),
         row("Image", "Image", {
             accepts: "text",
@@ -2112,7 +2114,7 @@ const LABEL_BORDER_ALIGN_VALUES: readonly LabelBorderAlignValue[] = ["outside", 
 const LABEL_BORDER_STYLE_VALUES: readonly LabelBorderStyleValue[] = ["solid", "double"];
 
 /** Every value the `labelBackgroundShape` channels take. */
-const LABEL_BACKGROUND_SHAPE_VALUES: readonly LabelBackgroundShapeValue[] = ["rectangle", "circle"];
+const LABEL_BACKGROUND_SHAPE_VALUES: readonly LabelBackgroundShapeValue[] = ["rectangle", "circle", "pill", "hexagon"];
 
 /** Every value the `labelShiftOf` channels take. */
 const LABEL_SHIFT_OF_VALUES: readonly LabelShiftOfValue[] = ["box", "words"];

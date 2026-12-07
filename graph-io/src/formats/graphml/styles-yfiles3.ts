@@ -2838,6 +2838,13 @@ const YFILES_LINE_HEIGHT = 1.5;
 /** The corner radius yEd Live 8.5.16 draws a `ROUND_RECTANGLE` label box with: rx="5" at 10 and at 12 px. */
 const LABEL_BOX_CORNER = 5;
 
+/** The label box shapes yEd Live 8.5.16 draws past the words' ends, as the panel shapes that draw them. */
+const LABEL_BOX_SHAPES = new Map([
+    ["PILL", "pill"],
+    ["SQUIRCLE", "pill"],
+    ["HEXAGON", "hexagon"],
+]);
+
 /**
  * Reads how a label style lays its words out: their alignment, its box's rounded corners and its wrapping.
  * @param ls - the label style
@@ -2846,8 +2853,15 @@ const LABEL_BOX_CORNER = 5;
  */
 function readLabelLayout(ls: StyleObject, size: number, put: PutValue): void {
     put("labelTextAlign", TEXT_ALIGNS.get(treeAttr(ls.e, "horizontalTextAlignment") ?? "") ?? null);
-    if (treeAttr(ls.e, "shape") === "ROUND_RECTANGLE") {
+    const shape = treeAttr(ls.e, "shape");
+    if (shape === "ROUND_RECTANGLE") {
         put("labelCornerRadius", LABEL_BOX_CORNER);
+    }
+    // yEd Live 8.5.16 draws a PILL, a SQUIRCLE and a HEXAGON label box as wide as the words plus its height, its ends
+    // half circles (a SQUIRCLE's nearly so) or points (yed-live-graphml-specimen-labels)
+    const ended = LABEL_BOX_SHAPES.get(shape ?? "");
+    if (ended !== undefined) {
+        put("labelBackgroundShape", ended);
     }
     const wrap = WRAPPINGS.get(treeAttr(ls.e, "wrapping") ?? "");
     const [width, height] = (treeAttr(ls.e, "maximumSize") ?? "").split(",").map(Number);

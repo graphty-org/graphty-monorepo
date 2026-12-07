@@ -1912,7 +1912,7 @@ export interface LabelStyle {
     attachOffset?: number;
     background?: string;
     backgroundOpacity?: number;
-    backgroundShape?: "rectangle" | "circle";
+    backgroundShape?: "rectangle" | "circle" | "pill" | "hexagon";
     badge?: LabelBadge;
     borderAlign?: "outside" | "center";
     borderColor?: string;

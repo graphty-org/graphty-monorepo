@@ -1815,15 +1815,13 @@
             "channel": "edge.fanSlot",
             "target": "edge",
             "accepts": "number",
-            "step": 0.1,
-            "experimental": "file-styles"
+            "step": 0.1
         },
         {
             "channel": "edge.fanFrom",
             "target": "edge",
             "accepts": "enum",
-            "values": ["centers", "outlines"],
-            "experimental": "file-styles"
+            "values": ["centers", "outlines"]
         },
         {
             "channel": "edge.fanned",

@@ -8702,7 +8702,7 @@ export class RenderManager implements Manager {
     // @internal
     fencedFrames(): number;
     // @internal
-    frameDrawn(throughHold?: boolean): Promise<void>;
+    frameDrawn(throughHold?: boolean, orRest?: boolean): Promise<void>;
     getRenderStats(): {
         fps: number;
         activeMeshes: number;

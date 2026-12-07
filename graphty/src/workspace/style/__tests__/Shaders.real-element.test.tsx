@@ -60,7 +60,9 @@ describe("style options and the Shaders gallery", () => {
         renderPanel(mounted, [layer]);
         const shape = (): HTMLElement => section("node", "effects");
 
-        await userEvent.click(page.elementLocator(shape()).getByRole("button", { name: "Add to node effects", exact: true }));
+        await userEvent.click(
+            page.elementLocator(shape()).getByRole("button", { name: "Add to node effects", exact: true }),
+        );
         await userEvent.click(page.getByRole("menuitem", { name: "Glow", exact: true }));
         const row = await waitFor(() => {
             const found = shape().querySelector<HTMLElement>('.ws-row[data-line="node.glow"]');

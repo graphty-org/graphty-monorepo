@@ -81,10 +81,14 @@ describe("the app's batched drawing", () => {
             assert.strictEqual(element().renderPath, "batched");
         });
         // Fades and blending are Line's settings, on its settings page, never offered by its "+".
-        await userEvent.click(page.elementLocator(line()).getByRole("button", { name: "Edge line settings", exact: true }));
+        await userEvent.click(
+            page.elementLocator(line()).getByRole("button", { name: "Edge line settings", exact: true }),
+        );
         const settings = await screen.findByRole("dialog", { name: "Edge line" });
         assert.isNotNull(settings.querySelector('[data-unset-line="edge.fadeEnd"]'));
-        await userEvent.click(page.elementLocator(settings).getByRole("button", { name: "Add edge blending", exact: true }));
+        await userEvent.click(
+            page.elementLocator(settings).getByRole("button", { name: "Add edge blending", exact: true }),
+        );
         const row = await waitFor(() => {
             const found = settings.querySelector<HTMLElement>('.ws-row[data-line="edge.blending"]');
             assert.isNotNull(found);

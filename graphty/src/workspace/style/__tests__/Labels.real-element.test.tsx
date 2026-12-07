@@ -14,7 +14,15 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
-import { findValuePicker, panelsCaughtUp, queryValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import {
+    findValuePicker,
+    panelsCaughtUp,
+    queryValuePicker,
+    render,
+    screen,
+    waitFor,
+    within,
+} from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";

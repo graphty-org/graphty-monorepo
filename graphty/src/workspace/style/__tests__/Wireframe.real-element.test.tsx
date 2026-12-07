@@ -26,9 +26,15 @@ describe("Wireframe in Shape", () => {
         const set = (): Record<string, unknown> => ({ ...session.styles.get(layer)?.set });
         const steps = session.history.position;
 
-        await userEvent.click(page.elementLocator(section("node", "shape")).getByRole("button", { name: "Node shape settings", exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(section("node", "shape"))
+                .getByRole("button", { name: "Node shape settings", exact: true }),
+        );
         const settings = await screen.findByRole("dialog", { name: "Node shape" });
-        await userEvent.click(page.elementLocator(settings).getByRole("button", { name: "Add node wireframe", exact: true }));
+        await userEvent.click(
+            page.elementLocator(settings).getByRole("button", { name: "Add node wireframe", exact: true }),
+        );
         await waitFor(() => {
             assert.strictEqual(set()["node.wireframe"], true);
             assert.strictEqual(set()["node.meshDetail"], "low");

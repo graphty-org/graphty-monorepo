@@ -194,7 +194,11 @@ describe("folders, several rows and the draft on the real element", () => {
             "1 layer sets color; not set: Degree",
         );
 
-        await userEvent.click(page.elementLocator(effects).getByRole("button", { name: "Remove node glow from every layer", exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(effects)
+                .getByRole("button", { name: "Remove node glow from every layer", exact: true }),
+        );
         await waitFor(() => {
             assert.isUndefined(written(session, key, "node.glow"));
         });

@@ -67,7 +67,9 @@ describe("featuresFromUrl", () => {
     });
 
     it("reads another parameter and returns nothing for a URL that does not parse", () => {
-        assert.deepEqual(featuresFromUrl(new URL("https://x.test/?exp=source-references"), "exp"), ["source-references"]);
+        assert.deepEqual(featuresFromUrl(new URL("https://x.test/?exp=source-references"), "exp"), [
+            "source-references",
+        ]);
         assert.deepEqual(featuresFromUrl("not a url"), []);
     });
 });

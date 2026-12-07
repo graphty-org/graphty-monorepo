@@ -395,9 +395,15 @@ describe("the Style tab's sections", () => {
             assert.isNotNull(section("edge", "line").querySelector('[data-line="edge.style"]'));
         });
         // The count is a setting of Line's settings page: its "+" adds it, waiting for a value.
-        await userEvent.click(page.elementLocator(section("edge", "line")).getByRole("button", { name: "Edge line settings", exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(section("edge", "line"))
+                .getByRole("button", { name: "Edge line settings", exact: true }),
+        );
         const settings = await screen.findByRole("dialog", { name: "Edge line" });
-        await userEvent.click(page.elementLocator(settings).getByRole("button", { name: "Add edge pattern count", exact: true }));
+        await userEvent.click(
+            page.elementLocator(settings).getByRole("button", { name: "Add edge pattern count", exact: true }),
+        );
         await waitFor(() => {
             const box = settings.querySelector<HTMLInputElement>('[data-line="edge.patternCount"] input');
             assert.strictEqual(box?.value, "10");
@@ -409,7 +415,9 @@ describe("the Style tab's sections", () => {
         const { session } = await openScene();
         await openStyle("Key people");
         const effects = (): HTMLElement => section("node", "effects");
-        await userEvent.click(page.elementLocator(effects()).getByRole("button", { name: "Add to node effects", exact: true }));
+        await userEvent.click(
+            page.elementLocator(effects()).getByRole("button", { name: "Add to node effects", exact: true }),
+        );
         const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
         assert.includeMembers(items, ["Glow", "Halo"], "one entry per effect");
         for (const setting of ["Glow strength", "Halo size", "Halo opacity"]) {
@@ -453,9 +461,15 @@ describe("the Style tab's sections", () => {
         await session.styles.settled();
         await openStyle("Key people");
         // The width is a setting of Border's settings page: its "+" adds it, waiting for a value.
-        await userEvent.click(page.elementLocator(section("node", "border")).getByRole("button", { name: "Node border settings", exact: true }));
+        await userEvent.click(
+            page
+                .elementLocator(section("node", "border"))
+                .getByRole("button", { name: "Node border settings", exact: true }),
+        );
         const settings = await screen.findByRole("dialog", { name: "Node border" });
-        await userEvent.click(page.elementLocator(settings).getByRole("button", { name: "Add node outline width", exact: true }));
+        await userEvent.click(
+            page.elementLocator(settings).getByRole("button", { name: "Add node outline width", exact: true }),
+        );
         const width = await waitFor(() => {
             const row = settings.querySelector<HTMLElement>('.ws-row[data-line="node.outlineWidth"]');
             assert.equal(row?.querySelector(".ws-field-name")?.textContent, "Width");
@@ -579,7 +593,9 @@ describe("the Style tab's sections", () => {
         });
         await session.styles.settled();
         await openStyle("Over degree");
-        await userEvent.click(page.elementLocator(section("node", "fill")).getByRole("button", { name: "Add to node fill", exact: true }));
+        await userEvent.click(
+            page.elementLocator(section("node", "fill")).getByRole("button", { name: "Add to node fill", exact: true }),
+        );
         // Fill lists its paints in a menu: Solid is the color.
         await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
         await waitFor(() => {

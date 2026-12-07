@@ -728,7 +728,16 @@ export type EdgeReading = "induced" | "listed" | "clipped" | "incident";
 export type EdgeRef = EdgeId | EdgeMember;
 
 // @public
+export const ELEMENT_STATE_DESCRIPTORS: readonly ElementStateDescriptor[];
+
+// @public
 export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
+
+// @public
+export interface ElementStateDescriptor {
+    readonly sides: readonly ("node" | "edge")[];
+    readonly state: ElementState;
+}
 
 // @public
 export interface EnabledFeatures {

@@ -2178,6 +2178,8 @@ interface EdgeLabelPlace {
     angle: number | null;
     /** Whether, with no angle, it turns with its segment. */
     follow: boolean;
+    /** Whether a turn that would draw its words upside down is turned half round: its style's `autoFlip`. */
+    upright: boolean;
 }
 
 /**
@@ -2196,6 +2198,7 @@ const DEFAULT_EDGE_LABEL_PLACE: EdgeLabelPlace = {
     level: true,
     angle: null,
     follow: true,
+    upright: true,
 };
 
 /** The distance a NinePositionsEdgeLabelModel with none stated keeps: yFiles' default, on no sample here. */
@@ -2356,17 +2359,16 @@ function labelSizeOf(refs: References, ls: StyleObject): unknown {
 }
 
 /**
- * The turn a place draws its label at: its angle, or its segment's, kept upright.
+ * The turn a place draws its label at: its angle, or its segment's, turned half round where it would draw the words
+ * upside down, as a yFiles label style does unless its `autoFlip` is false (yfiles-html-ss13-tree's FreeEdgeLabelModel
+ * label at Angle 2.19, 125.7 degrees, is drawn at -54.3 in yEd Live 8.5.16).
  * @param place - the place
  * @param dir - the way the line runs there
  * @returns the turn, in radians
  */
 function edgeLabelTurn(place: EdgeLabelPlace, dir: BendPoint): number {
-    if (place.angle !== null || !place.follow) {
-        return place.angle ?? 0;
-    }
-    const turn = Math.atan2(dir[1], dir[0]);
-    return Math.abs(turn) > Math.PI / 2 ? turn - Math.sign(turn) * Math.PI : turn;
+    const turn = place.angle ?? (place.follow ? Math.atan2(dir[1], dir[0]) : 0);
+    return place.upright && Math.cos(turn) < 0 ? turn - Math.sign(turn) * Math.PI : turn;
 }
 
 /**
@@ -2405,7 +2407,10 @@ function edgeLabelSpot(
  * @param put - receives the values
  */
 function readEdgeLabelPlace(refs: References, label: unknown, words: string, path: EdgePath, put: PutValue): void {
-    const place = edgeLabelPlaceOf(refs, label);
+    const style = refs.deref(treeAttr(label, "Style") ?? treeChild(label, "Label.Style"));
+    const upright =
+        style === null || style === NULL || typeof style !== "object" || prop(style, "autoFlip") !== "false";
+    const place = { ...edgeLabelPlaceOf(refs, label), upright };
     const fontSize = labelFontSize(refs, label);
     const lines = words.split("\n");
     const width = Math.max(...lines.map((l) => l.length)) * YED_LABEL_CHARACTER * fontSize;

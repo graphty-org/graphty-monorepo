@@ -61,6 +61,16 @@ describe("data.reloadSource", () => {
         assert.isUndefined(source.loadKey);
     });
 
+    it("says which unmatched choice a load was read with, the default included", async () => {
+        const session = await loaded();
+        assert.strictEqual(session.data.sources()[0].choices?.unmatched, "add");
+        await session.data.reloadSource(session.data.sources()[0].key, {
+            mapping: { rowsAre: "edges", source: "user", target: "host" },
+            unmatched: "leave-out",
+        });
+        assert.strictEqual(session.data.sources()[0].choices?.unmatched, "leave-out");
+    });
+
     it("gives back what a load this session read was read from, and nothing for one it did not", async () => {
         const session = await loaded();
         const [{ key }] = session.data.sources();

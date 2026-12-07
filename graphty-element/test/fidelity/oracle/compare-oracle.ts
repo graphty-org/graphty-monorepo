@@ -30,6 +30,7 @@ import {
     PICTURE_WHOLE,
     type PNode,
     type PScene,
+    type PShape,
     type PStray,
     type PStroke,
     type Pt,
@@ -892,6 +893,22 @@ const ARROW_STAND_PX = 3;
 
 /** The least a route's allowance is capped at (`edge.route`), in render pixels. */
 const ROUTE_CAP_PIXELS = 10;
+
+/**
+ * The outline of a shape both sides draw as one convex polygon that reaches out past the ellipse its box holds, as
+ * `PNode.figure` holds a figure's: its edges in halves of the node's box from its center. A hexagon with its points at
+ * the box's left and right sides, as Cytoscape and graphty draw one.
+ */
+const POLYGON_OUTLINES: Partial<Record<PShape, [Pt, Pt][]>> = {
+    hexagon: ((corners: Pt[]): [Pt, Pt][] => corners.map((q, i): [Pt, Pt] => [q, corners[(i + 1) % corners.length]]))([
+        [-1, 0],
+        [-0.5, -1],
+        [0.5, -1],
+        [1, 0],
+        [0.5, 1],
+        [-0.5, 1],
+    ]),
+};
 
 /** How near a figure's box center a line must end, as a share of its smaller side, to have run to its middle. */
 const FIGURE_MIDDLE = 1 / 8;
@@ -2532,6 +2549,22 @@ export function compareOracle(
         const [w, h] = outerOf(n, "oracle");
         return { ...n, w, h };
     };
+    /**
+     * A figure of graphty's, in halves of its box, turned and mirrored as the fit turns graphty's drawing: in halves of
+     * its box in the oracle's frame.
+     * @param n - graphty's node, its size in graphty's frame
+     * @param n.w - its width
+     * @param n.h - its height
+     * @param figure - the figure
+     * @returns the turned figure
+     */
+    const turnFigure = (n: { w: number; h: number }, figure: readonly [Pt, Pt][]): [Pt, Pt][] => {
+        const turn = (u: number, v: number): Pt => {
+            const [x, y] = vecToOracle([u * n.w, v * n.h]);
+            return [x / (n.w * lengthScale), y / (n.h * lengthScale)];
+        };
+        return figure.map(([a, b]): [Pt, Pt] => [turn(...a), turn(...b)]);
+    };
     const gOuter = (id: string): PNode | undefined => {
         const n = gById.get(id);
         if (n === undefined) {
@@ -2539,12 +2572,7 @@ export function compareOracle(
         }
         const [w, h] = outerOf(n, "graphty");
         const [cx, cy] = edgeFrame([n.cx, n.cy]);
-        // a figure turned and mirrored as the fit turns graphty's drawing, in halves of its box in the oracle's frame
-        const turn = (u: number, v: number): Pt => {
-            const [x, y] = vecToOracle([u * n.w, v * n.h]);
-            return [x / (n.w * lengthScale), y / (n.h * lengthScale)];
-        };
-        const figure = n.figure?.map(([a, b]): [Pt, Pt] => [turn(...a), turn(...b)]);
+        const figure = n.figure === undefined ? undefined : turnFigure(n, n.figure);
         return { ...n, cx, cy, w: w * lengthScale, h: h * lengthScale, ...(figure === undefined ? {} : { figure }) };
     };
     // a node with no body (graphty's faceless node, the oracle's node found only by its label or by its lines' ends)
@@ -2590,6 +2618,23 @@ export function compareOracle(
             return [
                 { ...on, shape: "rect" },
                 { ...at, shape: "rect" },
+            ];
+        }
+        // a line the program stops on its node's polygon out past the ellipse its box holds is cut at that polygon on
+        // both sides, where both draw that shape: graphty's, run to its middle and cut at the ellipse, ended 3.5 px short
+        // of where both drawings stop (cx2-imatinib-smpdb 11470 -> 11324, on a hexagon's slanted side, #11740)
+        const polygon = on.shape !== null && on.shape === at.shape ? POLYGON_OUTLINES[on.shape] : undefined;
+        if (
+            polygon !== undefined &&
+            on.figure === undefined &&
+            at.figure === undefined &&
+            end !== undefined &&
+            figureOutlineDistance(polygon, on, end) <= pixel &&
+            !insideNode({ ...on, shape: "ellipse", w: on.w + 2 * pixel, h: on.h + 2 * pixel }, end)
+        ) {
+            return [
+                { ...on, figure: polygon },
+                { ...at, figure: turnFigure({ w: at.w / lengthScale, h: at.h / lengthScale }, polygon) },
             ];
         }
         // a line the program stops on the figure's own outline is cut at the figures on both sides: graphty's, run to

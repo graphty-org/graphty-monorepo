@@ -3563,6 +3563,11 @@ export interface LoadMappingRead {
 export interface LoadedChoices extends LoadChoices {
     /** The column roles, bare or by table id. */
     readonly mapping?: ByTableMapping;
+    /**
+     * How the load read an edge naming a node no node row held, the default (`"add"`) included,
+     * so a load replayed with these choices reads them the same way. Always set. @since 3.40.0
+     */
+    readonly unmatched: "add" | "leave-out";
 }
 
 /** What `import` and `LoadDraft.load` take. */

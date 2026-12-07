@@ -4496,6 +4496,21 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     /** The result each run last announced, so the tick advances when one is published or cleared. */
     const resultsSeen = new Map<RunId, unknown>();
     /**
+     * Advance the tick when the result a run holds is not the one it last held. Read through the
+     * session's run, which a re-run replaces, not an announced object.
+     * @param id - The run.
+     */
+    const noteResultTick = (id: RunId): void => {
+        const result = runs.get(id)?.result;
+        if (result !== resultsSeen.get(id)) {
+            resultsSeen.set(id, result);
+            if (resultUnread(id)) {
+                unreadResultTicks++;
+            }
+            advanceTick();
+        }
+    };
+    /**
      * A run's scope, refused when it reads a removed set. A layer or filter naming a removed set
      * keeps reading its kept record, but new work over one is refused (design/sets 15.3, item 33).
      * @param spec - The scope.
@@ -4682,15 +4697,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // later (and a re-run clears it when queued). A signature memoized under the tick in
             // between would go on reading the result as it was, so the tick advances again
             // whenever the result a run holds is not the one it last held.
-            // Read through the session's run, which a re-run replaces, not the announced object.
-            const result = runs.get(change.run.id)?.result;
-            if (result !== resultsSeen.get(change.run.id)) {
-                resultsSeen.set(change.run.id, result);
-                if (resultUnread(change.run.id)) {
-                    unreadResultTicks++;
-                }
-                advanceTick();
-            }
+            noteResultTick(change.run.id);
 
             if (change.phase !== "start" && change.phase !== "progress") {
                 notifier.notify({ kind: "run", run: change.run.id });
@@ -6621,6 +6628,19 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         canned,
         ...(internals.paintDrawn === undefined ? {} : { paintDrawn: internals.paintDrawn }),
     });
+    // A finished run's result is readable from the moment its entry lands in the project, which is
+    // told before the run's own "end" (that waits for the run's layers to repaint): the tick moves
+    // there, before the change is told, so a reading taken in between is never kept under the tick
+    // of the graph without the result, nor taken again when "end" is told (issue #11696).
+    const toldProject = dispatcher.events.project;
+    dispatcher.events.project = (change) => {
+        if (change.slices.includes("runs")) {
+            for (const id of dispatcher.state.runs.keys()) {
+                noteResultTick(id);
+            }
+        }
+        toldProject?.(change);
+    };
     sessionInputs.set(session, inputs);
     sessionScopes.set(session, scope);
     sessionWorking.set(session, working);

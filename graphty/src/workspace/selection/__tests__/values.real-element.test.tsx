@@ -6,6 +6,7 @@
 // Registers the real <graphty-element>, as main.tsx does: its session runs algorithms.
 import "@graphty/graphty-element";
 
+import { ELEMENT_STATE_DESCRIPTORS } from "@graphty/graphty-element/catalog";
 import {
     type GraphSession,
     type RuleTree,
@@ -215,8 +216,9 @@ describe("pickSections", () => {
         assert.includeMembers(groups, ["Nodes (edge ends)", "Structure", "Relative to", "On the canvas"]);
         const keys = sections.flatMap((each) => each.items.map((item) => item.key));
         assert.includeMembers(keys, ["self-loop", "repeated", "touching", "within-edges", "leaving", "while"]);
-        assert.includeMembers(keys, ["selected", "outsideWindow"]);
+        assert.includeMembers(keys, ["selected", "outsideWindow", "peeked"]);
         assert.notInclude(keys, "hovered");
+        assert.notInclude(keys, "pinned");
         for (const item of sections.flatMap((each) => each.items)) {
             item.onPick();
         }
@@ -225,6 +227,18 @@ describe("pickSections", () => {
         assert.deepInclude(picked, { kind: "state", state: "outsideWindow" });
         // The node columns across are untested leaves.
         assert.deepInclude(picked, { kind: "range", attribute: "data.size" });
+    });
+
+    it("offers every node state graphty-element lists, except hovered and ghosted", async () => {
+        const session = await graph();
+        const canvas = pickSections(session, nodes, () => undefined, "selector").find(
+            (each) => each.group === "On the canvas",
+        );
+        const expected = ELEMENT_STATE_DESCRIPTORS.filter((each) => each.sides.includes("node"))
+            .map((each) => each.state)
+            .filter((state) => state !== "hovered" && state !== "ghosted");
+        assert.include(expected, "peeked");
+        assert.sameMembers(canvas?.items.map((item) => item.key) ?? [], expected);
     });
 
     it("leaves On the canvas out of a filter, and writes an algorithm entry as a measure", async () => {

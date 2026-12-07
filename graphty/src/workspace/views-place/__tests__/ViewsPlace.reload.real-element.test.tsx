@@ -65,5 +65,30 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             assert.isNull(within(again).queryByRole("button", { name: "Collapse Top" }));
             after.view.unmount();
         });
+
+        it("reopens a tour with the stops the reader folded still folded (#11811)", async () => {
+            const before = await openAutosaved("Les Miserables");
+            const place = await openViews();
+            await userEvent.click(page.elementLocator(place).getByRole("button", { name: "New tour", exact: true }));
+            const naming = await within(place).findByRole("textbox", { name: /^Rename / });
+            const name = (naming.getAttribute("aria-label") ?? "").replace(/^Rename /, "");
+            await userEvent.keyboard("{Enter}");
+            for (const camera of ["Top", "Front"]) {
+                await userEvent.click(
+                    page.elementLocator(place).getByRole("button", { name: `Add camera to ${name}`, exact: true }),
+                );
+                await userEvent.click(page.getByRole("menuitem", { name: camera, exact: true }));
+            }
+            await within(place).findByRole("region", { name: "Stop 2" });
+            await userEvent.click(page.elementLocator(place).getByRole("button", { name: /^Collapse Stop 2/ }));
+            await within(place).findByRole("button", { name: /^Expand Stop 2/ });
+
+            // reload() itself checks that the folds come back as they were.
+            const after = await reload(before, { lostSession });
+            const again = await screen.findByRole("region", { name: "Views place" });
+            await within(again).findByRole("button", { name: /^Expand Stop 2/ });
+            await within(again).findByRole("button", { name: /^Collapse Stop 1/ });
+            after.view.unmount();
+        });
     },
 );

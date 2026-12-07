@@ -885,4 +885,29 @@ describe("the Views place", () => {
             assert.deepEqual(listedCameras(), ["Hub", "Rim", ...STARTING]);
         });
     });
+
+    it("opens a camera that takes a deleted unfolded camera's name folded (#11811)", async () => {
+        const { session } = await openRing();
+        await userEvent.click(page.elementLocator(place()).getByRole("button", { name: "Expand Front", exact: true }));
+        await userEvent.click(
+            page.elementLocator(cameraCard("Front")).getByRole("button", { name: "More for Front", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: /^Delete/ }));
+        await waitFor(() => {
+            assert.isFalse(session.views.has("Front"));
+        });
+
+        // Top renamed Front: it is not the card the reader unfolded, so it stays folded.
+        await userEvent.click(
+            page.elementLocator(cameraCard("Top")).getByRole("button", { name: "Rename Top", exact: true }),
+        );
+        const rename = page.elementLocator(place()).getByRole("textbox", { name: "Rename Top", exact: true });
+        await userEvent.clear(rename);
+        await userEvent.type(rename, "Front{Enter}");
+        await waitFor(() => {
+            assert.isTrue(session.views.has("Front"));
+            assert.isNotNull(within(place()).queryByRole("button", { name: "Expand Front" }));
+        });
+        assert.isNull(within(place()).queryByRole("button", { name: "Collapse Front" }));
+    });
 });

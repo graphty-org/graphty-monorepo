@@ -48,6 +48,7 @@ import type { ExporterStyleInput } from "../../styles/io/writer.js";
 import { StyleNotes } from "../../styles/notes.js";
 import { plainCell } from "../../styles/plan/resolve.js";
 import type {
+    GraphStyle,
     StyleProperty,
     StyleTarget,
     StyleValue,
@@ -3313,6 +3314,8 @@ export interface YedRead {
     readonly node: ValueColumns;
     /** Edge values. */
     readonly edge: ValueColumns;
+    /** The graph's own values (its background), when the file sets any. */
+    readonly graph?: GraphStyle;
 }
 
 /**

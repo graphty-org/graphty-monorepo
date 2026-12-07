@@ -11,7 +11,6 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import { act } from "react";
 import { afterEach, assert, describe, it } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 
@@ -19,7 +18,7 @@ import { withoutFeatures } from "../../../test/features";
 import { assertAnsweredAndResponsive, copyText, FRIENDS_CSV, HOSTILE, MOD } from "../../../test/hostile-input";
 import { openBy } from "../../../test/open";
 import { dragFileOver, dropFileOn } from "../../../test/real-pointer";
-import { render, screen, waitFor } from "../../../test/test-utils";
+import { act, render, screen, waitFor } from "../../../test/test-utils";
 import { openDataPage } from "../../data-page/request";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";

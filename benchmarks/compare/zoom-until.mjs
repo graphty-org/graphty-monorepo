@@ -1,4 +1,5 @@
-// The latency suite's zoom-in search, kept apart from interaction-latency.mjs so its tests can import it.
+// The latency suite's target search and the guarded reads of what it found, kept apart from interaction-latency.mjs so
+// its tests can import them.
 
 /**
  * Zooms in a tick at a time until `find` gives at least one target, up to `ticks` ticks. A drawing of 50,000 or more
@@ -40,4 +41,33 @@ export async function emptyOrZoomOut(find, zoomOut, ticks) {
         ticks,
     );
     return { point: found[0] ?? null, ticks: n };
+}
+
+/**
+ * The case's node target `i` (0 or 1), or a set-up error naming it. A camera that shows too little of the graph has
+ * fewer than two pickable nodes, and a case reading `ctx.nodes[i]` then failed with a TypeError instead of saying
+ * which target it could not reach (issue #11756).
+ * @param {{nodes: object[]}} ctx - The page's targets.
+ * @param {number} i - Which node target.
+ * @returns {object} The node target.
+ */
+export function nodeAt(ctx, i) {
+    const t = ctx.nodes?.[i];
+    if (!t)
+        throw new Error(`set-up: no node target ${i} at this camera (${ctx.nodes?.length ?? 0} pickable nodes found)`);
+    return t;
+}
+
+/** Both node targets, in the repetition's order (swapped on odd repetitions when `swap`), or a set-up error. */
+export const nodePair = (ctx, rep = 0, swap = false) =>
+    swap && rep % 2 ? [nodeAt(ctx, 1), nodeAt(ctx, 0)] : [nodeAt(ctx, 0), nodeAt(ctx, 1)];
+
+/**
+ * The case's point of empty canvas, or a set-up error naming it (see {@link nodeAt}).
+ * @param {{empty: object | null}} ctx - The page's targets.
+ * @returns {{x: number, y: number}} The point.
+ */
+export function emptyAt(ctx) {
+    if (!ctx.empty) throw new Error("set-up: no point of empty canvas at this camera");
+    return ctx.empty;
 }

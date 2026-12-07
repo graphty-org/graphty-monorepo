@@ -769,7 +769,11 @@ function tableFacts(
     return {
         ...(command.joinedOnto === undefined ? {} : { joinedOnto: command.joinedOnto }),
         ...(command.join === undefined ? {} : { join: command.join }),
-        ...(command.choices === undefined ? {} : { choices: command.choices }),
+        // The unmatched choice resolved, the default included: a load (or an older saved one) that
+        // named none was read with the default, and its record says so.
+        ...(command.choices === undefined
+            ? {}
+            : { choices: Object.freeze({ ...command.choices, unmatched: command.choices.unmatched ?? "add" }) }),
         ...(command.mapping === undefined ? {} : { mapping: command.mapping }),
         ...inputOf(command),
         ...drawnOf(command),

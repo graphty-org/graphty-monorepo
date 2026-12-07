@@ -870,6 +870,7 @@ describe("the built-ins registry", () => {
         edgeSupportModels: channelValues("edge.supportModel"),
         edgeSupportScales: channelValues("edge.supportScale"),
         edgeRoutes: channelValues("edge.route"),
+        edgeFanFroms: channelValues("edge.fanFrom"),
         arrowSides: channelValues("edge.arrowHeadSide"),
         timeUnits: settingChoices("data.knownFields.nodeTimeUnit"),
         locationRoles: settingChoices("data.knownFields.nodeLocationRole"),

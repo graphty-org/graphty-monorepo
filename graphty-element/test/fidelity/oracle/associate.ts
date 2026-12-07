@@ -4957,7 +4957,7 @@ export function associate(
                 .split("\n")
                 .map(norm)
                 .filter((t) => t !== "");
-            return { n, lines, picked: new Array<Prim | undefined>(lines.length) };
+            return { n, lines, picked: new Array<Prim | undefined>(lines.length), whole: false };
         });
     const textPrims = stackedTexts(free().filter((p) => p.text !== null));
     // a line graphty draws as one may stand a little wider in the program's drawing: matched as that line only
@@ -4980,6 +4980,7 @@ export function associate(
         if (w.lines.length > 1 && textPrims.some((p) => norm(p.text?.content ?? "") === whole && near(p))) {
             w.lines = [whole];
             w.picked = [undefined];
+            w.whole = true;
         }
     }
     // Words a node shares with a node of one name drawn within two node sizes of it (two stations a few pixels apart)
@@ -5021,8 +5022,17 @@ export function associate(
                 .filter((c) => reaches(c.p, w.n)),
         );
     });
+    // a node's whole wrapped label, found as one stack of lines, before any single line: where two wrapped labels
+    // overlap, one node's line can lie nearer a neighbor wanting the same words than the neighbor's own line does
+    // (cx2-imatinib-smpdb: 11491's "Tyrosine-protein kinase" under 11495's middle), and taken by the neighbor it left
+    // 11491's stack broken and the node unlabeled (#11740)
     candidates.sort(
-        (a, b) => a.rank - b.rank || a.p.index - b.p.index || compareIds(a.w.n.id, b.w.n.id) || a.li - b.li,
+        (a, b) =>
+            Number(b.w.whole) - Number(a.w.whole) ||
+            a.rank - b.rank ||
+            a.p.index - b.p.index ||
+            compareIds(a.w.n.id, b.w.n.id) ||
+            a.li - b.li,
     );
     for (const c of candidates) {
         const parts = runParts.get(c.p) ?? [c.p];

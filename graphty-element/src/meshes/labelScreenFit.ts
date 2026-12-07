@@ -5,6 +5,7 @@ import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { FrameRoster } from "./FrameRoster";
+import { LabelPlane } from "./LabelPlane";
 
 /** Where a label hangs relative to what it is attached to. */
 export type LabelPlacement =
@@ -82,7 +83,7 @@ export function mirrored(placement: LabelPlacement, acrossX: boolean, acrossY: b
 /** What one label tells the per-frame fit about itself. Read every frame, so it may change. */
 export interface ScreenFitLabel {
     /** The label's plane. */
-    readonly mesh: TransformNode;
+    readonly mesh: TransformNode | LabelPlane;
     /** The plane's size in its own coordinates, before any scaling. */
     readonly planeWidth: number;
     readonly planeHeight: number;
@@ -150,10 +151,15 @@ class Fit {
         camera.getViewMatrix().multiplyToRef(projection, this.viewProjection);
         this.yScale = projection.m[5];
 
-        const parent = mesh.parent as TransformNode | null;
-        const parentWorld = parent ? parent.computeWorldMatrix() : this.identity;
-        const parentScaleX = parent ? Math.abs(parent.absoluteScaling.x) : 1;
-        const parentScaleY = parent ? Math.abs(parent.absoluteScaling.y) : 1;
+        // The frame the plane's position is in: its parent's, or the pivot's a center label hangs from.
+        const frame =
+            mesh instanceof LabelPlane
+                ? mesh.frameMatrix()
+                : ((mesh.parent as TransformNode | null)?.computeWorldMatrix() ?? null);
+        const parentWorld = frame ?? this.identity;
+        const { m } = parentWorld;
+        const parentScaleX = Math.hypot(m[0], m[1], m[2]);
+        const parentScaleY = Math.hypot(m[4], m[5], m[6]);
 
         let scale = 1;
         if (label.screenHeight !== undefined) {

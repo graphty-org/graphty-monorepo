@@ -3541,6 +3541,7 @@ function repaintAgainstCurrentData(
     repaintMoved: RepaintEngine["repaintMoved"];
     encoding: RepaintEngine["encoding"];
     encodingRevision: RepaintEngine["encodingRevision"];
+    prepare: RepaintEngine["prepare"];
     idle: RepaintEngine["idle"];
     invalidate: () => void;
 } {
@@ -3623,6 +3624,22 @@ function repaintAgainstCurrentData(
         // preparing here rather than in a pass would invent one.
         encoding: (entry) => engine.encoding(entry),
         encodingRevision: () => engine.encodingRevision(),
+        // A layer that has never been painted, prepared for a reading ahead of its pass (issue
+        // #11770): against current data, as the pass would be, so the pass reuses what it
+        // prepares. Declined while the elements wait to be renumbered, which only a pass does.
+        prepare: (entry) => {
+            const graph = readSnapshot();
+            if (indexedBy !== graph) {
+                return engine.encoding(entry);
+            }
+
+            return engine.prepare(entry, () => {
+                if (painted !== graph) {
+                    engine.invalidate();
+                    painted = graph;
+                }
+            });
+        },
         idle: () => engine.idle(),
         invalidate: (): void => {
             engine.invalidate();
@@ -3873,6 +3890,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      * filter draft reads: a new run's result, before a layer names it (issue #11696).
      */
     let unreadResultTicks = 0;
+    /**
+     * How many of its moves were a result landing, read or not: what a reading that reads no run's
+     * result can leave out (issue #11798).
+     */
+    let resultTicks = 0;
     /** How many of its moves were a visibility mask or a peek moving: what no value of an element reads. */
     let viewTicks = 0;
     const advanceViewTick = (): void => {
@@ -4496,6 +4518,22 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     /** The result each run last announced, so the tick advances when one is published or cleared. */
     const resultsSeen = new Map<RunId, unknown>();
     /**
+     * Advance the tick when the result a run holds is not the one it last held. Read through the
+     * session's run, which a re-run replaces, not an announced object.
+     * @param id - The run.
+     */
+    const noteResultTick = (id: RunId): void => {
+        const result = runs.get(id)?.result;
+        if (result !== resultsSeen.get(id)) {
+            resultsSeen.set(id, result);
+            if (resultUnread(id)) {
+                unreadResultTicks++;
+            }
+            resultTicks++;
+            advanceTick();
+        }
+    };
+    /**
      * A run's scope, refused when it reads a removed set. A layer or filter naming a removed set
      * keeps reading its kept record, but new work over one is refused (design/sets 15.3, item 33).
      * @param spec - The scope.
@@ -4682,15 +4720,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // later (and a re-run clears it when queued). A signature memoized under the tick in
             // between would go on reading the result as it was, so the tick advances again
             // whenever the result a run holds is not the one it last held.
-            // Read through the session's run, which a re-run replaces, not the announced object.
-            const result = runs.get(change.run.id)?.result;
-            if (result !== resultsSeen.get(change.run.id)) {
-                resultsSeen.set(change.run.id, result);
-                if (resultUnread(change.run.id)) {
-                    unreadResultTicks++;
-                }
-                advanceTick();
-            }
+            noteResultTick(change.run.id);
 
             if (change.phase !== "start" && change.phase !== "progress") {
                 notifier.notify({ kind: "run", run: change.run.id });
@@ -5051,16 +5081,48 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // second at 100k nodes). It is made while idle after the data moves, a slice at a time with the
     // thread handed back between slices, so neither the run that reads it -- a click on Analyze's
     // Run -- nor an input that lands while it is made waits on the whole pass (#10801).
+    // A running layout is not idle: every slice taken while it runs is taken from a frame. A load starts the layout,
+    // so the pass of a 10,000-node graph (about 200 ms of slices and sorts) landed in the layout's first second and
+    // slowed its landings by a seventh (#11749). The pass waits while the layout runs, and goes on once it rests or
+    // is paused; a layout that never rests leaves the digest to be made when a run reads it, as before #10801.
     let digestAsked = false;
     let digesting: object | null = null;
     const live = (): boolean =>
         !teardown.signal.aborted && !(store.store as { readonly isDisposed?: boolean }).isDisposed;
+    const layoutStill = async (): Promise<void> => {
+        if (session.layout.motion !== "running") {
+            return;
+        }
+
+        await new Promise<void>((resolve) => {
+            const done = (): void => {
+                off();
+                teardown.signal.removeEventListener("abort", done);
+                resolve();
+            };
+            const off = session.on("layout:motion-changed", ({ motion }) => {
+                if (motion !== "running") {
+                    done();
+                }
+            });
+            teardown.signal.addEventListener("abort", done);
+        });
+        // The layout comes to rest inside a frame: the next slice waits for a task of its own, never that frame's.
+        await nextTask();
+    };
     const digestInSlices = async (graph: ProjectState["graph"]): Promise<void> => {
-        const work = dataDigestInSlices(graph, snapshot);
         // Stopped when the data moves again (a newer pass is asked for) or the session ends.
+        const current = (): boolean => live() && dispatcher.state.graph === graph;
+        await layoutStill();
+        if (!current()) {
+            return;
+        }
+
+        const work = dataDigestInSlices(graph, snapshot);
         for (let step = work.next(); step.done !== true; step = work.next()) {
             await nextTask();
-            if (!live() || dispatcher.state.graph !== graph) {
+            await layoutStill();
+            if (!current()) {
                 return;
             }
         }
@@ -5976,6 +6038,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         // A pass that first prepares a layer (the first edges arriving) moves what `encoding`
         // answers and nothing else the kept readings key on (issue #9218).
         encodingRevision: painter.encodingRevision,
+        prepare: painter.prepare,
         // THE SAME QUEUE the runs and the filters take their turn in. A style write that ran
         // beside a load would paint half a graph and then be handed the other half.
         queue,
@@ -5992,6 +6055,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         inputRevisionBesidesExecutions: () => frozenTick() - executionTicks - unreadResultTicks,
         inputRevisionBesidesPointerAndExecutions: () =>
             frozenTick() - pointerTicks - executionTicks - unreadResultTicks,
+        inputRevisionBesidesResults: () => frozenTick() - executionTicks - resultTicks,
+        inputRevisionBesidesPointerAndResults: () => frozenTick() - pointerTicks - executionTicks - resultTicks,
+        resultRevision: () => resultTicks,
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.
@@ -6621,6 +6687,19 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         canned,
         ...(internals.paintDrawn === undefined ? {} : { paintDrawn: internals.paintDrawn }),
     });
+    // A finished run's result is readable from the moment its entry lands in the project, which is
+    // told before the run's own "end" (that waits for the run's layers to repaint): the tick moves
+    // there, before the change is told, so a reading taken in between is never kept under the tick
+    // of the graph without the result, nor taken again when "end" is told (issue #11696).
+    const toldProject = dispatcher.events.project;
+    dispatcher.events.project = (change) => {
+        if (change.slices.includes("runs")) {
+            for (const id of dispatcher.state.runs.keys()) {
+                noteResultTick(id);
+            }
+        }
+        toldProject?.(change);
+    };
     sessionInputs.set(session, inputs);
     sessionScopes.set(session, scope);
     sessionWorking.set(session, working);

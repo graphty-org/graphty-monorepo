@@ -168,6 +168,8 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.bends": "Curve",
     "edge.fanSpacing": "Curve",
     "edge.fanned": "Curve",
+    "edge.fanSlot": "Curve",
+    "edge.fanFrom": "Curve",
     "edge.sourcePort": "Ends",
     "edge.targetPort": "Ends",
     "edge.arrowHead": "Arrow",

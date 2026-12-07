@@ -6,6 +6,7 @@ import { Scene } from "@babylonjs/core/scene.js";
 
 import { animatesEveryFrame } from "../managers/everyFrameAnimations";
 import { FrameRoster } from "./FrameRoster";
+import type { LabelPlane } from "./LabelPlane";
 
 /** The animated labels of each scene, behind one before-render observer; see {@link FrameRoster}. */
 export const labelAnimationFrames = new FrameRoster();
@@ -48,7 +49,7 @@ export class RichTextAnimator {
      * @param progressCallback - Optional callback for progress-based animations
      */
     setupAnimation(
-        mesh: TransformNode,
+        mesh: TransformNode | LabelPlane,
         material: StandardMaterial | null,
         progressCallback?: (value: number) => void,
     ): void {
@@ -67,7 +68,7 @@ export class RichTextAnimator {
     }
 
     private updateAnimation(
-        mesh: TransformNode,
+        mesh: TransformNode | LabelPlane,
         material: StandardMaterial | null,
         progressCallback?: (value: number) => void,
     ): void {
@@ -92,7 +93,7 @@ export class RichTextAnimator {
         }
     }
 
-    private animatePulse(mesh: TransformNode): void {
+    private animatePulse(mesh: TransformNode | LabelPlane): void {
         const scale = this.baseScale * (1 + Math.sin(this.animationTime * 3) * 0.1);
         mesh.scaling.x = scale;
         mesh.scaling.y = scale;
@@ -107,14 +108,14 @@ export class RichTextAnimator {
         this.baseScale = scale;
     }
 
-    private animateBounce(mesh: TransformNode): void {
+    private animateBounce(mesh: TransformNode | LabelPlane): void {
         if (this.originalPosition) {
             const bounce = Math.abs(Math.sin(this.animationTime * 2)) * 0.3;
             mesh.position.y = this.originalPosition.y + bounce;
         }
     }
 
-    private animateShake(mesh: TransformNode): void {
+    private animateShake(mesh: TransformNode | LabelPlane): void {
         if (this.originalPosition) {
             const shakeX = Math.sin(this.animationTime * 20) * 0.02;
             const shakeY = Math.cos(this.animationTime * 25) * 0.02;

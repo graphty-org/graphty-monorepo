@@ -13,6 +13,7 @@ import { afterAll, assert, beforeAll, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
+import { labelPlanesOf } from "../../src/meshes/LabelPlane";
 import { dispatcherOf } from "../../src/session/GraphSession";
 import { assertScalesLinearly, visitsDuring } from "../helpers/cost";
 import { mountElement, unmountElements } from "../helpers/mount-element";
@@ -56,7 +57,7 @@ async function mount(size: number): Promise<Graphty> {
 function labelled(element: Graphty, target: "node" | "edge"): number {
     const data = element.graph.getDataManager();
     const items = target === "node" ? [...data.nodes.values()] : [...data.edges.values()];
-    const meshes = new Set(element.graph.scene.transformNodes);
+    const meshes = new Set(labelPlanesOf(element.graph.scene));
     return items.filter((item) => {
         const mesh = item.label?.labelMesh;
         return mesh !== null && mesh !== undefined && !mesh.isDisposed() && meshes.has(mesh);

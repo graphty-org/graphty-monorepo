@@ -160,14 +160,11 @@ function manyOf(
 ): Pick<RowContext, "many" | "beneath"> {
     const layersOf = (row: FoundRow): Layer[] => rowLayers(session, [...treeLayers(session, row.row.id)], side);
     const rows = all.filter((row) => layersOf(row).length > 0);
-    const lineOfRow = (row: FoundRow, channel: EncodeKey): Line | undefined => {
-        const line = lineOf(layersOf(row), channel);
-        return line?.layer.locked === true ? undefined : line;
-    };
+    const lineOfRow = (row: FoundRow, channel: EncodeKey): Line | undefined => lineOf(layersOf(row), channel);
     const linesOf = (channel: EncodeKey): (Line | undefined)[] => rows.map((row) => lineOfRow(row, channel));
     // Where a row takes a write: the layer that already sets the channel, else its topmost layer.
     const homeOf = (row: FoundRow, channel: EncodeKey): Layer | undefined =>
-        lineOfRow(row, channel)?.layer ?? layersOf(row).findLast((layer) => !layer.locked);
+        lineOfRow(row, channel)?.layer ?? layersOf(row).at(-1);
     // Copies of one binding differ only in each layer's own table: they count as one value.
     const key = (line: Line): string => {
         const { map: _map, ...binding } = line.binding ?? { by: "" };

@@ -91,7 +91,7 @@ one layer as it is authored:
 interface LayerSpec {
     name: string;
     target?: "node" | "edge";
-    kind?: "base" | "encoding" | "highlight" | "custom";
+    kind?: "encoding" | "highlight" | "custom";
     selector: Selector;
     set?: StaticStyle; // literal channel values
     encode?: Encoding; // channel values bound to the data

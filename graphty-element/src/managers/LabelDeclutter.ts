@@ -2,7 +2,6 @@ import type { Observer } from "@babylonjs/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
-import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import type { LabelDeclutterOrder } from "../catalog/label-style";
@@ -978,11 +977,10 @@ export class LabelDeclutter {
         }
 
         // An edge text hangs from a point, not a mesh, so its own position is in the world; a text
-        // that does have a parent is placed through the parent's world matrix.
-        const { parent } = mesh;
-        const anchored = parent instanceof TransformNode ? parent : null;
-        const centre = anchored
-            ? Vector3.TransformCoordinatesToRef(mesh.position, anchored.computeWorldMatrix(true), this.centre)
+        // that does have a parent is placed through the world matrix of the frame it hangs in.
+        const frame = mesh.frameMatrix(true);
+        const centre = frame
+            ? Vector3.TransformCoordinatesToRef(mesh.position, frame, this.centre)
             : this.centre.copyFrom(mesh.position);
         const { view } = this;
         const depth = centre.x * view[2] + centre.y * view[6] + centre.z * view[10] + view[14];
@@ -990,8 +988,9 @@ export class LabelDeclutter {
             return false;
         }
 
-        const scaleX = Math.abs((anchored?.absoluteScaling.x ?? 1) * mesh.scaling.x);
-        const scaleY = Math.abs((anchored?.absoluteScaling.y ?? 1) * mesh.scaling.y);
+        const m = frame?.m;
+        const scaleX = Math.abs((m ? Math.hypot(m[0], m[1], m[2]) : 1) * mesh.scaling.x);
+        const scaleY = Math.abs((m ? Math.hypot(m[4], m[5], m[6]) : 1) * mesh.scaling.y);
         const c = this.toScreen(centre, (mesh.width / 2) * scaleX, (mesh.height / 2) * scaleY);
         const { across, down } = this;
         const words = text.drawnBounds;

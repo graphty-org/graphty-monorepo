@@ -1022,6 +1022,8 @@ export type Channel =
     | "edge.curvature"
     | "edge.bends"
     | "edge.fanSpacing"
+    | "edge.fanSlot"
+    | "edge.fanFrom"
     | "edge.fanned"
     | "edge.bendCurve"
     | "edge.arcRadius"
@@ -1644,18 +1646,10 @@ export type Selector =
       };
 
 /**
- * Who put a layer in the stack. Every layer names its source. An element layer's `reason` says
- * what it is for: `"default"` the look every element is drawn from, `"selection"`, `"hover"` and
- * `"notes"` what they paint, and `"time"` the two
- * locked layers that hide what lies outside a time window.
+ * Who put a layer in the stack. Every layer names its source, and every source is treated alike:
+ * any layer may be changed, moved or removed.
  */
 export type LayerSource =
-    | {
-          /** The element made it. */
-          by: "element";
-          /** What it is for. */
-          reason: "default" | "selection" | "hover" | "notes";
-      }
     | {
           /** A run suggested it. */
           by: "run";
@@ -1690,7 +1684,7 @@ export type LayerSource =
       };
 
 /** What a layer is for. */
-export type LayerKind = "base" | "encoding" | "highlight" | "custom";
+export type LayerKind = "encoding" | "highlight" | "custom";
 
 /** A layer as it is authored, imported or exported: data, never an object with behavior. */
 export interface LayerSpec {

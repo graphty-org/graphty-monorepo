@@ -477,27 +477,24 @@ function anyNamespace(value: unknown): unknown {
  * @returns The specs, bottom first.
  */
 function specs(session: GraphSession): unknown[] {
-    return session.styles
-        .list()
-        .filter((layer) => layer.source.by !== "element")
-        .map((layer) => {
-            let { selector } = layer;
-            if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
-                selector = { match: "everything" };
-            } else if (selector.match === "expression") {
-                const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
-                selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
-            }
+    return session.styles.list().map((layer) => {
+        let { selector } = layer;
+        if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
+            selector = { match: "everything" };
+        } else if (selector.match === "expression") {
+            const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
+            selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
+        }
 
-            return anyNamespace({
-                name: layer.name,
-                target: layer.target,
-                kind: layer.kind,
-                selector,
-                set: layer.set ?? {},
-                encode: layer.encode ?? {},
-            });
+        return anyNamespace({
+            name: layer.name,
+            target: layer.target,
+            kind: layer.kind,
+            selector,
+            set: layer.set ?? {},
+            encode: layer.encode ?? {},
         });
+    });
 }
 
 /** A note of an export or a load, as the coverage check reads it. */

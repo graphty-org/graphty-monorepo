@@ -104,10 +104,7 @@ function writer(
     session: GraphSession,
     channel: "node.label" | "node.labelStyle" | "node.labelSize",
 ): Layer | undefined {
-    return session.styles
-        .list()
-        .filter((l) => l.source.by !== "element")
-        .find((l) => l.set?.[channel] !== undefined || l.encode?.[channel] !== undefined);
+    return session.styles.list().find((l) => l.set?.[channel] !== undefined || l.encode?.[channel] !== undefined);
 }
 
 /**
@@ -356,7 +353,6 @@ describe("label entries on the real element", () => {
         assert.isUndefined(
             session.styles
                 .list()
-                .filter((l) => l.source.by !== "element")
                 .find((l) => l.set?.["node.tooltip"] !== undefined || l.encode?.["node.tooltip"] !== undefined),
             "nothing is written",
         );
@@ -414,7 +410,7 @@ describe("label entries on the real element", () => {
         );
         await within(edgeTextList()).findByRole("textbox", { name: "Edge label text" });
         await userEvent.keyboard("Bob{Enter}");
-        const mine = (): Layer[] => session.styles.list().filter((l) => l.source.by !== "element");
+        const mine = (): readonly Layer[] => session.styles.list();
         await waitFor(() => {
             assert.equal(mine().find((l) => l.set?.["edge.label"] !== undefined)?.set?.["edge.label"], "Bob");
         });

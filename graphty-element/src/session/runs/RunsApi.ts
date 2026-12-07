@@ -2322,10 +2322,6 @@ class Runs implements SessionRunsApi {
         const matches = new Map<string, GroupMatch>();
 
         for (const { layer } of draft.styles) {
-            // An element-owned layer is never written, and reads no run's groups.
-            if (layer.locked) {
-                continue;
-            }
             const half = layer.target === "edge" ? "edge" : "node";
             const matchOf = (path: string, named: boolean): GroupMatch | undefined => {
                 // By name, a layer that names no value has nothing to carry or to report.
@@ -2805,16 +2801,6 @@ class Runs implements SessionRunsApi {
                 source: "style",
                 target: { kind: "layer", id: before },
                 details: { id: before },
-            });
-        }
-
-        if (target?.locked === true) {
-            throw new GraphtyError({
-                code: "E_PROTECTED",
-                message: `"${target.name}" is the element's own layer, and nothing moves beneath it.`,
-                source: "style",
-                target: { kind: "layer", id: target.id },
-                details: { id: target.id },
             });
         }
 

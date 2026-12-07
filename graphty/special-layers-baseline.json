@@ -27,22 +27,6 @@
             "issue": "#5905"
         },
         {
-            "file": "graphty-element/src/session/styles/Layer.ts",
-            "rule": "source-by",
-            "detail": "element",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"element\"",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "named",
-            "detail": "protectedLayer",
-            "count": 5,
-            "reason": "refuses a change because of which layer it is",
-            "issue": "#5905"
-        },
-        {
             "file": "graphty-element/src/session/styles/StylesApi.ts",
             "rule": "template-id",
             "detail": "templateId",
@@ -56,22 +40,6 @@
             "detail": "startingRows",
             "count": 1,
             "reason": "writes the default rows once when startingRows turns on",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/fileStyles/fromLayers.ts",
-            "rule": "kind-base",
-            "detail": "kind",
-            "count": 1,
-            "reason": "treats a layer of kind \"base\" differently",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/legend.ts",
-            "rule": "kind-base",
-            "detail": "kind",
-            "count": 1,
-            "reason": "treats a layer of kind \"base\" differently",
             "issue": "#5905"
         },
         {
@@ -142,22 +110,7 @@
     "api": [
         {
             "mark": "\"E_PROTECTED\"",
-            "reason": "the code that refuses a change to the element's own layers; removal is breaking, waits for the grouped major",
-            "issue": "#5905"
-        },
-        {
-            "mark": "LayerKind.\"base\"",
-            "reason": "marks a layer as the element's own; removal is breaking, waits for the grouped major",
-            "issue": "#5905"
-        },
-        {
-            "mark": "LayerSource.\"element\"",
-            "reason": "marks a layer as the element's own; removal is breaking, waits for the grouped major",
-            "issue": "#5905"
-        },
-        {
-            "mark": "ElementLayerSpec.\"element\"",
-            "reason": "marks a layer as the element's own; removal is breaking, waits for the grouped major",
+            "reason": "the code a camera view's name answers when a saved view would take it; no style layer is refused with it",
             "issue": "#5905"
         }
     ]

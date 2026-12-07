@@ -53,7 +53,7 @@ function styledNodes(session: GraphSession, before: ReadonlySet<string>): string
     return Object.keys(DEPARTMENTS).filter((id) =>
         session.styles.explain({ node: id }).contributions.some((contribution) => {
             const layer = session.styles.get(contribution.layerId);
-            return layer !== undefined && layer.source.by !== "element" && !before.has(layer.id);
+            return layer !== undefined && !before.has(layer.id);
         }),
     );
 }

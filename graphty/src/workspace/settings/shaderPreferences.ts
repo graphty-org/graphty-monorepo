@@ -138,6 +138,7 @@ function subscribe(listener: () => void): () => void {
  * @returns the settings.
  */
 export function useShaderSettings(): ShaderSettings {
+    // on reload: fresh: read: the settings are read again from the browser's storage
     return useSyncExternalStore(subscribe, shaderSettings);
 }
 

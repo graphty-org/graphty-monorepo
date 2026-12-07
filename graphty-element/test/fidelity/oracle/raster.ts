@@ -153,7 +153,11 @@ export async function rasterCompare(
         new DOMMatrix().scale(1 / k),
     );
     const O = canvas(w, h);
-    O.g.fillStyle = "#ffffff";
+    // past the oracle's own picture, its canvas runs on in its background (its opaque corner pixel), else white
+    const corner = canvas(1, 1);
+    corner.g.drawImage(oImg, 0, 0);
+    const [r, g, b, a] = corner.g.getImageData(0, 0, 1, 1).data;
+    O.g.fillStyle = a === 255 ? `rgb(${String(r)},${String(g)},${String(b)})` : "#ffffff";
     O.g.fillRect(0, 0, w, h);
     O.g.setTransform(toPng.inverse());
     O.g.drawImage(oImg, 0, 0);

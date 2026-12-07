@@ -142,7 +142,10 @@ interface Placement {
     parentFlag: number;
     /** The parent's parent's {@link versionOf} when the parent's matrix was copied, or NaN. */
     grandVersion: number;
-    /** The plane's billboard mode, position, scaling and rotation (a quaternion's w, or NaN for Euler angles). */
+    /**
+     * The plane's billboard mode, position, scaling and rotation (a quaternion's w, or NaN for Euler angles); then, for a
+     * plane hung from a pivot, the pivot's position, scaling and eye line, and the camera's view it was read under.
+     */
     readonly own: Float64Array;
 }
 
@@ -171,8 +174,8 @@ function readPlacement(mesh: LabelPlane, into: Placement): boolean {
         into.grandVersion = grand instanceof TransformNode ? versionOf(grand) : -1;
     }
     const { own } = into;
-    let changed = own[0] !== mesh.billboardMode;
-    own[0] = mesh.billboardMode;
+    let changed = own[0] !== mesh.facing;
+    own[0] = mesh.facing;
     changed = setIfChanged(own, 1, position.x) || changed;
     changed = setIfChanged(own, 2, position.y) || changed;
     changed = setIfChanged(own, 3, position.z) || changed;
@@ -183,6 +186,21 @@ function readPlacement(mesh: LabelPlane, into: Placement): boolean {
     changed = setIfChanged(own, 8, q ? q.y : rotation.y) || changed;
     changed = setIfChanged(own, 9, q ? q.z : rotation.z) || changed;
     changed = setIfChanged(own, 10, q ? q.w : Number.NaN) || changed;
+    const { pivot } = mesh;
+    if (pivot !== null) {
+        // A pivot turns like the camera, and the label hangs in front of it: every camera move moves the label.
+        changed = setIfChanged(own, 11, pivot.position.x) || changed;
+        changed = setIfChanged(own, 12, pivot.position.y) || changed;
+        changed = setIfChanged(own, 13, pivot.position.z) || changed;
+        changed = setIfChanged(own, 14, pivot.scaling.x) || changed;
+        changed = setIfChanged(own, 15, pivot.scaling.y) || changed;
+        changed = setIfChanged(own, 16, pivot.scaling.z) || changed;
+        changed = setIfChanged(own, 17, pivot.eyeLine ? 1 : 0) || changed;
+        const camera = mesh.getScene().activeCamera;
+        changed = setIfChanged(own, 18, camera?.getViewMatrix().updateFlag ?? Number.NaN) || changed;
+    } else {
+        changed = setIfChanged(own, 11, Number.NaN) || changed;
+    }
     return moved || changed;
 }
 
@@ -953,7 +971,7 @@ export class LabelAtlas {
             parentWorld: new Float32Array(16).fill(Number.NaN),
             parentFlag: Number.NaN,
             grandVersion: Number.NaN,
-            own: new Float64Array(11).fill(Number.NaN),
+            own: new Float64Array(19).fill(Number.NaN),
         });
         if (!readPlacement(entry.mesh, placedFrom)) {
             return;
@@ -963,7 +981,7 @@ export class LabelAtlas {
         // forced, which would force the graph root too and leave every other node's matrix stale.
         const { m } = syncWorldMatrix(entry.mesh);
         this.computed++;
-        const turn = this.turnOf(entry.mesh.billboardMode);
+        const turn = this.turnOf(entry.mesh.facing);
         const { undo } = this;
         for (let r = 0; r < 3; r++) {
             for (let c = 0; c < 3; c++) {
@@ -1009,7 +1027,7 @@ export class LabelAtlas {
         }
         g[o + 12] = mesh.width;
         g[o + 13] = mesh.height;
-        g[o + 14] = mesh.billboardMode === Mesh.BILLBOARDMODE_ALL ? 1 : 0;
+        g[o + 14] = mesh.facing === Mesh.BILLBOARDMODE_ALL ? 1 : 0;
         const { slot } = entry;
         g[o + 15] = slot.x;
         g[o + 16] = slot.y;

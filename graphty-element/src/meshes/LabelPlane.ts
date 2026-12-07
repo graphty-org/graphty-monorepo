@@ -1,3 +1,4 @@
+import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import type { Ray } from "@babylonjs/core/Culling/ray.js";
 import type { Material } from "@babylonjs/core/Materials/material.js";
@@ -8,6 +9,8 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Observable } from "@babylonjs/core/Misc/observable.js";
 import type { Node } from "@babylonjs/core/node.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+
+import { slideOntoEyeLine } from "./labelEyeLine";
 
 /**
  * A label plane's own mesh. While another draw shows the label its layer mask is 0 and it has no material, and it
@@ -100,6 +103,63 @@ class PlaneMatrix extends TransformNode {
 /** Each scene's {@link PlaneMatrix}. */
 const planeMatrices = new WeakMap<Scene, PlaneMatrix>();
 
+/**
+ * A scene's {@link PlaneMatrix}, made the first time it is asked for.
+ * @param scene - The scene.
+ * @returns The node.
+ */
+function planeMatrixOf(scene: Scene): PlaneMatrix {
+    let matrices = planeMatrices.get(scene);
+    if (matrices === undefined) {
+        matrices = new PlaneMatrix("labelPlaneMatrix", scene, false);
+        planeMatrices.set(scene, matrices);
+    }
+    return matrices;
+}
+
+/**
+ * Each scene's one transform node, out of the scene's lists, whose world matrix is whatever it was last given: a
+ * pivot's frame, which a plane hung from a pivot hangs from for the length of one compute (see {@link LabelPivot}).
+ */
+class PivotFrame extends TransformNode {
+    /** The frame's world matrix. */
+    readonly frame = Matrix.Identity();
+
+    override computeWorldMatrix(): Matrix {
+        return this.frame;
+    }
+
+    override getWorldMatrix(): Matrix {
+        return this.frame;
+    }
+}
+
+/** Each scene's {@link PivotFrame}. */
+const pivotFrames = new WeakMap<Scene, PivotFrame>();
+
+/** A pivot has no turn of its own: the camera's, through its billboard mode, is the only one. */
+const NO_TURN = Vector3.Zero();
+
+/**
+ * The point a label placed at its target's center hangs from (issue #11795). A center label sits inside its node's
+ * mesh, which would hide it, so it hangs from a point at the node's center that turns like the camera, and sits in
+ * front of that point along the point's -z: in front of the node from wherever it is seen. It is then slid sideways
+ * onto the node's own line of sight (see labelEyeLine).
+ *
+ * Not a scene node: the plane computes the point's frame into its own world matrix, as two scene nodes in its place
+ * would (Babylon's own compute, billboard included), which cost about 3 KB of heap a label.
+ */
+export interface LabelPivot {
+    /** Where the point is, in the plane's parent's frame. */
+    readonly position: Vector3;
+    /** How the point's frame is scaled: it undoes the target's stretch. */
+    readonly scaling: Vector3;
+    /** Which ways the point turns to face the camera. */
+    billboardMode: number;
+    /** Whether the label slides onto the line from the point to the eye; a label lying on its target's face does not. */
+    eyeLine: boolean;
+}
+
 /** Each scene's label planes not yet disposed; see {@link labelPlanesOf}. */
 const scenePlanes = new WeakMap<Scene, Set<LabelPlane>>();
 
@@ -110,6 +170,49 @@ const scenePlanes = new WeakMap<Scene, Set<LabelPlane>>();
  */
 export function labelPlanesOf(scene: Scene): ReadonlySet<LabelPlane> | undefined {
     return scenePlanes.get(scene);
+}
+
+/**
+ * The scene node a plane becomes (see {@link LabelPlane.ownMesh}): a transform node that, while its plane hangs from a
+ * pivot, computes its world matrix hung from the pivot's frame, as the plane with no node does.
+ */
+class PlaneNode extends TransformNode {
+    readonly #plane: LabelPlane;
+
+    /**
+     * A node for a plane.
+     * @param name - Its name.
+     * @param scene - Its scene.
+     * @param plane - The plane it is.
+     */
+    constructor(name: string, scene: Scene, plane: LabelPlane) {
+        super(name, scene);
+        this.#plane = plane;
+    }
+
+    override computeWorldMatrix(force = false, camera: Camera | null = null): Matrix {
+        if (this.#plane.pivot === null) {
+            return super.computeWorldMatrix(force, camera);
+        }
+        if (!force && !this._isDirty && this._currentRenderId === this.getScene().getRenderId()) {
+            return this._worldMatrix;
+        }
+        const frame = this.#plane.hangFrame(force);
+        const parent = this._parentNode;
+        // Hung from the pivot's frame for the length of one compute, without leaving its parent's child list.
+        this._parentNode = frame;
+        this.markAsDirty();
+        try {
+            return super.computeWorldMatrix(force, camera);
+        } finally {
+            this._parentNode = parent;
+        }
+    }
+
+    override _isSynchronized(): boolean {
+        // The pivot turns like the camera, so its frame is never known to hold, as a billboard's is not.
+        return this.#plane.pivot === null && super._isSynchronized();
+    }
 }
 
 /**
@@ -163,6 +266,7 @@ export class LabelPlane {
     #renderingGroupId = 0;
     #isPickable = true;
     #onDispose: Observable<LabelPlane> | null = null;
+    #pivot: LabelPivot | null = null;
 
     /**
      * A plane, the size of nothing, hung from nothing.
@@ -283,6 +387,83 @@ export class LabelPlane {
     }
 
     /**
+     * Which ways it is drawn turned to face the camera: its pivot's billboard mode when it hangs from one, else its own.
+     * @returns The mode.
+     */
+    get facing(): number {
+        return this.#pivot?.billboardMode ?? this.billboardMode;
+    }
+
+    /**
+     * The point it hangs from between its parent and itself; null for none.
+     * @returns The pivot.
+     */
+    get pivot(): LabelPivot | null {
+        return this.#pivot;
+    }
+
+    /**
+     * Hang it from a pivot, at its parent's origin and unturned until set.
+     * @returns The pivot, the one it already hangs from if it does.
+     */
+    hangFromPivot(): LabelPivot {
+        this.markAsDirty();
+        this.#pivot ??= { position: Vector3.Zero(), scaling: Vector3.One(), billboardMode: 0, eyeLine: false };
+        return this.#pivot;
+    }
+
+    /** Hang it straight from its parent again. */
+    dropPivot(): void {
+        if (this.#pivot !== null) {
+            this.#pivot = null;
+            this.markAsDirty();
+        }
+    }
+
+    /**
+     * The world matrix of the frame its position is in: its pivot's, slid onto the eye line, when it hangs from one,
+     * else its parent's.
+     * @param force - Whether to compute the parent's again, whatever was computed this frame.
+     * @returns The matrix, a pivot's kept by its scene and changed by the next plane's; null when it hangs from nothing.
+     */
+    frameMatrix(force = false): Matrix | null {
+        const frame = this.hangFrame(force);
+        if (frame !== null) {
+            return frame.getWorldMatrix();
+        }
+        const { parent } = this;
+        return parent instanceof TransformNode ? parent.computeWorldMatrix(force) : null;
+    }
+
+    /**
+     * Compute its pivot's frame into its scene's {@link PivotFrame}.
+     * @param force - Whether to compute the parent's again, whatever was computed this frame.
+     * @returns The frame node, whose world matrix is the frame until the next plane's; null when it hangs from no pivot.
+     */
+    hangFrame(force: boolean): TransformNode | null {
+        const pivot = this.#pivot;
+        if (pivot === null) {
+            return null;
+        }
+        const scene = this.#scene;
+        let frame = pivotFrames.get(scene);
+        if (frame === undefined) {
+            frame = new PivotFrame("labelPivotFrame", scene, false);
+            pivotFrames.set(scene, frame);
+        }
+        const at = planeMatrixOf(scene).place(
+            { position: pivot.position, rotation: NO_TURN, scaling: pivot.scaling, billboardMode: pivot.billboardMode },
+            this.parent,
+            force,
+        );
+        frame.frame.copyFrom(at);
+        if (pivot.eyeLine) {
+            slideOntoEyeLine(scene, frame.frame, this.position.z);
+        }
+        return frame;
+    }
+
+    /**
      * What it hangs from.
      * @returns The parent, or null.
      */
@@ -350,19 +531,16 @@ export class LabelPlane {
         if (this.#world !== null && !force && !this.#dirty && this.#worldRenderId === renderId) {
             return this.#world;
         }
-        let matrices = planeMatrices.get(this.#scene);
-        if (matrices === undefined) {
-            matrices = new PlaneMatrix("labelPlaneMatrix", this.#scene, false);
-            planeMatrices.set(this.#scene, matrices);
-        }
-        const placed = matrices.place(
+        // A plane hung from a pivot hangs, for this compute, from the pivot's frame, and turns only with it.
+        const frame = this.hangFrame(force);
+        const placed = planeMatrixOf(this.#scene).place(
             {
                 position: this.#position,
                 rotation: this.#rotation,
                 scaling: this.#scaling,
-                billboardMode: this.#billboardMode,
+                billboardMode: frame === null ? this.#billboardMode : 0,
             },
-            this.#parent,
+            frame ?? this.#parent,
             force,
         );
         this.#world ??= new Matrix();
@@ -628,7 +806,7 @@ export class LabelPlane {
         if (this.#node) {
             return this.#node;
         }
-        const node = new TransformNode(this.#name, this.#scene);
+        const node = new PlaneNode(this.#name, this.#scene, this);
         node.position.copyFrom(this.#position);
         node.rotation.copyFrom(this.#rotation);
         node.scaling.copyFrom(this.#scaling);

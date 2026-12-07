@@ -79,9 +79,13 @@ async function settled(element: Graphty): Promise<void> {
 /**
  * Load n nodes on a fixed scatter, then label every one.
  * @param nodes - How many nodes.
+ * @param location - Where each label is placed: beside its node (the default, "top") or at its center.
  * @returns The heap before and after labeling.
  */
-async function labelCost(nodes: number): Promise<{ before: number; after: number; limit: number }> {
+async function labelCost(
+    nodes: number,
+    location: "top" | "center" = "top",
+): Promise<{ before: number; after: number; limit: number }> {
     const element = document.createElement("graphty-element");
     element.renderer = "webgl";
     element.renderPath = "batched";
@@ -114,13 +118,14 @@ async function labelCost(nodes: number): Promise<{ before: number; after: number
         target: "node",
         selector: { match: "everything" },
         encode: { "node.label": { by: "data.id", scale: "passthrough" } },
+        ...(location === "center" ? { set: { "node.labelStyle": { location: "center" } } } : {}),
     } as never);
     await settled(element);
     const after = await liveHeap();
 
     const mb = (bytes: number): string => (bytes / 1_048_576).toFixed(0);
     console.log(
-        `[label-heap] ${String(nodes)} labeled nodes: ${mb(before.used)} MB -> ${mb(after.used)} MB of ` +
+        `[label-heap] ${String(nodes)} labeled nodes, ${location}: ${mb(before.used)} MB -> ${mb(after.used)} MB of ` +
             `${mb(after.limit)} MB, ${((after.used - before.used) / nodes).toFixed(0)} bytes a label, ` +
             `rows ${JSON.stringify(element.rowCounts)}`,
     );
@@ -131,6 +136,11 @@ describe("a label on every node, batched", () => {
     it(`adds at most ${String(BYTES_PER_LABEL)} bytes of heap a label at 20,000 nodes`, async () => {
         const { before, after } = await labelCost(20_000);
         assert.isBelow((after - before) / 20_000, BYTES_PER_LABEL, "heap bytes a label adds");
+    });
+
+    it(`adds at most ${String(BYTES_PER_LABEL)} bytes of heap a label placed at its node's center`, async () => {
+        const { before, after } = await labelCost(20_000, "center");
+        assert.isBelow((after - before) / 20_000, BYTES_PER_LABEL, "heap bytes a center label adds");
     });
 
     it.skipIf(!GPU)(`holds 100,000 labeled nodes in ${String(HEAP_SHARE * 100)}% of the heap`, async () => {

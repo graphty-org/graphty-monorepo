@@ -10,10 +10,11 @@ import { CardList, type CardListItem, PanelField } from "@graphty/compact-mantin
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { CodedFact, GraphSession, Tour, TourStop } from "@graphty/graphty-element/session";
 import { Group, Input, Select, Stack, Text, Tooltip } from "@mantine/core";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { orRefusal } from "../graph-place/actions";
 import type { WorkspaceStore } from "../state/store";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { refusedInThisMode } from "../toolbar/commands";
 import { cameraViewName, stopProblemWords } from "../toolbar/viewWords";
 import { cameraReason } from "./commands";
@@ -278,6 +279,18 @@ export function TourStops({
         setIdent({ stops, ids, pending: null });
     }
     const index = (id: string): number => ids.indexOf(id);
+
+    // The folded stops, by card id so a fold follows its stop through a move; kept by place in
+    // `textDrafts` (`views:tours:<tour>:folded`, as `words`), so a reload folds the same stops.
+    const [keptFolds, keepFolds] = useKeptEntry("textDrafts", `views:tours:${name}:folded`);
+    // on reload: fresh: derived: rebuilt from the kept folded places
+    const [folded, setFolded] = useState<ReadonlySet<string>>(
+        () => new Set((keptFolds?.words?.split(" ") ?? []).flatMap((at) => ident.ids.at(Number(at)) ?? [])),
+    );
+    const foldedPlaces = ids.flatMap((id, at) => (folded.has(id) ? [String(at)] : [])).join(" ");
+    useEffect(() => {
+        keepFolds(foldedPlaces === "" ? undefined : { words: foldedPlaces });
+    }, [foldedPlaces, keepFolds]);
     const writeIds = (what: string, next: readonly TourStop[], nextIds: readonly string[]): Promise<void> => {
         const before = JSON.stringify(stops);
         setIdent((now) => ({ ...now, pending: nextIds }));
@@ -375,7 +388,15 @@ export function TourStops({
 
     return (
         <div className="vp-stops" ref={box} onPointerDownCapture={drag.onPointerDownCapture}>
-            <CardList label={`Stops of ${name}`} items={items} autoFold={false} onRemove={remove} {...drag.listProps} />
+            <CardList
+                label={`Stops of ${name}`}
+                items={items}
+                autoFold={false}
+                folded={folded}
+                onFoldedChange={setFolded}
+                onRemove={remove}
+                {...drag.listProps}
+            />
         </div>
     );
 }

@@ -92,7 +92,12 @@ export function useNamedList(
                 icon: "delete",
                 group: "remove",
                 onRun: () => {
-                    void orRefusal(store, `delete ${name}`, list.remove([name]));
+                    void orRefusal(store, `delete ${name}`, list.remove([name])).then(() => {
+                        // Its name kept as unfolded would unfold a later item given the same name.
+                        if (!list.has(name)) {
+                            keep((was) => (was?.typing === name ? undefined : was));
+                        }
+                    });
                 },
             },
         ],

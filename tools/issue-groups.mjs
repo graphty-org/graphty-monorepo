@@ -1274,7 +1274,9 @@ const redJobs = (ledger, prs, q, now, live, options) => {
             out.push(rerunJob(p, now));
             continue;
         }
-        const attempts = p.markers.filter((m) => m.kind === "fix attempt");
+        // only the attempts naming this pull request's own branch: an issue's markers also carry an earlier branch's
+        // attempts (#11791: #11773 read "3 fix attempts: close it" from #11284's, a merged branch for the same issue)
+        const attempts = p.markers.filter((m) => m.kind === "fix attempt" && m.text?.split(/\s+/)[3] === p.branch);
         if (attempts.some((m) => now - m.at < RED_PR_IDLE_MS)) continue;
         // only the owner's code-owner review clears PR Integrity; an owner-review marker says the rest waits on him
         const ownerOnly =

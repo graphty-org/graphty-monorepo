@@ -12,13 +12,9 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// The Style panel as the app shows it with file styles off (see Labels.real-element.test.tsx).
-withoutFeatures(["file-styles"]);
 
 /**
  * Renders the workspace on the Everything row with `count` nodes loaded.

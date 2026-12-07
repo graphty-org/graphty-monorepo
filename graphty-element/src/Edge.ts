@@ -2,6 +2,7 @@ import { Ray } from "@babylonjs/core/Culling/ray.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
 import { routeMiddle } from "@graphty/graph-io/styles";
@@ -5238,14 +5239,14 @@ export class Edge {
      * The meshes of the edge's texts that exist: its label, external label and end captions.
      * @returns Each mesh with the part it draws.
      */
-    private textMeshes(): [AbstractMesh, "label" | "xlabel" | "headLabel" | "tailLabel"][] {
+    private textMeshes(): [TransformNode, "label" | "xlabel" | "headLabel" | "tailLabel"][] {
         const texts = [
             [this.label, "label"],
             [this.xlabelLabel, "xlabel"],
             [this.arrowHeadText, "headLabel"],
             [this.arrowTailText, "tailLabel"],
         ] as const;
-        const meshes: [AbstractMesh, "label" | "xlabel" | "headLabel" | "tailLabel"][] = [];
+        const meshes: [TransformNode, "label" | "xlabel" | "headLabel" | "tailLabel"][] = [];
         for (const [text, part] of texts) {
             const labelMesh = text?.labelMesh;
             if (labelMesh && !labelMesh.isDisposed()) {

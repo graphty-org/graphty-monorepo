@@ -37,33 +37,12 @@
             "unreachable"
         ],
         "src/workspace/options/OptionsForm.tsx": ["unread"],
-        "src/workspace/privacy/SurveyCard.tsx": ["choice", "otherText", "survey"],
-        "src/workspace/privacy/UsageDataCard.tsx": [
-            "answeredNow",
-            "askedAgain",
-            "closed",
-            "focusClose",
-            "focusQuestion",
-            "shownAnswer"
-        ],
-        "src/workspace/privacy/usageData.ts": ["?", "?"],
         "src/workspace/project/NetworkPrompt.tsx": ["waiting"],
         "src/workspace/project/ProjectDialogs.tsx": ["choices", "discarding"],
         "src/workspace/project/RecentProjects.tsx": ["mayBeCleared", "missing", "removing"],
         "src/workspace/project/recent.ts": ["?"],
         "src/workspace/server/NodeMenu.tsx": ["expandWith", "opened"],
         "src/workspace/server/ServerForm.tsx": ["busy", "failed", "failure", "form", "preview"],
-        "src/workspace/settings/SettingsDialog.tsx": [
-            "importStyles",
-            "name",
-            "policy",
-            "popoutOpen",
-            "timelineStyle",
-            "toComposer"
-        ],
-        "src/workspace/settings/ShaderSettings.tsx": ["open", "picking", "settings"],
-        "src/workspace/settings/numberFormat.ts": ["?"],
-        "src/workspace/settings/shaderPreferences.ts": ["?"],
         "src/workspace/start/SampleCard.tsx": ["picture"],
         "src/workspace/start/SamplesDialog.tsx": ["asking", "configuring", "picked", "text"],
         "src/workspace/start/StartScreen.tsx": [

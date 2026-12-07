@@ -12,7 +12,6 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
-import { withFeatures } from "../../../test/features";
 import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -21,7 +20,6 @@ import { assertNoLoadSentences, chooseIn, modelCount, openGroup } from "./pageGr
 
 // Styles from files on, so the page offers Import styles; source steps off, so an addition loads
 // from the page rather than being staged.
-withFeatures(["file-styles"]);
 
 declare module "vitest/browser" {
     interface BrowserCommands {

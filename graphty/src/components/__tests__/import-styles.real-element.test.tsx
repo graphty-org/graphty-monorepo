@@ -12,7 +12,6 @@ import { afterEach, assert, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import cysUrl from "../../../../graph-io/test/corpus/styles/cys/BasicDataVizDemo.cys?url";
-import { withFeatures } from "../../test/features";
 import { act, render, screen, waitFor, within } from "../../test/test-utils";
 import { openGroup } from "../../workspace/data-page/__tests__/pageGroups";
 import { openDataPage } from "../../workspace/data-page/request";
@@ -21,7 +20,6 @@ import { createWorkspaceStore } from "../../workspace/state/store";
 import { Workspace } from "../../workspace/Workspace";
 
 // Styles from files are an experiment: these tests switch it on.
-withFeatures(["file-styles"]);
 
 /**
  * Twelve nodes in two groups, each group with its own viz color: red for x, blue for y. The first

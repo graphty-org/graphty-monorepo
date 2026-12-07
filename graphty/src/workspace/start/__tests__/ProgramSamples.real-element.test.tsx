@@ -34,7 +34,7 @@ import { forgetUsageAnswer } from "../../privacy/usageData";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
-withFeatures(["file-styles"]);
+withFeatures([]);
 
 afterEach(() => {
     forgetUsageAnswer();

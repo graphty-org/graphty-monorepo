@@ -14,14 +14,10 @@ import { assert, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { choose } from "./modelHarness";
-
-// The Style panel the app shows with file styles off, as VaryByLayer.real-element.test.tsx drives it.
-withoutFeatures(["file-styles"]);
 
 /**
  * Les Miserables in the workspace, laid out before its first frame; or ten nodes with a score.

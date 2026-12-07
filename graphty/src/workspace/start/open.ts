@@ -27,7 +27,7 @@ import { APP_CALLER_KEY } from "../../lib/analytics";
 import { siteConfig } from "../../siteConfig";
 import type { CommandContext } from "../commands/registry";
 import { refusalFor } from "../data-page/words";
-import { fileStylesOn, sourceStepsOn } from "../features";
+import { sourceStepsOn } from "../features";
 import { focusOpenedGraphLater } from "../frame/focus";
 import { openProjectFile } from "../project/actions";
 import { notReadWords } from "../project/words";
@@ -373,17 +373,16 @@ export function incomingFiles(files: readonly File[]): Incoming {
  * How a graph's first source loads: with its file's styles when the reader asked for them (laid out
  * as graphty-element recommends, so a file that stores its drawing opens where its program put its
  * nodes, issue #9297), and, for a new project, where its history starts.
- * @param session - the project's session.
  * @param fresh - whether it is a new project's first load.
  * @param origin - "sample" for one of the app's own samples.
  * @param callerKey - the load's `callerKey` (see {@link Incoming.callerKey}).
  * @returns the load's choices.
  */
-function firstLoadChoices(session: GraphSession, fresh: boolean, origin?: "sample", callerKey?: string): LoadChoices {
-    const styled = fileStylesOn(session);
-    const styles = styled ? fileStylesChoice() : "none";
+function firstLoadChoices(fresh: boolean, origin?: "sample", callerKey?: string): LoadChoices {
+    const styles = fileStylesChoice();
     return {
-        ...(styled ? { styles, styleOptions: FILE_STYLE_OPTIONS } : {}),
+        styles,
+        styleOptions: FILE_STYLE_OPTIONS,
         ...(styles === "file" ? { layout: "recommended" as const } : {}),
         ...(fresh ? openingOf(origin) : {}),
         ...(origin === undefined ? {} : { origin }),
@@ -425,12 +424,9 @@ async function drawFirst(
         ready = Object.values(draft.missing()).every((roles) => roles.length === 0);
         lone = draft.tables.length === 1 && !ready;
         const mapping = lone ? { rowsAre: "nodes" as const } : draft.mapping;
-        await draft.load({ ...firstLoadChoices(session, fresh, origin, callerKey), ...(fixed ? {} : { mapping }) });
+        await draft.load({ ...firstLoadChoices(fresh, origin, callerKey), ...(fixed ? {} : { mapping }) });
     }
-    const styled = fileStylesOn(session);
-    if (styled) {
-        noticeFileStyles(workspace, session);
-    }
+    noticeFileStyles(workspace, session);
     const load = session.data.sources().at(-1);
     if (lone && load !== undefined) {
         workspace.set({ ends: { load: load.key, source: null, target: null } });
@@ -738,8 +734,7 @@ export function openFiles(ctx: CommandContext, files: readonly File[]): void {
             // first, and openFirst adds the style before it loads.
             ...(readDefaultStyle() === null
                 ? {
-                      loadAtOnce: (session: GraphSession) =>
-                          firstLoadChoices(session, true, incoming.origin, incoming.callerKey),
+                      loadAtOnce: () => firstLoadChoices(true, incoming.origin, incoming.callerKey),
                   }
                 : {}),
             onData: (next, fresh, draft, refused, loaded) => {

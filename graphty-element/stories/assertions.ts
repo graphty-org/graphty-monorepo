@@ -24,7 +24,7 @@
  * proves a value was stored. `instancedBuffers.color == [1,0,0,1]` proves a red node was drawn.
  */
 
-import { type AbstractMesh, DynamicTexture, Matrix, Vector3 } from "@babylonjs/core";
+import { type AbstractMesh, DynamicTexture, Matrix, type TransformNode, Vector3 } from "@babylonjs/core";
 import { configure, expect, waitFor } from "storybook/test";
 
 import { WAIT_GUARD_MS } from "../../tools/test-wait-guard.mjs";
@@ -321,7 +321,7 @@ function instanceHex(mesh: AbstractMesh): string | null {
  * @param mesh - The label plane.
  * @returns Opaque pixels, or -1 when there is no texture to read.
  */
-function labelInk(mesh: AbstractMesh | null | undefined): { ink: number; colours: readonly string[] } {
+function labelInk(mesh: TransformNode | null | undefined): { ink: number; colours: readonly string[] } {
     if (!mesh) {
         return { ink: -1, colours: [] };
     }
@@ -599,7 +599,7 @@ export async function drawn(canvasElement: HTMLElement, story: string): Promise<
     });
 
     const scope = await session.scope.resolve("graph");
-    const planes = graph.scene.meshes.filter((mesh) => mesh.name.startsWith("richTextPlane"));
+    const planes = graph.scene.transformNodes.filter((node) => node.name.startsWith("richTextPlane"));
 
     // READ OFF THE EDGES THEMSELVES, the way a node's label is read off its node. A caption, an
     // edge's own middle label and a node's label are three planes of one class with the same

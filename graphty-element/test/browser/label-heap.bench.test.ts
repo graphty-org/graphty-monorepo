@@ -5,20 +5,21 @@
  * 4,295 MB, and each labeled node cost about 45 KB of JavaScript objects.
  *
  * Measured: the live heap (`performance.memory` after a forced collection) of a graph with no labels, then of the
- * same graph once a style layer labels every node and the frame is stable. Measured 2026-12-05 on an RTX 4070 SUPER
- * (heap cap 4,096 MB):
+ * same graph once a style layer labels every node and the frame is stable. Measured on an RTX 4070 SUPER (heap cap
+ * 4,096 MB):
  *
- * | labeled nodes | before (master) | after |
+ * | labeled nodes | 2026-12-05 | 2026-12-06 |
  * | --- | --- | --- |
- * | 20,000 | 24,110 bytes a label | 18,580 bytes a label |
- * | 100,000 | about 2.7 GB live (24 KB a label) | 2,056 MB live, 18,557 bytes a label |
+ * | 20,000 | 18,580 bytes a label | 11,118 bytes a label |
+ * | 100,000 | 2,056 MB live, 18,557 bytes a label | 1,368 MB live, 10,984 bytes a label |
  *
- * What a label still costs: its plane mesh (about 10 KB: a Babylon mesh, its bounding box and its geometry), its
- * texture and canvas, its `RichTextLabel` and the row's `Node`. The issue's target, 8 KB a label, needs labels drawn
- * with no Babylon objects of their own (issue #11648).
+ * On 2026-12-06 a label's plane stopped being a Babylon mesh (a scene node with a size) and a label the label atlas
+ * draws let go of its canvas and texture (issue #11648). What a label still costs: its plane's scene node, the row's
+ * `Node` and its anchor, and the `RichTextLabel` with its options and parsed words. The issue's target, 8 KB a label,
+ * needs labels with no scene node of their own.
  *
- * Asserted: the heap a label adds stays under 20 KB, and 100,000 labeled nodes load in 60% of the heap; master
- * fails both. Runs in the `browser-bench` project, which launches Chromium with `--expose-gc` and
+ * Asserted: the heap a label adds stays under 12 KB, and 100,000 labeled nodes load in half the heap; the code before
+ * issue #11648 fails both. Runs in the `browser-bench` project, which launches Chromium with `--expose-gc` and
  * `--enable-precise-memory-info`:
  *
  * GRAPHTY_BROWSER_GPU=nvidia npx vitest run --project=browser-bench test/browser/label-heap.bench.test.ts
@@ -35,10 +36,10 @@ import { operationQueueOf } from "../../src/Graph";
 const GPU = ((import.meta.env as Record<string, string | undefined>).GRAPHTY_BROWSER_GPU ?? "") !== "";
 
 /** The most heap a labeled node may add. */
-const BYTES_PER_LABEL = 20 * 1024;
+const BYTES_PER_LABEL = 12 * 1024;
 
 /** The share of the heap cap 100,000 labeled nodes may hold live. */
-const HEAP_SHARE = 0.6;
+const HEAP_SHARE = 0.5;
 
 afterEach(() => {
     document.body.replaceChildren();

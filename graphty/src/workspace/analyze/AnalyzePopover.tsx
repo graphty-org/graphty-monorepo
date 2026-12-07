@@ -8,6 +8,7 @@ import { GLYPHS } from "../glyphs";
 import { formatKey, isPanelEscape } from "../keys/keys";
 import { cutOptions, groupName, MAX_ROWS, usePopoverAnchor } from "../options/MoreOptions";
 import { SettingsPopout } from "../options/SettingsPopout";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { AlgorithmOptions } from "./AlgorithmOptions";
 import { PATH_ALGORITHM, PathForm } from "./PathForm";
 import {
@@ -118,15 +119,26 @@ export function AnalyzePopover({
     const algorithms = session.catalog.algorithms();
     // The approved prototype: a calm list of names, the chosen row with its settings at its end, Run
     // at the bottom. Only Path keeps its form: it picks its ends.
-    const [filter, setFilter] = useState(initialFilter);
-    const [picked, setPicked] = useState<AlgorithmDescriptor | undefined>(() =>
-        algorithms.find((a) => a.key === PATH_ALGORITHM && (path || initialPick === PATH_ALGORITHM)),
-    );
-    const [chosen, setChosen] = useState<AlgorithmDescriptor | undefined>(() =>
-        algorithms.find((a) => a.key === initialPick && a.key !== PATH_ALGORITHM),
-    );
-    const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...initialValues }));
+    // The filter, the chosen row with its settings and the Path pop-over come back on reload; they go
+    // with the popover's body when it closes.
+    const [kept, keep] = useKeptEntry("analyzeWork", "popover");
+    const work = kept ?? {
+        filter: initialFilter,
+        path: path || initialPick === PATH_ALGORITHM,
+        chosen: initialPick === undefined || initialPick === PATH_ALGORITHM ? null : initialPick,
+        values: { ...initialValues },
+    };
+    const update = (change: Partial<typeof work>): void => {
+        keep((was) => ({ ...(was ?? work), ...change }));
+    };
+    const { filter, values } = work;
+    const picked = work.path ? algorithms.find((a) => a.key === PATH_ALGORITHM) : undefined;
+    const chosen = algorithms.find((a) => a.key === work.chosen);
+    const setValues = (next: Record<string, unknown>): void => {
+        update({ values: next });
+    };
     // The entry ArrowUp/Down moved to; null follows the filter (its first match, or none).
+    // on reload: fresh: pointer: the entry the arrows moved to in the list
     const [moved, setMoved] = useState<number | null>(null);
     const listId = useId();
     const listRef = useRef<HTMLDivElement>(null);
@@ -146,8 +158,7 @@ export function AnalyzePopover({
     });
 
     const pick = (descriptor: AlgorithmDescriptor | undefined): void => {
-        setPicked(descriptor);
-        setValues({});
+        update({ path: descriptor !== undefined, values: {} });
         setMoved(null);
     };
 
@@ -255,8 +266,7 @@ export function AnalyzePopover({
             return;
         }
         if (descriptor.key !== PATH_ALGORITHM) {
-            setChosen(descriptor);
-            setValues({});
+            update({ chosen: descriptor.key, values: {} });
             return;
         }
         pick(descriptor);
@@ -390,7 +400,7 @@ export function AnalyzePopover({
                     aria-activedescendant={active >= 0 ? optionId(active) : undefined}
                     value={filter}
                     onChange={(text) => {
-                        setFilter(text);
+                        update({ filter: text });
                         setMoved(null);
                     }}
                     onKeyDown={onFilterKeyDown}

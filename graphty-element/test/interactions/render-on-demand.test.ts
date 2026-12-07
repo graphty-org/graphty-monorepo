@@ -597,6 +597,34 @@ describe("renderOnDemand", () => {
         await restsOnTheCurrentPicture(element);
     });
 
+    // An after-frame listener's wait was a frame observer, and a new frame observer made the resting
+    // loop draw a whole frame for it: the graphty app hears every event after the frame, so a play
+    // that drew nothing of its own drew a frame per event heard (#10812).
+    it("draws no frame for an after-frame listener, or afterFrame(), of a change that draws nothing", async () => {
+        const element = await mounted(true);
+        await element.session.data.addNodes([{ id: "d", t: 2, position: { x: 0, y: -3, z: 0 } }]);
+        await untilResting(element);
+        const before = loopTicks(element).drawn;
+        const heard: string[] = [];
+        const offs = (["time:field", "history:changed"] as const).map((event) =>
+            element.session.on(event, () => heard.push(event), { afterFrame: true }),
+        );
+
+        await element.session.time.setField({ nodes: { start: "t" } });
+        await element.session.afterFrame();
+        offs.forEach((off) => {
+            off();
+        });
+
+        assert.include(heard, "time:field", "the after-frame listener heard the change");
+        assert.strictEqual(
+            loopTicks(element).drawn - before,
+            0,
+            "no frame drawn for a listener of a change that draws nothing",
+        );
+        await restsOnTheCurrentPicture(element);
+    });
+
     // Ignoring a data issue writes only the issue state, which draws nothing, yet its pass drew a
     // whole frame: on the airline sample each one cost 2.4 s of a software GPU (#3973).
     it("draws no frame for ignoring a data issue, and one for the change after it", async () => {

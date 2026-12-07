@@ -15,7 +15,7 @@
 
 import { afterEach, assert, describe, it } from "vitest";
 
-import { Graph } from "../../src/Graph";
+import { Graph, operationQueueOf } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
 import { REPAINT_FRAMES } from "../../src/managers/UpdateManager";
 import { RichTextLabel } from "../../src/meshes/RichTextLabel";
@@ -135,4 +135,57 @@ describe.each([2500, 10_000])("turning labels on at %i batched nodes", (count) =
             await graph.waitForStableFrame();
         }
     });
+});
+
+// A frame pumped by hand with no frame time (`Graph.update()`, and a layout that reads node sizes) applies the whole
+// repaint: the first frame's cut to the nearest rows, and the stop before a chunk that rebuilds a mesh, are for frames
+// the render loop keeps short.
+it("applies the whole label repaint in one unbounded frame, shapes changed late in the rows included", async () => {
+    const count = 2500;
+    const side = Math.ceil(Math.sqrt(count));
+    const container = document.createElement("div");
+    container.style.width = "480px";
+    container.style.height = "320px";
+    document.body.appendChild(container);
+    const graph = new Graph(container);
+    cleanups.push(() => {
+        graph.dispose();
+        container.remove();
+    });
+    await graph.init();
+    graph.setRenderPath("batched");
+    await graph.addNodes(
+        Array.from({ length: count }, (_unused, index) => ({
+            id: `n${String(index)}`,
+            position: { x: (index % side) * 2, y: Math.floor(index / side) * 2, z: 0 },
+        })),
+    );
+    await graph.setLayout("fixed", { dim: 3 });
+    await graph.waitForStableFrame();
+    graph.engine.stopRenderLoop();
+
+    const { styles } = graph.getSession();
+    await styles.add({
+        name: "labels",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.label": "label" },
+    });
+    // Rows far past the first frame's share, whose new shape rebuilds their mesh.
+    const late = Array.from({ length: 8 }, (_unused, at) => `n${String(count - 1 - at)}`);
+    await styles.add({
+        name: "late boxes",
+        target: "node",
+        selector: { match: "ids", nodes: late },
+        set: { "node.shape": "box" },
+    });
+    await operationQueueOf(graph).waitForCompletion();
+    await styles.settled();
+    graph.update();
+
+    assert.strictEqual(graph.getStylePainter().pendingNodeCount, 0, "rows left waiting after one unbounded frame");
+    const labeled = [...dataManagerInternals.builtNodes(graph.getDataManager())].filter(
+        (node) => node.label !== undefined,
+    ).length;
+    assert.strictEqual(labeled, count, "every node has its label");
 });

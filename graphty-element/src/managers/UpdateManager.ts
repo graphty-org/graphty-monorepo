@@ -2708,7 +2708,9 @@ export class UpdateManager implements Manager {
         // of the frame before the first label was drawn (issue #11695). The rows it is sure to take are read first;
         // only when one of them rebuilds is the whole batch read and torn down together. Otherwise each later chunk
         // is read as it is taken, and one that would rebuild a mesh is left for the next frame's batch.
-        const sure = Math.min(planned.length, Math.max(least, 1));
+        // An unbounded call (`drawArrivedPaint`) applies the whole repaint, as before: every planned row is read.
+        const sure =
+            deadline === Number.POSITIVE_INFINITY ? planned.length : Math.min(planned.length, Math.max(least, 1));
         const head = existingIn(0, sure);
         const rebuilds = head.some(([node, paint]) => nodeRebuildsFor(node, paint));
         // one teardown for the whole batch, before any of it is painted (see `paintNodes`)
@@ -3195,7 +3197,7 @@ export class UpdateManager implements Manager {
             } = this.paintNodeBatch(
                 painter,
                 rows,
-                promoted ? floor : this.nodeBatchSize(deadline - start, nodes),
+                promoted && deadline !== Number.POSITIVE_INFINITY ? floor : this.nodeBatchSize(deadline - start, nodes),
                 floor,
                 deadline,
             );

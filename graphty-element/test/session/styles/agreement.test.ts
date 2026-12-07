@@ -361,6 +361,44 @@ describe("styles.agreement, how several elements look in one read", () => {
         harness.session.dispose();
     });
 
+    it("folds a label read from every node's own name without spelling a key per node (issue #11695)", async () => {
+        const keysAt = async (count: number): Promise<number> => {
+            const harness = makeSession({});
+            harness.add(
+                Array.from({ length: count }, (_, index) => ({
+                    id: `v${String(index)}`,
+                    name: `name ${String(index)}`,
+                })),
+                [],
+            );
+            const { styles } = harness.session;
+            await styles.add({
+                name: "Label",
+                target: "node",
+                selector: { match: "everything" },
+                encode: { "node.label": { by: "data.name" } },
+            });
+            const before = agreementCounters.keysBuilt;
+            const label = find(styles.agreement("graph", "node.label").channels, "node.label");
+            const keys = agreementCounters.keysBuilt - before;
+            assert.strictEqual(label?.state, "mixed");
+            const breakdown = label?.state === "mixed" ? label.breakdown : [];
+            assert.strictEqual(breakdown.length, count, "one share per name");
+            assert.isTrue(
+                breakdown.every((share) => share.count === 1),
+                "each name painted on one node",
+            );
+            assert.strictEqual(breakdown[0]?.value, "name 0", "shares of equal counts keep the order met");
+            harness.session.dispose();
+            return keys;
+        };
+
+        const small = await keysAt(1000);
+        const large = await keysAt(4000);
+        assert.strictEqual(large, small, "the keys spelled do not grow with the node count");
+        assert.isAtMost(large, 1, "a plain value is its own key");
+    });
+
     it("walks the stack once per set of layers that apply, not once per element", async () => {
         const styles = stylesOver(1000);
         const ids = Array.from({ length: 1000 }, (_, index) => `n${String(index)}`);

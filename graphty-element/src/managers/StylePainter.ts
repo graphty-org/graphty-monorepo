@@ -520,7 +520,7 @@ function setAtPath(bag: Record<string, unknown>, path: string, value: unknown): 
         held = made;
     }
 
-    held[segments.at(-1)] = value;
+    held[segments[segments.length - 1]] = value;
 }
 
 /**

@@ -4,7 +4,8 @@
  * Every label was a plane mesh with its own geometry, and a canvas and a texture the atlas copied from and then kept:
  * about 13 KB of heap a label, more than half of what a labeled node cost, for objects nothing drew. The plane is now
  * no scene node at all, only its place and size (a scene node still cost about 2.5 KB a label), and the texture is let
- * go once the atlas holds its drawing, so labeling a graph adds no mesh, no label scene node and no texture per label. Counted on the scene's own lists, at two sizes: what labeling adds may not grow with
+ * go once the atlas holds its drawing, so labeling a graph adds no mesh, no label scene node and no texture per label.
+ * Counted on the scene's own lists, at two sizes: what labeling adds may not grow with
  * the labels. A lost WebGL context empties the atlas, and a label with no texture has nothing Babylon would rebuild, so
  * each one is painted into the atlas again when the context comes back.
  */

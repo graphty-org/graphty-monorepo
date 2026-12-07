@@ -602,8 +602,9 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     // The package versions and hardware that draw the layout: what a save records, not a question a reader asks.
     { root: "SessionLayout", members: ["provenance"], reason: "internal-handle", kind: BY_DESIGN },
     {
+        // `editableBase` is the deprecated alias of `hideUnpainted`, which the status reads.
         root: "SessionConfig",
-        members: ["backgroundColor"],
+        members: ["backgroundColor", "editableBase"],
         reason: "covered-by",
         by: "project.status",
         kind: BY_DESIGN,

@@ -7597,13 +7597,22 @@ export interface ProjectConfig {
      */
     readonly startingRows: boolean;
     /**
-     * Whether the element's base look (every node and edge value it draws before any layer says
-     * otherwise) is held by the Everything starting row as ordinary values a reader can edit or
-     * remove, instead of by the element's two locked base layers. False by default. With it on, the
-     * locked base layers paint nothing, the Everything row is written holding the base values when
-     * {@link ProjectConfig.startingRows} turns on (in the same `config.set` or after), and an element that no shown layer
-     * paints is not drawn: hiding the Everything row hides every element no other shown layer
-     * paints, and an element a shown layer paints stays drawn in that layer's look.
+     * Whether an element that no shown layer paints is drawn hidden. False by default: such an
+     * element is drawn in the element's own defaults. With it on, hiding the Everything row hides
+     * every element no other shown layer paints, and an element a shown layer paints stays drawn
+     * in that layer's look.
+     *
+     * ```ts
+     * await session.config.set({ startingRows: true, hideUnpainted: true });
+     * await session.styles.hideRow(everythingRowId, true); // what no other row paints disappears
+     * ```
+     * @since 3.40.0
+     */
+    readonly hideUnpainted: boolean;
+    /**
+     * The old name of {@link ProjectConfig.hideUnpainted}: on, it hides an element no shown layer
+     * paints just as `hideUnpainted` does.
+     * @deprecated Use {@link ProjectConfig.hideUnpainted}.
      * @since 3.26.0
      */
     readonly editableBase: boolean;
@@ -7786,7 +7795,12 @@ export interface ProjectConfigPatch {
     readonly hoveredStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.startingRows}. */
     readonly startingRows?: boolean;
-    /** See {@link ProjectConfig.editableBase}. */
+    /** See {@link ProjectConfig.hideUnpainted}. */
+    readonly hideUnpainted?: boolean;
+    /**
+     * See {@link ProjectConfig.editableBase}.
+     * @deprecated Use `hideUnpainted`.
+     */
     readonly editableBase?: boolean;
     /** See {@link ProjectConfig.timelineHiddenLook}. */
     readonly timelineHiddenLook?: "hidden" | "ghost";

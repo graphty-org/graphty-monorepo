@@ -5,6 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
 
 import { assert, describe, expect, it } from "vitest";
 
@@ -930,6 +931,39 @@ describe("yEd Live GraphML: a node label with no layout parameter", () => {
         expect((await sheet("specimen-labels-p3.graphml")).node("labelPadding", "v2-insets-8")).toBe(8);
         // a label with no box keeps the default padding
         expect(labels("labelPadding", "cap-background-fill")).toBeNull();
+    });
+});
+
+describe("yEd Live GraphML: the theme a graph was saved under", () => {
+    /**
+     * Imports a file and returns the background its styles give the graph.
+     * @param bytes - the file
+     * @returns the background
+     */
+    async function background(bytes: Uint8Array): Promise<unknown> {
+        const { styles } = await registry.importGraph(bytes, { format: "graphml", styles: { toolDefaults: true } });
+        return styles?.styles.graph.background;
+    }
+
+    it("draws a graph saved under yEd Live's dark theme on yEd Live's dark canvas", async () => {
+        const file = resolve(
+            import.meta.dirname,
+            "../../corpus/styles/graphml/yfiles-html-large/spacestation13__SS13-Codebases__tree.graphml.gz",
+        );
+        expect(await background(new Uint8Array(gunzipSync(readFileSync(file))))).toBe("#0f0d13");
+    });
+
+    it("leaves the canvas white for a light theme or none", async () => {
+        const sheet = readFileSync(join(SHEETS, "specimen-labels.graphml"), "utf8");
+        const light = sheet
+            .replace(/(<graph [^>]*>)/, '$1<data key="tags"><y:Json>{"theme":{"name":"light"}}</y:Json></data>')
+            .replace(
+                "<graph ",
+                '<key id="tags" for="all" attr.name="UserTags" y:attr.uri="http://www.yworks.com/xml/yfiles-common/2.0/UserTags"/><graph ',
+            );
+        expect(await background(new TextEncoder().encode(light))).toBe("#ffffff");
+        expect(await background(new TextEncoder().encode(sheet))).toBe("#ffffff");
+        expect(await background(new TextEncoder().encode(light.replace('"light"', '"dark"')))).toBe("#0f0d13");
     });
 });
 

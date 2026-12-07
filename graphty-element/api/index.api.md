@@ -68,6 +68,7 @@ import { LoadFromSourceOptions } from '@graphty/graph-io';
 import type { LocationFormat } from 'babylonjs-map/location';
 import { LOSS } from '@graphty/graph-io';
 import type { MapSourceId } from 'babylonjs-map';
+import type { Material } from '@babylonjs/core/Materials/material.js';
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { ModelFormat } from 'babylonjs-models/detect';
@@ -8701,7 +8702,7 @@ export class RenderManager implements Manager {
     // @internal
     fencedFrames(): number;
     // @internal
-    frameDrawn(throughHold?: boolean): Promise<void>;
+    frameDrawn(throughHold?: boolean, orRest?: boolean): Promise<void>;
     getRenderStats(): {
         fps: number;
         activeMeshes: number;

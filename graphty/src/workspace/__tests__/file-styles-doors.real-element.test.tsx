@@ -7,11 +7,10 @@
 import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { act } from "react";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../test/test-utils";
+import { act, render, screen, waitFor, within } from "../../test/test-utils";
 import { openGroup } from "../data-page/__tests__/pageGroups";
 import { openDataPage } from "../data-page/request";
 import { createWorkspaceStore } from "../state/store";

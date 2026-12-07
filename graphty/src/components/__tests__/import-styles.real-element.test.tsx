@@ -8,12 +8,11 @@
 import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { act } from "react";
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import cysUrl from "../../../../graph-io/test/corpus/styles/cys/BasicDataVizDemo.cys?url";
-import { render, screen, waitFor, within } from "../../test/test-utils";
+import { act, render, screen, waitFor, within } from "../../test/test-utils";
 import { openGroup } from "../../workspace/data-page/__tests__/pageGroups";
 import { openDataPage } from "../../workspace/data-page/request";
 import { IMPORT_FILE_STYLES } from "../../workspace/settings/preferences";

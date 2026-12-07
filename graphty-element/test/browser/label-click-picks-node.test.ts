@@ -92,7 +92,7 @@ describe("a click on a node's label", () => {
         const picked = element.graph.scene.pick(point.x, point.y).pickedMesh;
         assert.notStrictEqual(
             picked,
-            element.graph.getNode("b")?.label?.labelMesh,
+            element.graph.getNode("b")?.label?.labelMesh?.drawn ?? undefined,
             "the label plane does not take the pick",
         );
         assert.isNull(element.elementAt(point), "elementAt on the label answers what is under it: nothing");

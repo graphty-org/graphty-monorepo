@@ -3890,6 +3890,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      * filter draft reads: a new run's result, before a layer names it (issue #11696).
      */
     let unreadResultTicks = 0;
+    /**
+     * How many of its moves were a result landing, read or not: what a reading that reads no run's
+     * result can leave out (issue #11798).
+     */
+    let resultTicks = 0;
     /** How many of its moves were a visibility mask or a peek moving: what no value of an element reads. */
     let viewTicks = 0;
     const advanceViewTick = (): void => {
@@ -4524,6 +4529,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             if (resultUnread(id)) {
                 unreadResultTicks++;
             }
+            resultTicks++;
             advanceTick();
         }
     };
@@ -6049,6 +6055,9 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         inputRevisionBesidesExecutions: () => frozenTick() - executionTicks - unreadResultTicks,
         inputRevisionBesidesPointerAndExecutions: () =>
             frozenTick() - pointerTicks - executionTicks - unreadResultTicks,
+        inputRevisionBesidesResults: () => frozenTick() - executionTicks - resultTicks,
+        inputRevisionBesidesPointerAndResults: () => frozenTick() - pointerTicks - executionTicks - resultTicks,
+        resultRevision: () => resultTicks,
         setsRevision: () => setsRevision,
         onChange: (change) => {
             // Only the scopes the stack names stay live.

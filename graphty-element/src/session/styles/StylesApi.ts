@@ -1992,6 +1992,17 @@ export interface StylesSources {
     readonly inputRevisionBesidesExecutions?: () => number;
     /** {@link inputRevisionBesidesPointer} less the executions; see `inputRevisionBesidesExecutions`. */
     readonly inputRevisionBesidesPointerAndExecutions?: () => number;
+    /**
+     * {@link inputRevision} less its moves for a run's execution starting and for every result
+     * landing, read or not; {@link resultRevision} counts the results. Lets `counts` keep the
+     * answer of a layer that reads no run's result when a run lands (issue #11798). Absent,
+     * `inputRevisionBesidesExecutions`.
+     */
+    readonly inputRevisionBesidesResults?: () => number;
+    /** {@link inputRevisionBesidesPointer} less the executions and the results; see `inputRevisionBesidesResults`. */
+    readonly inputRevisionBesidesPointerAndResults?: () => number;
+    /** Moves on every result landing that {@link inputRevisionBesidesResults} leaves out. */
+    readonly resultRevision?: () => number;
     /** Moves on every commit of a set's members, which a `member` selector reads with no input move. */
     readonly setsRevision?: () => number;
     /**
@@ -2702,9 +2713,24 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const countInput = sources.inputRevisionBesidesExecutions ?? sources.inputRevision ?? ((): number => 0);
     const countInputBesidesPointer =
         sources.inputRevisionBesidesPointerAndExecutions ?? sources.inputRevisionBesidesPointer;
-    const keptCounts = countCache(countInput, sources.stateRevision);
+    // A count reads a run's result only through a path its layers name, so the caches leave every
+    // result landing out and a count that names a result is keyed on them ({@link resultsReadBy}): a
+    // run landing then keeps the counts of every layer that does not read it (issue #11798).
+    const countResultFree = sources.inputRevisionBesidesResults ?? countInput;
+    const countResultFreeBesidesPointer = sources.inputRevisionBesidesPointerAndResults ?? countInputBesidesPointer;
+    /**
+     * The results landed so far, when what a count reads names a run's result (a `results.` path,
+     * or a set defined inline, whose steps can run an algorithm); null when it names none.
+     * @param shapes - What the count reads, spelled as text.
+     * @returns The result revision, or null.
+     */
+    const resultsReadBy = (...shapes: readonly string[]): number | null =>
+        shapes.some((shape) => shape.includes("results.") || shape.includes('"define"'))
+            ? (sources.resultRevision?.() ?? 0)
+            : null;
+    const keptCounts = countCache(countResultFree, sources.stateRevision);
     /** {@link keptCounts} across selection, hover and pin changes, for a layer they cannot move ({@link pointerFree}). */
-    const keptCountsPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
+    const keptCountsPointerFree = countCache(countResultFreeBesidesPointer, sources.stateRevisionBesidesPointer);
     /**
      * Agreements, kept while nothing they read besides the stack moves; each is kept under the
      * layers it reads too ({@link agreementStackKey}).
@@ -2746,9 +2772,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
     // What a layer selects among the drawn elements, kept as its counts are: what is drawn reads
     // the stack too (a hidden look, the time window's layer between ghost and hide).
-    const keptMembership = countCache(countInput, sources.stateRevision);
+    const keptMembership = countCache(countResultFree, sources.stateRevision);
     /** {@link keptMembership} across selection, hover and pin changes, for a selector that does not follow them. */
-    const keptMembershipPointerFree = countCache(countInputBesidesPointer, sources.stateRevisionBesidesPointer);
+    const keptMembershipPointerFree = countCache(countResultFreeBesidesPointer, sources.stateRevisionBesidesPointer);
 
     /**
      * The stack as it paints: a hidden row's layers read as disabled. A branches view suspends
@@ -3112,7 +3138,15 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         // each read walked every drawn element through the layer's selector (issue #10227).
         const layer = byId().get(id)?.layer;
         const cache = layer === undefined || followsReader(layer) ? keptMembership : keptMembershipPointerFree;
-        const key = ["amongDrawn", id, sources.workingGraph?.() === true, layer?.target, layer?.selector];
+        const selector = JSON.stringify(layer?.selector ?? null);
+        const key = [
+            "amongDrawn",
+            id,
+            sources.workingGraph?.() === true,
+            layer?.target,
+            layer?.selector,
+            resultsReadBy(selector, drawnShape()),
+        ];
         return cache(JSON.stringify(key), () => walkDrawn(id));
     };
     /**
@@ -6387,7 +6421,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             // layer paints a lift at all.
             const lift =
                 byId().get(id)?.layer.target === "edge" && liftPainted() ? (sources.liftDrawn?.() ?? false) : null;
-            const key = JSON.stringify(["counts", id, scope, lift, countShapeOf(id)]);
+            const shape = countShapeOf(id);
+            const key = JSON.stringify(["counts", id, scope, lift, shape, resultsReadBy(shape, drawnShape())]);
             const counts = (pointerFree(id) ? keptCountsPointerFree : keptCounts)(key, () => countsOf(id, scope));
             return stampedWith(counts, countsRevision());
         },

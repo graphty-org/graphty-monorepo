@@ -620,3 +620,87 @@ describe("a reading taken before a run's layer is repainted is kept (issue #1177
         session.dispose();
     });
 });
+
+describe("a run landing keeps the counts of the layers that read no result (issue #11798)", () => {
+    /**
+     * The walks and selector tests one read of each layer's counts costs.
+     * @param session - The session.
+     * @returns The work by layer name.
+     */
+    const workByLayer = (session: GraphSession): Record<string, number> =>
+        Object.fromEntries(
+            session.styles.list().map((layer) => {
+                const before = countCounters.walks + countCounters.ownTests + drawnCounters.walks;
+                session.styles.counts(layer.id);
+                return [layer.name, countCounters.walks + countCounters.ownTests + drawnCounters.walks - before];
+            }),
+        );
+
+    it("walks only the layers the run's result reaches", async () => {
+        const session = await chain(2000, (context) => scoredAs("value", context));
+        readAll(session);
+        readAll(session);
+        await session.runs.start("pagerank");
+        await session.styles.settled();
+        const work = workByLayer(session);
+        const run = session.styles.list().find((layer) => layer.source.by === "run");
+        assert.isDefined(run);
+        // Before the fix every layer was counted again: the time window's layer walked 2,000 nodes. The run's
+        // layer paints over the color of the first kind's layer, so that one is counted again.
+        assert.deepInclude(work, { [ARROWS.name]: 0, [WINDOW.name]: 0 });
+        assert.isAbove(work[KIND_ONE.name], 0, "the run's layer paints over its color");
+        assert.isAbove(work[run.name], 0, "the run's own layer reads the result");
+        assert.deepEqual(
+            Object.values(workByLayer(session)).filter((walks) => walks > 0),
+            [],
+            "a second read walks nothing",
+        );
+        session.dispose();
+    });
+
+    it("counts a layer that reads a result again when a re-run moves it", async () => {
+        let offset = 0;
+        const session = await chain(1000, (context) => {
+            const outcome = scoredAs("value", context);
+            offset += 500;
+            return outcome.then(({ result }) => ({
+                result: createRunResult({
+                    runId: context.runId,
+                    shape: "node-metric",
+                    fields: result?.fields ?? [],
+                    measured: { nodes: 1000, edges: 0 },
+                    nodes: Array.from({ length: 1000 }, (_unused, i) => ({
+                        id: `n${String(i)}`,
+                        values: { value: i < offset ? 1 : 0 },
+                    })),
+                    caveats: {
+                        exact: true,
+                        direction: "as-loaded",
+                        precision: "f64",
+                        method: "t",
+                        facts: [],
+                        notes: [],
+                    },
+                    durationMs: 1,
+                }),
+            }));
+        });
+        await session.runs.start("pagerank", undefined, { style: false });
+        const [run] = session.runs.list();
+        assert.isDefined(run);
+        const path = `results.${run.id}.value`;
+        await session.styles.add({
+            name: "Scored one",
+            target: "node",
+            selector: { match: "rule", where: { kind: "range", attribute: path, min: 1, max: 1 } },
+            set: { "node.size": 3 },
+        });
+        await session.styles.settled();
+        const id = idOf(session, "Scored one");
+        assert.strictEqual(session.styles.counts(id).matched, 500);
+        await run.rerun();
+        await session.styles.settled();
+        assert.strictEqual(session.styles.counts(id).matched, 1000, "the re-run's result is counted");
+        session.dispose();
+    });
+});

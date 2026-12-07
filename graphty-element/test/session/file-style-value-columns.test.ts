@@ -7,9 +7,6 @@
 import { assert, describe, it, vi } from "vitest";
 
 import { createGraphSession } from "../../session";
-import { fileStylesOn } from "../helpers/file-styles-on";
-
-fileStylesOn();
 
 const DOT = `digraph {
   a [team="red", fillcolor="#ff0000", style=filled, shape=box];

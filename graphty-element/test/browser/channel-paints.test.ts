@@ -53,6 +53,7 @@ import { afterAll, assert, beforeAll, describe, it } from "vitest";
 import type { LabelStyle, LayerSpec } from "../../src/catalog/types";
 import { UNPAINTED_CHANNELS } from "../../src/catalog/unreachable";
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { labelPlanesOf } from "../../src/meshes/RichTextLabel";
 import type { GraphSession } from "../../src/session";
 import { CHANNEL_DESCRIPTORS, type ChannelDescriptor } from "../../src/session/styles/channels";
 import type { GraphSceneMetadata } from "../../src/types/sceneMetadata";
@@ -423,6 +424,22 @@ describe("every channel the table says is renderable", () => {
                 const meshes = [...scene.meshes]
                     .map((mesh) => describeMesh(mesh as unknown as Record<string, unknown>))
                     .sort();
+                // A label the label atlas draws has a plane that is a scene node, not a mesh (issue #11745): read its
+                // name, size and switches as a mesh's are read.
+                const planes = [...(labelPlanesOf(scene) ?? [])]
+                    .map((plane) =>
+                        [
+                            plane.name,
+                            String(plane.isEnabled()),
+                            String(plane.isVisible),
+                            String(plane.visibility),
+                            String(plane.renderingGroupId),
+                            String(plane.scaling),
+                            String(plane.width),
+                            String(plane.height),
+                        ].join("|"),
+                    )
+                    .sort();
                 const layers = scene.effectLayers
                     .map((layer) => `${layer.name}:${String((layer as unknown as { intensity?: number }).intensity)}`)
                     .sort();
@@ -439,7 +456,7 @@ describe("every channel the table says is renderable", () => {
                     histogram[bucket]++;
                 }
 
-                return { structure: [...meshes, `effects:${layers.join(",")}`].join("\n"), histogram };
+                return { structure: [...meshes, ...planes, `effects:${layers.join(",")}`].join("\n"), histogram };
             }
 
             for (const descriptor of channels.filter((entry) => entry.target === target && entry.renderable)) {

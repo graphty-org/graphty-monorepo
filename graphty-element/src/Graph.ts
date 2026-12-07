@@ -4116,7 +4116,7 @@ export class Graph implements GraphContext {
         }
 
         const drawn = mesh.isEnabled() && mesh.isVisible;
-        const closeRect = drawn ? closeRectOnScreen(mesh) : undefined;
+        const closeRect = drawn && mesh.drawn !== null ? closeRectOnScreen(mesh.drawn) : undefined;
         return {
             text: label.textRuns.map((line) => line.map((run) => run.text).join("")).join("\n"),
             drawn,
@@ -5688,8 +5688,9 @@ export class Graph implements GraphContext {
         // cannot starve the listeners; a longer repaint is heard after its first frames.
         for (let frame = 0; frame < PAINT_DRAWN_FRAMES; frame++) {
             const before = this.renderManager.scene.getRenderId();
-            // Through the draw a paint still to apply holds: the next tick applies it, then draws.
-            await this.renderManager.frameDrawn(true);
+            // Through the draw a paint still to apply holds: the next tick applies it, then draws. A
+            // loop at rest stays at rest: its picture is final, so nothing is left to draw (#10812).
+            await this.renderManager.frameDrawn(true, true);
             if (!this.getStylePainter().hasPending || this.renderManager.scene.getRenderId() === before) {
                 return;
             }

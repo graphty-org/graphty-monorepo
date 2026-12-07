@@ -56,7 +56,7 @@ async function mount(size: number): Promise<Graphty> {
 function labelled(element: Graphty, target: "node" | "edge"): number {
     const data = element.graph.getDataManager();
     const items = target === "node" ? [...data.nodes.values()] : [...data.edges.values()];
-    const meshes = new Set(element.graph.scene.meshes);
+    const meshes = new Set(element.graph.scene.transformNodes);
     return items.filter((item) => {
         const mesh = item.label?.labelMesh;
         return mesh !== null && mesh !== undefined && !mesh.isDisposed() && meshes.has(mesh);

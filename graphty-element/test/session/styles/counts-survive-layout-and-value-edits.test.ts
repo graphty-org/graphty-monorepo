@@ -497,3 +497,54 @@ describe("a run's layer keeps what it cannot move (issue #11696)", () => {
         fresh.dispose();
     });
 });
+
+/**
+ * What the graphty app's Style panel reads for a run's own layer: every layer's counts, the
+ * legend, and the agreement over the layer's row and beneath it.
+ * @param session - The session.
+ * @param row - The run layer's row.
+ */
+function readRunRow(session: GraphSession, row: string): void {
+    readAll(session);
+    session.styles.agreement("graph", undefined, { over: row });
+    session.styles.agreement("graph", undefined, { below: row, over: row });
+}
+
+describe("a run's own layer is walked once while its repaint lands (issue #11696)", () => {
+    for (const count of [1000, 4000]) {
+        it(`reads on every event after the first walk nothing, at ${String(count)} nodes`, async () => {
+            const session = await chain(count);
+            readAll(session);
+            readAll(session);
+            const seen: { mark?: { walks: number; tests: number } } = {};
+            // As a panel listening without waiting for the frame does: a read on every event the
+            // run tells, from the change that adds its layer to the run's "end" after its repaint.
+            const read = (): void => {
+                const layer = session.styles.list().find((each) => each.source.by === "run");
+                if (layer === undefined) {
+                    return;
+                }
+                readRunRow(session, layer.row ?? layer.id);
+                seen.mark ??= work();
+            };
+            const stops = (["project:changed", "run:changed", "history:changed", "style:changed"] as const).map(
+                (event) => session.on(event, read),
+            );
+            await session.runs.start("pagerank");
+            await session.styles.settled();
+            read();
+            for (const stop of stops) {
+                stop();
+            }
+            const { mark } = seen;
+            assert.isDefined(mark, "the run added its layer");
+            const done = work();
+            assert.deepEqual(
+                { walks: done.walks - mark.walks, tests: done.tests - mark.tests },
+                { walks: 0, tests: 0 },
+                "the reads after the first, as the result is told and the repaint lands, walk nothing",
+            );
+            session.dispose();
+        });
+    }
+});

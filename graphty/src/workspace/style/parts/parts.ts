@@ -655,6 +655,8 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         "edge.targetPort",
                         "edge.fanned",
                         "edge.fanSpacing",
+                        "edge.fanSlot",
+                        "edge.fanFrom",
                         "edge.arcRadius",
                         "edge.nodeGap",
                         "edge.sourceNodeGap",

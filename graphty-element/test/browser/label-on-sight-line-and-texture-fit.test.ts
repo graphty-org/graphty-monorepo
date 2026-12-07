@@ -9,10 +9,11 @@
  * read from the scene: where the plane is drawn and how many texture pixels it has, never pixels on screen.
  */
 
-import { Matrix, type Mesh, type StandardMaterial, Vector3 } from "@babylonjs/core";
+import { Matrix, type StandardMaterial, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
+import type { LabelPlane } from "../../src/meshes/LabelPlane";
 import { RichTextLabel } from "../../src/meshes/RichTextLabel";
 import type { Node } from "../../src/Node";
 
@@ -78,7 +79,7 @@ describe("a center label on its node's line of sight, from a texture matched to 
      * @param node - The node.
      * @returns The plane.
      */
-    function planeOf(node: Node): Mesh {
+    function planeOf(node: Node): LabelPlane {
         const plane = node.label?.labelMesh;
         assert.exists(plane, `node ${node.id} draws a label`);
         plane.computeWorldMatrix(true);

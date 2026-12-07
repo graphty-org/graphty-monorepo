@@ -933,9 +933,7 @@ class Session implements ElementSession {
             if (advice === undefined) {
                 return undefined;
             }
-            // Graphviz's routes draw a placed DOT file as Graphviz does: part of the file styles experiment.
-            const routed = advice.options?.edgeRoutes === "graphviz";
-            const options = routed && this.dispatcher.services.fileStyles?.() === false ? undefined : advice.options;
+            const { options } = advice;
             const advised = {
                 id: advice.layout.id,
                 engine: advice.layout.engine,
@@ -3755,8 +3753,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     const requested = options.features ?? ((): undefined => undefined);
     const settleFeatures = (): EnabledFeatures => (settledFeatures ??= resolveFeatures(requested()));
     const ceilings = options.ceilings ?? new RenderLimits(true);
-    const fileStylesOn = (): boolean =>
-        (settledFeatures ?? resolveFeatures(requested())).enabled.includes("file-styles");
     const sourceStepsOn = (): boolean =>
         (settledFeatures ?? resolveFeatures(requested())).enabled.includes("source-steps");
     const runsOptions = options.runs ?? {};
@@ -3778,7 +3774,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     });
     const readProject = projectConfigReader(dispatcher, resolveDataConfig(options.config?.data));
     dispatcher.services.config = readProject;
-    dispatcher.services.fileStyles = fileStylesOn;
     dispatcher.services.sourceSteps = sourceStepsOn;
     const readData = (): SessionDataConfig => readProject().data;
     // A controller handed in is the authority on its own policy: the session does not own it, so
@@ -4119,7 +4114,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // Read through calls: the timeline and the visibility are built below.
             timeParsed: (kind, column) => timeline()?.parsedCount(kind, column),
             timeCandidates: () => time.api.candidates(),
-            fileStyles: () => fileStylesOn(),
             sourceSteps: sourceStepsOn,
             sourceReferences: () =>
                 (settledFeatures ?? resolveFeatures(requested())).enabled.includes("source-references"),
@@ -4502,6 +4496,21 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     /** The result each run last announced, so the tick advances when one is published or cleared. */
     const resultsSeen = new Map<RunId, unknown>();
     /**
+     * Advance the tick when the result a run holds is not the one it last held. Read through the
+     * session's run, which a re-run replaces, not an announced object.
+     * @param id - The run.
+     */
+    const noteResultTick = (id: RunId): void => {
+        const result = runs.get(id)?.result;
+        if (result !== resultsSeen.get(id)) {
+            resultsSeen.set(id, result);
+            if (resultUnread(id)) {
+                unreadResultTicks++;
+            }
+            advanceTick();
+        }
+    };
+    /**
      * A run's scope, refused when it reads a removed set. A layer or filter naming a removed set
      * keeps reading its kept record, but new work over one is refused (design/sets 15.3, item 33).
      * @param spec - The scope.
@@ -4688,15 +4697,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // later (and a re-run clears it when queued). A signature memoized under the tick in
             // between would go on reading the result as it was, so the tick advances again
             // whenever the result a run holds is not the one it last held.
-            // Read through the session's run, which a re-run replaces, not the announced object.
-            const result = runs.get(change.run.id)?.result;
-            if (result !== resultsSeen.get(change.run.id)) {
-                resultsSeen.set(change.run.id, result);
-                if (resultUnread(change.run.id)) {
-                    unreadResultTicks++;
-                }
-                advanceTick();
-            }
+            noteResultTick(change.run.id);
 
             if (change.phase !== "start" && change.phase !== "progress") {
                 notifier.notify({ kind: "run", run: change.run.id });
@@ -5028,7 +5029,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // the elements one run measured walks that run's 300 rows, not the graph's 50,000.
             measured: elements.measured,
             scales,
-            fileStyles: fileStylesOn,
             // With the base look in the Everything row, what no shown layer paints is not drawn.
             hideUnpainted: () => dispatcher.state.config.get("editableBase") === true,
             // A binding's automatic scale reads what the filters show while the working graph is on.
@@ -5959,7 +5959,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         },
         paths,
         scales,
-        fileStyles: fileStylesOn,
         runs: encodingSourceOf(runs),
         columns: {
             attributes: () => data.columns(),
@@ -6587,7 +6586,6 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // The input tick less the pointer's moves: a write, a freeze or a run moves a column.
             columnsRevision: () => inputs.tick.value - pointerTicks,
             nodeColumns: planning.nodeColumns,
-            fileStyles: fileStylesOn,
             timeCandidates: () => time.api.candidates(),
             query: {
                 unresolvedPathsOf: (where) => engine.unresolvedPathsOf(where),
@@ -6630,6 +6628,19 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
         canned,
         ...(internals.paintDrawn === undefined ? {} : { paintDrawn: internals.paintDrawn }),
     });
+    // A finished run's result is readable from the moment its entry lands in the project, which is
+    // told before the run's own "end" (that waits for the run's layers to repaint): the tick moves
+    // there, before the change is told, so a reading taken in between is never kept under the tick
+    // of the graph without the result, nor taken again when "end" is told (issue #11696).
+    const toldProject = dispatcher.events.project;
+    dispatcher.events.project = (change) => {
+        if (change.slices.includes("runs")) {
+            for (const id of dispatcher.state.runs.keys()) {
+                noteResultTick(id);
+            }
+        }
+        toldProject?.(change);
+    };
     sessionInputs.set(session, inputs);
     sessionScopes.set(session, scope);
     sessionWorking.set(session, working);

@@ -19,7 +19,8 @@ import { eventWaitingDecorator, renderFn, type StoryArgs, waitForGraphSettled } 
 
 /**
  * One real file per format that stores node positions, each loaded with `layout: "recommended"`,
- * so the element picks the `fixed` layout and draws every node where the file put it. Each story
+ * so the element picks the `fixed` layout and draws every node where the file put it. Each loads
+ * with `styles: "none"`: a file's styles, drawn, set the drawing's unit in place of `positionScale`. Each story
  * checks the layout it picked and a few nodes' coordinates against the file's own numbers, converted
  * by hand: the node's center, y growing upward, times `positionScale`.
  *
@@ -108,7 +109,7 @@ const GEXF_SCALE = perNode(19.2857);
 export const GML: Story = {
     args: {
         dataSource: "gml",
-        dataSourceConfig: { url: gmlUrl, layout: "recommended" },
+        dataSourceConfig: { url: gmlUrl, layout: "recommended", styles: "none" },
         positionScale: 0.01,
     },
     play: async ({ canvasElement }) => {
@@ -126,7 +127,7 @@ export const GML: Story = {
 export const Pajek: Story = {
     args: {
         dataSource: "pajek",
-        dataSourceConfig: { url: pajekUrl, layout: "recommended" },
+        dataSourceConfig: { url: pajekUrl, layout: "recommended", styles: "none" },
         positionScale: 10,
     },
     play: async ({ canvasElement }) => {
@@ -144,7 +145,7 @@ export const Pajek: Story = {
 export const Pajek3D: Story = {
     args: {
         dataSource: "pajek",
-        dataSourceConfig: { url: pyramidUrl, layout: "recommended" },
+        dataSourceConfig: { url: pyramidUrl, layout: "recommended", styles: "none" },
         positionScale: 10,
     },
     play: async ({ canvasElement }) => {
@@ -161,7 +162,7 @@ export const Pajek3D: Story = {
 export const DOT: Story = {
     args: {
         dataSource: "dot",
-        dataSourceConfig: { url: dotUrl, layout: "recommended" },
+        dataSourceConfig: { url: dotUrl, layout: "recommended", styles: "none" },
         positionScale: DOT_SCALE,
     },
     play: async ({ canvasElement }) => {
@@ -177,7 +178,7 @@ export const DOT: Story = {
 export const GEXF: Story = {
     args: {
         dataSource: "gexf",
-        dataSourceConfig: { url: gexfUrl, layout: "recommended" },
+        dataSourceConfig: { url: gexfUrl, layout: "recommended", styles: "none" },
         positionScale: GEXF_SCALE,
     },
     play: async ({ canvasElement }) => {
@@ -193,7 +194,7 @@ export const GEXF: Story = {
 export const GraphMLYEd: Story = {
     args: {
         dataSource: "graphml",
-        dataSourceConfig: { url: yedUrl, layout: "recommended" },
+        dataSourceConfig: { url: yedUrl, layout: "recommended", styles: "none" },
         positionScale: YED_SCALE,
     },
     play: async ({ canvasElement }) => {
@@ -209,7 +210,7 @@ export const GraphMLYEd: Story = {
 export const XGMML: Story = {
     args: {
         dataSource: "xgmml",
-        dataSourceConfig: { url: xgmmlUrl, layout: "recommended" },
+        dataSourceConfig: { url: xgmmlUrl, layout: "recommended", styles: "none" },
         positionScale: 0.15,
     },
     play: async ({ canvasElement }) => {
@@ -225,7 +226,7 @@ export const XGMML: Story = {
 export const CX: Story = {
     args: {
         dataSource: "cx",
-        dataSourceConfig: { url: cxUrl, layout: "recommended" },
+        dataSourceConfig: { url: cxUrl, layout: "recommended", styles: "none" },
         positionScale: CX_SCALE,
     },
     play: async ({ canvasElement }) => {
@@ -240,7 +241,7 @@ export const CX: Story = {
 export const CX2: Story = {
     args: {
         dataSource: "cx2",
-        dataSourceConfig: { url: cx2Url, layout: "recommended" },
+        dataSourceConfig: { url: cx2Url, layout: "recommended", styles: "none" },
         positionScale: CX2_SCALE,
     },
     play: async ({ canvasElement }) => {
@@ -255,7 +256,7 @@ export const CX2: Story = {
 export const CytoscapeSession: Story = {
     args: {
         dataSource: "cys",
-        dataSourceConfig: { url: cysUrl, layout: "recommended" },
+        dataSourceConfig: { url: cysUrl, layout: "recommended", styles: "none" },
         positionScale: 0.02,
     },
     play: async ({ canvasElement }) => {

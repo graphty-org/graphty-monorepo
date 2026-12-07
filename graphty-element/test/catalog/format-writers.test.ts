@@ -23,7 +23,6 @@ import { DataConfig } from "../../src/config/DataConfig";
 import { DataSource, type DataSourceChunk } from "../../src/data/DataSource";
 import { buildExportSnapshot, type ExportGraphOptions, exportSession, exportSnapshot } from "../../src/data/export";
 import { type GraphtyError, isGraphtyError } from "../../src/errors";
-import { pageDefaultFeatures, setDefaultFeatures } from "../../src/features/resolve";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
 import { makeSession } from "../session/helpers";
@@ -265,12 +264,7 @@ describe("the export snapshot", () => {
     });
 
     it("builds each node and edge record once per export, whatever the scope, with styles or without", async () => {
-        const before = pageDefaultFeatures();
-        setDefaultFeatures([...before, "file-styles"]);
         const harness = makeSession();
-        // The session settles its experiments on the first read.
-        assert.include(harness.session.features.enabled, "file-styles");
-        setDefaultFeatures(before);
         harness.add(
             [{ id: "a" }, { id: "b" }, { id: "c" }],
             [

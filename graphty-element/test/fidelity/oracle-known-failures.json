@@ -563,7 +563,7 @@
             "edge.present": [],
             "edge.extra": [],
             "edge.route": ["105->173#g0"],
-            "edge.curve": ["105->173#g0"],
+            "edge.curve": [],
             "edge.color": ["776->6#g0"],
             "edge.width": [],
             "edge.opacity": [],

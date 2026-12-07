@@ -4085,6 +4085,7 @@ export interface LoadDraft {
 // @public
 export interface LoadedChoices extends LoadChoices {
     readonly mapping?: ByTableMapping;
+    readonly unmatched: "add" | "leave-out";
 }
 
 // @public

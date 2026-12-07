@@ -184,7 +184,7 @@ const KEPT_CHOICES = [
  * @param choices - What the load was given.
  * @returns `{ choices }` or `{}`.
  */
-function keptChoices(choices: LoadedChoices): { choices?: LoadedChoices } {
+function keptChoices(choices: Partial<LoadedChoices>): { choices?: Partial<LoadedChoices> } {
     const kept: Record<string, unknown> = {};
     for (const name of KEPT_CHOICES) {
         if (choices[name] !== undefined) {
@@ -1306,7 +1306,7 @@ export class Draft implements LoadDraft {
         const read = this.live("load");
         // Kept with the load by table id, so `data.sources()` never hands back a mapping by side.
         const { mapping, ...rest } = given;
-        const choices: LoadedChoices =
+        const choices: Partial<LoadedChoices> =
             mapping === undefined ? rest : { ...rest, mapping: byTableId(mapping, this.mapping) };
         const plan = this.plan(read, choices);
         // One entry per table name, the first table of a name giving what it held.

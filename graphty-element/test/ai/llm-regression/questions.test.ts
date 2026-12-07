@@ -42,14 +42,18 @@ afterEach(() => {
 });
 
 /**
- * The nodes a layer the assistant added paints.
+ * The nodes a layer the assistant added paints. A new project already holds rows of its own (its
+ * default look, Everything, paints every node), so a layer counts only when it was not there before
+ * the message.
  * @param session - The session.
+ * @param before - The layer ids the session held before the message.
  * @returns Their ids.
  */
-function styledNodes(session: GraphSession): string[] {
+function styledNodes(session: GraphSession, before: ReadonlySet<string>): string[] {
     return Object.keys(DEPARTMENTS).filter((id) =>
         session.styles.explain({ node: id }).contributions.some((contribution) => {
-            return session.styles.get(contribution.layerId) !== undefined;
+            const layer = session.styles.get(contribution.layerId);
+            return layer !== undefined && !before.has(layer.id);
         }),
     );
 }
@@ -58,6 +62,7 @@ describe.skipIf(skipIfNoApiKey())("questions on a real model", () => {
     it("asks which department, offering the three, and styles exactly the one answered", async () => {
         const session = await assistantSession(GRAPH);
         harness = await LlmRegressionTestHarness.create({ session, questions: true });
+        const before = new Set(session.styles.list().map((layer) => layer.id));
 
         // "in red": "highlight" alone a model reads as selecting about one time in three.
         const first = await harness.testPrompt("highlight the nodes in my favorite department in red");
@@ -67,7 +72,7 @@ describe.skipIf(skipIfNoApiKey())("questions on a real model", () => {
             assert.include(question.choices, dept, JSON.stringify(question));
         }
 
-        assert.deepStrictEqual(styledNodes(session), [], "nothing styled before the answer");
+        assert.deepStrictEqual(styledNodes(session, before), [], "nothing styled before the answer");
 
         let { result } = await harness.answerQuestion(question.id, "Sales");
         // A model may check once more before it acts; each further question is answered the same.
@@ -79,6 +84,6 @@ describe.skipIf(skipIfNoApiKey())("questions on a real model", () => {
 
         assert.strictEqual(result.code, "AI_COMPLETED", JSON.stringify(result));
         assert.isNotEmpty(result.llmText ?? "", "the model answers in text");
-        assert.deepStrictEqual(styledNodes(session), ["s1", "s2"]);
+        assert.deepStrictEqual(styledNodes(session, before), ["s1", "s2"]);
     });
 });

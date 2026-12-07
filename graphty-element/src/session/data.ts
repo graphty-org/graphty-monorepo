@@ -10458,7 +10458,7 @@ function movesRows(
  * @returns The choices.
  */
 function withReadRoles(entry: LoadedSource): LoadChoices {
-    const choices = entry.choices ?? {};
+    const choices: LoadChoices = entry.choices ?? {};
     const tables = Object.values(entry.mapping?.tables ?? {});
     const [read] = tables;
     if (choices.mapping !== undefined || read === undefined || tables.length !== 1) {
@@ -10633,7 +10633,7 @@ function hasRows(tables: CopyTables | undefined): tables is CopyTables {
  * @param options - The load's choices.
  * @returns The ones the compile reads.
  */
-function stepsChoices(options: ImportOptions): LoadedChoices {
+function stepsChoices(options: ImportOptions): Partial<LoadedChoices> {
     return Object.freeze(
         Object.fromEntries(
             (["key", "type", "space", "edges", "overlap"] as const)

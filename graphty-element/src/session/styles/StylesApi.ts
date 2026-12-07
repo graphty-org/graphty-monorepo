@@ -1778,8 +1778,6 @@ export interface StylesSources {
     readonly liftDrawn?: () => boolean;
     /** The scales a binding may name. Absent builds a registry holding the built-ins. */
     readonly scales?: ScaleRegistry;
-    /** Whether the file styles experiment is on, which decides the values a binding spreads over; absent reads on. */
-    readonly fileStyles?: () => boolean;
     /**
      * Where a run is looked up, for the two verbs that take one.
      *
@@ -2937,6 +2935,16 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const steady = branchesShown === null && viewPending === 0 && repainted.has(own);
         return steady ? prepared : (lastPainted.get(versionsOf(own)) ?? prepared);
     };
+
+    /**
+     * Whether {@link encodingOf} answers a layer from its last paint: an edited version not yet
+     * prepared. Its bindings then change when the repaint lands, even where a key spelling them
+     * (a `hidden` set, a paint function) cannot tell the two apart.
+     * @param own - The layer's compiled entry in the stack.
+     * @returns True while it is read from its last paint.
+     */
+    const readsLastPaint = (own: CompiledLayer): boolean =>
+        !repainted.has(own) && (sources.encoding?.(own).length ?? 0) === 0 && lastPainted.has(versionsOf(own));
 
     /**
      * The scale the last paint read each channel of one layer through, for a value-table edit that
@@ -5078,7 +5086,6 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             binding: filled,
             column,
             scales,
-            fileStyles: sources.fileStyles?.() !== false,
             asWritten: binding,
             ...(options.bins === undefined ? {} : { bins: options.bins }),
             ...(options.span === undefined ? {} : { span: options.span }),
@@ -5349,8 +5356,9 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * layer prepares the others' bindings again), and the layers of the row it is read over.
      * @param below - The row it reads beneath, if any.
      * @param over - The row it reads over, if any.
-     * @returns The key, or null while a layer waits for its repaint (it reads its last paint) or
-     *     a row is unknown, when the agreement is kept under the whole stack instead.
+     * @returns The key, or null while a branches view or a view change is pending, a layer is read
+     *     from its last paint or a row is unknown, when the agreement is kept under the whole stack
+     *     instead.
      */
     const agreementStackKey = (below: StyleRowId | undefined, over: StyleRowId | undefined): string | null => {
         if (branchesShown !== null || viewPending !== 0) {
@@ -5365,11 +5373,12 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             return null;
         }
         const entries = [...read, ...parts.flatMap((layer) => byId().get(layer.id) ?? [])];
-        const waiting = (entry: CompiledLayer): boolean => {
-            const own = byId().get(entry.layer.id);
-            return own !== undefined && !repainted.has(own);
-        };
-        if (entries.some((entry) => waiting(entry))) {
+        // A layer read from its last paint (an edit waiting for its repaint, issue #9981) is kept
+        // under the whole stack: the key cannot tell its old bindings from the new ones. A layer
+        // already prepared but waiting for its pass (a run's new layer) is spelled by the bindings
+        // it reads now, the ones the walk reads, so its answer is kept for when the pass lands
+        // (issue #11696).
+        if (entries.some((entry) => readsLastPaint(entry))) {
             return null;
         }
         return JSON.stringify(
@@ -6277,7 +6286,6 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 binding: palette === undefined ? rule : { ...rule, palette },
                 count: options.count,
                 scales,
-                fileStyles: sources.fileStyles?.() !== false,
             });
         },
 

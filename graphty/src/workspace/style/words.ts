@@ -449,6 +449,8 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.bends": "Bends",
     "edge.fanSpacing": "Fan spacing",
     "edge.fanned": "Fanned",
+    "edge.fanSlot": "Fan slot",
+    "edge.fanFrom": "Fan from",
     "edge.sourcePort": "Source port",
     "edge.targetPort": "Target port",
     "edge.arrowHead": "Target end",

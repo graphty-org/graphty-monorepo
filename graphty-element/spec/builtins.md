@@ -691,6 +691,15 @@ A file writes `true` and `false` as JSON booleans.
 
 A self-loop ignores its route.
 
+### Edge fan origins (`edge.fanFrom`)
+
+<!-- registry: edgeFanFroms -->
+
+| Name       | Definition                                                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `centers`  | A curve between the two node centers whose middle is the fan's offset off the line (drawn when unset; informative).                                                         |
+| `outlines` | A curve through an anchor twice the fan's offset off the middle of the line, from where the lines to the anchor leave the two nodes, so close or wide nodes bow it further. |
+
 ### Arrow sides (`edge.arrowHeadSide` and every other arrow side)
 
 <!-- registry: arrowSides -->

@@ -81,6 +81,7 @@ import {
 } from "./meshes/edgeTrim";
 import { TEE_DEPTH } from "./meshes/FilledArrowRenderer";
 import { batchUploadFrames } from "./meshes/FrameRoster";
+import type { LabelPlane } from "./meshes/LabelPlane";
 import type { ColumnRow } from "./meshes/NodeBatch";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { movingTexel } from "./meshes/pulledAnimatedLine";
@@ -226,6 +227,8 @@ const PULLED_LINE_KEYS = new Set([
     "bezier",
     "fanned",
     "fanSpacing",
+    "fanSlot",
+    "fanFrom",
     "arcRadius",
     "route",
     "arcHeight",
@@ -1477,8 +1480,8 @@ export class Edge {
     /** The texts {@link Edge.lineRoute} was read from, joined. See {@link syncContent}. */
     private drawnBends?: string;
 
-    /** The `line.fanSpacing` the edge's arc was last placed with. See {@link syncContent}. */
-    private drawnFanSpacing?: number;
+    /** The `line.fanSpacing`, `line.fanSlot` and `line.fanFrom` the edge's arc was last placed with, joined. See {@link syncContent}. */
+    private drawnFanSpacing?: string;
 
     /** The `line.fanned` the edge's arc was last placed with. See {@link syncContent}. */
     private drawnFanned?: boolean;
@@ -4338,9 +4341,25 @@ export class Edge {
         const support = raised ? null : this.supportVia();
         const via = support === null ? null : viaShare(src, dst, support);
         const fan = raised || via !== null ? null : this.fanOf(src, dst);
+        // a fan drawn from the nodes' outlines is a curve through a control point
+        // ponytail: a pulled line draws it as the curve between the centers with the anchored curve's middle, (out + 2
+        // anchor + into) / 4, whose control is twice that less the centers' middle; exact if pulled curves take a route
+        const anchored = this.fanAnchor(src, dst, fan);
+        const fanVia =
+            anchored === null
+                ? null
+                : viaShare(
+                      src,
+                      dst,
+                      anchored.out
+                          .add(anchored.into)
+                          .addInPlace(anchored.anchor.scale(2))
+                          .scaleInPlace(0.5)
+                          .subtractInPlace(Vector3.Center(src, dst)),
+                  );
         // `fanArc` bows to the left of the bundle's first edge; the span's bow is to the left of this one
         let bow: number | null = null;
-        if (fan !== null) {
+        if (fan !== null && fanVia === null) {
             bow = fan.forward ? fan.offset : -fan.offset;
         }
         // a curve that does not fan is drawn on its circle when it has a radius, as `bundleRoute` draws it
@@ -4355,7 +4374,7 @@ export class Edge {
                 bow,
                 radius,
                 height,
-                via,
+                via: via ?? fanVia,
                 globe: route === "great-circle",
                 straight: this.drawnStyle?.line?.bezier !== true,
             },
@@ -4766,8 +4785,9 @@ export class Edge {
         }
 
         // The fan spacing keys no mesh either: a new one only moves the arc.
-        if (style.line?.fanSpacing !== this.drawnFanSpacing) {
-            this.drawnFanSpacing = style.line?.fanSpacing;
+        const fan = `${String(style.line?.fanSpacing)} ${String(style.line?.fanSlot)} ${String(style.line?.fanFrom)}`;
+        if (fan !== this.drawnFanSpacing) {
+            this.drawnFanSpacing = fan;
             changed = true;
         }
 
@@ -5238,14 +5258,14 @@ export class Edge {
      * The meshes of the edge's texts that exist: its label, external label and end captions.
      * @returns Each mesh with the part it draws.
      */
-    private textMeshes(): [AbstractMesh, "label" | "xlabel" | "headLabel" | "tailLabel"][] {
+    private textMeshes(): [LabelPlane, "label" | "xlabel" | "headLabel" | "tailLabel"][] {
         const texts = [
             [this.label, "label"],
             [this.xlabelLabel, "xlabel"],
             [this.arrowHeadText, "headLabel"],
             [this.arrowTailText, "tailLabel"],
         ] as const;
-        const meshes: [AbstractMesh, "label" | "xlabel" | "headLabel" | "tailLabel"][] = [];
+        const meshes: [LabelPlane, "label" | "xlabel" | "headLabel" | "tailLabel"][] = [];
         for (const [text, part] of texts) {
             const labelMesh = text?.labelMesh;
             if (labelMesh && !labelMesh.isDisposed()) {
@@ -5395,6 +5415,24 @@ export class Edge {
             return arc === undefined ? EdgeMesh.createBezierLine(src, dst) : centerArc(src, dst, arc);
         }
 
+        const anchored = this.fanAnchor(src, dst, fan);
+        if (anchored !== null) {
+            // the anchored curve between the outlines, reached along the lines from the centers it leaves along
+            const { out, anchor, into } = anchored;
+            const curve = bezierThroughControls([
+                out.x,
+                out.y,
+                out.z,
+                anchor.x,
+                anchor.y,
+                anchor.z,
+                into.x,
+                into.y,
+                into.z,
+            ]);
+            return [src.x, src.y, src.z, ...curve, dst.x, dst.y, dst.z];
+        }
+
         const { offset, forward } = fan;
         if (offset === 0) {
             // the middle of an evenly spread bundle keeps the line, curved or not; its middle point
@@ -5404,6 +5442,40 @@ export class Edge {
         }
 
         return fanArc(src, dst, forward ? src : dst, forward ? dst : src, offset);
+    }
+
+    /**
+     * A fanned curve drawn from its nodes' outlines (`line.fanFrom` "outlines"), as Cytoscape desktop draws one: the
+     * quadratic curve through an anchor twice the fan's offset off the middle of the line, from where the line from
+     * each center to that anchor leaves its node.
+     * @param src - The source node's center.
+     * @param dst - The target node's center.
+     * @param fan - The edge's fan ({@link Edge.fanOf}), or null.
+     * @returns Where the curve leaves the source, its anchor and where it meets the target, or null for a fan drawn
+     *     between the centers, the middle of a bundle or no fan.
+     */
+    private fanAnchor(
+        src: Vector3,
+        dst: Vector3,
+        fan: { offset: number; forward: boolean } | null,
+    ): { out: Vector3; anchor: Vector3; into: Vector3 } | null {
+        if (fan === null || fan.offset === 0 || this.drawnStyle?.line?.fanFrom !== "outlines") {
+            return null;
+        }
+
+        const [left, right] = fan.forward ? [src, dst] : [dst, src];
+        const dx = right.x - left.x;
+        const dy = right.y - left.y;
+        const length = Math.hypot(dx, dy) || 1;
+        const mid = Vector3.Center(src, dst);
+        const anchor = new Vector3(
+            mid.x - (dy / length) * 2 * fan.offset,
+            mid.y + (dx / length) * 2 * fan.offset,
+            mid.z,
+        );
+        const out = this.leaveNode(this.endMeasure("source"), src, anchor);
+        const into = this.leaveNode(this.endMeasure("target"), dst, anchor);
+        return { out, anchor, into };
     }
 
     /**
@@ -5423,13 +5495,17 @@ export class Edge {
             return null;
         }
 
-        const slot = fanSlot(
-            members.map((e) => typeof e !== "number" && e.fans),
-            rank,
-        );
+        // a slot the style sets is to the left of the edge's own direction
+        const set = this.drawnStyle?.line?.fanSlot;
+        const slot =
+            set ??
+            fanSlot(
+                members.map((e) => typeof e !== "number" && e.fans),
+                rank,
+            );
         const radius = Math.max(Edge.radiusOf(this.endMeasure("source")), Edge.radiusOf(this.endMeasure("target")));
         const offset = fanOffset(slot, count, radius, Vector3.Distance(src, dst), this.drawnStyle?.line?.fanSpacing);
-        return { offset, forward: firstSource === this.srcId };
+        return { offset, forward: set !== undefined || firstSource === this.srcId };
     }
 
     /**

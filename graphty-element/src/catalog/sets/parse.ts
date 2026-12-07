@@ -28,6 +28,7 @@
 
 import { GraphtyError } from "../../errors/GraphtyError";
 import { noteFieldOf } from "../../session/notes/paths";
+import { ELEMENT_STATES } from "../element-states";
 import type { EdgeMember, EdgeReading, Scope, SetDefinition } from "../types";
 import { canonicalSetDefinition, DEFINITION_FIELDS, EDGE_MEMBER_FIELDS, runIdOfRef } from "./canonical";
 
@@ -838,17 +839,6 @@ function checkStepEnums(step: Loose): void {
     }
 }
 
-/** The states a `state` leaf reads. */
-const ELEMENT_STATES: ReadonlySet<string> = new Set([
-    "selected",
-    "hovered",
-    "ghosted",
-    "filteredOut",
-    "outsideWindow",
-    "pinned",
-    "peeked",
-]);
-
 /**
  * Check one rule tree node, all the way down.
  * @param value - The candidate node.
@@ -938,8 +928,8 @@ function checkTree(value: unknown, walker: Walker): void {
         case "state":
             known(["state"]);
 
-            if (!ELEMENT_STATES.has(value.state as string)) {
-                throw bad(`A "state" leaf reads one of ${[...ELEMENT_STATES].join(", ")}.`, { state: value.state });
+            if (!(ELEMENT_STATES as readonly unknown[]).includes(value.state)) {
+                throw bad(`A "state" leaf reads one of ${ELEMENT_STATES.join(", ")}.`, { state: value.state });
             }
 
             return;

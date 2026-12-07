@@ -68,6 +68,7 @@ import { LoadFromSourceOptions } from '@graphty/graph-io';
 import type { LocationFormat } from 'babylonjs-map/location';
 import { LOSS } from '@graphty/graph-io';
 import type { MapSourceId } from 'babylonjs-map';
+import type { Material } from '@babylonjs/core/Materials/material.js';
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { ModelFormat } from 'babylonjs-models/detect';
@@ -697,6 +698,9 @@ export interface CameraWaypoint {
 }
 
 // @public
+export type CanvasKeyAction = "zoom-in" | "zoom-out" | "pan-up" | "pan-down" | "pan-left" | "pan-right" | "turn-up" | "turn-down" | "turn-left" | "turn-right" | "roll-left" | "roll-right";
+
+// @public
 export interface Capabilities {
     readonly acceleration: AccelerationStatus;
     readonly calibration: CalibrationRecord | null;
@@ -941,7 +945,11 @@ export class DataManager implements Manager {
     notePainted(dirty: ReadonlySet<string> | null): void;
     // @internal
     notePaintQueued(): void;
+    // @internal
+    peekUndirected(snapshot: GraphSnapshot): DerivedGraph | undefined;
     get positions(): ReadonlyElementPositions;
+    // @internal
+    publishProgress(change: ProgressChange): void;
     get rankSets(): readonly RankSet[];
     reconcile(slice: GraphSlice, dirty: ReadonlySet<string>, cause: HistoryCause): {
         added: number;
@@ -1149,8 +1157,11 @@ export type EasingName = "linear" | "easeIn" | "easeOut" | "easeInOut";
 // @public
 export class Edge {
     constructor(graph: Graph | GraphContext, srcNodeId: NodeIdType, dstNodeId: NodeIdType, edgeId: number, paint: EdgePaint, data: AdHocData, opts?: EdgeOpts);
+    // @internal
+    appendDrawnCurve(out: number[]): number;
     applySessionPaint(paint: EdgePaint): void;
-    arrowCap: ArrowCap | null;
+    get arrowCap(): ArrowCap | null;
+    set arrowCap(cap: ArrowCap | null);
     get arrowHeadStackCaps(): readonly ArrowCap[];
     // (undocumented)
     arrowHeadText: RichTextLabel | null;
@@ -1166,6 +1177,8 @@ export class Edge {
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
+    // @internal
+    get builtMesh(): AbstractMesh | PatternedLineMesh | undefined;
     // @internal
     columnEnd(end: "source" | "target"): ColumnRow | undefined;
     get data(): AdHocData;
@@ -1226,7 +1239,8 @@ export class Edge {
     isSelected(): boolean;
     // (undocumented)
     label: RichTextLabel | null;
-    mesh: AbstractMesh | PatternedLineMesh;
+    get mesh(): AbstractMesh | PatternedLineMesh;
+    set mesh(mesh: AbstractMesh | PatternedLineMesh);
     // (undocumented)
     opts: EdgeOpts;
     get parallelCount(): number;
@@ -1283,7 +1297,7 @@ export const EDGE_CONSTANTS: {
     readonly DEFAULT_ARROW_OPACITY: 1;
     readonly DEFAULT_LINE_OPACITY: 1;
     readonly ARROW_DOT_RADIUS_MULTIPLIER: 0.15;
-    readonly ARROW_SPHERE_DOT_DIAMETER_RATIO: 0.25;
+    readonly ARROW_SPHERE_DOT_DIAMETER_RATIO: 1;
     readonly ARROW_DIAMOND_ASPECT_RATIO: 1.5;
     readonly ARROW_BOX_ASPECT_RATIO: 1;
     readonly ARROW_CROW_FORK_ANGLE: 30;
@@ -1312,11 +1326,30 @@ export interface EdgeAddEvent {
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 // @public
-export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent;
+export interface EdgeClickEvent {
+    button: number;
+    edgeId: EdgeId;
+    modifiers: {
+        shift: boolean;
+        ctrl: boolean;
+        alt: boolean;
+        meta: boolean;
+    };
+    source: NodeId;
+    target: NodeId;
+    type: "edge-click";
+}
+
+// @public
+export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent | EdgeClickEvent;
 
 // @public
 export interface EdgeEventDetail {
+    button?: number;
     edgeId: EdgeId;
+    modifiers?: EdgeClickEvent["modifiers"];
+    source?: NodeId;
+    target?: NodeId;
     tooltip?: string;
 }
 
@@ -1578,6 +1611,7 @@ export const EdgeStyle: z.ZodObject<{
                 box: "box";
                 words: "words";
             }>>;
+            turnFirst: z.ZodOptional<z.ZodBoolean>;
             box: z.ZodOptional<z.ZodEnum<{
                 words: "words";
                 "words-at-side": "words-at-side";
@@ -1887,6 +1921,7 @@ export const EdgeStyle: z.ZodObject<{
                 box: "box";
                 words: "words";
             }>>;
+            turnFirst: z.ZodOptional<z.ZodBoolean>;
             box: z.ZodOptional<z.ZodEnum<{
                 words: "words";
                 "words-at-side": "words-at-side";
@@ -2362,6 +2397,7 @@ export const EdgeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -2616,6 +2652,7 @@ export const EdgeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -2870,6 +2907,7 @@ export const EdgeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -3129,7 +3167,7 @@ export type ExportScope = RuleTree | "all" | "shown" | "selection" | {
 export type ExportStyleLossCode = (typeof EXPORT_STYLE_LOSS_CODES)[number];
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "cosmograph" | "file-styles" | "source-steps" | "source-references";
+export type FeatureId = "data-management" | "location-map" | "source-steps" | "source-references";
 
 // @public
 export interface FigureOptions {
@@ -3352,6 +3390,7 @@ export class Graph implements GraphContext {
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     // (undocumented)
     camera: CameraManager;
+    cameraStep(action: CanvasKeyAction): void;
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
     cancelAiCommand(): void;
     cancelAnimationCapture(): boolean;
@@ -3943,6 +3982,7 @@ export class Graphty extends LitElement {
     set batchedAboveNodes(value: number | undefined);
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
     get cameraPlaced(): boolean;
+    cameraStep(action: CanvasKeyAction): void;
     get cameraTransitionDuration(): number | undefined;
     set cameraTransitionDuration(value: number | undefined);
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
@@ -5185,6 +5225,13 @@ export type GraphtyErrorCode =
 */
 | "E_JOIN_SPACE_SAME"
 /**
+* A link join (`shape: "link"`) linked no pair of nodes, so it would add nothing. `details` are
+* `{ shape, pairsLinked, valuesOverCap, pairsBelowMin, maxShared, minShared }`: values held by
+* more than `maxShared` nodes were left unused, and pairs sharing fewer than `minShared` values
+* were not linked. The caller raises `maxShared`, lowers `minShared` or links other columns.
+*/
+| "E_JOIN_NO_LINKS"
+/**
 * A merge or Make an edge reads node rows the source does not hold. `details.source` is the
 * source. Experimental: the source-steps experiment.
 */
@@ -6025,6 +6072,8 @@ export abstract class LayoutEngine {
     protected removeNode(_n: Node_2): void;
     // @internal
     rowRecord: ((row: number) => unknown) | null;
+    // @internal
+    protected get rowTaker(): RowBodies | null;
     static scoped: boolean;
     protected setFollowers(rows: ReadonlySet<number> | null, members?: ReadonlyMap<number, readonly number[]>): void;
     setHoldMask(mask: NodeMask | null, rows: number): void;
@@ -6033,6 +6082,8 @@ export abstract class LayoutEngine {
     protected get shownView(): WorkingView | null;
     // @internal
     get spacesBySize(): boolean;
+    // @internal
+    get startsFromArrangement(): boolean;
     abstract step(): void;
     // @internal
     storeRowOf: ((id: NodeIdType) => number) | null;
@@ -6124,6 +6175,8 @@ export class LayoutManager implements Manager {
     steppedPublishes: number;
     // @internal
     takeFrameHold(): boolean;
+    // @internal
+    tookRowsOnly(): boolean;
     updatePositions(nodes: Node_2[]): Promise<void>;
     updateStyles(styles: Styles): void;
     // @internal
@@ -6397,6 +6450,8 @@ class Node_2 implements ModelUser {
     // @internal
     drawShrunk(scale: number, whole: number): void;
     // @internal
+    edgeEndsMeasured: boolean;
+    // @internal
     framingBounds(): {
         min: Vector3;
         max: Vector3;
@@ -6480,7 +6535,7 @@ class Node_2 implements ModelUser {
     resampleLabel(): void;
     get roundRadius(): number | null;
     // @internal
-    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean): {
+    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean, borderReach?: number): {
         source: Mesh;
         matrix: ArrayLike<number>;
     } | null;
@@ -6607,7 +6662,8 @@ export interface NodeGenericEvent {
 // @public
 export interface NodeHoverEvent {
     data: Record<string, unknown>;
-    node: Node_2;
+    node?: Node_2;
+    nodeId: NodeIdType_2;
     type: "node-hover";
 }
 
@@ -6733,8 +6789,8 @@ export const NodeStyle: z.ZodObject<{
         size: z.ZodOptional<z.ZodNumber>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             scale: "scale";
-            uniform: "uniform";
             diameter: "diameter";
+            uniform: "uniform";
         }>>;
         sizeSpace: z.ZodOptional<z.ZodEnum<{
             screen: "screen";
@@ -7349,6 +7405,7 @@ export const NodeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -7603,6 +7660,7 @@ export const NodeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -7857,6 +7915,7 @@ export const NodeStyle: z.ZodObject<{
             box: "box";
             words: "words";
         }>>;
+        turnFirst: z.ZodOptional<z.ZodBoolean>;
         box: z.ZodOptional<z.ZodEnum<{
             words: "words";
             "words-at-side": "words-at-side";
@@ -8334,7 +8393,7 @@ export interface ProgressChange {
         readonly name?: string;
         readonly url?: string;
     };
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "dimension" | "layout" | "paint";
     readonly total: number | null;
     readonly unit?: "bytes";
 }
@@ -8576,7 +8635,7 @@ export { Recording }
 export { recordingFrom }
 
 // @public
-export const RED_BLUE_COLORS: readonly ["#67001f", "#b2182b", "#d6604d", "#f4a582", "#fddbc7", "#f7f7f7", "#d1e5f0", "#92c5de", "#4393c3", "#2166ac"];
+export const RED_BLUE_COLORS: readonly ["#67001f", "#b2182b", "#d6604d", "#f4a582", "#fddbc7", "#f7f7f7", "#d1e5f0", "#92c5de", "#4393c3", "#2166ac", "#053061"];
 
 // @public
 export interface ReducedMotionChangedEvent {
@@ -8643,7 +8702,7 @@ export class RenderManager implements Manager {
     // @internal
     fencedFrames(): number;
     // @internal
-    frameDrawn(throughHold?: boolean): Promise<void>;
+    frameDrawn(throughHold?: boolean, orRest?: boolean): Promise<void>;
     getRenderStats(): {
         fps: number;
         activeMeshes: number;
@@ -8891,6 +8950,7 @@ export const RichTextStyle: z.ZodObject<{
         box: "box";
         words: "words";
     }>>;
+    turnFirst: z.ZodOptional<z.ZodBoolean>;
     box: z.ZodOptional<z.ZodEnum<{
         words: "words";
         "words-at-side": "words-at-side";
@@ -9822,6 +9882,8 @@ export class UpdateManager implements Manager {
     viewMoved(): void;
     // @internal
     viewSizedNodeDisposed(node: Node_2): void;
+    // @internal
+    whatTheGpuOwes(): string | null;
     whyFrameIsNotStable(): string;
     get zoomToFitCompleted(): boolean;
 }

@@ -1,5 +1,7 @@
 import { type F32, INVALID_INDEX, remapArray, type U8, type U32 } from "@graphty/graph-format";
 
+import { pushAll } from "../utils/pushAll";
+
 /** Floats per node: x, y, z, in SCENE units. */
 export const POSITION_COMPONENTS = 3;
 
@@ -271,7 +273,14 @@ export class ElementPositions {
             return null;
         }
 
-        return this.changedRows.slice(changes - this.changedFrom);
+        // An indexed copy of the tail: what is copied is what changed, never the log before it.
+        const log = this.changedRows;
+        const rows: number[] = [];
+        for (let at = changes - this.changedFrom; at < log.length; at++) {
+            rows.push(log[at]);
+        }
+
+        return rows;
     }
 
     /**
@@ -282,7 +291,7 @@ export class ElementPositions {
     private noteChanged(rows: readonly number[]): void {
         const log = this.changedRows;
         if (log !== null && log.length + rows.length <= Math.max(MOST_LOGGED, this.rows >>> 4)) {
-            log.push(...rows);
+            pushAll(log, rows);
             return;
         }
 

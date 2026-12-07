@@ -71,7 +71,6 @@ import {
     withCommonWriterOptions,
 } from "../catalog/writerRegistry";
 import { GraphtyError } from "../errors";
-import { featureOff } from "../features/resolve";
 import type { PendingWorkProgress } from "../managers/OperationQueueManager";
 import { inputCountersOf } from "../session/attributes";
 import { SOURCE_VALUE } from "../session/commands/data";
@@ -82,6 +81,7 @@ import { resolveEdgeWeight } from "../session/project/ingest";
 import { partitionGroupRanks } from "../session/results/pageColumns";
 import { resultFieldOf } from "../session/results/RunResult";
 import type { CodedFact, CodedFactParam } from "../session/shared";
+import { floorLayerIds } from "../session/styles/defaultLook";
 import type { ExportStyleLossCode } from "../session/styles/fileStyles/codes";
 import { layersToStyles } from "../session/styles/fileStyles/fromLayers";
 import type { EdgeRecord, GraphSession, GroupTableOptions, NodeRecord } from "../session/types";
@@ -414,7 +414,6 @@ interface ExportBuildOptions {
     readonly nodesOnly?: boolean;
     /**
      * Write the graph's styles through the format's style writer. The `styles` option every writer takes; off by default.
-     * @experimental file-styles
      */
     readonly styles?: boolean;
     /** The format written, which decides how node coordinates are spelled. */
@@ -1337,12 +1336,6 @@ export function exportSession(
         });
     }
 
-    // Writing a graph's styles into a file is the file styles experiment.
-    const fileStyles = session.features.enabled.includes("file-styles");
-    if (writerOptions.styles === true && !fileStyles) {
-        throw featureOff("file-styles", "styles");
-    }
-
     const writer = writerFor(format, writerOptions);
     const chosen = exportRows(session, scope, writer.build.nodesOnly === true);
     // One record build serves the snapshot and the style writer alike.
@@ -1370,7 +1363,7 @@ export function exportSession(
         return writeWith(writer, built.snapshot, format, [...built.notes, ...styles.notes], styles);
     }
 
-    const layers = fileStyles ? ownLayers(session) : 0;
+    const layers = ownLayers(session);
     const notExported: ElementLossNote[] =
         layers === 0
             ? []
@@ -1386,12 +1379,15 @@ export function exportSession(
 }
 
 /**
- * How many layers of the session's own the stack holds: every layer but the element's.
+ * How many layers the stack holds above its floor (the bottom row that selects everything, the
+ * base look every element starts from, which a file read without styles is drawn with too).
  * @param session - The session.
  * @returns The count.
  */
 function ownLayers(session: GraphSession): number {
-    return session.styles.list().filter((layer) => layer.source.by !== "element").length;
+    const layers = session.styles.list();
+    const floor = floorLayerIds(layers);
+    return layers.filter((layer) => !floor.has(layer.id)).length;
 }
 
 /** The session's styles as an export writes them. */

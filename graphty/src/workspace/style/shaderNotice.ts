@@ -3,7 +3,6 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 
 import { findTreeRow } from "../graph-place/rows";
 import type { Notice, WorkspaceStore } from "../state/store";
-import { panelsInView } from "../time/timeActions";
 import { topmostRow } from "./row";
 import { EDITOR_WORDS } from "./words";
 
@@ -45,7 +44,6 @@ function showInStyle(
         return () => {
             store.set({
                 ...shown,
-                ...panelsInView(),
                 inspected: { kind: "graph", tab: "style" },
                 tabs: { ...store.get().tabs, graph: "style" },
                 shaderNext: "background",
@@ -63,7 +61,6 @@ function showInStyle(
         const side = target === "edge" ? "edge" : "node";
         store.set({
             ...shown,
-            ...panelsInView(),
             inspected: { kind: "layer-row", id, tab: "style" },
             tabs: { ...store.get().tabs, "layer-row": "style" },
             styleSide: side,

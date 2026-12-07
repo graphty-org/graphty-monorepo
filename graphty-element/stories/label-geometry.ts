@@ -16,8 +16,9 @@
  * these exist to catch.
  */
 
-import { type AbstractMesh, DynamicTexture, type Mesh, type StandardMaterial } from "@babylonjs/core";
+import { DynamicTexture, type StandardMaterial, type TransformNode } from "@babylonjs/core";
 
+import type { LabelPlane } from "../src/meshes/LabelPlane";
 import { labelInternals } from "../src/meshes/RichTextLabel";
 import { drawnFrames } from "../test/helpers/drawn-frames";
 import type { Drawn } from "./assertions";
@@ -149,7 +150,7 @@ const ABSENT: Omit<LabelGeometry, "id"> = {
  * @returns Everything measurable about the ink, or null when there is no texture to read.
  */
 function measure(
-    plane: AbstractMesh,
+    plane: TransformNode,
     only: readonly [number, number, number] | null,
 ): Omit<LabelGeometry, "id" | "drawn" | "offset" | "scale" | "alpha"> | null {
     // A plane the label atlas draws has no material: its texture is the label's own.
@@ -543,7 +544,7 @@ export async function labelMotion(scene: Drawn, frames = 20): Promise<{ scale: n
     const planes = scene.graph
         .getNodes()
         .map((node) => node.label?.labelMesh ?? null)
-        .filter((plane): plane is Mesh => plane !== null && !plane.isDisposed());
+        .filter((plane): plane is LabelPlane => plane !== null && !plane.isDisposed());
 
     const before = planes.map((plane) => ({
         scale: plane.scaling.x,

@@ -6,7 +6,6 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
-import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
@@ -16,6 +15,7 @@ import { BadgeStyleManager } from "../BadgeStyleManager";
 import { type RichTextStyleType } from "../config";
 import { DEFAULT_LABEL_GRADIENT_COLORS } from "../config/RichTextStyle";
 import { GraphtyLogger, type Logger } from "../logging";
+import { syncWorldMatrix } from "../render/syncWorldMatrix";
 import { toColorValue } from "../session/styles/channels";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { addGradientStops, gradientOffsets } from "./edgeGradient";
@@ -27,6 +27,7 @@ import {
     buildMaterial,
     deferLabelRelease,
     giveAlphaQuietly,
+    parkTexture,
     PREMULTIPLIED_ALPHA_MODE,
     setUpQuietly,
     uploadPremultiplied,
@@ -34,11 +35,12 @@ import {
 import { closeGlyphRect, closeHitFractions, closeReserve, drawCloseGlyph, markCloseLabel } from "./labelClose";
 import { keepOnEyeLine } from "./labelEyeLine";
 import { fontFamilies, noteLabelFont } from "./labelFonts";
+import { LabelPlane } from "./LabelPlane";
 import { fitToScreen, type LabelPlacement, type PlacementBounds } from "./labelScreenFit";
 import { type LabelTable, layoutLabelTable, readLabelTable, roundedBoxOutline, type TableDrawing } from "./labelTable";
 import { LabelTexture } from "./LabelTexture";
 import { fitTexturesToScreen, noteUploadOwed } from "./labelTextureFit";
-import { labelBoxOf } from "./NodeShapeGeometry";
+import { LabelAnchor, labelBoxOf } from "./NodeShapeGeometry";
 import { drawablePicture } from "./pictureSize";
 import { type ContentArea as PointerContentArea, type PointerDirection, PointerRenderer } from "./PointerRenderer";
 import { RichTextAnimator } from "./RichTextAnimator";
@@ -52,6 +54,9 @@ const logger: Logger = GraphtyLogger.getLogger(["graphty", "meshes", "label"]);
 const depthFadeFrames = new FrameRoster();
 /** The labels with a `minScreenSize`, each shown or hidden by its size on screen before every frame. */
 const minScreenSizeFrames = new FrameRoster();
+
+/** Where a label drawn from the atlas is, for its size on screen; see `screenFit`. */
+const unturnedAt = new Vector3();
 
 /** What a label hangs beside before it has been placed. */
 const NO_BOUNDS: PlacementBounds = { min: Vector3.Zero(), max: Vector3.Zero(), z: 0 };
@@ -80,26 +85,37 @@ export function keepLabelDepth(scene: Scene, twoD: boolean): void {
 }
 
 /** Each scene's label planes, so a test of the labels under a point need not walk `scene.meshes`. */
-const labelPlanes = new WeakMap<Scene, Set<Mesh>>();
+const labelPlanes = new WeakMap<Scene, Set<LabelPlane>>();
 
 /**
  * A scene's label planes, every one made and not yet disposed, pickable or not.
  * @param scene - The scene.
  * @returns The planes, or undefined when the scene has made none.
  */
-export function labelPlanesOf(scene: Scene): ReadonlySet<Mesh> | undefined {
+export function labelPlanesOf(scene: Scene): ReadonlySet<LabelPlane> | undefined {
     return labelPlanes.get(scene);
 }
 
+/** The one canvas every label measures its words on; see {@link withMeasuringContext}. */
+let measuringContext: CanvasRenderingContext2D | null | undefined;
+
 /**
- * A label's plane. While another draw shows the label (the label atlas or the glyph draw), the plane only places,
- * declutters and picks it, its layer mask is 0, and it has no material of its own (issue #10978): it is ready then,
- * so the scene's readiness walk builds no shader state for it, which at 100,000 labels was a material, its uniform
- * buffer and its defines each, for planes nothing draws.
+ * Measure on the one canvas all labels share, its state (font, kerning, ...) put back afterwards. Each label made a
+ * canvas and a context of its own only to measure its words, and threw both away: a third of the canvases, and about
+ * a fifth of the canvas contexts, that turning labels on at 10,000 nodes made (issue #11462).
+ * @param measure - Measures on the context; not called where no 2D canvas can be made.
  */
-class LabelPlane extends Mesh {
-    override isReady(completeCheck = false, forceInstanceSupport = false): boolean {
-        return this.layerMask === 0 || super.isReady(completeCheck, forceInstanceSupport);
+function withMeasuringContext(measure: (ctx: CanvasRenderingContext2D) => void): void {
+    measuringContext ??= document.createElement("canvas").getContext("2d");
+    const ctx = measuringContext;
+    if (ctx === null) {
+        return;
+    }
+    ctx.save();
+    try {
+        measure(ctx);
+    } finally {
+        ctx.restore();
     }
 }
 
@@ -130,6 +146,9 @@ function deviceScale(): number {
 /** The scenes being captured larger than their canvas; see {@link RichTextLabel.setCaptureScale}. */
 const capturing = new WeakSet<Scene>();
 
+/** The scenes whose let-go labels are painted again after a lost context; see `redrawParkedOnRestore`. */
+const restoreWatched = new WeakSet<Scene>();
+
 /** The labels drawn in each scene, for {@link RichTextLabel.setCaptureScale} and the texture sweep. */
 const sceneLabels = new WeakMap<Scene, Set<RichTextLabel>>();
 
@@ -139,7 +158,7 @@ const sceneLabels = new WeakMap<Scene, Set<RichTextLabel>>();
  * @param scene - The scene.
  * @yields Each such plane.
  */
-export function* undrawnLabelPlanes(scene: Scene): Generator<Mesh> {
+export function* undrawnLabelPlanes(scene: Scene): Generator<LabelPlane> {
     for (const label of sceneLabels.get(scene) ?? []) {
         const plane = label.labelMesh;
         if (plane?.layerMask === 0) {
@@ -252,7 +271,7 @@ interface InternalBadgeProperties {
 
 // Additional runtime properties that can be passed to RichTextLabel
 interface RuntimeProperties {
-    attachTo?: AbstractMesh | Vector3;
+    attachTo?: AbstractMesh | LabelAnchor | Vector3;
     /**
      * Draw over the whole graph instead of sorting by depth with it. A tooltip sets this; an
      * ordinary label does not, so in 3D a node or an edge nearer the camera passes in front of it
@@ -333,6 +352,7 @@ type ResolvedRichTextLabelOptions = RequiredExceptOptional<
     | "shiftY"
     | "shiftOf"
     | "gapOf"
+    | "turnFirst"
     | "box"
     | "_badgeType"
     | "_smartSizing"
@@ -351,7 +371,7 @@ type ResolvedRichTextLabelOptions = RequiredExceptOptional<
     badge: BadgeType;
     icon: string | undefined;
     progress: number | undefined;
-    attachTo: AbstractMesh | Vector3 | undefined;
+    attachTo: AbstractMesh | LabelAnchor | Vector3 | undefined;
     _badgeType: BadgeType;
     _smartSizing: boolean | undefined;
     _paddingRatio: number | undefined;
@@ -575,11 +595,11 @@ export const labelInternals = {} as {
      * The texture a label plane's words are drawn on, whoever draws the plane: a plane the label atlas draws has no
      * material to find it through (issue #10978). Null for a plane that is not a label's, or a glyph-drawn label.
      */
-    textureOf(plane: AbstractMesh): DynamicTexture | null;
+    textureOf(plane: TransformNode): DynamicTexture | null;
 };
 
 /** Each label plane's label, for {@link labelInternals}. */
-const planeLabels = new WeakMap<AbstractMesh, RichTextLabel>();
+const planeLabels = new WeakMap<TransformNode, RichTextLabel>();
 
 /**
  * Rich text label with support for formatting, badges, animations, and speech bubble pointers
@@ -595,12 +615,16 @@ export class RichTextLabel {
             imageRoom: label.imageRoom,
             imageBox: label.imagePicture() === null ? null : label.imageBox(),
         });
-        labelInternals.textureOf = (plane) => planeLabels.get(plane)?.texture ?? null;
+        labelInternals.textureOf = (plane) => {
+            const label = planeLabels.get(plane);
+            label?.wake();
+            return label?.texture ?? null;
+        };
     }
 
     private readonly scene: Scene;
     private readonly options: ResolvedRichTextLabelOptions;
-    private mesh: Mesh | null = null;
+    private mesh: LabelPlane | null = null;
     /** Its glyphs in the scene's glyph draw, while it is glyph-drawn; see {@link GlyphLabels}. */
     private glyphEntry: GlyphLabelEntry | null = null;
     private texture: DynamicTexture | null = null;
@@ -690,6 +714,11 @@ export class RichTextLabel {
      */
     private uploadOwed = false;
 
+    /**
+     * Whether the label's texture was let go because the label atlas holds what it drew; it is made again when the
+     * label must be drawn anew (see {@link parkIfAtlasHolds}).
+     */
+    private parked = false;
     /** Whether the scene's label atlas draws the label, its plane drawing nothing; see {@link drawInAtlas}. */
     private inAtlas = false;
 
@@ -724,6 +753,11 @@ export class RichTextLabel {
      * @param scale - Output pixels per canvas pixel.
      */
     private uploadForCapture(camera: Camera | null, scale: number): void {
+        if (this.parked && scale === 1) {
+            // The atlas holds it at its size on screen already.
+            return;
+        }
+        this.wake();
         const { texture } = this;
         if (!(texture instanceof LabelTexture)) {
             return;
@@ -736,7 +770,7 @@ export class RichTextLabel {
 
         if (this.uploadAt(texture, perEm) || this.uploadOwed) {
             this.uploadOwed = false;
-            uploadPremultiplied(texture);
+            this.upload(texture);
         }
     }
 
@@ -765,13 +799,14 @@ export class RichTextLabel {
             // One canvas pixel in the world, as `_createMesh` sizes the plane.
             const perPixel = (label.lineHeightInWorld() * label.heightInLines) / height;
             const lines = Math.max(1, label.parsedContent.length);
-            const ctx = document.createElement("canvas").getContext("2d");
             const first = label.parsedContent.find(hasWords);
             let ink = { ascent: 0, descent: 0 };
-            if (ctx !== null && first !== undefined) {
-                // measured with the glyphs it is drawn with, as `_calculateDimensions` measures
-                ctx.textRendering = "geometricPrecision";
-                ink = measureLine(ctx, first, label.options);
+            if (first !== undefined) {
+                withMeasuringContext((ctx) => {
+                    // measured with the glyphs it is drawn with, as `_calculateDimensions` measures
+                    ctx.textRendering = "geometricPrecision";
+                    ink = measureLine(ctx, first, label.options);
+                });
             }
             return {
                 width: label.textSize.width * perPixel,
@@ -1102,11 +1137,12 @@ export class RichTextLabel {
     }
 
     private _calculateDimensions(): void {
-        const tempCanvas = document.createElement("canvas");
-        const tempCtx = tempCanvas.getContext("2d");
-        if (!tempCtx) {
-            return;
-        }
+        withMeasuringContext((tempCtx) => {
+            this.measureDimensions(tempCtx);
+        });
+    }
+
+    private measureDimensions(tempCtx: CanvasRenderingContext2D): void {
         // measured with the glyphs it is drawn with (see _drawContent)
         tempCtx.textRendering = "geometricPrecision";
 
@@ -1536,8 +1572,17 @@ export class RichTextLabel {
      * @returns True when it was uploaded again.
      */
     public fitTextureToScreen(camera: Camera): boolean {
-        const { mesh, texture } = this;
+        const { mesh } = this;
         const shown = mesh?.isEnabled() === true && mesh.isVisible && mesh.visibility > 0;
+        if (this.parked) {
+            // Made again only when it must be uploaded at another size.
+            const target = shown ? this.screenFit(camera, null) : undefined;
+            if (target === undefined || target === this.screenTexelsPerEm) {
+                return false;
+            }
+            this.wake();
+        }
+        const { texture } = this;
         if (!(texture instanceof LabelTexture)) {
             return false;
         }
@@ -1554,7 +1599,7 @@ export class RichTextLabel {
         this.uploadOwed = false;
         this.screenTexelsPerEm = target;
         this.uploadAt(texture, this.screenTexelsPerEm);
-        uploadPremultiplied(texture);
+        this.upload(texture);
         return true;
     }
 
@@ -1566,16 +1611,18 @@ export class RichTextLabel {
      * @returns The texels per em, null to upload its canvas whole, or undefined when the label is not fitted: it does
      * not size its texture to its words, it is drawn for a capture, or it has no plane in front of the camera.
      */
-    private screenFit(camera: Camera, texture: LabelTexture): number | null | undefined {
+    private screenFit(camera: Camera, texture: LabelTexture | null): number | null | undefined {
         const { mesh } = this;
         if (!this.screenFittable() || !mesh) {
             return undefined;
         }
 
-        // Its world matrix as of now: the node it hangs from may have been rescaled this frame
-        // (`node.sizeSpace`), after Babylon last computed the label's.
-        mesh.computeWorldMatrix(true);
         // Pixels of the drawn frame: the canvas's CSS pixels times the element's pixel ratio.
+        if (!this.inAtlas) {
+            // Its world matrix as of now: the node it hangs from may have been rescaled this frame
+            // (`node.sizeSpace`), after Babylon last computed the label's. Not forced: see syncWorldMatrix.
+            syncWorldMatrix(mesh);
+        }
         const onScreen = this.screenFontPx(camera);
         if (onScreen <= 0) {
             return undefined;
@@ -1654,7 +1701,74 @@ export class RichTextLabel {
             }
         }
 
+        this.upload(texture);
+    }
+
+    /**
+     * Upload the texture, and let it go if the label atlas took the upload.
+     * @param texture - The label's texture.
+     */
+    private upload(texture: DynamicTexture): void {
         uploadPremultiplied(texture);
+        this.parkIfAtlasHolds();
+    }
+
+    /**
+     * Let go of the label's texture and canvas while the label atlas holds what it drew and nothing else draws it
+     * (issue #11648): kept, they cost about 3 KB of heap a label, and a GPU texture the atlas made empty, for a
+     * drawing only the atlas shows. The texture is made and painted again when the label must be drawn anew: new
+     * words, another size on screen, a capture, shown again after it was switched off ({@link wake}).
+     */
+    private parkIfAtlasHolds(): void {
+        const { texture } = this;
+        if (
+            !this.inAtlas ||
+            capturing.has(this.scene) ||
+            this.material !== null ||
+            this.uploadOwed ||
+            !(texture instanceof LabelTexture) ||
+            !texture.shrunk
+        ) {
+            return;
+        }
+        this.texture = null;
+        this.parked = true;
+        parkTexture(this.scene, texture);
+        RichTextLabel.redrawParkedOnRestore(this.scene);
+    }
+
+    /**
+     * Paint every let-go label of a scene again when the engine's lost context is restored: the atlas comes back
+     * empty, and a label with no texture has nothing Babylon would rebuild into it.
+     * @param scene - The scene.
+     */
+    private static redrawParkedOnRestore(scene: Scene): void {
+        if (restoreWatched.has(scene)) {
+            return;
+        }
+        restoreWatched.add(scene);
+        const engine = scene.getEngine();
+        const restored = engine.onContextRestoredObservable.add(() => {
+            for (const label of sceneLabels.get(scene) ?? []) {
+                if (label.parked) {
+                    label._createTexture();
+                }
+            }
+        });
+        scene.onDisposeObservable.addOnce(() => {
+            engine.onContextRestoredObservable.remove(restored);
+        });
+    }
+
+    /** Make the label's texture again if it was let go ({@link parkIfAtlasHolds}), painted but not uploaded. */
+    private wake(): void {
+        if (!this.parked) {
+            return;
+        }
+        const held = this.uploadHeld;
+        this.uploadHeld = true;
+        this._createTexture();
+        this.uploadHeld = held;
     }
 
     /**
@@ -1681,9 +1795,11 @@ export class RichTextLabel {
      * @param texture - The label's texture.
      * @returns The density.
      */
-    private canvasTexelsPerEm(texture: LabelTexture): number {
+    private canvasTexelsPerEm(texture: LabelTexture | null): number {
         const { height } = this.actualDimensions;
-        return height > 0 ? (texture.getSize().height / height) * this.options.fontSize : 0;
+        // A texture let go would be made again at the size it was: the size its canvas has now.
+        const drawn = texture === null ? this.textureSize().height : texture.getSize().height;
+        return height > 0 ? (drawn / height) * this.options.fontSize : 0;
     }
 
     /**
@@ -1704,7 +1820,7 @@ export class RichTextLabel {
      * @param scale - How many times its usual texture pixels to draw it with.
      */
     private useCaptureScale(scale: number): void {
-        if (scale === this.captureScale || this.texture === null) {
+        if (scale === this.captureScale || (this.texture === null && !this.parked)) {
             return;
         }
 
@@ -1739,7 +1855,7 @@ export class RichTextLabel {
     private spanTarget(target: RichTextLabelOptions["attachTo"], bounds: { min: Vector3; max: Vector3 }): void {
         const { mesh } = this;
         const planeHeight = this.lineHeightInWorld() * this.heightInLines;
-        const spans = this.options.box === "target-width" && target instanceof AbstractMesh;
+        const spans = this.options.box === "target-width" && target instanceof TransformNode;
         if (!spans || mesh === null || planeHeight <= 0) {
             return;
         }
@@ -1754,7 +1870,7 @@ export class RichTextLabel {
         this._calculateDimensions();
         this.replaceTexture();
         const planeWidth = (this.actualDimensions.width / this.actualDimensions.height) * planeHeight;
-        CreatePlaneVertexData({ width: planeWidth, height: planeHeight }).applyToMesh(mesh);
+        mesh.setSize(planeWidth, planeHeight);
     }
 
     /**
@@ -1807,6 +1923,7 @@ export class RichTextLabel {
         canvas.getContext("2d", { willReadFrequently: true });
         const texture = new LabelTexture(`richTextTexture_${this.id}`, canvas, this.scene);
         this.texture = texture;
+        this.parked = false;
         texture.sink = (shown) => this.drawInAtlas(texture, shown);
         texture.painter = (ctx, width, height) => {
             this.paint(ctx, width, height);
@@ -1868,7 +1985,7 @@ export class RichTextLabel {
             return;
         }
         this._createMaterial();
-        mesh.material = this.material;
+        mesh.ownMesh().material = this.material;
         mesh.layerMask = DEFAULT_LAYER_MASK;
         this.thawDrawList();
     }
@@ -1951,13 +2068,18 @@ export class RichTextLabel {
         this.glyphEntry = null;
         this._createTexture();
         this._createMaterial();
-        entry.mesh.material = this.material;
+        entry.mesh.ownMesh().material = this.material;
         entry.mesh.layerMask = DEFAULT_LAYER_MASK;
     }
 
     private _drawContent(): void {
         if (this.glyphEntry !== null) {
             this.redrawGlyphs();
+            return;
+        }
+        if (this.parked) {
+            // Made again, and painted and uploaded as it is made.
+            this._createTexture();
             return;
         }
         if (!this.texture) {
@@ -1975,7 +2097,7 @@ export class RichTextLabel {
         if (this.uploadOwed && texture instanceof LabelTexture) {
             texture.release();
         } else if (!this.uploadHeld) {
-            uploadPremultiplied(this.texture);
+            this.upload(this.texture);
         }
     }
 
@@ -2628,17 +2750,12 @@ export class RichTextLabel {
         const { width: planeWidth, height: planeHeight } = this.planeSize();
 
         this.mesh = new LabelPlane(`richTextPlane_${this.id}`, this.scene);
-        // ONE SIDE, seen from both: the material draws back faces too. A double-sided plane
-        // is two planes in one place, and both were blended, so every label was drawn
-        // twice and its letters' soft edges came out darker -- heavier text the smaller it
-        // was drawn (about 1.4x the ink of the program that wrote the file at 10 px, 1.8x
-        // at 2 px).
-        CreatePlaneVertexData({ width: planeWidth, height: planeHeight }).applyToMesh(this.mesh);
-
-        this.mesh.material = this.material;
-        if (this.material === null) {
-            // Nothing to draw it with until its first upload says who draws it (drawInAtlas).
-            this.mesh.layerMask = 0;
+        this.mesh.setSize(planeWidth, planeHeight);
+        if (this.material !== null) {
+            // An animated or depth-faded label draws its own plane from the start. Any other has nothing to draw it
+            // with until its first upload says who draws it (drawInAtlas).
+            this.mesh.ownMesh().material = this.material;
+            this.mesh.layerMask = DEFAULT_LAYER_MASK;
         }
         const plane = this.mesh;
         let planes = labelPlanes.get(this.scene);
@@ -2649,13 +2766,20 @@ export class RichTextLabel {
 
         planes.add(plane);
         planeLabels.set(plane, this);
+        // Babylon's own pick tests meshes: a plane still taking the pointer once its maker has set the label up (a
+        // node's own texts let it through, Node.passThrough) gets its mesh, as every plane had one.
+        queueMicrotask(() => {
+            if (plane.isPickable && !plane.isDisposed()) {
+                plane.ownMesh();
+            }
+        });
         plane.onDisposeObservable.addOnce(() => labelPlanes.get(plane.getScene())?.delete(plane));
         // A label with a close button is told apart from other labels by a click; see labelClose.
         // Every label plane is pickable, as Babylon makes it, so one without a button still
         // stops a click as it always has: a click on it reaches no node behind it. A node's own
         // texts let the pointer through instead (Node.passThrough).
         if (this.options.closeButton) {
-            this.unmarkClose = markCloseLabel(this.mesh, () => this.closeBounds);
+            this.unmarkClose = markCloseLabel(this.mesh.ownMesh(), () => this.closeBounds);
         }
 
         // A plane switched off (its node hidden) is drawn nowhere, so the atlas lets it go, as it never takes one that
@@ -2663,8 +2787,11 @@ export class RichTextLabel {
         this.mesh.onEnabledStateChangedObservable.add((enabled) => {
             if (!enabled) {
                 this.leaveAtlas();
+            } else if (this.parked && !this.uploadHeld) {
+                // Made, painted and uploaded again: the atlas let it go when it was switched off.
+                this._createTexture();
             } else if (this.texture instanceof LabelTexture && this.texture.shrunk && !this.uploadHeld) {
-                uploadPremultiplied(this.texture);
+                this.upload(this.texture);
             }
         });
 
@@ -2708,6 +2835,21 @@ export class RichTextLabel {
             x: offsetX + sx0 * Math.cos(turn) - sy0 * Math.sin(turn),
             y: offsetY + sx0 * Math.sin(turn) + sy0 * Math.cos(turn),
         };
+    }
+
+    /**
+     * The size a label beside its target is placed by. With `turnFirst`, a turned label is beside its target by the box
+     * it is drawn in, not by its unturned words, so a label at a node's top right turned 90 degrees stands above the
+     * corner, as yEd's corners model draws it (graphml-synthetic-nodes label-corners-ne); otherwise it is placed
+     * unturned and turned about its pivot.
+     * @param width - The label's width, in world units.
+     * @param height - The label's height, in world units.
+     * @returns The width and height it is placed by.
+     */
+    private besideSize(width: number, height: number): { width: number; height: number } {
+        const turn = this.options.turnFirst === true ? ((this.options.rotation ?? 0) * Math.PI) / 180 : 0;
+        const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+        return { width: width * cos + height * sin, height: width * sin + height * cos };
     }
 
     /**
@@ -2757,7 +2899,7 @@ export class RichTextLabel {
      * @returns Where the label goes: in front of the target when it is over it, else where it is.
      */
     private hungOverTarget(
-        target: AbstractMesh,
+        target: TransformNode,
         newPos: Vector3,
         bounds: { min: Vector3; max: Vector3 },
         size: { width: number; height: number },
@@ -2786,10 +2928,12 @@ export class RichTextLabel {
             this.dropPivot();
             return { min: target.clone(), max: target.clone() };
         }
-        if (target && "getBoundingInfo" in target && target instanceof AbstractMesh) {
+        // a batched row's anchor is boxed as the mesh the row is drawn from
+        const boxed = target instanceof LabelAnchor ? target.box() : target;
+        if (boxed instanceof AbstractMesh) {
             // a turned node shape keeps its label beside its unturned box
-            const own = labelBoxOf(target instanceof InstancedMesh ? target.sourceMesh : (target as Mesh));
-            const { boundingBox } = target.getBoundingInfo();
+            const own = labelBoxOf(boxed instanceof InstancedMesh ? boxed.sourceMesh : (boxed as Mesh));
+            const { boundingBox } = boxed.getBoundingInfo();
             return this.ringBounds(own ?? { min: boundingBox.minimum, max: boundingBox.maximum });
         }
         return null;
@@ -2861,7 +3005,7 @@ export class RichTextLabel {
                 newPos,
                 position,
                 bounds,
-                { width: labelWidth, height: labelHeight },
+                this.besideSize(labelWidth, labelHeight),
                 this.options.attachOffset,
                 stretch ?? undefined,
             );
@@ -2878,7 +3022,7 @@ export class RichTextLabel {
             newPos.y -= move.y / ((undo?.y ?? 1) || 1);
         }
 
-        if (moved && !inFront && target instanceof AbstractMesh && stretch === null) {
+        if (moved && !inFront && target instanceof TransformNode && stretch === null) {
             newPos = this.hungOverTarget(target, newPos, bounds, { width: labelWidth, height: labelHeight });
         }
 
@@ -2905,6 +3049,14 @@ export class RichTextLabel {
 
         this.ring = next;
         this._attachToTarget();
+        if (this.mesh) {
+            // A selection keeps the list of what is drawn frozen, and a frozen list computes no world matrix: the plane
+            // is placed here, and the atlas, which reads it, writes its instances again.
+            this.mesh.computeWorldMatrix(true);
+            if (this.inAtlas) {
+                LabelAtlas.moved(this.scene);
+            }
+        }
         return true;
     }
 
@@ -2991,7 +3143,7 @@ export class RichTextLabel {
      * @param target - The mesh the label belongs to.
      * @returns The target's stretch, or null when it is drawn at its own size.
      */
-    private undoStretchOf(target: AbstractMesh): Vector3 | null {
+    private undoStretchOf(target: TransformNode): Vector3 | null {
         const scaled = target.scaling;
         const stretch = scaled.equals(Vector3.OneReadOnly) ? null : scaled;
         if (stretch !== null || this.undoesStretch) {
@@ -3028,7 +3180,7 @@ export class RichTextLabel {
     ): boolean {
         if (
             (inside === null && !center) ||
-            !(target instanceof AbstractMesh) ||
+            !(target instanceof TransformNode) ||
             (this.scene.metadata as GraphSceneMetadata | null)?.twoD === true
         ) {
             return false;
@@ -3063,8 +3215,8 @@ export class RichTextLabel {
      * @param center - The mesh's bounds when the label sits at its center, otherwise null.
      * @returns The origin of the frame the label is now positioned in.
      */
-    private parentTo(target: AbstractMesh, center: { min: Vector3; max: Vector3 } | null): Vector3 {
-        const mesh = this.mesh as Mesh;
+    private parentTo(target: TransformNode, center: { min: Vector3; max: Vector3 } | null): Vector3 {
+        const mesh = this.mesh as LabelPlane;
         if (center === null) {
             this.dropPivot();
             mesh.parent = target;
@@ -3198,7 +3350,7 @@ export class RichTextLabel {
      * @param to - The mesh that replaced it.
      * @internal
      */
-    public retarget(from: AbstractMesh | TransformNode, to: AbstractMesh): void {
+    public retarget(from: TransformNode, to: AbstractMesh | LabelAnchor): void {
         if (this.options.attachTo === from) {
             this.options.attachTo = to;
         }
@@ -3210,7 +3362,11 @@ export class RichTextLabel {
      * @param position - The attachment position relative to the target
      * @param offset - Distance offset from the target
      */
-    public attachTo(target: AbstractMesh | Vector3, position: AttachPosition = "top", offset = 0.5): void {
+    public attachTo(
+        target: AbstractMesh | LabelAnchor | Vector3,
+        position: AttachPosition = "top",
+        offset = 0.5,
+    ): void {
         this.options.attachTo = target;
         this.options.attachPosition = position;
         this.options.attachOffset = offset;
@@ -3289,12 +3445,15 @@ export class RichTextLabel {
         }
         this.leaveAtlas();
 
-        if (deferLabelRelease({ mesh: this.mesh, material: this.material, texture: this.texture })) {
+        const plane = this.mesh;
+        if (deferLabelRelease({ mesh: plane?.drawn ?? null, material: this.material, texture: this.texture })) {
+            // Its own mesh goes with the batch; the plane, a scene node, leaves its scene's list in one step.
+            plane?.dispose(true);
             return;
         }
 
-        if (this.mesh) {
-            this.mesh.dispose();
+        if (plane) {
+            plane.dispose();
         }
 
         this.dropPivot();
@@ -3321,9 +3480,34 @@ export class RichTextLabel {
             return 0;
         }
 
-        const planeHeight = mesh.getBoundingInfo().boundingBox.extendSize.y * 2 * Math.abs(mesh.absoluteScaling.y);
+        // A label drawn from the atlas is read from the atlas's matrix without the camera's turn, kept up to date as
+        // of now: computing its camera-facing world matrix was about 3 microseconds a label, and a walk of the texture
+        // sweep after a camera move checks every label (issue #11659). Nothing else computes that plane's matrix.
+        const unturned = this.inAtlas ? LabelAtlas.unturnedOf(this.scene, mesh) : null;
+        if (unturned !== null) {
+            unturnedAt.set(unturned[9], unturned[10], unturned[11]);
+            return this.fontPxAt(camera, Math.hypot(unturned[3], unturned[4], unturned[5]), unturnedAt);
+        }
+        const at = mesh.getAbsolutePosition();
+        return this.fontPxAt(camera, Math.abs(mesh.absoluteScaling.y), at);
+    }
+
+    /**
+     * How tall the letters are drawn on screen, in pixels, with the plane at a place and world scale.
+     * @param camera - The camera the frame is drawn from.
+     * @param scaleY - The plane's world scale up the screen.
+     * @param at - Where the plane is.
+     * @returns The height, or 0 when the label has no plane or sits behind the camera.
+     */
+    private fontPxAt(camera: Camera, scaleY: number, at: Vector3): number {
+        const { mesh } = this;
+        if (!mesh || this.actualDimensions.height <= 0) {
+            return 0;
+        }
+
+        const planeHeight = mesh.height * scaleY;
         const perPixel = planeHeight / this.actualDimensions.height;
-        return this.options.fontSize * perPixel * pixelsPerUnit(camera, mesh.getAbsolutePosition());
+        return this.options.fontSize * perPixel * pixelsPerUnit(camera, at);
     }
 
     /**
@@ -3341,10 +3525,24 @@ export class RichTextLabel {
 
         const minTarget = this.options.minNodeScreenSize ?? 0;
         const target = this.options.attachTo;
-        if (minTarget <= 0 || !(target instanceof AbstractMesh)) {
+        if (minTarget <= 0) {
             return false;
         }
 
+        if (target instanceof LabelAnchor) {
+            // the row's source box, at the anchor's place and scale
+            const { extendSize } = target.box().getBoundingInfo().boundingBox;
+            const scale = target.absoluteScaling;
+            const across = 2 * Math.min(Math.abs(extendSize.x * scale.x), Math.abs(extendSize.y * scale.y));
+            return across * pixelsPerUnit(camera, target.getAbsolutePosition()) < minTarget;
+        }
+
+        if (!(target instanceof AbstractMesh)) {
+            return false;
+        }
+
+        // A hidden anchor is not in the frame's walk (`drawOnlyEnabledMeshes`): its world box is brought up to date here.
+        target.computeWorldMatrix();
         const { extendSizeWorld, centerWorld } = target.getBoundingInfo().boundingBox;
         const across = 2 * Math.min(extendSizeWorld.x, extendSizeWorld.y);
         return across * pixelsPerUnit(camera, centerWorld) < minTarget;
@@ -3375,7 +3573,7 @@ export class RichTextLabel {
      * Gets the label's mesh
      * @returns The Babylon.js mesh or null if not created
      */
-    public get labelMesh(): Mesh | null {
+    public get labelMesh(): LabelPlane | null {
         return this.mesh;
     }
 

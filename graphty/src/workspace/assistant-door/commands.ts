@@ -32,8 +32,8 @@ export function closeAssistant(store: WorkspaceStore): void {
  * @returns true when it is.
  */
 export function assistantShown(store: WorkspaceStore): boolean {
-    const { page, place } = store.get();
-    return page === "panels" && place === "assistant";
+    const { page, place, panelsHidden } = store.get();
+    return page === "panels" && place === "assistant" && !panelsHidden;
 }
 
 /**

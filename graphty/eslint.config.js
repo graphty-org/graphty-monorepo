@@ -81,6 +81,12 @@ const APP_REPLACEMENTS = [
         importNames: ["Popover"],
         message: "Use Popout from @graphty/compact-mantine: a titled pop-out with a close button a finger can reach.",
     },
+    {
+        name: "react",
+        importNames: ["act"],
+        message:
+            "Import act from src/test/test-utils (Testing Library's): src/test/setup.ts turns the act environment off, and React's own act then logs a warning for every update it holds (#11793).",
+    },
 ];
 
 // The files that may still use Mantine's Popover, each with its reason.
@@ -350,10 +356,18 @@ export default tseslint.config(
     // The app's own lint rules are tooling, not app code: their tests read graphty-element's door
     // list at its source, which is the list the rule enforces against. The build scripts are
     // tooling too: scripts/write-sample-gml.ts writes the sample files with graph-io at build time,
-    // and nothing it imports reaches the app.
+    // and nothing it imports reaches the app. test/safari-tab-return.ts drives real Safari with
+    // graphty-element's own safaridriver harness (its test/lifecycle/), which is no part of the app.
     {
-        files: ["eslint-rules/**/*.ts", "scripts/**/*.ts"],
+        files: ["eslint-rules/**/*.ts", "scripts/**/*.ts", "test/safari-tab-return.ts"],
         rules: { "@typescript-eslint/no-restricted-imports": "off" },
+    },
+
+    // The same check keeps a second tab in front of the app for 60 s (#11177): that background time is the
+    // condition it measures, not a wait for something to settle. Everything else in it waits on events.
+    {
+        files: ["test/safari-tab-return.ts"],
+        rules: { "local/no-test-timing": "off" },
     },
 
     // The dry run (acceptance/) is a Node script that drives the built app in Playwright: its own code

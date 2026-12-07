@@ -848,12 +848,17 @@ export class RenderManager implements Manager {
     private contextLost = false;
     /** What ends each {@link frameDrawn} still waiting. */
     private readonly frameWaits = new Set<() => void>();
+    /** The observers of a {@link frameDrawn} that waits without asking for a frame: never a reason to draw. */
+    private readonly quietObservers = new WeakSet();
     /**
      * A fence after each frame drawn that the GPU has not finished yet, oldest first, at most
      * {@link WEBGL_FRAMES_IN_FLIGHT}; see {@link gpuBehind}.
      */
     private readonly frameFences: { sync: WebGLSync; frame: number }[] = [];
-    /** How many WebGL frames have been fenced, so a fence's number in {@link frameFences}. */
+    /**
+     * How many frames have been fenced, so a fence's number in {@link frameFences} or
+     * {@link webGpuFramesInFlight}.
+     */
     private framesFenced = 0;
     /** The number of the newest fenced frame the GPU is known to have finished. */
     private framesFinished = 0;
@@ -862,8 +867,6 @@ export class RenderManager implements Manager {
      * `onSubmittedWorkDone` is unresolved, oldest first, at most {@link WEBGPU_FRAMES_IN_FLIGHT}.
      */
     private webGpuFramesInFlight: number[] = [];
-    /** How many WebGPU frames have been paced, so a frame's number in {@link webGpuFramesInFlight}. */
-    private webGpuFramesPaced = 0;
     /**
      * The frame number {@link webGpuFramesInFlight} gave the frame just drawn, until its end-frame
      * asks the queue; see {@link RenderManager.fenceWebGpuFrame}.
@@ -983,9 +986,15 @@ export class RenderManager implements Manager {
         width: -1,
         height: -1,
         clear: new Float32Array(4),
-        observers: [] as readonly unknown[],
+        observers: [] as readonly (object | undefined)[],
         contents: [] as unknown[],
     };
+    /**
+     * Every frame observer that was the newest of its observable when a frame was drawn: that
+     * frame served it. One that is newest again only because a newer one-shot callback removed
+     * itself waits for nothing, and drawing for it drew each change one frame more (#11698).
+     */
+    private readonly servedObservers = new WeakSet();
     /** The hemispheric fill light; see {@link applyLighting}. */
     private readonly hemi: HemisphericLight;
     /** The key (or head) light, a directional light that turns with the camera. */
@@ -1774,9 +1783,10 @@ export class RenderManager implements Manager {
     }
 
     /**
-     * How many WebGL frames have been fenced so far: the number the next fence follows. Taken
-     * before a frame is drawn, the frame's own fence, when it gets one, is this plus one.
-     * @returns The count; it stays 0 on WebGPU and Babylon's NullEngine, which fence nothing.
+     * How many frames have been fenced so far: the number the next fence follows. Taken before a
+     * frame is drawn, the frame's own fence, when it gets one, is this plus one. On WebGPU a frame's
+     * fence is its `queue.onSubmittedWorkDone()` (issue #10886).
+     * @returns The count; it stays 0 on Babylon's NullEngine, which fences nothing.
      * @internal
      */
     fencedFrames(): number {
@@ -1784,7 +1794,7 @@ export class RenderManager implements Manager {
     }
 
     /**
-     * Whether the GPU has finished the fenced WebGL frame of this number and every one before it.
+     * Whether the GPU has finished the fenced frame of this number and every one before it.
      * With {@link WEBGL_FRAMES_IN_FLIGHT} frames allowed in flight, a frame can be drawn, and the
      * picture called final, while an older frame is still on the GPU; a wait for the final picture
      * asks this so it ends only once that frame is done (issues #8344, #8346).
@@ -1840,7 +1850,7 @@ export class RenderManager implements Manager {
      * @param engine - The WebGPU engine that drew the frame.
      */
     private fenceWebGpuFrame(engine: WebGPUEngine): void {
-        const frame = ++this.webGpuFramesPaced;
+        const frame = ++this.framesFenced;
         if (this.webGpuFramesInFlight.length >= WEBGPU_FRAMES_IN_FLIGHT) {
             this.webGpuFramesInFlight.shift();
         }
@@ -1865,6 +1875,8 @@ export class RenderManager implements Manager {
             this.webGpuFrameToFence = null;
             const done = (): void => {
                 this.webGpuFramesInFlight = this.webGpuFramesInFlight.filter((pending) => pending > fenced);
+                // The queue finishes work in order: every frame up to this one is done.
+                this.framesFinished = Math.max(this.framesFinished, fenced);
             };
             engine._device.queue.onSubmittedWorkDone().then(done, done);
         });
@@ -2086,12 +2098,21 @@ export class RenderManager implements Manager {
      * when a one-shot callback removed in the meantime leaves the count unchanged.
      * @returns The last observer of each, in a fixed order.
      */
-    private newestFrameObservers(): readonly unknown[] {
+    private newestFrameObservers(): readonly (object | undefined)[] {
+        const newest = (observers: readonly object[]): object | undefined => {
+            for (let i = observers.length - 1; i >= 0; i--) {
+                if (!this.quietObservers.has(observers[i])) {
+                    return observers[i];
+                }
+            }
+
+            return undefined;
+        };
         return [
-            this.scene.onBeforeRenderObservable.observers.at(-1),
-            this.scene.onAfterRenderObservable.observers.at(-1),
-            this.engine.onBeginFrameObservable.observers.at(-1),
-            this.engine.onEndFrameObservable.observers.at(-1),
+            newest(this.scene.onBeforeRenderObservable.observers),
+            newest(this.scene.onAfterRenderObservable.observers),
+            newest(this.engine.onBeginFrameObservable.observers),
+            newest(this.engine.onEndFrameObservable.observers),
         ];
     }
 
@@ -2117,7 +2138,12 @@ export class RenderManager implements Manager {
             Math.fround(clearColor.g) === from.clear[1] &&
             Math.fround(clearColor.b) === from.clear[2] &&
             Math.fround(clearColor.a) === from.clear[3] &&
-            observers.every((observer, i) => observer === from.observers[i]) &&
+            // None, or one a drawn frame already served, is nobody waiting: a one-shot newer one
+            // removed itself.
+            observers.every(
+                (observer, i) =>
+                    observer === from.observers[i] || observer === undefined || this.servedObservers.has(observer),
+            ) &&
             (anyCamera ||
                 (RenderManager.sameMatrix(camera.getViewMatrix().m, from.view) &&
                     RenderManager.sameMatrix(camera.getProjectionMatrix().m, from.projection)))
@@ -2200,6 +2226,11 @@ export class RenderManager implements Manager {
         from.clear[2] = clearColor.b;
         from.clear[3] = clearColor.a;
         from.observers = this.newestFrameObservers();
+        for (const observer of from.observers) {
+            if (observer !== undefined) {
+                this.servedObservers.add(observer);
+            }
+        }
     }
 
     /**
@@ -2262,10 +2293,14 @@ export class RenderManager implements Manager {
      * @param throughHold - Wait out a draw the data holds until its paint is applied (`drawHeld`)
      *     instead of settling at once: the next tick's update applies that paint and then draws, so
      *     a frame is coming. For a wait on that very paint.
+     * @param orRest - Ask for no frame: a loop resting on a finished picture stays at rest, and the
+     *     wait settles at the first tick that rests on it, since that picture is already on screen.
+     *     For a wait that only must not run ahead of a frame still to come (after-frame listeners),
+     *     so it costs the page no frame of its own (#10812).
      * @returns Settles as above; never rejects.
      * @internal
      */
-    frameDrawn(throughHold = false): Promise<void> {
+    frameDrawn(throughHold = false, orRest = false): Promise<void> {
         if (!this.frameComing(throughHold)) {
             return Promise.resolve();
         }
@@ -2280,12 +2315,18 @@ export class RenderManager implements Manager {
                 this.frameWaits.delete(end);
                 resolve();
             };
+            const { rested } = this.ticks;
             const drawn = scene.onAfterRenderObservable.add(end);
             const ticked = engine.onEndFrameObservable.add(() => {
-                if (!this.frameComing(throughHold)) {
+                if (!this.frameComing(throughHold) || (orRest && this.ticks.rested !== rested)) {
                     end();
                 }
             });
+            if (orRest) {
+                this.quietObservers.add(drawn);
+                this.quietObservers.add(ticked);
+            }
+
             document.addEventListener("visibilitychange", end);
             this.frameWaits.add(end);
         });
@@ -2599,8 +2640,6 @@ export class RenderManager implements Manager {
             panDamping: 0.85,
             zoomFactorPerFrame: 0.02,
             zoomDamping: 0.85,
-            zoomMin: 0.1,
-            zoomMax: 500,
             rotateSpeedPerFrame: 0.02,
             rotateDamping: 0.85,
             rotateMin: null,
@@ -2608,32 +2647,11 @@ export class RenderManager implements Manager {
             mousePanScale: 1,
             mouseWheelZoomSpeed: 1.1,
             touchPanScale: 1,
-            touchPinchMin: 0.1,
-            touchPinchMax: 100,
             initialOrthoSize: FLAT_HALF_WIDTH_AT_ZOOM_ONE,
             rotationEnabled: true,
             inertiaEnabled: true,
         });
-        const twoDInput = new InputController(twoDCamera, this.canvas, {
-            panAcceleration: 0.004,
-            panDamping: 0.85,
-            zoomFactorPerFrame: 0.02,
-            zoomDamping: 0.85,
-            zoomMin: 0.1,
-            zoomMax: 100,
-            rotateSpeedPerFrame: 0.02,
-            rotateDamping: 0.85,
-            rotateMin: null,
-            rotateMax: null,
-            mousePanScale: 1,
-            mouseWheelZoomSpeed: 1.1,
-            touchPanScale: 1,
-            touchPinchMin: 0.1,
-            touchPinchMax: 100,
-            initialOrthoSize: FLAT_HALF_WIDTH_AT_ZOOM_ONE,
-            rotationEnabled: true,
-            inertiaEnabled: true,
-        });
+        const twoDInput = new InputController(twoDCamera, this.canvas);
         this.camera.registerCamera("2d", twoDCamera, twoDInput);
         this.camera.activateCamera("orbit");
     }

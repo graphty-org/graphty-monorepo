@@ -4,6 +4,7 @@
 
 import { assert } from "vitest";
 
+import { floorLayerIds } from "../../../src/session/styles/defaultLook";
 import {
     assertAnswered,
     assertSameMembers,
@@ -314,6 +315,48 @@ export const PATH_TASKS = [
         },
     }),
     defineTask({
+        id: "show-the-path",
+        source: ["W05", "#10993"],
+        tier: ["catalog"],
+        dataset: "florentine-families",
+        prompts: ["Show the path from the Medici to the Strozzi."],
+        tools: ["run_algorithm", "results"],
+        reference: [
+            [
+                [
+                    {
+                        tool: "run_algorithm",
+                        args: { name: "shortest-path", options: { source: "Medici", target: "Strozzi" }, style: true },
+                    },
+                ],
+            ],
+        ],
+        check: ({ s }) => {
+            const run = runOf(s, "shortest-path", "astar", "bfs");
+            const layers = s.runs.layers(run.id)?.present ?? [];
+            assert.isNotEmpty(layers, "showing the path added no layer");
+            const drawn = (id: string): boolean =>
+                s.styles
+                    .explain({ node: id })
+                    .contributions.some((contribution) => layers.includes(contribution.layerId));
+            // Medici - Ridolfi - Strozzi is the only two-hop route: showing it draws it.
+            for (const id of ["Medici", "Ridolfi", "Strozzi"]) {
+                assert.isTrue(drawn(id), `${id} is on the path and not drawn`);
+            }
+
+            // The algorithm's styles paint only its result.
+            const onPath = nodeValues(
+                s,
+                run.id,
+                run.fields.some((field) => field.name === "onPath") ? "onPath" : "level",
+            );
+            const off = [...onPath.keys()].filter((id) => !["Medici", "Ridolfi", "Strozzi"].includes(id));
+            for (const id of off) {
+                assert.isFalse(drawn(id), `${id} is off the path and drawn`);
+            }
+        },
+    }),
+    defineTask({
         id: "highlight-only-the-path",
         source: ["W05", "the algorithm-style rule"],
         tier: ["catalog", "multi-step"],
@@ -360,13 +403,13 @@ export const PATH_TASKS = [
 
             // Off the path, nothing the message added touches a node.
             const off = [...onPath.keys()].filter((id) => !["Medici", "Ridolfi", "Strozzi"].includes(id));
+            // The floor is the project's default look, there before the message.
+            const floor = floorLayerIds(s.styles.list());
             for (const id of off) {
                 const painters = s.styles.explain({ node: id }).contributions.filter((contribution) => {
                     const layer = s.styles.get(contribution.layerId);
                     return (
-                        layer !== undefined &&
-                        layer.source.by !== "element" &&
-                        contribution.properties.includes("node.color")
+                        layer !== undefined && !floor.has(layer.id) && contribution.properties.includes("node.color")
                     );
                 });
                 assert.lengthOf(

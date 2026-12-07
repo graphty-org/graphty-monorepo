@@ -1,9 +1,6 @@
 // Chapter 3's shared starting state (a .js file, so record.mjs does not take it for a clip): Les
 // Miserables in 2D, colored by Louvain group, with layout changes set to glide. Setup only, never
 // recorded, and only through the app's own UI.
-//
-// Like chapters 2 and 4, chapter 3 is filmed with the cosmograph experiment off (ch2/stage.js says
-// why): with it on, 2D draws no edges, and a layout without its edges does not read as a layout.
 import { analyze, stage } from "../ch2/stage.js";
 
 export { nodeBox } from "../ch2/stage.js";

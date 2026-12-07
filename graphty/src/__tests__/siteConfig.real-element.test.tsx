@@ -53,15 +53,15 @@ describe("site.json", () => {
 
     it("hands the site's experiments and the address's to the element, and names the site", async () => {
         const url = new URL(address);
-        url.searchParams.set("features", "Location-Map,cosmograph");
+        url.searchParams.set("features", "Location-Map,source-references");
         globalThis.history.replaceState(null, "", url.href);
-        const config = await loadSiteConfig(siteFile({ site: "nightly", features: ["cosmograph"] }));
-        assert.deepEqual(config.features, ["cosmograph", "location-map"]);
+        const config = await loadSiteConfig(siteFile({ site: "nightly", features: ["source-references"] }));
+        assert.deepEqual(config.features, ["source-references", "location-map"]);
 
         const element = await mountElement();
-        assert.deepEqual(element.features, ["cosmograph", "location-map"]);
-        // This build has cosmograph and not the map, so the element reports only the map as unknown.
-        assert.deepEqual(element.enabledFeatures.enabled, ["cosmograph"]);
+        assert.deepEqual(element.features, ["source-references", "location-map"]);
+        // This build has source references and not the map, so the element reports only the map as unknown.
+        assert.deepEqual(element.enabledFeatures.enabled, ["source-references"]);
         assert.deepEqual(element.enabledFeatures.unknown, ["location-map"]);
         // The status bar names the site, directly right of the WebGPU chip; the header does not.
         const status = screen.getByRole("contentinfo", { name: "Status" });
@@ -96,16 +96,16 @@ describe("site.json", () => {
     });
 
     it("switches every experiment off when site.json is invalid", async () => {
-        const config = await loadSiteConfig(siteFile({ site: "staging", features: ["cosmograph"] }));
+        const config = await loadSiteConfig(siteFile({ site: "staging", features: ["source-references"] }));
         assert.deepEqual(config, { site: "unknown", features: [] });
 
         const element = await mountElement();
         assert.deepEqual(element.features, []);
     });
 
-    it("accepts the graduated timeline and assistant ids from a link, switching nothing on", async () => {
+    it("accepts the graduated timeline, assistant, cosmograph and file-styles ids from a link, switching nothing on", async () => {
         const url = new URL(address);
-        url.searchParams.set("features", "timeline,assistant");
+        url.searchParams.set("features", "timeline,assistant,cosmograph,file-styles");
         globalThis.history.replaceState(null, "", url.href);
         await loadSiteConfig(siteFile({ site: "nightly", features: [] }));
 
@@ -114,11 +114,11 @@ describe("site.json", () => {
     });
 
     it("keeps the experiments of a site.json that names no site, and names no site", async () => {
-        const config = await loadSiteConfig(siteFile({ features: ["cosmograph"] }));
-        assert.deepEqual(config, { site: "unknown", features: ["cosmograph"] });
+        const config = await loadSiteConfig(siteFile({ features: ["source-references"] }));
+        assert.deepEqual(config, { site: "unknown", features: ["source-references"] });
 
         const element = await mountElement();
-        assert.deepEqual(element.features, ["cosmograph"]);
+        assert.deepEqual(element.features, ["source-references"]);
         assert.isNull(screen.queryByLabelText(/^Site: /));
     });
 });

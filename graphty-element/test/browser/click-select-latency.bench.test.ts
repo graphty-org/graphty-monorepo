@@ -37,10 +37,7 @@ import yedLive from "../../../graph-io/test/corpus/programs/cheind__autoregressi
 import type { Graphty } from "../../index.js";
 import { dataManagerInternals } from "../../src/managers/DataManager";
 import { pickWork } from "../../src/render/PickService";
-import { fileStylesOn } from "../helpers/file-styles-on";
 import { click, hover } from "../helpers/real-input";
-
-fileStylesOn();
 
 const GPU = ((import.meta.env as Record<string, string | undefined>).GRAPHTY_BROWSER_GPU ?? "") !== "";
 const SIZES = GPU ? [1_000, 10_000, 99_000] : [1_000, 10_000];
@@ -78,12 +75,7 @@ async function mounted(renderPath: "objects" | "batched"): Promise<Graphty> {
 /**
  * Hover cases known to fail, each naming its issue; such a case runs as `it.fails` until its issue is fixed.
  */
-const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([
-    ["on a grid of 1000 nodes, objects path", "#11212: one pointer move walks the meshes twice"],
-    ["on a grid of 10000 nodes, objects path", "#11212: one pointer move walks the meshes twice"],
-    ["on a grid of 99000 nodes, objects path", "#11212: one pointer move walks the meshes twice"],
-    ["on a grid of 1000 nodes, batched path", "#11213: a hover on the batched path builds a Node"],
-]);
+const KNOWN_DEFECTS: ReadonlyMap<string, string> = new Map<string, string>([]);
 
 /**
  * Nodes on screen, away from the canvas's sides, to point at.

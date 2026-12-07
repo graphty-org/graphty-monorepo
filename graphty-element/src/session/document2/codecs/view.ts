@@ -11,15 +11,18 @@
  * session gives back unchanged is written exactly as it was read.
  */
 
+import { withStateMode } from "../../../camera/mode";
 import { isCameraViewName } from "../../../camera/names";
 import type { CameraState } from "../../../camera/types";
 import type { AlgorithmKey, LayerSpec, NodeId, RuleTree, ScopeInput } from "../../../catalog/types";
 import { isGraphtyError } from "../../../errors/GraphtyError";
-import { dispatcherOf } from "../../dispatchers";
+import { dispatcherOf, sessionRunsOf } from "../../dispatchers";
 import { expandedGraph, type GroupValue, type SavedCollapse } from "../../groups";
 import type { Run } from "../../runs/types";
+import { floorLayerIds } from "../../styles/defaultLook";
 import type { Layer } from "../../styles/Layer";
-import type { GraphSession, SavedView, SavedViewInput, TransactionScope } from "../../types";
+import type { StyleRow } from "../../styles/tree";
+import type { GraphSession, SavedView, SavedViewInput, ScoreTerm, TransactionScope } from "../../types";
 import type { TimeWindow } from "../../visibility/filter";
 import type { SessionVisibilityApi } from "../../visibility/VisibilityApi";
 import { markUpgraded, upgradeRun, wasUpgraded } from "../algorithmNames";
@@ -39,7 +42,15 @@ import { addedColumns, edgeRefOf, elementRefsOf, READER, rememberReaderEdge, sav
 import { layerNamesElements } from "./elementNaming";
 import { reportEngineChanges } from "./engine";
 import { filterRule, refusedIn, unansweredPath } from "./recipeCommands";
-import { engineInForce, layoutEngineInForce, markRecipeRun, recipeRunName, restoredPositions } from "./results";
+import {
+    engineInForce,
+    layoutEngineInForce,
+    markRecipeRun,
+    putBack,
+    recipeRunName,
+    restoredPositions,
+} from "./results";
+import { DERIVED_COLUMNS, VERSION_1_SOURCES } from "./settings";
 import { heldTypeSelector } from "./style";
 import {
     cameraJson,
@@ -73,6 +84,7 @@ const UPGRADABLE = new Set(["runs", "layers"]);
 const MEMBER_HELD_ONLY = {
     camera: true,
     views: false,
+    tours: false,
     selection: false,
     pinned: false,
     groups: false,
@@ -318,7 +330,15 @@ function layerSourceJson(w: Writer, source: LayerSpec["source"]): JsonObject {
         return { source };
     }
     const { params } = mapParams(w.session, source.algorithm, source.params, w.mapper, "");
-    return { source: { by: "run", runId: source.runId, algorithm: source.algorithm, params } };
+    return {
+        source: {
+            by: "run",
+            runId: source.runId,
+            algorithm: source.algorithm,
+            params,
+            ...(source.exclusive === true ? { exclusive: true } : {}),
+        },
+    };
 }
 
 /**
@@ -608,6 +628,7 @@ function freshBody(w: Writer): JsonObject {
     return compact({
         camera: liveCamera(session),
         views: savedViewsJson(w),
+        tours: [...session.tours].map(([name, tour]) => ({ name, ...tour })),
         selection: compact(selection as JsonObject),
         pinned: pinnedJson(w),
         groups: groupsJson(w),
@@ -909,6 +930,7 @@ async function readPinned(r: Reader, body: Readonly<JsonObject>): Promise<void> 
             await tx.positions.set(entries);
             await tx.positions.pin(entries.map((entry) => entry.id));
             r.context.restored.add("pins");
+            r.context.restored.add("arrangement");
         });
     }
 }
@@ -1037,6 +1059,17 @@ function cameraRead(r: Reader, camera: unknown): CameraState | undefined {
 }
 
 /**
+ * The camera a saved view opens at: a migrated version 1 view's camera state as that file saved it
+ * (spec 4.7 rule 2), else its pose.
+ * @param r - The reader.
+ * @param view - The entry.
+ * @returns The state, or undefined when it has none.
+ */
+function savedCameraOf(r: Reader, view: JsonObject): CameraState | undefined {
+    return isObject(view.cameraState) ? withStateMode(view.cameraState) : cameraRead(r, view.camera);
+}
+
+/**
  * One saved view a file holds, as `views.save` takes it. A file from before a view kept more than
  * its camera has only the name and the camera; a `follows` this release knows no camera view for
  * opens at the camera written beside it.
@@ -1051,7 +1084,7 @@ function savedViewIn(r: Reader, view: JsonObject, pointer: string): SavedViewInp
     }
 
     const follows = typeof view.follows === "string" && isCameraViewName(view.follows) ? view.follows : undefined;
-    const camera = follows === undefined ? cameraRead(r, view.camera) : undefined;
+    const camera = follows === undefined ? savedCameraOf(r, view) : undefined;
     if (follows === undefined && camera === undefined) {
         return [];
     }
@@ -1103,6 +1136,23 @@ function positionsIn(r: Reader, positions: JsonObject, pointer: string): SavedVi
 }
 
 /**
+ * Save the file's views one at a time, so a view the session refuses is reported alone and the
+ * others open.
+ * @param r - The reader.
+ * @param views - The `views` member.
+ */
+async function readViews(r: Reader, views: readonly unknown[]): Promise<void> {
+    for (const [n, view] of views.entries()) {
+        for (const saved of isObject(view) ? savedViewIn(r, view, `${r.section.pointer}/views/${n}`) : []) {
+            await attempt(r, `views/${n}`, async () => {
+                await r.context.tx.views.save([saved]);
+                r.context.restored.add("views");
+            });
+        }
+    }
+}
+
+/**
  * Apply the camera, the saved views and the view settings.
  * @param r - The reader.
  * @param body - The body.
@@ -1110,13 +1160,25 @@ function positionsIn(r: Reader, positions: JsonObject, pointer: string): SavedVi
 async function readCameraAndSettings(r: Reader, body: Readonly<JsonObject>): Promise<void> {
     const { tx } = r.context;
     if (Array.isArray(body.views)) {
-        const views = body.views.flatMap((view: unknown, n) =>
-            isObject(view) ? savedViewIn(r, view, `${r.section.pointer}/views/${n}`) : [],
-        );
-        await attempt(r, "views", async () => {
-            await tx.views.save(views);
-            r.context.restored.add("views");
+        await readViews(r, body.views);
+    }
+
+    // After the views their stops name.
+    if (Array.isArray(body.tours)) {
+        const tours = body.tours.flatMap((entry: unknown) => {
+            if (!isObject(entry) || typeof entry.name !== "string") {
+                return [];
+            }
+
+            const { name, ...tour } = entry;
+            return [{ name, tour: tour as never }];
         });
+        if (tours.length > 0) {
+            await attempt(r, "tours", async () => {
+                await tx.tours.save(tours);
+                r.context.restored.add("tours");
+            });
+        }
     }
 
     const { viewRotation, framing } = body;
@@ -1150,7 +1212,7 @@ async function readCameraAndSettings(r: Reader, body: Readonly<JsonObject>): Pro
 
 /**
  * Apply the layout record, then put back the positions a results section restored, which choosing
- * the layout would otherwise move.
+ * the layout would otherwise move, and leave the layout at rest on them.
  * @param r - The reader.
  * @param layout - The record.
  */
@@ -1161,8 +1223,11 @@ async function readLayout(r: Reader, layout: JsonObject): Promise<void> {
     const request = layoutRequest(layout, (code, params) => {
         r.context.problems.push({ code, params: { section: SECTION, ...params } });
     });
-    // Compared resolved, so a file that spells out the defaults in force adds no layout step.
+    // Compared resolved, so a file that spells out the defaults in force adds no layout step; a
+    // session that has chosen no layout yet takes the file's all the same, so it is the file's
+    // choice, not the session default, that a later save writes.
     const same =
+        dispatcherOf(r.context.session).state.layout !== null &&
         now.id === request?.id &&
         (request.engine === undefined || now.engine === request.engine) &&
         canonical(resolvedLayoutOptions(r.context.session, now)) ===
@@ -1184,6 +1249,8 @@ async function readLayout(r: Reader, layout: JsonObject): Promise<void> {
         if (now.dimension !== dimension) {
             await tx.layout.setDimension(dimension);
         }
+
+        r.context.restored.add("layout");
     } catch (error) {
         // A session that draws nothing has no layout to set; the record is kept for the next save.
         if (!isGraphtyError(error) || error.code !== "E_UNSUPPORTED") {
@@ -1193,7 +1260,7 @@ async function readLayout(r: Reader, layout: JsonObject): Promise<void> {
 
     const placed = restoredPositions(r.context.session);
     if (placed !== undefined) {
-        await attempt(r, "layout", () => tx.positions.set(placed));
+        await attempt(r, "layout", () => putBack(tx, placed));
     } else {
         compareLayoutEngine(r, layout);
     }
@@ -1337,6 +1404,38 @@ function currentRecord(r: Reader, record: unknown, pointer: string): unknown {
 }
 
 /**
+ * The bare live keyword a migrated version 1 run was started over (`live.scope`), which its
+ * record's `scope` cannot hold: the run starts over it again, under its `live`.
+ * @param record - The run record.
+ * @returns `"selection"` or `"visible"`, or undefined.
+ */
+function liveScopeOf(record: JsonObject): ScopeInput | undefined {
+    const scope = isObject(record.live) ? record.live.scope : undefined;
+    return scope === "selection" || scope === "visible" ? scope : undefined;
+}
+
+/**
+ * The options a view run starts again with: its id, its scope, unless it was started with none
+ * (`defaultScope`, spec 4.7 rule 5), which leaves the session's default, and its seed.
+ * @param id - The run id.
+ * @param record - The run record.
+ * @param scope - Its scope as read.
+ * @returns The options.
+ */
+function startOptionsOf(
+    id: string,
+    record: JsonObject,
+    scope: ScopeInput,
+): Parameters<TransactionScope["runs"]["start"]>[2] {
+    return {
+        as: id,
+        style: false,
+        ...(record.defaultScope === true ? {} : { scope: liveScopeOf(record) ?? scope }),
+        ...(typeof record.seed === "number" ? { seed: record.seed } : {}),
+    };
+}
+
+/**
  * Rerun or restore one view run, or report it not run and keep it.
  * @param r - The reader.
  * @param record - The run record.
@@ -1383,12 +1482,7 @@ async function readRun(r: Reader, record: unknown, at: number): Promise<void> {
 
     const stop = compareEngineWhenEnded(r, id, current, reruns);
     try {
-        await context.tx.runs.start(current.algorithm, params, {
-            as: id,
-            style: false,
-            scope,
-            ...(typeof current.seed === "number" ? { seed: current.seed } : {}),
-        });
+        await context.tx.runs.start(current.algorithm, params, startOptionsOf(id, current, scope));
         if (typeof current.name === "string") {
             await context.tx.runs.rename(id, current.name);
         }
@@ -1650,7 +1744,7 @@ function readLayer(r: Reader, layers: readonly unknown[], n: number): ReadLayer[
         return [];
     }
 
-    const { id, source, hidden, row, ...rest } = entry;
+    const { id, source, hidden, row, place: _place, ...rest } = entry;
     const spec = mapRefs(rest, r.mapper, pointer) as LayerSpec;
     const upgraded =
         isObject(source) && source.by === "run" && typeof source.algorithm === "string"
@@ -1706,10 +1800,11 @@ async function addParts(r: Reader, parts: readonly ReadLayer[]): Promise<string[
         ids = [(await tx.styles.add(parts[0].spec)).id];
     } else {
         const before = new Set(tx.styles.list().map((layer) => layer.id));
-        await tx.styles.applyTemplate({
-            version: 1,
-            layers: parts.map((part) => ({ ...part.spec, row: part.row })),
-        });
+        // As it was left, on or off, as `styles.add` gives a layer of its own back (#10843).
+        await tx.styles.applyTemplate(
+            { version: 1, layers: parts.map((part) => ({ ...part.spec, row: part.row })) },
+            { keepEnabled: true },
+        );
         ids = tx.styles
             .list()
             .filter((layer) => !before.has(layer.id))
@@ -1732,6 +1827,54 @@ async function addParts(r: Reader, parts: readonly ReadLayer[]): Promise<string[
 }
 
 /**
+ * Put each view layer a migrated version 1 file placed in its style tree back in its row's place
+ * (`place`, spec 4.7): into the folder the style section restored, at its place there, then its
+ * pin and its lock, as the version 1 open restored the whole tree. Rows go in by their place, lowest
+ * first, so each lands where the file had it.
+ * @param r - The reader.
+ * @param layers - The layers as the file holds them.
+ */
+async function readPlaces(r: Reader, layers: readonly unknown[]): Promise<void> {
+    const { tx, session } = r.context;
+    const folders = new Set<string>();
+    const walk = (rows: readonly StyleRow[]): void => {
+        for (const row of rows) {
+            if (row.kind === "folder") {
+                folders.add(row.id);
+                walk(row.children);
+            }
+        }
+    };
+    walk(tx.styles.tree());
+    const placed = layers
+        .flatMap((entry, n) => (isObject(entry) && isObject(entry.place) ? [{ entry, place: entry.place, n }] : []))
+        .sort((a, b) => Number(a.place.index ?? 0) - Number(b.place.index ?? 0));
+    for (const { entry, place, n } of placed) {
+        const layer = tx.styles.list().find((each) => fileLayerId(session, each.id) === entry.id);
+        if (layer === undefined) {
+            continue;
+        }
+
+        const row = layer.row ?? layer.id;
+        await attempt(r, `layers/${String(n)}/place`, async () => {
+            // In a folder the style section restored, or at the top level, at its place there.
+            const parent = typeof place.folder === "string" ? place.folder : null;
+            if (typeof place.index === "number" && (parent === null || folders.has(parent))) {
+                await tx.styles.moveRow(row, { parent, index: place.index });
+            }
+
+            if (place.pin === "top" || place.pin === "bottom") {
+                await tx.styles.pinRow(row, place.pin);
+            }
+
+            if (place.locked === true) {
+                await tx.styles.lockRow(row, true);
+            }
+        });
+    }
+}
+
+/**
  * Arrange the stack by `order` (spec 8.2 rule 9): the layers it names, in its order, bottom first;
  * every layer it does not name above them, in its relative place. With no style section in the
  * open, `order` arranges only the view's own layers, which stay above the rest.
@@ -1741,9 +1884,14 @@ async function addParts(r: Reader, parts: readonly ReadLayer[]): Promise<string[
  */
 async function readOrder(r: Reader, order: readonly unknown[], own: readonly string[]): Promise<void> {
     const { tx, session } = r.context;
-    const movable = tx.styles
-        .list()
+    // The project's floor (its base look, the bottom row that selects everything) stays at the
+    // bottom unless the order names it.
+    const listed = tx.styles.list();
+    const floor = floorLayerIds(listed);
+    const ordered = new Set(order.filter((id) => typeof id === "string"));
+    const movable = listed
         .filter((layer) => !layer.locked && (r.context.other("style") !== undefined || own.includes(layer.id)))
+        .filter((layer) => !floor.has(layer.id) || ordered.has(fileLayerId(session, layer.id)))
         .map((layer) => layer.id);
     const byFileId = new Map(movable.map((id) => [fileLayerId(session, id), id]));
     const named = order.flatMap((id) => {
@@ -1780,7 +1928,8 @@ function rememberRead(r: Reader, body: Readonly<JsonObject>): void {
             continue;
         }
 
-        const original = body[name];
+        // A migrated version 1 view's camera state is only read: a save writes the pose.
+        const original = name === "views" ? withoutCameraState(body[name]) : body[name];
         if (HELD_ONLY.has(name)) {
             memory.heldOnly.set(name, original);
         }
@@ -1792,6 +1941,175 @@ function rememberRead(r: Reader, body: Readonly<JsonObject>): void {
 
         const now = withHeld(name, fresh, memory);
         memory.kept.set(name, { applied: canonical(now), original });
+    }
+}
+
+/**
+ * The saved views as a save writes them back: without a migrated version 1 view's `cameraState`.
+ * @param views - The `views` member as read.
+ * @returns The member.
+ */
+function withoutCameraState(views: unknown): unknown {
+    return Array.isArray(views)
+        ? views.map((view: unknown) => {
+              if (!isObject(view)) {
+                  return view;
+              }
+
+              const { cameraState: _state, ...rest } = view;
+              return rest;
+          })
+        : views;
+}
+
+/**
+ * Add back the computed columns a migrated version 1 file kept, each as its version 1 open adds it:
+ * one the session refuses (its run did not come back) is reported and the open goes on.
+ * @param r - The reader.
+ * @param columns - The `derivedColumns` member, if any.
+ */
+async function readDerivedColumns(r: Reader, columns: unknown): Promise<void> {
+    const { tx } = r.context;
+    for (const [at, column] of (Array.isArray(columns) ? columns : []).entries()) {
+        const { kind, name, expression, score } = isObject(column) ? column : {};
+        const options = { kind: kind as "node" | "edge" };
+        await attempt(r, `${DERIVED_COLUMNS}/${String(at)}`, () =>
+            score === undefined
+                ? tx.data.derive(name as string, expression as string, options)
+                : tx.data.deriveScore(name as string, score as ScoreTerm[], options),
+        );
+    }
+}
+
+/**
+ * Whether a migrated version 1 run is computed before the view's filter is in force: one saved
+ * with `ranOn` and no `live`, whose scope holds as many elements now (no filter yet) as it held
+ * when it ran, as its version 1 open computed it (spec 4.7 rule 5).
+ * @param session - The session.
+ * @param record - The run record.
+ * @returns True to compute it first.
+ */
+function ranBeforeFilter(session: GraphSession, record: unknown): boolean {
+    if (!isObject(record) || record.live !== undefined || !isObject(record.ranOn)) {
+        return false;
+    }
+
+    // ponytail: only a default or keyword scope is counted; a set or node-list scope runs in order.
+    const scope = record.defaultScope === true ? undefined : record.scope;
+    if (scope !== undefined && typeof scope !== "string") {
+        return false;
+    }
+
+    const now = sessionRunsOf(session).scopeCountOf(scope as ScopeInput as never);
+    return now !== null && now.nodes === record.ranOn.nodes && now.edges === record.ranOn.edges;
+}
+
+/**
+ * Put in force the filter, window and conditions a visibility holds, clearing each it does not.
+ * @param r - The reader.
+ * @param visibility - The visibility, its element references not yet mapped.
+ * @param pointer - Its pointer.
+ */
+async function filterInForce(r: Reader, visibility: JsonObject, pointer: string): Promise<void> {
+    const api = r.context.tx.visibility as SessionVisibilityApi;
+    const read = mapRefs(visibility, r.mapper, pointer) as JsonObject;
+    const filter = filterIn(read.filter);
+    if (filter !== null || api.filter !== null) {
+        await api.set(filter);
+    }
+
+    if (isObject(read.window)) {
+        await api.restoreWindow(read.window as unknown as TimeWindow);
+    } else if (api.window !== null) {
+        await api.setWindow(null);
+    }
+
+    const conditions = Array.isArray(read.conditions) ? read.conditions : [];
+    if (conditions.length > 0 || api.conditions.length > 0) {
+        await api.restoreConditions(conditions as never);
+    }
+}
+
+/**
+ * Put in force what a migrated version 1 run's live keywords stood for when it ran (`live`), so it
+ * is computed under the same; a failure is reported and the run is computed under what is in force.
+ * @param r - The reader.
+ * @param record - The run record.
+ * @param at - Its index in `runs`.
+ * @returns Whether the filter was moved.
+ */
+async function underLive(r: Reader, record: unknown, at: number): Promise<boolean> {
+    const live = isObject(record) && isObject(record.live) ? record.live : undefined;
+    if (live === undefined) {
+        return false;
+    }
+
+    const pointer = `${r.section.pointer}/runs/${at}/live`;
+    if (isObject(live.visible)) {
+        await attempt(r, `runs/${at}/live/visible`, () =>
+            filterInForce(r, live.visible as JsonObject, `${pointer}/visible`),
+        );
+    }
+
+    if (Array.isArray(live.selection)) {
+        // A node no longer in the graph is left out unreported, as a version 1 open leaves it out.
+        const nodes = live.selection.flatMap((ref: unknown) => {
+            const id = r.refs.node(ref);
+            return id === undefined ? [] : [id];
+        });
+        await attempt(r, `runs/${at}/live/selection`, () => r.context.tx.selection.apply({ nodes: nodes, edges: [] }));
+    }
+
+    return isObject(live.visible);
+}
+
+/**
+ * Rerun or restore the runs, each with a migrated version 1 run's `live` in force, then the view's
+ * own filter again when one moved it.
+ * @param r - The reader.
+ * @param runs - The run records, with their index in `runs`.
+ * @param body - The body.
+ */
+async function readLiveRuns(
+    r: Reader,
+    runs: readonly (readonly [unknown, number])[],
+    body: Readonly<JsonObject>,
+): Promise<void> {
+    let filterMoved = false;
+    for (const [record, at] of runs) {
+        filterMoved = (await underLive(r, record, at)) || filterMoved;
+        await readRun(r, record, at);
+    }
+
+    if (filterMoved) {
+        // The view's own filter, which a run's `live` moved, is back once every run is.
+        await attempt(r, "visibility", () =>
+            filterInForce(r, isObject(body.visibility) ? body.visibility : {}, `${r.section.pointer}/visibility`),
+        );
+    }
+}
+
+/**
+ * Create a set that waited for the runs and the collapses; one the session refuses is reported,
+ * a migrated version 1 file's as its version 1 open reported it.
+ * @param r - The reader.
+ * @param set - The set.
+ * @param at - Its index in `sets`.
+ */
+function createLateSet(r: Reader, set: JsonObject, at: number): void {
+    try {
+        createSet(r, set, at);
+    } catch (error) {
+        if (isGraphtyError(error) && isObject(r.context.other("data")?.body[VERSION_1_SOURCES])) {
+            const { reason } = error.details;
+            r.context.problems.push({
+                code: error.code,
+                params: { slice: "sets", id: String(set.id), ...(typeof reason === "string" ? { reason } : {}) },
+            });
+            return;
+        }
+
+        refused(r, error, `sets/${at}`);
     }
 }
 
@@ -1821,6 +2139,13 @@ async function readView(section: ReadSection, context: ReadContext): Promise<voi
     );
     const waiting = createSets(r, savedSets);
     await readPinned(r, body);
+    // A migrated version 1 run that ran before the filter is computed before it is in force.
+    const runs = (Array.isArray(body.runs) ? body.runs : []).map((record: unknown, at) => [record, at] as const);
+    const before = runs.filter(([record]) => ranBeforeFilter(context.session, record));
+    for (const [record, at] of before) {
+        await readRun(r, record, at);
+    }
+
     if (isObject(body.visibility)) {
         await readVisibility(r, body.visibility);
     }
@@ -1830,9 +2155,14 @@ async function readView(section: ReadSection, context: ReadContext): Promise<voi
         await readLayout(r, body.layout);
     }
 
-    for (const [at, record] of (Array.isArray(body.runs) ? body.runs : []).entries()) {
-        await readRun(r, record, at);
-    }
+    await readLiveRuns(
+        r,
+        runs.filter((each) => !before.includes(each)),
+        body,
+    );
+
+    // After the runs, whose results a computed column may read.
+    await readDerivedColumns(r, body[DERIVED_COLUMNS]);
 
     // A set naming an edge added to a collapse waits for the collapse to be made again.
     const late = createSets(r, waiting);
@@ -1841,10 +2171,7 @@ async function readView(section: ReadSection, context: ReadContext): Promise<voi
     }
 
     for (const [set, at] of late) {
-        await attempt(r, `sets/${at}`, () => {
-            createSet(r, set, at);
-            return Promise.resolve();
-        });
+        createLateSet(r, set, at);
     }
 
     await readSelection(r, body);
@@ -1852,6 +2179,10 @@ async function readView(section: ReadSection, context: ReadContext): Promise<voi
     const own = Array.isArray(body.layers) ? await readLayers(r, body.layers) : [];
     if (Array.isArray(body.order)) {
         await readOrder(r, body.order, own);
+    }
+
+    if (Array.isArray(body.layers)) {
+        await readPlaces(r, body.layers);
     }
 
     rememberRead(r, body);
@@ -1863,7 +2194,7 @@ export const viewCodec: SectionCodec = {
     version: 1,
     reads: [1],
     bound: true,
-    members: [...MEMBERS],
+    members: [...MEMBERS, DERIVED_COLUMNS],
     write(context: WriteContext) {
         const memory = memoryOf(context.session);
         const fresh = freshBody(

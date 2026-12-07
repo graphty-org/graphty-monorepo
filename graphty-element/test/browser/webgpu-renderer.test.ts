@@ -27,9 +27,6 @@ import { shadersControllerOf } from "../../src/session/shaders";
 import { VULKAN_GLSL_NAMES } from "../../src/shaders/runtime/wrap";
 import { defineShader } from "../../src/simple/defineShader";
 import { drawnFrames } from "../helpers/drawn-frames";
-import { fileStylesOn } from "../helpers/file-styles-on";
-
-fileStylesOn();
 
 /** Which Chromium flag set the run asked for; empty when it asked for none. */
 const ADAPTER = (import.meta.env as Record<string, string | undefined>).GRAPHTY_BROWSER_GPU ?? "";
@@ -594,6 +591,16 @@ describe.skipIf(!GPU_LANE)(`work started before WebGPU opens (${ADAPTER})`, () =
         const target = new Vector3(5, 0, 0);
         graph.camera.followPoint(target);
         assertSamePoint(graph.getCameraState().target, target, "a point followed with no glide");
+    });
+
+    it("keeps a dark color scheme set while WebGPU opens, through a background change after it", async () => {
+        const { graph, finish } = await holdWebGPUOpening();
+        graph.setColorScheme("dark");
+        await finish();
+        graph.setBackground({ backgroundType: "color", color: "#FFFFFF", darkColor: "#202030" });
+        await operationQueueOf(graph).waitForCompletion();
+
+        assert.equal(graph.getScene().clearColor.toHexString(true), "#202030");
     });
 
     it("draws a background shader asked for while WebGPU opens", async () => {

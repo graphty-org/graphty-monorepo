@@ -158,7 +158,8 @@ function RangeLine({
 type ExpandWith = ServerFormState["expandWith"];
 
 /**
- * The rows of an expansion: depth, direction, edge types and limit.
+ * The rows of an expansion: depth, direction, edge types, limit, and whether the layout runs again
+ * (Continue) or every node drawn before stays where it is (Keep).
  * @param props - Component props
  * @param props.value - what it fetches now.
  * @param props.onChange - takes the change.
@@ -217,6 +218,21 @@ export function ExpandFields({
                     }}
                 />
             </FieldRow>
+            <Input.Wrapper label="Layout" size="xs" w={PANEL_GRID.BODY}>
+                <SegmentedControl
+                    size="xs"
+                    aria-label="Layout"
+                    fullWidth
+                    data={[
+                        { value: "continue", label: "Continue" },
+                        { value: "none", label: "Keep" },
+                    ]}
+                    value={value.layout}
+                    onChange={(layout) => {
+                        onChange({ ...value, layout: layout as ExpandWith["layout"] });
+                    }}
+                />
+            </Input.Wrapper>
         </>
     );
 }

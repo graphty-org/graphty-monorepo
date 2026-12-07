@@ -20,7 +20,7 @@ import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf, renderManagerOf } from "../../src/Graph";
-import { click, drag, holdKey, nextFrame, type Point, releaseKey, wheel } from "../helpers/real-input";
+import { click, drag, nextFrame, type Point, tapKey, wheel } from "../helpers/real-input";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -521,8 +521,7 @@ describe("renderOnDemand", () => {
                 });
             });
             const before = engine.getRenderHeight();
-            await holdKey("t");
-            await releaseKey("t");
+            await tapKey("t");
             const at = await step;
 
             assert.notStrictEqual(engine.getRenderHeight(), before, "the canvas has its new size");
@@ -595,6 +594,34 @@ describe("renderOnDemand", () => {
         await untilResting(element);
 
         assert.strictEqual(loopTicks(element).drawn - before, 0, "no frame for a setting that draws nothing");
+        await restsOnTheCurrentPicture(element);
+    });
+
+    // An after-frame listener's wait was a frame observer, and a new frame observer made the resting
+    // loop draw a whole frame for it: the graphty app hears every event after the frame, so a play
+    // that drew nothing of its own drew a frame per event heard (#10812).
+    it("draws no frame for an after-frame listener, or afterFrame(), of a change that draws nothing", async () => {
+        const element = await mounted(true);
+        await element.session.data.addNodes([{ id: "d", t: 2, position: { x: 0, y: -3, z: 0 } }]);
+        await untilResting(element);
+        const before = loopTicks(element).drawn;
+        const heard: string[] = [];
+        const offs = (["time:field", "history:changed"] as const).map((event) =>
+            element.session.on(event, () => heard.push(event), { afterFrame: true }),
+        );
+
+        await element.session.time.setField({ nodes: { start: "t" } });
+        await element.session.afterFrame();
+        offs.forEach((off) => {
+            off();
+        });
+
+        assert.include(heard, "time:field", "the after-frame listener heard the change");
+        assert.strictEqual(
+            loopTicks(element).drawn - before,
+            0,
+            "no frame drawn for a listener of a change that draws nothing",
+        );
         await restsOnTheCurrentPicture(element);
     });
 

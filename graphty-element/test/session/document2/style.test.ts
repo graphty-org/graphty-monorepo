@@ -20,10 +20,19 @@ import { openDocument2, saveDocument2 } from "../../../src/session/document2/doc
 import { parseDocument } from "../../../src/session/document2/framing";
 import type { CodecRegistry, DocumentProblem, JsonObject, SectionCodec } from "../../../src/session/document2/types";
 import { expressionPaths } from "../../../src/session/styles/predicate";
+import { withoutDefaultLook } from "../../helpers/withoutDefaultLook";
 
 const SPEC = new URL("../../../spec/", import.meta.url);
 const readJson = (path: string): JsonObject => JSON.parse(readFileSync(new URL(path, SPEC), "utf8")) as JsonObject;
 const ON = { features: ["save-files-v2"] };
+
+/**
+ * A new session whose default look has been deleted, so a test reads only the layers it wrote.
+ * @returns The session.
+ */
+async function blankSession(): Promise<GraphSession> {
+    return withoutDefaultLook(createGraphSession(ON));
+}
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const addFormats = (addFormatsModule as unknown as { default?: typeof addFormatsModule }).default ?? addFormatsModule;
@@ -107,7 +116,7 @@ const pointerParams = (problems: readonly DocumentProblem[], code: string): unkn
 
 describe("the style codec writes", () => {
     it("layers with ids, carried built-in palettes, runs by name and dependencies, and validates", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         await session.styles.add({
             name: "Base",
             target: "node",
@@ -149,7 +158,7 @@ describe("the style codec writes", () => {
     });
 
     it("leaves out a layer that names elements and reports it", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         await session.styles.add({
             name: "Keep",
             target: "node",
@@ -180,8 +189,33 @@ describe("the style codec writes", () => {
         assert.deepEqual(invalid(section), []);
     });
 
+    it("opens a layer that reads nothing as it was left, on or off (#10843)", async () => {
+        const session = await blankSession();
+        const layer = {
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.size": { by: "data.weight" } },
+        } as const;
+        await session.styles.add({ name: "Busy", ...layer });
+        await session.styles.add({ name: "Quiet", ...layer, enabled: false });
+        const { section } = await saveStyle(session);
+
+        const opened = await blankSession();
+        await open(opened, section);
+        assert.deepEqual(
+            opened.styles
+                .list()
+                .filter((each) => !each.locked)
+                .map((each) => [each.name, each.enabled]),
+            [
+                ["Busy", true],
+                ["Quiet", false],
+            ],
+        );
+    });
+
     it("writes the style tree by layer id, and each folder with its id", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         await session.styles.add({
             name: "A",
             target: "node",
@@ -202,7 +236,7 @@ describe("the style codec round-trips", () => {
     it("state -> section -> state", async () => {
         // Both sessions hold the column the layers read: a layer whose paths nothing answers is
         // added disabled (StylesApi.applyTemplate).
-        const first = createGraphSession(ON);
+        const first = await blankSession();
         await first.data.addNodes([{ id: "a", score: 1 }]);
         await first.styles.add({
             name: "Base",
@@ -218,14 +252,14 @@ describe("the style codec round-trips", () => {
         });
         const { section } = await saveStyle(first);
 
-        const second = createGraphSession(ON);
+        const second = await blankSession();
         await second.data.addNodes([{ id: "a", score: 1 }]);
         assert.deepEqual(await open(second, section), []);
         assert.deepEqual(ownLayers(second), ownLayers(first));
     });
 
     it("section -> state -> section, byte for byte", async () => {
-        const first = createGraphSession(ON);
+        const first = await blankSession();
         await first.styles.add({
             name: "Base",
             target: "node",
@@ -241,14 +275,14 @@ describe("the style codec round-trips", () => {
         await first.styles.addFolder("Looks");
         const { section } = await saveStyle(first);
 
-        const second = createGraphSession(ON);
+        const second = await blankSession();
         await open(second, section);
         assert.strictEqual(content((await saveStyle(second)).section), content(section));
     });
 
     it("the worked example, a layer this release cannot apply kept in its place", async () => {
         const example = readJson("examples/card-fraud.graphty-style.json");
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         const problems = await open(session, example);
         // Every layer applies; the `type` layer to no node here.
         assert.deepEqual(pointerParams(problems, "W_UNKNOWN_MEMBER"), []);
@@ -277,7 +311,7 @@ describe("the style codec reads", () => {
     });
 
     it("adds the layers beside what the session holds, in one undoable step", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         await session.styles.add({
             name: "Mine",
             target: "node",
@@ -296,11 +330,11 @@ describe("the style codec reads", () => {
     });
 
     it("replaces the open project's style rows with styleMode replace, in one undoable step", async () => {
-        const source = createGraphSession(ON);
-        await source.styles.add({ name: "Kept", target: "node", selector: { match: "everything" } });
+        const source = await blankSession();
+        await source.styles.add({ name: "Kept", target: "node", selector: { match: "state", state: "selected" } });
         const { text } = await source.project.save({ format: 2, sections: ["style"], form: "section" });
-        const session = createGraphSession(ON);
-        await session.styles.add({ name: "Mine", target: "node", selector: { match: "everything" } });
+        const session = await blankSession();
+        await session.styles.add({ name: "Mine", target: "node", selector: { match: "state", state: "selected" } });
         const names = (): string[] =>
             session.styles
                 .list()
@@ -315,8 +349,40 @@ describe("the style codec reads", () => {
         assert.deepEqual(names(), ["Mine", "Kept"]);
     });
 
-    it("drops an unknown channel and an unknown built-in name, applies the rest, writes both back", async () => {
+    it("saves every layer after a section's base look took the place of the project's", async () => {
+        const source = createGraphSession(ON);
+        await source.styles.add({ name: "Theirs", target: "node", selector: { match: "has", path: "data.x" } });
+        const { text } = await source.project.save({ format: 2, sections: ["style"], form: "section" });
         const session = createGraphSession(ON);
+        await session.styles.add({ name: "Mine", target: "node", selector: { match: "has", path: "data.y" } });
+        await session.project.open(text);
+
+        const written = (await saveStyle(session)).section.layers as JsonObject[];
+        assert.deepEqual(
+            written.map((each) => each.name),
+            ["Everything", "Everything", "Mine", "Theirs"],
+        );
+        assert.strictEqual(new Set(written.map((each) => each.id)).size, written.length, "no id twice");
+    });
+
+    it("puts a section's base look in place of the project's, rather than over every layer", async () => {
+        const source = createGraphSession(ON);
+        await source.styles.add({ name: "Theirs", target: "node", selector: { match: "has", path: "data.x" } });
+        const { text } = await source.project.save({ format: 2, sections: ["style"], form: "section" });
+        const session = createGraphSession(ON);
+        await session.styles.add({ name: "Mine", target: "node", selector: { match: "has", path: "data.y" } });
+        const floor = session.styles.list().find((each) => each.target === "node");
+        await session.styles.update(floor?.id ?? "", { set: { "node.color": "#123456" } });
+
+        await session.project.open(text);
+
+        const names = session.styles.list().map((each) => each.name);
+        assert.deepEqual(names, ["Everything", "Everything", "Mine", "Theirs"], "one base look, at the bottom");
+        assert.notEqual(session.styles.list()[1].set?.["node.color"], "#123456", "the file's");
+    });
+
+    it("drops an unknown channel and an unknown built-in name, applies the rest, writes both back", async () => {
+        const session = await blankSession();
         const written = file([layer({ set: { "node.colour": "#f00", "node.shape": "not-a-shape", "node.size": 2 } })]);
         const problems = await open(session, written);
         assert.deepEqual(pointerParams(problems, "W_UNKNOWN_MEMBER"), [
@@ -329,7 +395,7 @@ describe("the style codec reads", () => {
     });
 
     it("fails the layer or channel entry an unknown selector, binding or palette member is in, and keeps them", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         const written = file(
             [
                 // A selector is closed: an unknown member could narrow it, so the layer fails.
@@ -381,7 +447,7 @@ describe("the style codec reads", () => {
     });
 
     it("binds a run named by `as` to the run a recipe applied alongside starts", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         const style = file([
             layer({
                 selector: { match: "has", path: "results.hubs.value" },
@@ -414,7 +480,7 @@ describe("the style codec reads", () => {
 
 describe("the version 2 style section's own rules", () => {
     it("writes no layer kind, value labels by path, and reports a layer kind read as unknown", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         await session.data.addNodes([{ id: "a", mcc: "5947" }]);
         await session.styles.add({
             name: "A",
@@ -428,7 +494,7 @@ describe("the version 2 style section's own rules", () => {
         assert.deepEqual(section.valueLabels, [{ path: "data.mcc", value: "5947", label: "Gift shops" }]);
         assert.deepEqual(invalid(section), []);
 
-        const other = createGraphSession(ON);
+        const other = await blankSession();
         const written = {
             kind: "graphty-style",
             version: 2,
@@ -441,7 +507,7 @@ describe("the version 2 style section's own rules", () => {
     });
 
     it("writes a labelled value in its column's JSON type", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         await session.data.addNodes([
             { id: "a", rank: 3, flag: true, mcc: "5947" },
             { id: "b", rank: 4, flag: false, mcc: "12" },
@@ -458,7 +524,7 @@ describe("the version 2 style section's own rules", () => {
     });
 
     it("writes the number 5 and the text 5 of a mixed column apart, each in its own type", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         await session.data.addNodes([
             { id: "a", m: 5 },
             { id: "b", m: "5" },
@@ -471,7 +537,7 @@ describe("the version 2 style section's own rules", () => {
             { path: "data.m", value: "5", label: "five-text" },
         ]);
 
-        const reopened = createGraphSession(ON);
+        const reopened = await blankSession();
         await open(reopened, section);
         assert.sameDeepMembers((await saveStyle(reopened)).section.valueLabels as JsonObject[], [
             { path: "data.m", value: 5, label: "five-number" },
@@ -482,7 +548,7 @@ describe("the version 2 style section's own rules", () => {
     });
 
     it("reports a run name no open run, or several, has, and leaves it as written", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         const problems = await open(session, {
             kind: "graphty-style",
             version: 2,
@@ -505,7 +571,7 @@ describe("the version 2 style section's own rules", () => {
     });
 
     it("writes dependency columns with their table", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         await session.styles.add({
             name: "Big",
             target: "edge",
@@ -609,7 +675,7 @@ describe("paths in a style section are renamed by token", () => {
      * @returns The applied layers' selectors and encodings.
      */
     async function mapped(layers: JsonObject[], node: Record<string, string>): Promise<unknown[]> {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         const file = { kind: "graphty-style", version: 2, generator: { name: "test", version: "0" }, layers };
         await openDocument2(
             session,
@@ -655,7 +721,7 @@ describe("paths in a style section are renamed by token", () => {
     });
 
     it("leaves a binding with no root alone when a column of that name is mapped", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         const bare = layer("bare", { match: "everything" }, { "node.size": { by: "run", scale: "linear" } });
         const file = { kind: "graphty-style", version: 2, generator: { name: "test", version: "0" }, layers: [bare] };
         await openDocument2(
@@ -669,7 +735,7 @@ describe("paths in a style section are renamed by token", () => {
     });
 
     it("reads no value through a version 2 binding with no root: the layer is kept, not applied", async () => {
-        const session = createGraphSession(ON);
+        const session = await blankSession();
         const bare = layer("bare", { match: "everything" }, { "node.size": { by: "amount", scale: "linear" } });
         const problems = await open(session, {
             kind: "graphty-style",

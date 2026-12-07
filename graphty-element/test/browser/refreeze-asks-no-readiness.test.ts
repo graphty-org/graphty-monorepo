@@ -9,10 +9,13 @@
 
 import "../../src/graphty-element";
 
+import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
+import { UpdateManager } from "../../src/managers/UpdateManager";
+import { labelPlanesOf } from "../../src/meshes/RichTextLabel";
 import { drawnFrames } from "../helpers/drawn-frames";
 import { click, hover } from "../helpers/real-input";
 
@@ -36,9 +39,10 @@ function frozen(scene: Scene): boolean {
 
 /**
  * A 3D grid of nodes on the objects path, drawn every frame, whose hovered node turns magenta, settled and frozen.
+ * @param labelled - Whether every node has a label.
  * @returns The element.
  */
-async function grid(): Promise<Graphty> {
+async function grid(labelled = false): Promise<Graphty> {
     const element = document.createElement("graphty-element");
     element.style.cssText = `display:block;width:${String(SIZE)}px;height:${String(SIZE)}px`;
     element.renderPath = "objects";
@@ -62,6 +66,14 @@ async function grid(): Promise<Graphty> {
         selector: { match: "state", state: "hovered" },
         set: { "node.color": "#ff00ff" },
     });
+    if (labelled) {
+        await element.session.styles.add({
+            name: "labels",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.labelStyle": { enabled: true } },
+        });
+    }
     await element.graph.setLayout("fixed", { dim: 3 });
     await element.waitForSettled();
     await element.waitForStableFrame();
@@ -133,6 +145,53 @@ describe("re-freezing the drawn list after an input", () => {
             });
         });
         assert.strictEqual(selected.readiness, 0, `no whole-scene readiness walk: ${JSON.stringify(selected)}`);
+    });
+
+    it("asks no label plane that no camera draws whether it is ready, after a hover restyles a node", async () => {
+        // A label the label atlas or the glyph draw draws has a plane of layer mask 0, which draws nothing. Asking
+        // each of them after every content change cost 22 to 31 ms a walk at 10,000 labeled nodes, twice a frame
+        // (issue #10728).
+        const element = await grid(true);
+        const { scene } = element.graph;
+        const planes = [...(labelPlanesOf(scene) ?? [])].filter((plane) => plane.layerMask === 0);
+        assert.isAtLeast(
+            planes.length,
+            50,
+            "most labels are drawn by the atlas or the glyph draw, from planes of mask 0",
+        );
+        const at = element.nodeScreenPosition("n55");
+        if (at?.visible !== true) {
+            throw new Error("n55 is not on screen");
+        }
+
+        // The element's own readiness walk; Babylon's evaluation of what is drawn asks its own active meshes.
+        let asked = 0;
+        let walked = 0;
+        const walk = UpdateManager as unknown as {
+            meshIsReady: (scene: Scene, mesh: Mesh, instanced: boolean) => boolean;
+        };
+        const meshIsReady = walk.meshIsReady.bind(UpdateManager);
+        walk.meshIsReady = (...args) => {
+            walked++;
+            if (args[1].layerMask === 0) {
+                asked++;
+            }
+            return meshIsReady(...args);
+        };
+        try {
+            const hovered = await counted(element, async () => {
+                await hover(element, at);
+                await vi.waitFor(() => {
+                    assert.strictEqual(element.session.selection.hovered, "n55", "the pointer hovers n55");
+                });
+            });
+            assert.isAtLeast(hovered.thaws, 1, "the restyle thawed the list, so its readiness was asked");
+        } finally {
+            walk.meshIsReady = meshIsReady;
+        }
+
+        assert.isAbove(walked, 0, "the walk asked the meshes that are drawn");
+        assert.strictEqual(asked, 0, "no plane of mask 0 was asked");
     });
 
     it("thaws nothing when a consumer reads the camera of a still graph", async () => {

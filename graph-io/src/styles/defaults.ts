@@ -151,6 +151,19 @@ export interface ToolDefaults {
      */
     readonly layoutNodeGap?: ToolDefaultValue<number>;
     /**
+     * The largest zoom the program's fit-to-content framing uses, in CSS px per one of `units`: yEd's Fit Content
+     * never zooms past 100 percent, so a small drawing fills only part of its canvas. Not a graph default: it says
+     * how the program frames a drawing, so no rule carries it. Absent for a program that enlarges a fit as far as the
+     * canvas allows.
+     */
+    readonly fitMaxZoom?: ToolDefaultValue<number>;
+    /**
+     * Whether the program's own layout of a file that stores no positions lays each connected component out on its
+     * own and sets the components in rows, largest first, rather than letting them drift apart. Absent for a program
+     * whose layout runs over the whole graph at once.
+     */
+    readonly layoutPacksComponents?: ToolDefaultValue<boolean>;
+    /**
      * How the program draws each dashed or dotted line style: the length of a dash as drawn (its caps included) and
      * the clear gap after it, in `units`, for a line of a width. Not an edge default: the pattern follows from two
      * properties, the line style and the width, so no rule carries it. Absent for a program, or a line style, whose
@@ -418,6 +431,50 @@ const CYTOSCAPE_DESKTOP_CORNERS: ToolDefaultValue<number> = v(
 );
 
 /**
+ * How Cytoscape.js draws dashes, rounded corners and arrowheads, which Cytoscape Web draws with.
+ * @returns the drawing rules
+ */
+function cytoscapeJsDrawing(): Pick<
+    ToolDefaults,
+    "dashes" | "roundedCornerRadius" | "roundedCornerFraction" | "arrowhead"
+> {
+    return {
+        // drawEdgePath: `dotted` 1 1 and `dashed` its line-dash-pattern, 6 3 by default, butt-capped, whatever the width
+        dashes: {
+            dashed: fixedDash(6, 3, `${CYJS} 18667 (line-dash-pattern [6, 3]) and 29961`),
+            dotted: fixedDash(1, 1, `${CYJS} 29958 (drawEdgePath: setLineDash([1, 1]))`),
+        },
+        roundedCornerRadius: cornerCap(),
+        roundedCornerFraction: v(1 / 4, `${CYJS} 4386 (getRoundRectangleRadius: a quarter of the shorter side)`),
+        arrowhead: {
+            // getArrowWidth, and the triangle's points at +-0.15, -0.3 of it
+            length: (size, width) => 0.3 * Math.max((width * 13.37) ** 0.9, 29) * size,
+            aspect: 1,
+            // a tee is 0.1 of the arrow width deep, the triangle 0.3 long; triangle-tee reaches back to its bar at 0.5,
+            // circle-triangle to 0.6 and triangle-cross to its cross line at 0.4 plus the line's width
+            shapes: {
+                tee: { length: 1 / 3, aspect: 3 },
+                "other:triangle-tee": { length: 5 / 3, aspect: 0.6 },
+                "other:triangle-cross": { length: 1.5, aspect: 0.66 },
+                "other:circle-triangle": { length: 2, aspect: 0.5 },
+                "other:chevron": { length: 2 / 3, aspect: 1.5 },
+            },
+            source: `${CYJS} 23497 (getArrowWidth), 22714-22716 (triangle), 22813-22814 (tee), 22627 (arrowShapeWidth)`,
+        },
+    };
+}
+
+/** Cytoscape Web's default visual style. */
+const CYW = "cytoscape-web ee27dd45ed1b src/models/VisualStyleModel/impl/defaultVisualStyle.ts, getDefaultVisualStyle";
+/** Cytoscape Web sets a wrapped label's lines one font size apart. */
+const CYTOSCAPE_WEB_LINE_HEIGHT = v(
+    1,
+    `${MEASURED}cx2-imatinib-smpdb: a 16px label's lines at y 0 and 16), Cytoscape Web 1.1.1`,
+);
+/** Cytoscape Web's conversion of a visual style to Cytoscape.js. */
+const CYW_CYJS = "cytoscape-web ee27dd45ed1b src/models/VisualStyleModel/impl/cyJsVisualPropertyConverter.ts";
+
+/**
  * The defaults of every program graph-io recognizes as a file's writer, by tool id.
  * @category Styles
  */
@@ -437,6 +494,12 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                         "(layout-prefuse-impl ForceDirectedLayoutContext.java, defaultSpringLength 50.0), which " +
                         "settles at about 2 springs: nearest-node spacing 94.7 and 109.1 px in Cytoscape 3.10.5's " +
                         "drawings of cx-radiation-bibliography and cx-repro-unplaced-boxes (the fidelity oracles)",
+                ),
+                layoutPacksComponents: v(
+                    true,
+                    "Cytoscape's layouts run per connected component (AbstractPartitionLayoutTask in " +
+                        "layout-api, the base of its force-directed layout), then set the components in rows, " +
+                        "largest first: Cytoscape 3.10.5's drawing of cx-radiation-bibliography (the fidelity oracle)",
                 ),
                 node: {
                     fill: v("#89d0f5", `${CY} 382`),
@@ -559,32 +622,7 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 tool: "cytoscape-js",
                 version: "cytoscape.js 3.34.3",
                 units: "px",
-                // drawEdgePath: `dotted` 1 1 and `dashed` its line-dash-pattern, 6 3 by default, butt-capped, whatever
-                // the width
-                dashes: {
-                    dashed: fixedDash(6, 3, `${CYJS} 18667 (line-dash-pattern [6, 3]) and 29961`),
-                    dotted: fixedDash(1, 1, `${CYJS} 29958 (drawEdgePath: setLineDash([1, 1]))`),
-                },
-                roundedCornerRadius: cornerCap(),
-                roundedCornerFraction: v(
-                    1 / 4,
-                    `${CYJS} 4386 (getRoundRectangleRadius: a quarter of the shorter side)`,
-                ),
-                arrowhead: {
-                    // getArrowWidth, and the triangle's points at +-0.15, -0.3 of it
-                    length: (size, width) => 0.3 * Math.max((width * 13.37) ** 0.9, 29) * size,
-                    aspect: 1,
-                    // a tee is 0.1 of the arrow width deep, the triangle 0.3 long; triangle-tee reaches back to its bar
-                    // at 0.5, circle-triangle to 0.6 and triangle-cross to its cross line at 0.4 plus the line's width
-                    shapes: {
-                        tee: { length: 1 / 3, aspect: 3 },
-                        "other:triangle-tee": { length: 5 / 3, aspect: 0.6 },
-                        "other:triangle-cross": { length: 1.5, aspect: 0.66 },
-                        "other:circle-triangle": { length: 2, aspect: 0.5 },
-                        "other:chevron": { length: 2 / 3, aspect: 1.5 },
-                    },
-                    source: `${CYJS} 23497 (getArrowWidth), 22714-22716 (triangle), 22813-22814 (tee), 22627 (arrowShapeWidth)`,
-                },
+                ...cytoscapeJsDrawing(),
                 node: {
                     fill: v("#999999", `${CYJS} 18536`),
                     fillOpacity: v(1, `${CYJS} 18538`),
@@ -654,6 +692,62 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                     background: v("#ffffff", `${CYJS} 31537 (clearCanvas: clearRect)`),
                 },
                 derived: [],
+            },
+            {
+                tool: "cytoscape-web",
+                version: "cytoscape-web ee27dd45ed1b (Cytoscape Web 1.1.1)",
+                units: "px",
+                ...cytoscapeJsDrawing(),
+                node: {
+                    fill: v("#89d0f5", `${CYW} (nodeBackgroundColor)`),
+                    fillOpacity: v(1, `${CYW} (nodeBackgroundOpacity)`),
+                    shape: v("round-rectangle", `${CYW} (nodeShape)`),
+                    width: v(75, `${CYW} (nodeWidth)`),
+                    height: v(35, `${CYW} (nodeHeight)`),
+                    borderColor: v("#cccccc", `${CYW} (nodeBorderColor)`),
+                    borderWidth: v(0, `${CYW} (nodeBorderWidth)`),
+                    borderStyle: v("solid", `${CYW} (nodeBorderLineType)`),
+                    borderOpacity: v(1, `${CYW} (nodeBorderOpacity)`),
+                    // nodeBorderWidth becomes border-width alone: Cytoscape.js's own border-position, center
+                    borderPosition: v("center", `${CYW_CYJS} (VpName2CyjsVpName: no border-position); ${CYJS} 18563`),
+                    opacity: v(1, `${CYW} (nodeOpacity)`),
+                    labelColor: v("#000000", `${CYW} (nodeLabelColor)`),
+                    labelFont: v("sans-serif", `${CYW} (nodeLabelFont)`),
+                    labelSize: v(12, `${CYW} (nodeLabelFontSize)`),
+                    labelPosition: v("center", `${CYW} (nodeLabelPosition)`),
+                    labelWrapWidth: v(100, `${CYW} (nodeMaxLabelWidth, text-max-width)`),
+                    labelLineHeight: CYTOSCAPE_WEB_LINE_HEIGHT,
+                    labelWrapTrailingSpace: v(true, `${CYJS} 25218`),
+                    labelWrapSkipEndSpace: v(true, `${CYJS} 25218`),
+                },
+                edge: {
+                    color: v("#848484", `${CYW} (edgeLineColor)`),
+                    width: v(2, `${CYW} (edgeWidth)`),
+                    lineStyle: v("solid", `${CYW} (edgeLineType)`),
+                    opacity: v(1, `${CYW} (edgeOpacity)`),
+                    sourceArrow: v("none", `${CYW} (edgeSourceArrowShape)`),
+                    targetArrow: v("none", `${CYW} (edgeTargetArrowShape)`),
+                    sourceArrowColor: v("#000000", `${CYW} (edgeSourceArrowColor)`),
+                    targetArrowColor: v("#000000", `${CYW} (edgeTargetArrowColor)`),
+                    // the arrow sizes are not converted (cxVisualPropertyConverter.ts has no entry): Cytoscape.js's own
+                    arrowSize: v(1, `${CYW_CYJS} (no arrow-scale); ${CYJS} 18660`),
+                    // EDGE_CURVED is not converted either: Cytoscape.js bezier edges, straight unless fanned
+                    curved: v(false, `${CYW_CYJS} (no curve-style); ${CYJS} 18658`),
+                    fanSpacing: v(20, `${CYJS} 18647`),
+                    fanned: v(
+                        true,
+                        `${MEASURED}cx2-imatinib-smpdb: two edges joining the same two nodes bow to either side), Cytoscape Web 1.1.1`,
+                    ),
+                    labelColor: v("#000000", `${CYW} (edgeLabelColor)`),
+                    labelFont: v("sans-serif", `${CYW} (edgeLabelFont)`),
+                    labelSize: v(10, `${CYW} (edgeLabelFontSize)`),
+                    labelPosition: v("center", `${CYJS} 24942`),
+                    labelLineHeight: CYTOSCAPE_WEB_LINE_HEIGHT,
+                },
+                graph: { background: v("#ffffff", `${CYW} (networkBackgroundColor)`) },
+                derived: [
+                    { kind: "labelFromColumn", column: "name", source: `${CYW} (nodeLabel passthrough of name)` },
+                ],
             },
             {
                 tool: "graphviz",
@@ -747,6 +841,12 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                 tool: "yed",
                 version: "yEd / yFiles for Java 2.19",
                 units: "px",
+                fitMaxZoom: v(
+                    1,
+                    "measured in yEd's own drawings (graph-io/test/fidelity/oracles/gml-visualgraph-tree30.png, " +
+                        "gml-jgrapht-grid-territorio.png: Fit Content draws them at 100 percent, 820 of 1200 px and " +
+                        "310 of 900 px across)",
+                ),
                 roundedCornerRadius: cornerCap("yed"),
                 arrowhead: YED_ARROWHEAD,
                 // dashed is butt-capped `6w,2w`; dotted `0,4w` round-capped, a dot as long as the line is wide
@@ -760,6 +860,9 @@ export const TOOL_DEFAULTS: ReadonlyMap<StyleTool, ToolDefaults> = new Map<Style
                         `${MEASURED}yed-graphml-specimen-node-fills-borders.svg, gml-specimen-node-fills-borders-p2.svg)`,
                     ),
                     shape: v("rectangle", "yFiles for Java 2.19 ShapeNodeRealizer API docs"),
+                    // a node whose file stores no size (a GML graphics record without w and h)
+                    width: v(30, `${MEASURED}gml-specimen-node-shapes-p2.svg: the "default" node, a 30 x 30 rect)`),
+                    height: v(30, `${MEASURED}gml-specimen-node-shapes-p2.svg: the "default" node, a 30 x 30 rect)`),
                     borderColor: v("#000000", `${YED_CORPUS} of y:BorderStyle`),
                     borderWidth: v(1, `${YED_CORPUS} of y:BorderStyle`),
                     borderStyle: v("solid", `${YED_CORPUS} of y:BorderStyle`),

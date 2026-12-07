@@ -382,6 +382,28 @@ describe("yEd Live GraphML: edge label model parameters", () => {
         expect(edge("labelRotation", "model-free-edge-angle")).toBeCloseTo(40.107);
     });
 
+    it("turns a label whose angle would draw it upside down half round, unless its style's autoFlip is false", async () => {
+        const text = readFileSync(join(SHEETS, "specimen-edge-labels.graphml"), "utf8");
+        const free = 'Distance="-14" Angle="0.7"/>';
+        assert(text.includes(free));
+        const turned = async (style: string): Promise<unknown> => {
+            const changed = text
+                .replace(free, 'Distance="-14" Angle="2.1944241353528096"/>')
+                .replace(/(edge id="model-free-edge-angle"[\s\S]*?<yjs:LabelStyle )/, (m) => `${m}${style}`);
+            const { styles, snapshot } = await registry.importGraph(new TextEncoder().encode(changed), {
+                format: "graphml",
+                styles: { toolDefaults: true },
+                errorLimit: Infinity,
+            });
+            assert(styles !== null && styles !== undefined);
+            const ids = Array.from({ length: snapshot.edgeCount }, (_, e) => snapshot.edges.byRole("id")?.value(e));
+            return resolveStyles(styles, "edge", "labelRotation", snapshot)[ids.indexOf("model-free-edge-angle")];
+        };
+        // yEd Live draws yfiles-html-ss13-tree's label at Angle 2.19 rad (125.7 degrees) at -54.3
+        expect(await turned("")).toBeCloseTo(360 - 54.269, 2);
+        expect(await turned('autoFlip="false" ')).toBeCloseTo(125.731, 2);
+    });
+
     it("puts a free label's middle its distance off the line", async () => {
         const { edge } = await sheet("specimen-edge-labels.graphml");
         expect(edge("labelOffsetY", "model-free-edge")).toBeCloseTo(-20);
@@ -820,6 +842,20 @@ describe("yEd Live GraphML: a group's panel and tab band", () => {
         expect(p3.node("visible", "group-collapsed-m0")).toBe(false);
         expect(p3.node("visible", "group-collapsed")).toBeNull();
         expect(p3.node("visible", "tab-height-30")).toBeNull();
+    });
+
+    it("hides an edge inside a collapsed group and keeps one with an end outside, which yEd Live draws to the group", async () => {
+        const text = readFileSync(join(SHEETS, "specimen-groups-p3.graphml"), "utf8").replace(
+            /<\/graph>\s*<\/graphml>\s*$/,
+            '<edge id="inside" source="group-collapsed-m0" target="group-collapsed-m0"/>' +
+                '<edge id="outside" source="group-collapsed-m0" target="tab-height-30"/></graph></graphml>',
+        );
+        const { snapshot, styles } = await registry.importGraph(text, { format: "graphml", styles: true });
+        assert(styles);
+        const ids = Array.from({ length: snapshot.edgeCount }, (_, e) => snapshot.edges.byRole("id")?.value(e));
+        const visible = resolveStyles(styles, "edge", "visible", snapshot);
+        expect(visible[ids.indexOf("inside")]).toBe(false);
+        expect(visible[ids.indexOf("outside")]).toBeNull();
     });
 
     it("draws the group's icon and its background at the tab, as yEd Live does", async () => {

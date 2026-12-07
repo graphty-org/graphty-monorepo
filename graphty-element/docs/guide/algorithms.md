@@ -395,6 +395,19 @@ Find minimum spanning trees:
 await graph.runAlgorithm("graphty", "prim");
 ```
 
+Both read the edge weight by its meaning. Over a distance (a cost) the tree keeps the cheapest
+edges: the minimum spanning tree, and `totalWeight` is its cost. Over a strength (a larger weight
+is a stronger connection, such as a similarity) it keeps the strongest edges: the maximum spanning
+tree, and `totalWeight` is the strength it keeps. The run's `caveats.weight` says which it read. A
+weight nobody gave a meaning, or a capacity, is left unread and every edge counts the same.
+
+```typescript
+const tree = await element.session.runs.start("kruskal", {
+    weight: { attribute: "proximity", meaning: "strength" },
+});
+const { totalWeight } = tree.graph;
+```
+
 ### Flow Algorithms
 
 Network flow analysis:
@@ -448,6 +461,35 @@ if (run.partial) {
 ```
 
 The codes are in the [table below](#why-a-run-stopped-early).
+
+## Stopping a run
+
+Every built-in algorithm can be stopped while it runs. Slow work is computed off the page, so the
+page stays usable during the run and a Cancel button can be clicked:
+
+```typescript
+const cancel = document.querySelector<HTMLButtonElement>("#cancel")!;
+const run = element.run("betweenness");
+cancel.hidden = false;
+cancel.onclick = () => run.cancel();
+
+try {
+    const result = await run;
+    console.log(result.summary().max);
+} catch (error) {
+    // A canceled run keeps nothing: no result and no coloring.
+    if (!(error instanceof DOMException && error.name === "AbortError")) {
+        throw error;
+    }
+    console.log("canceled");
+} finally {
+    cancel.hidden = true;
+}
+```
+
+An `AbortSignal` works the same way: `element.run("betweenness", {}, { signal })`. Before anything
+runs, `element.session.estimate({ op: "algo.run", algorithm: "betweenness" })` answers
+`cancelable: true` and `blocksFrame: false` for every built-in algorithm.
 
 ## What a result says
 
@@ -666,9 +708,10 @@ for (const option of options) {
 algorithm -- `results.degree.value`, `results.pagerank.value`, `results.shortest_path.onPath` --
 and an algorithm whose settings change what its result means adds the setting once it leaves its
 default: `results.louvain_resolution_1_5.group`, or `results.pagerank_damping_0_9.value`. The
-built-ins name PageRank's damping, Katz's alpha, the direction of eigenvector centrality and HITS,
-the resolution of Louvain and Leiden, the strength of components, and the method of shortest path
-and link prediction.
+built-ins name PageRank's damping, Katz's alpha, the direction of degree
+(`results.degree_direction_in.value`), of eigenvector centrality and of HITS, the resolution of
+Louvain and Leiden, the strength of components, and the method of shortest path and link
+prediction.
 
 **What to call a run is yours to word.** A run (and its `record`, its entry in `results.roots`)
 carries the facts a name is made from: its `algorithm`, whose catalog `plainName` is the

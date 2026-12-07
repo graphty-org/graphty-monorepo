@@ -167,7 +167,7 @@ export class RowSubject implements TransitionSubject {
      * @param z - Drawn z.
      */
     setMeshPosition(x: number, y: number, z: number): void {
-        this.table.place(this.index, x, y, z);
+        this.table.place(this.index, x, y, z, false);
     }
 
     /**
@@ -413,13 +413,43 @@ export class LayoutTransitionRunner {
     }
 
     /**
+     * Whether a new layout would move the nodes: `layoutTransition` is set and motion is on.
+     * @returns True when it would.
+     */
+    enabled(): boolean {
+        const config = this.host.config();
+        return (
+            config !== undefined &&
+            (config.seconds ?? DEFAULT_TRANSITION_SECONDS) > 0 &&
+            this.host.quality().motion !== "still" &&
+            this.host.reducedMotion?.() !== true
+        );
+    }
+
+    /**
+     * How far along the move is this pass, eased as {@link LayoutTransitionRunner.framing} eases
+     * it: 0 until its clock starts, 1 once it is over or when none is under way.
+     * @returns The eased progress, 0..1.
+     */
+    easedProgress(): number {
+        const { state } = this;
+        if (state === null) {
+            return 1;
+        }
+
+        return state.start === null
+            ? 0
+            : easeInOut(Math.min(1, Math.max(0, this.progress(state.start, state.durationMs))));
+    }
+
+    /**
      * Take where every node is drawn now, before a new layout replaces the old one.
      * @returns The snapshot, or null when no transition is set, motion is off, or the setting
      *   names a transition this page does not have.
      */
     snapshot(): TransitionSnapshot | null {
         const config = this.host.config();
-        if (config === undefined || this.host.quality().motion === "still" || this.host.reducedMotion?.() === true) {
+        if (config === undefined || !this.enabled()) {
             return null;
         }
 
@@ -448,10 +478,6 @@ export class LayoutTransitionRunner {
         }
 
         const seconds = config.seconds ?? DEFAULT_TRANSITION_SECONDS;
-        if (seconds <= 0) {
-            return null;
-        }
-
         const rows = [...(this.host.rows?.() ?? [])];
         // A node added since the last frame has no drawn place to leave from (issue #9424).
         const nodes = [...this.host.nodes(), ...rows].filter((node) => isPlaced(node));

@@ -179,8 +179,27 @@ export function shapeOf(p: Prim): PShape | null {
         case 0:
             return curvedShapeOf(p);
         default:
-            return "other";
+            // a curve its program flattened into short segments (Cytoscape Web's SVG export draws a circle as 80
+            // straight lines, cx2-imatinib-smpdb) is told as the curve it is
+            return p.corners >= FLATTENED_CURVE_CORNERS && onEllipse(p) ? "ellipse" : "other";
     }
+}
+
+/** The fewest corners of a polygon read as a curve flattened into segments: more than any polygon shape class has. */
+const FLATTENED_CURVE_CORNERS = 16;
+
+/**
+ * Whether every point of an outline lies on the ellipse its box holds, within 6% of the radius there.
+ * @param p - a closed primitive
+ * @returns true on the ellipse
+ */
+function onEllipse(p: Prim): boolean {
+    const b = p.box;
+    const a = (b.x1 - b.x0) / 2;
+    const c = (b.y1 - b.y0) / 2;
+    const mx = b.x0 + a;
+    const my = b.y0 + c;
+    return a > 0 && c > 0 && p.points.every(([x, y]) => Math.abs(Math.hypot((x - mx) / a, (y - my) / c) - 1) < 0.06);
 }
 
 /**
@@ -199,9 +218,7 @@ function curvedShapeOf(p: Prim): PShape | null {
     }
     const mx = b.x0 + a;
     const my = b.y0 + c;
-    // how far each point is off the ellipse, as a share of the radius there
-    const off = p.points.map(([x, y]) => Math.abs(Math.hypot((x - mx) / a, (y - my) / c) - 1));
-    if (Math.max(...off) < 0.06) {
+    if (onEllipse(p)) {
         return "ellipse";
     }
     let area = 0;
@@ -3808,11 +3825,13 @@ export function associate(
     }
 
     // ---- what is drawn wholly under a shape drawn over it is not seen: no arrowhead, no stray, no group box
-    hiddenShapes(
-        prims,
-        free(),
-        prims.filter((p) => used.has(p.index) && p.kind === "shape"),
-    ).forEach(take);
+    const hiddenUnder = new Set(
+        hiddenShapes(
+            prims,
+            free(),
+            prims.filter((p) => used.has(p.index) && p.kind === "shape"),
+        ).map(take),
+    );
 
     // ---- edges by geometry: open paths whose two ends land on drawn nodes
     const frame = guideFrame(guide, nodes, options.ownLayout === true);
@@ -4533,14 +4552,21 @@ export function associate(
     // of the drawing has taken, is that edge: its route from one end of the run to the other, its line unpainted. A head
     // may be outlined only, and the two heads of one edge colored apart (cx-syn-mappings 189->192: a filled red half,
     // then an outlined dark circle 51 px across, between nodes 45 px apart).
-    const lineless = heads.filter(
-        (q) =>
-            (q.fill !== null || q.stroke !== null) &&
-            q.closed &&
-            !ownCaps.has(q) &&
-            !used.has(q.index) &&
-            !painted.has(q),
-    );
+    // A head drawn wholly under a node the program painted over it is still the program's edge, drawn and then hidden:
+    // which of two nodes a reader sees on top is only the order each program paints them in (#5506), and Cytoscape
+    // desktop paints in the hash order of its session's ids, which no file holds (cx2-signor-aml 99 -> 101: its lone
+    // head lies under NfKb-p65/p50, painted after 99 and 101; graphty paints that node first, as the file lists it).
+    const hiddenHeads = [...hiddenUnder].filter((q) => !nodeList.some((n) => inside([n.cx, n.cy], q.box)));
+    const lineless = [...heads, ...hiddenHeads]
+        .sort((x, y) => x.index - y.index)
+        .filter(
+            (q) =>
+                (q.fill !== null || q.stroke !== null) &&
+                q.closed &&
+                !ownCaps.has(q) &&
+                (!used.has(q.index) || hiddenUnder.has(q)) &&
+                !painted.has(q),
+        );
     const linelessSet = new Set(lineless);
     /** The heads read as an edge drawn with no line: heads by drawing order, whatever words are drawn over them. */
     const linelessCaps = new Set<Prim>();
@@ -4597,6 +4623,9 @@ export function associate(
             ends === null ||
             !wanted(ends[0], ends[1]) ||
             ends.some((n) => boxGap(union, nodeBox(n)) > STUB_TOUCH) ||
+            // a head hidden under a node is an edge only between two nodes apart: between two drawn on one another the
+            // program hides the edge under them, as graphty does (cx2-signor-aml 106 -> 107)
+            (run.some((q) => hiddenUnder.has(q)) && boxGap(nodeBox(ends[0]), nodeBox(ends[1])) <= 0) ||
             // a head is a few times longer than it is wide at most; a long thin fill is a line drawn as one (Graphviz's
             // tapered style, dot-specimen-edges-lines), running along the edge; a half head's lone barb slants off it
             // (cx-syn-mappings 189->192: 45 degrees off, ten times longer than wide)
@@ -4706,6 +4735,8 @@ export function associate(
         // edge's source head, then its target's)
         for (const q of run) {
             linelessCaps.add(q);
+            // read as this edge's head, hidden or not (`markHiddenHeads` says which)
+            used.delete(q.index);
         }
         if (paired) {
             ownCaps.set(first, { e, end: "source" });
@@ -4926,7 +4957,7 @@ export function associate(
                 .split("\n")
                 .map(norm)
                 .filter((t) => t !== "");
-            return { n, lines, picked: new Array<Prim | undefined>(lines.length) };
+            return { n, lines, picked: new Array<Prim | undefined>(lines.length), whole: false };
         });
     const textPrims = stackedTexts(free().filter((p) => p.text !== null));
     // a line graphty draws as one may stand a little wider in the program's drawing: matched as that line only
@@ -4949,6 +4980,7 @@ export function associate(
         if (w.lines.length > 1 && textPrims.some((p) => norm(p.text?.content ?? "") === whole && near(p))) {
             w.lines = [whole];
             w.picked = [undefined];
+            w.whole = true;
         }
     }
     // Words a node shares with a node of one name drawn within two node sizes of it (two stations a few pixels apart)
@@ -4990,8 +5022,17 @@ export function associate(
                 .filter((c) => reaches(c.p, w.n)),
         );
     });
+    // a node's whole wrapped label, found as one stack of lines, before any single line: where two wrapped labels
+    // overlap, one node's line can lie nearer a neighbor wanting the same words than the neighbor's own line does
+    // (cx2-imatinib-smpdb: 11491's "Tyrosine-protein kinase" under 11495's middle), and taken by the neighbor it left
+    // 11491's stack broken and the node unlabeled (#11740)
     candidates.sort(
-        (a, b) => a.rank - b.rank || a.p.index - b.p.index || compareIds(a.w.n.id, b.w.n.id) || a.li - b.li,
+        (a, b) =>
+            Number(b.w.whole) - Number(a.w.whole) ||
+            a.rank - b.rank ||
+            a.p.index - b.p.index ||
+            compareIds(a.w.n.id, b.w.n.id) ||
+            a.li - b.li,
     );
     for (const c of candidates) {
         const parts = runParts.get(c.p) ?? [c.p];

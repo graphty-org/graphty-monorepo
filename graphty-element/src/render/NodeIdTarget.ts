@@ -13,8 +13,9 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
+import type { LabelPlane } from "../meshes/LabelPlane";
 import { undrawnLabelPlanes } from "../meshes/RichTextLabel";
-import { isRowBatch, isUnscaledRowBatch } from "../meshes/RowPullPlugin";
+import { isHaloRowBatch, isRowBatch, isUnscaledRowBatch } from "../meshes/RowPullPlugin";
 
 /**
  * @file The node ID target: what hover reads instead of picking (design/rendering/row-renderer.md 4.4).
@@ -376,7 +377,19 @@ export class NodeIdTarget {
                 this.counts.draws++;
             }
         };
-        scene.customRenderTargets.push(this.target);
+        // Not among the scene's targets until the first read (see engage).
+    }
+
+    /**
+     * Join the scene's render targets, at the first read. Joined at once, the target was drawn in
+     * the first frame and its three programs compiled by every `scene.isReady()` the render loop
+     * asks after a change, while no pointer had read it: on a software GPU those compiles and the
+     * frames drawn waiting for them cost an opening seconds (issue #11698).
+     */
+    private engage(): void {
+        if (!this.scene.customRenderTargets.includes(this.target)) {
+            this.scene.customRenderTargets.push(this.target);
+        }
     }
 
     /**
@@ -409,6 +422,8 @@ export class NodeIdTarget {
         if (this.disposed || this.crowded) {
             return null;
         }
+
+        this.engage();
 
         // A fresh target was drawn ready; only a stale one needs the walk over its meshes.
         const fresh = this.drawnIn === this.scene.getFrameId() && this.fits();
@@ -514,7 +529,10 @@ export class NodeIdTarget {
         let crowded = false;
         for (let i = 0; i < length; i++) {
             const mesh = drawn[i];
-            if (isRowBatch(mesh)) {
+            if (isHaloRowBatch(mesh)) {
+                // No click selects a halo, so it names no row (#11214).
+                continue;
+            } else if (isRowBatch(mesh)) {
                 NodeIdTarget.assign(mesh, target.renderPassId, this.rowMaterialFor(mesh));
             } else if (!mesh.isPickable) {
                 continue;
@@ -550,7 +568,7 @@ export class NodeIdTarget {
      * every one a click's pick can hit.
      */
     private placeLabelPlanes(): void {
-        const planes: Mesh[] = [];
+        const planes: LabelPlane[] = [];
         for (const plane of undrawnLabelPlanes(this.scene)) {
             if (plane.isPickable && plane.isVisible && plane.isEnabled()) {
                 planes.push(plane);
@@ -565,9 +583,7 @@ export class NodeIdTarget {
 
         const { labelMatrices: out, labelMatrix: local } = this;
         planes.forEach((plane, i) => {
-            const { center, extendSize } = plane.getRawBoundingInfo().boundingBox;
-            Matrix.ScalingToRef(2 * extendSize.x, 2 * extendSize.y, 1, local);
-            local.setTranslationFromFloats(center.x, center.y, center.z);
+            Matrix.ScalingToRef(plane.width, plane.height, 1, local);
             local.multiplyToArray(plane.computeWorldMatrix(), out, i * 16);
         });
         if (planes.length === 0) {

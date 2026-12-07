@@ -1062,10 +1062,6 @@ function unquotePath(quoted: string): string | null {
  * @returns The role.
  */
 function roleOf(kind: string, mapped: boolean): StyleRuleRole {
-    if (kind === "base") {
-        return "defaults";
-    }
-
     if (kind === "encoding") {
         return mapped ? "mapping" : "group";
     }

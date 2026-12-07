@@ -17,10 +17,7 @@ import { withoutDefaultLook } from "../../helpers/withoutDefaultLook";
  * @returns Their names and selectors.
  */
 function ownLayers(session: GraphSession): { name: string; selector: unknown }[] {
-    return session.styles
-        .list()
-        .filter((layer) => layer.source.by !== "element")
-        .map((layer) => ({ name: layer.name, selector: layer.selector }));
+    return session.styles.list().map((layer) => ({ name: layer.name, selector: layer.selector }));
 }
 
 const RED = { "node.color": "#ff0000" };

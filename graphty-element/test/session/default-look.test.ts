@@ -59,7 +59,6 @@ describe("a new project's default look", () => {
             session.styles.tree().map((row) => [row.name, row.locked]),
             [["Everything", false]],
         );
-        assert.isTrue(session.styles.list().every((layer) => layer.source.by !== "element"));
         assert.isDefined(colorOfA(session));
     });
 

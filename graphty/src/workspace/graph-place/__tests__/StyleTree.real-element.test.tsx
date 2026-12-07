@@ -82,10 +82,7 @@ async function row(name: string): Promise<HTMLElement> {
  * @returns their names.
  */
 function paintOrder(session: GraphSession): string[] {
-    return session.styles
-        .list()
-        .filter((layer) => !layer.locked)
-        .map((layer) => layer.name);
+    return session.styles.list().map((layer) => layer.name);
 }
 
 describe("the style tree on the real element", () => {

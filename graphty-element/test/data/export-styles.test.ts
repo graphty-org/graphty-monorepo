@@ -199,27 +199,24 @@ const SCOPE = String.raw`data\.(?:"el_load[^"]*"|el_load(?: \([^)]*\))?)`;
  * @returns The layers above the element's own, bottom first.
  */
 function specs(session: GraphSession): Record<string, unknown>[] {
-    return session.styles
-        .list()
-        .filter((layer) => layer.source.by !== "element")
-        .map((layer) => {
-            let { selector } = layer;
-            if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
-                selector = { match: "everything" };
-            } else if (selector.match === "expression") {
-                const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
-                selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
-            }
+    return session.styles.list().map((layer) => {
+        let { selector } = layer;
+        if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
+            selector = { match: "everything" };
+        } else if (selector.match === "expression") {
+            const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
+            selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
+        }
 
-            return {
-                name: layer.name,
-                target: layer.target,
-                kind: layer.kind,
-                selector,
-                set: layer.set ?? {},
-                encode: layer.encode ?? {},
-            };
-        });
+        return {
+            name: layer.name,
+            target: layer.target,
+            kind: layer.kind,
+            selector,
+            set: layer.set ?? {},
+            encode: layer.encode ?? {},
+        };
+    });
 }
 
 /**

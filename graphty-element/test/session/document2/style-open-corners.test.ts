@@ -57,10 +57,7 @@ function sized(id: string, selector: JsonObject): JsonObject {
  * @returns The names, bottom first.
  */
 function ownNames(session: GraphSession): string[] {
-    return session.styles
-        .list()
-        .filter((layer) => !layer.locked)
-        .map((layer) => layer.name);
+    return session.styles.list().map((layer) => layer.name);
 }
 
 /**

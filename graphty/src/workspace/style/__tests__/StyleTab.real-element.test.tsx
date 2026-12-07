@@ -85,7 +85,7 @@ function styleTab(): HTMLElement {
  * @returns the layers, bottom first.
  */
 function readerLayers(session: GraphSession): ReturnType<GraphSession["styles"]["list"]> {
-    return session.styles.list().filter((l) => l.source.by !== "element");
+    return session.styles.list();
 }
 
 describe("labels from an attribute (task T10) on the real element", () => {

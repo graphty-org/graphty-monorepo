@@ -44,10 +44,7 @@ async function styleAssistant(): Promise<{
  * @returns The names.
  */
 function ownLayers(session: GraphSession): string[] {
-    return session.styles
-        .list()
-        .filter((layer) => layer.source.by !== "element")
-        .map((layer) => layer.name);
+    return session.styles.list().map((layer) => layer.name);
 }
 
 describe("values", () => {

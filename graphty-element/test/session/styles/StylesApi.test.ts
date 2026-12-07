@@ -406,7 +406,6 @@ describe("the stack a session holds", () => {
         const [base] = styles.list();
 
         assert.deepStrictEqual(namesOf(styles), ["Default"]);
-        assert.isFalse(base?.locked);
         assert.deepStrictEqual(base?.source, { by: "user" });
     });
 
@@ -739,17 +738,6 @@ describe("the default look, an ordinary layer (no layer is special)", () => {
         assert.deepStrictEqual(namesOf(styles), ["Mine", "Mine now"]);
         await styles.remove(id);
         assert.deepStrictEqual(namesOf(styles), ["Mine"]);
-    });
-
-    it("no layer of the element's own can be minted through add", async () => {
-        const { styles } = makeStyles();
-
-        const code = await codeOfRejection(
-            styles.add(layerSpec("Pretender", { source: { by: "element", reason: "selection" } })),
-        );
-
-        assert.strictEqual(code, "E_PROTECTED");
-        assert.deepStrictEqual(namesOf(styles), ["Default"]);
     });
 
     it("is swept like any layer the predicate names", async () => {
@@ -1640,26 +1628,6 @@ describe("a style document, out and back in", () => {
 
         assert.strictEqual(code, "E_BAD_LAYER");
         assert.deepStrictEqual(namesOf(styles), ["Default"]);
-    });
-
-    it("refuses a document claiming to carry the element's own layers", async () => {
-        const { styles } = makeStyles();
-
-        const code = await codeOfRejection(
-            styles.applyTemplate({
-                version: 1,
-                layers: [
-                    {
-                        name: "Pretender",
-                        source: { by: "element", reason: "default" },
-                        selector: { match: "everything" },
-                        set: { "node.color": "#ffffff" },
-                    },
-                ],
-            }),
-        );
-
-        assert.strictEqual(code, "E_PROTECTED");
     });
 
     it("applies a document naming a palette this page never registered when the document carries it", async () => {

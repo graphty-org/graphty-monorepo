@@ -137,13 +137,12 @@ export interface ChannelExplanation {
  *
  * | Code | Params |
  * | --- | --- |
- * | `layer.locked` | `layerId`, `name`: the layer, which belongs to the element and refuses every edit; add a layer above it instead |
  * | `channel.encoded` | `layerId`, `name`: the layer; `channel`; `path`: the path the layer works the channel out from. Resolve the rule to a fixed value (`styles.resolveToStatic`) first |
  *
  * New codes may be added in a minor release: word an unknown one generically.
  * @since 3.17.0
  */
-export type ChannelRefusalCode = "layer.locked" | "channel.encoded";
+export type ChannelRefusalCode = "channel.encoded";
 
 /** Everything there is to say about why one element looks the way it does. */
 export interface StyleExplanation {
@@ -779,22 +778,12 @@ function paintOne(
 
 /**
  * Why a channel cannot be edited on the layer that won it, or undefined when it can.
- *
- * TWO REFUSALS, IN THIS ORDER, because the first is the stronger one: an element-owned layer
- * refuses every edit whatever the channel is, so saying "convert the rule first" about one would
- * send a person down a road that also ends in `E_PROTECTED`.
  * @param winner - The layer that won the channel and how.
  * @param channel - The channel.
  * @returns The fact, or undefined when a control may be offered.
  */
 function refusal(winner: Winner, channel: Channel): { fact: CodedFact<ChannelRefusalCode> } | undefined {
     const { layer, mode, path } = winner;
-
-    if (layer.locked) {
-        return {
-            fact: { code: "layer.locked", params: { layerId: layer.id, name: layer.name } },
-        };
-    }
 
     if (mode === "encoded") {
         return {
@@ -2376,8 +2365,7 @@ function requireLayer(layerId: LayerId, sources: ExplainSources): CompiledLayer 
  * @param at - The element whose painted value to fix on. Absent, the rule is asked about the
  *     largest group it found, or the middle of the extent it measured.
  * @returns The fixed value and the patch that writes it.
- * @throws A `GraphtyError`: `E_PROTECTED` for an element-owned layer, `E_UNKNOWN_LAYER` when the
- *     stack holds no such layer, and `E_BAD_COMMAND` when that layer works the channel out from
+ * @throws A `GraphtyError`: `E_UNKNOWN_LAYER` when the stack holds no such layer, and `E_BAD_COMMAND` when that layer works the channel out from
  *     nothing or when the rule paints nothing at the value it was asked about.
  */
 export function resolveToStatic(
@@ -2387,18 +2375,6 @@ export function resolveToStatic(
     at?: ExplainTarget,
 ): StaticResolution {
     const { layer } = requireLayer(layerId, sources);
-
-    if (layer.locked) {
-        throw new GraphtyError({
-            code: "E_PROTECTED",
-            message:
-                `"${layer.name}" belongs to the element, so it cannot be edited. ` +
-                "Add a layer of your own above it instead.",
-            source: "style",
-            target: { kind: "layer", id: layer.id },
-            details: { id: layer.id, source: layer.source, channel },
-        });
-    }
 
     const prepared = sources.encoding(layerId).find((binding) => binding.channel === channel && binding.path !== null);
     const path = prepared?.path;

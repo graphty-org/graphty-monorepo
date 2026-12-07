@@ -4,6 +4,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { FrameRoster } from "./FrameRoster";
+import type { LabelPlane } from "./LabelPlane";
 
 /** The labels drawn in front of their node, each kept on the line from its node to the eye; see {@link keepOnEyeLine}. */
 const eyeLineFrames = new FrameRoster();
@@ -22,7 +23,7 @@ const shifts = new WeakSet<TransformNode>();
  * @param read - Reads it; whatever it keeps must be copied, since the plane moves back after.
  * @returns What `read` returns.
  */
-export function withoutEyeLine<T>(mesh: TransformNode, read: () => T): T {
+export function withoutEyeLine<T>(mesh: TransformNode | LabelPlane, read: () => T): T {
     const shift = mesh.parent;
     if (!(shift instanceof TransformNode) || !shifts.has(shift) || shift.position.equalsToFloats(0, 0, 0)) {
         mesh.computeWorldMatrix(true);

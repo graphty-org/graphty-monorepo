@@ -1,6 +1,8 @@
 import type { Matrix } from "@babylonjs/core/Maths/math.vector.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 
+import type { LabelPlane } from "../meshes/LabelPlane";
+
 /**
  * A node's world matrix as of now, computing only the nodes on its way to the root that changed.
  *
@@ -13,7 +15,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
  * @param node - The node.
  * @returns Its world matrix.
  */
-export function syncWorldMatrix(node: TransformNode): Matrix {
+export function syncWorldMatrix(node: TransformNode | LabelPlane): Matrix {
     const { parent } = node;
     if (parent instanceof TransformNode && !parent.isSynchronized()) {
         syncWorldMatrix(parent);

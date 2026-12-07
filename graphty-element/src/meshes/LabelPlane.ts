@@ -1,10 +1,12 @@
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import type { Ray } from "@babylonjs/core/Culling/ray.js";
 import type { Material } from "@babylonjs/core/Materials/material.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, type Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
+import { Observable } from "@babylonjs/core/Misc/observable.js";
+import type { Node } from "@babylonjs/core/node.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 /**
@@ -55,36 +57,395 @@ export function isLabelPlaneMesh(mesh: unknown): boolean {
     return mesh instanceof LabelPlaneMesh;
 }
 
+/** A node's child list, which Babylon keeps protected; see {@link LabelPlane.parent}. */
+type ChildList = { _children: unknown[] | null };
+
+/**
+ * Each scene's one transform node, out of the scene's lists, that computes the world matrix of a plane with no scene
+ * node of its own: Babylon's own `computeWorldMatrix`, parent and billboard included, so a plane is placed exactly as
+ * a scene node in its place would be.
+ */
+class PlaneMatrix extends TransformNode {
+    /**
+     * Compute a plane's world matrix.
+     * @param from - Its place, turn, scale and billboard mode.
+     * @param from.position - Its position.
+     * @param from.rotation - Its rotation.
+     * @param from.scaling - Its scaling.
+     * @param from.billboardMode - Its billboard mode.
+     * @param parent - What it hangs from, or null.
+     * @param force - Whether to compute its parents too.
+     * @returns The matrix, this node's own: copy it before the next plane's.
+     */
+    place(
+        from: { position: Vector3; rotation: Vector3; scaling: Vector3; billboardMode: number },
+        parent: Node | null,
+        force: boolean,
+    ): Matrix {
+        // Hung from the parent for the length of one compute, without joining its child list.
+        this._parentNode = parent;
+        this.position.copyFrom(from.position);
+        this.rotation.copyFrom(from.rotation);
+        this.scaling.copyFrom(from.scaling);
+        this.billboardMode = from.billboardMode;
+        this.markAsDirty();
+        try {
+            return this.computeWorldMatrix(force);
+        } finally {
+            this._parentNode = null;
+        }
+    }
+}
+
+/** Each scene's {@link PlaneMatrix}. */
+const planeMatrices = new WeakMap<Scene, PlaneMatrix>();
+
+/** Each scene's label planes not yet disposed; see {@link labelPlanesOf}. */
+const scenePlanes = new WeakMap<Scene, Set<LabelPlane>>();
+
+/**
+ * A scene's label planes, every one made and not yet disposed, pickable or not.
+ * @param scene - The scene.
+ * @returns The planes, or undefined when the scene has made none.
+ */
+export function labelPlanesOf(scene: Scene): ReadonlySet<LabelPlane> | undefined {
+    return scenePlanes.get(scene);
+}
+
 /**
  * A label's plane: where the label is, how big, which way it faces, and whether it is shown and takes the pointer.
  *
- * A scene node, not a mesh (issue #11648). Most labels are drawn by another draw -- the label atlas or the glyph
- * draw -- and their plane only places, declutters and picks them; as a Babylon mesh it cost about 10 KB of heap a
- * label (the mesh, its geometry and vertex buffers, its bounding box), 1 GB at 100,000 labeled nodes, for a plane
- * nothing drew. A label that draws itself, takes Babylon's own pick, or carries a close button gets one mesh, its
- * {@link drawn} plane, hung under this one with no transform of its own, and the switches below are passed on to it.
+ * Not a scene node (issue #11648). Most labels are drawn by another draw -- the label atlas or the glyph draw -- and
+ * their plane only places, declutters and picks them. As a Babylon mesh it cost about 10 KB of heap a label, and as a
+ * transform node still about 2.5 KB (its matrices, observables and node state), 250 MB at 100,000 labeled nodes, for
+ * a plane nothing drew. It keeps its place, turn and scale in three vectors and computes its world matrix as a scene
+ * node in its place would (Babylon's own compute, parent and billboard included). It still joins its parent's child
+ * list, so it goes when its parent is disposed, and the walks that set a parent's children aside or move them to
+ * another parent move it too.
+ *
+ * A label that draws itself, takes Babylon's own pick, or carries a close button gets a scene node and one mesh, its
+ * {@link drawn} plane, hung under that node with no transform of its own, and from then on the plane is that node:
+ * its vectors, parent, matrix and switches are the node's.
  *
  * Its size is {@link width} by {@link height} in its own units, centered on its origin in its xy plane; `scaling`
  * stays the label's own (an animation, a fit to the screen).
  */
-export class LabelPlane extends TransformNode {
+export class LabelPlane {
     /** The plane's width, in its own units. */
     width = 0;
     /** The plane's height, in its own units. */
     height = 0;
+    /** What a pick of the plane reads: a node id, a close button's bounds. */
+    metadata: unknown = null;
+    /** A number no other plane or node of its scene has. */
+    readonly uniqueId: number;
+    /** Called when the plane is switched on or off with {@link setEnabled}. */
+    onEnabledChanged: ((enabled: boolean) => void) | null = null;
+    readonly #scene: Scene;
+    readonly #name: string;
+    /** The scene node it became, once it needed one; see {@link ownMesh}. */
+    #node: TransformNode | null = null;
     #drawn: Mesh | null = null;
+    #parent: Node | null = null;
+    readonly #position = Vector3.Zero();
+    readonly #rotation = Vector3.Zero();
+    readonly #scaling = Vector3.One();
+    #billboardMode = 0;
+    #world: Matrix | null = null;
+    #absolute: Vector3 | null = null;
+    #worldRenderId = -1;
+    #dirty = true;
+    #enabled = true;
+    #disposed = false;
     #isVisible = true;
     #visibility = 1;
     #layerMask = 0;
     #renderingGroupId = 0;
     #isPickable = true;
+    #onDispose: Observable<LabelPlane> | null = null;
 
     /**
-     * The mesh that draws the plane, takes Babylon's pick or carries its close button; null while none needs one.
-     * @returns The mesh, or null.
+     * A plane, the size of nothing, hung from nothing.
+     * @param name - Its name, and its mesh's when it gets one.
+     * @param scene - Its scene.
      */
-    get drawn(): Mesh | null {
-        return this.#drawn;
+    constructor(name: string, scene: Scene) {
+        this.#name = name;
+        this.#scene = scene;
+        this.uniqueId = scene.getUniqueId();
+        let planes = scenePlanes.get(scene);
+        if (planes === undefined) {
+            planes = new Set();
+            scenePlanes.set(scene, planes);
+        }
+        planes.add(this);
+    }
+
+    /**
+     * Its name.
+     * @returns The name.
+     */
+    get name(): string {
+        return this.#name;
+    }
+
+    /**
+     * Its scene.
+     * @returns The scene.
+     */
+    getScene(): Scene {
+        return this.#scene;
+    }
+
+    /**
+     * What it is, as Babylon names a node's class.
+     * @returns "LabelPlane".
+     */
+    getClassName(): string {
+        return "LabelPlane";
+    }
+
+    /**
+     * Where it is, in its parent's frame.
+     * @returns The position, changed in place.
+     */
+    get position(): Vector3 {
+        return this.#node?.position ?? this.#position;
+    }
+
+    /**
+     * Put it somewhere.
+     * @param value - The new position, copied.
+     */
+    set position(value: Vector3) {
+        this.position.copyFrom(value);
+    }
+
+    /**
+     * How it is turned, in radians about each axis.
+     * @returns The rotation, changed in place.
+     */
+    get rotation(): Vector3 {
+        return this.#node?.rotation ?? this.#rotation;
+    }
+
+    /**
+     * Turn it.
+     * @param value - The new rotation, copied.
+     */
+    set rotation(value: Vector3) {
+        this.rotation.copyFrom(value);
+    }
+
+    /**
+     * How it is scaled along each axis.
+     * @returns The scaling, changed in place.
+     */
+    get scaling(): Vector3 {
+        return this.#node?.scaling ?? this.#scaling;
+    }
+
+    /**
+     * Scale it.
+     * @param value - The new scaling, copied.
+     */
+    set scaling(value: Vector3) {
+        this.scaling.copyFrom(value);
+    }
+
+    /**
+     * Its turn as a quaternion, which replaces {@link rotation} when set; only a scene node's, once it has one.
+     * @returns The quaternion, or null.
+     */
+    get rotationQuaternion(): Quaternion | null {
+        return this.#node?.rotationQuaternion ?? null;
+    }
+
+    /**
+     * Which ways it turns to face the camera, as a transform node's billboard mode.
+     * @returns The mode.
+     */
+    get billboardMode(): number {
+        return this.#node?.billboardMode ?? this.#billboardMode;
+    }
+
+    /**
+     * Set it.
+     * @param value - The mode.
+     */
+    set billboardMode(value: number) {
+        if (this.#node) {
+            this.#node.billboardMode = value;
+        } else {
+            this.#billboardMode = value;
+            this.#dirty = true;
+        }
+    }
+
+    /**
+     * What it hangs from.
+     * @returns The parent, or null.
+     */
+    get parent(): Node | null {
+        return this.#node ? this.#node.parent : this.#parent;
+    }
+
+    /**
+     * Hang it from a scene node, joining that node's child list as a scene node would, so it goes when the parent is
+     * disposed.
+     * @param value - The parent, or null.
+     */
+    set parent(value: Node | null) {
+        if (this.#node) {
+            this.#node.parent = value;
+            return;
+        }
+        if (value === this.#parent) {
+            return;
+        }
+        this.leaveParent();
+        this.#parent = value;
+        this.#dirty = true;
+        if (value !== null) {
+            const list = value as unknown as ChildList;
+            list._children ??= [];
+            list._children.push(this);
+        }
+    }
+
+    /** Leave its parent's child list. */
+    private leaveParent(): void {
+        const children = (this.#parent as unknown as ChildList | null)?._children;
+        const at = children?.indexOf(this) ?? -1;
+        if (at !== -1) {
+            children?.splice(at, 1);
+        }
+    }
+
+    /**
+     * Mark its world matrix out of date; a parent marks its children so.
+     * @param property - What changed, for a scene node.
+     * @returns The plane.
+     */
+    markAsDirty(property?: string): this {
+        if (this.#node) {
+            this.#node.markAsDirty(property);
+        } else {
+            this.#dirty = true;
+        }
+        return this;
+    }
+
+    /**
+     * Its world matrix, computed again when anything may have moved it since this frame last computed it, or always
+     * when forced; as a scene node's.
+     * @param force - Whether to compute it, and its parents, whatever was computed this frame.
+     * @returns The matrix.
+     */
+    computeWorldMatrix(force = false): Matrix {
+        if (this.#node) {
+            return this.#node.computeWorldMatrix(force);
+        }
+        const renderId = this.#scene.getRenderId();
+        if (this.#world !== null && !force && !this.#dirty && this.#worldRenderId === renderId) {
+            return this.#world;
+        }
+        let matrices = planeMatrices.get(this.#scene);
+        if (matrices === undefined) {
+            matrices = new PlaneMatrix("labelPlaneMatrix", this.#scene, false);
+            planeMatrices.set(this.#scene, matrices);
+        }
+        const placed = matrices.place(
+            {
+                position: this.#position,
+                rotation: this.#rotation,
+                scaling: this.#scaling,
+                billboardMode: this.#billboardMode,
+            },
+            this.#parent,
+            force,
+        );
+        this.#world ??= new Matrix();
+        // A plane that has not moved keeps its matrix, and its update flag, as a scene node's would.
+        if (!this.#world.equals(placed)) {
+            this.#world.copyFrom(placed);
+        }
+        this.#worldRenderId = renderId;
+        this.#dirty = false;
+        return this.#world;
+    }
+
+    /**
+     * Whether its world matrix is known to hold as it is. A plane with no scene node does not track its vectors, so it
+     * never is: a reader between renders computes it again.
+     * @returns True when it holds.
+     */
+    isSynchronized(): boolean {
+        return this.#node?.isSynchronized() ?? false;
+    }
+
+    /**
+     * Its world matrix, computed if this frame has not.
+     * @returns The matrix.
+     */
+    getWorldMatrix(): Matrix {
+        if (this.#node) {
+            return this.#node.getWorldMatrix();
+        }
+        return this.#world !== null && this.#worldRenderId === this.#scene.getRenderId()
+            ? this.#world
+            : this.computeWorldMatrix();
+    }
+
+    /**
+     * Where it is in the world.
+     * @returns The position, kept by the plane and changed by the next call.
+     */
+    getAbsolutePosition(): Vector3 {
+        if (this.#node) {
+            return this.#node.getAbsolutePosition();
+        }
+        this.#absolute ??= new Vector3();
+        this.computeWorldMatrix().getTranslationToRef(this.#absolute);
+        return this.#absolute;
+    }
+
+    /**
+     * How it is scaled in the world.
+     * @returns A new vector.
+     */
+    get absoluteScaling(): Vector3 {
+        if (this.#node) {
+            return this.#node.absoluteScaling;
+        }
+        const scale = new Vector3();
+        this.getWorldMatrix().decompose(scale);
+        return scale;
+    }
+
+    /**
+     * Whether it is switched on, and every node it hangs from too.
+     * @param checkAncestors - Whether to ask its parents as well.
+     * @returns True when on.
+     */
+    isEnabled(checkAncestors = true): boolean {
+        if (this.#node) {
+            return this.#node.isEnabled(checkAncestors);
+        }
+        return this.#enabled && (!checkAncestors || (this.#parent?.isEnabled() ?? true));
+    }
+
+    /**
+     * Switch it on or off: the visibility mask's switch, as on a mesh.
+     * @param value - On or off.
+     */
+    setEnabled(value: boolean): void {
+        if (this.isEnabled(false) === value) {
+            return;
+        }
+        this.#enabled = value;
+        this.#node?.setEnabled(value);
+        this.onEnabledChanged?.(value);
     }
 
     /**
@@ -185,6 +546,14 @@ export class LabelPlane extends TransformNode {
     }
 
     /**
+     * The mesh that draws the plane, takes Babylon's pick or carries its close button; null while none needs one.
+     * @returns The mesh, or null.
+     */
+    get drawn(): Mesh | null {
+        return this.#drawn;
+    }
+
+    /**
      * The material its own mesh draws with; null while another draw shows it.
      * @returns The material.
      */
@@ -209,17 +578,18 @@ export class LabelPlane extends TransformNode {
     }
 
     /**
-     * The plane's mesh, made the first time it is asked for: one side, seen from both (its material draws back faces
-     * too). A double-sided plane is two planes in one place, both blended, so every label was drawn twice and its
-     * letters' soft edges came out darker.
+     * The plane's mesh, made the first time it is asked for, under a scene node the plane becomes: one side, seen from
+     * both (its material draws back faces too). A double-sided plane is two planes in one place, both blended, so
+     * every label was drawn twice and its letters' soft edges came out darker.
      * @returns The mesh.
      */
     ownMesh(): Mesh {
         if (this.#drawn) {
             return this.#drawn;
         }
-        const scene = this.getScene();
-        const mesh = new LabelPlaneMesh(`${this.name}_drawn`, scene);
+        const node = this.becomeNode();
+        const scene = this.#scene;
+        const mesh = new LabelPlaneMesh(`${this.#name}_drawn`, scene);
         meshCounts.set(scene, labelPlaneMeshCount(scene) + 1);
         const built = builtMeshes.get(scene);
         if (built === undefined) {
@@ -244,9 +614,89 @@ export class LabelPlane extends TransformNode {
         mesh.layerMask = this.#layerMask;
         mesh.renderingGroupId = this.#renderingGroupId;
         mesh.isPickable = this.#isPickable;
-        mesh.parent = this;
+        mesh.parent = node;
         this.#drawn = mesh;
         return mesh;
+    }
+
+    /**
+     * The scene node the plane becomes when it needs a mesh: its place, turn, scale, billboard mode, parent and switch
+     * handed over, and from then on the plane's.
+     * @returns The node.
+     */
+    private becomeNode(): TransformNode {
+        if (this.#node) {
+            return this.#node;
+        }
+        const node = new TransformNode(this.#name, this.#scene);
+        node.position.copyFrom(this.#position);
+        node.rotation.copyFrom(this.#rotation);
+        node.scaling.copyFrom(this.#scaling);
+        node.billboardMode = this.#billboardMode;
+        node.setEnabled(this.#enabled);
+        const parent = this.#parent;
+        this.leaveParent();
+        this.#parent = null;
+        node.parent = parent;
+        // Its parent's dispose takes the node, and the plane goes with it.
+        node.onDisposeObservable.addOnce(() => {
+            this.dispose();
+        });
+        this.#node = node;
+        return node;
+    }
+
+    /**
+     * Called once, when it is disposed.
+     * @returns The observable.
+     */
+    get onDisposeObservable(): Observable<LabelPlane> {
+        this.#onDispose ??= new Observable();
+        return this.#onDispose;
+    }
+
+    /**
+     * Whether it has been disposed.
+     * @returns True once disposed.
+     */
+    isDisposed(): boolean {
+        return this.#disposed;
+    }
+
+    /**
+     * Dispose it, and its node and mesh if it has them. A parent's dispose calls this as it does a child's.
+     * @param doNotRecurse - Unused: a plane has no children of its own.
+     * @param disposeMaterialAndTextures - Whether its mesh's material and textures go too.
+     */
+    dispose(doNotRecurse = false, disposeMaterialAndTextures = false): void {
+        if (this.#disposed) {
+            return;
+        }
+        this.#disposed = true;
+        scenePlanes.get(this.#scene)?.delete(this);
+        this.leaveParent();
+        this.#parent = null;
+        const node = this.#node;
+        if (node !== null && !node.isDisposed()) {
+            node.dispose(doNotRecurse, disposeMaterialAndTextures);
+        }
+        this.#onDispose?.notifyObservers(this);
+        this.#onDispose?.clear();
+        this.onEnabledChanged = null;
+        this.metadata = null;
+    }
+
+    /**
+     * A parent walking its descendants: a plane has none. Babylon calls it on every child.
+     * @param _results - The walk's results.
+     */
+    _getDescendants(_results: unknown[]): void {
+        // a plane has no children
+    }
+
+    /** A parent's switch changed: a plane reads its parent's when asked. Babylon calls it on every child. */
+    _syncParentEnabledState(): void {
+        // isEnabled asks the parent each time
     }
 
     /**

@@ -5066,22 +5066,27 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     let digesting: object | null = null;
     const live = (): boolean =>
         !teardown.signal.aborted && !(store.store as { readonly isDisposed?: boolean }).isDisposed;
-    const layoutStill = (): Promise<void> =>
-        session.layout.motion !== "running"
-            ? Promise.resolve()
-            : new Promise<void>((resolve) => {
-                  const done = (): void => {
-                      off();
-                      teardown.signal.removeEventListener("abort", done);
-                      resolve();
-                  };
-                  const off = session.on("layout:motion-changed", ({ motion }) => {
-                      if (motion !== "running") {
-                          done();
-                      }
-                  });
-                  teardown.signal.addEventListener("abort", done);
-              });
+    const layoutStill = async (): Promise<void> => {
+        if (session.layout.motion !== "running") {
+            return;
+        }
+
+        await new Promise<void>((resolve) => {
+            const done = (): void => {
+                off();
+                teardown.signal.removeEventListener("abort", done);
+                resolve();
+            };
+            const off = session.on("layout:motion-changed", ({ motion }) => {
+                if (motion !== "running") {
+                    done();
+                }
+            });
+            teardown.signal.addEventListener("abort", done);
+        });
+        // The layout comes to rest inside a frame: the next slice waits for a task of its own, never that frame's.
+        await nextTask();
+    };
     const digestInSlices = async (graph: ProjectState["graph"]): Promise<void> => {
         // Stopped when the data moves again (a newer pass is asked for) or the session ends.
         const current = (): boolean => live() && dispatcher.state.graph === graph;

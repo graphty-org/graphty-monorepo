@@ -31,10 +31,14 @@ export function lineTarget(line: Element | null | undefined): HTMLElement | null
     return keystrokeTarget(all(`.ws-field-control :is(${CONTROL})`)) ?? keystrokeTarget(all(CONTROL)) ?? null;
 }
 
-/** A line waiting for focus: its selector, and the session whose Style tab draws it. */
+/**
+ * A line waiting for focus: its selector, the session whose Style tab draws it, and where focus
+ * was when it was asked (a pick outside the tab, as the inspector's link, still hands focus on).
+ */
 interface Ask {
     readonly selector: string;
     readonly session: WeakRef<GraphSession>;
+    readonly from: Element | null;
 }
 
 /**
@@ -51,7 +55,7 @@ let pending: Ask | null = null;
  * @param selector - the line, or null to withdraw.
  */
 function ask(session: GraphSession, selector: string | null): void {
-    pending = selector === null ? null : { selector, session: new WeakRef(session) };
+    pending = selector === null ? null : { selector, session: new WeakRef(session), from: document.activeElement };
 }
 
 /**
@@ -201,8 +205,12 @@ export function useFocusLine<T extends HTMLElement>(session: GraphSession, panel
         // The ask names a line, or a control itself (a section's "+").
         const control = target?.matches(CONTROL) === true ? target : lineTarget(target);
         if (control !== null) {
-            handed.current = asked;
             pending = null;
+            // The reader took focus elsewhere since the ask (the Find box): it is withdrawn.
+            if (!free && active !== asked.from) {
+                return;
+            }
+            handed.current = asked;
             // The line already holds focus (its own copy took it back, on the control a Tab was
             // going to): the ask is answered.
             if (target?.contains(document.activeElement) === true) {

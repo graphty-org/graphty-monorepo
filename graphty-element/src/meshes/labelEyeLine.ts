@@ -1,6 +1,5 @@
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
-import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
@@ -23,7 +22,7 @@ const shifts = new WeakSet<TransformNode>();
  * @param read - Reads it; whatever it keeps must be copied, since the plane moves back after.
  * @returns What `read` returns.
  */
-export function withoutEyeLine<T>(mesh: AbstractMesh, read: () => T): T {
+export function withoutEyeLine<T>(mesh: TransformNode, read: () => T): T {
     const shift = mesh.parent;
     if (!(shift instanceof TransformNode) || !shifts.has(shift) || shift.position.equalsToFloats(0, 0, 0)) {
         mesh.computeWorldMatrix(true);

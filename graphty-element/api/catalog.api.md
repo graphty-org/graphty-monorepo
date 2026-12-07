@@ -580,7 +580,6 @@ export interface ChannelDescriptor {
     readonly channel: Channel;
     readonly default?: string | number | boolean;
     readonly exclusiveMin?: boolean;
-    readonly feature?: "file-styles";
     readonly follows?: Channel;
     readonly group: ChannelGroup;
     readonly integer?: boolean;
@@ -728,7 +727,16 @@ export type EdgeReading = "induced" | "listed" | "clipped" | "incident";
 export type EdgeRef = EdgeId | EdgeMember;
 
 // @public
+export const ELEMENT_STATE_DESCRIPTORS: readonly ElementStateDescriptor[];
+
+// @public
 export type ElementState = "selected" | "hovered" | "ghosted" | "filteredOut" | "outsideWindow" | "pinned" | "peeked";
+
+// @public
+export interface ElementStateDescriptor {
+    readonly sides: readonly ("node" | "edge")[];
+    readonly state: ElementState;
+}
 
 // @public
 export interface EnabledFeatures {
@@ -751,7 +759,7 @@ export interface FeatureDescriptor {
 }
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "file-styles" | "source-steps" | "source-references";
+export type FeatureId = "data-management" | "location-map" | "source-steps" | "source-references";
 
 // @public
 export const FEATURES: readonly FeatureDescriptor[];

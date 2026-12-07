@@ -5,6 +5,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
+import type { Scene } from "@babylonjs/core/scene.js";
 
 /**
  * A label plane's own mesh. While another draw shows the label its layer mask is 0 and it has no material, and it
@@ -14,6 +15,44 @@ class LabelPlaneMesh extends Mesh {
     override isReady(completeCheck = false, forceInstanceSupport = false): boolean {
         return this.layerMask === 0 || super.isReady(completeCheck, forceInstanceSupport);
     }
+}
+
+/** Each scene's label plane meshes not yet disposed; see {@link labelPlaneMeshCount}. */
+const meshCounts = new WeakMap<Scene, number>();
+
+/** Each scene's label plane meshes built since {@link takeBuiltLabelPlaneMeshes} last asked. */
+const builtMeshes = new WeakMap<Scene, Mesh[]>();
+
+/**
+ * How many of a scene's meshes are label planes' own meshes. A plane builds its mesh when its label leaves the label
+ * atlas, as when a camera move draws it larger than the atlas takes; before planes were scene nodes, that only handed
+ * the plane's mesh a material. The readiness walk leaves these out of the scene's mesh count, so such a camera move
+ * does not ask every mesh again (issue #11745).
+ * @param scene - The scene.
+ * @returns The count.
+ */
+export function labelPlaneMeshCount(scene: Scene): number {
+    return meshCounts.get(scene) ?? 0;
+}
+
+/**
+ * The label plane meshes a scene built since this was last asked, and forget them.
+ * @param scene - The scene.
+ * @returns The meshes, oldest first.
+ */
+export function takeBuiltLabelPlaneMeshes(scene: Scene): readonly Mesh[] {
+    const built = builtMeshes.get(scene) ?? [];
+    builtMeshes.delete(scene);
+    return built;
+}
+
+/**
+ * Whether a mesh is a label plane's own mesh.
+ * @param mesh - The mesh.
+ * @returns True when it is.
+ */
+export function isLabelPlaneMesh(mesh: unknown): boolean {
+    return mesh instanceof LabelPlaneMesh;
 }
 
 /**
@@ -179,7 +218,18 @@ export class LabelPlane extends TransformNode {
         if (this.#drawn) {
             return this.#drawn;
         }
-        const mesh = new LabelPlaneMesh(`${this.name}_drawn`, this.getScene());
+        const scene = this.getScene();
+        const mesh = new LabelPlaneMesh(`${this.name}_drawn`, scene);
+        meshCounts.set(scene, labelPlaneMeshCount(scene) + 1);
+        const built = builtMeshes.get(scene);
+        if (built === undefined) {
+            builtMeshes.set(scene, [mesh]);
+        } else {
+            built.push(mesh);
+        }
+        mesh.onDisposeObservable.addOnce(() => {
+            meshCounts.set(scene, labelPlaneMeshCount(scene) - 1);
+        });
         CreatePlaneVertexData({ width: this.width, height: this.height }).applyToMesh(mesh);
         // What a pick of the mesh reads (a node id, a close button's bounds) is the plane's.
         Object.defineProperty(mesh, "metadata", {

@@ -33,7 +33,6 @@ import {
     uploadPremultiplied,
 } from "./LabelBatch";
 import { closeGlyphRect, closeHitFractions, closeReserve, drawCloseGlyph, markCloseLabel } from "./labelClose";
-import { keepOnEyeLine } from "./labelEyeLine";
 import { fontFamilies, noteLabelFont } from "./labelFonts";
 import { LabelPlane } from "./LabelPlane";
 import { fitToScreen, type LabelPlacement, type PlacementBounds } from "./labelScreenFit";
@@ -673,12 +672,6 @@ export class RichTextLabel {
     private stopScreenFit: (() => void) | null = null;
     /** What the label hangs beside, in its parent's coordinates, once attached. */
     private placementBounds: PlacementBounds | null = null;
-    /** What a "center" label hangs from: a point at its node's center that faces the camera. */
-    private centerPivot: TransformNode | null = null;
-    /** Between the pivot and the label: slides the label onto its node's line of sight; see labelEyeLine. */
-    private eyeLineShift: TransformNode | null = null;
-    /** Ends keeping the label on its node's line of sight; see labelEyeLine. */
-    private stopEyeLine: (() => void) | null = null;
     /** Whether the label last undid a stretch of its target, so a target back at its own size resets it. */
     private undoesStretch = false;
     /** Whether the label lies on its flat target's face rather than facing the camera; see {@link onFlatFace}. */
@@ -1949,8 +1942,7 @@ export class RichTextLabel {
             options.animation === "none" &&
             !options.depthFadeEnabled &&
             options.onTop !== true &&
-            (mesh.billboardMode === Mesh.BILLBOARDMODE_ALL ||
-                mesh.billboardMode === (Mesh.BILLBOARDMODE_X | Mesh.BILLBOARDMODE_Y));
+            (mesh.facing === Mesh.BILLBOARDMODE_ALL || mesh.facing === (Mesh.BILLBOARDMODE_X | Mesh.BILLBOARDMODE_Y));
         const atlas = drawable ? LabelAtlas.of(this.scene) : null;
         if (mesh !== null && atlas?.put(mesh, shown) === true) {
             // The plane places, declutters and picks the label, and draws nothing: the atlas does.
@@ -2895,7 +2887,7 @@ export class RichTextLabel {
         }
 
         this.parentTo(target, bounds);
-        const hung = newPos.subtract(this.centerPivot?.position ?? mid);
+        const hung = newPos.subtract(this.mesh?.pivot?.position ?? mid);
         hung.z = -Vector3.Distance(bounds.min, bounds.max) / 2;
         return hung;
     }
@@ -2908,7 +2900,7 @@ export class RichTextLabel {
      */
     private targetBounds(target: RichTextLabelOptions["attachTo"]): { min: Vector3; max: Vector3 } | null {
         if (target instanceof Vector3) {
-            this.dropPivot();
+            this.mesh?.dropPivot();
             return { min: target.clone(), max: target.clone() };
         }
         // a batched row's anchor is boxed as the mesh the row is drawn from
@@ -2944,7 +2936,7 @@ export class RichTextLabel {
 
         const bounds = this.targetBounds(target);
         if (bounds === null || target === undefined) {
-            this.dropPivot();
+            this.mesh?.dropPivot();
             this.mesh.position = new Vector3(this.options.position.x, this.options.position.y, this.options.position.z);
             this.placementBounds = this._pointBounds(this.mesh.position);
             return;
@@ -3130,7 +3122,7 @@ export class RichTextLabel {
         const scaled = target.scaling;
         const stretch = scaled.equals(Vector3.OneReadOnly) ? null : scaled;
         if (stretch !== null || this.undoesStretch) {
-            const unstretched = this.centerPivot ?? this.mesh;
+            const unstretched = this.mesh?.pivot ?? this.mesh;
             const by = stretch ?? Vector3.OneReadOnly;
             unstretched?.scaling.set(1 / (by.x || 1), 1 / (by.y || 1), 1 / (by.z || 1));
             this.undoesStretch = stretch !== null;
@@ -3191,9 +3183,9 @@ export class RichTextLabel {
      * A "center" label sits in the middle of its node, which is inside the node's mesh, so the
      * mesh hid it. It hangs from a pivot at the node's center instead, and the pivot, not the
      * label, turns like the camera: in the pivot's frame the camera looks down +z, so a label placed
-     * one bounding radius along -z is in front of the node from wherever it is seen. Between the
-     * two, a shift slides the label onto the node's own line of sight (see labelEyeLine), so a
-     * centered label is drawn over the node's center anywhere in the view.
+     * one bounding radius along -z is in front of the node from wherever it is seen, and it slides
+     * onto the node's own line of sight (see labelEyeLine), so a centered label is drawn over the
+     * node's center anywhere in the view. The pivot is the plane's (LabelPivot), not a scene node.
      * @param target - The mesh the label belongs to.
      * @param center - The mesh's bounds when the label sits at its center, otherwise null.
      * @returns The origin of the frame the label is now positioned in.
@@ -3201,26 +3193,24 @@ export class RichTextLabel {
     private parentTo(target: TransformNode, center: { min: Vector3; max: Vector3 } | null): Vector3 {
         const mesh = this.mesh as LabelPlane;
         if (center === null) {
-            this.dropPivot();
+            mesh.dropPivot();
             mesh.parent = target;
             mesh.billboardMode = this.billboard();
             return Vector3.Zero();
         }
 
-        this.centerPivot ??= new TransformNode(`richTextPivot_${this.id}`, this.scene);
-        this.centerPivot.parent = target;
-        this.centerPivot.position =
-            this.options.centerAtOrigin === true ? Vector3.Zero() : center.min.add(center.max).scaleInPlace(0.5);
-        this.centerPivot.billboardMode = this.onFace ? Mesh.BILLBOARDMODE_NONE : this.billboard();
-        if (this.eyeLineShift === null) {
-            this.eyeLineShift = new TransformNode(`richTextEyeLine_${this.id}`, this.scene);
-            this.eyeLineShift.parent = this.centerPivot;
-            // a label lying on its target's face is not turned like the camera, so it needs no slide
-            this.stopEyeLine = keepOnEyeLine(this.scene, this.centerPivot, this.eyeLineShift, () =>
-                this.onFace ? 0 : mesh.position.z,
-            );
+        // The pivot and the slide are computed into the plane's own world matrix: no scene node of their own.
+        const pivot = mesh.hangFromPivot();
+        if (this.options.centerAtOrigin === true) {
+            pivot.position.setAll(0);
+        } else {
+            center.min.addToRef(center.max, pivot.position);
+            pivot.position.scaleInPlace(0.5);
         }
-        mesh.parent = this.eyeLineShift;
+        pivot.billboardMode = this.onFace ? Mesh.BILLBOARDMODE_NONE : this.billboard();
+        // a label lying on its target's face is not turned like the camera, so it needs no slide
+        pivot.eyeLine = !this.onFace;
+        mesh.parent = target;
         mesh.billboardMode = Mesh.BILLBOARDMODE_NONE;
         return Vector3.Zero();
     }
@@ -3236,15 +3226,6 @@ export class RichTextLabel {
         return mode === Mesh.BILLBOARDMODE_ALL && (this.scene.metadata as GraphSceneMetadata | null)?.twoD === true
             ? Mesh.BILLBOARDMODE_X | Mesh.BILLBOARDMODE_Y
             : mode;
-    }
-
-    /** Dispose the pivot a "center" label hung from, once the label no longer hangs from it. */
-    private dropPivot(): void {
-        this.stopEyeLine?.();
-        this.stopEyeLine = null;
-        this.eyeLineShift = null;
-        this.centerPivot?.dispose();
-        this.centerPivot = null;
     }
 
     private _setupDepthFading(): void {
@@ -3411,8 +3392,6 @@ export class RichTextLabel {
         this.stopMinScreenSize = null;
         this.stopScreenFit?.();
         this.stopScreenFit = null;
-        this.stopEyeLine?.();
-        this.stopEyeLine = null;
         this.unmarkClose?.();
         sceneLabels.get(this.scene)?.delete(this);
 
@@ -3438,8 +3417,6 @@ export class RichTextLabel {
         if (plane) {
             plane.dispose();
         }
-
-        this.dropPivot();
 
         if (this.material) {
             this.material.dispose();

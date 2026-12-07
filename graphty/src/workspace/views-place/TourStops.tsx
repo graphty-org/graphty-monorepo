@@ -269,6 +269,7 @@ export function TourStops({
     // that moves with its stop: a move or a delete says where the ids go once it is saved, and any
     // other change keeps them by place, numbering stops added at the end. CardList keeps a card's
     // fold, and a key move's focus, by this id.
+    // on reload: fresh: derived: numbered again from the tour's saved stops
     const [ident, setIdent] = useState<StopIds>(() => ({ stops, ids: stops.map(() => newStopId()), pending: null }));
     let { ids } = ident;
     if (ident.stops !== stops) {

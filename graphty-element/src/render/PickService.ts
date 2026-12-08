@@ -928,6 +928,86 @@ function pickMeshes(
     return answer;
 }
 
+/** Where {@link smallRowsNear} looks, in CSS pixels, and how a row's bound becomes its drawn radius. */
+interface SmallRowReach {
+    /** The pick radius. */
+    readonly radius: number;
+    /** The point's x. */
+    readonly x: number;
+    /** The point's y. */
+    readonly y: number;
+    /** Half the canvas's width. */
+    readonly halfWidth: number;
+    /** Half its height. */
+    readonly halfHeight: number;
+    /** A row's bound to its drawn radius, times its clip w. */
+    readonly scale: number;
+}
+
+/**
+ * The rows drawn small whose center on screen is within their reach of a point ({@link smallNodeReach}): the one loop
+ * of {@link RowScan.smallRowNear} that sees every row. Each row found, in row order, and its squared distance are
+ * written to `outRows` and `outD2` while they have room.
+ *
+ * A function of typed arrays and numbers alone, not a method: optimized code that reads one element's objects, or
+ * calls its functions, holds them weakly, and V8 throws the code away when that element is collected ("embedded weak
+ * objects cleared"). Every walk after that ran unoptimized, boxing numbers per row, until V8 optimized it again
+ * (issue #11852). Testing each row found against what draws it is left to the caller.
+ * @param bounds - Each row's center and bound, four floats a row.
+ * @param rows - The rows.
+ * @param clip - The rows' space to clip space.
+ * @param near - The point and the reach.
+ * @param outRows - Where the rows found go.
+ * @param outD2 - Where their squared distances go.
+ * @returns How many rows it found, which is more than `outRows` holds when it ran out of room.
+ */
+function smallRowsNear(
+    bounds: Float32Array,
+    rows: number,
+    clip: Matrix["m"],
+    near: SmallRowReach,
+    outRows: Int32Array,
+    outD2: Float64Array,
+): number {
+    const { radius, x, y, halfWidth, halfHeight, scale } = near;
+    const reachLimit = radius + NODE_PICK_RASTER_SLACK_PX;
+    const room = outRows.length;
+    let found = 0;
+    for (let row = 0, at = 0; row < rows; row++, at += 4) {
+        const size = bounds[at + 3] ?? 0;
+        const cx = bounds[at] ?? 0;
+        const cy = bounds[at + 1] ?? 0;
+        const cz = bounds[at + 2] ?? 0;
+        const w = cx * clip[3] + cy * clip[7] + cz * clip[11] + clip[15];
+        if (size <= 0 || w <= 0) {
+            continue;
+        }
+
+        // smallNodeReach, written out: a call per row that takes a fraction boxes it until V8 inlines the call.
+        const drawn = (size * scale) / w;
+        if (drawn >= reachLimit) {
+            continue;
+        }
+
+        // NaN stays NaN, so no row is near, as smallNodeReach's 0 answered.
+        const reach = Math.max(radius, drawn);
+
+        const dx = ((cx * clip[0] + cy * clip[4] + cz * clip[8] + clip[12]) / w + 1) * halfWidth - x;
+        const dy = (1 - (cx * clip[1] + cy * clip[5] + cz * clip[9] + clip[13]) / w) * halfHeight - y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < reach * reach) {
+            if (found < room) {
+                outRows[found] = row;
+                outD2[found] = d2;
+            }
+
+            found++;
+        }
+    }
+
+    return found;
+}
+
 /**
  * The picks over the rows of one graph, Babylon's own narrow phase on a shared source mesh.
  *
@@ -1267,32 +1347,22 @@ export class RowScan {
         const r = this.rootMatrix().m;
         const scale = Math.hypot(r[0], r[1], r[2]) * Math.abs(camera.getProjectionMatrix().m[5]) * halfHeight;
         const { rowBounds: bounds, rows } = this.table;
-        const reachLimit = radius + NODE_PICK_RASTER_SLACK_PX;
+        const near = { radius, x, y, halfWidth, halfHeight, scale };
+        let count = smallRowsNear(bounds, rows, clip, near, this.reachedRows, this.reachedNear);
+        if (count > this.reachedRows.length) {
+            while (this.reachedRows.length < count) {
+                this.growReached();
+            }
+
+            count = smallRowsNear(bounds, rows, clip, near, this.reachedRows, this.reachedNear);
+        }
+
         let best = Infinity;
         let found = -1;
-        for (let row = 0, at = 0; row < rows; row++, at += 4) {
-            const size = bounds[at + 3] ?? 0;
-            const cx = bounds[at] ?? 0;
-            const cy = bounds[at + 1] ?? 0;
-            const cz = bounds[at + 2] ?? 0;
-            const w = cx * clip[3] + cy * clip[7] + cz * clip[11] + clip[15];
-            if (size <= 0 || w <= 0) {
-                continue;
-            }
-
-            // smallNodeReach, written out: a call per row that takes a fraction boxes it until V8 inlines the call.
-            const drawn = (size * scale) / w;
-            if (drawn >= reachLimit) {
-                continue;
-            }
-
-            // NaN stays NaN, so no row is near, as smallNodeReach's 0 answered.
-            const reach = Math.max(radius, drawn);
-
-            const dx = ((cx * clip[0] + cy * clip[4] + cz * clip[8] + clip[12]) / w + 1) * halfWidth - x;
-            const dy = (1 - (cx * clip[1] + cy * clip[5] + cz * clip[9] + clip[13]) / w) * halfHeight - y;
-            const d2 = dx * dx + dy * dy;
-            const shape = d2 < best && d2 < reach * reach ? this.shapeAt(row) : undefined;
+        for (let slot = 0; slot < count; slot++) {
+            const row = this.reachedRows[slot];
+            const d2 = this.reachedNear[slot];
+            const shape = d2 < best ? this.shapeAt(row) : undefined;
             if (shape?.drawnByRowScan === true && drawsFaces(shape.drawnSourceMesh)) {
                 best = d2;
                 found = row;

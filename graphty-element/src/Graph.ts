@@ -11869,6 +11869,11 @@ export class Graph implements GraphContext {
             throw new Error("No active camera");
         }
 
+        // The canvas's box first: the element's ResizeObserver delivers it only after the page's animation frames, so
+        // a view asked for right after the element joined the page (`zoomToNodes` after `waitForSettled`) was framed
+        // for the canvas's default 300 by 150 pixels, and the 400 by 400 canvas it then took drew the graph at half the
+        // size, whichever came first deciding the picture (issue #11889).
+        this.renderManager.resize();
         const engine = camera.getEngine();
         const width = engine.getRenderWidth() * engine.getHardwareScalingLevel();
         const height = engine.getRenderHeight() * engine.getHardwareScalingLevel();

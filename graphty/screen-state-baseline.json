@@ -37,8 +37,6 @@
             "unreachable"
         ],
         "src/workspace/options/OptionsForm.tsx": ["unread"],
-        "src/workspace/server/NodeMenu.tsx": ["expandWith", "opened"],
-        "src/workspace/server/ServerForm.tsx": ["busy", "failed", "failure", "form", "preview"],
         "src/workspace/state/store.ts": ["?"],
         "src/workspace/style/LabelCard.tsx": ["TextInput.defaultValue", "adding", "picking"],
         "src/workspace/style/LabelSettings.tsx": ["TextInput.defaultValue"],

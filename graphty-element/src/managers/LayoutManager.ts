@@ -4353,7 +4353,19 @@ export class LayoutManager implements Manager {
                 this.layoutEngine.updatePositions(nodes);
             }
 
-            this.layoutEngine.publishPositions();
+            // NOTHING IS PUBLISHED WHILE STEPS ARE OWED. A stepping engine's coordinates then are its
+            // starting scatter, and publishing them made every row read as placed inside the load, before
+            // the frame that pays the pre-steps moved them all: a reader that waited for `placedCount` to
+            // reach `count` read a picture the layout then threw away (issue #11843). The payment
+            // publishes the arrangement itself (`spendPreSteps`). A static layout's answer is final, so
+            // it is published (or refused) here as before.
+            const stepsOwed =
+                this.preStepsOwed &&
+                this.styles.config.behavior.layout.preSteps > 0 &&
+                !(this.layoutEngine instanceof StaticLayoutEngine);
+            if (!stepsOwed) {
+                this.layoutEngine.publishPositions();
+            }
         } catch (error) {
             this.reportLayoutFailure(this.layoutEngine.type, error, "stepped");
             return Promise.resolve();

@@ -4858,7 +4858,7 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // snapshot the session holds NOW.
     const elements: SessionSelectorSource = createSelectorSource({
         snapshot,
-        results: (runId) => runs.get(runId)?.result,
+        results: (runId) => runs.resultOf(runId),
         records,
         sourceSteps: sourceStepsOn,
         draft: (target, id) => {

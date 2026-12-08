@@ -570,7 +570,9 @@ export interface WorkspaceState {
      * the saved report picked in the Export dialog's Report (`export:report:saved`, its name as
      * `typing`). And the Views place's unfolded camera and tour (`views:cameras:open`,
      * `views:tours:open`, its name as `typing`), and a tour's folded stops
-     * (`views:tours:<tour>:folded`, their places in the tour as `words`, space separated).
+     * (`views:tours:<tour>:folded`, their places in the tour as `words`, space separated). And the
+     * Map layout form's custom map picked before its address is written (`layout:map`, Tiles or
+     * Image as `typing`), with a credit typed before that address (as `words`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>

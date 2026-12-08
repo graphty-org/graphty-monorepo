@@ -27,16 +27,6 @@
         ],
         "src/workspace/frame/Header.tsx": ["?"],
         "src/workspace/frame/HelpDialogs.tsx": ["current"],
-        "src/workspace/graph-place/StyleTree.tsx": ["?", "?", "selecting"],
-        "src/workspace/inspector/GraphSettings.tsx": ["FileSource.defaultValue", "hidden", "waiting"],
-        "src/workspace/layout/MapSourceFields.tsx": [
-            "FileSource.defaultValue",
-            "TextInput.defaultValue",
-            "pendingCredit",
-            "picked",
-            "unreachable"
-        ],
-        "src/workspace/options/OptionsForm.tsx": ["unread"],
         "src/workspace/state/store.ts": ["?"],
         "src/workspace/style/LabelCard.tsx": ["TextInput.defaultValue", "adding", "picking"],
         "src/workspace/style/LabelSettings.tsx": ["TextInput.defaultValue"],

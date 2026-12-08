@@ -29598,7 +29598,7 @@
             "group.strokeWidth": 1,
             "group.strokeDash": 1,
             "group.label": 1,
-            "stray.present": 0.625,
+            "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
             "frame.zoom": 1,
@@ -29673,7 +29673,7 @@
             "group.strokeWidth": 1,
             "group.strokeDash": 1,
             "group.label": 1,
-            "stray.present": 0.625,
+            "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
             "frame.zoom": 1,
@@ -56434,22 +56434,6 @@
                 "to": 0.889,
                 "reason": "2026-11-22 (#9726): the comparator now finds gml-synthetic-coverage's edge 49 -> 60 (node 60 is drawn by neither program; yEd stops its line at its crow's foot's back), so its no-box side_slider label e47 is judged: yEd draws it below its line, 7.5 px along, where it finds room; graph-io puts a no-box side_slider label above its line's start, as yEd draws e2, e11, e20, e29 and e74",
                 "date": "2026-11-23"
-            }
-        },
-        "graphml-yfiles-html-ss13-tree": {
-            "stray.present": {
-                "floor": 0.625,
-                "to": 0.6,
-                "reason": "yFiles for HTML markup labels now read (h3, strong): the labels pair with yEd Live's, which shows faults hidden while they did not -- edge label rotation not kept upright (graphty 125.7, yEd Live -54.3) and the h3 group label's anchor and offset; stray.present 5/8 -> 3/5 is three texts becoming paired labels, no new unmatched stray",
-                "date": "2026-11-07"
-            }
-        },
-        "graphml-yfiles-html-ss13-tree@matched": {
-            "stray.present": {
-                "floor": 0.625,
-                "to": 0.6,
-                "reason": "yFiles for HTML markup labels now read (h3, strong): the labels pair with yEd Live's, which shows faults hidden while they did not -- edge label rotation not kept upright (graphty 125.7, yEd Live -54.3) and the h3 group label's anchor and offset; stray.present 5/8 -> 3/5 is three texts becoming paired labels, no new unmatched stray",
-                "date": "2026-11-07"
             }
         },
         "json-vis-siblings": {

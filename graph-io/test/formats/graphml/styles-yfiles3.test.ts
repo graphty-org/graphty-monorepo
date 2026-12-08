@@ -24,8 +24,8 @@ const SHEETS = resolve(import.meta.dirname, "../../fidelity/specimens/yed-live-g
  * @param sheet - the sheet's file name
  * @returns the reader
  */
-async function sheet(sheet: string) {
-    const result = await registry.importGraph(new Uint8Array(readFileSync(join(SHEETS, sheet))), {
+async function sheet(sheet: string, edit: (text: string) => string = (text) => text) {
+    const result = await registry.importGraph(edit(readFileSync(join(SHEETS, sheet), "utf8")), {
         format: "graphml",
         styles: { toolDefaults: true },
         errorLimit: Infinity,
@@ -883,6 +883,16 @@ describe("yEd Live GraphML: a group's panel and tab band", () => {
         // a collapsed group shows its folderIcon, a plus unset
         const p4 = await sheet("specimen-groups-p4.graphml");
         expect(svg(p4.node, "v2-group-folder-state")).toContain('fill="#aaaaaa" d="M0.7,-3.5h-1.4v2.8h-2.8');
+    });
+
+    it("draws the icon on a tab at the top's trailing end, tabInset and iconOffset in from the corner", async () => {
+        // graphml-yfiles-html-ss13-tree.svg: tabPosition TOP_TRAILING, tabInset 3, iconOffset 2: the icon's box
+        // centered at translate(w - 12, 12)
+        const { node } = await sheet("specimen-groups-p2.graphml", (text) =>
+            text.replace('groupIcon="PLUS"', 'groupIcon="PLUS" tabPosition="TOP_TRAILING" tabInset="3" iconOffset="2"'),
+        );
+        const image = node("image", "group-icon-plus");
+        expect(decodeURIComponent(String(image).split(",")[1])).toContain('transform="translate(138 12) scale(1)"');
     });
 
     it("draws a collapsed group at its FolderNodeState layout, as yEd Live does", async () => {

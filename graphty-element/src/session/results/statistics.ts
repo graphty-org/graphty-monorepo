@@ -483,36 +483,40 @@ export function rankOrder(
     valueAt: (position: number) => number,
     idAt: (position: number) => NodeId,
 ): Uint32Array {
-    const positions: number[] = [];
+    // Each value read once into a typed array, and an id printed only for an element whose value
+    // another shares: over 100,000 elements a comparison through the readers, and a printed id
+    // per element, cost most of the sort (issue #11868).
+    const values = new Float64Array(length);
+    const positions = new Uint32Array(length);
+    let ranked = 0;
     for (let position = 0; position < length; position++) {
-        if (Number.isFinite(valueAt(position))) {
-            positions.push(position);
+        const value = valueAt(position);
+        if (Number.isFinite(value)) {
+            values[position] = value;
+            positions[ranked] = position;
+            ranked++;
         }
     }
 
-    // Printed once per element rather than once per comparison.
-    const labels: string[] = [];
-    for (const position of positions) {
-        labels[position] = String(idAt(position));
-    }
+    const labels: (string | undefined)[] = [];
+    const labelOf = (position: number): string => (labels[position] ??= String(idAt(position)));
 
-    positions.sort((left, right) => {
-        const a = valueAt(left);
-        const b = valueAt(right);
+    // Trimmed rather than a subarray, so a ranking of a few keeps no buffer the size of the graph.
+    return (ranked === length ? positions : positions.slice(0, ranked)).sort((left, right) => {
+        const a = values[left];
+        const b = values[right];
         if (a !== b) {
             return b - a;
         }
 
-        const leftLabel = labels[left];
-        const rightLabel = labels[right];
+        const leftLabel = labelOf(left);
+        const rightLabel = labelOf(right);
         if (leftLabel === rightLabel) {
             return 0;
         }
 
         return leftLabel < rightLabel ? -1 : 1;
     });
-
-    return Uint32Array.from(positions);
 }
 
 /**

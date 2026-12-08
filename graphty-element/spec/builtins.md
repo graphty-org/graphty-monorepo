@@ -596,10 +596,12 @@ A file writes `true` and `false` as JSON booleans.
 
 <!-- registry: labelBackgroundShapes -->
 
-| Name        | Definition                                                   |
-| ----------- | ------------------------------------------------------------ |
-| `rectangle` | The panel is a rectangle around the words.                   |
-| `circle`    | The panel is a disc as wide as the rectangle's shorter side. |
+| Name        | Definition                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `rectangle` | The panel is a rectangle around the words.                                                    |
+| `circle`    | The panel is a disc as wide as the rectangle's shorter side.                                  |
+| `pill`      | The panel has half circles at its ends, reaching past the words by half its height each side. |
+| `hexagon`   | The panel's ends come to a point, reaching past the words by half its height each side.       |
 
 ### Label measures (`node.labelShiftOf`, `node.labelGapOf` and the edge label's)
 

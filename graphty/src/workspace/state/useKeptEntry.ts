@@ -16,6 +16,7 @@ type EntryField =
     | "bulkBindings"
     | "groupLists"
     | "matchesWork"
+    | "questionPicks"
     | "layoutWork"
     | "analyzeWork"
     | "serverWork";

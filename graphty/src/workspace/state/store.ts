@@ -1250,6 +1250,7 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
  * @returns the value.
  */
 export function useStoreValue<T>(store: WorkspaceStore, select: (state: WorkspaceState) => T): T {
+    // on reload: fresh: derived: a store value; the field itself comes back as ON_RELOAD says
     return useSyncExternalStore(store.subscribe, () => select(store.get()));
 }
 

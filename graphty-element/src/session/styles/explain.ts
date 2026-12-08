@@ -1092,6 +1092,8 @@ export const agreementCounters = {
     keys: 0,
     /** Bound bindings spelled as text for the key a kept agreement or count is held under. */
     bindingsSpelled: 0,
+    /** Elements {@link valueReach} walked the stack over to find what a legend row reaches. */
+    reachWalks: 0,
 };
 
 /**
@@ -1702,7 +1704,40 @@ export const countCounters = {
     walks: 0,
     /** Tests of the counted layer's own selector on one element. */
     ownTests: 0,
+    /** Values read from the element columns for one count. */
+    valueReads: 0,
 };
+
+/**
+ * The columns, each element's value for a path read once for the life of one count: a count asks each element's value
+ * of each of its bindings for what is missing, again for what a scale adjusted and again to group alike elements
+ * (issue #11695: three reads of each of 50,000 names on the first count after labels were turned on).
+ * @param columns - The columns.
+ * @returns The same columns, each value kept once read.
+ */
+function readOnce(columns: ElementColumns): ElementColumns {
+    const held = new Map<Path, { values: unknown[]; read: Uint8Array }>();
+    return {
+        ...columns,
+        value: (index, path) => {
+            let kept = held.get(path);
+            if (kept === undefined || index >= kept.read.length) {
+                const read = new Uint8Array(Math.max(index + 1, 2 * (kept?.read.length ?? 0), 64));
+                read.set(kept?.read ?? []);
+                kept = { values: kept?.values ?? [], read };
+                held.set(path, kept);
+            }
+            if (kept.read[index] === 1) {
+                return kept.values[index];
+            }
+            countCounters.valueReads++;
+            const value = columns.value(index, path);
+            kept.values[index] = value;
+            kept.read[index] = 1;
+            return value;
+        },
+    };
+}
 
 /** Whether {@link styleCounts} groups alike elements; off, it walks every element (a test's oracle). */
 export const countGrouping = { enabled: true };
@@ -1827,9 +1862,23 @@ function groupByApplies(
 
     const keys = new Int32Array(indices.length);
     const test = matches ?? testSelector;
+    let places: Int32Array | null = null;
     own.forEach(({ entry: { layer, selector } }, at) => {
         const bit = 1 << at;
         if (!layer.enabled) {
+            return;
+        }
+        // A selector that lists its rows (a state's: the selection, the hovered node) sets its bit on those, not by
+        // a test of every element: on 50,000 nodes the state layers' tests were most of a panel's agreement.
+        const listed = selector.test === null ? null : (selector.members?.() ?? null);
+        if (listed !== null) {
+            places ??= placesOf(indices);
+            for (const member of listed) {
+                const place = member < places.length ? places[member] : -1;
+                if (place >= 0) {
+                    keys[place] |= bit;
+                }
+            }
             return;
         }
         for (let i = 0; i < indices.length; i++) {
@@ -1851,6 +1900,23 @@ function groupByApplies(
         countInGroup(groups, keys[i] ?? 0, indices[i] ?? 0);
     }
     return groups;
+}
+
+/**
+ * Where each element stands in a list of them.
+ * @param indices - The elements.
+ * @returns By element, its place in `indices`, or -1 for an element not in it.
+ */
+function placesOf(indices: readonly number[]): Int32Array {
+    let most = -1;
+    for (const index of indices) {
+        most = Math.max(most, index);
+    }
+    const places = new Int32Array(most + 1).fill(-1);
+    indices.forEach((index, place) => {
+        places[index] = place;
+    });
+    return places;
 }
 
 /**
@@ -1878,7 +1944,7 @@ export function styleCounts(
     const own = sources.encoding(layerId);
     const painted = zeroPerChannel(layer);
     const stack = prepareStack(sources);
-    const columns = columnsFor(sources.elements, layer.target);
+    const columns = readOnce(columnsFor(sources.elements, layer.target));
     let matched = 0;
     let noValue = 0;
     let outsideScale = 0;
@@ -2086,6 +2152,7 @@ export function valueReach(
             continue;
         }
         let winner: LayerId | undefined;
+        agreementCounters.reachWalks++;
         paintOne(stack, { target: layer.target, index }, columns, (painter, each) => {
             if (each.channel === channel) {
                 winner = painter.id;

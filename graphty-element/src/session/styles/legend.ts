@@ -38,7 +38,7 @@ import { cssWords } from "../../meshes/nodeDecoration";
 import { RESULT_ROOT } from "../results/types";
 import type { CodedFact } from "../shared";
 import { DRAFT_MARKS, DRAFT_PATH } from "../sources/steps/paths";
-import { asColorValue, channelDescriptor, toColorValue } from "./channels";
+import { asColorValue, channelDescriptor, parseShaderParamAddress, toColorValue } from "./channels";
 import type { EncodedValue, PreparedBinding } from "./encoding";
 import type { Layer } from "./Layer";
 import type { SelectorTarget } from "./predicate";
@@ -1117,8 +1117,11 @@ function buildBlock(
     const { channel } = prepared;
     const rule = authoredRule(layer, channel);
     const kind = kindOf(prepared, layer);
+    // Only a layer above that paints the channel can show its paint in place of this one's on a row
+    // this layer paints: with none, no row is painted over, and the walk that reads every element's
+    // category is skipped (a label read from each of 50,000 names walked them all, issue #11695).
     const all = markPaintedOver(withListColors(allSwatches(prepared, layer, sources), channel), kind, () =>
-        sources.reach?.(layer.id, channel),
+        paintedAbove(layers, at, channel) ? sources.reach?.(layer.id, channel) : undefined,
     );
     const capped = capSwatches(all);
     const { path, scale } = prepared;
@@ -1158,6 +1161,27 @@ function buildBlock(
     };
     UNCAPPED.set(block, all);
     return block;
+}
+
+/**
+ * Whether an enabled layer above one in the stack paints a channel on the same kind of element.
+ * @param layers - The stack, bottom first.
+ * @param at - Where the layer sits in it.
+ * @param channel - The channel.
+ * @returns True when one does.
+ */
+function paintedAbove(layers: readonly Layer[], at: number, channel: Channel): boolean {
+    const { target } = layers[at];
+    return layers
+        .slice(at + 1)
+        .some(
+            (layer) =>
+                layer.enabled &&
+                layer.target === target &&
+                [...Object.keys(layer.set ?? {}), ...Object.keys(layer.encode ?? {})].some(
+                    (name) => (parseShaderParamAddress(name)?.channel ?? name) === channel,
+                ),
+        );
 }
 
 /**

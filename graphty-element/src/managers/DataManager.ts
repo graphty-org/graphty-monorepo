@@ -603,6 +603,14 @@ export const dataManagerInternals = {} as {
      * those whose row `keep` keeps when it is given.
      */
     unbuiltEdgeRows(manager: DataManager, keep?: (row: number) => boolean): EdgeRow[];
+    /**
+     * Each edge stored with no `Edge`, its row and its two node ids, with no object or id string made per edge:
+     * what a walk that only needs the ends reads instead of {@link unbuiltEdgeRows}.
+     */
+    forEachUnbuiltEdgeEnds(
+        manager: DataManager,
+        visit: (row: number, sourceId: NodeIdType, targetId: NodeIdType) => void,
+    ): void;
 };
 
 /** How a layout engine takes and lets go of the edges stored with no `Edge`. See `dataManagerInternals.setLayoutEdgeRows`. */
@@ -1069,6 +1077,9 @@ export class DataManager implements Manager {
             [...manager.unbuiltEdges]
                 .filter(([row]) => keep === undefined || keep(row))
                 .map(([, stored]) => edgeRowOf(stored));
+        dataManagerInternals.forEachUnbuiltEdgeEnds = (manager, visit) => {
+            manager.unbuiltEdges.forEachEnds(visit);
+        };
         dataManagerInternals.followRenumbering = (manager, follower) => {
             manager.renumberFollowers.add(follower);
             return () => {

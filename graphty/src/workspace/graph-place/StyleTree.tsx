@@ -309,7 +309,8 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
     const styleRow = useWorkspaceState((state) => state.styleRow);
     const renamingRow = useWorkspaceState((state) => state.renamingRow);
     // The row menu's "Select more": a checkbox on every row, and a tap adds a row or takes it out
-    // (touch).
+    // (touch). The rows it selects are kept (the store's inspected); "Select more" turns it on again.
+    // on reload: fresh: request: a mode the row menu turns on, the selection it made is kept
     const [selecting, setSelecting] = useState(false);
     // Done or Escape leaves the mode, keeps the selection and says once how many it holds.
     const leaveSelecting = useCallback((): void => {
@@ -336,6 +337,7 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
     }, [selecting, leaveSelecting]);
     // Hovered counts the node under the pointer, which no style or data change reports: read the
     // counts again whenever the pointer reaches a node, moves to another or leaves.
+    // on reload: fresh: read: a redraw count; the counts are read again from graphty-element
     const [, setHoverMoves] = useState(0);
     useEffect(
         () =>
@@ -346,6 +348,7 @@ export function StyleTree({ session }: StyleTreeProps): React.JSX.Element {
     );
     // A layer's counts follow the data under it (a filter's change, its undo or redo), which no
     // style event reports: read them again once the element says the picture has caught up.
+    // on reload: fresh: read: a redraw count; the counts are read again from graphty-element
     const [, setDerived] = useState(0);
     useEffect(
         () =>

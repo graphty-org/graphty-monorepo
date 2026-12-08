@@ -472,7 +472,7 @@ interface ColumnFacts {
     /** How many of them the scale's domain cannot read at all. */
     readonly unreadable: number;
     /** Every finite number, ascending, for the percentiles and the cut points. */
-    readonly sorted: readonly number[];
+    readonly sorted: Float64Array;
     /** How many numbers are at or below zero, which is what a logarithm has no place for. */
     readonly nonPositive: number;
     /** How often each category appeared. */
@@ -531,9 +531,11 @@ function walkColumn(column: Iterable<unknown> | undefined, numeric: boolean): Co
         categoryCounts.set(name, (count ?? 0) + 1);
     }
 
-    numbers.sort((left, right) => left - right);
+    // Sorted as a typed array: its sort is numeric without a comparator call per comparison, about
+    // a fifth of the cost over the 100,000 values a run publishes (issue #11868).
+    const sorted = Float64Array.from(numbers).sort();
 
-    return { seen, unreadable, sorted: numbers, nonPositive, categoryCounts, categoryValues };
+    return { seen, unreadable, sorted, nonPositive, categoryCounts, categoryValues };
 }
 
 /**
@@ -542,7 +544,7 @@ function walkColumn(column: Iterable<unknown> | undefined, numeric: boolean): Co
  * @param percentile - Where to cut, from 0 to 100.
  * @returns The value there, interpolated between its neighbors, or NaN for an empty column.
  */
-function percentileValue(sorted: readonly number[], percentile: number): number {
+function percentileValue(sorted: ArrayLike<number>, percentile: number): number {
     if (sorted.length === 0) {
         return Number.NaN;
     }
@@ -559,7 +561,7 @@ function percentileValue(sorted: readonly number[], percentile: number): number 
  * @param sorted - The finite values, ascending.
  * @returns That value, or null when every value is at or below zero.
  */
-function smallestPositive(sorted: readonly number[]): number | null {
+function smallestPositive(sorted: Iterable<number>): number | null {
     for (const value of sorted) {
         if (value > 0) {
             return value;

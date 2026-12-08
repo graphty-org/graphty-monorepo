@@ -2011,6 +2011,9 @@ const NO_FIELDS: readonly FieldDescriptor[] = Object.freeze([]);
  */
 const RESULT_READERS = /results\.|\\*"define\\*"|\\*"kind\\*":\\*"union\\*"/;
 
+/** How many bound bindings' texts {@link createStylesApi}'s keys name by number before it forgets them all. */
+const BINDING_NUMBERS_CAP = 256;
+
 /** The node column holding the reader's pins: a path reading it follows a pin as a state leaf does. */
 const PINNED_PATH = "graphty.pinned";
 
@@ -3095,6 +3098,20 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
 
     /**
+     * Whether every element of a kind is drawn: no filter step hides any.
+     * @param target - The kind.
+     * @returns True when the drawn elements are all of them.
+     */
+    const everyDrawn = (target: SelectorTarget): boolean => {
+        const drawn = sources.resolveScope?.(DRAWN);
+        const whole = sources.resolveScope?.(WHOLE_GRAPH);
+        if (drawn === undefined || whole === undefined) {
+            return false;
+        }
+        return target === "node" ? drawn.nodeCount === whole.nodeCount : drawn.edgeCount === whole.edgeCount;
+    };
+
+    /**
      * How many of the elements in a scope one layer selects carry each value of a path.
      * @param id - The layer.
      * @param path - The category path.
@@ -3256,6 +3273,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 return undefined;
             }
 
+            // A layer that selects every element, with every element drawn, shows every category its column
+            // carries: no walk (a label read from each of 50,000 names counted them all, issue #11695).
+            const target = byId().get(id)?.layer.target;
+            if (byId().get(id)?.selector.test === null && target !== undefined && everyDrawn(target)) {
+                return undefined;
+            }
+
+            drawnCounters.shownWalks++;
             const held = categoryCounts(id, binding.by, DRAWN);
             return new Set([...held].filter(([, count]) => count > 0).map(([key]) => key));
         },
@@ -5344,6 +5369,11 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * the column carries, so a label read from each of 50,000 nodes' names spelled 50,000 names
      * for every agreement or count a panel read, about 20 ms of each click that turned labels on
      * (issue #11695). A prepared binding never changes, so its text never goes stale.
+     *
+     * A KEY NAMES THAT TEXT BY A NUMBER, one per distinct text: the text itself, put in every key,
+     * was spelled again, scanned and compared on every count and agreement a panel read, about
+     * 20 ms of the click that turned labels on at 50,000 nodes. Equal texts share a number, so a
+     * binding prepared again the same keeps the readings kept under it.
      * @param binding - The binding.
      * @returns Its shape.
      */
@@ -5351,16 +5381,29 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         if (binding.path === null) {
             return [binding.channel, binding.paint(undefined) ?? null, binding.adjustment(undefined) ?? null];
         }
-        let spelled = spelledBindings.get(binding);
-        if (spelled === undefined) {
+        let named = spelledBindings.get(binding);
+        if (named === undefined) {
             agreementCounters.bindingsSpelled++;
-            spelled = JSON.stringify(binding);
-            spelledBindings.set(binding, spelled);
+            const text = JSON.stringify(binding);
+            named = bindingNumbers.get(text);
+            if (named === undefined) {
+                // ponytail: forgets every text past a cap rather than tracking which are still held;
+                // a forgotten one gets a new number, so a kept reading is read again, never wrong.
+                if (bindingNumbers.size >= BINDING_NUMBERS_CAP) {
+                    bindingNumbers.clear();
+                }
+                named = nextBindingNumber++;
+                bindingNumbers.set(text, named);
+            }
+            spelledBindings.set(binding, named);
         }
-        return [spelled];
+        return [binding.channel, binding.path, named];
     };
-    /** Each bound binding's text, once spelled; see {@link bindingShape}. */
-    const spelledBindings = new WeakMap<PreparedBinding, string>();
+    /** Each bound binding's number, once spelled; see {@link bindingShape}. */
+    const spelledBindings = new WeakMap<PreparedBinding, number>();
+    /** The number of each bound binding's text. */
+    const bindingNumbers = new Map<string, number>();
+    let nextBindingNumber = 0;
     /** A number for each object an agreement key names by identity. */
     const identities = new WeakMap<object, number>();
     let nextIdentity = 0;
@@ -6228,6 +6271,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             // Kept under the layers it reads rather than the whole stack: a layer added above the
             // row read beneath, or a run's result no layer reads, keeps it (issue #11696).
             const stack = agreementStackKey(below, over);
+            agreementCounters.keyChars += stack?.length ?? 0;
             if (stack === null) {
                 return kept(question, () => agreementOf(scope, channel, options));
             }
@@ -6386,6 +6430,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 byId().get(id)?.layer.target === "edge" && liftPainted() ? (sources.liftDrawn?.() ?? false) : null;
             const shape = countShapeOf(id);
             const key = JSON.stringify(["counts", id, scope, lift, shape, resultsReadBy(shape, drawnShape())]);
+            agreementCounters.keyChars += key.length;
             const counts = (pointerFree(id) ? keptCountsPointerFree : keptCounts)(key, () => countsOf(id, scope));
             return stampedWith(counts, countsRevision());
         },
@@ -6569,6 +6614,8 @@ export const GROUP_OUTLINE_CAP = 32;
 export const drawnCounters = {
     /** Walks of the drawn elements through one layer's selector. */
     walks: 0,
+    /** Walks of the drawn elements for the categories a legend block's layer shows. */
+    shownWalks: 0,
 };
 
 /** A group's key: its `groupBy` value, or null for a use drawing one outline. */

@@ -438,6 +438,39 @@ describe("styles.agreement, how several elements look in one read", () => {
         assert.isAtMost(large, 1, "the one bound binding is spelled once, not once per reading");
     });
 
+    it("keys a label's readings by a name for its binding, not by every name it holds (issue #11695)", async () => {
+        const charsAt = async (count: number): Promise<number> => {
+            const harness = makeSession({});
+            harness.add(
+                Array.from({ length: count }, (_, index) => ({
+                    id: `v${String(index)}`,
+                    name: `name ${String(index)}`,
+                })),
+                [],
+            );
+            const { styles } = harness.session;
+            const label = await styles.add({
+                name: "Label",
+                target: "node",
+                selector: { match: "everything" },
+                encode: { "node.label": { by: "data.name" } },
+            });
+            styles.agreement("graph", undefined, { over: label.id });
+            styles.counts(label.id);
+            const before = agreementCounters.keyChars;
+            styles.agreement("graph", undefined, { over: label.id });
+            styles.counts(label.id);
+            const chars = agreementCounters.keyChars - before;
+            harness.session.dispose();
+            return chars;
+        };
+
+        const small = await charsAt(100);
+        const large = await charsAt(2000);
+        assert.isAbove(small, 0, "the readings are kept under a key");
+        assert.strictEqual(large, small, "the keys do not grow with the names the binding holds");
+    });
+
     it("walks the stack once per set of layers that apply, not once per element", async () => {
         const styles = stylesOver(1000);
         const ids = Array.from({ length: 1000 }, (_, index) => `n${String(index)}`);

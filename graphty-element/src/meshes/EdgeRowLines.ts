@@ -439,6 +439,22 @@ export class EdgeRowLines implements StraightPieceHolder {
     }
 
     /**
+     * One end's node row of an edge row's line, with no array made: what the label pass reads for each of the
+     * edges a batch draws with no `Edge`.
+     * @param row - The edge row.
+     * @param end - 0 for its source, 1 for its target.
+     * @returns The node row, or -1 for a row not drawn here.
+     * @internal
+     */
+    endRow(row: number, end: 0 | 1): number {
+        const { lines } = this;
+        if (!lines.has(row)) {
+            return -1;
+        }
+        return end === 0 ? lines.source[row] : lines.target[row];
+    }
+
+    /**
      * Visit each shown row line, in row order, with no object made per row: what an edge pick measures for the
      * edges drawn with no `Edge`.
      * @param visit - Given the edge row and its source and target node rows.

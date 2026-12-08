@@ -2,13 +2,14 @@
  * @file The label pass that keeps labels off nodes and edges reads the edges a batch draws with no `Edge` by their
  * ends, with no edge row object or id string made per edge (issue #11695: at 50,000 batched nodes, making them was
  * about a third of the pass on the first frame that drew a label). Counted, not timed: the edge rows made while labels
- * are turned on, and the edges the pass read by their ends.
+ * are turned on, the edges the pass read by their ends, and the slots it looked up by node id.
  */
 
 import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
+import type { GraphSceneMetadata } from "../../src/types/sceneMetadata";
 
 const COUNT = 2500;
 
@@ -83,5 +84,11 @@ describe("turning labels on at batched nodes with labels kept off nodes and edge
 
         assert.strictEqual(rowsMade, 0, "edge rows made while labels were turned on");
         assert.isAtLeast(endsRead, COUNT - 1, "unbuilt edges the label pass read by their ends");
+
+        // Each end is found by its node row, not looked up by its id (issue #11695: two lookups by id string for each
+        // of 100,000 edges were most of the edge part of a pass at 50,000 nodes).
+        const declutter = (graph.scene.metadata as GraphSceneMetadata | null)?.labelDeclutter;
+        assert.isDefined(declutter);
+        assert.strictEqual(declutter?.slotLookups, 0, "slots the last pass looked up by node id");
     });
 });

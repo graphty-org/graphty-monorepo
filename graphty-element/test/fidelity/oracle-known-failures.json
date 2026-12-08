@@ -28194,7 +28194,7 @@
             "label.offset": [],
             "label.lines": [],
             "label.anchor": [],
-            "stray.present": ["path@2263,35,2277,49","path@2266,41,2273,43"],
+            "stray.present": [],
             "label.rotation": []
         },
         "graphml-yfiles-html-ss13-tree@matched": {
@@ -28249,7 +28249,7 @@
             "label.offset": [],
             "label.lines": [],
             "label.anchor": [],
-            "stray.present": ["path@2263,35,2277,49","path@2266,41,2273,43"],
+            "stray.present": [],
             "label.rotation": []
         },
         "graphml-yfiles-html-stag-flowchart": {

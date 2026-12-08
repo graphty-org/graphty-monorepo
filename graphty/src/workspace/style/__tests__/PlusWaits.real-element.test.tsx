@@ -48,7 +48,7 @@ async function openScene(): Promise<GraphSession> {
     // on a busy machine), so the clicks made while it settles wait behind those frames (#4239).
     await session.config.set({ layoutBehavior: { preSteps: PRE_STEPS } });
     await session.data.import({ type: "gml", name: "ring.gml", config: { data: RING_GML } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.styles.settled();
     return session;
 }

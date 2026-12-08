@@ -63,7 +63,7 @@ async function openWorkspace(place?: "data"): Promise<GraphSession> {
 async function openLayer(where?: UnionLeaf): Promise<{ session: GraphSession; layer: Layer }> {
     const session = await openWorkspace();
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const layer = await session.styles.add({
         name: "Calm",
         target: "node",
@@ -169,7 +169,7 @@ describe("a style layer's workspace", () => {
             })),
         };
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+        await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
         await session.styles.add({
             name: "Calm",
             target: "node",

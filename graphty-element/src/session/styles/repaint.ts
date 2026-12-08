@@ -172,8 +172,8 @@ export interface RepaintSources {
     readonly scales?: ScaleRegistry;
     /**
      * Whether an element no enabled layer paints anything on is drawn hidden (`visible: false`),
-     * read at the start of every pass. The project setting `editableBase` turns it on, so hiding
-     * the row that holds the base look hides what no other layer paints. Absent is off.
+     * read at the start of every pass. The project setting `hideUnpainted` turns it on, so hiding
+     * the Everything row hides what no other layer paints. Absent is off.
      * @returns True to hide what nothing paints.
      */
     readonly hideUnpainted?: () => boolean;

@@ -5034,8 +5034,10 @@ export interface ProjectConfig {
     readonly author?: string;
     readonly background: GraphBackgroundConfig;
     readonly data: SessionDataConfig;
+    // @deprecated
     readonly editableBase: boolean;
     readonly framing?: GraphFraming;
+    readonly hideUnpainted: boolean;
     readonly hoveredStyle?: GraphSelectionStyleConfig;
     readonly layoutBehavior: {
         readonly preSteps: number;
@@ -5068,8 +5070,10 @@ export interface ProjectConfigPatch {
         readonly directed?: SessionDataConfig["directed"];
         readonly knownFields?: Partial<SessionDataConfig["knownFields"]>;
     };
+    // @deprecated
     readonly editableBase?: boolean;
     readonly framing?: GraphFraming;
+    readonly hideUnpainted?: boolean;
     readonly hoveredStyle?: GraphSelectionStyleInput;
     readonly layoutBehavior?: Partial<ProjectConfig["layoutBehavior"]>;
     readonly layoutTransition?: LayoutTransitionConfig;

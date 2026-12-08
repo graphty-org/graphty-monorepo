@@ -35,7 +35,7 @@ async function openScene(width: number, height: number): Promise<Record<"degree"
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     const rowOf = async (s: GraphSession, algorithm: string): Promise<string> => {
         const { runId } = await s.runs.start(algorithm, {});
         await s.styles.settled();

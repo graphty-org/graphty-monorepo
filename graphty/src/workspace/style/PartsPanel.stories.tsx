@@ -157,7 +157,7 @@ export const PlainGraph: Story = {
         const element = await elementOf(canvasElement);
         await element.session.data.addNodes(ring.nodes);
         await element.session.data.addEdges(ring.edges);
-        await element.session.config.set({ startingRows: true, editableBase: true });
+        await element.session.config.set({ startingRows: true, hideUnpainted: true });
         await showStyle(canvasElement, storeOf(context), { kind: "everything-row" }, "node");
         await element.waitForStableFrame();
         await waitFor(() => {

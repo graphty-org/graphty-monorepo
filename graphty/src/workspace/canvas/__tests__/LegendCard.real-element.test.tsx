@@ -49,7 +49,7 @@ async function scene(
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     const ids = session.data.nodes().map((node) => node.id);
     await session.styles.add({
         name: "Key people",
@@ -383,7 +383,7 @@ describe("the canvas key on the real element", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await element.waitForStableFrame();
         assert.isNull(screen.queryByRole("region", { name: "Legend" }), "no key yet: nothing is keyed");
 
@@ -433,7 +433,7 @@ describe("the canvas key on the real element", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await element.waitForStableFrame();
         assert.isFalse(element.cameraPlaced, "the element frames the graph on its own");
         const drawn = (): number[] =>
@@ -496,7 +496,7 @@ describe("the canvas key on the real element", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         const ids = session.data.nodes().map((node) => node.id);
         const layer = await session.styles.add({
             name: "Glowing",

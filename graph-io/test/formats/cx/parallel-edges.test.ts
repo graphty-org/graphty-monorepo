@@ -15,12 +15,14 @@ const registry = createRegistry();
  * @param ids - the node ids of `s` and `t`, and the two edges' ids
  * @param idsAs - how the import reads ids (`string`, as graphty-element asks)
  * @param edgeStyle - more of the edges' default visual properties
+ * @param nodeStyle - more of the nodes' default visual properties
  * @returns a getter of what graphty draws for an edge property of both edges
  */
 async function pair(
     ids: readonly [s: number, t: number, a: number, b: number],
     idsAs?: "string",
     edgeStyle: Record<string, string> = {},
+    nodeStyle: Record<string, string> = {},
 ) {
     const [s, t, a, b] = ids;
     const doc = JSON.stringify([
@@ -44,7 +46,7 @@ async function pair(
         },
         {
             cyVisualProperties: [
-                { properties_of: "nodes:default", properties: { NODE_WIDTH: "20", NODE_HEIGHT: "20" } },
+                { properties_of: "nodes:default", properties: { NODE_WIDTH: "20", NODE_HEIGHT: "20", ...nodeStyle } },
                 { properties_of: "edges:default", properties: { EDGE_CURVED: "true", ...edgeStyle } },
             ],
         },
@@ -106,6 +108,26 @@ describe("CX parallel edges fanned by Cytoscape desktop", () => {
         const bow = Math.SQRT2 - 1;
         expect((100 + 3 * (u1 + u2) * 100) / 8).toBeCloseTo((1 - bow) * ((10 + back[0]) / 2) + bow * 50, 1);
         expect((3 * (v1 + v2) * 100) / 8).toBeCloseTo((1 - bow) * ((4 + back[1]) / 2) + bow * 20, 1);
+    });
+
+    it("starts the fanned curve on a hexagon's outline, spaced by its unsquashed height, as desktop does", async () => {
+        // desktop draws a w x h hexagon with corners (+-w/2, 0) and (+-w/4, +-h sqrt(3)/4), and its fanned curve
+        // leaves that outline (a probe of 8 shapes x 3 sizes in its SVG, within 0.03); it spaces the fan by its
+        // NODE_HEIGHT, not the drawn height. For 20 x 20 the anchor is (50, 20) and the line to it leaves the
+        // hexagon's lower right side x / 10 + y / 17.32 = 1 at (8.124, 3.250); for 20 x 40 the anchor is (50, 40)
+        // and the same side x / 10 + y / 34.64 = 1 at (8.124, 6.499). The box would give (10, 4) and (10, 8)
+        const bow = Math.SQRT2 - 1;
+        for (const [height, offset, outY] of [
+            [20, 20, 3.2496],
+            [40, 40, 6.4992],
+        ]) {
+            const hex = await pair([1, 2, 3, 4], undefined, {}, { NODE_SHAPE: "HEXAGON", NODE_HEIGHT: String(height) });
+            const [[u1, v1], [u2, v2]] = String(hex("bends")[0])
+                .split(" ")
+                .map((p) => p.split(",").map(Number));
+            expect((100 + 3 * (u1 + u2) * 100) / 8).toBeCloseTo(50, 2);
+            expect((3 * (v1 + v2) * 100) / 8).toBeCloseTo((1 - bow) * outY + bow * offset, 2);
+        }
     });
 
     it("leaves the fan to graphty in a collection, whose elements desktop creates in list order", async () => {

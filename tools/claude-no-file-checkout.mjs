@@ -9,6 +9,9 @@
 // Claude Code sessions, so the owner's own shell is untouched. Any failure exits 0 silently (allow).
 //
 //   echo '{"tool_name":"Bash","tool_input":{"command":"git checkout --ours a.ts"}}' | node tools/claude-no-file-checkout.mjs
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { deny, runHook } from "./claude-hook.mjs";
 
 // git options before the subcommand that take a separate argument
@@ -17,27 +20,46 @@ const GIT_OPTION_WITH_ARG = new Set(["-C", "-c", "--git-dir", "--work-tree", "--
 const CHECKOUT_OPTION_WITH_ARG = new Set(["-b", "-B", "--orphan", "--conflict", "--pathspec-from-file"]);
 
 /**
- * The subcommand of one command's words and the words after it, or null when it is not git.
+ * The subcommand of one command's words, the words after it and its `-C` directory, or null when it is
+ * not git.
  * @param words - One command's words.
- * @returns The subcommand and its arguments, or null.
+ * @returns The subcommand, its arguments and directory, or null.
  */
 function gitCommand(words) {
     if (words[0] !== "git") {
         return null;
     }
     let at = 1;
+    let dir = ".";
     while (words[at]?.startsWith("-")) {
+        if (words[at] === "-C" && words[at + 1]) {
+            dir = resolve(dir, words[at + 1]);
+        }
         at += GIT_OPTION_WITH_ARG.has(words[at]) ? 2 : 1;
     }
-    return words[at] ? { name: words[at], args: words.slice(at + 1) } : null;
+    return words[at] ? { name: words[at], args: words.slice(at + 1), dir } : null;
+}
+
+/**
+ * Whether a path names an existing file (not a directory).
+ * @param path - The path.
+ * @returns True for a file.
+ */
+function isFile(path) {
+    try {
+        return statSync(path).isFile();
+    } catch {
+        return false;
+    }
 }
 
 /**
  * Why a `git checkout` argument list writes individual files, or null for a whole-branch checkout.
  * @param args - The words after `checkout`.
+ * @param dir - The directory git runs in, for telling `git checkout <file>` from `git checkout <branch>`.
  * @returns A short description, or null.
  */
-function checkoutOfFiles(args) {
+function checkoutOfFiles(args, dir) {
     if (args.some((arg) => arg === "--ours" || arg === "--theirs")) {
         return "git checkout --ours/--theirs takes one side of a conflict";
     }
@@ -59,6 +81,10 @@ function checkoutOfFiles(args) {
     const branchStart = args.some((arg) => CHECKOUT_OPTION_WITH_ARG.has(arg)) ? 1 : 0;
     if (positional.length > 1 + branchStart || positional.includes(".")) {
         return "git checkout <ref> <file> writes files back from git";
+    }
+    // ponytail: a lone argument that is an existing file is taken as a file, even if a branch shares its name
+    if (positional.length === 1 && !branchStart && isFile(resolve(dir, positional[0]))) {
+        return "git checkout <file> writes a file back from git";
     }
     return null;
 }
@@ -87,11 +113,11 @@ function showOverFile(args, segment) {
 
 /**
  * Why a Bash call writes individual files back from git, or null when it does not.
- * @param input - The hook's input: tool_name and tool_input.
+ * @param input - The hook's input: tool_name, tool_input and cwd.
  * @returns A short description, or null.
  */
 export function fileCheckoutIn(input) {
-    const { tool_name: tool, tool_input: args } = input ?? {};
+    const { tool_name: tool, tool_input: args, cwd } = input ?? {};
     const command = args?.command;
     if (tool !== "Bash" || typeof command !== "string") {
         return null;
@@ -111,7 +137,7 @@ export function fileCheckoutIn(input) {
             continue;
         }
         if (git.name === "checkout") {
-            const why = checkoutOfFiles(git.args);
+            const why = checkoutOfFiles(git.args, resolve(cwd ?? process.cwd(), git.dir));
             if (why) {
                 return why;
             }

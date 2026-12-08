@@ -4,6 +4,9 @@
 //   node --test tools/claude-no-file-checkout.test.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import { fileCheckoutIn, respond } from "./claude-no-file-checkout.mjs";
@@ -65,6 +68,18 @@ describe("claude-no-file-checkout", () => {
             assert.equal(fileCheckoutIn(bash(command)), null, command);
         }
         assert.equal(respond({ tool_name: "Read", tool_input: { file_path: "git restore a" } }), "");
+    });
+
+    it("tells `git checkout <file>` from `git checkout <branch>` by the file on disk", () => {
+        const cwd = mkdtempSync(join(tmpdir(), "no-file-checkout-"));
+        writeFileSync(join(cwd, "a.ts"), "");
+        const at = (command) => ({ ...bash(command), cwd });
+        assert.ok(fileCheckoutIn(at("git checkout a.ts")));
+        assert.ok(fileCheckoutIn(at("git checkout ./a.ts")));
+        assert.ok(fileCheckoutIn({ ...bash(`git -C ${cwd} checkout a.ts`), cwd: tmpdir() }));
+        assert.equal(fileCheckoutIn(at("git checkout master")), null);
+        assert.equal(fileCheckoutIn(at("git checkout -b a.ts")), null);
+        assert.equal(fileCheckoutIn({ ...bash("git checkout a.ts"), cwd: tmpdir() }), null);
     });
 
     it("allows malformed input silently", () => {

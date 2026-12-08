@@ -9,7 +9,7 @@ import { type HoldersSnapshot, SNAPSHOT } from "../../src/collector/snapshots.js
 import { MIN, type ObservationItem, sourceKey } from "../../src/model/items.js";
 import { getCursor } from "../../src/model/raw.js";
 import { readSnapshot } from "../../src/model/snapshots.js";
-import { MemoryStore } from "../../src/model/store.js";
+import { type Key, MemoryStore } from "../../src/model/store.js";
 import { SLAS } from "../../src/sla/config.js";
 import { evaluate } from "../../src/sla/engine.js";
 import { fakeGitHub, fixture, NOW } from "./fake-github.js";
@@ -318,6 +318,22 @@ describe("collector with the GitHub App", () => {
         // Only this cycle's observations (one 5-minute bucket) are new.
         expect(new Set(obsOnly.map((i) => i.sk)).size).toBe(1);
         expect(again.items).toBeLessThan(60);
+    });
+
+    it("never reads the home row of an observation it is about to write: its id holds this cycle's time (#11723)", async () => {
+        const store = new MemoryStore();
+        const fake = fakeGitHub({ coveralls: "2026-10-25T23:00:00Z" });
+        await collect(deps(store, fake));
+        const reads: string[] = [];
+        const get = store.get.bind(store);
+        store.get = (key: Key) => {
+            reads.push(key.pk);
+            return get(key);
+        };
+        await collect(deps(store, fake, NOW + 5 * MIN));
+        // Every observation of the cycle is written, and not one of them was looked up first.
+        expect(observed(store, "ci.jobs_running", NOW + 5 * MIN)).toBe(0);
+        expect(reads.filter((pk) => pk.startsWith("R#obs#"))).toEqual([]);
     });
 
     it("records a failing part against its source and still finishes the cycle", async () => {

@@ -892,6 +892,40 @@ describe("checking what the Assistant says", () => {
         await within(section).findByText("Remove 12 nodes?");
     });
 
+    for (const lostSession of [false, true]) {
+        it(`keeps the choices picked on a waiting question across a reload (session storage ${lostSession ? "emptied" : "kept"})`, async () => {
+            // A choice not remembered lives in this tab's session storage, so an emptied one needs it remembered.
+            writeAssistantChoice({ provider: "mock", model: "mock", remember: lostSession });
+            const store = createWorkspaceStore({ project: { name: "Check", id: 1 }, autosave: true });
+            const before = { store, view: render(<Workspace store={store} />) };
+            await userEvent.click(page.getByRole("button", { name: "Assistant", exact: true }));
+            await graph(3);
+            await screen.findByRole("textbox", COMPOSER);
+            model.turns = [
+                calling("ask_reader", { question: "Which colors?", choices: ["red", "green", "blue"], multiple: true }),
+            ];
+            await say("Pick colors");
+            await screen.findByRole("group", { name: "Which colors?" });
+            const asked = page.getByRole("group", { name: "Which colors?" });
+            await userEvent.click(asked.getByRole("checkbox", { name: "red" }));
+            await userEvent.click(asked.getByRole("checkbox", { name: "blue" }));
+
+            const after = await reload(before, { lostSession });
+            if (screen.queryByRole("region", { name: "Assistant" }) === null) {
+                await userEvent.click(page.getByRole("button", { name: "Assistant", exact: true }));
+            }
+            const back = await screen.findByRole("group", { name: "Which colors?" });
+            await waitFor(() => {
+                const checked = within(back)
+                    .getAllByRole<HTMLInputElement>("checkbox")
+                    .filter((box) => box.checked)
+                    .map((box) => box.value);
+                assert.sameMembers(checked, ["red", "blue"]);
+            });
+            after.view.unmount();
+        });
+    }
+
     it("says Working on a slow run, then how it ended, and a failure as an alert", async () => {
         const { store } = await openOn(3);
         const said: string[] = [];

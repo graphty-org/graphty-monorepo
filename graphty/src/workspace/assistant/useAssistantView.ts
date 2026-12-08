@@ -53,6 +53,7 @@ export function useAssistantView(choice: AssistantChoice | null): AssistantView 
     const { element, store } = useWorkspace();
     const links = useWorkspaceState((state) => state.assistantLinks);
     const asked = useWorkspaceState((state) => state.assistantTalkPress);
+    // on reload: fresh: read: read again from graphty-element's assistant
     const [view, setView] = useState(NOT_LINKED);
     useEffect(() => {
         if (element !== null && choice !== null) {

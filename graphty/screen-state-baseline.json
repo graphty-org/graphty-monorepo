@@ -2,21 +2,6 @@
     "//": "Undeclared component state per file, by the name it is held under, from before the screen-state-declared rule (issue #9655). Issue #9702 tracks sorting them. Only remove a name; declaring state means writing its // on reload: comment.",
     "files": {
         "src/workspace/Workspace.tsx": ["Frame", "checking", "element", "startProjectId", "store"],
-        "src/workspace/assistant/AiProviderSection.tsx": [
-            "key",
-            "keySaved",
-            "model",
-            "problem",
-            "provider",
-            "remember"
-        ],
-        "src/workspace/assistant/Checks.tsx": ["all", "live", "stop"],
-        "src/workspace/assistant/Composer.tsx": ["voiceLine"],
-        "src/workspace/assistant/Conversation.tsx": ["behind", "chosen", "late", "open"],
-        "src/workspace/assistant/Talk.tsx": ["listening", "support"],
-        "src/workspace/assistant/Waiting.tsx": ["picked"],
-        "src/workspace/assistant/chats.ts": ["saved"],
-        "src/workspace/assistant/useAssistantView.ts": ["view"],
         "src/workspace/frame/ElementHost.tsx": ["hosted"],
         "src/workspace/frame/Frame.tsx": [
             "ResizeHandle.defaultValue",

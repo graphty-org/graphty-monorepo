@@ -192,4 +192,65 @@ describe("fitting label textures to the screen", () => {
             assert.equal(frames, 1, `${String(size)} labels: frames until the sweep no longer holds the picture`);
         }
     });
+
+    /**
+     * A label that a pass redraws at one size and the next at another keeps the sweep owed forever: every redraw starts
+     * another walk. The wait that gives up names it, with the sizes it flips between, so the next hang says what
+     * flipped (issue #11844). A label that settles is no longer named once a walk redraws nothing.
+     */
+    it("names a label redrawn at alternating sizes in the reason the picture is not final", () => {
+        const scene = new Scene(new NullEngine());
+        scene.activeCamera = new UniversalCamera("camera", new Vector3(0, 0, -10), scene);
+        const work = new PendingWork();
+        attachPendingWork(scene, work);
+        let flips = 6;
+        let whole = false;
+        let redrew = false;
+        const flipping: ScreenFittedTexture = {
+            fitTextureToScreen: () => {
+                if (flips === 0) {
+                    return false;
+                }
+                flips--;
+                whole = !whole;
+                redrew = true;
+                return true;
+            },
+            describeFit: () => (whole ? "label n7 whole" : "label n7 at 76.1 texels per em"),
+        };
+        // The label after it reads the reason while the walk is under way, as a wait asking then does.
+        const reasons: string[] = [];
+        const reader: ScreenFittedTexture = {
+            fitTextureToScreen: () => {
+                reasons.push(work.firstPending()?.reason ?? "");
+                return false;
+            },
+        };
+        fitTexturesToScreen(scene, new Set([flipping, reader]));
+        // A redrawn label is uploaded again, and the graph announces the change on the next frame, as it does.
+        const frame = (): void => {
+            if (redrew) {
+                redrew = false;
+                work.viewChanged();
+            }
+            scene.onBeforeRenderObservable.notifyObservers(scene);
+        };
+
+        for (let at = 0; at < 6; at++) {
+            frame();
+        }
+        const named = reasons.find((reason) => reason.includes("alternating")) ?? reasons.join(" | ");
+        assert.include(named, "label textures are being redrawn for their size on screen");
+        assert.include(named, "label n7 whole, then label n7 at 76.1 texels per em, then label n7 whole");
+
+        // A walk that redraws nothing, then the next, after it, no longer names the label.
+        frame();
+        assert.isFalse(work.isPending("label-texture"), "the sweep settles once the label stops flipping");
+        const read = reasons.length;
+        work.viewChanged();
+        frame();
+        assert.isAbove(reasons.length, read, "the reason was read in the next walk");
+        assert.notInclude(reasons.at(-1) ?? "", "alternating");
+        scene.dispose();
+    });
 });

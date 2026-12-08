@@ -56501,12 +56501,6 @@
             }
         },
         "yed-live-graphml-specimen-labels-p5": {
-            "node.extra": {
-                "floor": 1,
-                "to": 0.952,
-                "reason": "Markup labels now match yEd Live's text, so the geometric association seeds its frame from 7 label pairs instead of the extent, and that frame misses the 6x6 corner body rect@30,890 for anchor-sw (comparator association, graphty draws the node as before); stray.present 5/7 -> 0/2 is texts becoming paired labels",
-                "date": "2026-11-07"
-            },
             "stray.present": {
                 "floor": 0.714,
                 "to": 0,
@@ -56521,12 +56515,6 @@
             }
         },
         "yed-live-graphml-specimen-labels-p5@matched": {
-            "node.extra": {
-                "floor": 1,
-                "to": 0.952,
-                "reason": "Markup labels now match yEd Live's text, so the geometric association seeds its frame from 7 label pairs instead of the extent, and that frame misses the 6x6 corner body rect@30,890 for anchor-sw (comparator association, graphty draws the node as before); stray.present 5/7 -> 0/2 is texts becoming paired labels",
-                "date": "2026-11-07"
-            },
             "stray.present": {
                 "floor": 0.714,
                 "to": 0,

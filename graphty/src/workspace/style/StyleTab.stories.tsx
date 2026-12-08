@@ -124,7 +124,7 @@ function styleStory(
             const element = await loadRing(canvasElement);
             // The app's choice for every project it opens: the starting rows, Everything holding
             // the base look.
-            await element.session.config.set({ startingRows: true, editableBase: true });
+            await element.session.config.set({ startingRows: true, hideUnpainted: true });
             // The Everything row's Style tab, as Why this look opens it.
             store.set({ inspected: { kind: "everything-row" } });
             await openStyleTab(canvasElement);

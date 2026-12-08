@@ -43,7 +43,7 @@ async function openRings(): Promise<{ session: GraphSession; store: WorkspaceSto
     }
     await session.config.set({
         startingRows: true,
-        editableBase: true,
+        hideUnpainted: true,
         data: { knownFields: { nodeLabelPath: "label" } },
     });
     await session.data.addNodes(NODES);

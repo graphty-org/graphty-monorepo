@@ -36,7 +36,7 @@ async function openProject(): Promise<GraphSession> {
     }
     await session.data.addNodes([1, 2, 3, 4, 5].map((id) => ({ id, name: `N${String(id)}` })));
     await session.data.addEdges([1, 2, 3, 4].map((id) => ({ source: id, target: id + 1 })));
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     await session.styles.settled();
     return session;
 }

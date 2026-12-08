@@ -11,14 +11,6 @@
             "issue": "#5905"
         },
         {
-            "file": "graphty/src/workspace/Workspace.tsx",
-            "rule": "named",
-            "detail": "editableBase",
-            "count": 2,
-            "reason": "branches on the editableBase setting, which exists only for the base layers",
-            "issue": "#5905"
-        },
-        {
             "file": "graphty/src/workspace/style/coverage.ts",
             "rule": "named",
             "detail": "startingRows",

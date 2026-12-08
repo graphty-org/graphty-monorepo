@@ -48,7 +48,7 @@ async function openScene(
     }
     await session.config.set({ layoutBehavior: { preSteps: 1000 } });
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const folder = await session.styles.addFolder("Pair");
     const ids = session.data.nodes().map((node) => String(node.id));
     for (const [at, name] of ["First", "Second"].entries()) {

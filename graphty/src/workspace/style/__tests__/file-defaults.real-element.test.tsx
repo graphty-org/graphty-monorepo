@@ -29,7 +29,7 @@ async function openCys(): Promise<GraphSession> {
         throw new Error("the element never came up");
     }
     // The rows a new project starts with: Everything holds the base look as values a reader edits.
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const data = new Uint8Array(await (await fetch(CYS_URL)).arrayBuffer());
     await session.data.import({ type: "cys", name: "BasicDataVizDemo.cys", config: { data } }, { styles: "file" });
     await session.styles.settled();

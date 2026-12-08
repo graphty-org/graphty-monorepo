@@ -122,6 +122,7 @@ import {
     type StyleEncodeCommand,
     type StylePatchCommand,
 } from "../commands/style";
+import { hidesUnpainted } from "../configKeys";
 import { Dispatcher } from "../project/Dispatcher";
 import type { ProjectState } from "../project/state";
 import { resultPath, type RunRef } from "../results/types";
@@ -2523,7 +2524,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                   styleRevision,
                   sources.inputRevision?.() ?? 0,
                   sources.stateRevision(),
-                  dispatcher.state.config.get("editableBase"),
+                  hidesUnpainted(dispatcher.state.config),
                   sources.liftDrawn?.() ?? false,
                   sources.encodingRevision?.() ?? 0,
               ];
@@ -2675,7 +2676,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                           input(),
                           state(),
                           sources.setsRevision?.() ?? 0,
-                          dispatcher.state.config.get("editableBase"),
+                          hidesUnpainted(dispatcher.state.config),
                           drawnShape(),
                       ],
             reading,
@@ -2715,7 +2716,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                       countInput(),
                       sources.stateRevision(),
                       sources.setsRevision?.() ?? 0,
-                      dispatcher.state.config.get("editableBase"),
+                      hidesUnpainted(dispatcher.state.config),
                       sources.liftDrawn?.() ?? false,
                   ],
         reading,

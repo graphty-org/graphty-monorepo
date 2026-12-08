@@ -53,7 +53,7 @@ async function openLayer(
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     if (run !== undefined) {
         await session.runs.start(run, undefined, { style: false, seed: 1 });
     }

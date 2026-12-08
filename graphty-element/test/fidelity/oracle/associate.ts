@@ -3750,9 +3750,32 @@ export function associate(
             // shadow, an event ring) can turn and shift enough to lose a body the first frame found
             // (yed-graphml-specimen-node-shapes-p3's corner anchor): it stands only where it finds as many
             const again = refit === null ? null : matchBodies(guideNodes, pool, through(refit), containers);
-            return again === null || refit === null || again.size < first.size
-                ? { framed: first, groupFrame: at.t }
-                : { framed: again, groupFrame: refit };
+            const best =
+                again === null || refit === null || again.size < first.size
+                    ? { framed: first, groupFrame: at.t }
+                    : { framed: again, groupFrame: refit };
+            // A specimen sheet's corner anchors fix the frame, as they do the comparison's (`compareOracle`): a fit
+            // on the bodies they found, theirs alone, finds the anchor the others' fit turned off its corner
+            // (yed-live-graphml-specimen-labels-p5's anchor-sw, 7 px off through a frame turned 0.3 degrees)
+            const corners = [...best.framed].filter(([id]) => id.startsWith("anchor-"));
+            if (corners.length < 2) {
+                return best;
+            }
+            const bodyAt = ([id, shapes]: [string, Prim[]]): { from: Pt; to: Pt } => {
+                const g = guideNodes.find((n) => n.id === id);
+                const box = union(shapes.map((q) => q.box));
+                return { from: [g?.cx ?? 0, g?.cy ?? 0], to: [cx(box), cy(box)] };
+            };
+            const cornerPairs = corners.map(bodyAt);
+            const byCorners = fitSimilarity(
+                cornerPairs.map((q) => q.from),
+                cornerPairs.map((q) => q.to),
+            );
+            if (byCorners === null) {
+                return best;
+            }
+            const third = matchBodies(guideNodes, pool, through(byCorners), containers);
+            return third.size >= best.framed.size ? { framed: third, groupFrame: byCorners } : best;
         };
         // The free texts both draw frame the drawing too (a specimen sheet's captions, where its nodes carry no
         // labels), when they find more bodies than the frame without them: a program may set every caption off its

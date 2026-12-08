@@ -40388,7 +40388,7 @@
         },
         "yed-live-graphml-specimen-labels-p5": {
             "node.present": [],
-            "node.extra": ["graphty:anchor-sw"],
+            "node.extra": [],
             "node.position": [],
             "node.width": [],
             "node.height": [],
@@ -40411,12 +40411,12 @@
             "label.anchor": [],
             "label.background": [],
             "label.backgroundBorder": [],
-            "stray.present": ["rect@30,890,36,896"],
+            "stray.present": [],
             "label.weight": ["v2-markup-wrapping"]
         },
         "yed-live-graphml-specimen-labels-p5@matched": {
             "node.present": [],
-            "node.extra": ["graphty:anchor-sw"],
+            "node.extra": [],
             "node.position": [],
             "node.width": [],
             "node.height": [],
@@ -40439,7 +40439,7 @@
             "label.anchor": [],
             "label.background": [],
             "label.backgroundBorder": [],
-            "stray.present": ["rect@30,890,36,896"],
+            "stray.present": [],
             "label.weight": ["v2-markup-wrapping"]
         },
         "yed-live-graphml-specimen-labels@matched": {

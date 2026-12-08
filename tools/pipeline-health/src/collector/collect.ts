@@ -1943,7 +1943,9 @@ export async function collect(d: Deps): Promise<CycleReport> {
     }
 
     const items = await changed(d.store, c.items);
-    await putRaw(d.store, items, d.now);
+    // An observation's id holds this cycle's time (obs()), so none is stored yet: reading its home row was most of a
+    // cycle's store reads (#11723).
+    await putRaw(d.store, items, d.now, { unstored: (r) => r.kind === "obs" });
     await setCursor(d.store, "cycle", String(d.now), d.now);
     if (hourly) {
         await setCursor(d.store, "hourly", String(d.now), d.now);

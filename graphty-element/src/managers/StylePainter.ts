@@ -16,6 +16,7 @@ import {
 import type { NodeSizeSpace as NodeSizeSpaceValue } from "../config/NodeStyle";
 import { drawnText } from "../config/RichTextStyle";
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
+import { RowMap } from "../data/RowMap";
 import { gradientColorList, gradientStopList } from "../meshes/edgeGradient";
 import { drawnAgainstBox, isFlatShape, isPatternedBorder } from "../meshes/shapeOutlines";
 import type { ModelDefaults } from "../session/assets/AssetsApi";
@@ -1796,6 +1797,13 @@ export class StylePainter {
     /** The nodes whose paint the renderer has not applied yet. */
     private readonly pendingNodes = new PendingRows();
 
+    /**
+     * Queued rows whose paint is already known: the paint each row was drawn with, queued again only because its
+     * meshes were replaced ({@link StylePainter.queueKept}). Read once, by {@link StylePainter.nodePaint}; any change
+     * to the row's paint forgets it.
+     */
+    private readonly keptNodes = new RowMap<NodePaint>();
+
     /** The edges whose paint the renderer has not applied yet. */
     private readonly pendingEdges = new PendingRows();
 
@@ -1829,6 +1837,7 @@ export class StylePainter {
     ): void {
         if (nodeRemap !== null) {
             this.pendingNodes.remap(nodeRemap, counts.nodes);
+            this.keptNodes.clear();
         }
 
         if (edgeRemap !== null) {
@@ -1857,6 +1866,7 @@ export class StylePainter {
         this.edgePaints.clear();
         this.lastEdgePaint = null;
         this.nodeLooks.clear();
+        this.keptNodes.clear();
         this.pendingNodes.clear();
         this.pendingEdges.clear();
         this.nodesRowsOnly = false;
@@ -1913,6 +1923,7 @@ export class StylePainter {
 
         for (let at = 0; at < nodes.length; at++) {
             this.pendingNodes.add(nodes[at]);
+            this.keptNodes.delete(nodes[at]);
         }
 
         for (let at = 0; at < edges.length; at++) {
@@ -1992,6 +2003,10 @@ export class StylePainter {
      */
     queue(target: SelectorTarget, index: number, added = false): void {
         if (index >= 0) {
+            if (target === "node") {
+                this.keptNodes.delete(index);
+            }
+
             const pending = target === "node" ? this.pendingNodes : this.pendingEdges;
             const alone = added && pending.size === 0;
             if (target === "node") {
@@ -2004,6 +2019,23 @@ export class StylePainter {
             } else {
                 this.edgesRowsOnly = alone || (this.edgesRowsOnly && added);
             }
+        }
+    }
+
+    /**
+     * Queue a node row to be drawn again with the paint it is drawn with now, because its meshes were replaced and its
+     * paint was not: a 2D/3D switch. Its next {@link StylePainter.nodePaint} returns that paint rather than resolving
+     * the row's style again, which at 100,000 rows was about 85 ms of the switch's first frame (issue #11867). A row
+     * whose paint is not settled -- a pass is painting, or a pass's paint is waiting for it -- is queued as
+     * {@link StylePainter.queue} queues it, and resolved.
+     * @param index - The row.
+     * @param paint - The paint it is drawn with.
+     */
+    queueKept(index: number, paint: NodePaint): void {
+        const settled = index >= 0 && !this.isPainting && !this.pendingNodes.has(index);
+        this.queue("node", index);
+        if (settled) {
+            this.keptNodes.set(index, paint);
         }
     }
 
@@ -2121,6 +2153,7 @@ export class StylePainter {
      * @param edges - How many edges it holds.
      */
     invalidate(nodes: number, edges: number): void {
+        this.keptNodes.clear();
         this.nodesRowsOnly = false;
         this.edgesRowsOnly = false;
         this.nodesQueuedOnly = false;
@@ -2151,6 +2184,7 @@ export class StylePainter {
             this.edgePaints.clear();
             this.lastEdgePaint = null;
             this.nodeLooks.clear();
+            this.keptNodes.clear();
         }
 
         return target === "node" ? node : edge;
@@ -2164,6 +2198,12 @@ export class StylePainter {
      * @returns The paint, or null when nothing is bound or the index is not an element's.
      */
     nodePaint(index: number): NodePaint | null {
+        const kept = this.keptNodes.get(index);
+        if (kept !== undefined) {
+            this.keptNodes.delete(index);
+            return kept;
+        }
+
         return this.rowPaint(index);
     }
 

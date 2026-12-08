@@ -399,7 +399,7 @@ import {
     type RendererRequest,
     type RendererStatus,
 } from "./managers/RenderManager";
-import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter";
+import { bootstrapEdgePaint, bootstrapNodePaint, isPlainPaint } from "./managers/StylePainter";
 import { columnBoxes, type ColumnFraming, columnRowBox } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
@@ -8259,11 +8259,19 @@ export class Graph implements GraphContext {
         }
 
         // The cache took every row's source with it: each row drawn with no `Node` is painted
-        // again onto the new dimension's source at the next frame.
+        // again onto the new dimension's source at the next frame, with the paint it is drawn with:
+        // the switch changed its source, not its style (issue #11867). A plain row is painted again
+        // the long way, which also offers its label to label sampling.
         const painter = this.getStylePainter();
         const unbuilt = dataManagerInternals.unbuiltRows(this.dataManager);
+        const batches = this.#nodeBatches;
         for (const row of unbuilt) {
-            painter.queue("node", row);
+            const paint = batches?.lookOf(row)?.paint;
+            if (paint === undefined || isPlainPaint(paint)) {
+                painter.queue("node", row);
+            } else {
+                painter.queueKept(row, paint);
+            }
         }
 
         for (const row of lineRows) {

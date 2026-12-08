@@ -30734,7 +30734,7 @@
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
             "edge.wiggle": 1,
-            "node.sizeToExtent": 0
+            "node.sizeToExtent": 1
         },
         "json-vis-lesmiserables@matched": {
             "node.present": 1,
@@ -56434,6 +56434,14 @@
                 "to": 0.889,
                 "reason": "2026-11-22 (#9726): the comparator now finds gml-synthetic-coverage's edge 49 -> 60 (node 60 is drawn by neither program; yEd stops its line at its crow's foot's back), so its no-box side_slider label e47 is judged: yEd draws it below its line, 7.5 px along, where it finds room; graph-io puts a no-box side_slider label above its line's start, as yEd draws e2, e11, e20, e29 and e74",
                 "date": "2026-11-23"
+            }
+        },
+        "json-vis-lesmiserables@matched": {
+            "edge.route": {
+                "floor": 0.921,
+                "to": 0.917,
+                "reason": "tracked by #5708: at vis-network's own positions, once the vis-network reader spaces this file at vis-network's density, graphty's support point for the dynamic smooth curve 35->34 rests elsewhere than vis-network's, the owner-accepted residue of #4271",
+                "date": "2026-12-06"
             }
         },
         "json-vis-siblings": {

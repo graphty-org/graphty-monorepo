@@ -28,6 +28,7 @@ import { isStyleValue } from "../vocabulary.js";
 import { readCytoscapeCharts } from "./charts.js";
 import { readCytoscapeGradientsAndImages } from "./custom-graphics.js";
 import {
+    arrowBack,
     arrowGap,
     arrowProportion,
     arrowSizeParser,
@@ -144,6 +145,9 @@ function withoutKey(m: ReadonlyMap<string, unknown>, key: string): ReadonlyMap<s
 }
 /** Desktop's `EDGE_STACKING_DENSITY` default. */
 const EDGE_STACKING_DENSITY_DEFAULT = 0.5;
+/** Desktop's `EDGE_WIDTH` and `EDGE_*_ARROW_SIZE` defaults. */
+const EDGE_WIDTH_DEFAULT = 2;
+const ARROW_SIZE_DEFAULT = 6;
 
 /**
  * A graph's edge ends for `CytoscapeElements.ends`, with each node's larger side from the nodes' resolved `width`
@@ -977,7 +981,21 @@ function straightenBendless(
         const density = Math.min(1, typeof read === "number" ? read : EDGE_STACKING_DENSITY_DEFAULT);
         return size * density;
     });
-    fanAnchors(out, ends, place);
+    // how far back from its node's outline desktop ends an edge's line under the arrow at one end
+    const back = (i: number, end: "SOURCE" | "TARGET"): number => {
+        const shape = one(`EDGE_${end}_ARROW_SHAPE`, arrowBack, "fanSpacing", i);
+        if (typeof shape !== "number" || shape === 0) {
+            return 0;
+        }
+        const size = one(`EDGE_${end}_ARROW_SIZE`, arrowSizeParser, "fanSpacing", i);
+        const width = one("EDGE_WIDTH", sizeParser, "fanSpacing", i);
+        return (
+            shape *
+            ((typeof size === "number" ? size * ARROW_SIZE_DEFAULT : ARROW_SIZE_DEFAULT) +
+                (typeof width === "number" ? width : EDGE_WIDTH_DEFAULT))
+        );
+    };
+    fanAnchors(out, ends, place, back);
 }
 
 /**
@@ -1049,17 +1067,20 @@ const FAN_CUBIC_BOW = Math.SQRT2 - 1;
  * off the middle of the line, to the right of the fan's direction (y down) for odd `k`, to the left for even.
  * Desktop draws a cubic Bezier bent toward an anchor twice as far off, from where the lines to it leave the two nodes'
  * outlines (see `outlineToward()`), each control point 4 (sqrt 2 - 1) / 3 of the way from its end to the
- * anchor (the share graphty-element's `line.fanFrom` "outlines" draws by). The bends are the two control points of
+ * anchor (the share graphty-element's `line.fanFrom` "outlines" draws by), an end under an arrow moved from the
+ * outline to the arrow's back on the line to the anchor. The bends are the two control points of
  * graphty's cubic between the centers that leaves each center toward the anchor, as desktop's curve leaves each
  * outline, and has desktop's middle (cx-lianhe-affiliation's 85 fans within 0.1 px of their middles in desktop's SVG).
  * @param out - the values per property, with `fanSpacing` set; changed in place
  * @param ends - the edges' ends, their nodes' centers and creation order
  * @param place - each fanned edge's place in its pair's walk, from 1
+ * @param back - how far back from its node's outline desktop ends an edge's line under the arrow at one end
  */
 function fanAnchors(
     out: Partial<Record<string, StyleColumn>>,
     ends: NonNullable<CytoscapeElements["ends"]>,
     place: ReadonlyMap<number, number>,
+    back: (i: number, end: "SOURCE" | "TARGET") => number,
 ): void {
     const { created, nodeAt, source, target } = ends;
     const spacing = out.fanSpacing?.slice();
@@ -1092,10 +1113,16 @@ function fanAnchors(
         // desktop's cubic runs from where the line from each node's center to the anchor leaves its outline, so its
         // middle is (outS + 3 c1 + 3 c2 + outT) / 8, the ends' middle moved FAN_CUBIC_BOW of the way to the anchor;
         // graphty's cubic runs between the centers, with control points ps + a (anchor - ps) and pt + b (anchor - pt),
-        // whose middle is the centers' middle plus 3 / 8 of a (anchor - ps) + b (anchor - pt): a and b put it there
-        const end = (at: readonly [number, number], node: number): readonly [number, number] =>
-            outlineToward(at, ends.nodeBox?.[node], ends.nodeShape?.[node], anchor);
-        const [os, ot] = [end(ps, s), end(pt, t)];
+        // whose middle is the centers' middle plus 3 / 8 of a (anchor - ps) + b (anchor - pt): a and b put it there.
+        // An end under an arrow is the arrow's back, that far on from the outline toward the anchor (cx2-signor-aml's
+        // fans end at their heads' backs in desktop's SVG within 0.001 px)
+        const end = (at: readonly [number, number], node: number, pull: number): readonly [number, number] => {
+            const o = outlineToward(at, ends.nodeBox?.[node], ends.nodeShape?.[node], anchor);
+            const span = Math.hypot(anchor[0] - o[0], anchor[1] - o[1]);
+            const f = span > pull && pull > 0 ? pull / span : 0;
+            return [o[0] + f * (anchor[0] - o[0]), o[1] + f * (anchor[1] - o[1])];
+        };
+        const [os, ot] = [end(ps, s, back(i, "SOURCE")), end(pt, t, back(i, "TARGET"))];
         const shift = [0, 1].map(
             (c) =>
                 (8 / 3) *

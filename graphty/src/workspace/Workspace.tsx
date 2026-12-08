@@ -113,8 +113,10 @@ export function Workspace({
     store: given,
     registrations = REGISTRATIONS,
 }: Readonly<WorkspaceProps>): React.JSX.Element {
+    // on reload: fresh: derived: the store is made again, and its fields come back as ON_RELOAD in state/store.ts says
     const [store] = useState(() => given ?? createWorkspaceStore(initialState));
     const registry = useMemo(() => createRegistry(registrations), [registrations]);
+    // on reload: fresh: read: the element and its session, handed up again by the frame once it is ready
     const [element, setElement] = useState<{ element: GraphtyElement | null; session: GraphSession | null }>({
         element: null,
         session: null,
@@ -132,6 +134,7 @@ export function Workspace({
     // The survey corner only where the page sends PostHog: the surveys come from it.
     const usageAnalytics = useAnalyticsSends();
     // The project the workspace started with (a story's, a test's) is left as its maker set it.
+    // on reload: fresh: derived: the project the store starts with, read from it again
     const [startProjectId] = useState(() => store.get().project?.id);
     // Set while a just-opened project's sample is read, so focus waits for it.
     const loading = useRef(false);
@@ -253,6 +256,7 @@ export function Workspace({
     // Asked once per load; the start screen waits for the answer, so it never flashes before a reopen.
     // A tab that had a project open is never offered another project's work in its place; an
     // empty project, which writes nothing, comes back empty.
+    // on reload: fresh: in flight: the look for kept work, asked again on every load
     const [checking, setChecking] = useState(() => store.get().autosave && store.get().project === null);
     // In the commit itself, so the loading screen hears it before it would go at the first commit.
     useLayoutEffect(() => {
@@ -386,6 +390,7 @@ export function Workspace({
     }, [checking, projectOpen]);
     // The frame's code, loaded on demand (frameLoader.ts); a project that opens before it has
     // loaded shows once it has.
+    // on reload: fresh: derived: the frame's code, loaded again when a project is open
     const [Frame, setFrame] = useState(loadedFrame);
     useEffect(() => {
         if (projectOpen && Frame === null) {

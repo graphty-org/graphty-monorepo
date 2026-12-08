@@ -1,35 +1,10 @@
 {
     "//": "Undeclared component state per file, by the name it is held under, from before the screen-state-declared rule (issue #9655). Issue #9702 tracks sorting them. Only remove a name; declaring state means writing its // on reload: comment.",
     "files": {
-        "src/workspace/Workspace.tsx": ["Frame", "checking", "element", "startProjectId", "store"],
-        "src/workspace/state/store.ts": ["?"],
-        "src/workspace/style/LabelCard.tsx": ["TextInput.defaultValue", "adding", "picking"],
         "src/workspace/style/LabelSettings.tsx": ["TextInput.defaultValue"],
-        "src/workspace/style/ModelField.tsx": ["modelsOpen", "pictureOpen", "settingsOpen"],
-        "src/workspace/style/ModelProblems.tsx": ["open"],
-        "src/workspace/style/ModelsPopover.tsx": ["focused"],
-        "src/workspace/style/MultiRowPanel.tsx": ["last"],
-        "src/workspace/style/PartsPopover.tsx": [
-            "FileSource.defaultValue",
-            "busy",
-            "errors",
-            "last",
-            "node",
-            "unused",
-            "url"
-        ],
-        "src/workspace/style/PicturePopover.tsx": ["busy", "focused", "model", "problem", "url"],
         "src/workspace/style/Section.tsx": ["element", "gallery", "hidden", "waiting"],
-        "src/workspace/style/ShaderCodeEditor.tsx": ["extensions", "view"],
         "src/workspace/style/ShaderGallery.tsx": ["origin", "query", "stop"],
         "src/workspace/style/ShaderParamRows.tsx": ["open", "typed", "typed"],
-        "src/workspace/style/ShaderParams.tsx": ["live"],
-        "src/workspace/style/ShaderRow.tsx": ["dragging", "open", "open", "why"],
-        "src/workspace/style/StylePanel.tsx": ["adding", "justOn", "tab"],
-        "src/workspace/style/ValuePicker.tsx": ["query", "unfolded"],
-        "src/workspace/style/parts/GradientRow.tsx": ["opened"],
-        "src/workspace/style/parts/PartPage.tsx": ["page", "waiting"],
-        "src/workspace/style/parts/PartsPanel.tsx": ["query"],
-        "src/workspace/style/parts/ValueListbox.tsx": ["opened", "query"]
+        "src/workspace/style/ShaderRow.tsx": ["dragging", "open", "open", "why"]
     }
 }

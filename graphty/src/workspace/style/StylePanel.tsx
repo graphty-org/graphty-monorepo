@@ -397,6 +397,7 @@ export function RowStyle({
     const sides = offered.filter((t) => fresh !== undefined || rowLayers(session, row, t).length > 0);
     const tabs: readonly Target[] = kinds === undefined ? sides : ["node", "edge"];
     const styled = (side: Target): boolean => (kinds === undefined ? sides.includes(side) : kinds.state(side).on > 0);
+    // on reload: fresh: derived: starts on the kept styleSide, which every pick writes
     const [tab, setTab] = useState<Target>(() => {
         // A new layer (nothing set, nothing picked) opens on its first kind, whichever tab was last open.
         if (below !== undefined && isBlankRow(session, below) && styled("node")) {
@@ -404,8 +405,10 @@ export function RowStyle({
         }
         return styled(stored) || !tabs.some(styled) ? stored : (tabs.find(styled) ?? "node");
     });
+    // on reload: fresh: pointer: the kind just turned on, whose list opens to pick from
     const [justOn, setJustOn] = useState<Target | null>(null);
     // A field of the other kind the reader asked for from this kind's Add a condition.
+    // on reload: fresh: request: the card that kind's picker opens once, cleared by a tab change
     const [adding, setAdding] = useState<{ readonly side: Target; readonly path: string } | null>(null);
     useEffect(() => {
         if (tab !== stored) {

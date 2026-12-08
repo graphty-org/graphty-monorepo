@@ -495,6 +495,8 @@ export interface DrawnLabel {
         rounded: boolean;
         /** Whether it is a disc (`backgroundShape: "circle"`). */
         circle: boolean;
+        /** Whether its ends come to a point (`backgroundShape: "hexagon"`). */
+        pointed?: boolean;
         border: { color: string; opacity: number; width: number } | null;
     } | null;
 }
@@ -727,8 +729,9 @@ export function readLabel(label: RichTextLabel | null | undefined, p: Projector)
                       ),
                       color: bgCss !== null && bgCss.alpha > 0 ? bgCss.hex : null,
                       opacity: (bgCss?.alpha ?? 0) * planeAlpha,
-                      rounded: (opt.cornerRadius ?? 0) > 0,
+                      rounded: (opt.cornerRadius ?? 0) > 0 || opt.backgroundShape === "pill",
                       circle: opt.backgroundShape === "circle",
+                      pointed: opt.backgroundShape === "hexagon",
                       border:
                           border === undefined || borderCss === null
                               ? null

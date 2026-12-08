@@ -622,6 +622,8 @@ export class RichTextLabel {
     private parsedContent: TextSegment[][] = [];
     private readonly actualDimensions: ActualDimensions = { width: 0, height: 0 };
     private contentArea: ContentArea = { x: 0, y: 0, width: 0, height: 0 };
+    /** How far a pill's or a hexagon's panel reaches past its words on each side: half its height, else 0. */
+    private panelEnds = 0;
     /** The size of the words alone, in the same units as `actualDimensions`. */
     private textSize = { width: 0, height: 0 };
     /** How far the first line's font box sits below the words' top, and the last line's above their bottom. */
@@ -1152,11 +1154,15 @@ export class RichTextLabel {
         this.totalBorderWidth = this._sumBorderWidth();
         this.borderReach = this.bordersCentered() ? this.centeredReach() : this.totalBorderWidth;
 
+        const contentHeight = totalHeight + this.options.marginTop + this.options.marginBottom + bgPadding;
+        // a pill's or a hexagon's ends reach past the words by half the panel's height on each side, as yFiles
+        // draws its PILL and HEXAGON label shapes
+        const shape = this.options.backgroundShape;
+        this.panelEnds = shape === "pill" || shape === "hexagon" ? contentHeight / 2 : 0;
         const contentWidth = Math.max(
-            maxWidth + this.options.marginLeft + this.options.marginRight + bgPadding,
+            maxWidth + this.options.marginLeft + this.options.marginRight + bgPadding + this.panelEnds * 2,
             this.spanWidth - this.borderReach * 2,
         );
-        const contentHeight = totalHeight + this.options.marginTop + this.options.marginBottom + bgPadding;
 
         this.contentArea = {
             x: this.borderReach,
@@ -2109,17 +2115,16 @@ export class RichTextLabel {
             this._drawBackgroundWithBorders(ctx);
         }
 
-        // Adjust content area for text if there's a progress bar
-        let textArea = this.contentArea;
-        if (this.options._progressBar) {
-            const progressBarHeight = this.contentArea.height * 0.2;
-            textArea = {
-                x: this.contentArea.x,
-                y: this.contentArea.y,
-                width: this.contentArea.width,
-                height: this.contentArea.height - progressBarHeight - this.options.marginBottom / 2,
-            };
-        }
+        // The words keep clear of a pill's or a hexagon's ends, and of a progress bar
+        const ends = this.panelEnds;
+        const textArea = {
+            x: this.contentArea.x + ends,
+            y: this.contentArea.y,
+            width: this.contentArea.width - ends * 2,
+            height: this.options._progressBar
+                ? this.contentArea.height * 0.8 - this.options.marginBottom / 2
+                : this.contentArea.height,
+        };
 
         const picture = RichTextLabel.measuring ? null : this.imagePicture();
         if (picture !== null) {
@@ -2200,7 +2205,8 @@ export class RichTextLabel {
 
     /**
      * Trace the panel's outline in a box: a rectangle with its corners rounded, or for `backgroundShape: "circle"`
-     * a disc whose diameter is the box's shorter side, centered on it.
+     * a disc whose diameter is the box's shorter side, centered on it; for "pill" half circles at its ends, and for
+     * "hexagon" ends that come to a point at their middle, half the box's height out.
      * @param ctx - The canvas.
      * @param x - The box's left.
      * @param y - Its top.
@@ -2216,8 +2222,21 @@ export class RichTextLabel {
         height: number,
         radius: number,
     ): void {
-        if (this.options.backgroundShape !== "circle") {
-            this._createRoundedRectPath(ctx, x, y, width, height, radius);
+        const shape = this.options.backgroundShape;
+        if (shape === "hexagon") {
+            const end = Math.min(width, height) / 2;
+            ctx.moveTo(x + end, y);
+            ctx.lineTo(x + width - end, y);
+            ctx.lineTo(x + width, y + height / 2);
+            ctx.lineTo(x + width - end, y + height);
+            ctx.lineTo(x + end, y + height);
+            ctx.lineTo(x, y + height / 2);
+            ctx.closePath();
+            return;
+        }
+        if (shape !== "circle") {
+            const round = shape === "pill" ? Math.min(width, height) / 2 : radius;
+            this._createRoundedRectPath(ctx, x, y, width, height, round);
             return;
         }
 
@@ -3563,8 +3582,9 @@ export class RichTextLabel {
 
         // The same arithmetic RichTextRenderer.drawText lays the widest line out with.
         const pad = this.options.backgroundPadding;
-        const areaX = this.contentArea.x + this.options.marginLeft + pad;
-        const areaWidth = this.contentArea.width - this.options.marginLeft - this.options.marginRight - pad * 2;
+        const areaX = this.contentArea.x + this.options.marginLeft + pad + this.panelEnds;
+        const areaWidth =
+            this.contentArea.width - this.options.marginLeft - this.options.marginRight - pad * 2 - this.panelEnds * 2;
         let x = areaX + (areaWidth - this.textSize.width) / 2;
         if (this.options.textAlign === "left") {
             x = areaX;

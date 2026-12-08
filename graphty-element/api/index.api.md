@@ -1519,6 +1519,8 @@ export const EdgeStyle: z.ZodObject<{
             backgroundShape: z.ZodOptional<z.ZodEnum<{
                 rectangle: "rectangle";
                 circle: "circle";
+                pill: "pill";
+                hexagon: "hexagon";
             }>>;
             image: z.ZodOptional<z.ZodString>;
             imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -1829,6 +1831,8 @@ export const EdgeStyle: z.ZodObject<{
             backgroundShape: z.ZodOptional<z.ZodEnum<{
                 rectangle: "rectangle";
                 circle: "circle";
+                pill: "pill";
+                hexagon: "hexagon";
             }>>;
             image: z.ZodOptional<z.ZodString>;
             imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -2310,6 +2314,8 @@ export const EdgeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -2565,6 +2571,8 @@ export const EdgeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -2820,6 +2828,8 @@ export const EdgeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -6716,6 +6726,7 @@ export interface NodeScreenPosition {
 export const NodeShapes: z.ZodEnum<{
     none: "none";
     rectangle: "rectangle";
+    hexagon: "hexagon";
     box: "box";
     diamond: "diamond";
     vee: "vee";
@@ -6751,7 +6762,6 @@ export const NodeShapes: z.ZodEnum<{
     ellipse: "ellipse";
     triangle: "triangle";
     pentagon: "pentagon";
-    hexagon: "hexagon";
     octagon: "octagon";
     parallelogram: "parallelogram";
     trapezoid: "trapezoid";
@@ -6809,6 +6819,7 @@ export const NodeStyle: z.ZodObject<{
         type: z.ZodOptional<z.ZodEnum<{
             none: "none";
             rectangle: "rectangle";
+            hexagon: "hexagon";
             box: "box";
             diamond: "diamond";
             vee: "vee";
@@ -6844,7 +6855,6 @@ export const NodeStyle: z.ZodObject<{
             ellipse: "ellipse";
             triangle: "triangle";
             pentagon: "pentagon";
-            hexagon: "hexagon";
             octagon: "octagon";
             parallelogram: "parallelogram";
             trapezoid: "trapezoid";
@@ -7027,6 +7037,7 @@ export const NodeStyle: z.ZodObject<{
         shape: z.ZodOptional<z.ZodEnum<{
             none: "none";
             rectangle: "rectangle";
+            hexagon: "hexagon";
             box: "box";
             diamond: "diamond";
             vee: "vee";
@@ -7062,7 +7073,6 @@ export const NodeStyle: z.ZodObject<{
             ellipse: "ellipse";
             triangle: "triangle";
             pentagon: "pentagon";
-            hexagon: "hexagon";
             octagon: "octagon";
             parallelogram: "parallelogram";
             trapezoid: "trapezoid";
@@ -7088,6 +7098,7 @@ export const NodeStyle: z.ZodObject<{
         shape: z.ZodOptional<z.ZodEnum<{
             none: "none";
             rectangle: "rectangle";
+            hexagon: "hexagon";
             box: "box";
             diamond: "diamond";
             vee: "vee";
@@ -7123,7 +7134,6 @@ export const NodeStyle: z.ZodObject<{
             ellipse: "ellipse";
             triangle: "triangle";
             pentagon: "pentagon";
-            hexagon: "hexagon";
             octagon: "octagon";
             parallelogram: "parallelogram";
             trapezoid: "trapezoid";
@@ -7317,6 +7327,8 @@ export const NodeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -7572,6 +7584,8 @@ export const NodeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -7827,6 +7841,8 @@ export const NodeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -8862,6 +8878,8 @@ export const RichTextStyle: z.ZodObject<{
     backgroundShape: z.ZodOptional<z.ZodEnum<{
         rectangle: "rectangle";
         circle: "circle";
+        pill: "pill";
+        hexagon: "hexagon";
     }>>;
     image: z.ZodOptional<z.ZodString>;
     imageWidth: z.ZodOptional<z.ZodNumber>;

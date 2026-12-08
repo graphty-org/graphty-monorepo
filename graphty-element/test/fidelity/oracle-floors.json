@@ -41570,7 +41570,7 @@
             "raster.nodeOutline": 0.95,
             "raster.label": 0.93,
             "raster.canvas": 0.99,
-            "label.backgroundBox": 0.625
+            "label.backgroundBox": 1
         },
         "yed-live-graphml-specimen-labels-p2": {
             "node.present": 1,
@@ -41688,7 +41688,7 @@
             "raster.nodeOutline": 0.94,
             "raster.label": 0.88,
             "raster.canvas": 0.98,
-            "label.backgroundBox": 0.714
+            "label.backgroundBox": 1
         },
         "yed-live-graphml-specimen-labels-p3@matched": {
             "node.present": 1,
@@ -41726,7 +41726,7 @@
             "frame.rotation": 1,
             "frame.zoom": 1,
             "background": 1,
-            "label.backgroundBox": 0.714
+            "label.backgroundBox": 1
         },
         "yed-live-graphml-specimen-labels-p4": {
             "node.present": 1,
@@ -41916,7 +41916,7 @@
             "frame.rotation": 1,
             "frame.zoom": 1,
             "background": 1,
-            "label.backgroundBox": 0.625
+            "label.backgroundBox": 1
         },
         "yed-live-graphml-specimen-mappings-bypass": {
             "node.present": 1,

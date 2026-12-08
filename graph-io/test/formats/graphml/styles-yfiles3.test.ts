@@ -1047,7 +1047,13 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         expect(node("labelTextAlign", "h-align-right")).toBe("right");
         expect(node("labelCornerRadius", "label-shape-round-rectangle")).toBe(5);
         expect(node("labelCornerRadius", "label-shape-rectangle")).toBe(null);
+        // and a PILL and a SQUIRCLE box 41 wide round "Label" (28 wide, 12 tall) with round ends, a HEXAGON one pointed
+        expect(node("labelBackgroundShape", "label-shape-pill")).toBe("pill");
+        expect(node("labelBackgroundShape", "label-shape-squircle")).toBe("pill");
+        expect(node("labelBackgroundShape", "label-shape-hexagon")).toBe("hexagon");
+        expect(node("labelBackgroundShape", "label-shape-rectangle")).toBe(null);
         const p3 = (await sheet("specimen-labels-p3.graphml")).node;
+        expect(p3("labelBackgroundShape", "v2-label-shape-hexagon")).toBe("hexagon");
         expect(p3("labelItalic", "v2-font-style-italic")).toBe(true);
         expect(p3("labelTextAlign", "v2-horizontal-right")).toBe("right");
         // -p3 draws a 2.6 CHARACTER label broken between letters at its maximumSize's width ("Wrap th" / "is text")

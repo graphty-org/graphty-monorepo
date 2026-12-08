@@ -650,7 +650,9 @@ export interface NodeStyleValues {
     /**
      * The shape of the box behind the label's words and its line: `rectangle` (rounded by `labelCornerRadius`), or
      * `circle`, a disc whose diameter is the box's shorter side, centered on it (Cytoscape.js
-     * `text-background-shape: circle`). Unset, `rectangle`.
+     * `text-background-shape: circle`); `pill`, half circles at its ends, or `hexagon`, ends that come to a point,
+     * either reaching past the words by half the box's height on each side (yFiles' PILL and HEXAGON label shapes).
+     * Unset, `rectangle`.
      */
     readonly labelBackgroundShape: string;
     /**
@@ -1270,7 +1272,9 @@ export interface EdgeStyleValues {
     /**
      * The shape of the box behind the label's words and its line: `rectangle` (rounded by `labelCornerRadius`), or
      * `circle`, a disc whose diameter is the box's shorter side, centered on it (Cytoscape.js
-     * `text-background-shape: circle`). Unset, `rectangle`.
+     * `text-background-shape: circle`); `pill`, half circles at its ends, or `hexagon`, ends that come to a point,
+     * either reaching past the words by half the box's height on each side (yFiles' PILL and HEXAGON label shapes).
+     * Unset, `rectangle`.
      */
     readonly labelBackgroundShape: string;
     /**

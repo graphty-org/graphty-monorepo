@@ -315,7 +315,7 @@
             "channel": "node.labelBackgroundShape",
             "target": "node",
             "accepts": "enum",
-            "values": ["rectangle", "circle"]
+            "values": ["rectangle", "circle", "pill", "hexagon"]
         },
         {
             "channel": "node.labelImage",
@@ -2836,7 +2836,7 @@
             "channel": "edge.labelBackgroundShape",
             "target": "edge",
             "accepts": "enum",
-            "values": ["rectangle", "circle"]
+            "values": ["rectangle", "circle", "pill", "hexagon"]
         },
         {
             "channel": "edge.labelImage",

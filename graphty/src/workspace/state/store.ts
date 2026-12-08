@@ -618,6 +618,11 @@ export interface WorkspaceState {
      */
     readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
     /**
+     * The choices the reader has picked on a question the Assistant waits on, not yet answered, by
+     * the question's request id.
+     */
+    readonly questionPicks: Readonly<Record<string, { readonly picked?: readonly string[] }>>;
+    /**
      * The toolbar's Layout popover as the reader left it (`popover`): the layout row whose form is
      * open beside the list (null: the list alone).
      */
@@ -851,6 +856,7 @@ export const ON_RELOAD = {
     bulkFields: "kept",
     groupLists: "kept",
     matchesWork: "kept",
+    questionPicks: "kept",
     layoutWork: "kept",
     analyzeWork: "kept",
     layoutDrafts: "kept",
@@ -1049,6 +1055,7 @@ const INITIAL: WorkspaceState = {
     bulkFields: {},
     groupLists: {},
     matchesWork: {},
+    questionPicks: {},
     layoutWork: {},
     analyzeWork: {},
     layoutDrafts: {},

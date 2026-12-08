@@ -14,9 +14,14 @@ const registry = createRegistry();
  * Imports a CX document of two nodes, `s` left of `t`, joined by two edges from `s` to `t`, with its styles.
  * @param ids - the node ids of `s` and `t`, and the two edges' ids
  * @param idsAs - how the import reads ids (`string`, as graphty-element asks)
+ * @param edgeStyle - more of the edges' default visual properties
  * @returns a getter of what graphty draws for an edge property of both edges
  */
-async function pair(ids: readonly [s: number, t: number, a: number, b: number], idsAs?: "string") {
+async function pair(
+    ids: readonly [s: number, t: number, a: number, b: number],
+    idsAs?: "string",
+    edgeStyle: Record<string, string> = {},
+) {
     const [s, t, a, b] = ids;
     const doc = JSON.stringify([
         {
@@ -40,7 +45,7 @@ async function pair(ids: readonly [s: number, t: number, a: number, b: number], 
         {
             cyVisualProperties: [
                 { properties_of: "nodes:default", properties: { NODE_WIDTH: "20", NODE_HEIGHT: "20" } },
-                { properties_of: "edges:default", properties: { EDGE_CURVED: "true" } },
+                { properties_of: "edges:default", properties: { EDGE_CURVED: "true", ...edgeStyle } },
             ],
         },
         { status: [{ error: "", success: true }] },
@@ -87,6 +92,20 @@ describe("CX parallel edges fanned by Cytoscape desktop", () => {
         // ids read as text are still the file's integers
         const text = await pair([2, 1, 3, 4], "string");
         expect(text("bends").map(side)).toEqual([-1, null]);
+    });
+
+    it("ends the fanned curve at an arrowhead's back, as desktop does", async () => {
+        // desktop ends the curve under a DELTA 2 (6 + 1) = 14 on from the target's outline (90, 4) toward the anchor
+        // (50, 20), at (77.0, 9.2) (cx2-signor-aml's SVG: every arrowed fan ends at its head's back), so the
+        // curve's middle lies sqrt 2 - 1 of the way from the middle of (10, 4) and that point to the anchor
+        const arrowed = await pair([1, 2, 3, 4], undefined, { EDGE_TARGET_ARROW_SHAPE: "DELTA", EDGE_WIDTH: "1" });
+        const [[u1, v1], [u2, v2]] = String(arrowed("bends")[0])
+            .split(" ")
+            .map((p) => p.split(",").map(Number));
+        const back = [90 - (14 * 40) / Math.hypot(40, 16), 4 + (14 * 16) / Math.hypot(40, 16)];
+        const bow = Math.SQRT2 - 1;
+        expect((100 + 3 * (u1 + u2) * 100) / 8).toBeCloseTo((1 - bow) * ((10 + back[0]) / 2) + bow * 50, 1);
+        expect((3 * (v1 + v2) * 100) / 8).toBeCloseTo((1 - bow) * ((4 + back[1]) / 2) + bow * 20, 1);
     });
 
     it("leaves the fan to graphty in a collection, whose elements desktop creates in list order", async () => {

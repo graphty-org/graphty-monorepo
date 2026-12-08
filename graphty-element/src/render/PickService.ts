@@ -171,7 +171,7 @@ export function pickAsDrawn(scene: Scene, x: number, y: number): TransformNode |
     return pickAtLayout(scene, () => {
         const scan = rowScans.get(scene) ?? frozenRowScanOf(scene);
         const hit = scan === undefined ? pickMeshes(scene, x, y, drawnPickable).info.pickedMesh : scan.pickPoint(x, y);
-        return hit ?? scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y);
+        return hit ?? scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y, scan);
     });
 }
 
@@ -196,10 +196,8 @@ function smallNodeIdNear(scene: Scene, x: number, y: number): NodeIdType | undef
  * @returns Its anchor, or null.
  */
 function smallNodeAnchorNear(scene: Scene, x: number, y: number): TransformNode | null {
-    return (
-        (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
-        smallNodeNear(scene, x, y)
-    );
+    const scan = rowScans.get(scene) ?? frozenRowScanOf(scene);
+    return scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y, scan);
 }
 
 /**
@@ -209,12 +207,17 @@ function smallNodeAnchorNear(scene: Scene, x: number, y: number): TransformNode 
  * ponytail: a linear walk over `scene.meshes` on every miss, a few multiplies per mesh (the exact pick walks them
  * too); rows are walked by {@link RowScan.smallRowNear}. A spatial index over node centers if misses on huge graphs
  * cost too much.
+ *
+ * A mesh whose row the scan holds is skipped before its bounds are read: {@link RowScan.smallRowNear} has answered for
+ * it, and reading every node's bounds on each pointer move over empty canvas cost a camera drag over 100,000 nodes
+ * about 20 ms a move (issue #11873).
  * @param scene - The scene.
  * @param x - X in CSS pixels from the canvas's left edge.
  * @param y - Y in CSS pixels from the canvas's top edge.
+ * @param scan - The rows' scan, when there is one.
  * @returns The mesh, or null.
  */
-function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null {
+function smallNodeNear(scene: Scene, x: number, y: number, scan?: RowScan): AbstractMesh | null {
     const camera = scene.activeCamera;
     if (!camera || scene.getFrameId() === 0) {
         return null;
@@ -233,6 +236,7 @@ function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null 
     for (const mesh of scene.meshes) {
         if (
             (mesh.metadata as { nodeId?: unknown } | null)?.nodeId === undefined ||
+            scan?.covers(mesh) === true ||
             !drawnPickable(mesh) ||
             !drawsFaces(mesh)
         ) {

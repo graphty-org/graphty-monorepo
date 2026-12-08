@@ -137,13 +137,12 @@ export interface ChannelExplanation {
  *
  * | Code | Params |
  * | --- | --- |
- * | `layer.locked` | `layerId`, `name`: the layer, which belongs to the element and refuses every edit; add a layer above it instead |
  * | `channel.encoded` | `layerId`, `name`: the layer; `channel`; `path`: the path the layer works the channel out from. Resolve the rule to a fixed value (`styles.resolveToStatic`) first |
  *
  * New codes may be added in a minor release: word an unknown one generically.
  * @since 3.17.0
  */
-export type ChannelRefusalCode = "layer.locked" | "channel.encoded";
+export type ChannelRefusalCode = "channel.encoded";
 
 /** Everything there is to say about why one element looks the way it does. */
 export interface StyleExplanation {
@@ -779,22 +778,12 @@ function paintOne(
 
 /**
  * Why a channel cannot be edited on the layer that won it, or undefined when it can.
- *
- * TWO REFUSALS, IN THIS ORDER, because the first is the stronger one: an element-owned layer
- * refuses every edit whatever the channel is, so saying "convert the rule first" about one would
- * send a person down a road that also ends in `E_PROTECTED`.
  * @param winner - The layer that won the channel and how.
  * @param channel - The channel.
  * @returns The fact, or undefined when a control may be offered.
  */
 function refusal(winner: Winner, channel: Channel): { fact: CodedFact<ChannelRefusalCode> } | undefined {
     const { layer, mode, path } = winner;
-
-    if (layer.locked) {
-        return {
-            fact: { code: "layer.locked", params: { layerId: layer.id, name: layer.name } },
-        };
-    }
 
     if (mode === "encoded") {
         return {
@@ -909,8 +898,21 @@ export function explainStyle(target: ExplainTarget, sources: ExplainSources): St
 
 /** A tally of one channel across the elements read so far. */
 interface Tally {
-    /** Each value and deciding layer, keyed so equal answers fold together. */
-    readonly shares: Map<string, { value: unknown; layerId: LayerId; count: number }>;
+    /** Each value and deciding layer, in the order met; see {@link shareOf}. */
+    readonly shares: Share[];
+    /** The shares of values an object holds, by a key that compares them by content. */
+    readonly keyed: Map<string, Share>;
+    /**
+     * The shares of plain values (strings, numbers, booleans, null, undefined), by deciding layer and then
+     * by the value itself, so finding one builds no key.
+     */
+    readonly plain: Map<LayerId, Map<unknown, Share>>;
+    /**
+     * The share each painted object last folded into, by identity: a ramp hands out the same color
+     * object for every element in its step, so 50,000 elements are spelled as a key only once per
+     * object rather than once each (issue #11798).
+     */
+    readonly byObject: Map<object, Share>;
     /** How many elements something painted on this channel. */
     painted: number;
     /** How many of those draw a shader instead of the channel. */
@@ -926,7 +928,58 @@ interface Tally {
  * @returns The key.
  */
 function shareKey(layerId: LayerId, value: unknown): string {
+    agreementCounters.keys++;
     return JSON.stringify([layerId, typeof value, value]);
+}
+
+/** One value and deciding layer of a tally, and how many elements it was the answer on. */
+interface Share {
+    value: unknown;
+    layerId: LayerId;
+    count: number;
+}
+
+/**
+ * The share an answer folds into, made when it is the first of its kind.
+ *
+ * A PLAIN VALUE IS ITS OWN KEY. A label read from each node's name is a different string on every node:
+ * spelling each as a JSON key in a map that also kept the order met made the agreement over 50,000
+ * labeled nodes about twice what it is now, on the click that turns labels on (issue #11695). A value an
+ * object holds is still compared by content.
+ * @param tally - The channel's tally.
+ * @param layerId - The deciding layer.
+ * @param value - The painted value.
+ * @returns The share, its count not yet raised for this answer.
+ */
+function shareOf(tally: Tally, layerId: LayerId, value: unknown): Share {
+    if (value !== null && (typeof value === "object" || typeof value === "function")) {
+        const same = tally.byObject.get(value);
+        if (same?.layerId === layerId) {
+            return same;
+        }
+        const key = shareKey(layerId, value);
+        let share = tally.keyed.get(key);
+        if (share === undefined) {
+            share = { value, layerId, count: 0 };
+            tally.keyed.set(key, share);
+            tally.shares.push(share);
+        }
+        tally.byObject.set(value, share);
+        return share;
+    }
+
+    let byValue = tally.plain.get(layerId);
+    if (byValue === undefined) {
+        byValue = new Map();
+        tally.plain.set(layerId, byValue);
+    }
+    let share = byValue.get(value);
+    if (share === undefined) {
+        share = { value, layerId, count: 0 };
+        byValue.set(value, share);
+        tally.shares.push(share);
+    }
+    return share;
 }
 
 /**
@@ -950,13 +1003,7 @@ function tallyOne(
     tally.painted += weight;
     tally.covered += covered ? weight : 0;
     tally.overridden += covered || own?.has(layerId) === false ? weight : 0;
-    const key = shareKey(layerId, value);
-    const share = tally.shares.get(key);
-    if (share === undefined) {
-        tally.shares.set(key, { value, layerId, count: weight });
-    } else {
-        share.count += weight;
-    }
+    shareOf(tally, layerId, value).count += weight;
 }
 
 /** The channels whose data, per element, decides what a shader covers on every other channel. */
@@ -1041,6 +1088,10 @@ export const agreementCounters = {
     walks: 0,
     /** Selector tests run to find which layers apply to an element. */
     selectorTests: 0,
+    /** Answers spelled as a text key to fold equal ones together (a value an object holds). */
+    keys: 0,
+    /** Bound bindings spelled as text for the key a kept agreement or count is held under. */
+    bindingsSpelled: 0,
 };
 
 /**
@@ -1096,7 +1147,15 @@ export function styleAgreement(
     ): void => {
         let held = tallies.get(channel);
         if (held === undefined) {
-            held = { shares: new Map(), painted: 0, covered: 0, overridden: 0 };
+            held = {
+                shares: [],
+                keyed: new Map(),
+                plain: new Map(),
+                byObject: new Map(),
+                painted: 0,
+                covered: 0,
+                overridden: 0,
+            };
             tallies.set(channel, held);
         }
 
@@ -1193,7 +1252,7 @@ export function styleAgreement(
         }
 
         const unpainted = totals[channel.startsWith("node.") ? "node" : "edge"] - tally.painted;
-        const shares = [...tally.shares.values()];
+        const shares = [...tally.shares];
         const [first] = shares;
         const covered = {
             ...(tally.covered > 0 ? { covered: tally.covered } : {}),
@@ -2357,8 +2416,7 @@ function requireLayer(layerId: LayerId, sources: ExplainSources): CompiledLayer 
  * @param at - The element whose painted value to fix on. Absent, the rule is asked about the
  *     largest group it found, or the middle of the extent it measured.
  * @returns The fixed value and the patch that writes it.
- * @throws A `GraphtyError`: `E_PROTECTED` for an element-owned layer, `E_UNKNOWN_LAYER` when the
- *     stack holds no such layer, and `E_BAD_COMMAND` when that layer works the channel out from
+ * @throws A `GraphtyError`: `E_UNKNOWN_LAYER` when the stack holds no such layer, and `E_BAD_COMMAND` when that layer works the channel out from
  *     nothing or when the rule paints nothing at the value it was asked about.
  */
 export function resolveToStatic(
@@ -2368,18 +2426,6 @@ export function resolveToStatic(
     at?: ExplainTarget,
 ): StaticResolution {
     const { layer } = requireLayer(layerId, sources);
-
-    if (layer.locked) {
-        throw new GraphtyError({
-            code: "E_PROTECTED",
-            message:
-                `"${layer.name}" belongs to the element, so it cannot be edited. ` +
-                "Add a layer of your own above it instead.",
-            source: "style",
-            target: { kind: "layer", id: layer.id },
-            details: { id: layer.id, source: layer.source, channel },
-        });
-    }
 
     const prepared = sources.encoding(layerId).find((binding) => binding.channel === channel && binding.path !== null);
     const path = prepared?.path;

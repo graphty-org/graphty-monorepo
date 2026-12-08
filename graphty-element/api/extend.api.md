@@ -69,12 +69,14 @@ import type { LocationFormat } from 'babylonjs-map/location';
 import { LOSS } from '@graphty/graph-io';
 import { LossNote } from '@graphty/graph-io';
 import { maskTest } from '@graphty/graph-format';
+import type { Material } from '@babylonjs/core/Materials/material.js';
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { ModelFormat } from 'babylonjs-models/detect';
 import type { ModelLimits as ModelLimits_2 } from 'babylonjs-models/files';
 import type { ModelSummary } from 'babylonjs-models/files';
 import { NEO4J_LOSS } from '@graphty/graph-io';
+import type { Node as Node_3 } from '@babylonjs/core/node.js';
 import { NodeId as NodeId_3 } from '@graphty/graph-format';
 import { NodeMask } from '@graphty/graph-format';
 import { Observable } from '@babylonjs/core/Misc/observable.js';
@@ -1430,11 +1432,10 @@ export type GraphtyErrorCode =
 */
 | "E_DUPLICATE_PLUGIN"
 /**
-* The target is owned by the element and may not be removed or edited: the base and
-* selection style layers carry `locked: true` and exist by construction. `details` name the
-* target. The caller adds its own layer above instead of editing the protected one. Also what
-* saving a view under a camera view's id refuses with, and a saved view that a camera view's
-* id shadows; `details` are then `{ name }`, and the caller picks another name.
+* The name is held by a camera view: what saving a view under a camera view's id refuses
+* with, and a saved view that a camera view's id shadows. `details` are `{ name }`, and the
+* caller picks another name. No style layer is ever refused with it: every layer may be
+* changed or removed.
 */
 | "E_PROTECTED"
 /**

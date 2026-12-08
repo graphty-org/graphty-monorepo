@@ -650,7 +650,9 @@ export interface NodeStyleValues {
     /**
      * The shape of the box behind the label's words and its line: `rectangle` (rounded by `labelCornerRadius`), or
      * `circle`, a disc whose diameter is the box's shorter side, centered on it (Cytoscape.js
-     * `text-background-shape: circle`). Unset, `rectangle`.
+     * `text-background-shape: circle`); `pill`, half circles at its ends, or `hexagon`, ends that come to a point,
+     * either reaching past the words by half the box's height on each side (yFiles' PILL and HEXAGON label shapes).
+     * Unset, `rectangle`.
      */
     readonly labelBackgroundShape: string;
     /**
@@ -1089,6 +1091,18 @@ export interface EdgeStyleValues {
      */
     readonly fanSpacing: number;
     /**
+     * Where a fanned curved edge sits among the curved edges between the same two nodes: this many `fanSpacing`s to
+     * the left of its own direction (source to target, y up) at its middle, negative to the right. Unset, they spread
+     * to alternate sides of the first one's direction. Cytoscape desktop's fan, when the file has no node positions.
+     */
+    readonly fanSlot: number;
+    /**
+     * Where a fanned curved edge's bow is measured from: `"centers"`, a curve between the two node centers whose
+     * middle is the fan's offset off the line, or `"outlines"`, a curve through an anchor twice that offset off the
+     * middle of the line, from where the lines to it leave the two nodes (Cytoscape desktop).
+     */
+    readonly fanFrom: string;
+    /**
      * Whether a curved edge is spread apart from the other curved edges between the same two nodes (true), or drawn
      * as its own curve, bowing to the left of its direction whatever its siblings are (false, as Gephi draws them).
      */
@@ -1258,7 +1272,9 @@ export interface EdgeStyleValues {
     /**
      * The shape of the box behind the label's words and its line: `rectangle` (rounded by `labelCornerRadius`), or
      * `circle`, a disc whose diameter is the box's shorter side, centered on it (Cytoscape.js
-     * `text-background-shape: circle`). Unset, `rectangle`.
+     * `text-background-shape: circle`); `pill`, half circles at its ends, or `hexagon`, ends that come to a point,
+     * either reaching past the words by half the box's height on each side (yFiles' PILL and HEXAGON label shapes).
+     * Unset, `rectangle`.
      */
     readonly labelBackgroundShape: string;
     /**

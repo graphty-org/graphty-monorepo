@@ -78,6 +78,40 @@ describe("a label as graphty drew it, for the oracle comparison", () => {
         assert.deepEqual([d?.outline, d?.background, d?.opacity, d?.lineCount, d?.align], [null, null, 1, 1, "middle"]);
     });
 
+    // yed-live-graphml-specimen-labels: yEd Live draws a PILL and a HEXAGON label box as wide as its words plus its height
+    it("widens a pill's and a hexagon's panel by its height, the words centered between its ends", () => {
+        const scene = sceneOf();
+        const read = (backgroundShape?: "pill" | "hexagon"): NonNullable<ReturnType<typeof readLabel>> => {
+            const label = new RichTextLabel(scene, {
+                text: "Label",
+                fontSize: 24,
+                textAlign: "left",
+                backgroundColor: "#ffff00",
+                backgroundShape,
+                billboardMode: 0,
+            });
+            scene.render();
+            const d = readLabel(label, new Projector(scene));
+            assert.isNotNull(d?.background);
+            return d as NonNullable<typeof d>;
+        };
+        const plain = read();
+        const width = (b: { x0: number; x1: number }): number => b.x1 - b.x0;
+        for (const shape of ["pill", "hexagon"] as const) {
+            const d = read(shape);
+            const panel = d.background?.box ?? d.box;
+            const tall = panel.y1 - panel.y0;
+            assert.closeTo(width(panel), width(plain.background?.box ?? plain.box) + tall, 1, shape);
+            // even left-aligned, the words keep clear of the ends
+            assert.isNotNull(d.textBox);
+            assert.isAtLeast((d.textBox?.x0 ?? 0) - panel.x0, tall / 2, shape);
+        }
+        assert.deepEqual(
+            [read("pill").background?.rounded, read("hexagon").background?.pointed, plain.background?.pointed],
+            [true, true, false],
+        );
+    });
+
     // #5322: the box was the line box, 1.2 times the font's: a DOT label under a small glyph read as inside it
     it("reads the words' box as tall as an SVG text's (the font's ascent and descent), without the line's leading", () => {
         const scene = sceneOf();

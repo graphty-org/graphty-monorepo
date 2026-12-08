@@ -5,6 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
 
 import { assert, describe, expect, it } from "vitest";
 
@@ -23,8 +24,8 @@ const SHEETS = resolve(import.meta.dirname, "../../fidelity/specimens/yed-live-g
  * @param sheet - the sheet's file name
  * @returns the reader
  */
-async function sheet(sheet: string) {
-    const result = await registry.importGraph(new Uint8Array(readFileSync(join(SHEETS, sheet))), {
+async function sheet(sheet: string, edit: (text: string) => string = (text) => text) {
+    const result = await registry.importGraph(edit(readFileSync(join(SHEETS, sheet), "utf8")), {
         format: "graphml",
         styles: { toolDefaults: true },
         errorLimit: Infinity,
@@ -884,6 +885,16 @@ describe("yEd Live GraphML: a group's panel and tab band", () => {
         expect(svg(p4.node, "v2-group-folder-state")).toContain('fill="#aaaaaa" d="M0.7,-3.5h-1.4v2.8h-2.8');
     });
 
+    it("draws the icon on a tab at the top's trailing end, tabInset and iconOffset in from the corner", async () => {
+        // graphml-yfiles-html-ss13-tree.svg: tabPosition TOP_TRAILING, tabInset 3, iconOffset 2: the icon's box
+        // centered at translate(w - 12, 12)
+        const { node } = await sheet("specimen-groups-p2.graphml", (text) =>
+            text.replace('groupIcon="PLUS"', 'groupIcon="PLUS" tabPosition="TOP_TRAILING" tabInset="3" iconOffset="2"'),
+        );
+        const image = node("image", "group-icon-plus");
+        expect(decodeURIComponent(String(image).split(",")[1])).toContain('transform="translate(138 12) scale(1)"');
+    });
+
     it("draws a collapsed group at its FolderNodeState layout, as yEd Live does", async () => {
         // FolderNodeState Layout="990,416,60,40"; yEd Live 8.5.16 draws the plus at translate(49 11) on that box
         const p4 = await sheet("specimen-groups-p4.graphml");
@@ -930,6 +941,39 @@ describe("yEd Live GraphML: a node label with no layout parameter", () => {
         expect((await sheet("specimen-labels-p3.graphml")).node("labelPadding", "v2-insets-8")).toBe(8);
         // a label with no box keeps the default padding
         expect(labels("labelPadding", "cap-background-fill")).toBeNull();
+    });
+});
+
+describe("yEd Live GraphML: the theme a graph was saved under", () => {
+    /**
+     * Imports a file and returns the background its styles give the graph.
+     * @param bytes - the file
+     * @returns the background
+     */
+    async function background(bytes: Uint8Array): Promise<unknown> {
+        const { styles } = await registry.importGraph(bytes, { format: "graphml", styles: { toolDefaults: true } });
+        return styles?.styles.graph.background;
+    }
+
+    it("draws a graph saved under yEd Live's dark theme on yEd Live's dark canvas", async () => {
+        const file = resolve(
+            import.meta.dirname,
+            "../../corpus/styles/graphml/yfiles-html-large/spacestation13__SS13-Codebases__tree.graphml.gz",
+        );
+        expect(await background(new Uint8Array(gunzipSync(readFileSync(file))))).toBe("#0f0d13");
+    });
+
+    it("leaves the canvas white for a light theme or none", async () => {
+        const sheet = readFileSync(join(SHEETS, "specimen-labels.graphml"), "utf8");
+        const light = sheet
+            .replace(/(<graph [^>]*>)/, '$1<data key="tags"><y:Json>{"theme":{"name":"light"}}</y:Json></data>')
+            .replace(
+                "<graph ",
+                '<key id="tags" for="all" attr.name="UserTags" y:attr.uri="http://www.yworks.com/xml/yfiles-common/2.0/UserTags"/><graph ',
+            );
+        expect(await background(new TextEncoder().encode(light))).toBe("#ffffff");
+        expect(await background(new TextEncoder().encode(sheet))).toBe("#ffffff");
+        expect(await background(new TextEncoder().encode(light.replace('"light"', '"dark"')))).toBe("#0f0d13");
     });
 });
 
@@ -1013,7 +1057,13 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         expect(node("labelTextAlign", "h-align-right")).toBe("right");
         expect(node("labelCornerRadius", "label-shape-round-rectangle")).toBe(5);
         expect(node("labelCornerRadius", "label-shape-rectangle")).toBe(null);
+        // and a PILL and a SQUIRCLE box 41 wide round "Label" (28 wide, 12 tall) with round ends, a HEXAGON one pointed
+        expect(node("labelBackgroundShape", "label-shape-pill")).toBe("pill");
+        expect(node("labelBackgroundShape", "label-shape-squircle")).toBe("pill");
+        expect(node("labelBackgroundShape", "label-shape-hexagon")).toBe("hexagon");
+        expect(node("labelBackgroundShape", "label-shape-rectangle")).toBe(null);
         const p3 = (await sheet("specimen-labels-p3.graphml")).node;
+        expect(p3("labelBackgroundShape", "v2-label-shape-hexagon")).toBe("hexagon");
         expect(p3("labelItalic", "v2-font-style-italic")).toBe(true);
         expect(p3("labelTextAlign", "v2-horizontal-right")).toBe("right");
         // -p3 draws a 2.6 CHARACTER label broken between letters at its maximumSize's width ("Wrap th" / "is text")

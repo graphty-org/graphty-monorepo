@@ -167,8 +167,8 @@ export const RichTextStyle = z.strictObject({
             double: "double",
         })
         .optional(),
-    /** The panel's shape: a rectangle, or a disc as wide as its shorter side. */
-    backgroundShape: z.enum(["rectangle", "circle"]).optional(),
+    /** The panel's shape: a rectangle, a disc as wide as its shorter side, a pill or a hexagon (ends past the words). */
+    backgroundShape: z.enum(["rectangle", "circle", "pill", "hexagon"]).optional(),
     /** The URL of a picture drawn beside or behind the words (yEd's label icon); unset, none. */
     image: z.string().optional(),
     /** The picture's width, in pixels of the label's texture; unset, `fontSize`. */

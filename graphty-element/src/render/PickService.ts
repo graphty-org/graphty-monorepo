@@ -32,6 +32,7 @@ import { drawnCurveInWorld } from "../edgeWorldCurve";
 import { convexRayHit } from "../meshes/convexHit";
 import { drawnAfter } from "../meshes/instanceRowOrder";
 import { isCloseLabel } from "../meshes/labelClose";
+import { LabelPlane } from "../meshes/LabelPlane";
 import { labelPlanesOf, ON_TOP_RENDERING_GROUP } from "../meshes/RichTextLabel";
 import type { NodeIdType } from "../Node";
 import { pickAtLayout, transitionUnderWay } from "../transitions/LayoutTransitionRunner";
@@ -319,9 +320,16 @@ function alongRay(
  * @param ray - The ray, its direction of unit length.
  * @returns The sphere's world radius, how far along the ray its center is, and the square of its distance off it.
  */
-function sphereByRay(mesh: AbstractMesh, ray: Ray): { radiusWorld: number; along: number; offRay: number } {
+function sphereByRay(
+    mesh: AbstractMesh | LabelPlane,
+    ray: Ray,
+): { radiusWorld: number; along: number; offRay: number } {
     const { origin, direction } = ray;
-    const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+    // A label plane is centered on its origin, and builds no box to be asked.
+    const { centerWorld, radiusWorld } =
+        mesh instanceof LabelPlane
+            ? { centerWorld: mesh.getAbsolutePosition(), radiusWorld: mesh.worldRadius() }
+            : mesh.getBoundingInfo().boundingSphere;
     const dx = centerWorld.x - origin.x;
     const dy = centerWorld.y - origin.y;
     const dz = centerWorld.z - origin.z;
@@ -644,13 +652,17 @@ const pointRays = { world: Ray.Zero(), local: Ray.Zero(), inverse: Matrix.Identi
  * @param planes - The meshes to test: the scene's label planes, or its picture-only nodes' pictures.
  * @returns The plane, or null.
  */
-function labelUnderPoint(scene: Scene, ray: Ray, planes: Iterable<AbstractMesh> | undefined): AbstractMesh | null {
-    let best: AbstractMesh | null = null;
+function labelUnderPoint(
+    scene: Scene,
+    ray: Ray,
+    planes: Iterable<AbstractMesh | LabelPlane> | undefined,
+): AbstractMesh | LabelPlane | null {
+    let best: AbstractMesh | LabelPlane | null = null;
     let bestOnTop = false;
     let bestAlong = Infinity;
     for (const mesh of planes ?? []) {
         const onTop = mesh.renderingGroupId >= ON_TOP_RENDERING_GROUP;
-        if ((bestOnTop && !onTop) || !drawnPickable(mesh)) {
+        if ((bestOnTop && !onTop) || !(mesh.isPickable && mesh.isVisible && mesh.isEnabled())) {
             continue;
         }
 
@@ -663,7 +675,7 @@ function labelUnderPoint(scene: Scene, ray: Ray, planes: Iterable<AbstractMesh> 
 
         world.invertToRef(pointRays.inverse);
         Ray.TransformToRef(ray, pointRays.inverse, pointRays.local);
-        if (mesh.intersects(pointRays.local, false).hit) {
+        if (mesh instanceof LabelPlane ? mesh.hitBy(pointRays.local) : mesh.intersects(pointRays.local, false).hit) {
             best = mesh;
             bestOnTop = onTop;
             bestAlong = along;

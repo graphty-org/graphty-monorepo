@@ -449,6 +449,8 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.bends": "Bends",
     "edge.fanSpacing": "Fan spacing",
     "edge.fanned": "Fanned",
+    "edge.fanSlot": "Fan slot",
+    "edge.fanFrom": "Fan from",
     "edge.sourcePort": "Source port",
     "edge.targetPort": "Target port",
     "edge.arrowHead": "Target end",
@@ -1301,7 +1303,6 @@ export const SCALE_WORDS: Readonly<Record<string, string>> = {
 /** The element's reasons for refusing a style edit, in the app's words, by error code. */
 export const REFUSAL_WORDS: Partial<Readonly<Record<GraphtyErrorCode, string>>> = {
     E_LOCKED: "its layer is locked",
-    E_PROTECTED: "that layer is drawn by graphty itself; add a layer above it instead",
     E_OPTION_RANGE: "that value is outside what the property accepts",
     E_BAD_LAYER: "a layer cannot hold that value",
     E_UNKNOWN_CHANNEL: "this kind of element has no such property",

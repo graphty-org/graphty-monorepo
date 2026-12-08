@@ -30,7 +30,6 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js"
 import { RawTexture2DArray } from "@babylonjs/core/Materials/Textures/rawTexture2DArray.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
-import { VertexBuffer } from "@babylonjs/core/Meshes/buffer.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
@@ -40,6 +39,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 
 import { syncWorldMatrix } from "../render/syncWorldMatrix";
 import { PREMULTIPLIED_ALPHA_MODE } from "./LabelBatch";
+import type { LabelPlane } from "./LabelPlane";
 
 /** The name of a scene's one label draw. */
 const LABEL_ATLAS_NAME = "labelAtlas";
@@ -120,15 +120,10 @@ interface Page {
  * not kept: its pixels live only in the array, so the label can free them (LabelTexture).
  */
 interface Entry {
-    readonly mesh: Mesh;
+    readonly mesh: LabelPlane;
     width: number;
     height: number;
     slot: Slot;
-    /** The plane's position buffer its size was read from: a resized plane gets a new one (RichTextLabel's `spanTarget`). */
-    positions: VertexBuffer | null;
-    /** The plane's width and height, as its vertices hold them. */
-    sizeX: number;
-    sizeY: number;
     /**
      * The plane's world matrix before the camera's turn: rows x, y and z of its 3x3 part, then its position. A
      * camera-facing plane's world matrix is this, turned like the camera (see {@link LabelAtlas.place}); only the turn
@@ -147,7 +142,10 @@ interface Placement {
     parentFlag: number;
     /** The parent's parent's {@link versionOf} when the parent's matrix was copied, or NaN. */
     grandVersion: number;
-    /** The plane's billboard mode, position, scaling and rotation (a quaternion's w, or NaN for Euler angles). */
+    /**
+     * The plane's billboard mode, position, scaling and rotation (a quaternion's w, or NaN for Euler angles); then, for a
+     * plane hung from a pivot, the pivot's position, scaling and eye line, and the camera's view it was read under.
+     */
     readonly own: Float64Array;
 }
 
@@ -161,7 +159,7 @@ interface Placement {
  * @param into - The placement.
  * @returns True when the plane may have moved.
  */
-function readPlacement(mesh: Mesh, into: Placement): boolean {
+function readPlacement(mesh: LabelPlane, into: Placement): boolean {
     const { parent, position, scaling, rotationQuaternion: q, rotation } = mesh;
     let moved = into.parent !== parent;
     into.parent = parent;
@@ -176,8 +174,8 @@ function readPlacement(mesh: Mesh, into: Placement): boolean {
         into.grandVersion = grand instanceof TransformNode ? versionOf(grand) : -1;
     }
     const { own } = into;
-    let changed = own[0] !== mesh.billboardMode;
-    own[0] = mesh.billboardMode;
+    let changed = own[0] !== mesh.facing;
+    own[0] = mesh.facing;
     changed = setIfChanged(own, 1, position.x) || changed;
     changed = setIfChanged(own, 2, position.y) || changed;
     changed = setIfChanged(own, 3, position.z) || changed;
@@ -188,6 +186,21 @@ function readPlacement(mesh: Mesh, into: Placement): boolean {
     changed = setIfChanged(own, 8, q ? q.y : rotation.y) || changed;
     changed = setIfChanged(own, 9, q ? q.z : rotation.z) || changed;
     changed = setIfChanged(own, 10, q ? q.w : Number.NaN) || changed;
+    const { pivot } = mesh;
+    if (pivot !== null) {
+        // A pivot turns like the camera, and the label hangs in front of it: every camera move moves the label.
+        changed = setIfChanged(own, 11, pivot.position.x) || changed;
+        changed = setIfChanged(own, 12, pivot.position.y) || changed;
+        changed = setIfChanged(own, 13, pivot.position.z) || changed;
+        changed = setIfChanged(own, 14, pivot.scaling.x) || changed;
+        changed = setIfChanged(own, 15, pivot.scaling.y) || changed;
+        changed = setIfChanged(own, 16, pivot.scaling.z) || changed;
+        changed = setIfChanged(own, 17, pivot.eyeLine ? 1 : 0) || changed;
+        const camera = mesh.getScene().activeCamera;
+        changed = setIfChanged(own, 18, camera?.getViewMatrix().updateFlag ?? Number.NaN) || changed;
+    } else {
+        changed = setIfChanged(own, 11, Number.NaN) || changed;
+    }
     return moved || changed;
 }
 
@@ -500,7 +513,7 @@ export class LabelAtlas {
     private readonly material: StandardMaterial;
     private texture: RawTexture2DArray | null = null;
     private readonly packer = new Packer();
-    private readonly entries = new Map<Mesh, Entry>();
+    private readonly entries = new Map<LabelPlane, Entry>();
     private matrices = new Float32Array(16 * 64);
     private boxes = new Float32Array(4 * 64);
     private layers = new Float32Array(64);
@@ -534,6 +547,8 @@ export class LabelAtlas {
     private changed = true;
     /** Instances written since the atlas was made, for tests: a still scene writes none. */
     private written = 0;
+    /** Labels copied into the array since the atlas was made, for tests. */
+    private uploads = 0;
     /**
      * World matrices computed for labels since the atlas was made, for tests: a camera move computes none, since a
      * camera-facing plane's matrix is its unturned one turned like the camera.
@@ -565,7 +580,7 @@ export class LabelAtlas {
      * @param scene - The label's scene.
      * @param mesh - Its plane.
      */
-    static remove(scene: Scene, mesh: Mesh): void {
+    static remove(scene: Scene, mesh: LabelPlane): void {
         const atlas = LabelAtlas.perScene.get(scene);
         if (!atlas) {
             return;
@@ -598,7 +613,7 @@ export class LabelAtlas {
      * @param mesh - Its plane.
      * @returns The matrix, or null when the label is not drawn from the array.
      */
-    static unturnedOf(scene: Scene, mesh: Mesh): Float64Array | null {
+    static unturnedOf(scene: Scene, mesh: LabelPlane): Float64Array | null {
         const atlas = LabelAtlas.perScene.get(scene);
         const entry = atlas?.entries.get(mesh);
         if (!atlas || entry === undefined) {
@@ -611,7 +626,7 @@ export class LabelAtlas {
 
     /**
      * How many labels are drawn from the array, how many instances the last frame drew, how many instances have
-     * been written in all, and how many layers deep the array is.
+     * been written in all, how many labels have been copied in, and how many layers deep the array is.
      * @param scene - The scene.
      * @returns The counts; zero where there is no array.
      */
@@ -619,6 +634,7 @@ export class LabelAtlas {
         labels: number;
         drawn: number;
         written: number;
+        uploads: number;
         layers: number;
         computed: number;
     } {
@@ -628,10 +644,11 @@ export class LabelAtlas {
                   labels: atlas.entries.size,
                   drawn: atlas.mesh.thinInstanceCount,
                   written: atlas.written,
+                  uploads: atlas.uploads,
                   layers: atlas.packer.layers,
                   computed: atlas.computed,
               }
-            : { labels: 0, drawn: 0, written: 0, layers: 0, computed: 0 };
+            : { labels: 0, drawn: 0, written: 0, uploads: 0, layers: 0, computed: 0 };
     }
 
     private constructor(
@@ -686,7 +703,7 @@ export class LabelAtlas {
      * @param canvas - What its texture would upload: its canvas, at the size it is drawn at.
      * @returns False when it does not fit (larger than a page, or the array is full); the label then draws itself.
      */
-    put(mesh: Mesh, canvas: ICanvas): boolean {
+    put(mesh: LabelPlane, canvas: ICanvas): boolean {
         const { width, height } = canvas;
         if (width > PAGE || height > PAGE || width < 1 || height < 1) {
             this.drop(mesh);
@@ -709,9 +726,6 @@ export class LabelAtlas {
                 width,
                 height,
                 slot,
-                positions: null,
-                sizeX: 0,
-                sizeY: 0,
                 unturned: kept?.unturned ?? new Float64Array(12),
                 placedFrom: kept?.placedFrom ?? null,
             };
@@ -733,7 +747,7 @@ export class LabelAtlas {
         return this.packer.take(width, height);
     }
 
-    private drop(mesh: Mesh): void {
+    private drop(mesh: LabelPlane): void {
         const entry = this.entries.get(mesh);
         if (entry !== undefined) {
             this.packer.give(entry.slot);
@@ -811,6 +825,7 @@ export class LabelAtlas {
      * @param canvas - What it is drawn from, at the entry's size.
      */
     private upload(entry: Entry, canvas: ICanvas): void {
+        this.uploads++;
         const internal = this.texture?.getInternalTexture();
         if (!internal) {
             return;
@@ -956,7 +971,7 @@ export class LabelAtlas {
             parentWorld: new Float32Array(16).fill(Number.NaN),
             parentFlag: Number.NaN,
             grandVersion: Number.NaN,
-            own: new Float64Array(11).fill(Number.NaN),
+            own: new Float64Array(19).fill(Number.NaN),
         });
         if (!readPlacement(entry.mesh, placedFrom)) {
             return;
@@ -966,7 +981,7 @@ export class LabelAtlas {
         // forced, which would force the graph root too and leave every other node's matrix stale.
         const { m } = syncWorldMatrix(entry.mesh);
         this.computed++;
-        const turn = this.turnOf(entry.mesh.billboardMode);
+        const turn = this.turnOf(entry.mesh.facing);
         const { undo } = this;
         for (let r = 0; r < 3; r++) {
             for (let c = 0; c < 3; c++) {
@@ -1004,24 +1019,15 @@ export class LabelAtlas {
      */
     private gather(at: number, entry: Entry): void {
         const { mesh } = entry;
-        // The plane's size, read again only when its vertices change: `getBoundingInfo` also rebuilds the plane's
-        // world box, which nothing reads on a plane drawn from the array, and at 10,000 labels cost more than the draw.
-        const positions = mesh.getVertexBuffer(VertexBuffer.PositionKind);
-        if (positions !== entry.positions) {
-            const half = mesh.getBoundingInfo().boundingBox.extendSize;
-            entry.positions = positions;
-            entry.sizeX = 2 * half.x;
-            entry.sizeY = 2 * half.y;
-        }
         const g = this.gathered;
         const o = at * GATHERED;
         const u = entry.unturned;
         for (let k = 0; k < 12; k++) {
             g[o + k] = u[k];
         }
-        g[o + 12] = entry.sizeX;
-        g[o + 13] = entry.sizeY;
-        g[o + 14] = mesh.billboardMode === Mesh.BILLBOARDMODE_ALL ? 1 : 0;
+        g[o + 12] = mesh.width;
+        g[o + 13] = mesh.height;
+        g[o + 14] = mesh.facing === Mesh.BILLBOARDMODE_ALL ? 1 : 0;
         const { slot } = entry;
         g[o + 15] = slot.x;
         g[o + 16] = slot.y;

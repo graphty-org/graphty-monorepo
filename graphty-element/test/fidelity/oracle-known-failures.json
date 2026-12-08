@@ -562,8 +562,8 @@
             "label.backgroundBorder": [],
             "edge.present": [],
             "edge.extra": [],
-            "edge.route": ["105->173#g0"],
-            "edge.curve": ["105->173#g0"],
+            "edge.route": [],
+            "edge.curve": [],
             "edge.color": ["776->6#g0"],
             "edge.width": [],
             "edge.opacity": [],
@@ -745,7 +745,7 @@
             "label.backgroundBorder": [],
             "edge.present": [],
             "edge.extra": [],
-            "edge.route": ["8->12#g0"],
+            "edge.route": [],
             "edge.curve": [],
             "edge.color": [],
             "edge.width": [],
@@ -28189,12 +28189,12 @@
             "frame.mirror": [],
             "frame.rotation": [],
             "frame.zoom": [],
-            "background": ["background"],
+            "background": [],
             "label.text": [],
             "label.offset": [],
             "label.lines": [],
             "label.anchor": [],
-            "stray.present": ["path@2263,35,2277,49","path@2266,41,2273,43"],
+            "stray.present": [],
             "label.rotation": []
         },
         "graphml-yfiles-html-ss13-tree@matched": {
@@ -28244,12 +28244,12 @@
             "frame.mirror": [],
             "frame.rotation": [],
             "frame.zoom": [],
-            "background": ["background"],
+            "background": [],
             "label.text": [],
             "label.offset": [],
             "label.lines": [],
             "label.anchor": [],
-            "stray.present": ["path@2263,35,2277,49","path@2266,41,2273,43"],
+            "stray.present": [],
             "label.rotation": []
         },
         "graphml-yfiles-html-stag-flowchart": {
@@ -40220,7 +40220,7 @@
             "label.background": [],
             "label.backgroundBorder": [],
             "stray.present": [],
-            "label.backgroundBox": ["label-shape-hexagon","label-shape-pill","label-shape-squircle"]
+            "label.backgroundBox": []
         },
         "yed-live-graphml-specimen-labels-p2": {
             "node.present": [],
@@ -40303,7 +40303,7 @@
             "label.background": [],
             "label.backgroundBorder": [],
             "stray.present": ["text@685,840,728,872"],
-            "label.backgroundBox": ["v2-label-shape-hexagon","v2-label-shape-pill"]
+            "label.backgroundBox": []
         },
         "yed-live-graphml-specimen-labels-p3@matched": {
             "node.present": [],
@@ -40334,7 +40334,7 @@
             "label.background": [],
             "label.backgroundBorder": [],
             "stray.present": ["text@685,840,728,872"],
-            "label.backgroundBox": ["v2-label-shape-hexagon","v2-label-shape-pill"]
+            "label.backgroundBox": []
         },
         "yed-live-graphml-specimen-labels-p4": {
             "node.present": [],
@@ -40471,7 +40471,7 @@
             "label.background": [],
             "label.backgroundBorder": [],
             "stray.present": [],
-            "label.backgroundBox": ["label-shape-hexagon","label-shape-pill","label-shape-squircle"]
+            "label.backgroundBox": []
         },
         "yed-live-graphml-specimen-mappings-bypass": {
             "node.present": [],

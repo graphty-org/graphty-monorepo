@@ -867,9 +867,6 @@ const GROUP_ICON_SIGNS: ReadonlyMap<string, readonly [string, number]> = new Map
 
 /** The size the icon paths above are drawn at. */
 const ICON_FRAME = 14;
-/** How far in from the group's top and its side yEd Live 8.5.16 puts an icon's box, past its `iconOffset`. */
-const GROUP_ICON_INSET = 4;
-
 /** What a GroupNodeStyle says about its icon. */
 export interface GroupIcon {
     /** `groupIcon` on an open group, `folderIcon` on a collapsed one */
@@ -880,14 +877,17 @@ export interface GroupIcon {
     readonly position: string;
     readonly size: number;
     readonly offset: number;
+    /** `tabInset`: how far in from the group's top and its side the icon's box sits, past `offset` */
+    readonly inset: number;
     readonly foregroundFill: string;
     readonly backgroundFill: string;
 }
 
 /**
  * The picture of a group's collapse or expand icon on its top tab, or null where it shows none. yEd Live 8.5.16 draws
- * the icon's box `iconSize` across, `iconOffset` plus 4 in from the group's top and from its trailing (right) side, or
- * from its leading side under `iconPosition="LEADING"` (`yed-live-graphml-specimen-groups-p2`, `-p3`, `-p4`).
+ * the icon's box `iconSize` across, `iconOffset` plus `tabInset` (4 unset) in from the group's top and from its trailing
+ * (right) side, or from its leading side under `iconPosition="LEADING"` (`yed-live-graphml-specimen-groups-p2`, `-p3`,
+ * `-p4`; `graphml-yfiles-html-ss13-tree`, tabInset 3 and iconOffset 2: its box centered 12 in from the top and right).
  * @param size - the group's size
  * @param size.width - its width
  * @param size.height - its height
@@ -904,7 +904,7 @@ export function groupIconPicture(
     if (glyph === undefined) {
         return null;
     }
-    const near = GROUP_ICON_INSET + icon.offset + icon.size / 2;
+    const near = icon.inset + icon.offset + icon.size / 2;
     const x = icon.position === "LEADING" ? near : size.width - near;
     const scale = Math.round((icon.size / ICON_FRAME) * 1e6) / 1e6;
     const shape = GROUP_ICON_BACKGROUNDS.get(icon.background);

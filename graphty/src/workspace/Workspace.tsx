@@ -175,11 +175,11 @@ export function Workspace({
         // saves in a project file, so each opened project is told it again.
         const author = readAuthor();
         const patch = {
-            ...(session.config.startingRows && session.config.editableBase && session.config.runPlacement === "top"
+            ...(session.config.startingRows && session.config.hideUnpainted && session.config.runPlacement === "top"
                 ? {}
                 : {
                       startingRows: true,
-                      editableBase: true,
+                      hideUnpainted: true,
                       runPlacement: "top" as const,
                       selectionStyle: { ...session.config.selectionStyle, color: SELECTED_HALO_COLOR },
                       pinnedStyle: PINNED_LOOK,

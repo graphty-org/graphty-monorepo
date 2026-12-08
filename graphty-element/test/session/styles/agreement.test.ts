@@ -361,6 +361,83 @@ describe("styles.agreement, how several elements look in one read", () => {
         harness.session.dispose();
     });
 
+    it("folds a label read from every node's own name without spelling a key per node (issue #11695)", async () => {
+        const keysAt = async (count: number): Promise<number> => {
+            const harness = makeSession({});
+            harness.add(
+                Array.from({ length: count }, (_, index) => ({
+                    id: `v${String(index)}`,
+                    name: `name ${String(index)}`,
+                })),
+                [],
+            );
+            const { styles } = harness.session;
+            await styles.add({
+                name: "Label",
+                target: "node",
+                selector: { match: "everything" },
+                encode: { "node.label": { by: "data.name" } },
+            });
+            const before = agreementCounters.keys;
+            const label = find(styles.agreement("graph", "node.label").channels, "node.label");
+            const keys = agreementCounters.keys - before;
+            assert.strictEqual(label?.state, "mixed");
+            const breakdown = label?.state === "mixed" ? label.breakdown : [];
+            assert.strictEqual(breakdown.length, count, "one share per name");
+            assert.isTrue(
+                breakdown.every((share) => share.count === 1),
+                "each name painted on one node",
+            );
+            assert.strictEqual(breakdown[0]?.value, "name 0", "shares of equal counts keep the order met");
+            harness.session.dispose();
+            return keys;
+        };
+
+        const small = await keysAt(1000);
+        const large = await keysAt(4000);
+        assert.strictEqual(large, small, "the keys spelled do not grow with the node count");
+        assert.isAtMost(large, 1, "a plain value is its own key");
+    });
+
+    it("spells a label's binding once for every reading a panel takes, however many nodes it names (issue #11695)", async () => {
+        const spelledAt = async (count: number): Promise<number> => {
+            const harness = makeSession({});
+            harness.add(
+                Array.from({ length: count }, (_, index) => ({
+                    id: `v${String(index)}`,
+                    name: `name ${String(index)}`,
+                })),
+                [],
+            );
+            const { styles } = harness.session;
+            const label = await styles.add({
+                name: "Label",
+                target: "node",
+                selector: { match: "everything" },
+                encode: { "node.label": { by: "data.name" } },
+            });
+            await styles.add(on("Fixed label", ["v0"], { "node.label": "fixed" }));
+            const before = agreementCounters.bindingsSpelled;
+            for (let round = 0; round < 3; round++) {
+                styles.agreement("graph");
+                styles.agreement("graph", "node.label");
+                styles.agreement("graph", undefined, { over: label.id });
+                styles.agreement("graph", undefined, { below: label.id, over: label.id });
+                styles.counts(label.id);
+            }
+            const over = find(styles.agreement("graph", undefined, { over: label.id }).channels, "node.label");
+            assert.strictEqual(over?.state, "mixed");
+            assert.strictEqual(over?.overridden, 1, "the fixed label paints over one of the row's nodes");
+            harness.session.dispose();
+            return agreementCounters.bindingsSpelled - before;
+        };
+
+        const small = await spelledAt(100);
+        const large = await spelledAt(2000);
+        assert.strictEqual(large, small, "the spellings do not grow with the node count");
+        assert.isAtMost(large, 1, "the one bound binding is spelled once, not once per reading");
+    });
+
     it("walks the stack once per set of layers that apply, not once per element", async () => {
         const styles = stylesOver(1000);
         const ids = Array.from({ length: 1000 }, (_, index) => `n${String(index)}`);

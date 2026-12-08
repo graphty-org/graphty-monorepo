@@ -2841,6 +2841,13 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
         whole: RENDER,
     },
     {
+        // A label's plane: where its label is drawn, how big, and whether it is shown; nothing a project saves.
+        name: "LabelPlane",
+        file: "src/meshes/LabelPlane.ts",
+        half: "renderer",
+        whole: RENDER,
+    },
+    {
         name: "NodeDragHandler",
         file: "src/NodeBehavior.ts",
         half: "renderer",
@@ -4340,6 +4347,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             pinnedStyle: READ,
             hoveredStyle: READ,
             startingRows: READ,
+            hideUnpainted: READ,
             editableBase: READ,
             timelineHiddenLook: READ,
             timelineHiddenAdded: READ,

@@ -24,6 +24,12 @@ import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
 import { batchUploadFrames } from "../meshes/FrameRoster";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { withoutEyeLine } from "../meshes/labelEyeLine";
+import {
+    isLabelPlaneMesh,
+    type LabelPlane,
+    labelPlaneMeshCount,
+    takeBuiltLabelPlaneMeshes,
+} from "../meshes/LabelPlane";
 import { screenFitFrames } from "../meshes/labelScreenFit";
 import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
 import { prepareOverlayShader } from "../meshes/overlayMaterial";
@@ -31,7 +37,7 @@ import { armPoolReserve, clearPoolReserve } from "../meshes/poolReserve";
 import { pulledEdgesDefault } from "../meshes/PulledLineBatch";
 import { modelsFreeing, modelsLoading } from "../models/ModelCache";
 import { texturesFreeing, texturesLoading } from "../models/TextureCache";
-import { collectResizedNodes, type Node, nodeKeepsMeshFor, type NodeRenderState } from "../Node";
+import { collectResizedNodes, type Node, nodeKeepsMeshFor, nodeRebuildsFor, type NodeRenderState } from "../Node";
 import { hoverUnderStillPointer } from "../NodeBehavior";
 import { drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
 import type { NodeMoves } from "../render/NodeMoveLog";
@@ -318,7 +324,11 @@ function centerOf(node: Node): { min: Vector3; max: Vector3 } {
  * @param labelMesh - The plane, or nothing.
  * @param inside - The hull of the nodes: a label strictly inside it is left out.
  */
-function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, inside: InnerHull | null = null): void {
+function growForLabel(
+    box: FramingBox,
+    labelMesh: LabelPlane | null | undefined,
+    inside: InnerHull | null = null,
+): void {
     if (!labelMesh) {
         return;
     }
@@ -336,7 +346,7 @@ function growForLabel(box: FramingBox, labelMesh: Mesh | null | undefined, insid
  * @param mesh - The mesh.
  * @param inside - The hull of the nodes: a mesh strictly inside it is left out.
  */
-function growForMesh(box: FramingBox, mesh: Mesh, inside: InnerHull | null = null): void {
+function growForMesh(box: FramingBox, mesh: Mesh | LabelPlane, inside: InnerHull | null = null): void {
     const { minimumWorld, maximumWorld, vectorsWorld } = mesh.getBoundingInfo().boundingBox;
     if (framingWalk.skipInside && boxInsideHull(inside, minimumWorld, maximumWorld)) {
         framingWalk.inside++;
@@ -1086,8 +1096,15 @@ export class UpdateManager implements Manager {
         // counter), so the scene holds the meshes it drew. Moving the counter then made a wait for
         // the final picture start over and wait out two more frames and their fences: about 40 ms
         // of selecting a node at 10k nodes.
-        this.meshAddedWatcher = scene.onNewMeshAddedObservable.add(() => {
-            if (!this.drawnFrameIsFinished) {
+        // A label plane's own mesh, built when its label leaves the label atlas, draws the label the atlas drew: the
+        // view changed, not what is drawn (see labelPlaneMeshCount).
+        this.meshAddedWatcher = scene.onNewMeshAddedObservable.add((mesh) => {
+            if (this.drawnFrameIsFinished) {
+                return;
+            }
+            if (isLabelPlaneMesh(mesh)) {
+                this.pending.viewChanged();
+            } else {
                 this.pending.changed();
             }
         });
@@ -2668,17 +2685,36 @@ export class UpdateManager implements Manager {
     ): { painted: [Node, NodePaint][]; taken: number; resized: ReadonlySet<Node>; rebuilt: boolean } {
         const painted: [Node, NodePaint][] = [];
         const planned = painter.peekNodes(size);
-        const existing: [Node, NodePaint][] = [];
-        for (const index of planned) {
-            const node = rows.get(index);
-            const paint = node === undefined ? null : this.paintOf(painter, index);
-            if (node !== undefined && paint !== null) {
-                existing.push([node, paint]);
+        /**
+         * The rows of `planned` that have a `Node`, with their paints.
+         * @param from - The first place in `planned`.
+         * @param to - The place after the last.
+         * @returns Each such row's `Node` and paint.
+         */
+        const existingIn = (from: number, to: number): [Node, NodePaint][] => {
+            const existing: [Node, NodePaint][] = [];
+            for (const index of planned.slice(from, to)) {
+                const node = rows.get(index);
+                const paint = node === undefined ? null : this.paintOf(painter, index);
+                if (node !== undefined && paint !== null) {
+                    existing.push([node, paint]);
+                }
             }
-        }
-
+            return existing;
+        };
+        // ONLY THE ROWS THE BATCH CAN TAKE ARE READ AHEAD. Whether a batch rebuilds a mesh was read from the paint of
+        // every row it planned, and a batch that rebuilds none stops at the clock: the frame that puts the nodes in
+        // view first paints 32 of them, yet read the paints of the 1,563 rows a 50,000-node batch plans, about 113 ms
+        // of the frame before the first label was drawn (issue #11695). The rows it is sure to take are read first;
+        // only when one of them rebuilds is the whole batch read and torn down together. Otherwise each later chunk
+        // is read as it is taken, and one that would rebuild a mesh is left for the next frame's batch.
+        // An unbounded call (`drawArrivedPaint`) applies the whole repaint, as before: every planned row is read.
+        const sure =
+            deadline === Number.POSITIVE_INFINITY ? planned.length : Math.min(planned.length, Math.max(least, 1));
+        const head = existingIn(0, sure);
+        const rebuilds = head.some(([node, paint]) => nodeRebuildsFor(node, paint));
         // one teardown for the whole batch, before any of it is painted (see `paintNodes`)
-        const rebuilt = releaseRebuiltMeshes(existing);
+        const rebuilt = releaseRebuiltMeshes(rebuilds ? [...head, ...existingIn(sure, planned.length)] : []);
         // Under "batched" too: a row built there is painted after each chunk (`paintBuiltSoFar`), not when
         // `buildRowsTogether` ends, so the clock sees its paint. Painted at the end, turning labels on built every
         // row's label in one task: 0.5 s at 1,000 nodes and 0.8-1.1 s at 5,000, against 0.1 and 0.15 s on objects.
@@ -2691,8 +2727,15 @@ export class UpdateManager implements Manager {
             resized = collectResizedNodes(() => {
                 while (taken < planned.length && !(stops && taken >= least && performance.now() >= deadline)) {
                     const end = stops
-                        ? Math.min(planned.length, taken === 0 ? Math.max(least, 1) : taken + NODE_PAINT_BATCH)
+                        ? Math.min(planned.length, taken === 0 ? sure : taken + NODE_PAINT_BATCH)
                         : planned.length;
+                    if (
+                        stops &&
+                        taken >= sure &&
+                        existingIn(taken, end).some(([node, paint]) => nodeRebuildsFor(node, paint))
+                    ) {
+                        break;
+                    }
                     const chunk = painter.takeNodes(end - taken);
                     taken = end;
                     this.notePaintedRows(chunk);
@@ -2843,7 +2886,8 @@ export class UpdateManager implements Manager {
             return undefined;
         }
 
-        return dataManagerInternals.buildRow(this.dataManager, id, taken);
+        // The paint read above, not read again by the build: no pass is painting while a frame paints (`syncStyles`).
+        return dataManagerInternals.buildRow(this.dataManager, id, taken, paint);
     }
 
     /** How many rows of each kind the last `W_OBJECT_CAP` reported. */
@@ -3034,7 +3078,10 @@ export class UpdateManager implements Manager {
         table: RowTable | null,
         planes: Plane[],
     ): Readonly<Vector3> | null {
-        if (node !== undefined) {
+        // A `Node` a batch draws (a labeled row, once labels were turned on before) is read from its row as well: its
+        // bounds compute its anchor's world matrix, about 55 ms over 50,000 such nodes on the frame that turns labels
+        // on again (issue #11695).
+        if (node !== undefined && (table === null || !node.drawnInBatch)) {
             return node.isDrawnInFrustum(planes) ? node.drawnWorldPosition : null;
         }
         if (table === null || row >= table.rows || table.isHidden(row)) {
@@ -3136,14 +3183,24 @@ export class UpdateManager implements Manager {
         // held that frame back by more than 100 ms (issue #11462). The frames after paint their share as before. A
         // frame that put none first (a load's rows no batch draws yet, a new size) paints its share too: cut to the
         // few, it only added a frame to the repaint.
-        const floor = this.paintInViewFirst(painter, rows, least) ? Math.min(least, FIRST_VIEW_PAINT) : least;
+        // Only the few, not the few at least: a frame after a slow one has that frame's length to paint in
+        // (`styleBudgetFor`), and the first frame of a label build at 50,000 nodes then built labels for 250 ms past
+        // its 32 before the first was drawn (issue #11695).
+        const promoted = this.paintInViewFirst(painter, rows, least);
+        const floor = promoted ? Math.min(least, FIRST_VIEW_PAINT) : least;
         const { resized, rebuilt } = disposeLabelsTogether(() => {
             const start = performance.now();
             const {
                 painted: batch,
                 taken,
                 ...painted
-            } = this.paintNodeBatch(painter, rows, this.nodeBatchSize(deadline - start, nodes), floor, deadline);
+            } = this.paintNodeBatch(
+                painter,
+                rows,
+                promoted && deadline !== Number.POSITIVE_INFINITY ? floor : this.nodeBatchSize(deadline - start, nodes),
+                floor,
+                deadline,
+            );
             if (painter.nodesFromBuildsOnly) {
                 for (const [node] of batch) {
                     this.builtNodesPainted.add(node);
@@ -4070,7 +4127,8 @@ export class UpdateManager implements Manager {
         const scene = this.graphContext.getScene();
         const now: ReadyKey = {
             content: this.pending.contentEpoch,
-            meshes: scene.meshes.length,
+            // A label plane's mesh built after a camera move is left out; see labelPlaneMeshCount.
+            meshes: scene.meshes.length - labelPlaneMeshCount(scene),
             layers: scene.effectLayers.length,
         };
         if (sameReadyKey(this.readyAt, now) || (!atDraw && sameReadyKey(this.passReadyAt, now))) {
@@ -6847,9 +6905,15 @@ export class UpdateManager implements Manager {
         const shownBefore = this.lastShownMeshes;
 
         this.lastShownMeshes = shown;
+        const labelMeshes = takeBuiltLabelPlaneMeshes(scene);
         if (shownChanged) {
-            // The frame on screen is no longer the finished one, whoever made the change.
-            this.pending.changed();
+            // The frame on screen is no longer the finished one, whoever made the change. Label planes' meshes that
+            // only draw labels the atlas drew, when they are the whole change, change the view alone.
+            if (onlyMeshesChanged(labelMeshes, meshCount - countBefore, (shown - shownBefore) >>> 0)) {
+                this.pending.viewChanged();
+            } else {
+                this.pending.changed();
+            }
         }
 
         // A SELECTION ONLY SHOWS, HIDES OR BUILDS HALOS, and a thaw for that cost a click at 99,000 nodes about 200 ms:
@@ -7398,6 +7462,30 @@ function shownMeshesChecksum(scene: Scene): number {
     }
 
     return sum;
+}
+
+/**
+ * Whether some meshes just built explain the whole change in a scene's meshes since the last frame: as many came, and
+ * those shown moved {@link shownMeshesChecksum} by what it moved.
+ * @param built - The meshes built.
+ * @param added - How many more meshes the scene holds.
+ * @param moved - What the checksum moved by, 32 bits.
+ * @returns True when they do.
+ */
+function onlyMeshesChanged(built: readonly AbstractMesh[], added: number, moved: number): boolean {
+    if (built.length === 0 || built.length !== added) {
+        return false;
+    }
+    let sum = 0;
+    for (const mesh of built) {
+        if (mesh.isDisposed()) {
+            return false;
+        }
+        if (shownMesh(mesh)) {
+            sum = (sum + meshWeight(mesh)) >>> 0;
+        }
+    }
+    return sum === moved;
 }
 
 /**

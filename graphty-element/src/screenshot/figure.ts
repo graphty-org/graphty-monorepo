@@ -19,6 +19,7 @@ import type { DrawnNodeSpot, Graph, NodeScreenPosition } from "../Graph";
 import { dataManagerInternals } from "../managers/DataManager";
 import type { ArrowCap } from "../meshes/ArrowCapBatch";
 import { EdgeMesh } from "../meshes/EdgeMesh";
+import type { LabelPlane } from "../meshes/LabelPlane";
 import type { NodeDecorationMetadata } from "../meshes/NodeDecorationMesh";
 import { type PulledHead, pulledHeadBatch, pulledHeadOf } from "../meshes/pulledHead";
 import { roundRowsEnds } from "../meshes/restPlacement";
@@ -518,7 +519,7 @@ function labelText(
  * @param graph - The graph.
  * @returns The panel, or undefined when the label has no solid one.
  */
-function labelPanel(label: RichTextLabel, mesh: Mesh, graph: Graph): FigureText["background"] {
+function labelPanel(label: RichTextLabel, mesh: LabelPlane, graph: Graph): FigureText["background"] {
     const { panel } = label;
     const color = panel === undefined ? null : toColorValue(panel.color);
     if (panel === undefined || color === null || (panel.gradient === undefined && color.a <= 0)) {

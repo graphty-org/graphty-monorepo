@@ -11,12 +11,9 @@ import { assert, describe, it } from "vitest";
 import { page } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-withoutFeatures(["file-styles"]);
 
 describe("a layer selecting by an unregistered algorithm", () => {
     it("leaves the Style layers tree drawn, with the layer's row", async () => {
@@ -31,7 +28,7 @@ describe("a layer selecting by an unregistered algorithm", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+        await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
         await session.styles.add({
             name: "Path",
             target: "node",

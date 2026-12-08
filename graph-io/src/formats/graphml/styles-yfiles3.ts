@@ -19,7 +19,7 @@ import { STYLE_ISSUE } from "../../styles/codes.js";
 import { valueColumns } from "../../styles/columns.js";
 import type { StyleNotes } from "../../styles/notes.js";
 import { plainCell } from "../../styles/plan/resolve.js";
-import type { StyleDialect, StyleTarget, StyleWorkBudget } from "../../styles/types.js";
+import type { GraphStyle, StyleDialect, StyleTarget, StyleWorkBudget } from "../../styles/types.js";
 import { META_KEY } from "./constants.js";
 import {
     BPMN_ARTIFACTS,
@@ -1134,8 +1134,9 @@ function putUntabbedPanel(size: Size, radius: number | null, put: PutValue): voi
  * Writes the picture of a GroupNodeStyle's icon on its tab (`groupIconPicture`): `groupIcon` (none unset) on an open
  * group, `folderIcon` (a plus unset) on a collapsed one, over a white round square (`iconBackgroundShape`,
  * `iconBackgroundFill`) in #AAAAAA (`iconForegroundFill`), 14 across (`iconSize`), as yEd Live 8.5.16 draws
- * `yed-live-graphml-specimen-groups-p2` to `-p4`.
- * ponytail: a tab on the top only, the one place the sheets draw an icon; another side's icon is not drawn.
+ * `yed-live-graphml-specimen-groups-p2` to `-p4`, and on a tab at the top's either end (`TOP_TRAILING` in
+ * `graphml-yfiles-html-ss13-tree`) where the top's own tab draws it.
+ * ponytail: a tab on the top only, the one place the drawings show an icon; another side's icon is not drawn.
  * @param refs - the references
  * @param style - the style
  * @param size - the group's size
@@ -1155,7 +1156,7 @@ function putGroupIcon(
 ): void {
     const { attr, color } = styleReader(refs, style, at);
     const sign = collapsed ? (attr("folderIcon") ?? "PLUS") : (attr("groupIcon") ?? "NONE");
-    if (position !== "TOP") {
+    if (!position.startsWith("TOP")) {
         return;
     }
     const number = (name: string, unset: number): number => canonNumber(attr(name) ?? unset, at("image")) ?? unset;
@@ -1166,6 +1167,7 @@ function putGroupIcon(
         position: attr("iconPosition") ?? "TRAILING",
         size: number("iconSize", 14),
         offset: number("iconOffset", 0),
+        inset: number("tabInset", 4),
         foregroundFill: color("iconForegroundFill") ?? "#aaaaaa",
         backgroundFill: color("iconBackgroundFill") ?? "#ffffff",
     });
@@ -2838,6 +2840,13 @@ const YFILES_LINE_HEIGHT = 1.5;
 /** The corner radius yEd Live 8.5.16 draws a `ROUND_RECTANGLE` label box with: rx="5" at 10 and at 12 px. */
 const LABEL_BOX_CORNER = 5;
 
+/** The label box shapes yEd Live 8.5.16 draws past the words' ends, as the panel shapes that draw them. */
+const LABEL_BOX_SHAPES = new Map([
+    ["PILL", "pill"],
+    ["SQUIRCLE", "pill"],
+    ["HEXAGON", "hexagon"],
+]);
+
 /**
  * Reads how a label style lays its words out: their alignment, its box's rounded corners and its wrapping.
  * @param ls - the label style
@@ -2846,8 +2855,15 @@ const LABEL_BOX_CORNER = 5;
  */
 function readLabelLayout(ls: StyleObject, size: number, put: PutValue): void {
     put("labelTextAlign", TEXT_ALIGNS.get(treeAttr(ls.e, "horizontalTextAlignment") ?? "") ?? null);
-    if (treeAttr(ls.e, "shape") === "ROUND_RECTANGLE") {
+    const shape = treeAttr(ls.e, "shape");
+    if (shape === "ROUND_RECTANGLE") {
         put("labelCornerRadius", LABEL_BOX_CORNER);
+    }
+    // yEd Live 8.5.16 draws a PILL, a SQUIRCLE and a HEXAGON label box as wide as the words plus its height, its ends
+    // half circles (a SQUIRCLE's nearly so) or points (yed-live-graphml-specimen-labels)
+    const ended = LABEL_BOX_SHAPES.get(shape ?? "");
+    if (ended !== undefined) {
+        put("labelBackgroundShape", ended);
     }
     const wrap = WRAPPINGS.get(treeAttr(ls.e, "wrapping") ?? "");
     const [width, height] = (treeAttr(ls.e, "maximumSize") ?? "").split(",").map(Number);
@@ -3128,6 +3144,28 @@ function readNodeGeometry(geometry: unknown, i: number, boxes: Float64Array, put
     return { width, height };
 }
 
+/** The canvas yEd Live 8.5.16 draws a graph saved under its dark theme on (graphml-yfiles-html-ss13-tree). */
+const YED_LIVE_DARK_CANVAS = "#0f0d13";
+
+/**
+ * The graph's background: yEd Live keeps the theme a graph was saved under in the graph's UserTags
+ * (`{"theme":{"name":"dark"}}`) and draws a dark one on its dark canvas. A light theme, or none, keeps the white canvas
+ * of yEd Live's defaults, so it sets nothing.
+ * @param snapshot - the graph
+ * @returns the graph's values
+ */
+function themeBackground(snapshot: GraphSnapshot): GraphStyle {
+    const tags = [...snapshot.graph].find((col) => col.meta.origin?.type?.endsWith("/UserTags") === true)?.meta.name;
+    const json = tags === undefined ? null : treeText(treeChild(plainCell(snapshot.graph.value(tags, 0)), "Json"));
+    let theme: unknown = null;
+    try {
+        theme = json === null ? null : (JSON.parse(json) as { theme?: { name?: unknown } } | null)?.theme?.name;
+    } catch {
+        // tags that are not JSON name no theme
+    }
+    return theme === "dark" ? { background: YED_LIVE_DARK_CANVAS } : {};
+}
+
 /**
  * The yFiles 3 styles of a graph.
  * @param snapshot - the graph
@@ -3162,5 +3200,5 @@ export function readYfiles3Styles(snapshot: GraphSnapshot, notes: StyleNotes, bu
             sample: `references deeper than ${String(MAX_REFERENCE_DEPTH)} or circular (${String(refs.cycles)})`,
         });
     }
-    return { node, edge };
+    return { node, edge, graph: themeBackground(snapshot) };
 }

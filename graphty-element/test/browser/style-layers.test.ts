@@ -255,7 +255,6 @@ describe("a new project's default look, on a rendered graph", () => {
         assert.lengthOf(session.styles.tree(), 1, "one row");
         for (const layer of stack) {
             assert.deepStrictEqual(layer.source, { by: "user" });
-            assert.isFalse(layer.locked);
         }
     });
 
@@ -633,7 +632,6 @@ describe("a stack that outlives its dataset", () => {
         const stack = session.styles.list();
 
         assert.strictEqual(stack.length, 2);
-        assert.isTrue(stack.every((layer) => !layer.locked));
     });
 });
 

@@ -2,13 +2,12 @@ import type { Observer } from "@babylonjs/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
-import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import type { LabelDeclutterOrder } from "../catalog/label-style";
 import type { NodeIdType } from "../config";
 import type { Edge } from "../Edge";
+import type { LabelPlane } from "../meshes/LabelPlane";
 import type { RichTextLabel } from "../meshes/RichTextLabel";
 import type { Node } from "../Node";
 import { DRAWN_POSITION_WRITES, drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
@@ -159,7 +158,7 @@ interface Entry {
     /** Compares ids without building a string per comparison. */
     idKey: string;
     /** The label plane the last pass measured; a rebuilt label is a different mesh. */
-    mesh: Mesh | null;
+    mesh: LabelPlane | null;
     /** Where the words sit on the plane, as fractions of it. Read once per label. */
     text: { left: number; right: number; top: number; bottom: number };
     x: number;
@@ -358,6 +357,9 @@ export class LabelDeclutter {
     private readonly corner = new Vector3();
     private readonly centreOnScreen = new Vector3();
     private readonly cornerOnScreen = new Vector3();
+    /** Half the last plane {@link LabelDeclutter.toScreen} put on screen, across and down, in pixels. */
+    private across = 0;
+    private down = 0;
 
     private constructor(
         private readonly scene: Scene,
@@ -823,7 +825,7 @@ export class LabelDeclutter {
      * @param view - The camera's view matrix, as numbers.
      * @returns False when the label is behind the camera or outside the view, so it takes no part.
      */
-    private project(entry: Entry, mesh: Mesh, camera: Camera, view: ArrayLike<number>): boolean {
+    private project(entry: Entry, mesh: LabelPlane, camera: Camera, view: ArrayLike<number>): boolean {
         const { viewport } = this;
         // The label's center from its NODE's world matrix, not its own. A label is a billboard,
         // so its own world matrix depends on the camera and is stale until the render
@@ -844,23 +846,19 @@ export class LabelDeclutter {
             return false;
         }
 
-        const extent = mesh.getBoundingInfo().boundingBox.extendSize;
         const scale = node.drawnWorldScaling;
-        const corner = this.corner.copyFrom(centre);
-        this.right.scaleAndAddToRef(extent.x * Math.abs(scale.x * mesh.scaling.x), corner);
-        this.up.scaleAndAddToRef(extent.y * Math.abs(scale.y * mesh.scaling.y), corner);
-        const c = Vector3.TransformCoordinatesToRef(centre, this.worldToPixels, this.centreOnScreen);
-        const k = Vector3.TransformCoordinatesToRef(corner, this.worldToPixels, this.cornerOnScreen);
+        const halfX = (mesh.width / 2) * Math.abs(scale.x * mesh.scaling.x);
+        const halfY = (mesh.height / 2) * Math.abs(scale.y * mesh.scaling.y);
+        const c = this.toScreen(centre, halfX, halfY);
         // Half the plane, on screen. The words are a part of it: `text` is where, from the
         // plane's top-left, so 0 maps to one half-extent before the center and 1 to one after.
-        const across = Math.abs(k.x - c.x);
-        const down = Math.abs(k.y - c.y);
+        const { across, down } = this;
         entry.cx = c.x;
         entry.cy = c.y;
         entry.across = across;
         entry.down = down;
-        entry.perPixelX = across > 0 ? (extent.x * Math.abs(scale.x * mesh.scaling.x)) / across : 0;
-        entry.perPixelY = down > 0 ? (extent.y * Math.abs(scale.y * mesh.scaling.y)) / down : 0;
+        entry.perPixelX = across > 0 ? halfX / across : 0;
+        entry.perPixelY = down > 0 ? halfY / down : 0;
         const { text } = entry;
         entry.left = c.x + (2 * text.left - 1) * across;
         entry.right = c.x + (2 * text.right - 1) * across;
@@ -928,7 +926,7 @@ export class LabelDeclutter {
      * else "shown".
      */
     private placeEdgeText(text: RichTextLabel, declutter: boolean): "edge-hidden" | "overlap" | "shown" {
-        const mesh = text.labelMesh as Mesh;
+        const mesh = text.labelMesh as LabelPlane;
         mesh.isVisible = true;
         if (!mesh.isEnabled()) {
             return "edge-hidden";
@@ -953,18 +951,36 @@ export class LabelDeclutter {
      * @param mesh - Its plane.
      * @returns False when it is behind the camera or outside the view, so it hides nothing.
      */
-    private measure(text: RichTextLabel, mesh: Mesh): boolean {
+    /**
+     * Put a camera-facing plane on screen: its center, returned, and half its width and height in pixels, left in
+     * {@link LabelDeclutter.across} and {@link LabelDeclutter.down}.
+     * @param centre - Its center, in the world.
+     * @param halfX - Half its width, in the world.
+     * @param halfY - Half its height, in the world.
+     * @returns Its center on screen.
+     */
+    private toScreen(centre: Vector3, halfX: number, halfY: number): Vector3 {
+        const corner = this.corner.copyFrom(centre);
+        this.right.scaleAndAddToRef(halfX, corner);
+        this.up.scaleAndAddToRef(halfY, corner);
+        const c = Vector3.TransformCoordinatesToRef(centre, this.worldToPixels, this.centreOnScreen);
+        const k = Vector3.TransformCoordinatesToRef(corner, this.worldToPixels, this.cornerOnScreen);
+        this.across = Math.abs(k.x - c.x);
+        this.down = Math.abs(k.y - c.y);
+        return c;
+    }
+
+    private measure(text: RichTextLabel, mesh: LabelPlane): boolean {
         const { camera } = this;
         if (!camera) {
             return false;
         }
 
         // An edge text hangs from a point, not a mesh, so its own position is in the world; a text
-        // that does have a parent is placed through the parent's world matrix.
-        const { parent } = mesh;
-        const anchored = parent instanceof TransformNode ? parent : null;
-        const centre = anchored
-            ? Vector3.TransformCoordinatesToRef(mesh.position, anchored.computeWorldMatrix(true), this.centre)
+        // that does have a parent is placed through the world matrix of the frame it hangs in.
+        const frame = mesh.frameMatrix(true);
+        const centre = frame
+            ? Vector3.TransformCoordinatesToRef(mesh.position, frame, this.centre)
             : this.centre.copyFrom(mesh.position);
         const { view } = this;
         const depth = centre.x * view[2] + centre.y * view[6] + centre.z * view[10] + view[14];
@@ -972,16 +988,11 @@ export class LabelDeclutter {
             return false;
         }
 
-        const extent = mesh.getBoundingInfo().boundingBox.extendSize;
-        const scaleX = Math.abs((anchored?.absoluteScaling.x ?? 1) * mesh.scaling.x);
-        const scaleY = Math.abs((anchored?.absoluteScaling.y ?? 1) * mesh.scaling.y);
-        const corner = this.corner.copyFrom(centre);
-        this.right.scaleAndAddToRef(extent.x * scaleX, corner);
-        this.up.scaleAndAddToRef(extent.y * scaleY, corner);
-        const c = Vector3.TransformCoordinatesToRef(centre, this.worldToPixels, this.centreOnScreen);
-        const k = Vector3.TransformCoordinatesToRef(corner, this.worldToPixels, this.cornerOnScreen);
-        const across = Math.abs(k.x - c.x);
-        const down = Math.abs(k.y - c.y);
+        const m = frame?.m;
+        const scaleX = Math.abs((m ? Math.hypot(m[0], m[1], m[2]) : 1) * mesh.scaling.x);
+        const scaleY = Math.abs((m ? Math.hypot(m[4], m[5], m[6]) : 1) * mesh.scaling.y);
+        const c = this.toScreen(centre, (mesh.width / 2) * scaleX, (mesh.height / 2) * scaleY);
+        const { across, down } = this;
         const words = text.drawnBounds;
         const { box, viewport } = this;
         box.left = c.x + (2 * words.left - 1) * across;
@@ -1005,7 +1016,7 @@ export class LabelDeclutter {
         let seen = 0;
         for (const edge of this.edges) {
             for (const text of edgeTexts(edge)) {
-                const mesh = text.labelMesh as Mesh;
+                const mesh = text.labelMesh as LabelPlane;
                 const { position } = mesh;
                 seen += position.x * 1.31 + position.y * 2.71 + position.z * 3.17 + mesh.uniqueId * 0.001 + 0.7;
                 if (mesh.isEnabled()) {
@@ -1172,7 +1183,7 @@ export class LabelDeclutter {
      * @param entry - The node.
      * @returns Its label plane, or null when it has none.
      */
-    private observe(entry: Entry): Mesh | null {
+    private observe(entry: Entry): LabelPlane | null {
         const { node } = entry;
         const mesh = node.label?.labelMesh ?? null;
         if (!mesh || mesh.isDisposed()) {
@@ -1280,7 +1291,7 @@ export class LabelDeclutter {
 
         for (const edge of this.edges) {
             for (const text of edgeTexts(edge)) {
-                (text.labelMesh as Mesh).isVisible = true;
+                (text.labelMesh as LabelPlane).isVisible = true;
             }
         }
     }
@@ -1303,7 +1314,7 @@ export class LabelDeclutter {
      * @param entry - The label.
      * @param mesh - Its plane.
      */
-    private unmove(entry: Entry, mesh: Mesh): void {
+    private unmove(entry: Entry, mesh: LabelPlane): void {
         if (entry.placed === null) {
             if (!mesh.position.equals(entry.home)) {
                 entry.home.copyFrom(mesh.position);
@@ -1775,7 +1786,7 @@ export class LabelDeclutter {
      * @param entry - The label, framed at the place it takes.
      * @param mesh - Its plane, at its own place.
      */
-    private move(entry: Entry, mesh: Mesh): void {
+    private move(entry: Entry, mesh: LabelPlane): void {
         const { text } = entry;
         // The plane's center from the words' rectangle: the inverse of `frame`.
         const x = entry.left - (2 * text.left - 1) * entry.across;

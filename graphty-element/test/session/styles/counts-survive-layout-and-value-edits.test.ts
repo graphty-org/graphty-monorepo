@@ -43,24 +43,34 @@ const WINDOW: LayerSpec = {
  * @returns The outcome.
  */
 function scored(context: RunExecutionContext): Promise<RunOutcome> {
+    return scoredAs("score", context);
+}
+
+/**
+ * A run that scores every node of the chain by its row, under a field name of the caller's.
+ * @param field - The field's name: `value` is the one a PageRank run's own layer reads.
+ * @param context - The run being executed.
+ * @returns The outcome.
+ */
+function scoredAs(field: string, context: RunExecutionContext): Promise<RunOutcome> {
     return Promise.resolve({
         result: createRunResult({
             runId: context.runId,
             shape: "node-metric",
             fields: [
                 {
-                    name: "score",
+                    name: field,
                     plainName: "Score",
-                    technicalName: "score",
+                    technicalName: field,
                     kind: "node",
                     type: "number",
-                    path: `results.${context.runId}.score`,
+                    path: `results.${context.runId}.${field}`,
                 },
             ],
             measured: { nodes: scoredNodes, edges: 0 },
             nodes: Array.from({ length: scoredNodes }, (_unused, i) => ({
                 id: `n${String(i)}`,
-                values: { score: i },
+                values: { [field]: i },
             })),
             caveats: { exact: true, direction: "as-loaded", precision: "f64", method: "test", facts: [], notes: [] },
             durationMs: 1,
@@ -73,9 +83,12 @@ function scored(context: RunExecutionContext): Promise<RunOutcome> {
  * @param count - How many nodes.
  * @returns The session.
  */
-async function chain(count = NODES): Promise<GraphSession> {
+async function chain(
+    count = NODES,
+    execute: (context: RunExecutionContext) => Promise<RunOutcome> = scored,
+): Promise<GraphSession> {
     scoredNodes = count;
-    const session = createGraphSession({ runs: { execute: scored } });
+    const session = createGraphSession({ runs: { execute } });
     await session.config.set({ startingRows: true });
     const nodes = Array.from({ length: count }, (_unused, i) => ({ id: `n${String(i)}`, kind: `k${String(i % 4)}` }));
     const edges = Array.from({ length: count - 1 }, (_unused, i) => ({
@@ -495,5 +508,254 @@ describe("a run's layer keeps what it cannot move (issue #11696)", () => {
         assert.deepEqual(JSON.parse(JSON.stringify(kept)), JSON.parse(JSON.stringify(readPanel(fresh))));
         session.dispose();
         fresh.dispose();
+    });
+});
+
+/**
+ * What the graphty app's Style panel reads for a run's own layer: every layer's counts, the
+ * legend, and the agreement over the layer's row and beneath it.
+ * @param session - The session.
+ * @param row - The run layer's row.
+ */
+function readRunRow(session: GraphSession, row: string): void {
+    readAll(session);
+    session.styles.agreement("graph", undefined, { over: row });
+    session.styles.agreement("graph", undefined, { below: row, over: row });
+}
+
+describe("a run's own layer is walked once while its repaint lands (issue #11696)", () => {
+    for (const count of [1000, 4000]) {
+        it(`reads on every event after the first walk nothing, at ${String(count)} nodes`, async () => {
+            const session = await chain(count);
+            readAll(session);
+            readAll(session);
+            const seen: { mark?: { walks: number; tests: number } } = {};
+            // As a panel listening without waiting for the frame does: a read on every event the
+            // run tells, from the change that adds its layer to the run's "end" after its repaint.
+            const read = (): void => {
+                const layer = session.styles.list().find((each) => each.source.by === "run");
+                if (layer === undefined) {
+                    return;
+                }
+                readRunRow(session, layer.row ?? layer.id);
+                seen.mark ??= work();
+            };
+            const stops = (["project:changed", "run:changed", "history:changed", "style:changed"] as const).map(
+                (event) => session.on(event, read),
+            );
+            await session.runs.start("pagerank");
+            await session.styles.settled();
+            read();
+            for (const stop of stops) {
+                stop();
+            }
+            const { mark } = seen;
+            assert.isDefined(mark, "the run added its layer");
+            const done = work();
+            assert.deepEqual(
+                { walks: done.walks - mark.walks, tests: done.tests - mark.tests },
+                { walks: 0, tests: 0 },
+                "the reads after the first, as the result is told and the repaint lands, walk nothing",
+            );
+            session.dispose();
+        });
+    }
+});
+
+describe("a reading taken before a run's layer is repainted is kept (issue #11770)", () => {
+    it("is not walked again when the repaint lands", async () => {
+        // Scored under the field the run's own layer reads, so the layer paints what it matches.
+        const session = await chain(2000, (context) => scoredAs("value", context));
+        readAll(session);
+        readAll(session);
+        const seen: { first?: { work: { walks: number; tests: number }; ended: boolean; over: string } } = {};
+        let ended = false;
+        // One reading, taken on the first change that shows the run's layer: before the pass that
+        // paints it, which the run's "end" waits for.
+        const read = (): void => {
+            const layer = session.styles.list().find((each) => each.source.by === "run");
+            if (layer === undefined || seen.first !== undefined) {
+                return;
+            }
+            const row = layer.row ?? layer.id;
+            readRunRow(session, row);
+            seen.first = {
+                work: work(),
+                ended,
+                over: JSON.stringify(session.styles.agreement("graph", undefined, { over: row })),
+            };
+        };
+        const stops = [
+            ...(["project:changed", "history:changed", "style:changed"] as const).map((event) =>
+                session.on(event, read),
+            ),
+            session.on("run:changed", (change) => {
+                read();
+                ended ||= change.phase === "end";
+            }),
+        ];
+        await session.runs.start("pagerank");
+        await session.styles.settled();
+        for (const stop of stops) {
+            stop();
+        }
+        const { first } = seen;
+        assert.isDefined(first, "the run added its layer");
+        assert.isFalse(first.ended, "the reading was taken before the run's repaint ended it");
+        const layer = session.styles.list().find((each) => each.source.by === "run");
+        assert.isDefined(layer);
+        const row = layer.row ?? layer.id;
+        readRunRow(session, row);
+        const done = work();
+        assert.deepEqual(
+            { walks: done.walks - first.work.walks, tests: done.tests - first.work.tests },
+            { walks: 0, tests: 0 },
+            "the reading after the repaint walks nothing",
+        );
+        assert.strictEqual(
+            JSON.stringify(session.styles.agreement("graph", undefined, { over: row })),
+            first.over,
+            "the reading before the repaint already answered what the repaint painted",
+        );
+        session.dispose();
+    });
+});
+
+describe("a run landing keeps the counts of the layers that read no result (issue #11798)", () => {
+    /**
+     * The walks and selector tests one read of each layer's counts costs.
+     * @param session - The session.
+     * @returns The work by layer name.
+     */
+    const workByLayer = (session: GraphSession): Record<string, number> =>
+        Object.fromEntries(
+            session.styles.list().map((layer) => {
+                const before = countCounters.walks + countCounters.ownTests + drawnCounters.walks;
+                session.styles.counts(layer.id);
+                return [layer.name, countCounters.walks + countCounters.ownTests + drawnCounters.walks - before];
+            }),
+        );
+
+    it("walks only the layers the run's result reaches", async () => {
+        const session = await chain(2000, (context) => scoredAs("value", context));
+        readAll(session);
+        readAll(session);
+        await session.runs.start("pagerank");
+        await session.styles.settled();
+        const work = workByLayer(session);
+        const run = session.styles.list().find((layer) => layer.source.by === "run");
+        assert.isDefined(run);
+        // Before the fix every layer was counted again: the time window's layer walked 2,000 nodes. The run's
+        // layer paints over the color of the first kind's layer, so that one is counted again.
+        assert.deepInclude(work, { [ARROWS.name]: 0, [WINDOW.name]: 0 });
+        assert.isAbove(work[KIND_ONE.name], 0, "the run's layer paints over its color");
+        assert.isAbove(work[run.name], 0, "the run's own layer reads the result");
+        assert.deepEqual(
+            Object.values(workByLayer(session)).filter((walks) => walks > 0),
+            [],
+            "a second read walks nothing",
+        );
+        session.dispose();
+    });
+
+    it("counts a layer that reads a result again when a re-run moves it, by path or by a measure step", async () => {
+        // Each execution scores a different share of the nodes 1: half, then a quarter, then an eighth.
+        let executions = 0;
+        const session = await chain(1000, (context) => {
+            executions++;
+            const share = 1000 / 2 ** executions;
+            return Promise.resolve({
+                result: createRunResult({
+                    runId: context.runId,
+                    shape: "node-metric",
+                    fields: [
+                        {
+                            name: "value",
+                            plainName: "Score",
+                            technicalName: "value",
+                            kind: "node",
+                            type: "number",
+                            path: `results.${context.runId}.value`,
+                        },
+                    ],
+                    measured: { nodes: 1000, edges: 0 },
+                    nodes: Array.from({ length: 1000 }, (_unused, i) => ({
+                        id: `n${String(i)}`,
+                        values: { value: i < share ? 1 : 0 },
+                    })),
+                    caveats: {
+                        exact: true,
+                        direction: "as-loaded",
+                        precision: "f64",
+                        method: "t",
+                        facts: [],
+                        notes: [],
+                    },
+                    durationMs: 1,
+                }),
+            });
+        });
+        await session.runs.start("pagerank", undefined, { style: false });
+        const [run] = session.runs.list();
+        assert.isDefined(run);
+        await session.styles.add({
+            name: "Scored one",
+            target: "node",
+            selector: { match: "rule", where: { kind: "range", attribute: `results.${run.id}.value`, min: 1, max: 1 } },
+            set: { "node.size": 3 },
+        });
+        // A union rule's measure step reads an algorithm's result by naming the algorithm, never a path.
+        await session.styles.add({
+            name: "Measured",
+            target: "node",
+            selector: {
+                match: "rule",
+                where: {
+                    kind: "union",
+                    side: "nodes",
+                    within: "graph",
+                    branches: [
+                        {
+                            start: "all",
+                            steps: [
+                                {
+                                    op: "keep",
+                                    rule: {
+                                        kind: "measure",
+                                        algorithm: "pagerank",
+                                        field: "value",
+                                        test: { kind: "range", min: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            },
+            set: { "node.opacity": 0.5 },
+        });
+        await session.styles.settled();
+        const ones = (each: (typeof session.runs.list extends () => readonly (infer R)[] ? R : never) | undefined) =>
+            session.data.nodes().filter((node) => each?.result?.node(node.id)?.value === 1).length;
+        const scored = idOf(session, "Scored one");
+        const measured = idOf(session, "Measured");
+        const before = {
+            scored: session.styles.counts(scored).matched,
+            measured: session.styles.counts(measured).matched,
+        };
+        assert.strictEqual(before.scored, ones(run));
+        // Re-run every PageRank run: the one the path names and the one the measure step started.
+        for (const each of session.runs.list()) {
+            await each.rerun();
+        }
+        await session.styles.settled();
+        const after = {
+            scored: session.styles.counts(scored).matched,
+            measured: session.styles.counts(measured).matched,
+        };
+        assert.strictEqual(after.scored, ones(session.runs.list().find((each) => each.id === run.id)));
+        assert.notStrictEqual(after.scored, before.scored, "the re-run's result is counted");
+        assert.notStrictEqual(after.measured, before.measured, "the measure step's re-run is counted");
+        session.dispose();
     });
 });

@@ -39,7 +39,7 @@ async function openScene(): Promise<GraphSession> {
     const ids = Array.from({ length: 9 }, (_, i) => `n${String(i)}`);
     await session.data.addNodes(ids.map((id, i) => ({ id, kind: KINDS[i % 3] })));
     await session.data.addEdges(ids.map((id, i) => ({ source: id, target: ids[(i + 1) % ids.length] })));
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     await session.styles.settled();
     return session;
 }

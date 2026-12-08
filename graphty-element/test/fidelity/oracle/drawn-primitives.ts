@@ -81,15 +81,23 @@ export function inkedLines(d: DrawnLabel, box: PBox): PBox {
 }
 
 /**
- * The class of a label panel's outline: a disc, a rounded rectangle or a rectangle.
+ * The class of a label panel's outline: a disc, a rounded rectangle, a rectangle or, pointed, another shape.
  * @param bg - the panel
  * @param bg.circle - whether it is a disc
+ * @param bg.pointed - whether its ends come to a point (a hexagon)
  * @param bg.rounded - whether its corners are rounded
  * @returns the class
  */
-function panelShape(bg: { circle: boolean; rounded: boolean }): "ellipse" | "roundrect" | "rect" {
+function panelShape(bg: {
+    circle: boolean;
+    rounded: boolean;
+    pointed?: boolean;
+}): "ellipse" | "roundrect" | "rect" | "other" {
     if (bg.circle) {
         return "ellipse";
+    }
+    if (bg.pointed === true) {
+        return "other";
     }
     return bg.rounded ? "roundrect" : "rect";
 }

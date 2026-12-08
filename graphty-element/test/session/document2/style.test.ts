@@ -203,10 +203,7 @@ describe("the style codec writes", () => {
         const opened = await blankSession();
         await open(opened, section);
         assert.deepEqual(
-            opened.styles
-                .list()
-                .filter((each) => !each.locked)
-                .map((each) => [each.name, each.enabled]),
+            opened.styles.list().map((each) => [each.name, each.enabled]),
             [
                 ["Busy", true],
                 ["Quiet", false],
@@ -318,11 +315,7 @@ describe("the style codec reads", () => {
             selector: { match: "everything" },
             set: { "node.size": 3 },
         });
-        const names = (): string[] =>
-            session.styles
-                .list()
-                .filter((each) => !each.locked)
-                .map((each) => each.name);
+        const names = (): string[] => session.styles.list().map((each) => each.name);
         await open(session, file([layer({ set: { "node.size": 2 } })]));
         assert.deepEqual(names(), ["Mine", "One"]);
         await session.undo();
@@ -335,11 +328,7 @@ describe("the style codec reads", () => {
         const { text } = await source.project.save({ format: 2, sections: ["style"], form: "section" });
         const session = await blankSession();
         await session.styles.add({ name: "Mine", target: "node", selector: { match: "state", state: "selected" } });
-        const names = (): string[] =>
-            session.styles
-                .list()
-                .filter((each) => !each.locked)
-                .map((each) => each.name);
+        const names = (): string[] => session.styles.list().map((each) => each.name);
         await session.project.open(text, { styleMode: "replace" });
         assert.deepEqual(names(), ["Kept"]);
         await session.undo();
@@ -389,7 +378,7 @@ describe("the style codec reads", () => {
             "/layers/0/set/node.colour",
             "/layers/0/set/node.shape",
         ]);
-        const [applied] = session.styles.list().filter((each) => !each.locked);
+        const [applied] = session.styles.list();
         assert.deepEqual(applied.set, { "node.size": 2 });
         assert.deepEqual((await saveStyle(session)).section.layers, written.layers);
     });
@@ -433,7 +422,7 @@ describe("the style codec reads", () => {
             assert.include(pointers, pointer);
         }
 
-        const applied = session.styles.list().filter((each) => !each.locked);
+        const applied = session.styles.list();
         assert.deepEqual(
             applied.map((each) => [each.set, each.encode ?? {}]),
             [
@@ -471,7 +460,7 @@ describe("the style codec reads", () => {
             },
             true,
         );
-        const [applied] = session.styles.list().filter((each) => !each.locked);
+        const [applied] = session.styles.list();
         assert.deepEqual(applied.selector, { match: "has", path: "results.team__hubs.value" });
         // Saved again, the run is named by its `as`.
         assert.deepEqual((await saveStyle(session)).section.layers, style.layers);
@@ -479,6 +468,31 @@ describe("the style codec reads", () => {
 });
 
 describe("the version 2 style section's own rules", () => {
+    it("opens a layer a file says the element made as an ordinary layer anyone may change", async () => {
+        const session = await blankSession();
+        const written = {
+            kind: "graphty-style",
+            version: 2,
+            generator: { name: "test", version: "0" },
+            layers: [
+                {
+                    id: "x",
+                    name: "Node defaults",
+                    source: { by: "element", reason: "default" },
+                    selector: { match: "everything" },
+                    set: { "node.size": 2 },
+                },
+            ],
+        };
+        await open(session, written);
+        const layer = session.styles.list().find((each) => each.name === "Node defaults");
+        assert.isDefined(layer);
+        assert.deepStrictEqual(layer.source, { by: "user" });
+        await session.styles.update(layer.id, { set: { "node.size": 3 } });
+        await session.styles.remove(layer.id);
+        assert.isUndefined(session.styles.get(layer.id));
+    });
+
     it("writes no layer kind, value labels by path, and reports a layer kind read as unknown", async () => {
         const session = await blankSession();
         await session.data.addNodes([{ id: "a", mcc: "5947" }]);
@@ -566,7 +580,7 @@ describe("the version 2 style section's own rules", () => {
             problems.filter((problem) => problem.code === "W_REFERENCE_UNBOUND"),
             [{ code: "W_REFERENCE_UNBOUND", params: { section: "style", pointer: "/layers/0", ref: "pagerank" } }],
         );
-        const [applied] = session.styles.list().filter((each) => !each.locked);
+        const [applied] = session.styles.list();
         assert.deepEqual(applied.selector, { match: "has", path: "results.pagerank.value" });
     });
 
@@ -684,10 +698,7 @@ describe("paths in a style section are renamed by token", () => {
             { columns: { node } },
             { canned: new Map(), restoreDerived: () => undefined, beforeReplace: () => undefined, name: null },
         );
-        return session.styles
-            .list()
-            .filter((each) => !each.locked)
-            .map((each) => ({ selector: each.selector, encode: each.encode }));
+        return session.styles.list().map((each) => ({ selector: each.selector, encode: each.encode }));
     }
 
     const layer = (id: string, selector: JsonObject, encode?: JsonObject): JsonObject => ({

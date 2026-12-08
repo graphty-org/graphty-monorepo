@@ -48,7 +48,7 @@ async function lesMis(): Promise<GraphSession> {
  * @returns The layers, bottom first.
  */
 function own(styles: GraphSession["styles"]): ReturnType<GraphSession["styles"]["list"]> {
-    return styles.list().filter((layer) => !layer.locked);
+    return styles.list();
 }
 
 /**

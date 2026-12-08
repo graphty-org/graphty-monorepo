@@ -321,7 +321,6 @@ import type {
     SourceSettings,
 } from "./sources/types";
 import { computeDistances, computeFingerprint, computeStatistics, defaultDistanceSources } from "./statistics";
-import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
 import { expressionPaths, quotePath } from "./styles/predicate";
 import { STRUCTURE_VALUES, structureValuesOf } from "./styles/sources";
@@ -635,11 +634,6 @@ interface PageSources {
      * @returns the candidates
      */
     timeCandidates?(): readonly { readonly kind: "node" | "edge"; readonly column: string }[];
-    /**
-     * Whether the file styles experiment is on; absent reads on.
-     * @returns true when it is
-     */
-    fileStyles?(): boolean;
     /**
      * Whether the source-steps experiment is on; absent reads off.
      * @returns true when it is
@@ -1327,6 +1321,12 @@ export class SessionData implements SessionDataApi {
     private derived: Derived | null = null;
     /** The statistics of each working graph view read, kept while the view is. */
     private readonly viewStatistics = new WeakMap<WorkingView, GraphStatistics>();
+    /**
+     * The last `readableValues()` list, and everything it was built from (issue #11770): the
+     * graphty app reads it several times a render.
+     */
+    private readableHeld: { readonly from: readonly unknown[]; readonly values: readonly ReadableValue[] } | null =
+        null;
     /** `distances()` answers, by the graph searched and then by how many sources it searched from. */
     private readonly heldDistances = new WeakMap<GraphSnapshot, Map<number, GraphDistances>>();
     /** The columns' figures over what one view shows, and the whole graph's columns they were laid on. */
@@ -1864,11 +1864,6 @@ export class SessionData implements SessionDataApi {
      */
     async import(source: DataSourceInput, options: LoadChoices & SourceLoadOptions = {}): Promise<void> {
         this.requireLive("import");
-
-        // Refused before anything is read, a network source's fetch included.
-        if (asksFileStyles({ ...options, source }) && this.pages.fileStyles?.() === false) {
-            throw featureOff("file-styles", "styles");
-        }
 
         // An abort stops the load wherever it is -- waiting for its turn, reading the file or the
         // URL, or between two chunks -- and the import rejects with the caller's own reason; the
@@ -2989,8 +2984,7 @@ export class SessionData implements SessionDataApi {
         options: { readonly signal?: AbortSignal; readonly onto?: "graph"; readonly guess?: "names" | "values" } = {},
     ): Promise<Draft> {
         this.heldDraft?.dispose();
-        // With the file styles experiment off a draft does not say what styles the file carries.
-        const styles = this.pages.fileStyles?.() === false ? null : await draftStyles(read, options.signal);
+        const styles = await draftStyles(read, options.signal);
         const draft = new Draft(
             read,
             {
@@ -8316,23 +8310,44 @@ export class SessionData implements SessionDataApi {
                 runs.push(run);
             }
         }
-
-        return readableValues({
+        const directed = ["directed", "mixed"].includes(this.statistics({ scope: "all" }).directedness);
+        const attributes = this.columns();
+        const element = this.describedColumns().readable;
+        const { styles } = this.writes.readers();
+        // Kept while every input is the same object: the columns and the readable paths are each
+        // kept per revision, and a run's result, the declarations and the style stack are replaced,
+        // never edited, when they change.
+        const from = [
             snapshot,
-            directed: ["directed", "mixed"].includes(this.statistics({ scope: "all" }).directedness),
-            attributes: this.columns(),
-            element: this.describedColumns().readable,
+            directed,
+            attributes,
+            element,
+            declarations,
+            styles,
+            ...runs.flatMap((run) => [run.id, run.result]),
+        ];
+        const held = this.readableHeld;
+        if (held?.from.length === from.length && held.from.every((each, at) => each === from[at])) {
+            return held.values;
+        }
+
+        const values = readableValues({
+            snapshot,
+            directed,
+            attributes,
+            element,
             declarationOf: (column) => declarations.get(declarationKey(column)),
             runs,
             layersReading: (path, on) =>
-                this.writes
-                    .readers()
-                    .styles.filter(
+                styles
+                    .filter(
                         ({ layer, reads }) =>
                             layer.target === on && reads.some((read) => read === path || read.startsWith(`${path}.`)),
                     )
                     .map(({ layer }) => ({ kind: "layer" as const, id: layer.id })),
         });
+        this.readableHeld = { from, values };
+        return values;
     }
 
     /**
@@ -10366,7 +10381,7 @@ function renamedRows(
 function pushLayerRenames(steps: SessionCommand[], styles: readonly CompiledLayer[], rename: ColumnRename): void {
     const { kind, from, name } = rename;
     for (const { layer } of styles) {
-        if (layer.locked || layer.target !== kind) {
+        if (layer.target !== kind) {
             continue;
         }
 

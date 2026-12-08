@@ -339,7 +339,7 @@ export async function writeLine(
     const home = scope ?? fresh?.selector;
     const own = [...layers]
         .reverse()
-        .find((layer) => !layer.locked && (!everything || home === undefined || sameSelector(layer.selector, home)));
+        .find((layer) => !everything || home === undefined || sameSelector(layer.selector, home));
     // A literal that combines with what lies beneath is an encoding of the value; a plain one is set.
     const combined = "value" in write && write.combine !== undefined && write.combine !== "replace";
     const literal = "value" in write && !combined ? { [channel]: write.value } : undefined;
@@ -396,10 +396,7 @@ function encodeOf(
  */
 function othersWriting(layers: readonly Layer[], own: Layer | undefined, channel: EncodeKey): Layer[] {
     return layers.filter(
-        (layer) =>
-            !layer.locked &&
-            layer !== own &&
-            (setOf(layer, channel) !== undefined || layer.encode?.[channel] !== undefined),
+        (layer) => layer !== own && (setOf(layer, channel) !== undefined || layer.encode?.[channel] !== undefined),
     );
 }
 
@@ -911,7 +908,7 @@ export function startFor(
             return beneath;
         }
     }
-    const selector = ctx.layers.find((layer) => !layer.locked)?.selector ?? ctx.fresh?.selector;
+    const selector = ctx.layers[0]?.selector ?? ctx.fresh?.selector;
     return startingValue(descriptor, ctx.session, selector);
 }
 

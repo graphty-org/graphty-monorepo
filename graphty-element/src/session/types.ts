@@ -3259,7 +3259,6 @@ export interface LoadDraft {
     /**
      * Whether the file carries styles a load with `styles: "file"` would draw, and how many rules
      * they hold per kind; null when the format cannot carry styles or the file holds none.
-     * @experimental file-styles
      */
     readonly styles: {
         /** Whether the file declares styles. */
@@ -3271,7 +3270,6 @@ export interface LoadDraft {
 
 /**
  * How many rules a file's styles hold.
- * @experimental file-styles
  */
 export interface FileStyleSummary {
     /** The rules for nodes. */
@@ -3621,17 +3619,16 @@ export interface LoadChoices extends ImportOptions {
     /**
      * `"file"` draws the file's own styles -- its colors, sizes, shapes, labels and the rest --
      * as style layers above the element's base layers, in the same step, so the graph looks as
-     * it does in the program that wrote the file. `"none"` (the default) loads the data alone.
+     * it does in the program that wrote the file; this is the default. `"none"` loads the data
+     * alone, leaving the file's own look out.
      * `lastImport().styles` says which layers the file made and what could not be drawn.
      * `catalog.formats()` says which formats can carry styles (`styles.read`).
      *
      * OPEN UNION: later releases may add choices.
-     * @experimental file-styles
      */
     readonly styles?: "file" | "none";
     /**
      * How a file's styles are turned into layers, when `styles` is `"file"`.
-     * @experimental file-styles
      */
     readonly styleOptions?: FileStyleOptions;
 }
@@ -7600,13 +7597,22 @@ export interface ProjectConfig {
      */
     readonly startingRows: boolean;
     /**
-     * Whether the element's base look (every node and edge value it draws before any layer says
-     * otherwise) is held by the Everything starting row as ordinary values a reader can edit or
-     * remove, instead of by the element's two locked base layers. False by default. With it on, the
-     * locked base layers paint nothing, the Everything row is written holding the base values when
-     * {@link ProjectConfig.startingRows} turns on (in the same `config.set` or after), and an element that no shown layer
-     * paints is not drawn: hiding the Everything row hides every element no other shown layer
-     * paints, and an element a shown layer paints stays drawn in that layer's look.
+     * Whether an element that no shown layer paints is drawn hidden. False by default: such an
+     * element is drawn in the element's own defaults. With it on, hiding the Everything row hides
+     * every element no other shown layer paints, and an element a shown layer paints stays drawn
+     * in that layer's look.
+     *
+     * ```ts
+     * await session.config.set({ startingRows: true, hideUnpainted: true });
+     * await session.styles.hideRow(everythingRowId, true); // what no other row paints disappears
+     * ```
+     * @since 3.40.0
+     */
+    readonly hideUnpainted: boolean;
+    /**
+     * The old name of {@link ProjectConfig.hideUnpainted}: on, it hides an element no shown layer
+     * paints just as `hideUnpainted` does.
+     * @deprecated Use {@link ProjectConfig.hideUnpainted}.
      * @since 3.26.0
      */
     readonly editableBase: boolean;
@@ -7789,7 +7795,12 @@ export interface ProjectConfigPatch {
     readonly hoveredStyle?: GraphSelectionStyleInput;
     /** See {@link ProjectConfig.startingRows}. */
     readonly startingRows?: boolean;
-    /** See {@link ProjectConfig.editableBase}. */
+    /** See {@link ProjectConfig.hideUnpainted}. */
+    readonly hideUnpainted?: boolean;
+    /**
+     * See {@link ProjectConfig.editableBase}.
+     * @deprecated Use `hideUnpainted`.
+     */
     readonly editableBase?: boolean;
     /** See {@link ProjectConfig.timelineHiddenLook}. */
     readonly timelineHiddenLook?: "hidden" | "ghost";

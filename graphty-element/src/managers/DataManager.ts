@@ -539,9 +539,10 @@ export const dataManagerInternals = {} as {
     unbuiltRecord(manager: DataManager, index: number): Record<string | number, unknown> | undefined;
     /**
      * Build the `Node` of a row stored with no `Node` yet, and hand it back. `paintedNow` says the caller paints the
-     * row on this frame (a repaint batch that took it), so it is not queued to be painted again.
+     * row on this frame (a repaint batch that took it), so it is not queued to be painted again; `paint` is the row's
+     * paint that caller already read, so it is not built again.
      */
-    buildRow(manager: DataManager, id: NodeIdType, paintedNow?: boolean): Node | undefined;
+    buildRow(manager: DataManager, id: NodeIdType, paintedNow?: boolean, paint?: NodePaint): Node | undefined;
     /**
      * Run work that builds many rows' `Node`s (`buildRow`), and release the meshes their paint
      * rebuilds in one teardown when it ends, not one per row (issue #9184). Each `Node` is painted
@@ -1011,7 +1012,7 @@ export class DataManager implements Manager {
             const row = manager.unbuilt.get(index);
             return row === undefined ? undefined : manager.recordOf(row.id, row.record);
         };
-        dataManagerInternals.buildRow = (manager, id, paintedNow) => manager.buildRow(id, paintedNow);
+        dataManagerInternals.buildRow = (manager, id, paintedNow, paint) => manager.buildRow(id, paintedNow, paint);
         dataManagerInternals.buildRowsTogether = (manager, work) => manager.buildRowsTogether(work);
         dataManagerInternals.paintBuiltSoFar = (manager) => {
             if (manager.builtTogether !== null) {
@@ -3393,9 +3394,11 @@ export class DataManager implements Manager {
      * Build the `Node` of a row stored with no `Node`, which then draws the row in its place.
      * @param id - The id.
      * @param paintedNow - Whether the caller paints the row on this frame, so its paint is not queued.
+     * @param paint - The row's paint, when the caller read it already outside a pass: read again here, every row a
+     *     label build built was read twice, about 0.07 ms a row at 50,000 nodes (issue #11695).
      * @returns The `Node`, or undefined for an id with no such row.
      */
-    private buildRow(id: NodeIdType, paintedNow = false): Node | undefined {
+    private buildRow(id: NodeIdType, paintedNow = false, paint?: NodePaint): Node | undefined {
         const index = this.unbuiltRowOf(id);
         const row = this.unbuilt.get(index);
         if (row === undefined) {
@@ -3420,7 +3423,7 @@ export class DataManager implements Manager {
         const painter = this.graphContext?.getStylePainter?.();
         const drawn = batches?.lookOf(index) ?? null;
         const undrawn = drawn === null && painter?.isNodePending(index) === true;
-        const rowPaint = undrawn ? null : (painter?.settledNodePaint(index) ?? null);
+        const rowPaint = undrawn ? null : (paint ?? painter?.settledNodePaint(index) ?? null);
         const look = rowPaint !== null && batches?.keepsLook(index, rowPaint) === false ? null : drawn;
         batches?.unpaintRow(index);
         const before = this.nodeVersion;

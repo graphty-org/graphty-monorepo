@@ -48,6 +48,7 @@ const LIGHTING_WORDS: Readonly<Record<Lighting, string>> = {
  * @returns the hidden settings' keys.
  */
 function useNotInEffect(session: GraphSession | null): readonly GraphSettingKey[] {
+    // on reload: fresh: read: graphty-element's settings not in effect in the view, read again at start
     const [hidden, setHidden] = useState(() => notInEffectKey(session));
     useEffect(() => {
         const update = (): void => {
@@ -257,7 +258,9 @@ function backgroundOf({ color, image, shader, projection }: BackgroundParts): Gr
 function BackgroundSection({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
     const { store } = useWorkspace();
     // A Shader row waiting for its pick comes back while its shader editor is open (the store's
-    // shaderEditorOn), so a reload reopens the editor in it.
+    // shaderEditorOn), so a reload reopens the editor in it. An Image row waiting holds nothing
+    // until its address is written; "+" adds it again.
+    // on reload: fresh: derived: a Shader row from the kept shader editor; an empty Image row is gone
     const [waiting, setWaiting] = useState<readonly BackgroundKind[]>(() =>
         store.get().shaderEditorOn?.list === "background" ? ["shader"] : [],
     );
@@ -445,6 +448,7 @@ function BackgroundImage({
         <FileSource
             submitOnBlur
             variant="row"
+            // on reload: fresh: derived: the image address in effect, from the project
             defaultValue={address}
             url
             accept="image/*"

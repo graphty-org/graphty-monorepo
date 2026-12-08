@@ -237,7 +237,7 @@ describe("a layer row's Values tab on the real element", () => {
 
     it("Selected lists the node a real click on the canvas selected", async () => {
         const { session, element, store } = await open();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await session.styles.settled();
         await element.waitForStableFrame();
         const id = session.data.nodes()[11]?.id;
@@ -397,7 +397,7 @@ describe("a layer row's Values tab on the real element", () => {
 
     it("Selected and Hovered say when nothing is selected or hovered", async () => {
         const { session, store } = await open();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await session.styles.settled();
         const state = (which: "selected" | "hovered"): Layer | undefined =>
             session.styles
@@ -478,7 +478,7 @@ describe("a layer row's Values tab on the real element", () => {
 
     it("Selected's Now lists the selected nodes, and a row narrows the selection to its node", async () => {
         const { session, store } = await open();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await session.styles.settled();
         const [first, second] = session.data.nodes().map((node) => node.id);
         await session.selection.apply({ nodes: [first, second] });
@@ -688,7 +688,7 @@ describe("a layer row's Values tab on the real element", () => {
 
     it("Selected's Now counts selected edges with no node list", async () => {
         const { session, store } = await open();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await session.styles.settled();
         const [a, b] = session.data.edges().map((edge) => edge.id);
         await session.selection.apply({ edges: [a, b] });

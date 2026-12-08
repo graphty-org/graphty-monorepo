@@ -293,6 +293,34 @@ export function describeRows(
 }
 
 /**
+ * One column read value by value, described as {@link describeRows} describes a key of its rows.
+ * @param name - The column's key.
+ * @param kind - Whether its values are on nodes or on edges.
+ * @param total - How many elements of that kind there are.
+ * @param read - The value at a position below `total`; undefined where the element carries none.
+ * @returns The descriptor, or undefined when no element carries a value, as {@link describeRows}
+ *     lists no key no row has.
+ */
+export function describeColumn(
+    name: string,
+    kind: "node" | "edge",
+    total: number,
+    read: (index: number) => unknown,
+): AttributeDescriptor | undefined {
+    const accumulator = newAccumulator();
+    let seen = false;
+    for (let index = 0; index < total; index++) {
+        const value = read(index);
+        if (value !== undefined) {
+            seen = true;
+            accumulate(accumulator, value);
+        }
+    }
+
+    return seen ? describe(name, kind, accumulator, total) : undefined;
+}
+
+/**
  * Walk one kind of element and accumulate every attribute its records carry.
  * @param total - how many rows there are
  * @param read - the attribute bag of one row, by index

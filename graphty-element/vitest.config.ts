@@ -90,6 +90,7 @@ const MINIMUM_WORK_TESTS = [
     "test/browser/a-glyph-and-an-annotation-redraw-when-their-font-loads.test.ts",
     "test/browser/an-image-annotation-is-in-the-stable-frame.test.ts",
     "test/browser/simulation-owed-pre-steps.test.ts",
+    "test/browser/owed-pre-steps-publish-nothing-early.test.ts",
     "test/browser/camera/owed-fit-reads-late-inputs.test.ts",
     "test/browser/camera/refit-on-resize.test.ts",
     "test/browser/camera/view-insets.test.ts",

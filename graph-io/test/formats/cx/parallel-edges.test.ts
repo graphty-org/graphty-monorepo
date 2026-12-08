@@ -60,7 +60,7 @@ async function pair(ids: readonly [s: number, t: number, a: number, b: number], 
  * @returns the side
  */
 function side(bends: unknown): number | null {
-    return typeof bends === "string" ? Math.sign(Number(bends.split(",")[1])) : null;
+    return typeof bends === "string" ? Math.sign(Number(bends.split(" ")[0].split(",")[1])) : null;
 }
 
 describe("CX parallel edges fanned by Cytoscape desktop", () => {
@@ -71,8 +71,17 @@ describe("CX parallel edges fanned by Cytoscape desktop", () => {
         const before = await pair([1, 2, 3, 4]);
         expect(before("bends").map(side)).toEqual([1, null]);
         expect(before("bendCurve")[0]).toBe("bezier");
-        // the newest edge in hash order stays straight; the other bows twice its fan spacing off at its control point
-        expect(before("bends")[0]).toBe(`0.5,${String((2 * 10) / 100)}`);
+        // the newest edge in hash order stays straight; the other is desktop's cubic toward an anchor twice its fan
+        // spacing (10) off the middle, (50, 20), from where the lines to it leave the 20 x 20 boxes, (10, 4) and
+        // (90, 4): its middle lies sqrt 2 - 1 of the way from theirs to the anchor, 10.627 off the line. graphty's
+        // cubic between the centers leaves each toward the anchor, and puts its middle there (3/8 of 2 x 14.17)
+        expect(before("bends")[0]).toBe("0.3542,0.1417 0.6458,0.1417");
+        const [[u1, v1], [u2, v2]] = String(before("bends")[0])
+            .split(" ")
+            .map((p) => p.split(",").map(Number));
+        expect((3 * (v1 + v2) * 100) / 8).toBeCloseTo(4 + (Math.SQRT2 - 1) * 16, 1);
+        expect(v1 / u1).toBeCloseTo(20 / 50, 3);
+        expect(v2 / (1 - u2)).toBeCloseTo(20 / 50, 3);
         const swapped = await pair([2, 1, 3, 4]);
         expect(swapped("bends").map(side)).toEqual([-1, null]);
         // ids read as text are still the file's integers

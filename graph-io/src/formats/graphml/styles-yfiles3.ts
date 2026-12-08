@@ -1134,8 +1134,9 @@ function putUntabbedPanel(size: Size, radius: number | null, put: PutValue): voi
  * Writes the picture of a GroupNodeStyle's icon on its tab (`groupIconPicture`): `groupIcon` (none unset) on an open
  * group, `folderIcon` (a plus unset) on a collapsed one, over a white round square (`iconBackgroundShape`,
  * `iconBackgroundFill`) in #AAAAAA (`iconForegroundFill`), 14 across (`iconSize`), as yEd Live 8.5.16 draws
- * `yed-live-graphml-specimen-groups-p2` to `-p4`.
- * ponytail: a tab on the top only, the one place the sheets draw an icon; another side's icon is not drawn.
+ * `yed-live-graphml-specimen-groups-p2` to `-p4`, and on a tab at the top's either end (`TOP_TRAILING` in
+ * `graphml-yfiles-html-ss13-tree`) where the top's own tab draws it.
+ * ponytail: a tab on the top only, the one place the drawings show an icon; another side's icon is not drawn.
  * @param refs - the references
  * @param style - the style
  * @param size - the group's size
@@ -1155,7 +1156,7 @@ function putGroupIcon(
 ): void {
     const { attr, color } = styleReader(refs, style, at);
     const sign = collapsed ? (attr("folderIcon") ?? "PLUS") : (attr("groupIcon") ?? "NONE");
-    if (position !== "TOP") {
+    if (!position.startsWith("TOP")) {
         return;
     }
     const number = (name: string, unset: number): number => canonNumber(attr(name) ?? unset, at("image")) ?? unset;
@@ -1166,6 +1167,7 @@ function putGroupIcon(
         position: attr("iconPosition") ?? "TRAILING",
         size: number("iconSize", 14),
         offset: number("iconOffset", 0),
+        inset: number("tabInset", 4),
         foregroundFill: color("iconForegroundFill") ?? "#aaaaaa",
         backgroundFill: color("iconBackgroundFill") ?? "#ffffff",
     });

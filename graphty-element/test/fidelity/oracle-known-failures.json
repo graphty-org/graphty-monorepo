@@ -40289,7 +40289,7 @@
             "node.stroke": [],
             "node.strokeWidth": [],
             "node.strokeDash": [],
-            "label.present": ["v2-text-wrapping-shape","v2-wrapping-word","v2-wrapping-word-ellipsis"],
+            "label.present": [],
             "frame.mirror": [],
             "frame.rotation": [],
             "frame.zoom": [],
@@ -40302,7 +40302,7 @@
             "label.anchor": [],
             "label.background": [],
             "label.backgroundBorder": [],
-            "stray.present": ["text@685,840,728,872"],
+            "stray.present": [],
             "label.backgroundBox": []
         },
         "yed-live-graphml-specimen-labels-p3@matched": {
@@ -40320,7 +40320,7 @@
             "node.stroke": [],
             "node.strokeWidth": [],
             "node.strokeDash": [],
-            "label.present": ["v2-text-wrapping-shape","v2-wrapping-word","v2-wrapping-word-ellipsis"],
+            "label.present": [],
             "frame.mirror": [],
             "frame.rotation": [],
             "frame.zoom": [],
@@ -40333,7 +40333,7 @@
             "label.anchor": [],
             "label.background": [],
             "label.backgroundBorder": [],
-            "stray.present": ["text@685,840,728,872"],
+            "stray.present": [],
             "label.backgroundBox": []
         },
         "yed-live-graphml-specimen-labels-p4": {

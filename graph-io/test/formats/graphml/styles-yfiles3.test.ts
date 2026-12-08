@@ -1066,10 +1066,14 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         expect(p3("labelBackgroundShape", "v2-label-shape-hexagon")).toBe("hexagon");
         expect(p3("labelItalic", "v2-font-style-italic")).toBe(true);
         expect(p3("labelTextAlign", "v2-horizontal-right")).toBe("right");
-        // -p3 draws a 2.6 CHARACTER label broken between letters at its maximumSize's width ("Wrap th" / "is text")
-        expect(p3("labelWrapWidth", "v2-wrapping-character")).toBe(50);
+        // -p3 draws a 2.6 CHARACTER label broken between letters a pixel inside its maximumSize's width ("Wrap th" /
+        // "is text"), and WORD breaks "this text" (49.4 of 50 at 12px) to "this"
+        expect(p3("labelWrapWidth", "v2-wrapping-character")).toBe(49);
         expect(p3("labelWrapAnywhere", "v2-wrapping-character")).toBe(true);
-        expect(p3("labelWrapWidth", "v2-wrapping-word")).toBe(50);
+        expect(p3("labelWrapWidth", "v2-wrapping-word")).toBe(49);
+        // an ELLIPSE wrapping shape with textWrappingPadding 2 wraps inside the box less the padding ("Wrap" / "this")
+        expect(p3("labelWrapWidth", "v2-text-wrapping-shape")).toBe(51);
+        expect(p3("labelMaxLines", "v2-text-wrapping-shape")).toBe(2);
         expect(p3("labelWrapAnywhere", "v2-wrapping-word")).toBe(null);
         // its box holds two 12px lines: WORD drops the third ("Wrap" / "this"), WORD_ELLIPSIS runs on ("this t...")
         expect(p3("labelMaxLines", "v2-wrapping-word")).toBe(2);
@@ -1077,7 +1081,7 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         expect(p3("labelMaxLinesEllipsis", "v2-wrapping-word-ellipsis")).toBe(true);
         // -p2's 3.0 box holds one 10px line: "A long lab" for WRAP_CHARACTER, "A long la..." for the *_ELLIPSIS ones
         const p2 = (await sheet("specimen-labels-p2.graphml")).node;
-        expect(p2("labelWrapWidth", "wrapping-trim-character-ellipsis")).toBe(56);
+        expect(p2("labelWrapWidth", "wrapping-trim-character-ellipsis")).toBe(55);
         expect(p2("labelMaxLines", "wrapping-wrap-character")).toBe(1);
         expect(p2("labelWrapAnywhere", "wrapping-wrap-character")).toBe(true);
         expect(p2("labelMaxLinesEllipsis", "wrapping-wrap-character")).toBe(false);

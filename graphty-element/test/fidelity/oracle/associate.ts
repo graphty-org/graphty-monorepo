@@ -5820,12 +5820,10 @@ function seedTransform(
             }
         }
     }
-    // asked for, and too few labels: the free texts both draw (a label-only node's words, a specimen sheet's
-    // captions), middle onto middle
+    // asked for: the free texts both draw too (a label-only node's words, a specimen sheet's captions), middle onto
+    // middle, so a few labels that frame the drawing badly (three in one row) are weighed against the captions'
     const labelPairs = pairs.length;
-    const freeTexts = count(withTexts && labelPairs < 3 ? guide.texts.filter((t) => norm(t.content) !== "") : [], (t) =>
-        norm(t.content),
-    );
+    const freeTexts = count(withTexts ? guide.texts.filter((t) => norm(t.content) !== "") : [], (t) => norm(t.content));
     for (const [text, gs] of [...freeTexts].sort(([a], [b]) => compareIds(a, b))) {
         const os = oracleTexts.get(text);
         if (gs.length === 1 && os?.length === 1) {
@@ -5844,7 +5842,7 @@ function seedTransform(
             return {
                 t,
                 pairs: pairs.length,
-                source: labelPairs >= 3 ? "labels" : "texts",
+                source: pairs.length > labelPairs ? "texts" : "labels",
                 rms: Math.sqrt(t.sse / pairs.length),
                 anchors,
             };

@@ -1367,13 +1367,16 @@ export class LabelDeclutter {
         }
 
         const lines = this.context.getEdgeRowLines?.() ?? null;
-        const unbuilt =
-            lines === null ? [] : dataManagerInternals.unbuiltEdgeRows(manager, (row) => !lines.isHidden(row));
-        for (const { source, target } of unbuilt) {
-            if (this.projectSegment(source, target, index, size)) {
+        if (lines === null) {
+            return;
+        }
+
+        // Read by their ends: an edge row object and id string per edge was a third of the pass at 50,000 nodes.
+        dataManagerInternals.forEachUnbuiltEdgeEnds(manager, (row, source, target) => {
+            if (!lines.isHidden(row) && this.projectSegment(source, target, index, size)) {
                 index++;
             }
-        }
+        });
     }
 
     /**
@@ -1849,9 +1852,9 @@ export class LabelDeclutter {
         for (const edge of dataManagerInternals.builtEdges(manager).values()) {
             count(edge.srcId, edge.dstId);
         }
-        for (const { source, target } of dataManagerInternals.unbuiltEdgeRows(manager)) {
+        dataManagerInternals.forEachUnbuiltEdgeEnds(manager, (_row, source, target) => {
             count(source, target);
-        }
+        });
 
         this.degrees = degrees;
         this.edgeVersion = edgeVersion;

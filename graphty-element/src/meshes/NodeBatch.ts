@@ -1852,17 +1852,22 @@ export class NodeBatches {
      * its batch's color column, uploaded once at the flush. Repainted the long way (left, rejoined, measured, synced),
      * every row of a 50,000-row recolor freed and took back its slot, and the repaint spread over a second of frames
      * (issue #11236).
+     *
+     * A new mesh key over a deep-equal style on the same shader path is the same look: the source the row draws from
+     * is kept for it ({@link NodeBatches.keeps}), so only the color can differ. Hiding or showing a layer whose look
+     * equals the default one (a size of 1 written or not) re-keys every row it covered, and each of 100,000 rows then
+     * left its slot and was measured again, the repaint spread over about 30 frames, 1 s (issue #11890).
      * @param had - The row as drawn now.
      * @param paint - Its new paint.
      * @returns False when the paint changes more than the color, or the row is not drawn by a batch alone.
      */
     private recolor(had: ColumnRow, paint: NodePaint): boolean {
-        if (
-            had.paint.style !== paint.style ||
-            had.paint.meshKey !== paint.meshKey ||
-            had.paintedSourceMesh.isDisposed() ||
-            this.objectRows.has(had)
-        ) {
+        const sameLook =
+            had.paint.meshKey === paint.meshKey
+                ? had.paint.style === paint.style
+                : shaderPartOf(had.paint.meshKey) === shaderPartOf(paint.meshKey) &&
+                  sameDeep(had.paint.style, paint.style);
+        if (!sameLook || had.paintedSourceMesh.isDisposed() || this.objectRows.has(had)) {
             return false;
         }
 

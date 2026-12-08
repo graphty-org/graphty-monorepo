@@ -120,7 +120,9 @@ export function useAssetLine(args: AssetLineArgs): AssetLine | undefined {
     const { session } = ctx;
     const { channel } = descriptor;
     const { ref: model } = modelOf(ctx, channel);
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [modelsOpen, setModelsOpen] = useState(false);
+    // on reload: fresh: pointer: a pop-over opened for a change; each setting is written as it is made
     const [settingsOpen, setSettingsOpen] = useState(false);
     const states = useModelStates(session);
     // The Load custom model dialog, opened by the Models pop-over's Add custom model...: which row's
@@ -134,6 +136,7 @@ export function useAssetLine(args: AssetLineArgs): AssetLine | undefined {
         [store, rowKey],
     );
     // Fill's Picture line, added with "+": its pop-over opens at once.
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [pictureOpen, setPictureOpen] = useState(() => channel === "node.texture" && pending);
     // Focus back on the field, once the pop-over that took its place has gone.
     const focusField = useCallback(() => {

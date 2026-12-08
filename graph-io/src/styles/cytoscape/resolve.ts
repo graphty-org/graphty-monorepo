@@ -161,7 +161,7 @@ export function edgeEnds(
     nodes: Partial<Record<string, StyleColumn>>,
 ): NonNullable<CytoscapeElements["ends"]> {
     const nodeSize = Array.from({ length: snapshot.nodeCount }, (_, i) => {
-        const sides = [nodes.width?.[i], nodes.height?.[i]].filter((v): v is number => typeof v === "number");
+        const sides = [nodes.width?.[i], desktopHeight(nodes, i)].filter((v): v is number => typeof v === "number");
         return sides.length === 0 ? null : Math.max(...sides);
     });
     const nodeBox = Array.from({ length: snapshot.nodeCount }, (_, i) => {
@@ -873,6 +873,22 @@ function wholeBorders(out: Partial<Record<string, StyleColumn>>): void {
 }
 
 /**
+ * A node's `NODE_HEIGHT` as Cytoscape desktop has it, which it spaces the edges it fans by: a hexagon's before
+ * `squashHexagons()` (a 30 x 60 hexagon's fans lie 60 apart in its SVG, not 52).
+ * @param nodes - the nodes' resolved values per property
+ * @param i - the node
+ * @returns the height, or what the column holds when it is not a number
+ */
+function desktopHeight(nodes: Partial<Record<string, StyleColumn>>, i: number): StyleValue | null | undefined {
+    const h = nodes.height?.[i];
+    if (nodes.shape?.[i] !== "hexagon" || typeof h !== "number") {
+        return h;
+    }
+    const w = Math.min(desktopBorder(nodes, i), h);
+    return (h - w) / HEXAGON_ASPECT + w;
+}
+
+/**
  * The width of the stroke Cytoscape desktop draws round a node, all of it inside the node's size: twice the neutral
  * border where its fill covers the inner half (lexicon.ts `borderUnderFill`).
  * @param nodes - the nodes' values per property
@@ -1192,10 +1208,9 @@ const OUTLINED: ReadonlySet<string> = new Set(["ellipse", "rectangle"]);
 /**
  * Where the line from a node's center toward a point leaves the node's outline (the end desktop draws a fanned edge
  * from: its SVG's curves start on the outline of the ellipses of cx-ddram, the diamonds of cx-lianhe-affiliation and
- * the boxes of xgmml-basicdataviz, within 0.01 px); the point itself when it lies inside the node. The center for a
- * node without a size.
- * ponytail: shapes other than an ellipse or a diamond leave their bounding box, exact for a rectangle; trace a round
- * rectangle's corners or a hexagon's sides when a drawing's fan off one misses.
+ * the boxes of xgmml-basicdataviz, within 0.01 px, and on the outline desktop draws for every other shape, within 0.03
+ * px: a round rectangle with corners of an eighth of its smaller side, and the polygons in `OUTLINE_POLYGONS`); the
+ * point itself when it lies inside the node. The center for a node without a size.
  * @param at - the node's center, y down
  * @param box - the node's width, height and border width, or null
  * @param shape - the node's shape
@@ -1212,16 +1227,116 @@ function outlineToward(
     if (box === null || box === undefined || box[0] <= 0 || box[1] <= 0) {
         return at;
     }
+    const [hw, hh] = [box[0] / 2, box[1] / 2];
     // how many times the outline's reach toward the point the point lies off the center
-    const [rx, ry] = [Math.abs(vx) / (box[0] / 2), Math.abs(vy) / (box[1] / 2)];
+    const [rx, ry] = [Math.abs(vx) / hw, Math.abs(vy) / hh];
+    const polygon = OUTLINE_POLYGONS[String(shape)];
     let reach = Math.max(rx, ry);
     if (shape === "ellipse") {
         reach = Math.hypot(rx, ry);
     } else if (shape === "diamond") {
         reach = rx + ry;
+    } else if (polygon !== undefined) {
+        reach = polygonReach(vx / hw, vy / hh, polygon);
+    } else if (shape === "round-rectangle") {
+        reach = roundedReach(vx, vy, hw, hh, Math.min(box[0], box[1]) / 8);
     }
     const t = Math.min(1, 1 / reach);
     return [at[0] + t * vx, at[1] + t * vy];
+}
+
+/** How far from each corner Cytoscape desktop's octagon is cut, as a fraction of the half side. */
+const OCTAGON_CUT = Math.SQRT2 - 1;
+
+/**
+ * The outlines Cytoscape desktop draws its polygonal node shapes with (other than the diamond), as corners in
+ * fractions of the node's half width and half height, y down, measured on its SVG: a hexagon pointed left and right,
+ * an octagon cut sqrt 2 - 1 of the way from each corner, a triangle pointing up, a parallelogram leaning right a
+ * third of its width, and a V pointing down, notched a third of the way down.
+ */
+const OUTLINE_POLYGONS: Readonly<Partial<Record<string, readonly (readonly [number, number])[]>>> = {
+    hexagon: [
+        [-1, 0],
+        [-0.5, 1],
+        [0.5, 1],
+        [1, 0],
+        [0.5, -1],
+        [-0.5, -1],
+    ],
+    octagon: [
+        [-1, -OCTAGON_CUT],
+        [-1, OCTAGON_CUT],
+        [-OCTAGON_CUT, 1],
+        [OCTAGON_CUT, 1],
+        [1, OCTAGON_CUT],
+        [1, -OCTAGON_CUT],
+        [OCTAGON_CUT, -1],
+        [-OCTAGON_CUT, -1],
+    ],
+    triangle: [
+        [0, -1],
+        [1, 1],
+        [-1, 1],
+    ],
+    parallelogram: [
+        [-1, -1],
+        [1 / 3, -1],
+        [1, 1],
+        [-1 / 3, 1],
+    ],
+    vee: [
+        [-1, -1],
+        [0, -1 / 3],
+        [1, -1],
+        [0, 1],
+    ],
+};
+
+/**
+ * How many times a polygon's reach toward a point the point lies off its center, the polygon seen from the center
+ * (every one in `OUTLINE_POLYGONS` is, the V's notch too): where the line from the center through the point crosses a
+ * side.
+ * @param ux - the point off the center, across, in half widths
+ * @param uy - the point off the center, down, in half heights
+ * @param polygon - the corners, in half widths and half heights
+ * @returns the reach: 1 on the outline
+ */
+function polygonReach(ux: number, uy: number, polygon: readonly (readonly [number, number])[]): number {
+    let reach = 0;
+    polygon.forEach(([ax, ay], k) => {
+        const [bx, by] = polygon[(k + 1) % polygon.length];
+        const [ex, ey] = [bx - ax, by - ay];
+        const den = ux * ey - uy * ex;
+        // the side's share s from a to b where the line crosses it, and how far along the line: t times the point
+        const s = (ax * uy - ay * ux) / den;
+        const t = (ax * ey - ay * ex) / den;
+        if (den !== 0 && s >= -1e-9 && s <= 1 + 1e-9 && t > 0) {
+            reach = Math.max(reach, 1 / t);
+        }
+    });
+    return reach;
+}
+
+/**
+ * How many times a rounded rectangle's reach toward a point the point lies off its center.
+ * @param vx - the point off the center, across
+ * @param vy - the point off the center, down
+ * @param hw - the half width
+ * @param hh - the half height
+ * @param r - the corners' radius
+ * @returns the reach: 1 on the outline
+ */
+function roundedReach(vx: number, vy: number, hw: number, hh: number, r: number): number {
+    const box = Math.max(Math.abs(vx) / hw, Math.abs(vy) / hh);
+    const [qx, qy] = [Math.abs(vx) / box, Math.abs(vy) / box];
+    if (qx <= hw - r || qy <= hh - r) {
+        return box;
+    }
+    // where the line meets the corner's circle, centered r in from both sides: the far root of |t v - c| = r
+    const [ax, ay] = [Math.abs(vx), Math.abs(vy)];
+    const [cx, cy] = [hw - r, hh - r];
+    const [a, b, c] = [ax * ax + ay * ay, ax * cx + ay * cy, cx * cx + cy * cy - r * r];
+    return a / (b + Math.sqrt(b * b - a * c));
 }
 
 /**

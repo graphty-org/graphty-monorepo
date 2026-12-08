@@ -5179,6 +5179,7 @@ export function associate(
     // group over the same box: a node drawn over a smaller one (json-cyjs-perf's 60 px nodes over 10 px ones,
     // SIGNOR's complexes) is read as a group on graphty's side, and the program drew that box too.
     const guideBoxes = guideGroupBoxes(guide, nodeList);
+    const freeShapes = free().filter((p) => p.kind === "shape");
     for (const p of free()) {
         if (p.kind !== "shape") {
             continue;
@@ -5217,6 +5218,12 @@ export function associate(
         // each of graphty's boxes stands for one box of the program's
         const guided = members.length === 1 ? guideBoxes.findIndex((b) => boxIoU(b, p.box) >= 0.5) : -1;
         if ((members.length >= 2 || guided >= 0) && (ring || polygonArea(p.points) >= 0.5 * area(p.box))) {
+            // the hard shadow yEd draws under a group (`y:DropShadow`, a copy of its box 4 px off in a gray of its own,
+            // graphml-magiclantern-architecture) is the group's, not a group of its own that takes its label
+            if (shadowOf(p, freeShapes, (q) => q.kind === "shape")) {
+                take(p);
+                continue;
+            }
             if (guided >= 0) {
                 guideBoxes.splice(guided, 1);
             }

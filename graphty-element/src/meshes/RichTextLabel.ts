@@ -691,6 +691,9 @@ export class RichTextLabel {
     /** Texture pixels per em the label is uploaded at for its size on screen; null uploads its canvas whole. */
     private screenTexelsPerEm: number | null = null;
 
+    /** Whether the label has been fitted to its size on screen, so a null {@link screenTexelsPerEm} means whole. */
+    private screenFitted = false;
+
     /** Set while the label is made: its texture is drawn but not uploaded until its size on screen is known. */
     private uploadHeld = false;
 
@@ -1588,6 +1591,7 @@ export class RichTextLabel {
 
         this.uploadOwed = false;
         this.screenTexelsPerEm = target;
+        this.screenFitted = true;
         this.uploadAt(texture, this.screenTexelsPerEm);
         this.upload(texture);
         return true;
@@ -1621,7 +1625,27 @@ export class RichTextLabel {
         const own = this.canvasTexelsPerEm(texture);
         const step = Math.ceil(Math.log2(Math.max(onScreen, MIN_TEXELS_PER_EM)) * TEXEL_STEPS_PER_DOUBLING);
         const wanted = 2 ** (step / TEXEL_STEPS_PER_DOUBLING);
-        return wanted >= own ? null : wanted;
+        if (wanted >= own) {
+            return null;
+        }
+        // A label uploaded whole stays whole until its size drops a whole step below the line. Whole, the plane draws
+        // it, and its size is measured from the plane's camera-facing matrix; shrunk, the atlas draws it, measured from
+        // the atlas's unturned placement. The two differ in the last bits (about 4e-8 of the size), so a label between
+        // them was made whole by one and shrunk by the other, went in and out of the atlas on every walk of the texture
+        // sweep, and the frame was never final (issue #11844).
+        const whole = this.screenFitted && this.screenTexelsPerEm === null;
+        return whole && 2 ** ((step + 1) / TEXEL_STEPS_PER_DOUBLING) >= own ? null : wanted;
+    }
+
+    /**
+     * The label and the size its texture was last fitted to, for the message of a wait that gave up; see
+     * labelTextureFit.
+     * @returns For example `label "Paris" (richLabel_k3x9q) at 76.1 texels per em`.
+     */
+    public describeFit(): string {
+        const size =
+            this.screenTexelsPerEm === null ? "whole" : `at ${this.screenTexelsPerEm.toFixed(1)} texels per em`;
+        return `label ${JSON.stringify(this.options.text.slice(0, 40))} (${this.id}) ${size}`;
     }
 
     /**
@@ -1687,6 +1711,7 @@ export class RichTextLabel {
             const fit = this.screenFit(camera, texture);
             if (fit !== undefined) {
                 this.screenTexelsPerEm = fit;
+                this.screenFitted = true;
                 this.uploadAt(texture, fit);
             }
         }

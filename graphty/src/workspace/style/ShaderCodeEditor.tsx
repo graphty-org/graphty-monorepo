@@ -206,6 +206,7 @@ export function ShaderCodeEditor({
     ...liveProps
 }: Readonly<ShaderCodeEditorProps>): React.JSX.Element {
     const host = useRef<HTMLDivElement>(null);
+    // on reload: fresh: derived: the editor made again over the code its row hands it
     const [view, setView] = useState<EditorView | null>(null);
     const live = useRef<LiveProps>(liveProps);
     live.current = liveProps;
@@ -217,6 +218,7 @@ export function ShaderCodeEditor({
         live.current.onTabMode(tabMoves.current);
         return true;
     }, []);
+    // on reload: fresh: derived: the editor's fixed setup, made once per editor
     const [extensions] = useState(() => editorExtensions(live, toggleTab));
 
     useEffect(() => {

@@ -75,6 +75,7 @@ const COLORS = "Gradient colors";
 export function GradientRow({ ctx }: Readonly<{ ctx: RowContext }>): React.JSX.Element {
     const { store } = useWorkspace();
     const moving = useRef(false);
+    // on reload: fresh: pointer: a pop-over opened for a change; each stop is written as it settles
     const [opened, setOpened] = useState(false);
     const { stops, written } = stopsOf(ctx);
     const bar = stops.map((stop) => `${stop.color} ${String(stop.offset * 100)}%`).join(", ");

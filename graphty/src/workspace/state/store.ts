@@ -572,7 +572,11 @@ export interface WorkspaceState {
      * `views:tours:open`, its name as `typing`), and a tour's folded stops
      * (`views:tours:<tour>:folded`, their places in the tour as `words`, space separated). And the
      * Map layout form's custom map picked before its address is written (`layout:map`, Tiles or
-     * Image as `typing`), with a credit typed before that address (as `words`).
+     * Image as `typing`), with a credit typed before that address (as `words`). And in the Style
+     * tab, by side and layer rows: a label card's row words typed and not yet written
+     * (`node:<row ids>:label:card:<place>`, as `words`), Find a setting's words (`node:<row ids>:find`,
+     * as `words`), and a part's settings page, open (`node:<row ids>:page:<part>[:<item>]`, as
+     * `settings`), with the page an item shows (`...:shown:<item>`, its name as `typing`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>

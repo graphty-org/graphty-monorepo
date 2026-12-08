@@ -107,7 +107,9 @@ export function ValueListbox({
     extraChoices?: readonly ExtraChoice[];
     onPick: (value: string) => void;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [opened, setOpened] = useState(false);
+    // on reload: fresh: pointer: the search box narrows a list to pick from; cleared whenever the list closes
     const [query, setQuery] = useState("");
     const values = session.catalog.channelValues(descriptor.channel);
     const current = mixed ? undefined : values.find((each) => each.id === String(value ?? shown));

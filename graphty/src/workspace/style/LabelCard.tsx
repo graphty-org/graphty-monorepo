@@ -9,6 +9,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { ActionIcon, Button, Group, Menu, Stack, TextInput, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 
+import { useKeptEntry } from "../state/useKeptEntry";
 import { ControlLabel } from "./ControlLabel";
 import { type DataChoice, propose, sourceName, type Target } from "./row";
 import { ValuePicker } from "./ValuePicker";
@@ -29,6 +30,8 @@ interface CardContentsProps {
     onLines: (lines: string[]) => void;
     /** Reports a change that cannot be written. */
     onFail: (message: string) => void;
+    /** Where the words typed in a row and not yet written are kept, each row under it by its place. */
+    keptAs: string;
 }
 
 /**
@@ -44,6 +47,7 @@ interface CardContentsProps {
  * @param props.lines - the template's lines
  * @param props.onLines - writes the new lines
  * @param props.onFail - reports a refused change
+ * @param props.keptAs - where the words typed in a row are kept
  * @returns The rows
  */
 export function CardContents({
@@ -53,7 +57,9 @@ export function CardContents({
     lines,
     onLines,
     onFail,
+    keptAs,
 }: Readonly<CardContentsProps>): React.JSX.Element {
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [adding, setAdding] = useState(false);
     const pathOf = (choice: DataChoice): string | null => {
         const proposal = propose(session, choice, channel);
@@ -126,6 +132,7 @@ export function CardContents({
                     count={lines.length}
                     line={line}
                     pathOf={pathOf}
+                    keptAs={`${keptAs}:${String(at)}`}
                     onRow={(row) => {
                         put(at, row);
                     }}
@@ -154,6 +161,8 @@ interface CardRowProps {
     line: string;
     /** The path a pick reads, or null when the element refuses it. */
     pathOf: (choice: DataChoice) => string | null;
+    /** Where the words typed in the row and not yet written are kept. */
+    keptAs: string;
     /** Writes the row in this place. */
     onRow: (row: LabelTemplateRow) => void;
     onMove: (to: number) => void;
@@ -171,6 +180,7 @@ interface CardRowProps {
  * @param props.count - how many rows the card has
  * @param props.line - the template line
  * @param props.pathOf - the path a pick reads
+ * @param props.keptAs - where the words typed in the row are kept
  * @param props.onRow - writes the row
  * @param props.onMove - moves the row
  * @param props.onRemove - removes the row
@@ -184,11 +194,15 @@ function CardRow({
     count,
     line,
     pathOf,
+    keptAs,
     onRow,
     onMove,
     onRemove,
 }: Readonly<CardRowProps>): React.JSX.Element {
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [picking, setPicking] = useState(false);
+    // The words typed and not yet written, kept in the workspace store until the field is left.
+    const [typed, keepTyped] = useKeptEntry("textDrafts", keptAs);
     const row = labelTemplateRow(line);
     const place = `Card row ${String(at + 1)}`;
     const value = row === null ? "" : (sourceName(session, { by: row.path }) ?? row.path);
@@ -297,8 +311,13 @@ function CardRow({
                 size="xs"
                 aria-label={`${place} words`}
                 placeholder="Words"
-                defaultValue={row.text}
+                // on reload: fresh: derived: the kept words typed, else the row's own words
+                defaultValue={typed?.words ?? row.text}
+                onChange={(event) => {
+                    keepTyped({ words: event.currentTarget.value });
+                }}
                 onBlur={(event) => {
+                    keepTyped(undefined);
                     if (event.currentTarget.value !== row.text) {
                         onRow({ ...row, text: event.currentTarget.value });
                     }

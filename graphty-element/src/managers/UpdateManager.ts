@@ -3052,16 +3052,44 @@ export class UpdateManager implements Manager {
         const first = new Map<number, number>();
         for (let at = 0; at < near.length && first.size < least && at < 2 * least; at++) {
             const { row, node, distance } = near[at];
-            const paint = this.paintOf(painter, row);
-            const keeps =
-                paint !== null &&
-                (node === undefined ? batches?.keepsLook(row, paint) === true : nodeKeepsMeshFor(node, paint));
+            let keeps: boolean;
+            if (node === undefined) {
+                keeps = batches !== null && this.rowKeepsLook(painter, batches, row);
+            } else {
+                const paint = this.paintOf(painter, row);
+                keeps = paint !== null && nodeKeepsMeshFor(node, paint);
+            }
             if (keeps) {
                 first.set(row, distance);
             }
         }
         painter.promoteNodes((row) => first.get(row) ?? Number.POSITIVE_INFINITY);
         return first.size > 0;
+    }
+
+    /**
+     * Whether a row with no `Node` keeps the look its batch draws it with under the paint it is waiting for
+     * (`NodeBatches.keepsLook`), read from its look's mesh key when that is the key it is drawn with: a paint of the
+     * same key keeps it whatever the row's words, so the row's own words are written only when the keys differ.
+     * @param painter - Where the paint is read from.
+     * @param batches - The node batches.
+     * @param row - The node row.
+     * @returns True when it keeps its look.
+     */
+    private rowKeepsLook(
+        painter: StylePainter,
+        batches: NonNullable<ReturnType<NonNullable<GraphContext["getNodeBatches"]>>>,
+        row: number,
+    ): boolean {
+        const look = painter.nodeLook(row);
+        if (look === null) {
+            return false;
+        }
+        if (batches.lookOf(row)?.paint.meshKey === look.meshKey) {
+            return batches.keepsLook(row, look);
+        }
+        const paint = this.paintOf(painter, row);
+        return paint !== null && batches.keepsLook(row, paint);
     }
 
     /**

@@ -85,7 +85,7 @@ async function openScene(canvasElement: HTMLElement): Promise<BareScene> {
         expect(session.config.name).toBe("Les Miserables");
     });
     expect(session.config.startingRows).toBe(true);
-    expect(session.config.editableBase).toBe(true);
+    expect(session.config.hideUnpainted).toBe(true);
     await session.layout.setDimension("2d");
     await session.layout.set("circular");
     // A layout change frames the camera on later frames: wait for the framing to land.

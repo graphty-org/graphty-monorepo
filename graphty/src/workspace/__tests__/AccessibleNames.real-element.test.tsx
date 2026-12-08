@@ -44,7 +44,7 @@ async function open(
         throw new Error("the element never came up");
     }
     await load(session);
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     await session.styles.settled();
     return { session, store };
 }

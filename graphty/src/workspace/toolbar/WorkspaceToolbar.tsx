@@ -343,6 +343,7 @@ function stopWords(session: GraphSession, { stop, stops, view, phase }: TourProg
  */
 function useCameraFacts(element: ReturnType<typeof useWorkspace>["element"]): void {
     const { store } = useWorkspace();
+    // on reload: fresh: read: a redraw count; what it redraws is read from graphty-element again
     const [, redraw] = useReducer((n: number) => n + 1, 0);
     useEffect(() => {
         if (element === null) {

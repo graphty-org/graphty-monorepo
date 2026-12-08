@@ -878,7 +878,7 @@ A settings section holds `settings`, `playback` and, from a migrated version 1 f
     drops it:
     - `viewRotation` and `framing` (view holds them);
     - `author` and `name`;
-    - `startingRows` and `editableBase`;
+    - `startingRows`, `hideUnpainted` and `editableBase`;
     - `timelineHiddenAdded` and `startingCamerasWritten` (per-project bookkeeping, worked out on
       open, 8.2 rule 2);
     - any `data.*` name. Each has its home in the data section, and one with no home is refused on

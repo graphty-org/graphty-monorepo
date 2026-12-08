@@ -50,7 +50,7 @@ async function openScene(): Promise<Scene> {
     }
     const { session } = element;
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.styles.settled();
     await element.waitForSettled();
     await element.waitForStableFrame();

@@ -13,8 +13,9 @@
  * - Expand: the triples of the seeds, `VALUES ?s { ... }` out and `VALUES ?o { ... }` in;
  *   relationship types filter in the query, so its `LIMIT` counts only those edges.
  * - Degree: after each page and expansion, one aggregate query per 500 resources asks how many
- *   distinct resources each links to (`_source.degree`), unless `degree` is false; the first refusal
- *   or failure stops the asking for the rest of the call, never the load.
+ *   distinct resources each links to (`_source.degree`), unless `degree` is false. Each is sent once,
+ *   never retried, and given 10 s; the first refusal, failure or overrun stops the asking for the
+ *   rest of the call, never the load.
  * - Validate: SHA-256 of the first page's triples.
  *
  * Experimental.
@@ -37,6 +38,7 @@ import {
     type SourceCursor,
     type SourceFreshness,
     type SourceProbe,
+    type SourceRequestInit,
 } from "../types.js";
 import { SPARQL_DESCRIPTOR } from "./descriptor.js";
 import { canonicalTriple, type Graphed, graphTriples, parseNTriples, type Triple } from "./ntriples.js";
@@ -67,6 +69,9 @@ const MAX_DEPTH = 10;
 /** Resources per degree query, so its VALUES block stays a modest request body. */
 const DEGREE_CHUNK = 500;
 
+/** How long one degree query may run: a hub's count can take minutes on a large endpoint. */
+const DEGREE_DEADLINE_MS = 10_000;
+
 /** What CONSTRUCT and DESCRIBE are asked to answer. */
 const ACCEPT_TRIPLES = "application/n-triples, text/plain;q=0.9";
 
@@ -82,9 +87,10 @@ interface Plan {
  * Send a query and read the answer as N-Triples.
  * @param ctx - the context
  * @param query - the query
+ * @param init - more of the request's init (a deadline, no retries)
  * @returns the triples
  */
-async function send(ctx: SourceContext, query: string): Promise<Triple[]> {
+async function send(ctx: SourceContext, query: string, init: SourceRequestInit = {}): Promise<Triple[]> {
     throwIfAborted(ctx.signal);
     const response = await ctx.fetch(ctx.endpoint ?? "", {
         method: "POST",
@@ -92,6 +98,7 @@ async function send(ctx: SourceContext, query: string): Promise<Triple[]> {
         headers: { Accept: ACCEPT_TRIPLES, "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ query }).toString(),
         allowStatus: [400],
+        ...init,
     });
     if (response.status === 400) {
         const text = (await response.text()).trim().slice(0, 500);
@@ -220,6 +227,24 @@ function planOf(params: SparqlParams, ctx: SourceContext): Plan {
 }
 
 /**
+ * Send a degree query once, aborted after DEGREE_DEADLINE_MS (a timer, cleared when it answers).
+ * @param ctx - the context
+ * @param query - the query
+ * @returns the triples
+ */
+async function sendWithDeadline(ctx: SourceContext, query: string): Promise<Triple[]> {
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+        deadline.abort(new DOMException("the degree query ran out of time", "TimeoutError"));
+    }, DEGREE_DEADLINE_MS);
+    try {
+        return await send(ctx, query, { retry: false, signal: deadline.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
  * Ask the endpoint for the degree of every IRI resource (subject or object) and write it as
  * `_source.degree`; an object-only resource gets a node record of its own, in edge order.
  * @param graphed - the nodes and edges, given degrees in place
@@ -233,7 +258,8 @@ async function addDegrees(graphed: Graphed, predicates: readonly string[], ctx: 
     const degrees = new Map<string, number>();
     try {
         for (let i = 0; i < iris.length; i += DEGREE_CHUNK) {
-            for (const { s, p, o } of await send(ctx, degreeQuery(iris.slice(i, i + DEGREE_CHUNK), predicates))) {
+            const query = degreeQuery(iris.slice(i, i + DEGREE_CHUNK), predicates);
+            for (const { s, p, o } of await sendWithDeadline(ctx, query)) {
                 const degree = Number(o.value);
                 if (p === DEGREE_PREDICATE && o.kind === "literal" && Number.isInteger(degree)) {
                     degrees.set(s.value, degree);

@@ -73,6 +73,7 @@ import { DEFAULT_LAYOUT } from "./commands/layout";
 import { loadNamedShaders } from "./commands/shaderCopies";
 import { edgeAddsOf, freshEdgeIds, removeAndPatch, reportOfBuild } from "./commands/source-steps";
 import { holdStartingCameras, SAVED_VIEW_PARTS, unknownView, writeStartingViews } from "./commands/view";
+import { hidesUnpainted } from "./configKeys";
 import {
     calibrateOnce,
     type CostEstimate,
@@ -2702,7 +2703,11 @@ function configOf(
         get startingRows() {
             return read().startingRows;
         },
+        get hideUnpainted() {
+            return read().hideUnpainted;
+        },
         get editableBase() {
+            // eslint-disable-next-line @typescript-eslint/no-deprecated -- the deprecated getter reads its own setting
             return read().editableBase;
         },
         get timelineHiddenLook() {
@@ -5052,8 +5057,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
             // the elements one run measured walks that run's 300 rows, not the graph's 50,000.
             measured: elements.measured,
             scales,
-            // With the base look in the Everything row, what no shown layer paints is not drawn.
-            hideUnpainted: () => dispatcher.state.config.get("editableBase") === true,
+            // With `hideUnpainted` on, what no shown layer paints is not drawn.
+            hideUnpainted: () => hidesUnpainted(dispatcher.state.config),
             // A binding's automatic scale reads what the filters show while the working graph is on.
             shown: (target) => scaleRows(target),
             ...(internals.now === undefined ? {} : { now: internals.now }),

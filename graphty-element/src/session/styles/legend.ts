@@ -433,7 +433,7 @@ export interface LegendSources {
      */
     readonly painted?: (layerId: LayerId) => Readonly<Partial<Record<Channel, number>>>;
     /**
-     * Whether a layer is the base look's home (the Everything row while `editableBase` is on):
+     * Whether a layer is the base look's home (the bottom Everything row):
      * its plain values are what the picture looks like when nothing has been said about the data,
      * as a base layer's are, so only what it reads from the data is listed.
      *

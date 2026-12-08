@@ -576,7 +576,12 @@ export interface WorkspaceState {
      * tab, by side and layer rows: a label card's row words typed and not yet written
      * (`node:<row ids>:label:card:<place>`, as `words`), Find a setting's words (`node:<row ids>:find`,
      * as `words`), and a part's settings page, open (`node:<row ids>:page:<part>[:<item>]`, as
-     * `settings`), with the page an item shows (`...:shown:<item>`, its name as `typing`).
+     * `settings`), with the page an item shows (`...:shown:<item>`, its name as `typing`). And a
+     * label setting's words typed and not yet written (`node:<row ids>:<kind>:field:<key>`, as
+     * `words`), the Shaders gallery, open (`node:<row ids>:shaders:gallery`, as `settings`), with
+     * its search (`...:gallery:search`, as `words`, the origin picked as `typing`), and in the
+     * shader editor a parameter's name typed and not yet written
+     * (`shader-editor:param:<place>:name`, as `words`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>

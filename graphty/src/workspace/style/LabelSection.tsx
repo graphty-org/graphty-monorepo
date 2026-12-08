@@ -856,7 +856,12 @@ function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryPro
                             }}
                         />
                     ) : null}
-                    <LabelSettings style={style} onChange={writeStyle} vary={vary} />
+                    <LabelSettings
+                        style={style}
+                        onChange={writeStyle}
+                        vary={vary}
+                        keptAs={`${textScope(ctx)}:${kind.id}:field`}
+                    />
                 </SettingsPopout>
                 <Tooltip label={`Remove ${noun}`}>
                     <ActionIcon

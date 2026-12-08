@@ -1092,6 +1092,8 @@ export const agreementCounters = {
     keys: 0,
     /** Bound bindings spelled as text for the key a kept agreement or count is held under. */
     bindingsSpelled: 0,
+    /** Characters of the keys a count or an agreement is kept under, spelled for each reading. */
+    keyChars: 0,
     /** Elements {@link valueReach} walked the stack over to find what a legend row reaches. */
     reachWalks: 0,
 };

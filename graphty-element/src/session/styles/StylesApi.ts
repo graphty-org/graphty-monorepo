@@ -194,6 +194,7 @@ import {
     proposeColumnBinding,
 } from "./EncodingSpec";
 import {
+    agreementCounters,
     type AgreementElements,
     countedChannels,
     createSelectorMatches,
@@ -5308,13 +5309,16 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const scoped = shownElementsOf(scope);
         const nodes = [...scoped.nodes];
         const edges = [...scoped.edges];
-        const within = (target: "node" | "edge", indices: readonly number[]): number[] =>
-            indices.filter((index) =>
-                parts.some(
-                    ({ layer, selector }) =>
-                        layer.target === target && (selector.test === null || matches(selector.test, index)),
-                ),
+        const within = (target: "node" | "edge", indices: readonly number[]): readonly number[] => {
+            const mine = parts.filter(({ layer }) => layer.target === target);
+            // A layer of the row that matches every element keeps them all: no test per element.
+            if (mine.some(({ selector }) => selector.test === null)) {
+                return indices;
+            }
+            return indices.filter((index) =>
+                mine.some(({ selector }) => selector.test !== null && matches(selector.test, index)),
             );
+        };
         const matched = { nodes: within("node", nodes), edges: within("edge", edges) };
         if (matched.nodes.length + matched.edges.length > 0) {
             const own = new Set(parts.map(({ layer }) => layer.id));
@@ -5335,13 +5339,28 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     /**
      * What a prepared binding paints, as data a key can compare: a fixed one by the value it
      * paints and how it adjusts it, a bound one whole.
+     *
+     * A bound one is spelled ONCE PER PREPARED BINDING and the text kept: it holds every category
+     * the column carries, so a label read from each of 50,000 nodes' names spelled 50,000 names
+     * for every agreement or count a panel read, about 20 ms of each click that turned labels on
+     * (issue #11695). A prepared binding never changes, so its text never goes stale.
      * @param binding - The binding.
      * @returns Its shape.
      */
-    const bindingShape = (binding: PreparedBinding): readonly unknown[] =>
-        binding.path === null
-            ? [binding.channel, binding.paint(undefined) ?? null, binding.adjustment(undefined) ?? null]
-            : [binding];
+    const bindingShape = (binding: PreparedBinding): readonly unknown[] => {
+        if (binding.path === null) {
+            return [binding.channel, binding.paint(undefined) ?? null, binding.adjustment(undefined) ?? null];
+        }
+        let spelled = spelledBindings.get(binding);
+        if (spelled === undefined) {
+            agreementCounters.bindingsSpelled++;
+            spelled = JSON.stringify(binding);
+            spelledBindings.set(binding, spelled);
+        }
+        return [spelled];
+    };
+    /** Each bound binding's text, once spelled; see {@link bindingShape}. */
+    const spelledBindings = new WeakMap<PreparedBinding, string>();
     /** A number for each object an agreement key names by identity. */
     const identities = new WeakMap<object, number>();
     let nextIdentity = 0;

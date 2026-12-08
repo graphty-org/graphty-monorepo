@@ -1090,6 +1090,8 @@ export const agreementCounters = {
     selectorTests: 0,
     /** Answers spelled as a text key to fold equal ones together (a value an object holds). */
     keys: 0,
+    /** Bound bindings spelled as text for the key a kept agreement or count is held under. */
+    bindingsSpelled: 0,
 };
 
 /**

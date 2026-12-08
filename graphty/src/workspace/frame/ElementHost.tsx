@@ -100,6 +100,7 @@ export function ElementHost({
     // scale: otherwise perspective draws a nearer, smaller value larger than a farther, larger one.
     // Read from this host's own element: the workspace still holds the previous project's session,
     // disposed with its element, until this one hands its own up.
+    // on reload: fresh: read: the session this host's element hands up again once it is ready
     const [hosted, setHosted] = useState<GraphSession | null>(null);
     const sizeBound = useSizeBound(hosted);
     // Graph settings: the reader's choices, view preferences that record no step. Same size at

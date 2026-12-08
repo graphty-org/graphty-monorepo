@@ -347,6 +347,13 @@ export interface AgreementOptions {
     readonly below?: StyleRowId;
     /** Read only the elements this row matches; see {@link StylesApi.agreement}. */
     readonly over?: StyleRowId;
+    /**
+     * What tells two elements' answers apart on a channel: `"value"` (the default), the value and
+     * the layer that decided it; `"layer"`, the deciding layer alone. See
+     * {@link StylesApi.agreement}.
+     * @since 3.40.0
+     */
+    readonly compare?: "value" | "layer";
 }
 
 /**
@@ -1152,6 +1159,11 @@ export interface StylesApi {
      *     selected, Hovered), it reads the elements of the row's kinds through only the layers whose
      *     selector matches every element -- what an element would get on entering the row -- and
      *     says so in {@link StyleAgreement.readOver}. Since 3.26.0.
+     * @param options.compare - `"layer"` folds the elements by the layer that decided each channel,
+     *     whatever value it painted: a channel is `"agree"` when one layer decides every painted
+     *     element, and each share stands for one layer, its `value` the first one met. For a reader
+     *     that asks only who decides a channel and how often (a label read from each node's name
+     *     paints 50,000 different values, and comparing them is most of the read). Since 3.40.0.
      * @returns Per channel, the value and deciding layer they all share or how they split, and how
      *     many elements nothing painted on it.
      * @throws A `GraphtyError` with code `E_UNKNOWN_CHANNEL` when `channel` names no channel, and
@@ -5318,6 +5330,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      */
     const agreementOf = (scope: Scope, channel: Channel | undefined, options: AgreementOptions): StyleAgreement => {
         const { below, over } = options;
+        const byLayer = options.compare === "layer";
         // Read through the stack's own layers, never a branches view's: which layer decides a
         // value does not change while a selection is being picked.
         const read =
@@ -5326,7 +5339,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 : { ...explainSources, stack: () => stackBelow(below), matches: selectorMatches() };
         const matches = read.matches ?? createSelectorMatches();
         if (over === undefined) {
-            return styleAgreement(shownElementsOf(scope), read, channel);
+            return styleAgreement(shownElementsOf(scope), read, channel, undefined, byLayer);
         }
 
         // The row's elements: those of the scope some layer of the row matches, hidden or not.
@@ -5347,7 +5360,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const matched = { nodes: within("node", nodes), edges: within("edge", edges) };
         if (matched.nodes.length + matched.edges.length > 0) {
             const own = new Set(parts.map(({ layer }) => layer.id));
-            return { ...styleAgreement(matched, read, channel, own), readOver: "row" };
+            return { ...styleAgreement(matched, read, channel, own, byLayer), readOver: "row" };
         }
 
         // It matches nothing: read the row's kinds through the layers that match every element.
@@ -5358,7 +5371,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             edges: kinds.has("edge") ? edges : [],
         };
 
-        return { ...styleAgreement(every, floor, channel), readOver: "everyElement" };
+        return { ...styleAgreement(every, floor, channel, undefined, byLayer), readOver: "everyElement" };
     };
 
     /**
@@ -6266,6 +6279,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 channel ?? null,
                 below ?? null,
                 over ?? null,
+                options.compare ?? "value",
                 sources.workingGraph?.() === true,
             ]);
             // Kept under the layers it reads rather than the whole stack: a layer added above the
